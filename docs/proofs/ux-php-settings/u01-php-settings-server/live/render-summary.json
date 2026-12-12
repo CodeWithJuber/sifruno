@@ -1,0 +1,129 @@
+{
+  "account_id": "ad2745d4bd49195c18b2824020f2331d",
+  "in_effect": [
+    {
+      "name": "display_errors",
+      "value": "off",
+      "source": "move",
+      "locked": false
+    },
+    {
+      "name": "max_execution_time",
+      "value": "120",
+      "source": "panel",
+      "locked": true
+    },
+    {
+      "name": "max_input_time",
+      "value": "100",
+      "source": "panel",
+      "locked": false
+    },
+    {
+      "name": "max_input_vars",
+      "value": "3000",
+      "source": "panel",
+      "locked": false
+    },
+    {
+      "name": "memory_limit",
+      "value": "512M",
+      "source": "move",
+      "locked": true
+    },
+    {
+      "name": "post_max_size",
+      "value": "128M",
+      "source": "panel",
+      "locked": false
+    },
+    {
+      "name": "upload_max_filesize",
+      "value": "64M",
+      "source": "panel",
+      "locked": false
+    }
+  ],
+  "memory_limit_max": "512M",
+  "memory_mib": 512,
+  "moved": [
+    {
+      "name": "display_errors",
+      "value": "off",
+      "flag": true
+    },
+    {
+      "name": "max_execution_time",
+      "value": "90",
+      "admin": true
+    },
+    {
+      "name": "max_input_vars",
+      "value": "4000"
+    },
+    {
+      "name": "memory_limit",
+      "value": "2G",
+      "admin": true
+    }
+  ],
+  "panel": [
+    {
+      "name": "max_execution_time",
+      "value": "120"
+    },
+    {
+      "name": "max_input_time",
+      "value": "100"
+    },
+    {
+      "name": "max_input_vars",
+      "value": "3000"
+    },
+    {
+      "name": "post_max_size",
+      "value": "128M"
+    },
+    {
+      "name": "upload_max_filesize",
+      "value": "64M"
+    }
+  ],
+  "revision_after": 5,
+  "site": "uad2745d4bd49195c18b2824020f2331",
+  "username": "fixtureacct",
+  "vhost_config_path": "conf/vhosts/sifruno-uad2745d4bd49195c18b2824020f2331/vhconf.conf",
+  "vhost_php": [
+    {
+      "name": "display_errors",
+      "value": "off",
+      "flag": true
+    },
+    {
+      "name": "max_execution_time",
+      "value": "120",
+      "admin": true
+    },
+    {
+      "name": "max_input_time",
+      "value": "100"
+    },
+    {
+      "name": "max_input_vars",
+      "value": "3000"
+    },
+    {
+      "name": "memory_limit",
+      "value": "512M",
+      "admin": true
+    },
+    {
+      "name": "post_max_size",
+      "value": "128M"
+    },
+    {
+      "name": "upload_max_filesize",
+      "value": "64M"
+    }
+  ]
+}

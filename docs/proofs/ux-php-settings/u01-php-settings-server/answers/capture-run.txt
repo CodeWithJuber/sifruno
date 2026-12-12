@@ -1,0 +1,12 @@
+=== RUN   TestZZPHPSettingsAnswers
+    zz_php_settings_answers_test.go:58: get-move-and-panel: 200
+    zz_php_settings_answers_test.go:68: post-200: 200
+    zz_php_settings_answers_test.go:77: post-422-two-bad-entries: 422
+    zz_php_settings_answers_test.go:84: post-409-stale: 409
+    zz_php_settings_answers_test.go:92: post-403-customer: 403
+    zz_php_settings_answers_test.go:99: get-404-other-customers-website: 404
+    zz_php_settings_answers_test.go:102: get-404-missing-website: 404
+    zz_php_settings_answers_test.go:109: get-200-customer-own: 200
+--- PASS: TestZZPHPSettingsAnswers (0.14s)
+PASS
+ok  	sifruno/internal/api	0.162s

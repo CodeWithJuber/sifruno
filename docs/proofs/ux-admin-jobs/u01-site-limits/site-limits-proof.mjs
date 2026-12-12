@@ -300,7 +300,8 @@ for (const width of [390, 1440]) {
     check(`${width}: plan: says what happened`, alert.includes("The website's plan could not be read, so the limits cannot be changed yet."));
     check(`${width}: plan: says why without naming the broker outside Technical details`, alert.includes("The service that reads hosting accounts is not available right now.") && !alert.split("Technical details")[0].includes("broker") && alert.split("Technical details")[1].includes("broker"));
     check(`${width}: plan: says the next step`, alert.includes("Next step: Try again in a minute."));
-    check(`${width}: plan: offers Try again`, await page.getByRole("button", { name: "Try again" }).count() === 1);
+    // Counted inside the Limits section: other sections on the tab (PHP settings since ux-php-settings) have their own.
+    check(`${width}: plan: offers Try again`, await page.locator('[data-testid="site-limits"]').getByRole("button", { name: "Try again" }).count() === 1);
     check(`${width}: plan: Save is disabled and nothing was sent`, await page.isDisabled('[data-testid="save-limits"]') && state.posts.length === 0);
     check(`${width}: no overflow, plan refusal`, await noOverflow(page));
     await shotOf(page, `plan-unreadable-${width}`, "site-limits");

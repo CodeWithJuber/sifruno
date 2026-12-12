@@ -1,0 +1,315 @@
+== L. the list: moved, panel and default values, a locked one, the other moved settings
+PASS  L admin 1440 px: six rows in the table's order, each named in words with its PHP name
+PASS  L admin 1440 px: memory_limit shows 256M · Set here
+PASS  L admin 1440 px: upload_max_filesize shows no value · PHP's default
+PASS  L admin 1440 px: post_max_size shows no value · PHP's default
+PASS  L admin 1440 px: max_execution_time shows 120 seconds · From the move · locked
+PASS  L admin 1440 px: max_input_time shows -1 (no limit of its own) · From the move
+PASS  L admin 1440 px: max_input_vars shows 5000 · Set here · locked
+PASS  L admin 1440 px: the move's 1024M memory_limit is not shown (the panel's 256M replaces it)
+PASS  L admin 1440 px: the other moved settings are listed read-only
+PASS  L admin 1440 px: the note says PHP reads these from here and .htaccess and .user.ini lines are ignored
+PASS  L admin 1440 px: nothing names an internal part
+PASS  L admin 1440 px: the admin can open the form ("Change PHP settings")
+PASS  L admin 1440 px: the admin is not told about "your host"
+PASS  L admin 1440 px: the section sits after the PHP version and before Limits
+PASS  L admin 1440 px: no sideways scroll
+PASS  L admin 1440 px: no error in the page
+PASS  L admin 390 px: six rows in the table's order, each named in words with its PHP name
+PASS  L admin 390 px: memory_limit shows 256M · Set here
+PASS  L admin 390 px: upload_max_filesize shows no value · PHP's default
+PASS  L admin 390 px: post_max_size shows no value · PHP's default
+PASS  L admin 390 px: max_execution_time shows 120 seconds · From the move · locked
+PASS  L admin 390 px: max_input_time shows -1 (no limit of its own) · From the move
+PASS  L admin 390 px: max_input_vars shows 5000 · Set here · locked
+PASS  L admin 390 px: the move's 1024M memory_limit is not shown (the panel's 256M replaces it)
+PASS  L admin 390 px: the other moved settings are listed read-only
+PASS  L admin 390 px: the note says PHP reads these from here and .htaccess and .user.ini lines are ignored
+PASS  L admin 390 px: nothing names an internal part
+PASS  L admin 390 px: the admin can open the form ("Change PHP settings")
+PASS  L admin 390 px: the admin is not told about "your host"
+PASS  L admin 390 px: the section sits after the PHP version and before Limits
+PASS  L admin 390 px: no sideways scroll
+PASS  L admin 390 px: every control in the section is a 44 px touch target
+PASS  L admin 390 px: no error in the page
+PASS  L customer 1440 px (host named): six rows in the table's order, each named in words with its PHP name
+PASS  L customer 1440 px (host named): memory_limit shows 256M · Set here
+PASS  L customer 1440 px (host named): upload_max_filesize shows no value · PHP's default
+PASS  L customer 1440 px (host named): post_max_size shows no value · PHP's default
+PASS  L customer 1440 px (host named): max_execution_time shows 120 seconds · From the move · locked
+PASS  L customer 1440 px (host named): max_input_time shows -1 (no limit of its own) · From the move
+PASS  L customer 1440 px (host named): max_input_vars shows 5000 · Set here · locked
+PASS  L customer 1440 px (host named): the move's 1024M memory_limit is not shown (the panel's 256M replaces it)
+PASS  L customer 1440 px (host named): the other moved settings are listed read-only
+PASS  L customer 1440 px (host named): the note says PHP reads these from here and .htaccess and .user.ini lines are ignored
+PASS  L customer 1440 px (host named): nothing names an internal part
+PASS  L customer 1440 px (host named): says only the host can change these, by its name
+PASS  L customer 1440 px (host named): no form, no Save and no Change button
+PASS  L customer 1440 px (host named): no control at all in the section
+PASS  L customer 1440 px (host named): the Settings tab still says who changes the rest
+PASS  L customer 1440 px (host named): the read-only view sent no POST
+PASS  L customer 1440 px (host named): the page made no request the route table refuses
+PASS  L customer 1440 px (host named): the PHP settings were read with the customer's own route
+PASS  L customer 1440 px (host named): no sideways scroll
+PASS  L customer 1440 px (host named): no error in the page
+PASS  L customer 390 px: six rows in the table's order, each named in words with its PHP name
+PASS  L customer 390 px: memory_limit shows 256M · Set here
+PASS  L customer 390 px: upload_max_filesize shows no value · PHP's default
+PASS  L customer 390 px: post_max_size shows no value · PHP's default
+PASS  L customer 390 px: max_execution_time shows 120 seconds · From the move · locked
+PASS  L customer 390 px: max_input_time shows -1 (no limit of its own) · From the move
+PASS  L customer 390 px: max_input_vars shows 5000 · Set here · locked
+PASS  L customer 390 px: the move's 1024M memory_limit is not shown (the panel's 256M replaces it)
+PASS  L customer 390 px: the other moved settings are listed read-only
+PASS  L customer 390 px: the note says PHP reads these from here and .htaccess and .user.ini lines are ignored
+PASS  L customer 390 px: nothing names an internal part
+PASS  L customer 390 px: says only the host can change these, by its name
+PASS  L customer 390 px: no form, no Save and no Change button
+PASS  L customer 390 px: no control at all in the section
+PASS  L customer 390 px: the Settings tab still says who changes the rest
+PASS  L customer 390 px: the read-only view sent no POST
+PASS  L customer 390 px: the page made no request the route table refuses
+PASS  L customer 390 px: the PHP settings were read with the customer's own route
+PASS  L customer 390 px: no sideways scroll
+PASS  L customer 390 px: no error in the page
+PASS  L admin-as-customer 1440 px (host named): six rows in the table's order, each named in words with its PHP name
+PASS  L admin-as-customer 1440 px (host named): memory_limit shows 256M · Set here
+PASS  L admin-as-customer 1440 px (host named): upload_max_filesize shows no value · PHP's default
+PASS  L admin-as-customer 1440 px (host named): post_max_size shows no value · PHP's default
+PASS  L admin-as-customer 1440 px (host named): max_execution_time shows 120 seconds · From the move · locked
+PASS  L admin-as-customer 1440 px (host named): max_input_time shows -1 (no limit of its own) · From the move
+PASS  L admin-as-customer 1440 px (host named): max_input_vars shows 5000 · Set here · locked
+PASS  L admin-as-customer 1440 px (host named): the move's 1024M memory_limit is not shown (the panel's 256M replaces it)
+PASS  L admin-as-customer 1440 px (host named): the other moved settings are listed read-only
+PASS  L admin-as-customer 1440 px (host named): the note says PHP reads these from here and .htaccess and .user.ini lines are ignored
+PASS  L admin-as-customer 1440 px (host named): nothing names an internal part
+PASS  L admin-as-customer 1440 px (host named): says only the host can change these, by its name
+PASS  L admin-as-customer 1440 px (host named): no form, no Save and no Change button
+PASS  L admin-as-customer 1440 px (host named): no control at all in the section
+PASS  L admin-as-customer 1440 px (host named): the Settings tab still says who changes the rest
+PASS  L admin-as-customer 1440 px (host named): the read-only view sent no POST
+PASS  L admin-as-customer 1440 px (host named): the page made no request the route table refuses
+PASS  L admin-as-customer 1440 px (host named): the PHP settings were read with the customer's own route
+PASS  L admin-as-customer 1440 px (host named): no sideways scroll
+PASS  L admin-as-customer 1440 px (host named): no error in the page
+PASS  L admin-as-customer 390 px: six rows in the table's order, each named in words with its PHP name
+PASS  L admin-as-customer 390 px: memory_limit shows 256M · Set here
+PASS  L admin-as-customer 390 px: upload_max_filesize shows no value · PHP's default
+PASS  L admin-as-customer 390 px: post_max_size shows no value · PHP's default
+PASS  L admin-as-customer 390 px: max_execution_time shows 120 seconds · From the move · locked
+PASS  L admin-as-customer 390 px: max_input_time shows -1 (no limit of its own) · From the move
+PASS  L admin-as-customer 390 px: max_input_vars shows 5000 · Set here · locked
+PASS  L admin-as-customer 390 px: the move's 1024M memory_limit is not shown (the panel's 256M replaces it)
+PASS  L admin-as-customer 390 px: the other moved settings are listed read-only
+PASS  L admin-as-customer 390 px: the note says PHP reads these from here and .htaccess and .user.ini lines are ignored
+PASS  L admin-as-customer 390 px: nothing names an internal part
+PASS  L admin-as-customer 390 px: says only the host can change these, by its name
+PASS  L admin-as-customer 390 px: no form, no Save and no Change button
+PASS  L admin-as-customer 390 px: no control at all in the section
+PASS  L admin-as-customer 390 px: the Settings tab still says who changes the rest
+PASS  L admin-as-customer 390 px: the read-only view sent no POST
+PASS  L admin-as-customer 390 px: the page made no request the route table refuses
+PASS  L admin-as-customer 390 px: the PHP settings were read with the customer's own route
+PASS  L admin-as-customer 390 px: no sideways scroll
+PASS  L admin-as-customer 390 px: no error in the page
+== E. editing and saving: Use PHP's default, the POST body, the new values, the live region
+PASS  E admin 1440 px: opening the form puts focus on the first field
+PASS  E admin 1440 px: the form opens with the panel's values and the rest empty
+PASS  E admin 1440 px: a moved row says its value and that empty keeps it
+PASS  E admin 1440 px: "Use PHP's default" is offered only on the rows the panel set
+PASS  E admin 1440 px: "Use PHP's default" empties the field and moves focus to it
+PASS  E admin 1440 px: the cleared row says what happens once saved
+PASS  E admin 1440 px: the page's live region says the field was cleared
+PASS  E admin 1440 px: nothing was sent while editing
+PASS  E admin 1440 px: the POST body is exactly the contract's: the whole set and the revision
+PASS  E admin 1440 px: the POST carries the session's CSRF token
+      POST body: {"settings":[{"name":"memory_limit","value":"384M"},{"name":"upload_max_filesize","value":"64M"},{"name":"post_max_size","value":"128M"}],"expected_revision":8}
+PASS  E admin 1440 px: the list shows the new values, set here
+PASS  E admin 1440 px: the cleared row is back to the move's locked value
+PASS  E admin 1440 px: the outcome is shown under the heading
+PASS  E admin 1440 px: the page's live region announces it
+PASS  E admin 1440 px: focus is on the section's heading
+PASS  E admin 1440 px: the section now holds the new revision
+PASS  E admin 1440 px: no sideways scroll
+PASS  E admin 1440 px: no error in the page
+PASS  E admin 390 px: opening the form puts focus on the first field
+PASS  E admin 390 px: the form opens with the panel's values and the rest empty
+PASS  E admin 390 px: a moved row says its value and that empty keeps it
+PASS  E admin 390 px: "Use PHP's default" is offered only on the rows the panel set
+PASS  E admin 390 px: every input and button in the form is a 44 px touch target
+PASS  E admin 390 px: "Use PHP's default" empties the field and moves focus to it
+PASS  E admin 390 px: the cleared row says what happens once saved
+PASS  E admin 390 px: the page's live region says the field was cleared
+PASS  E admin 390 px: nothing was sent while editing
+PASS  E admin 390 px: the POST body is exactly the contract's: the whole set and the revision
+PASS  E admin 390 px: the POST carries the session's CSRF token
+      POST body: {"settings":[{"name":"memory_limit","value":"384M"},{"name":"upload_max_filesize","value":"64M"},{"name":"post_max_size","value":"128M"}],"expected_revision":8}
+PASS  E admin 390 px: the list shows the new values, set here
+PASS  E admin 390 px: the cleared row is back to the move's locked value
+PASS  E admin 390 px: the outcome is shown under the heading
+PASS  E admin 390 px: the page's live region announces it
+PASS  E admin 390 px: focus is on the section's heading
+PASS  E admin 390 px: the section now holds the new revision
+PASS  E admin 390 px: no sideways scroll
+PASS  E admin 390 px: no error in the page
+== C. each field's own check in the browser: nothing is sent
+PASS  C admin 1440 px: memory_limit: the message is by its row
+PASS  C admin 1440 px: memory_limit: the field is marked invalid and points at the message
+PASS  C admin 1440 px: memory_limit: focus moved to the field
+PASS  C admin 1440 px: memory_limit: nothing was sent
+PASS  C admin 1440 px: upload_max_filesize: the message is by its row
+PASS  C admin 1440 px: upload_max_filesize: the field is marked invalid and points at the message
+PASS  C admin 1440 px: upload_max_filesize: focus moved to the field
+PASS  C admin 1440 px: upload_max_filesize: nothing was sent
+PASS  C admin 1440 px: post_max_size: the message is by its row
+PASS  C admin 1440 px: post_max_size: the field is marked invalid and points at the message
+PASS  C admin 1440 px: post_max_size: focus moved to the field
+PASS  C admin 1440 px: post_max_size: nothing was sent
+PASS  C admin 1440 px: no sideways scroll with a message shown
+PASS  C admin 1440 px: max_execution_time: the message is by its row
+PASS  C admin 1440 px: max_execution_time: the field is marked invalid and points at the message
+PASS  C admin 1440 px: max_execution_time: focus moved to the field
+PASS  C admin 1440 px: max_execution_time: nothing was sent
+PASS  C admin 1440 px: max_input_time: the message is by its row
+PASS  C admin 1440 px: max_input_time: the field is marked invalid and points at the message
+PASS  C admin 1440 px: max_input_time: focus moved to the field
+PASS  C admin 1440 px: max_input_time: nothing was sent
+PASS  C admin 1440 px: max_input_vars: the message is by its row
+PASS  C admin 1440 px: max_input_vars: the field is marked invalid and points at the message
+PASS  C admin 1440 px: max_input_vars: focus moved to the field
+PASS  C admin 1440 px: max_input_vars: nothing was sent
+PASS  C admin 1440 px: all six wrong at once: each row has its message
+PASS  C admin 1440 px: all six wrong at once: focus on the first
+PASS  C admin 1440 px: still nothing sent
+PASS  C admin 1440 px: no sideways scroll
+PASS  C admin 1440 px: leaving a wrong field with Tab shows its message
+PASS  C admin 1440 px: and still nothing sent
+PASS  C admin 1440 px: no error in the page
+PASS  C admin 390 px: memory_limit: the message is by its row
+PASS  C admin 390 px: memory_limit: the field is marked invalid and points at the message
+PASS  C admin 390 px: memory_limit: focus moved to the field
+PASS  C admin 390 px: memory_limit: nothing was sent
+PASS  C admin 390 px: upload_max_filesize: the message is by its row
+PASS  C admin 390 px: upload_max_filesize: the field is marked invalid and points at the message
+PASS  C admin 390 px: upload_max_filesize: focus moved to the field
+PASS  C admin 390 px: upload_max_filesize: nothing was sent
+PASS  C admin 390 px: post_max_size: the message is by its row
+PASS  C admin 390 px: post_max_size: the field is marked invalid and points at the message
+PASS  C admin 390 px: post_max_size: focus moved to the field
+PASS  C admin 390 px: post_max_size: nothing was sent
+PASS  C admin 390 px: no sideways scroll with a message shown
+PASS  C admin 390 px: max_execution_time: the message is by its row
+PASS  C admin 390 px: max_execution_time: the field is marked invalid and points at the message
+PASS  C admin 390 px: max_execution_time: focus moved to the field
+PASS  C admin 390 px: max_execution_time: nothing was sent
+PASS  C admin 390 px: max_input_time: the message is by its row
+PASS  C admin 390 px: max_input_time: the field is marked invalid and points at the message
+PASS  C admin 390 px: max_input_time: focus moved to the field
+PASS  C admin 390 px: max_input_time: nothing was sent
+PASS  C admin 390 px: max_input_vars: the message is by its row
+PASS  C admin 390 px: max_input_vars: the field is marked invalid and points at the message
+PASS  C admin 390 px: max_input_vars: focus moved to the field
+PASS  C admin 390 px: max_input_vars: nothing was sent
+PASS  C admin 390 px: all six wrong at once: each row has its message
+PASS  C admin 390 px: all six wrong at once: focus on the first
+PASS  C admin 390 px: still nothing sent
+PASS  C admin 390 px: no sideways scroll
+PASS  C admin 390 px: leaving a wrong field with Tab shows its message
+PASS  C admin 390 px: and still nothing sent
+PASS  C admin 390 px: no error in the page
+== V. the server refuses two values (422)
+PASS  V admin 1440 px: the body sent memory_limit first and max_input_vars second
+PASS  V admin 1440 px: memory_limit's message is by its row
+PASS  V admin 1440 px: max_input_vars's message is by its row
+PASS  V admin 1440 px: no other row is marked
+PASS  V admin 1440 px: focus moved to the first refused row
+PASS  V admin 1440 px: the alert says what happened, why and what next
+PASS  V admin 1440 px: the form stays open with what was typed
+PASS  V admin 1440 px: editing a refused row clears its message
+PASS  V admin 1440 px: no sideways scroll
+PASS  V admin 1440 px: no error in the page
+PASS  V admin 390 px: the body sent memory_limit first and max_input_vars second
+PASS  V admin 390 px: memory_limit's message is by its row
+PASS  V admin 390 px: max_input_vars's message is by its row
+PASS  V admin 390 px: no other row is marked
+PASS  V admin 390 px: focus moved to the first refused row
+PASS  V admin 390 px: the alert says what happened, why and what next
+PASS  V admin 390 px: the form stays open with what was typed
+PASS  V admin 390 px: editing a refused row clears its message
+PASS  V admin 390 px: no sideways scroll
+PASS  V admin 390 px: no error in the page
+== S. the page was stale (409): it reads the website again and says so
+PASS  S admin 1440 px: says nothing changed and why
+PASS  S admin 1440 px: says the page read the website again
+PASS  S admin 1440 px: after the 409 the page read the PHP settings and the website again
+PASS  S admin 1440 px: the form closed
+PASS  S admin 1440 px: the list shows the website as it is now (32M set here, revision 9)
+PASS  S admin 1440 px: focus is on the section's heading
+PASS  S admin 1440 px: Technical details open from the keyboard and hold the request and the server's own words
+PASS  S admin 1440 px: no sideways scroll
+PASS  S admin 1440 px: the second try sends revision 9 and is saved
+PASS  S admin 1440 px: no error in the page
+PASS  S admin 390 px: says nothing changed and why
+PASS  S admin 390 px: says the page read the website again
+PASS  S admin 390 px: after the 409 the page read the PHP settings and the website again
+PASS  S admin 390 px: the form closed
+PASS  S admin 390 px: the list shows the website as it is now (32M set here, revision 9)
+PASS  S admin 390 px: focus is on the section's heading
+PASS  S admin 390 px: Technical details open from the keyboard and hold the request and the server's own words
+PASS  S admin 390 px: no sideways scroll
+PASS  S admin 390 px: the second try sends revision 9 and is saved
+PASS  S admin 390 px: no error in the page
+== U. the server is not available (503)
+PASS  U admin 1440 px: says nothing is confirmed, why, and the admin's next step
+PASS  U admin 1440 px: the form keeps what was typed
+PASS  U admin 1440 px: no internal name above Technical details
+PASS  U admin 1440 px: Technical details hold the request and the server's words
+PASS  U admin 1440 px: no sideways scroll with Technical details open
+PASS  U admin 1440 px: "Reload this website" closes the form and reads again
+PASS  U admin 1440 px: no error in the page
+PASS  U admin 390 px: says nothing is confirmed, why, and the admin's next step
+PASS  U admin 390 px: the form keeps what was typed
+PASS  U admin 390 px: no internal name above Technical details
+PASS  U admin 390 px: Technical details hold the request and the server's words
+PASS  U admin 390 px: no sideways scroll with Technical details open
+PASS  U admin 390 px: "Reload this website" closes the form and reads again
+PASS  U admin 390 px: no error in the page
+== K. keyboard order and focus
+PASS  K admin 1440 px: Tab goes through the rows in order, then Save, then Cancel
+      Tab order: php-setting-input-memory_limit > php-setting-default-memory_limit > php-setting-input-upload_max_filesize > php-setting-input-post_max_size > php-setting-input-max_execution_time > php-setting-input-max_input_time > php-setting-input-max_input_vars > php-setting-default-max_input_vars > save-php-settings > cancel-php-settings
+PASS  K admin 1440 px: the focused control shows the focus outline
+PASS  K admin 1440 px: Cancel by keyboard closes the form and gives focus back to "Change PHP settings"
+PASS  K admin 1440 px: Enter in a field submits, and the field's message is read with it
+PASS  K admin 1440 px: no error in the page
+PASS  K admin 390 px: Tab goes through the rows in order, then Save, then Cancel
+      Tab order: php-setting-input-memory_limit > php-setting-default-memory_limit > php-setting-input-upload_max_filesize > php-setting-input-post_max_size > php-setting-input-max_execution_time > php-setting-input-max_input_time > php-setting-input-max_input_vars > php-setting-default-max_input_vars > save-php-settings > cancel-php-settings
+PASS  K admin 390 px: the focused control shows the focus outline
+PASS  K admin 390 px: Cancel by keyboard closes the form and gives focus back to "Change PHP settings"
+PASS  K admin 390 px: Enter in a field submits, and the field's message is read with it
+PASS  K admin 390 px: no error in the page
+== R. right to left at 390 px
+PASS  R admin 390 px rtl: the section reads right to left, the heading and labels starting at the right
+PASS  R admin 390 px rtl: no sideways scroll
+PASS  R admin 390 px rtl: a value stays whole ("256M")
+PASS  R admin 390 px rtl: in the form, labels start at the right
+PASS  R admin 390 px rtl: no sideways scroll with the form and a message
+PASS  R admin 390 px rtl: no error in the page
+PASS  R customer 390 px rtl: the section reads right to left, the heading and labels starting at the right
+PASS  R customer 390 px rtl: no sideways scroll
+PASS  R customer 390 px rtl: a value stays whole ("256M")
+PASS  R customer 390 px rtl: no error in the page
+== N. a customer opens another customer's website (404)
+PASS  N customer 1440 px (host named): the page says the website could not be loaded, as for a missing one
+PASS  N customer 1440 px (host named): no PHP settings and no form are shown
+PASS  N customer 1440 px (host named): nothing was sent to change anything
+PASS  N customer 1440 px (host named): no request the route table refuses
+PASS  N customer 1440 px (host named): no sideways scroll
+PASS  N customer 1440 px (host named): no error in the page
+PASS  N customer 390 px: the page says the website could not be loaded, as for a missing one
+PASS  N customer 390 px: no PHP settings and no form are shown
+PASS  N customer 390 px: nothing was sent to change anything
+PASS  N customer 390 px: no request the route table refuses
+PASS  N customer 390 px: no sideways scroll
+PASS  N customer 390 px: no error in the page
+
+300/300 checks passed; PASS 300, FAIL 0

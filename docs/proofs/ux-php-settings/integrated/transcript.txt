@@ -1,0 +1,75 @@
+== G. the admin's list from the real GET answer
+PASS  G admin 1440 px: six rows, one per setting the page can change, in the answer's "editable" order
+PASS  G admin 1440 px: display_errors, which the page cannot change, is listed with the move's other settings
+PASS  G admin 1440 px: max_execution_time shows the answer's source "move" and its lock and value 90
+PASS  G admin 1440 px: max_input_vars shows the answer's source "panel" and value 3000
+PASS  G admin 1440 px: memory_limit shows the answer's source "move" and its lock and value 512M
+PASS  G admin 1440 px: post_max_size shows the answer's source "panel" and value 128M
+PASS  G admin 1440 px: upload_max_filesize shows the answer's source "panel" and value 64M
+PASS  G admin 1440 px: the highest memory_limit is the answer's 512M
+PASS  G admin 1440 px: no error in the page
+== B. the browser's own check of the two values the server refused
+PASS  B admin 1440 px: memory_limit 1G and max_execution_time 0120 are refused before anything is sent
+PASS  B admin 1440 px: memory_limit shows a message under its own field
+      memory_limit 1G: the server says "memory_limit must be from 32M to 512M (this website's memory)."
+      memory_limit 1G: the browser says "Memory per request must be from 32M to 512M (this website's memory)."
+PASS  B admin 1440 px: memory_limit: the browser names the same range as the server (32M to 512M)
+PASS  B admin 1440 px: max_execution_time shows a message under its own field
+      max_execution_time 0120: the server says "max_execution_time must be from 1 to 3600 seconds. Write it as a whole number of seconds with no leading zero, such as 120."
+      max_execution_time 0120: the browser says "Write whole seconds in digits only, such as 120: no unit, no 0 and no -1. Longest run time can be 1 to 3600 seconds."
+PASS  B admin 1440 px: max_execution_time: the browser names the same range as the server (1 to 3600)
+PASS  B admin 1440 px: no error in the page
+== P. a save whose request matches the real POST, answered with the real 200
+PASS  P admin 1440 px: the panel sent what the real request sent (names, values, revision; size letters compared in capitals)
+PASS  P admin 1440 px: the panel sent its CSRF value
+      sent: {"settings":[{"name":"upload_max_filesize","value":"64M"},{"name":"post_max_size","value":"128M"},{"name":"max_execution_time","value":"120"},{"name":"max_input_vars","value":"3000"}],"expected_revision":2}
+      real: {"expected_revision":2,"settings":[{"name":"max_execution_time","value":"120"},{"name":"max_input_vars","value":"3000"},{"name":"upload_max_filesize","value":"64m"},{"name":"post_max_size","value":"128M"}]}
+PASS  P admin 1440 px after the save: six rows, one per setting the page can change, in the answer's "editable" order
+PASS  P admin 1440 px after the save: display_errors, which the page cannot change, is listed with the move's other settings
+PASS  P admin 1440 px after the save: max_execution_time shows the answer's source "panel" and its lock and value 120
+PASS  P admin 1440 px after the save: max_input_vars shows the answer's source "panel" and value 3000
+PASS  P admin 1440 px after the save: memory_limit shows the answer's source "move" and its lock and value 512M
+PASS  P admin 1440 px after the save: post_max_size shows the answer's source "panel" and value 128M
+PASS  P admin 1440 px after the save: upload_max_filesize shows the answer's source "panel" and value 64M
+PASS  P admin 1440 px: the section holds the answer's revision 3
+PASS  P admin 1440 px: no error in the page
+== C. the website's customer reads the real customer GET answer
+PASS  C customer 390 px: six rows, one per setting the page can change, in the answer's "editable" order
+PASS  C customer 390 px: display_errors, which the page cannot change, is listed with the move's other settings
+PASS  C customer 390 px: max_execution_time shows the answer's source "panel" and its lock and value 120
+PASS  C customer 390 px: max_input_vars shows the answer's source "panel" and value 3000
+PASS  C customer 390 px: memory_limit shows the answer's source "move" and its lock and value 512M
+PASS  C customer 390 px: post_max_size shows the answer's source "panel" and value 128M
+PASS  C customer 390 px: upload_max_filesize shows the answer's source "panel" and value 64M
+PASS  C customer 390 px: no form, no Save and no Change button
+PASS  C customer 390 px: no request the route table refuses
+PASS  C customer 390 px: no sideways scroll
+PASS  C customer 390 px: no error in the page
+== N. a customer opens another customer's website: the real 404 body
+PASS  N customer 390 px: the page shows the server's own words: "That website was not found. It may have been removed, or it was not made with New website."
+PASS  N customer 390 px: no PHP settings and no form are shown
+PASS  N customer 390 px: nothing was sent to change anything
+PASS  N customer 390 px: no error in the page
+== L. Limits: a mouse press on a button while an empty field has focus
+      cancel-limits: while pressed, no message showed and the button moved 1px (1px is the pressed look); the click landed
+PASS  L-cancel-limits admin 1440 px: cancel-limits: the click lands
+PASS  L-cancel-limits admin 1440 px: cancel-limits: while pressed, the empty field shows no message and the button stays under the pointer (at most the 1px pressed look)
+PASS  L-cancel-limits admin 1440 px: cancel-limits: nothing was sent
+PASS  L-cancel-limits admin 1440 px: no error in the page
+      limits-defaults: while pressed, no message showed and the button moved 1px (1px is the pressed look); the click landed
+PASS  L-limits-defaults admin 1440 px: limits-defaults: the click lands
+PASS  L-limits-defaults admin 1440 px: limits-defaults: while pressed, the empty field shows no message and the button stays under the pointer (at most the 1px pressed look)
+PASS  L-limits-defaults admin 1440 px: limits-defaults: nothing was sent
+PASS  L-limits-defaults admin 1440 px: no error in the page
+      cancel-limits: while pressed, no message showed and the button moved 1px (1px is the pressed look); the click landed
+PASS  L-cancel-limits admin 390 px: cancel-limits: the click lands
+PASS  L-cancel-limits admin 390 px: cancel-limits: while pressed, the empty field shows no message and the button stays under the pointer (at most the 1px pressed look)
+PASS  L-cancel-limits admin 390 px: cancel-limits: nothing was sent
+PASS  L-cancel-limits admin 390 px: no error in the page
+      limits-defaults: while pressed, no message showed and the button moved 1px (1px is the pressed look); the click landed
+PASS  L-limits-defaults admin 390 px: limits-defaults: the click lands
+PASS  L-limits-defaults admin 390 px: limits-defaults: while pressed, the empty field shows no message and the button stays under the pointer (at most the 1px pressed look)
+PASS  L-limits-defaults admin 390 px: limits-defaults: nothing was sent
+PASS  L-limits-defaults admin 390 px: no error in the page
+
+57/57 checks passed; PASS 57, FAIL 0

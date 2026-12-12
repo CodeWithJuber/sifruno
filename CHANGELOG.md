@@ -4,6 +4,11 @@
 
 ### Changed
 
+- Pressing a button on a website's Limits form no longer loses the
+  click: the field it leaves is no longer marked first, so a message
+  appearing under that field cannot move the button away. Save still
+  checks every field.
+
 - A customer's setup ends on a welcome instead of jumping to Websites.
   "Your login is ready" shows the panel's address in full with Copy
   address and a line to bookmark it, what each sign-in needs (the
@@ -84,6 +89,22 @@
   passkeys and where you are signed in." on Account.
 
 ### Added
+
+- A website's Settings tab has PHP settings. An admin sets
+  `memory_limit` (up to the website's memory), `upload_max_filesize` and
+  `post_max_size` (1 MB to 2 GB), `max_execution_time` and
+  `max_input_time` (1 to 3600 seconds) and `max_input_vars` (100 to
+  100000), each by name with its range, or clears one to fall back to
+  the value the move brought or PHP's default. Settings a move brought
+  are listed with where they came from, and a setting the old server
+  locked stays locked. A wrong value is named by its field, and the
+  section says that `php_value` lines in `.htaccess` and `.user.ini`
+  files are ignored on this server. A customer reads the same list on
+  its own website's Settings tab, with "Only your host can change
+  these". Customer editing waits for its own review (decision D-0001).
+  (Needs human review: the new `php_settings` account-service and
+  broker operation in `internal/hostaccounts`, and the customer route
+  table, `internal/api/customer_routes.go`.)
 
 - "Check now" on a website's Main domain card, for an admin and the
   website's customer: the panel asks DNS, from this server, where the

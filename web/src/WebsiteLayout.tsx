@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
+import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
 import { formatWhen, getBackupStorage } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
@@ -22,6 +23,7 @@ import { onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
+import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -447,8 +449,12 @@ export function WebsiteSettingsTab() {
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Settings</h2>
     {siteActionsFor(viewer.can)
       ? <SiteActions site={site} onChanged={replace} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
-      // Reached by its address with nothing here for this login.
-      : <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>}
+      // A customer's login, or an admin viewing as one: the PHP settings to
+      // read, and who can change what this tab changes.
+      : <>
+        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={replace} onReload={reload} announcer={announcer} />}
+        <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>
+      </>}
   </TabBody>;
 }
 

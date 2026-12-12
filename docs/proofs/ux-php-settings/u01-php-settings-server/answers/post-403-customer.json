@@ -1,0 +1,31 @@
+{
+  "body": {
+    "authenticated": false,
+    "detail": "Your login cannot use this part of the panel. It manages your own websites; ask your host for anything else.",
+    "error": "customer_not_allowed",
+    "status": 403,
+    "title": "Forbidden",
+    "type": "about:blank"
+  },
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/problem+json",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "provenance": "real panel handler (api.New) in a throwaway go test; account service is the unit tests' fake phpSettingsBroker",
+  "request": {
+    "body": {
+      "expected_revision": 3,
+      "settings": [
+        {
+          "name": "max_input_vars",
+          "value": "2000"
+        }
+      ]
+    },
+    "method": "POST",
+    "path": "/api/v1/websites/sites/acc00000000000000000000000000001/php-settings",
+    "who": "customer alice (owns this website)"
+  },
+  "status": 403
+}

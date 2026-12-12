@@ -1,0 +1,87 @@
+{
+  "body": {
+    "$schema": "http://127.0.0.1:8080/WebsitePHPSettings.json",
+    "account_id": "acc00000000000000000000000000001",
+    "editable": [
+      "memory_limit",
+      "upload_max_filesize",
+      "post_max_size",
+      "max_execution_time",
+      "max_input_time",
+      "max_input_vars"
+    ],
+    "memory_limit_max": "512M",
+    "revision": 3,
+    "settings": [
+      {
+        "locked": false,
+        "name": "display_errors",
+        "source": "move",
+        "value": "off"
+      },
+      {
+        "locked": true,
+        "name": "max_execution_time",
+        "source": "panel",
+        "value": "120"
+      },
+      {
+        "locked": false,
+        "name": "max_input_vars",
+        "source": "panel",
+        "value": "3000"
+      },
+      {
+        "locked": true,
+        "name": "memory_limit",
+        "source": "move",
+        "value": "512M"
+      },
+      {
+        "locked": false,
+        "name": "post_max_size",
+        "source": "panel",
+        "value": "128M"
+      },
+      {
+        "locked": false,
+        "name": "upload_max_filesize",
+        "source": "panel",
+        "value": "64M"
+      }
+    ]
+  },
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "provenance": "real panel handler (api.New) in a throwaway go test; account service is the unit tests' fake phpSettingsBroker",
+  "request": {
+    "body": {
+      "expected_revision": 2,
+      "settings": [
+        {
+          "name": "max_execution_time",
+          "value": "120"
+        },
+        {
+          "name": "max_input_vars",
+          "value": "3000"
+        },
+        {
+          "name": "upload_max_filesize",
+          "value": "64m"
+        },
+        {
+          "name": "post_max_size",
+          "value": "128M"
+        }
+      ]
+    },
+    "method": "POST",
+    "path": "/api/v1/websites/sites/acc00000000000000000000000000001/php-settings",
+    "who": "admin"
+  },
+  "status": 200
+}

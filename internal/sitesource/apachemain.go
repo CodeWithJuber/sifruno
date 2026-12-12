@@ -213,6 +213,16 @@ type ApacheMain struct {
 	// the line (apacheWalk.record): Inherit reads the virtual host again
 	// with them (variables).
 	vars map[string]map[int]apacheVarLine
+	// overrides are the main server's AllowOverride and AllowOverrideList
+	// lines in its <Directory> sections, in the order Apache read them
+	// (apacheWalk.override), at most maxOverrideLines; overrideWhy, when not
+	// "", says why they are not all known (a file Sifruno did not read, or
+	// more lines than it reads), and vhostOverrides, by vhostKey, why a
+	// virtual host's own are not (a file it includes). Inherit gives them to
+	// the sites (allowOverride).
+	overrides      []apacheOverride
+	overrideWhy    string
+	vhostOverrides map[string]string
 }
 
 // apacheMainPHPLine is one of the main server's PHP lines that the walk
@@ -526,7 +536,7 @@ func ParseApacheMainDefined(inc *ApacheIncludes, out []byte, mods ApacheModules,
 }
 
 func newApacheMain(mods ApacheModules) *ApacheMain {
-	return &ApacheMain{vhosts: map[string]*apacheTLSLines{}, mods: mods, vhostPHP: map[string]sitemodel.Item{}, vars: map[string]map[int]apacheVarLine{}}
+	return &ApacheMain{vhosts: map[string]*apacheTLSLines{}, mods: mods, vhostPHP: map[string]sitemodel.Item{}, vars: map[string]map[int]apacheVarLine{}, vhostOverrides: map[string]string{}}
 }
 
 // walkApacheMain reads the list's files (files, those asked for) into a new
@@ -544,6 +554,7 @@ func walkApacheMain(inc *ApacheIncludes, asked []string, files map[string][]byte
 		more := "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all)"
 		m.main.doubtful(sitemodel.Item{Part: "rule", Text: more + ", so a certificate, key, chain or CA file set outside the virtual host, which it would inherit, is not known." + untrustedNote, Where: inc.roots[0].file})
 		m.php.unread.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: more + ", so a handler it sets for PHP files outside the virtual host is not known." + handlerAdvice, Where: inc.roots[0].file}})
+		m.overrideWhy = cmp.Or(m.overrideWhy, more+", so an AllowOverride line it holds is not known")
 		w.doubtSeq, w.doubtLater = math.MaxInt, more
 	}
 	return w
@@ -869,12 +880,17 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 			// own words put in; Sifruno does not follow them.
 			use := clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", p.f.file, n.Line) + ") reads the lines of a macro (mod_macro), which Sifruno does not follow"
 			w.doubt(at, use+". A Define or UnDefine line among them may have set the variable or taken it away", use)
+			if !at.skip {
+				w.overrideDoubt(at, use+", so an AllowOverride line among them is not known")
+			}
 		case apacheMainLines[name]:
 			w.line(p.f.file, r, name, at)
 		case apacheHandlerLines[name]:
 			w.handler(p.f.file, r, name, at)
 		case apachePHPLines[name]:
 			w.phpLine(p.f.file, r, at)
+		case name == "allowoverride" || name == "allowoverridelist":
+			w.override(p.f.file, r, name, at)
 		}
 	}
 }
@@ -1150,6 +1166,7 @@ func (w *apacheWalk) unread(file, from, why string, at apacheAt) {
 	if at.skip {
 		return
 	}
+	w.overrideDoubt(at, "Apache reads "+clip(file)+" ("+from+"), and Sifruno did not read it: "+why+", so an AllowOverride line it may hold is not known")
 	if at.vhost != nil {
 		at.vhost.doubtful(sitemodel.Item{Part: "rule", Text: "The virtual host includes " + clip(file) + ", and Sifruno did not read it: " + why + ". A certificate, key, chain or CA file it may name for the virtual host is not known." + untrustedNote, Where: from})
 		w.vhostHandler(at.key, sitemodel.Item{Part: "php", Text: "The virtual host includes " + clip(file) + ", and Sifruno did not read it: " + why + ". A handler it may set for the website's PHP files is not known." + vhostHandlerNote, Where: from})
@@ -1884,6 +1901,7 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 	for i := range sites {
 		s := &sites[i]
 		m.variables(s)
+		m.allowOverride(s)
 		m.handler(s)
 		m.mainPHP(s)
 		m.vhostModPHP(s)

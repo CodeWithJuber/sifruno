@@ -255,7 +255,10 @@ func TestModPHPFolderHtaccessCarries(t *testing.T) {
 			t.Errorf("not carried lacks %q:\n%s", line, notes)
 		}
 	}
-	if len(items) != 3 {
+	// loadedSite reads no configuration outside the virtual host, so
+	// whether Apache read the file (AllowOverride) is not known, and one
+	// note says so.
+	if len(items) != 4 || !strings.Contains(notes, "php sub/.htaccess line 1: Whether the old server's Apache read the .htaccess of the folder /sub/ (sub/.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host.") {
 		t.Errorf("%d items:\n%s", len(items), notes)
 	}
 	// The same folder on a server whose module was PHP 7's: its section

@@ -1230,13 +1230,18 @@ func (s *store) serverChainFile(ctx context.Context, m migrationRecord, file str
 // folders' .htaccess files carry for their folders only where mod_php
 // applied them (sitesource.HtaccessFolderPHP); the plan names the others
 // and why, and warns of a folder the old server's Apache answered with an
-// error because it could not read such a line.
+// error because it could not read such a line, or because its
+// AllowOverride did not let the folder's .htaccess hold one. A .htaccess
+// the old server's Apache never read (AllowOverride None) is a warning too
+// (sitesource.UnreadHtaccess): its lines did nothing there, and the copy
+// applies the ones the move carries.
 func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	if !conv.Native {
 		return nil
 	}
 	applied, folderNotes, folderWarnings := sitesource.HtaccessFolderPHP(site, conv.FolderLines)
 	conv.Warnings = append(conv.Warnings, folderWarnings...)
+	conv.Warnings = append(conv.Warnings, sitesource.UnreadHtaccess(site, scanned.Files)...)
 	if site.Server == "apache" && site.PHPValue.ModPHP {
 		return modPHPSettings(conv, scanned, site, applied, folderNotes)
 	}

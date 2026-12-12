@@ -913,7 +913,7 @@ func TestExtractChecksTheFreeSpaceFirst(t *testing.T) {
 		if err := old(fd, st); err != nil {
 			return err
 		}
-		st.Bsize, st.Frsize, st.Bavail = 4096, 4096, free/4096
+		st.Bsize, st.Frsize, st.Blocks, st.Bavail = 4096, 4096, 1<<30, free/4096
 		return nil
 	}
 	defer func() { fstatfs = old }()
@@ -926,4 +926,28 @@ func TestExtractChecksTheFreeSpaceFirst(t *testing.T) {
 	}
 	free = 1 << 30
 	wantResult(t, extract(t, home, "big.zip", "public_html/new", false), ExtractResult{NewFolder: true, Files: 2, Folders: 1, Bytes: 6 << 20})
+}
+
+// TestExtractTakesADiskThatReportsNoSize: a filesystem that reports no
+// blocks at all (tmpfs mounted without a size, some FUSE filesystems) has
+// no free room to report either, and is not full: the check before
+// unpacking lets it be, and a disk that fills while unpacking still
+// answers no_space. One with a size and nothing free is still refused.
+func TestExtractTakesADiskThatReportsNoSize(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, "a.zip"), string(makeZip(t, []item{{name: "a.txt", body: "a"}})), 0o644)
+	var blocks uint64
+	old := fstatfs
+	fstatfs = func(fd int, st *unix.Statfs_t) error {
+		if err := old(fd, st); err != nil {
+			return err
+		}
+		st.Bsize, st.Frsize, st.Blocks, st.Bfree, st.Bavail = 4096, 4096, blocks, 0, 0
+		return nil
+	}
+	defer func() { fstatfs = old }()
+	wantResult(t, extract(t, home, "a.zip", "new", false), ExtractResult{NewFolder: true, Files: 1, Bytes: 1})
+	blocks = 1 << 20
+	wantError(t, extract(t, home, "a.zip", "full", false), ErrNoSpace)
+	sameTree(t, dir, "a.zip file rw-r--r--", "new folder rwxr-xr-x", "new/a.txt file rw-r--r--")
 }

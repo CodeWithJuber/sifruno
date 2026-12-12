@@ -722,6 +722,12 @@ func (x *extractor) room() string {
 	if err := fstatfs(x.hiddenIn, &st); err != nil {
 		return errorCode(err)
 	}
+	if st.Blocks == 0 {
+		// A filesystem that reports no size at all (tmpfs mounted without
+		// one, some FUSE filesystems) reports no free room either, and is
+		// not full; the writes still answer no_space if it fills.
+		return ""
+	}
 	unit := int64(st.Frsize) // Bavail counts these
 	if unit <= 0 {
 		unit = int64(st.Bsize)

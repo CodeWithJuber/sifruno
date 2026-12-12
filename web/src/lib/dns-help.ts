@@ -129,13 +129,17 @@ export function dnsHelp({ domain, names, address, admin, hostName }: { domain: s
 
 // Whether a website's card starts open on Domains and SSL: while the API
 // says a name of the card does not reach this server, or the website has
-// no certificate of its own yet (none, expired, or the one copied from its
-// old server), or its certificate has missed its renewal (renewalMissed).
-// Otherwise it starts closed, one click away.
-export function startsOpen(site: { https: { on: boolean; not_after: string; source?: "copied" }; aliases: readonly { name: string; https: string }[] }, names: readonly string[], now: Date = new Date()): boolean {
+// no certificate of its own yet (none, or the one copied from its old
+// server), or its certificate has missed its renewal or ended
+// (renewalMissed). Otherwise it starts closed, one click away.
+// certificatesOff: this server cannot renew certificates at all
+// (certificatesNotSetUp in site-domains-api.ts), so pointing the domain
+// does not renew a missed or ended one; the tab's notice says what does,
+// and the card starts closed for that.
+export function startsOpen(site: { https: { on: boolean; not_after: string; source?: "copied" }; aliases: readonly { name: string; https: string }[] }, names: readonly string[], now: Date = new Date(), certificatesOff = false): boolean {
   if (!site.https.on || site.https.source === "copied") return true;
   const left = msLeft(site.https, now);
-  if (left !== undefined && left <= renewalOverdueDays * dayMs) return true;
+  if (!certificatesOff && left !== undefined && left <= renewalOverdueDays * dayMs) return true;
   return site.aliases.some((alias) => alias.https === "waiting_for_dns" && names.includes(alias.name));
 }
 
@@ -216,6 +220,19 @@ export interface RenewalNotice {
   command?: string;
 }
 
+// The most common cause of a failed renewal: the domain does not point
+// here, or, for the certificate copied from the old server, still points
+// there. here: "this server" on the tab; a customer's Home, which names no
+// server, says "your website".
+export const renewalCause = (domain: string, copied: boolean, here = "this server"): Words =>
+  ["The panel does not show why. The most common cause is that ", { name: domain }, copied ? " still points at the old server." : ` no longer points at ${here}.`];
+
+// When the panel tries again after a failed renewal, as the notice says
+// it. Home's "certificate not renewed" and the website's Overview say the
+// same sentences (home-model.test.mjs and site-page.test.mjs hold them).
+export const renewalRetry = "If it points elsewhere, point it here; the panel tries again within 6 hours.";
+export const folderRetry = "Then the panel tries again by itself, within a week.";
+
 // The panel's own lines about this domain's certificate from the last two
 // days: each starts "acme: " and the website's domain (internal/acme).
 export const renewalLogCommand = (domain: string) => `journalctl -u sifruno --since -2d | grep 'acme: ${domain}'`;
@@ -236,9 +253,9 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
   if (folderChanged) {
     return admin
       ? { why: "folder-changed", title, when: tries, cause: ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."],
-        next: ["Next step: fix the folder on the website's Settings tab."], go: { label: "Go to Settings", to: "settings" }, after: "Then the panel tries again by itself, within a week." }
+        next: ["Next step: fix the folder on the website's Settings tab."], go: { label: "Go to Settings", to: "settings" }, after: folderRetry }
       : { why: "folder-changed", title, when: tries, cause: ["The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."],
-        next: ["Next step: put the old public_html back in Files."], go: { label: "Go to Files", to: "files" }, after: `Then the panel tries again by itself, within a week. If you cannot put it back, contact ${hostLabel(hostName)}.` };
+        next: ["Next step: put the old public_html back in Files."], go: { label: "Go to Files", to: "files" }, after: `${folderRetry} If you cannot put it back, contact ${hostLabel(hostName)}.` };
   }
   const noValue = addressProblem(address, admin, hostName);
   const next: Words = canCheck
@@ -246,17 +263,16 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
     : noValue
       ? ["Next step: check that ", name, ` points at this server. ${noValue.why} ${noValue.next}`.trimEnd()]
       : ["Next step: check that ", name, " points at this server with the record below."];
-  const retry = "If it points elsewhere, point it here; the panel tries again within 6 hours.";
   return {
     why: "dns",
     title,
     when: copied ? `${ends} It is the certificate copied from the old server, and the panel has not replaced it yet.` : tries,
-    cause: ["The panel does not show why. The most common cause is that ", name, copied ? " still points at the old server." : " no longer points at this server."],
+    cause: renewalCause(domain, copied),
     next,
     go: { label: canCheck ? `Go to ${checkLabel}` : "Go to the record", to: "card" },
     ...(admin
-      ? { after: `${retry} If it already points here, something else stops the renewal; the panel's log on the server says what:`, command: renewalLogCommand(domain) }
-      : { after: `${retry} If it already points here, contact ${hostLabel(hostName)} now: only they can see why.` }),
+      ? { after: `${renewalRetry} If it already points here, something else stops the renewal; the panel's log on the server says what:`, command: renewalLogCommand(domain) }
+      : { after: `${renewalRetry} If it already points here, contact ${hostLabel(hostName)} now: only they can see why.` }),
   };
 }
 

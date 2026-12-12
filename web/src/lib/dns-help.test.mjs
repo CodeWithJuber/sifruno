@@ -115,6 +115,28 @@ test("the card also starts open once the certificate has missed its renewal: 14 
   assert.equal(dns.startsOpen({ https: { ...ends(60 * day), source: "copied" }, aliases: [] }, names, now), true);
 });
 
+// With certificates not set up on this server (certificatesNotSetUp in
+// site-domains-api.ts: an alias the certificate does not cover reads "off")
+// the panel cannot renew, so pointing the domain does not help: the card
+// starts closed for a renewal missed, or a certificate that ended. A website
+// with no certificate, or a copied one, still needs its domain pointed here
+// for visitors to reach it at all, so the card starts open as before.
+test("the card starts closed for a missed renewal when certificates are not set up on this server", () => {
+  const names = ["example.com"];
+  const off = [{ name: "www.example.com", https: "off" }];
+  for (const ms of [10 * day, 14 * day, 2 * 60 * 60 * 1000, -day]) {
+    assert.equal(dns.startsOpen({ https: ends(ms), aliases: off }, names, now, true), false, `${ms / day} days left, certificates off`);
+    assert.equal(dns.startsOpen({ https: ends(ms), aliases: off }, names, now, false), true, `${ms / day} days left, certificates on`);
+    assert.equal(dns.startsOpen({ https: ends(ms), aliases: off }, names, now), true, "certificates on unless the screen says otherwise");
+  }
+  assert.equal(dns.startsOpen({ https: { on: false, not_after: "" }, aliases: off }, names, now, true), true, "no certificate: the domain still has to point here");
+  assert.equal(dns.startsOpen({ https: { ...ends(10 * day), source: "copied" }, aliases: off }, names, now, true), true, "copied: the website moved, its domain has to point here");
+  assert.equal(dns.startsOpen({ https: ends(40 * day), aliases: off }, names, now, true), false);
+  // Domains and SSL tells it by the read's only sign, as the notice does.
+  const screen = read("../SiteDomains.tsx");
+  assert.match(screen, /startsOpen\(site, names, new Date\(\), certificatesNotSetUp\(site\)\)/);
+});
+
 test("renewal missed: on, ending within 14 days and not yet ended, as Home's certificate not renewed", () => {
   assert.deepEqual(dns.renewalMissed(ends(10 * day), now), { until: new Date(now.getTime() + 10 * day), daysLeft: 10 });
   assert.equal(dns.renewalMissed(ends(14 * day), now).daysLeft, 14);
@@ -132,10 +154,14 @@ test("renewal missed: the threshold is Home's and the website Overview's", () =>
   assert.equal(dns.renewalOverdueDays, 14);
   assert.equal(Number(/export const renewalOverdueDays = (\d+);/.exec(home)?.[1]), dns.renewalOverdueDays, "shell/home-model.ts renewalOverdueDays");
   assert.equal(Number(/export const certificateWarningDays = (\d+);/.exec(sitePage)?.[1]), dns.renewalOverdueDays, "site-page.ts certificateWarningDays");
-  // Home's item links to this tab.
-  assert.match(home, /certificate not renewed`, detail: `Ends \$\{day\(c\.until!\.toISOString\(\)\)\}`, action: \{ label: "Open Domains and SSL", to: sitePage\(c\.site, "domains"\) \}/);
-  // And says the panel renews certificates from 30 days before they end, as the notice does.
-  assert.match(sitePage, /The panel renews certificates 30 days before they end, so renewal has not worked yet\./);
+  // Home's item links to this tab, or to the website's Settings when its folder is the cause,
+  // and words the cause with this notice's own words (home-model.test.mjs holds the sentences).
+  assert.match(home, /certificate not renewed`[^\n]*action: folder \? \{ label: `Open \$\{siteTab\("settings"\)\.label\}`, to: sitePage\(c\.site, "settings"\) \} : \{ label: "Open Domains and SSL", to: sitePage\(c\.site, "domains"\) \}/);
+  assert.match(home, /import \{[^}]*renewalNotice[^}]*\} from "\.\.\/lib\/dns-help";/);
+  // The Overview cannot import this module (the tests that load site-page.ts
+  // do not give it one), so it keeps a copy that site-page.test.mjs holds
+  // equal to this notice's words, word for word.
+  assert.doesNotMatch(sitePage, /The panel renews certificates 30 days before they end/);
   // The Overview's checklist and header warn by one rule (renewalOverdue);
   // website-view.test.mjs holds it to renewalMissed at the edges.
   assert.match(sitePage, /export function renewalOverdue\(/);

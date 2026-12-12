@@ -23,6 +23,9 @@ const reasons = await import(reasonURL);
 const tools = await import(toolsURL);
 const websites = await import(websitesURL);
 const host = await import(hostURL);
+// Domains and SSL's notice (dns-help.ts renewalNotice), whose words the
+// Overview's HTTPS line keeps a copy of: held equal below.
+const dns = await import(moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(hostURL))));
 // state.ts holds the screens' hooks too; the checks need problemFrom only,
 // so React and the shell are stand-ins that are never called.
 const hooksURL = moduleURL("export const useCallback = (f) => f, useEffect = () => {}, useMemo = (f) => f(), useRef = (v) => ({ current: v }), useState = (v) => [v, () => {}];");
@@ -145,6 +148,60 @@ test("HTTPS: missing and expired are problems, near its end needs attention", ()
   assert.match(https({ on: true, not_after: "2026-12-08T10:00:00Z" }).detail, /14 days from now/);
   assert.equal(https({ on: true, not_after: "2026-12-07T22:00:00Z" }).state, "attention", "13.5 days left");
   assert.equal(https({ on: true, not_after: "2026-12-08T10:01:00Z" }).state, "ok", "a minute over 14 days");
+});
+
+// A certificate that missed its renewal says why, as Domains and SSL's
+// notice does (renewalNotice in dns-help.ts), word for word: the folder
+// when it was changed, with the step that fixes it (Settings for an admin,
+// Files for a customer); otherwise that the panel does not show why, the
+// most common cause, and that the panel tries again within 6 hours.
+// site-page.ts cannot import dns-help.ts (the tests that load it give it
+// no such module), so this test is what keeps the two the same.
+test("HTTPS: a renewal missed says why in Domains and SSL's words, for an admin and a customer", () => {
+  const ending = { on: true, not_after: "2026-12-01T10:00:00Z" };
+  const https = (change, restricted = false) => line(page.healthChecklist(site(change), ok, ok, now, restricted), "https");
+  const notice = (change) => dns.renewalNotice({ domain: "example.com", day: "unused", daysLeft: 7, copied: false, canCheck: false, address: { state: "unknown" }, admin: true, ...change });
+  const valid = `Valid until ${websites.dayLabel(new Date(ending.not_after))}, 7 days from now.`;
+  // Lower case after "Next step: " in the notice; a sentence of its own here.
+  const step = (words) => dns.plain(words).replace(/^Next step: (.)/, (_, c) => c.toUpperCase());
+  for (const restricted of [false, true]) {
+    const admin = !restricted;
+    const dnsLine = https({ https: ending }, restricted);
+    assert.deepEqual([dnsLine.state, dnsLine.fix], ["attention", "domains"]);
+    assert.equal(dnsLine.detail, `${valid} ${notice({ admin }).when.replace(/^It ends on unused, 7 days from now\. /, "")} ${dns.plain(notice({ admin }).cause)} ${dns.renewalRetry}`);
+    assert.equal(dnsLine.detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours.`);
+    const copied = https({ https: { ...ending, source: "copied" } }, restricted);
+    assert.equal(copied.detail, `${valid} ${notice({ admin, copied: true }).when.replace(/^It ends on unused, 7 days from now\. /, "")} ${dns.plain(notice({ admin, copied: true }).cause)} ${dns.renewalRetry}`);
+    assert.match(copied.detail, /still points at the old server\./);
+    const folder = https({ https: ending, site_folder_changed: true }, restricted);
+    const folderNotice = notice({ admin, folderChanged: true });
+    assert.equal(folder.state, "attention");
+    assert.equal(folder.fix, admin ? "settings" : "files");
+    assert.equal(folder.detail, `${valid} ${folderNotice.when.replace(/^It ends on unused, 7 days from now\. /, "")} ${dns.plain(folderNotice.cause)} ${step(folderNotice.next)} ${dns.folderRetry}`);
+    assert.ok(folderNotice.after.startsWith(dns.folderRetry));
+    assert.doesNotMatch(`${dnsLine.detail} ${folder.detail}`, /renews certificates 30 days before they end|renewal has not worked yet|every few hours/);
+  }
+  assert.equal(https({ https: ending, site_folder_changed: true }).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week.`);
+  assert.equal(https({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Put the old public_html back in Files. Then the panel tries again by itself, within a week.`);
+  // A customer is never sent to Settings, and nothing names the server's insides.
+  assert.doesNotMatch(https({ https: ending, site_folder_changed: true }, true).detail, /Settings|journalctl|on the server/);
+  // An expired certificate keeps its own words; the folder does not change them.
+  assert.match(https({ https: { on: true, not_after: "2026-11-20T00:00:00Z" }, site_folder_changed: true }).detail, /^The certificate expired on /);
+});
+
+// Backups run every night, so a last backup older than recentBackupHours
+// means nights were missed. One rule for the Overview, its header light,
+// the Backups page and Home.
+test("a backup more than 48 hours old: whole days since it, by one rule", () => {
+  const hour = 60 * 60 * 1000;
+  assert.equal(page.recentBackupHours, 48);
+  for (const [age, days] of [[0, undefined], [47 * hour, undefined], [48 * hour, undefined], [48 * hour + 60_000, 2], [72 * hour, 3], [95 * hour, 3], [10 * 24 * hour, 10]]) {
+    assert.equal(page.backupDaysOld(now.getTime() - age, now), days, `${age / hour} hours`);
+  }
+  assert.equal(page.backupDaysOld(Number.NaN, now), undefined);
+  assert.equal(page.lastBackupAge(1, "24 Nov 2026, 02:31"), "The last backup is 1 day old, 24 Nov 2026, 02:31.");
+  assert.equal(page.lastBackupAge(3, "21 Nov 2026, 02:31"), "The last backup is 3 days old, 21 Nov 2026, 02:31.");
+  assert.equal(page.notBackedUpFor, "not backed up for over 2 days");
 });
 
 test("renewal overdue: more than 0 and at most 14 days left", () => {

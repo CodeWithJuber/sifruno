@@ -48,6 +48,26 @@ test("the certificate light says until when, and warns when renewal is late", ()
   assert.equal(view.certificateFact({ on: true }, now).text, "HTTPS");
 });
 
+// Home names a website with no backup by the same rule as this light
+// (shell/home-model.ts), so isNew is shared: a website made less than
+// recentBackupHours ago has had no night yet. The light warns of an old
+// backup by site-page.ts's backupDaysOld, as the checklist, the Backups
+// page and Home do.
+test("a new website, and an old backup, by the rules Home shares", () => {
+  const hour = 60 * 60 * 1000;
+  for (const [age, fresh] of [[0, true], [47 * hour, true], [48 * hour - 1000, true], [48 * hour, false], [72 * hour, false]]) {
+    assert.equal(view.isNew(new Date(now.getTime() - age).toISOString(), now), fresh, `${age / hour} hours`);
+  }
+  assert.equal(view.isNew(undefined, now), false);
+  assert.equal(view.isNew("not a date", now), false);
+  for (const age of [47 * hour, 48 * hour, 48 * hour + 60_000, 100 * hour]) {
+    const at = new Date(now.getTime() - age).toISOString();
+    const fact = view.backupFact(backups({ snapshots: [snapshot(at)] }), false, now);
+    assert.equal(fact.tone === "attention", page.backupDaysOld(Date.parse(at), now) !== undefined, `${age / hour} hours`);
+  }
+  assert.equal(view.noBackupYet, "There is no backup of the website yet.");
+});
+
 test("the backup light says when the website was last backed up, or why not", () => {
   assert.equal(view.backupFact(undefined, false, now).text, "Reading backups");
   assert.equal(view.backupFact(undefined, true, now).text, "Backups not read");

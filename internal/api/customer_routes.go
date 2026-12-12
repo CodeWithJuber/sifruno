@@ -113,6 +113,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/always-https":                    ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/dns-check":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/php":                             adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/disk":                            adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/php-settings":                     ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/php-settings":                    adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/state":                           adminOnly,

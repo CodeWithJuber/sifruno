@@ -326,6 +326,78 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 	}
 }
 
+func TestWebsiteDiskIncreaseKeepsPHP(t *testing.T) {
+	f, _, broker, _, site := actionsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	path := "/api/v1/websites/sites/" + site.AccountID
+	before := decodeDetail(t, websiteRequest(f.handler, "GET", path, nil, cookie, ""))
+	body := map[string]any{"quota_mib": 1048576, "expected_revision": site.Revision}
+	got := decodeDetail(t, websiteRequest(f.handler, "POST", path+"/disk", body, cookie, csrf))
+	before.QuotaMiB, before.Revision = 1048576, site.Revision+1
+	if !reflect.DeepEqual(got, before) {
+		t.Fatalf("updated detail %+v, want %+v", got, before)
+	}
+	if read := decodeDetail(t, websiteRequest(f.handler, "GET", path, nil, cookie, "")); !reflect.DeepEqual(read, got) {
+		t.Fatalf("read after increase %+v", read)
+	}
+	if w := websiteRequest(f.handler, "POST", path+"/disk", body, cookie, csrf); w.Code != 409 || problemDetail(t, w) != websiteStale {
+		t.Fatalf("stale request: %d %s", w.Code, w.Body)
+	}
+	want := fmt.Sprintf(`web %s php=8.3 quota=1048576 rev=%d reason="Disk quota increased on the website's page" actor=local-operator`, site.AccountID, site.Revision)
+	if !slices.Equal(broker.changes, []string{want}) {
+		t.Fatalf("broker changes %q", broker.changes)
+	}
+}
+
+func TestWebsiteDiskRefusesInvalidChanges(t *testing.T) {
+	f, _, broker, _, site := actionsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	for _, body := range []map[string]any{
+		{"quota_mib": 63, "expected_revision": site.Revision},
+		{"quota_mib": 1048577, "expected_revision": site.Revision},
+		{"quota_mib": 64, "expected_revision": site.Revision},
+		{"quota_mib": 1024, "expected_revision": site.Revision},
+		{"quota_mib": 2048, "expected_revision": 0},
+		{"quota_mib": 2048.5, "expected_revision": site.Revision},
+		{"quota_mib": 2048, "expected_revision": site.Revision, "php_version": "8.2"},
+	} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "disk"), body, cookie, csrf); w.Code != 422 {
+			t.Errorf("%v: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if len(broker.changes) != 0 {
+		t.Fatalf("unexpected changes %q", broker.changes)
+	}
+}
+
+func TestWebsiteDiskRequiresActiveConfiguredSite(t *testing.T) {
+	f, _, broker, _, site := actionsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	body := map[string]any{"quota_mib": 2048, "expected_revision": site.Revision}
+	for _, test := range []struct {
+		state, php    string
+		quota, status int
+	}{
+		{"suspended", "8.3", 1024, 409},
+		{"recovery_required", "8.3", 1024, 503},
+		{"active", "", 1024, 503},
+		{"active", "9.9", 1024, 503},
+		{"active", "8.3", 63, 503},
+		{"active", "8.3", 0, 503},
+	} {
+		broker.change(site.AccountID, func(account *hostaccounts.Account) {
+			account.State = test.state
+			account.Web = hostaccounts.WebState{PHPVersion: test.php, QuotaMiB: test.quota}
+		})
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "disk"), body, cookie, csrf); w.Code != test.status {
+			t.Fatalf("%+v: %d %s", test, w.Code, w.Body)
+		}
+	}
+	if got := decodeDetail(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, "")); got.QuotaMiB != 0 || len(broker.changes) != 0 {
+		t.Fatalf("quota %d, changes %q", got.QuotaMiB, broker.changes)
+	}
+}
+
 func TestWebsitesListJoinsBrokerAndJobs(t *testing.T) {
 	f, runner, broker := sitesFixture(t)
 	first := makeSite(t, runner, "first.example", "8.2")

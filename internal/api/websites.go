@@ -192,6 +192,10 @@ type websitePHPInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsitePHPBody
 }
+type websiteDiskInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteDiskBody
+}
 type websiteStateInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsiteStateBody
@@ -252,15 +256,14 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
 	phpRoot = olsweb.ServerRoot
 )
 
-// websiteAction names the site action a path is for: "php", "state",
-// "folder", "delete", or "" for any other path.
+// websiteAction names the site action a path is for, or "" for any other path.
 func websiteAction(path string) string {
 	if m := websiteActionPath.FindStringSubmatch(path); m != nil {
 		return m[1]
@@ -318,7 +321,7 @@ func installedPHP() []string {
 	return out
 }
 
-// registerWebsites adds the Websites list's reads and the site page's four
+// registerWebsites adds the Websites list's reads and the site page's
 // changes. They sit under /api/v1/websites/, so the wizard's admission
 // applies: an admin session, and for a change also Origin and CSRF.
 func registerWebsites(a huma.API, o Options) {
@@ -388,6 +391,23 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "The web server's configuration test failed with PHP "+version+", so the site kept PHP "+account.Web.PHPVersion+". PHP "+version+" may not be installed on this server.")
 		}
 		site.PHPVersion, site.Revision = res.Web.PHPVersion, res.Account.Revision
+		return detail(ctx, site, res.Web.QuotaMiB), nil
+	})
+	huma.Register(a, change("set-website-disk", "disk"), func(ctx context.Context, in *websiteDiskInput) (*websiteOutput, error) {
+		site, account, err := findWebsite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if site.State == partlyDeleted {
+			return nil, huma.Error409Conflict(websitePartly)
+		}
+		ctx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
+		defer cancel()
+		res, err := increaseWebsiteDisk(ctx, o, account, in.Body)
+		if err != nil {
+			return nil, err
+		}
+		site.Revision = res.Account.Revision
 		return detail(ctx, site, res.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("set-website-state", "state"), func(ctx context.Context, in *websiteStateInput) (*websiteOutput, error) {

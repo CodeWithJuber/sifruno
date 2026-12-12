@@ -604,17 +604,26 @@ test("a customer's website whose last backup succeeded more than 2 days ago is n
   assert.equal(backupItem(noTab, 2).action, undefined);
 });
 
-test("a customer's website that was never backed up is named once it is no longer new; only its host can set up backups", () => {
+// Finding 4: the list's last_backup is the panel's own record of its backup
+// jobs and "says nothing of the backups kept there" (Website.LastBackup in
+// internal/api/websites.go), so Home says what it knows: no record of a
+// backup. The website's Backups tab lists the backups kept; a customer
+// looks there, and contacts its host when none is listed.
+test("a customer's website the panel has no backup record of is named once it is no longer new; its Backups tab says whether any is kept", () => {
   const none = (n, domain, change = {}) => own(n, domain, { last_backup: undefined, ...change });
   const m = customer([worked(1, "bakery.example.com"), none(3, "cafe.example.com")]);
   assert.deepEqual(m.attention.map((a) => a.id), [`backup-${id(3)}`]);
   const item = backupItem(m, 3);
   assert.equal(item.tone, "warning");
   assert.equal(item.title, "cafe.example.com: no backup yet");
-  assert.equal(item.detail, "There is no backup of the website yet. If something goes wrong, there is nothing to restore.");
-  assert.ok(item.detail.startsWith(view.noBackupYet), "website-view.ts's words");
-  assert.equal(item.next, "Only your host can set up backups for this website. Contact your host.");
+  assert.equal(item.detail, "The panel has no record of a backup of it.");
+  assert.equal(item.detail, view.noBackupRecord, "website-view.ts's words");
+  assert.doesNotMatch(`${item.detail} ${item.next}`, /nothing to restore|There is no backup|Only your host can set up backups/);
+  assert.equal(item.next, "Check its Backups tab. If no backup is listed there, contact your host.");
   assert.deepEqual(item.action, { label: "Open Backups", to: tabs(3)[2] });
+  // Without the Backups tab's route: who to ask.
+  const noTab = customer([none(3, "cafe.example.com")], { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/backups" });
+  assert.deepEqual([backupItem(noTab, 3).action, backupItem(noTab, 3).next], [undefined, "Ask your host whether it is backed up."]);
   assert.equal(m.allClear, false);
   // Backup storage not set up: every website is named, not "Nothing needs attention".
   const off = customer([none(1, "bakery.example.com"), none(2, "shop.example.com")]);
@@ -627,7 +636,7 @@ test("a customer's website that was never backed up is named once it is no longe
   assert.deepEqual(customer([none(4, "new.example.com", { created_at: "2026-11-29T11:59:00Z" })]).attention.map((a) => a.id), [`backup-${id(4)}`]);
   // The host by its name, in every sentence.
   const named = backupItem(customer([none(3, "cafe.example.com")], { hostName: "HostLelo" }), 3);
-  assert.equal(named.next, "Only HostLelo (your host) can set up backups for this website. Contact HostLelo (your host).");
+  assert.equal(named.next, "Check its Backups tab. If no backup is listed there, contact HostLelo (your host).");
   // A failed last backup keeps its own item; a partly deleted website has none.
   assert.equal(backupItem(customer([failing(3, "cafe.example.com")]), 3).title, "cafe.example.com: the last backup failed");
 });
@@ -664,9 +673,12 @@ test("Home, the website Overview and the Backups page name the same old backups,
 // ---- A certificate not renewed: why, in Domains and SSL's words ----------------------
 //
 // Home names the cause the website's Domains and SSL tab names
-// (renewalNotice in dns-help.ts): the website's folder when it was changed,
-// otherwise that the panel does not show why and DNS is the most common
-// cause. Certificates not set up on the server cannot be told from the list.
+// (renewalNotice in dns-help.ts): certificates not set up on this server,
+// when any website's alias says so; the website's folder when it was
+// changed; otherwise that the panel does not show why and DNS is the most
+// common cause. Home lists a certificate not renewed only for a website
+// that runs, so a suspended one, which the panel does not renew, is not
+// among them.
 
 const renewal = (change = {}) => dns.renewalNotice({ domain: "forge.example.com", day: "10 Dec 2026", daysLeft: 9, copied: false, canCheck: false, address: { state: "unknown" }, admin: false, ...change });
 
@@ -678,7 +690,7 @@ test("a customer's certificate not renewed: the most common cause, where to chec
   assert.equal(item.detail, `It ends ${dateOf("2026-12-10T00:00:00Z")}. The panel does not show why. The most common cause is that forge.example.com no longer points at your website.`);
   assert.deepEqual(renewal().cause, dns.renewalCause("forge.example.com", false), "the tab's notice says it with renewalCause");
   assert.ok(item.detail.endsWith(dns.plain(dns.renewalCause("forge.example.com", false, "your website"))), "the notice's cause");
-  assert.equal(item.next, "Check in Domains and SSL that forge.example.com still points at your website. If it points elsewhere, point it here; the panel tries again within 6 hours. If it already points here, contact your host now: only they can see why.");
+  assert.equal(item.next, "Check in Domains and SSL that forge.example.com still points at your website. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact your host now: only they can see why.");
   assert.ok(item.next.endsWith(renewal().after), "the notice's next words");
   assert.deepEqual(item.action, { label: "Open Domains and SSL", to: tabs(8)[3] });
   assert.doesNotMatch(`${item.detail} ${item.next}`, /a month before|every few hours|within a day|this server/);
@@ -693,29 +705,34 @@ test("a customer's certificate not renewed: the most common cause, where to chec
   assert.equal(noTab.attention.find((a) => a.id === `cert-${id(8)}`).next, "Contact your host.");
 });
 
-test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, and public_html goes back in Files", () => {
+// Finding 7: Files does not rename, delete or change the permissions of
+// public_html (lockedFile in internal/api/website_files.go), and only an
+// admin can use the folder as it is now, so a customer is told to contact
+// its host and what to tell them, with no Files link, as the folder's own
+// item gives none.
+test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, and its host is told", () => {
   const m = customer([own(6, "atelier.example.com", { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } })]);
   const item = m.attention.find((a) => a.id === `cert-${id(6)}`);
   assert.equal(item.tone, "warning");
   assert.equal(item.detail, `It ends ${dateOf("2026-12-10T00:00:00Z")}. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.`);
   assert.ok(item.detail.endsWith(dns.plain(renewal({ folderChanged: true }).cause)));
-  assert.equal(item.next, "Next step: put the old public_html back in Files. Then the panel tries again by itself, within a week. If you cannot put it back, contact your host.");
+  assert.equal(item.next, "Next step: contact your host before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week.");
   assert.equal(item.next, `${dns.plain(renewal({ folderChanged: true }).next)} ${renewal({ folderChanged: true }).after}`);
-  assert.deepEqual(item.action, { label: "Open Files", to: tabs(6)[0] });
-  assert.doesNotMatch(`${item.detail} ${item.next}`, /points at|6 hours|Settings/);
-  // The folder's own item is still there, first.
+  assert.equal(item.action, undefined, "no Files link");
+  assert.doesNotMatch(`${item.detail} ${item.next}`, /points at|6 hours|Settings|\bFiles\b/);
+  // The folder's own item is still there, first, with no Files link either.
   assert.deepEqual(m.attention.map((a) => a.id), [`folder-${id(6)}`, `cert-${id(6)}`]);
-  // Without Files: who to ask.
-  const noFiles = customer([own(6, "atelier.example.com", { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } })], { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/files" });
-  const without = noFiles.attention.find((a) => a.id === `cert-${id(6)}`);
-  assert.deepEqual([without.action, without.next], [undefined, "Contact your host."]);
+  assert.equal(m.attention[0].action, undefined);
+  // The host by its name.
+  const named = customer([own(6, "atelier.example.com", { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } })], { hostName: "HostLelo" }).attention.find((a) => a.id === `cert-${id(6)}`);
+  assert.match(named.next, /^Next step: contact HostLelo \(your host\) before then, and tell them/);
 });
 
 test("the admin's certificate not renewed: the folder is the cause when it changed, with the website's Settings; otherwise DNS, with Domains and SSL", () => {
   const ending = { https: { on: true, not_after: "2026-12-10T00:00:00Z" } };
   const dnsItem = home.homeModel({ ...ready, websites: ok([site(3, ending)]) }).attention.find((a) => a.id === `cert-${id(3)}`);
   assert.equal(dnsItem.title, "site3.example.com: certificate not renewed");
-  assert.equal(dnsItem.detail, `Ends ${dateOf("2026-12-10T00:00:00Z")}. The panel does not show why. The most common cause is that site3.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours.`);
+  assert.equal(dnsItem.detail, `Ends ${dateOf("2026-12-10T00:00:00Z")}. The panel does not show why. The most common cause is that site3.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate.`);
   assert.ok(dnsItem.detail.includes(dns.plain(renewal({ domain: "site3.example.com", admin: true }).cause)));
   assert.ok(renewal({ admin: true }).after.startsWith(dns.renewalRetry), "the notice's own retry sentence");
   assert.ok(dnsItem.detail.endsWith(dns.renewalRetry));
@@ -728,6 +745,83 @@ test("the admin's certificate not renewed: the folder is the cause when it chang
   for (const item of [dnsItem, folder]) assert.doesNotMatch(item.detail, /a month before|every few hours|within a day/);
 });
 
+// Finding 1: with no --acme-email the panel has no certificate manager
+// (cmd/sifruno/main.go) and never renews; a certificate copied from an old
+// server is "not renewed here" (internal/wizard/migrate.go). The list says
+// so only through an alias with https "off" (websiteAliases in
+// internal/api/websites_domains.go), and the setting is the server's, so
+// Home asks it of every website it lists: one website's alias tells it for
+// all. Where no website has such an alias, Home cannot tell, and keeps the
+// most common cause.
+const offAlias = [{ name: "www.example.net", https: "off" }];
+test("the admin's certificate not renewed: certificates not set up on this server are the cause, for every website, when any website's alias says so", () => {
+  const ending = { https: { on: true, not_after: "2026-12-10T00:00:00Z" } };
+  // The website whose certificate ends has no alias; another website's alias says "off".
+  const m = home.homeModel({ ...ready, websites: ok([site(3, ending), site(4, { aliases: offAlias })]) });
+  const item = m.attention.find((a) => a.id === `cert-${id(3)}`);
+  const notice = renewal({ domain: "site3.example.com", admin: true, certificatesOff: true });
+  assert.equal(item.title, "site3.example.com: certificate not renewed");
+  assert.equal(item.detail, `Ends ${dateOf("2026-12-10T00:00:00Z")}. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself.`);
+  assert.equal(item.detail, `Ends ${dateOf("2026-12-10T00:00:00Z")}. ${dns.plain(notice.cause)} ${dns.plain(notice.next)}`);
+  // Domains and SSL shows the installer's command (the notice's after and command).
+  assert.deepEqual(item.action, { label: "Open Domains and SSL", to: `/websites/sites/${id(3)}/domains` });
+  assert.doesNotMatch(item.detail, /6 hours|most common cause|points at|Settings/);
+  // The folder changed as well: certificates being off is still the cause.
+  const folder = home.homeModel({ ...ready, websites: ok([site(3, { ...ending, site_folder_changed: true, aliases: offAlias })]) }).attention.find((a) => a.id === `cert-${id(3)}`);
+  assert.match(folder.detail, /Certificates are not set up on this server/);
+  assert.deepEqual(folder.action, { label: "Open Domains and SSL", to: `/websites/sites/${id(3)}/domains` });
+  // No website has an alias that says so: it cannot be told, and the most common cause stays.
+  for (const aliases of [[], [{ name: "www.site4.example.com", https: "on" }]]) {
+    const dnsItem = home.homeModel({ ...ready, websites: ok([site(3, ending), site(4, { aliases })]) }).attention.find((a) => a.id === `cert-${id(3)}`);
+    assert.match(dnsItem.detail, /The most common cause is that site3\.example\.com no longer points at this server\./, JSON.stringify(aliases));
+  }
+});
+
+test("a customer's certificate not renewed: certificates not set up, said of its website's server, and only its host can act", () => {
+  const ending = { https: { on: true, not_after: "2026-12-10T00:00:00Z" } };
+  const m = customer([own(8, "forge.example.com", ending), own(9, "deli.example.com", { aliases: offAlias })]);
+  const item = m.attention.find((a) => a.id === `cert-${id(8)}`);
+  assert.equal(item.title, "forge.example.com: certificate not renewed");
+  // The notice's words; Home names no server, so "this server" is "your website's server".
+  assert.equal(item.detail, `It ends ${dateOf("2026-12-10T00:00:00Z")}. Certificates are not set up on your website's server, so the panel cannot renew it.`);
+  assert.equal(dns.certificatesOffCause(), dns.plain(renewal({ certificatesOff: true }).cause));
+  assert.ok(item.detail.endsWith(dns.certificatesOffCause("your website's server")));
+  assert.equal(item.next, "Contact your host before then. Only your host can set up certificates on your website's server.");
+  assert.equal(`Next step: ${dns.certificatesOffContact()}`, dns.plain(renewal({ certificatesOff: true }).next), "the notice's step");
+  assert.equal(item.action, undefined, "only its host can act: no link");
+  assert.doesNotMatch(words(m), adminScreens);
+  assert.doesNotMatch(`${item.detail} ${item.next}`, /6 hours|most common cause|points at|install/);
+  const named = customer([own(8, "forge.example.com", { ...ending, aliases: offAlias })], { hostName: "HostLelo" }).attention.find((a) => a.id === `cert-${id(8)}`);
+  assert.equal(named.next, "Contact HostLelo (your host) before then. Only HostLelo (your host) can set up certificates on your website's server.");
+  // No alias that says so: the most common cause stays.
+  assert.match(customer([own(8, "forge.example.com", ending)]).attention[0].detail, /The most common cause is that forge\.example\.com no longer points at your website\./);
+});
+
+// Finding 5: the nightly backup takes only active and suspended websites
+// (liveSites in internal/sitebackups/manager.go), and Back up now answers
+// 503 for a hosting account that needs a check (backupReadySite in
+// internal/api/backups.go), so "Back it up from its Backups tab" cannot be
+// done for it: Home leaves it out of the old and missing backups. It has
+// its own item ("needs repair", "needs a check").
+test("a website that needs a check is not named for its backup: the nightly backup skips it and Back up now refuses it", () => {
+  const old = { last_backup: { ...lastNight, finished_at: "2026-11-25T02:31:00Z" } };
+  for (const change of [old, { last_backup: undefined }]) {
+    const m = home.homeModel({ ...ready, websites: ok([site(1), site(2, { state: "recovery_required", ...change })]) });
+    assert.deepEqual(idsOf(m).filter((key) => key.startsWith("backup")), [], JSON.stringify(change));
+    assert.ok(idsOf(m).includes(`site-${id(2)}`), "its own item");
+    assert.equal(home.backupAge(site(2, { state: "recovery_required", ...change }), now), undefined);
+    const c = customer([own(2, "cafe.example.com", { state: "recovery_required", ...change })]);
+    assert.deepEqual(c.attention.map((a) => a.id), [`check-${id(2)}`], JSON.stringify(change));
+  }
+  // Active and suspended websites are backed up every night, so they are named.
+  for (const state of ["active", "suspended"]) {
+    assert.equal(home.backupAge(site(2, { state, ...old }), now)?.state, "old", state);
+    assert.equal(home.backupAge(site(2, { state, last_backup: undefined }), now)?.state, "none", state);
+  }
+  // A state the panel does not know is not one the nightly backup takes.
+  assert.equal(home.backupAge(site(2, { state: "something_new", ...old }), now), undefined);
+});
+
 test("the admin's Home names websites not backed up for over 2 days, and never backed up, while backup storage is set up", () => {
   const old = (n, finished = "2026-11-28T02:31:00Z") => site(n, { last_backup: { ...lastNight, finished_at: finished } });
   const never = (n, change = {}) => site(n, { last_backup: undefined, ...change });
@@ -738,7 +832,7 @@ test("the admin's Home names websites not backed up for over 2 days, and never b
   assert.equal(oldItem.detail, `The last backup is 3 days old, ${backupsApi.formatWhen("2026-11-28T02:31:00Z")}. Back it up from its Backups tab.`);
   assert.deepEqual(oldItem.action, { label: "Open its Backups tab", to: `/websites/sites/${id(2)}/backups` });
   assert.equal(neverItem.title, "site3.example.com: no backup yet");
-  assert.equal(neverItem.detail, "There is no backup of the website yet. Back it up from its Backups tab.");
+  assert.equal(neverItem.detail, "The panel has no record of a backup of it. Back it up from its Backups tab.");
   assert.deepEqual(neverItem.action, { label: "Open its Backups tab", to: `/websites/sites/${id(3)}/backups` });
   assert.equal(m.allClear, false);
   // Several: one item each, named as the Backups page names them, with that page.

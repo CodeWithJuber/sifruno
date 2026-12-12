@@ -1,5 +1,6 @@
 // Package alerts tells the admin when the server needs attention. The panel
-// runs a fixed list of checks every few minutes (a volume nearly full, a
+// runs a fixed list of checks every few minutes (a stopped hosting
+// service, a volume nearly full, a
 // website near or at its own disk limit, a website's certificate about to
 // end, a website's last backup failed, a hosting account that needs a
 // check, the last restore test failed), keeps what it found for Settings,
@@ -23,12 +24,15 @@ import (
 
 // The kinds of check, which are also the first part of a finding's key.
 const (
-	KindDisk        = "disk"
-	KindCertificate = "certificate"
-	KindBackup      = "backup"
-	KindWebsiteDisk = "website-disk"
-	KindRecovery    = "recovery"
-	KindRestoreTest = "restore-test"
+	KindDisk            = "disk"
+	KindCertificate     = "certificate"
+	KindBackup          = "backup"
+	KindWebsiteDisk     = "website-disk"
+	KindRecovery        = "recovery"
+	KindRestoreTest     = "restore-test"
+	KindWebService      = "web-service"
+	KindDatabaseService = "database-service"
+	KindBrokerService   = "broker-service"
 )
 
 // The thresholds, as the Settings page states them. WebsiteDiskNearPercent

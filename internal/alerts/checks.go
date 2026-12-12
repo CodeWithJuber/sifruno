@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"time"
 
 	"sifruno/internal/hostaccounts"
@@ -25,6 +26,58 @@ type Check interface {
 // ErrUnavailable: the check's source is not set up on this panel (a nil
 // option), or not ready yet.
 var ErrUnavailable = errors.New("alerts: the check's source is unavailable")
+
+// ServiceMonitor reads the same cached inventory as Server health.
+type ServiceMonitor interface {
+	Services() serverinfo.Services
+}
+
+type serviceCheck struct {
+	monitor             ServiceMonitor
+	kind, title, impact string
+	units               []string
+}
+
+// Each service has its own kind so an incomplete inventory keeps only
+// that service's previous finding, without delaying other recoveries.
+func ServiceChecks(monitor ServiceMonitor) []Check {
+	return []Check{
+		serviceCheck{monitor, KindWebService, "OpenLiteSpeed has stopped", "Websites may not load.", []string{"lshttpd.service", "lsws.service", "openlitespeed.service"}},
+		serviceCheck{monitor, KindDatabaseService, "MariaDB has stopped", "Websites that use a database may not load.", []string{"mariadb.service", "mysqld.service", "mysql.service"}},
+		serviceCheck{monitor, KindBrokerService, "The Sifruno broker has stopped", "The panel cannot change hosting accounts or website files.", []string{"sifruno-broker.service"}},
+	}
+}
+
+func (c serviceCheck) Kind() string { return c.kind }
+
+func (c serviceCheck) Run(_ context.Context, _ time.Time) ([]Finding, error) {
+	if c.monitor == nil {
+		return nil, ErrUnavailable
+	}
+	sample := c.monitor.Services()
+	if !sample.Available || sample.Manager != "systemd" {
+		return nil, ErrUnavailable
+	}
+	var stopped string
+	for _, unit := range sample.Items {
+		if !slices.Contains(c.units, unit.Name) {
+			continue
+		}
+		switch unit.Status {
+		case "running":
+			return nil, nil
+		case "stopped":
+			stopped = unit.Name
+		}
+	}
+	if stopped == "" {
+		return nil, ErrUnavailable
+	}
+	return []Finding{{
+		Key: c.kind + ":stopped", Kind: c.kind, Title: c.title,
+		Detail: c.impact + " Check " + stopped + " in Server health and review its log on the server.",
+	}}, nil
+}
 
 // ---- Disk -------------------------------------------------------------------
 

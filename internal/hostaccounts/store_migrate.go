@@ -839,7 +839,9 @@ func (s *store) planCron(ctx context.Context, m migrationRecord, plan *Migration
 // folder, scans them and converts their access rules. Only a Native site,
 // converted rules included, may go live on OpenLiteSpeed; the panel refuses
 // the others (README, Migration). src is set for a site on another Linux
-// server, whose files are its document root.
+// server, whose files are its document root. A cPanel site's folders keep
+// none of their .htaccess PHP lines, which the plan names
+// (cpanelFolderPHPNotes).
 func (s *store) planTier(ctx context.Context, m migrationRecord, home string, src *serverSource, plan *MigrationPlan) error {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
@@ -870,6 +872,8 @@ func (s *store) planTier(ctx context.Context, m migrationRecord, home string, sr
 	conv := htaccess.ConvertSite(site)
 	if src != nil {
 		plan.NotCarried = append(plan.NotCarried, serverPHPSettings(&conv, site, src.site)...)
+	} else if conv.Native {
+		plan.NotCarried = append(plan.NotCarried, cpanelFolderPHPNotes(conv.FolderLines)...)
 	}
 	plan.Tier, plan.TierCauses = string(htaccess.VerdictNative), []string{}
 	if !conv.Native {
@@ -891,6 +895,30 @@ func (s *store) planTier(ctx context.Context, m migrationRecord, home string, sr
 		plan.TierWarnings = tierWarnings(conv, plan.PHPSource)
 	}
 	return nil
+}
+
+// cpanelFolderPHP is why a move from cPanel, over its API or from its
+// backup file, carries no php_value or php_flag line of a folder's
+// .htaccess: cPanel runs a website's PHP with one of several handlers, of
+// which Apache's PHP module (DSO), mod_lsapi and LiteSpeed apply such a
+// line to its folder and PHP-FPM, CGI, FastCGI and suPHP do not (Apache
+// with no module that reads the line answers the folder with an error),
+// and the move does not read which handler ran the website. The root
+// .htaccess's lines carry for the whole site all the same (ConvertSite).
+const cpanelFolderPHP = "cPanel runs a website's PHP with one of several handlers: Apache's PHP module (DSO), mod_lsapi and LiteSpeed apply such lines to the folder, and PHP-FPM, CGI, FastCGI and suPHP do not. Sifruno does not read which handler ran this website, so whether they applied is not known. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
+
+// cpanelFolderPHPNotes names a cPanel site's folder .htaccess PHP lines
+// in the plan, one note for each file (htaccess.FolderPHPFileNotes).
+func cpanelFolderPHPNotes(lines []htaccess.FolderPHPLine) []sitemodel.Item {
+	var items []sitemodel.Item
+	for _, n := range htaccess.FolderPHPFileNotes(lines, cpanelFolderPHP) {
+		item := sitemodel.Item{Part: "php", Text: n.Text}
+		if n.File != "" {
+			item.Where = fmt.Sprintf("%s line %d", n.File, n.Line)
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 // maxTierLines bounds each list of lines the plan carries.

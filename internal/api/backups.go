@@ -25,6 +25,7 @@ type BackupStorage struct {
 	PasswordSaved          bool                      `json:"password_saved" doc:"The admin confirmed saving the repository password. Until then a signed-in admin can show it again."`
 	NightlyAt              string                    `json:"nightly_at" doc:"When the nightly backup of every site starts, HH:MM in the server's timezone."`
 	Timezone               string                    `json:"timezone"`
+	LastNightlyStartedAt   *time.Time                `json:"last_nightly_started_at" doc:"When the last nightly backup that ran with backup storage set up and finished began, RFC 3339: the moment it first listed the websites, at or after nightly_at on the server's clock that night. Null until such a night has finished: a night without backup storage backs up nothing. Whether a website waits for its first nightly backup is its own waits_first_nightly."`
 	LastDrill              *sitebackups.RestoreDrill `json:"last_drill"`
 	LastPrune              *sitebackups.BackupPrune  `json:"last_prune"`
 	Websites               []WebsiteLastBackup       `json:"websites" nullable:"false" doc:"Each website with its last backup: failed first, then never backed up, then succeeded, each by domain. Read from the panel's own record of its backup jobs, never from the backup storage. Empty when websites_error says why the websites could not be read."`
@@ -77,6 +78,9 @@ type SiteBackups struct {
 	Revision   uint64 `json:"revision" doc:"The hosting account's revision. A restore sends it back as expected_revision."`
 	NightlyAt  string `json:"nightly_at"`
 	Timezone   string `json:"timezone"`
+	// WaitsFirstNightly is this website's alone (sitebackups.Manager): its
+	// customer reads this answer too.
+	WaitsFirstNightly bool `json:"waits_first_nightly" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the account service reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come."`
 	sitebackups.Site
 	Snapshots               []hostaccounts.Snapshot `json:"snapshots" doc:"The site's backups, newest first."`
 	SnapshotsError          string                  `json:"snapshots_error" doc:"Why the list could not be read, or empty."`
@@ -196,7 +200,7 @@ func registerSiteBackups(a huma.API, o Options) {
 			return BackupStorage{}, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
 		}
 		server := o.Backups.Server()
-		out := BackupStorage{Ready: status.Ready, PublicKey: status.PublicKey, Configured: status.Configured, PasswordSaved: status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastDrill: server.LastDrill, LastPrune: server.LastPrune}
+		out := BackupStorage{Ready: status.Ready, PublicKey: status.PublicKey, Configured: status.Configured, PasswordSaved: status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune}
 		if t := status.Target; t != nil {
 			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}
 		}
@@ -229,8 +233,11 @@ func registerSiteBackups(a huma.API, o Options) {
 		}
 		out, err := storage(ctx)
 		if err != nil {
-			// The target is saved; show what the broker answered.
-			out = BackupStorage{Ready: res.Status.Ready, PublicKey: res.Status.PublicKey, Configured: true, PasswordSaved: res.Status.PasswordSaved}
+			// The target is saved; show what the broker answered, and the
+			// panel's own schedule and results (no last nightly here would
+			// read as none yet).
+			server := o.Backups.Server()
+			out = BackupStorage{Ready: res.Status.Ready, PublicKey: res.Status.PublicKey, Configured: true, PasswordSaved: res.Status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune}
 			out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
 		}
 		if t := res.Status.Target; t != nil {
@@ -282,7 +289,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		// as an admin: a failure in plain words, the admin's step and the
 		// internal names in detail, for Technical details.
 		jobs.LastBackup, jobs.LastRestore = sitebackups.WebsiteResult(jobs.LastBackup), sitebackups.WebsiteResult(jobs.LastRestore)
-		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
+		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, WaitsFirstNightly: o.Backups.WaitsFirstNightly(account, time.Now()), Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
 		if status.Configured {
 			list, cancel := context.WithTimeout(ctx, backupListWait)
 			defer cancel()

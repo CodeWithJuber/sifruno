@@ -18,6 +18,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"sifruno/internal/acme"
 	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/sitebackups"
@@ -264,6 +265,15 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 			}
 		}
 		delete(item, "last_backup")
+	}
+	// waits_first_nightly is in the list where last_backup can be (the
+	// panel runs with backups, and the website is not partly deleted): a
+	// boolean.
+	if raw, ok := item["waits_first_nightly"]; ok {
+		if string(raw) != "true" && string(raw) != "false" {
+			t.Fatalf("waits_first_nightly %s", raw)
+		}
+		delete(item, "waits_first_nightly")
 	}
 	// suspension_warning is in the state action's answer only, when a
 	// reason could not be kept.
@@ -581,6 +591,76 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 				t.Errorf("%s tells every reader %q, a step only an admin can take: %q", name, m, text)
 			}
 		}
+	}
+}
+
+// Resuming a website asks for its certificate at once, in the background,
+// as a domain change does: the renewal check skips a suspended website and
+// may be 12 hours away, so one resumed with 10 days left would show "not
+// renewed" that long. A suspend asks for nothing, nor does a resume of a
+// website already active, nor one of a website the web server does not
+// serve (its PHP is off or its site folder changed): the account service
+// would refuse its certificate, and the renewal check asks once it is
+// served.
+func TestResumingAWebsiteAsksForItsCertificate(t *testing.T) {
+	f, runner, broker, _, site := actionsFixture(t)
+	certs := &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
+	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, Certificates: certs, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	notAfter := time.Now().Add(10 * 24 * time.Hour).Truncate(time.Second)
+	broker.change(site.AccountID, func(a *hostaccounts.Account) {
+		a.Certificate = hostaccounts.CertificateState{NotAfter: notAfter.Unix(), Fingerprint: strings.Repeat("ab", 32), Names: "example.com,www.example.com"}
+		a.SiteDomains = &hostaccounts.SiteDomainsSummary{Aliases: []string{"www.example.com"}}
+	})
+	cookie, csrf := websiteSignIn(t, f)
+	revision := site.Revision
+	state := func(to string) {
+		t.Helper()
+		got := decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "state"), map[string]any{"state": to, "expected_revision": revision}, cookie, csrf))
+		if got.State != to {
+			t.Fatalf("state %q after asking for %q", got.State, to)
+		}
+		revision = got.Revision
+	}
+	refreshes := func() []acme.Site {
+		certs.mu.Lock()
+		defer certs.mu.Unlock()
+		return slices.Clone(certs.refreshed)
+	}
+	none := func(what string) {
+		t.Helper()
+		select {
+		case <-certs.done:
+			t.Fatalf("%s asked for a certificate: %+v", what, refreshes())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+
+	state("suspended")
+	none("a suspend")
+	state("active")
+	s := certs.last(t)
+	if s.AccountID != site.AccountID || s.Domain != "example.com" || !s.Active || !s.Live || s.Revision != revision || !s.NotAfter.Equal(notAfter) || !slices.Equal(s.Aliases, []string{"www.example.com"}) || !slices.Equal(s.Covered, []string{"example.com", "www.example.com"}) {
+		t.Fatalf("refresh %+v", s)
+	}
+	none("the same resume a second time")
+	state("active")
+	none("a resume of an active website")
+
+	// Not served once resumed: nothing is asked for.
+	for name, edit := range map[string]func(*hostaccounts.Account){
+		"its site folder changed": func(a *hostaccounts.Account) { a.SiteFolderChanged = true },
+		"its PHP is off":          func(a *hostaccounts.Account) { a.Web = hostaccounts.WebState{} },
+	} {
+		broker.change(site.AccountID, edit)
+		state("suspended")
+		state("active")
+		none("a resume of a website whose " + name)
+		broker.change(site.AccountID, func(a *hostaccounts.Account) {
+			a.SiteFolderChanged, a.Web = false, hostaccounts.WebState{PHPVersion: "8.3"}
+		})
+	}
+	if got := refreshes(); len(got) != 1 {
+		t.Fatalf("refreshes %+v", got)
 	}
 }
 

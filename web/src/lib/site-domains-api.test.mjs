@@ -79,6 +79,22 @@ test("certificates are not set up on this server when an alias says off", () => 
   assert.equal(api.certificatesNotSetUp({ ...site, aliases: [] }), false);
 });
 
+// The setting is the server's, so Home asks it of every website it lists
+// (certificatesOffOn in dns-help.ts): one website's "off" alias tells it for
+// a website without aliases too. The same rule as the Domains tab's.
+test("Home reads certificates not set up by the Domains tab's rule, over every website", async () => {
+  const dns = await import(dnsURL);
+  const site = api.parseSiteDomains(detail());
+  const states = ["on", "pending", "waiting_for_dns", "off"];
+  for (const a of states) for (const b of states) {
+    const one = { ...site, aliases: [{ name: "www.example.com", https: a }, { name: "shop.example.com", https: b }] };
+    assert.equal(dns.certificatesOffOn([one]), api.certificatesNotSetUp(one), `${a} ${b}`);
+    assert.equal(dns.certificatesOffOn([{ ...site, aliases: [] }, one]), api.certificatesNotSetUp(one), `with a website without aliases: ${a} ${b}`);
+  }
+  assert.equal(dns.certificatesOffOn([]), false);
+  assert.equal(dns.certificatesOffOn([{ aliases: [] }, { aliases: [] }]), false, "no website has an alias: it cannot be told");
+});
+
 test("the Domains tab's not-renewed notice is told when certificates are off and when the folder changed", () => {
   const screen = readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8");
   const notice = /function RenewalMissed[^]*?\n}\n/.exec(screen)?.[0] ?? "";
@@ -86,6 +102,12 @@ test("the Domains tab's not-renewed notice is told when certificates are off and
   assert.match(notice, /renewalNotice\(\{[^}]*certificatesOff: certificatesNotSetUp\(site\)/);
   assert.match(notice, /renewalNotice\(\{[^}]*folderChanged: site\.site_folder_changed/);
   assert.match(notice, /renewalNotice\(\{[^}]*address: addressFrom\(site\.point_to\)/);
+  // A suspended website, or one that needs a check, is not renewed at all
+  // (Run in internal/acme/acme.go skips an account that is not active), so
+  // the notice is told the website's state.
+  assert.match(notice, /renewalNotice\(\{[^}]*state: site\.state/);
+  // The customer's step for a changed folder is its host: no Files button.
+  assert.doesNotMatch(notice, /\/files"/);
   // Always use HTTPS reads certificates being off by the same rule.
   assert.match(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8"), /function alwaysHttps[^]*?if \(certificatesNotSetUp\(site\)\)/);
 });

@@ -81,6 +81,15 @@ type ApacheSite struct {
 	// with how Apache read them (apacheVarLine).
 	node *htaccess.Node
 	vars map[*htaccess.Node]apacheVarLine
+	// overrideLines are the virtual host's own AllowOverride and
+	// AllowOverrideList lines in its <Directory> sections (overrideLine),
+	// at most maxOverrideLines; overrideWhy says there were more.
+	// overrides is what decides which of the site's .htaccess files Apache
+	// read, with the main server's lines (ApacheMain.Inherit); nil until
+	// then.
+	overrideLines []apacheOverride
+	overrideWhy   string
+	overrides     *apacheOverrides
 }
 
 // apacheSitePHP is a virtual host's PHP lines and handler lines as apacheSite
@@ -399,6 +408,10 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules, vars apacheV
 				}
 			case "php_value", "php_flag", "php_admin_value", "php_admin_flag":
 				php = append(php, phpLine{n: n, scope: sc})
+			case "allowoverride", "allowoverridelist":
+				// They decide which .htaccess files Apache read, which
+				// the copy's scan reads as they are (apacheoverride.go).
+				s.overrideLine(n, name, sc, unknown)
 			case "sslverifyclient":
 				// "none" asks no visitor for a certificate; anything else
 				// decides who may read what.

@@ -106,14 +106,33 @@ type siteState struct {
 
 type state struct {
 	Version int `json:"version"`
-	// LastNightly is the last night whose every site's backup has ended.
-	LastNightly   string                `json:"last_nightly"`
-	LastPruneWeek string                `json:"last_prune_week"`
-	LastDrillWeek string                `json:"last_drill_week"`
-	DrillAfter    string                `json:"drill_after"`
-	LastDrill     *RestoreDrill         `json:"last_drill,omitempty"`
-	LastPrune     *BackupPrune          `json:"last_prune,omitempty"`
-	Sites         map[string]*siteState `json:"sites"`
+	// LastNightly is the last night whose every site's backup has ended,
+	// or that found no backup storage set up: either way the night is done.
+	LastNightly string `json:"last_nightly"`
+	// LastNightlyRun is the last night that ran with backup storage set up
+	// and ended for every site. A night without storage backs up nothing,
+	// so it leaves this as it was.
+	LastNightlyRun string `json:"last_nightly_run,omitempty"`
+	// NightStarted is the last night RunDue began with backup storage set
+	// up, and NightStartedAt the instant it began: the first time that
+	// night the broker listed the sites. A night RunDue goes on with after
+	// a restart keeps its first start.
+	NightStarted   string    `json:"night_started,omitempty"`
+	NightStartedAt time.Time `json:"night_started_at,omitzero"`
+	// LastNightlyRunStartedAt is when LastNightlyRun's night began
+	// (NightStartedAt, copied when that night ended). Zero in a state file
+	// from a panel older than it.
+	LastNightlyRunStartedAt time.Time `json:"last_nightly_run_started_at,omitzero"`
+	// NoStorageNight is the last night that found no backup storage set
+	// up, until backup storage is set up (SetTarget) or a night finds it
+	// set up. Until then no night backs anything up.
+	NoStorageNight string                `json:"no_storage_night,omitempty"`
+	LastPruneWeek  string                `json:"last_prune_week"`
+	LastDrillWeek  string                `json:"last_drill_week"`
+	DrillAfter     string                `json:"drill_after"`
+	LastDrill      *RestoreDrill         `json:"last_drill,omitempty"`
+	LastPrune      *BackupPrune          `json:"last_prune,omitempty"`
+	Sites          map[string]*siteState `json:"sites"`
 }
 
 // Site is what a site's Backups section shows besides its snapshots.
@@ -126,10 +145,11 @@ type Site struct {
 
 // Server is what the Backup storage page shows besides the broker's status.
 type Server struct {
-	NightlyAt string        `json:"nightly_at" doc:"When the nightly backup starts, HH:MM in the server's timezone."`
-	Timezone  string        `json:"timezone"`
-	LastDrill *RestoreDrill `json:"last_drill"`
-	LastPrune *BackupPrune  `json:"last_prune"`
+	NightlyAt            string        `json:"nightly_at" doc:"When the nightly backup starts, HH:MM in the server's timezone."`
+	Timezone             string        `json:"timezone"`
+	LastNightlyStartedAt *time.Time    `json:"last_nightly_started_at" doc:"When the last nightly backup that ran with backup storage set up and ended began: the instant it first listed the websites, RFC 3339. Null before one has."`
+	LastDrill            *RestoreDrill `json:"last_drill"`
+	LastPrune            *BackupPrune  `json:"last_prune"`
 }
 
 var (
@@ -171,6 +191,18 @@ func Open(path string, broker Broker, dbs Databases) (*Manager, error) {
 		if st.Sites == nil {
 			st.Sites = map[string]*siteState{}
 		}
+		// A state file from a panel older than LastNightlyRun: its last night
+		// ran with backup storage if a site's backup ended that night (a
+		// night without storage backs up none). Otherwise the panel does
+		// not know, and takes no night as run yet.
+		if st.LastNightlyRun == "" && st.LastNightly != "" {
+			for _, s := range st.Sites {
+				if s != nil && s.Nightly == st.LastNightly {
+					st.LastNightlyRun = st.LastNightly
+					break
+				}
+			}
+		}
 		m.st = st
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -197,9 +229,20 @@ func (m *Manager) Status(ctx context.Context) (hostaccounts.BackupStatus, error)
 	return m.broker.BackupStatus(ctx)
 }
 
-// SetTarget points backups at an SFTP storage server.
+// SetTarget points backups at an SFTP storage server. Once it is set up
+// the next night backs up the sites, so they wait for it again
+// (WaitsFirstNightly).
 func (m *Manager) SetTarget(ctx context.Context, in hostaccounts.BackupTargetInput, actor string) (hostaccounts.BackupTargetResult, error) {
-	return m.broker.SetBackupTarget(ctx, in, actor)
+	res, err := m.broker.SetBackupTarget(ctx, in, actor)
+	if err == nil {
+		m.mu.Lock()
+		if m.st.NoStorageNight != "" {
+			m.st.NoStorageNight = ""
+			_ = m.save()
+		}
+		m.mu.Unlock()
+	}
+	return res, err
 }
 
 // ShowPassword reads the repository password again. The broker gives it
@@ -247,7 +290,81 @@ func (m *Manager) Server() Server {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	at, zone := m.Schedule()
-	return Server{NightlyAt: at, Timezone: zone, LastDrill: m.st.LastDrill, LastPrune: m.st.LastPrune}
+	return Server{NightlyAt: at, Timezone: zone, LastNightlyStartedAt: m.lastNightlyStart(), LastDrill: m.st.LastDrill, LastPrune: m.st.LastPrune}
+}
+
+// lastNightlyStart is when the last night that ran with backup storage set
+// up and ended (LastNightlyRun) began, in UTC: the instant RunDue first
+// listed the sites that night. That is not always the nightly time on the
+// night's date: RunDue starts at the first minute it finds the clock at or
+// past it, which on the nights the clocks change is another instant, and
+// later when the panel was not running then. A state file from a panel
+// older than LastNightlyRunStartedAt has no instant, so it says the nightly
+// time on the night's date. Nil before such a night has ended. The caller
+// holds mu.
+func (m *Manager) lastNightlyStart() *time.Time {
+	if m.st.LastNightlyRun == "" {
+		return nil
+	}
+	if !m.st.LastNightlyRunStartedAt.IsZero() {
+		began := m.st.LastNightlyRunStartedAt.UTC()
+		return &began
+	}
+	day, err := time.ParseInLocation("2006-01-02", m.st.LastNightlyRun, m.loc)
+	if err != nil {
+		return nil
+	}
+	began := time.Date(day.Year(), day.Month(), day.Day(), NightlyHour, NightlyMinute, 0, 0, m.loc).UTC()
+	return &began
+}
+
+// WaitsFirstNightly says whether a site waits for its first nightly
+// backup: the nightly backup takes it (TakesNightly), no backup of it has
+// ended (a nightly one or Back up now, succeeded or failed), the last night
+// did not find backup storage missing (NoStorageNight), and the nights are
+// not late (nightlyLate). now is the time to judge it at.
+//
+// Why that is enough: a night ends only once every site in its last
+// listing has a backup that ended (RunDue), so a site the nightly backup
+// takes with no backup that ended was not in the listing of the last night
+// that ended. It was made, or became one the nightly backup takes, since
+// then, and the next night takes it. That holds only while the nights back
+// sites up and end: a night without backup storage ends having listed none,
+// and when the nights have stopped ending the panel cannot say a night will
+// take the site. Then it does not wait, and the panel says it has no backup
+// yet.
+func (m *Manager) WaitsFirstNightly(a hostaccounts.Account, now time.Time) bool {
+	if !TakesNightly(a) {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.st.Sites[a.ID]; s != nil && s.LastBackup != nil {
+		return false
+	}
+	return m.st.NoStorageNight == "" && !m.nightlyLate(now)
+}
+
+// nightlyLate says whether the nights are late at now: neither the night
+// due last (the night of the most recent NightlyHour:NightlyMinute that
+// has passed, on the server's clock, as RunDue counts it) nor the one
+// before it has ended (LastNightly; a night that found no backup storage
+// ends too). The one before still counts because a long night may run
+// until the next one is due. A panel on which no night has ended yet
+// (LastNightly empty) is not late: its first night is still to come. The
+// caller holds mu.
+func (m *Manager) nightlyLate(now time.Time) bool {
+	if m.st.LastNightly == "" {
+		return false
+	}
+	local := now.In(m.loc)
+	// Noon of the day, so stepping back a day is not thrown off by a clock
+	// change.
+	due := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, m.loc)
+	if local.Hour()*60+local.Minute() < NightlyHour*60+NightlyMinute {
+		due = due.AddDate(0, 0, -1)
+	}
+	return m.st.LastNightly < due.AddDate(0, 0, -1).Format("2006-01-02")
 }
 
 // Site returns one site's running job and last results.
@@ -456,11 +573,18 @@ func twoDigits(n int) string {
 	return string([]byte{byte('0' + n/10), byte('0' + n%10)})
 }
 
-// liveSites are the accounts with a site, in ID order.
+// TakesNightly says whether the nightly backup takes an account: an active
+// or suspended one with a site, which the account service reports with its
+// PHP version. One that needs a check (recovery_required) waits for it.
+func TakesNightly(a hostaccounts.Account) bool {
+	return a.Web.PHPVersion != "" && (a.State == "active" || a.State == "suspended")
+}
+
+// liveSites are the accounts the nightly backup takes, in ID order.
 func liveSites(accounts []hostaccounts.Account) []hostaccounts.Account {
 	out := []hostaccounts.Account{}
 	for _, a := range accounts {
-		if a.Web.PHPVersion != "" && (a.State == "active" || a.State == "suspended") {
+		if TakesNightly(a) {
 			out = append(out, a)
 		}
 	}
@@ -519,7 +643,7 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 		// Nothing to back up to: the night counts as done, so the broker
 		// is asked once a day, not once a minute.
 		m.mu.Lock()
-		m.st.LastNightly = today
+		m.st.LastNightly, m.st.NoStorageNight = today, today
 		_ = m.save()
 		m.mu.Unlock()
 		return
@@ -528,6 +652,18 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	if err != nil {
 		return
 	}
+	// The night begins with its first listing: kept, so the Backup storage
+	// page can say when it began once it ends (lastNightlyStart). Backup
+	// storage is set up now, whatever an earlier night found.
+	m.mu.Lock()
+	if m.st.NightStarted != today || m.st.NoStorageNight != "" {
+		if m.st.NightStarted != today {
+			m.st.NightStarted, m.st.NightStartedAt = today, now.UTC()
+		}
+		m.st.NoStorageNight = ""
+		_ = m.save()
+	}
+	m.mu.Unlock()
 	sites := liveSites(accounts)
 	for _, a := range m.nightlyOrder(sites, today) {
 		if ctx.Err() != nil {
@@ -558,7 +694,7 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 			return // a site is still to do
 		}
 	}
-	m.st.LastNightly = today
+	m.st.LastNightly, m.st.LastNightlyRun, m.st.LastNightlyRunStartedAt = today, today, m.st.NightStartedAt
 	_ = m.save()
 	m.mu.Unlock()
 	week := isoWeek(local)

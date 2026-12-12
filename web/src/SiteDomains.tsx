@@ -339,7 +339,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="domain-row" data-domain={site.domain}>
           <bdi translate="no" className="min-w-0 grow basis-48 font-medium wrap-anywhere text-foreground rtl:text-right">{site.domain}</bdi>
           <Badge variant="outline">Main domain</Badge>
-          <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : { tone: "attention", text: "No certificate yet" }} /></span>
+          <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : certificateFact(site.https, new Date(), certificatesNotSetUp(site))} /></span>
           {certificateOrigin(site) && <span className="basis-full text-sm wrap-anywhere text-muted-foreground" data-testid="domain-certificate-origin">{certificateOrigin(site)}</span>}
         </li>
         {site.aliases.map((alias) => <li key={alias.name} className="flex flex-col gap-1 px-3 py-2" data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
@@ -442,7 +442,7 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
   const state = alwaysHttps(site, new Date(), admin, hostName);
   const blocked = state.kind !== "ready";
   const checked = saving ?? site.always_https;
-  const cert = certificateFact(site.https);
+  const cert = certificateFact(site.https, new Date(), certificatesNotSetUp(site));
   const describedBy = ["always-https-hint", blocked ? "always-https-blocked" : "", status ? "always-https-status" : ""].filter(Boolean).join(" ");
   return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="always-https-heading" data-testid="always-https-section" data-state={state.kind} data-on={String(site.always_https)}>
     <h3 id="always-https-heading" className="sr-only">Certificate and HTTPS</h3>

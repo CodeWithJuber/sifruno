@@ -2,7 +2,7 @@ import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteDetail, WebsiteHttps } from "./websites-api";
 import { formatWhen, jobFailure } from "./site-backups-api";
 import type { JobResult, SiteBackups } from "./site-backups-api";
-import { awaitsFirstNightly, backupDaysOld, lastBackupAt, renewalOverdue, tabsFor } from "./site-page";
+import { awaitsFirstNightly, backupDaysOld, certificatesOff, lastBackupAt, renewalOverdue, tabsFor } from "./site-page";
 import type { HealthLine, SiteTab, SiteTabId } from "./site-page";
 import type { AliasHttps } from "./site-domains-api";
 
@@ -26,10 +26,14 @@ export function stateFact(state: string): Fact {
 
 // The Main domain's certificate. Renewal starts 30 days before the end, so
 // one that has missed it (renewalOverdue, the checklist's rule too) needs
-// attention.
-export function certificateFact(https: WebsiteHttps, now: Date = new Date()): Fact {
+// attention. certificatesOffHere: certificates are not set up on this
+// server (certificatesOff in site-page.ts, certificatesOffFor in
+// dns-help.ts), so none comes and the light does not say "yet", as the
+// Overview's line says the panel cannot get one. The header, the Websites
+// list and Domains and SSL show this light.
+export function certificateFact(https: WebsiteHttps, now: Date = new Date(), certificatesOffHere = false): Fact {
   const state = httpsState(https, now);
-  if (state.kind === "off") return { id: "https", tone: "attention", text: "No certificate yet" };
+  if (state.kind === "off") return { id: "https", tone: "attention", text: certificatesOffHere ? "No certificate" : "No certificate yet" };
   if (state.kind === "expired") return { id: "https", tone: "problem", text: "Certificate expired", when: dayLabel(state.since) };
   if (!state.until) return { id: "https", tone: "ok", text: "HTTPS" };
   return { id: "https", tone: renewalOverdue(state.until, now) ? "attention" : "ok", text: "HTTPS until", when: dayLabel(state.until) };
@@ -117,10 +121,11 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
 }
 
 // The header's lights, in reading order. A partly deleted website has no
-// hosting account, so only its state is said.
-export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "created_at">, backups: SiteBackups | undefined, backupsFailed: boolean, now: Date = new Date()): Fact[] {
+// hosting account, so only its state is said. aliases and
+// certificates_set_up tell whether certificates are set up on this server.
+export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "created_at"> & Partial<Pick<WebsiteDetail, "aliases" | "certificates_set_up">>, backups: SiteBackups | undefined, backupsFailed: boolean, now: Date = new Date()): Fact[] {
   if (site.state === "partly_deleted") return [stateFact(site.state)];
-  return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at, site.state)];
+  return [stateFact(site.state), certificateFact(site.https, now, certificatesOff({ aliases: site.aliases ?? [], certificates_set_up: site.certificates_set_up })), backupFact(backups, backupsFailed, now, site.created_at, site.state)];
 }
 
 // Every section is a tab of its own: no Simple and Advanced view. Settings

@@ -20,6 +20,7 @@ import { listCustomers } from "@/lib/customers-api";
 import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonProblem, suspendedBy } from "@/lib/suspend-reason";
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
+import { certificatesOffOn } from "@/lib/dns-help";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
@@ -442,7 +443,12 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
 const stacked = "@max-[62rem]:block";
 const stackedCell = `${stacked} @max-[62rem]:grid @max-[62rem]:grid-cols-[6rem_minmax(0,1fr)] @max-[62rem]:items-center @max-[62rem]:gap-x-3 @max-[62rem]:px-0 @max-[62rem]:py-1 @max-[62rem]:before:content-[attr(data-label)] @max-[62rem]:before:text-muted-foreground`;
 
+// The Certificate column says "No certificate", not "yet", while
+// certificates are not set up on this server (certificatesOffOn, the rule
+// Home and Domains and SSL use).
 function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string }) {
+  const certificatesOff = certificatesOffOn(sites);
+  const now = new Date();
   return <div className={`${panel} @container`}>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
     <div className="overflow-x-auto p-2 @max-[62rem]:p-3" role="region" aria-label="Your websites" tabIndex={0}>
@@ -480,7 +486,7 @@ function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; col
               </span>
             </TableCell>
             <TableCell data-label="Certificate" className={`${stackedCell} whitespace-normal`} data-testid="website-https" data-https={site.https.on ? "on" : "off"}>
-              {site.state === "partly_deleted" ? <span className="text-muted-foreground">None</span> : <StatusLight fact={certificateFact(site.https)} />}
+              {site.state === "partly_deleted" ? <span className="text-muted-foreground">None</span> : <StatusLight fact={certificateFact(site.https, now, certificatesOff)} />}
             </TableCell>
             <TableCell data-label="PHP" className={`${stackedCell} tabular-nums`} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
             <TableCell data-label="Type" className={stackedCell} data-testid="website-type">{site.kind === "php" ? "PHP website"

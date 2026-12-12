@@ -309,7 +309,7 @@ async function csrfToken(operation: Operation, signal?: AbortSignal): Promise<st
 const base = (accountId: string) => `/api/v1/websites/sites/${accountId}/databases`;
 
 // One change: the token, the POST, and the name the server answers with.
-async function change(operation: Operation, url: string, body: Record<string, string>, expected: string | undefined, limit: number, signal?: AbortSignal): Promise<string> {
+async function change(operation: Operation, url: string, body: Record<string, string> | NewDatabaseUser, expected: string | undefined, limit: number, signal?: AbortSignal): Promise<string> {
   const csrf = await csrfToken(operation, signal);
   const name = parseNamed(await request(operation, url, { method: "POST", body, csrf, timeoutMs: writeTimeoutMs, signal }), limit);
   if (!name || (expected !== undefined && name !== expected)) throw unexpected(operation, `POST ${url}`);
@@ -333,15 +333,25 @@ export async function createSiteDatabase(accountId: string, username: string, su
   return change("createDatabase", base(accountId), { name_suffix: suffix }, fullName(username, suffix), databaseNameLimit, options.signal);
 }
 
-export interface NewDatabaseUser { name_suffix: string; password: string; database: string }
+export interface NewDatabaseUser { name_suffix: string; password: string; database: string; max_user_connections?: number }
+
+const limitError = "Enter a whole number from 1 to 1000, or leave this blank.";
+export function checkConnectionLimit(value: string): string | undefined {
+  if (value === "") return undefined;
+  if (!/^[1-9][0-9]*$/.test(value) || Number(value) > 1000) return limitError;
+}
 
 export async function createDatabaseUser(accountId: string, username: string, input: NewDatabaseUser, options: { signal?: AbortSignal } = {}): Promise<string> {
   if (!validAccountId(accountId) || !validUsername(username)) throw notAWebsite("createUser");
   const problem = checkSuffix("user", username, input.name_suffix) ?? checkPassword(input.password);
   if (problem) throw notSent("createUser", problem, "the user name or the password failed the panel's checks");
   if (!validName(input.database, databaseNameLimit)) throw notSent("createUser", "Choose the database this user can use.", "no database was chosen");
-  // Exactly the three keys the server accepts, nothing else.
-  const body = { name_suffix: input.name_suffix, password: input.password, database: input.database };
+  const body: NewDatabaseUser = { name_suffix: input.name_suffix, password: input.password, database: input.database };
+  const limit = input.max_user_connections;
+  if (limit !== undefined) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw notSent("createUser", limitError, "invalid connection limit");
+    body.max_user_connections = limit;
+  }
   return change("createUser", `${base(accountId)}/users`, body, fullName(username, input.name_suffix), databaseUserLimit, options.signal);
 }
 

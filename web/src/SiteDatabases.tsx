@@ -13,8 +13,8 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { checkConfirmName, checkDatabaseChoice, checkPassword, checkSuffix, databaseHost, databasesFor, fullName, phpMyAdminNotSetUp, suffixLimit, usedByWordPress } from "@/lib/databases-api";
-import type { NameKind, SiteDatabase } from "@/lib/databases-api";
+import { checkConfirmName, checkConnectionLimit, checkDatabaseChoice, checkPassword, checkSuffix, databaseHost, databasesFor, fullName, phpMyAdminNotSetUp, suffixLimit, usedByWordPress } from "@/lib/databases-api";
+import type { NameKind, NewDatabaseUser, SiteDatabase } from "@/lib/databases-api";
 import { panelNameSetUp } from "@/lib/dns-help";
 import { hostLabel } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
@@ -171,21 +171,29 @@ function NewDatabaseDialog({ open, onOpenChange, username, busy, problem, announ
   </FormDialog>;
 }
 
-function NewUserDialog({ open, onOpenChange, username, databases, busy, problem, announcer, onCreate }: { open: boolean; onOpenChange: (open: boolean) => void; username: string; databases: SiteDatabase[]; busy: boolean; problem?: Problem; announcer: Announcer; onCreate: (form: { name_suffix: string; password: string; database: string }) => void }) {
+function NewUserDialog({ open, onOpenChange, username, databases, busy, problem, announcer, onCreate }: { open: boolean; onOpenChange: (open: boolean) => void; username: string; databases: SiteDatabase[]; busy: boolean; problem?: Problem; announcer: Announcer; onCreate: (form: NewDatabaseUser) => void }) {
+  const { viewer } = useShell();
   // With one database it is chosen; with more, the person picks, as full
   // access to the wrong one (WordPress's, say) is worth a choice.
   const first = databases.length === 1 ? databases[0].name : "";
-  const [values, setValues] = useState({ suffix: "", password: "", database: first });
-  useEffect(() => { if (open) setValues({ suffix: "", password: "", database: first }); }, [open, first]);
+  const [values, setValues] = useState({ suffix: "", password: "", database: first, connections: "" });
+  useEffect(() => { if (open) setValues({ suffix: "", password: "", database: first, connections: "" }); }, [open, first]);
   const { errors, bind, markEdited, fieldId } = useUserValidity("new-user", {
     suffix: { label: "User name", check: (value) => checkSuffix("user", username, value) },
     password: { label: "Password", check: checkPassword },
     database: { label: "Database", check: (value) => checkDatabaseChoice(databases, value) },
+    connections: { label: "Connection limit", check: checkConnectionLimit },
   }, values, announcer);
   const change = (name: keyof typeof values, value: string) => { markEdited(name); setValues((current) => ({ ...current, [name]: value })); };
-  const valid = !checkSuffix("user", username, values.suffix) && !checkPassword(values.password) && !checkDatabaseChoice(databases, values.database);
+  const submit = () => {
+    if (checkSuffix("user", username, values.suffix) || checkPassword(values.password) || checkDatabaseChoice(databases, values.database)) return;
+    if (!viewer.restricted && checkConnectionLimit(values.connections)) return;
+    const form: NewDatabaseUser = { name_suffix: values.suffix, password: values.password, database: values.database };
+    if (!viewer.restricted && values.connections) form.max_user_connections = Number(values.connections);
+    onCreate(form);
+  };
   return <FormDialog open={open} onOpenChange={onOpenChange} busy={busy} title="New database user" description="It gets full access to one database." problem={problem} problemId="new-user-problem" testId="new-user-dialog"
-    submit={<><Plus aria-hidden="true" />Create user</>} busyLabel="Creating…" onSubmit={() => { if (valid) onCreate({ name_suffix: values.suffix, password: values.password, database: values.database }); }}>
+    submit={<><Plus aria-hidden="true" />Create user</>} busyLabel="Creating…" onSubmit={submit}>
     <Field data-invalid={errors.suffix ? true : undefined}>
       <FieldLabel htmlFor={fieldId("suffix")}>User name</FieldLabel>
       <SuffixInput field={bind("suffix")} username={username} kind="user" value={values.suffix} onChange={(value) => change("suffix", value)} />
@@ -207,6 +215,12 @@ function NewUserDialog({ open, onOpenChange, username, databases, busy, problem,
       <Hint id={fieldId("database")}>Only this database</Hint>
       <FieldProblem id={fieldId("database")} message={errors.database} />
     </Field>
+    {!viewer.restricted && <Field data-invalid={errors.connections ? true : undefined}>
+      <FieldLabel htmlFor={fieldId("connections")}>Connection limit (optional)</FieldLabel>
+      <Input {...bind("connections")} inputMode="numeric" autoComplete="off" value={values.connections} onChange={(event) => change("connections", event.target.value)} />
+      <Hint id={fieldId("connections")}>Allow 1 to 1000 simultaneous connections for this user. Leave blank to use the server default.</Hint>
+      <FieldProblem id={fieldId("connections")} message={errors.connections} />
+    </Field>}
   </FormDialog>;
 }
 

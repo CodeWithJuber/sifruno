@@ -67,7 +67,12 @@ import (
 // permissions refused it (a folder made read-only meanwhile) and as
 // NotPlaced when the folder changed, and removed with the hidden folder. A
 // helper ended by its time limit while unpacking leaves the hidden folder
-// behind; the file manager lists it, and delete removes it.
+// behind; the file manager lists it, and delete removes it. So does, empty,
+// a destination that was there whose own permissions changed while the
+// archive was unpacked (made read-only): what was in the hidden folder is
+// removed, but the user may no longer remove the hidden folder's own name
+// from the destination; delete removes it once the destination is
+// writable again.
 //
 // Paths are opened one name at a time from a folder already held, each
 // with O_NOFOLLOW, as everywhere in this package: the destination from the
@@ -86,10 +91,14 @@ type extractBounds struct {
 // maxZipDirectoryBytes bounds the zip central directory, which Go's reader
 // reads whole, one record per entry, before it can be counted. 100 000
 // entries with paths of 300 bytes take 32 MiB; past that the archive is
-// refused as too_many while it is read, before its records fill memory.
-// A tar has no directory, but its first read keeps every entry's name for
-// the second, and a PAX name may be a MiB long, so the names kept take the
-// same bound, also refused as too_many.
+// refused as too_many while it is read. What it bounds is the directory's
+// bytes, and so the reader's records only in proportion: each takes about
+// 200 bytes beside the 46 of its entry and the name, so a directory of
+// the smallest records just under the bound (625 113) took 134 MiB
+// resident before the count refused it (MaxExtractEntries in protocol.go
+// has the measurements). A tar has no directory, but its first read keeps
+// every entry's name for the second, and a PAX name may be a MiB long, so
+// the names kept take the same bound, also refused as too_many.
 const maxZipDirectoryBytes = 32 << 20
 
 // extractSpare is the free room an extract leaves on the destination's disk
@@ -715,8 +724,13 @@ func writable(dir int) error {
 // goes on has room for the user (Bavail, what a user who is not root may
 // still take) for every file the archive unpacks to, a block more for each
 // file and folder (a file's last block is whole, a folder takes one), and
-// extractSpare. Another write may take room meanwhile; a full disk while
-// unpacking is still answered no_space, with nothing left behind.
+// extractSpare. It reserves nothing: another write may take the room
+// meanwhile, and extracts that run at once (up to four of each account,
+// the broker's maxFileRuns, on any number of accounts) each see the same
+// free room, may each pass, and together fill the disk, spare and all. A
+// disk that fills while unpacking is still answered no_space, and that
+// extract's hidden folder is removed; extracts are not weighed against
+// each other.
 func (x *extractor) room() string {
 	var st unix.Statfs_t
 	if err := fstatfs(x.hiddenIn, &st); err != nil {

@@ -78,7 +78,7 @@ type WebsiteFileExtract struct {
 
 // WebsiteFileExtracted says what an extract did.
 type WebsiteFileExtracted struct {
-	Path      string `json:"path" doc:"The folder the archive was extracted into."`
+	Path      string `json:"path" doc:"The folder the archive was extracted into. If that folder was there already and was made read-only while the archive was extracted, an empty hidden folder named .sifruno-<random>.tmp can stay in it; delete it once the folder is writable again."`
 	NewFolder bool   `json:"new_folder" doc:"Whether the extract made that folder."`
 	Files     int    `json:"files" doc:"Files written."`
 	Folders   int    `json:"folders" doc:"Folders made; a folder that was there already is not counted."`
@@ -87,8 +87,8 @@ type WebsiteFileExtracted struct {
 	Links     int    `json:"links" doc:"Symbolic and hard links in the archive. They are never extracted."`
 	Special   int    `json:"special" doc:"Devices, pipes and sockets in the archive. They are never extracted."`
 	Unusable  int    `json:"unusable" doc:"Entries whose names the file manager cannot show (not UTF-8, a control character, or a path too long or too deep). They are not extracted."`
-	NotPlaced int    `json:"not_placed" doc:"Files and folders not put in place because the folder changed while the archive was extracted (a name appeared, or a folder became a link). They were removed, not left behind."`
-	Denied    int    `json:"denied" doc:"Files and folders not put in place because the website's own permissions refused them: a folder made read-only while the archive was extracted. They were removed, not left behind. A folder that is read-only before the extract starts refuses it whole (403)."`
+	NotPlaced int    `json:"not_placed" doc:"Files and folders not put in place because the folder changed while the archive was extracted (a name appeared, or a folder became a link). They were removed."`
+	Denied    int    `json:"denied" doc:"Files and folders not put in place because the website's own permissions refused them: a folder made read-only while the archive was extracted. They were removed. A folder that is read-only before the extract starts, and that the archive adds or replaces names in, refuses it whole (403)."`
 }
 
 type WebsiteFileMode struct {
@@ -185,7 +185,8 @@ var fileErrorText = map[string]struct {
 // What an extract says. The helper's codes mean more here than for one
 // file: which entry of the archive, or which name in the folder, is in the
 // way. Every refusal left nothing behind (sitefiles' extract writes into a
-// hidden folder and removes it on any failure).
+// hidden folder and removes it on any failure; only a folder to extract
+// into made read-only meanwhile keeps the hidden folder's empty name).
 const filesNotAnArchive = "Only .zip, .tar, .tar.gz and .tgz archives can be extracted here, so nothing was extracted. Choose an archive with one of those endings, or use SFTP or SSH for other formats."
 
 var extractErrorText = map[string]struct {
@@ -203,9 +204,9 @@ var extractErrorText = map[string]struct {
 	sitefiles.ErrNotAFile:   {409, "The archive has a file where that folder holds a device, socket or pipe of the same name, so nothing was extracted. Extract into a new folder."},
 	sitefiles.ErrNotFound:   {404, "The archive, or the folder that should hold the new folder, is not there: it may have been moved or deleted meanwhile. Reload the folder and try again."},
 	sitefiles.ErrChanged:    {409, "The archive changed while it was being extracted, so nothing was kept. Wait until it has finished uploading, then try again."},
-	sitefiles.ErrPermission: {403, "The website's own permissions do not allow reading the archive, or adding files to that folder or to a folder in it that the archive extracts into, so nothing was extracted. Change their permissions in the file manager, then try again."},
+	sitefiles.ErrPermission: {403, "The website's own permissions do not allow this extract, so nothing was extracted: the website's user cannot read the archive, or cannot write in a folder the extract must change (the folder to extract into, a folder in it where the archive adds or replaces files, or, for a new folder, the folder it would be made in). Change the permissions of the archive or of that folder in the file manager, then try again."},
 	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while extracting, so nothing was kept: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
-	sitefiles.ErrNoSpace:    {507, "The server's disk does not have room for what the archive unpacks to, so nothing was extracted; anything written before the disk filled was removed. Ask whoever runs this server to free space, then try again."},
+	sitefiles.ErrNoSpace:    {507, "The server's disk does not have enough free space to unpack the archive safely (an extract keeps some space free for the server's other websites), so nothing was extracted, and anything already unpacked was removed. Ask whoever runs this server to free space, then try again."},
 	sitefiles.ErrLocked:     {409, "The extract would write into .lsns, OpenLiteSpeed's working folder for this website: the archive holds files or folders for it, or the folder to extract into is in it. The file manager does not add, change or remove anything there, so nothing was extracted. Extract into a new folder instead, or make the archive again without its .lsns folder."},
 }
 

@@ -75,11 +75,21 @@ const (
 //     an extract makes (a folder an entry only implies counts too). A
 //     WordPress site with many plugins has 20 000 to 40 000 files and a
 //     Magento store with its vendor folder about 80 000. The helper keeps
-//     one record per entry, small but for the entry's name, which a tar can
-//     make up to a MiB long (PAX). So the names it keeps are bounded too,
-//     32 MiB in all, as a zip's directory is (extract_linux.go); past
-//     either bound the archive is refused as too_many before anything is
-//     written. 100 000 entries with paths of 300 bytes take under 32 MiB.
+//     one record per entry and the entry's name, which a tar can make up
+//     to a MiB long (PAX). So the names it keeps are bounded too, 32 MiB
+//     in all, as the bytes of a zip's directory are (extract_linux.go);
+//     past either bound the archive is refused as too_many before anything
+//     is written. 100 000 entries with paths of 300 bytes take under
+//     32 MiB. The helper's memory is a few times those 32 MiB, not within
+//     them: Go's zip reader keeps a record of about 200 bytes for every
+//     entry of the directory before they can be counted, so a zip whose
+//     directory is just under 32 MiB of the smallest records (625 113 of
+//     them) took 134 MiB resident (125 MiB of heap) before it was refused
+//     as too_many, and a tar of 600 names of a MiB 63 MiB (sifruno-files,
+//     measured 2026-12-12). That is about half the least memory an account
+//     may have (256 MiB), which the helper shares with the website's own
+//     processes; a helper the account's slice ends for memory while it
+//     reads the directory or the names has written nothing yet.
 //   - MaxExtractBytes: the files' total size once unpacked, 4 GiB.
 //   - MaxExtractFileBytes: one file, the same 1 GiB a download may be.
 //   - MaxExtractRatio: an archive whose files total more than
@@ -161,8 +171,14 @@ type Answer struct {
 // unpacked but could not put in place because the destination changed
 // while it did (a name appeared, or a folder became a link), and Denied
 // those the user's own permissions kept out of a folder (one made
-// read-only meanwhile: a folder that is so before the extract starts
-// refuses it as permission); both are removed, not left behind.
+// read-only meanwhile: a folder that is so before the extract starts, and
+// that the archive adds or replaces a name in, refuses it as permission).
+// Both are removed with the hidden folder they were unpacked in; that
+// folder itself (.sifruno-<random>.tmp, empty by then) stays in the
+// destination when the destination's own permissions changed while the
+// archive was extracted (made read-only), as the user may no longer
+// remove a name there; the file manager lists it, and delete removes it
+// once the destination is writable again.
 type ExtractResult struct {
 	NewFolder bool  `json:"new_folder"`
 	Files     int   `json:"files"`
@@ -214,10 +230,14 @@ const (
 	// total, or the packing ratio over its bound), exists (a file of the
 	// same name without Overwrite, or the new folder's name taken while it
 	// ran), is_link, not_a_folder, is_a_folder and not_a_file (a name in the
-	// destination in the archive's way), permission (a folder it would write
-	// into that the user may not), no_space (less room than the archive
-	// unpacks to, before it starts, or a full disk while it runs) and
-	// changed (a tar that differed the second time it was read).
+	// destination in the archive's way), permission (the archive is not
+	// readable, or a folder it would add or replace a name in, or the one a
+	// new destination would be made in, is not writable by the user),
+	// no_space (less free room than the archive unpacks to and a margin,
+	// before it starts, or a full disk while it runs: the check before is
+	// no reservation, so other writes, other extracts among them, may take
+	// the room meanwhile, and each extract the disk fills under is undone)
+	// and changed (a tar that differed the second time it was read).
 	ErrNotArchive = "not_archive"  // damaged, empty, password-protected, or a compression Go cannot read
 	ErrUnsafe     = "unsafe_entry" // an entry's name leaves the folder, or the archive names one path twice
 	ErrTooMany    = "too_many"     // over MaxExtractEntries entries, files and folders, or a zip's directory or a tar's names over 32 MiB

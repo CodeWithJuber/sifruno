@@ -897,6 +897,40 @@ func TestExtractAsksForWriteOnlyWhereItAddsOrReplaces(t *testing.T) {
 	noTemporaries(t, site)
 }
 
+// TestExtractIntoADestinationMadeReadOnlyLeavesTheHiddenFolderEmpty: when
+// the destination itself is made read-only while the archive unpacks, its
+// names are Denied and removed, but the user may no longer remove the
+// hidden folder's own name from it: that folder stays, empty and the
+// user's alone, as protocol.go's ExtractResult says, until the
+// destination is writable again and delete removes it.
+func TestExtractIntoADestinationMadeReadOnlyLeavesTheHiddenFolderEmpty(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores permission bits")
+	}
+	dir, home := newHome(t)
+	site := filepath.Join(dir, "site")
+	write(t, filepath.Join(site, "keep.txt"), "k", 0o644)
+	write(t, filepath.Join(dir, "a.zip"), string(makeZip(t, []item{{name: "a.txt", body: "a"}, {name: "d/b.txt", body: "b"}})), 0o644)
+	t.Cleanup(func() { os.Chmod(site, 0o755) })
+	old := foldersMade
+	foldersMade = func() { os.Chmod(site, 0o555) }
+	a := extract(t, home, "a.zip", "site", false)
+	foldersMade = old
+	os.Chmod(site, 0o755)
+	wantResult(t, a, ExtractResult{Denied: 3})
+	left, _ := filepath.Glob(filepath.Join(site, ".sifruno-*.tmp"))
+	if len(left) != 1 {
+		t.Fatalf("hidden folders left: %v", left)
+	}
+	rel, _ := filepath.Rel(site, left[0])
+	sameTree(t, site, "keep.txt file rw-r--r--", rel+" folder rwx------")
+	wantResult(t, extract(t, home, "a.zip", "site", false), ExtractResult{Files: 2, Folders: 1, Bytes: 2})
+	if d, rest := call(t, home, Request{Op: OpDelete, Path: "site/" + rel}, nil); d.Error != "" || len(rest) != 0 {
+		t.Fatalf("delete of the hidden folder: %+v", d)
+	}
+	noTemporaries(t, site)
+}
+
 // TestExtractChecksTheFreeSpaceFirst: the destination's filesystem must
 // have room, for the site's user (Bavail), for what the archive unpacks to
 // and a margin; without it the extract is refused as no_space before

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -796,10 +797,13 @@ func TestWebsiteFilesExtractWordsFitEveryCause(t *testing.T) {
 		// A file of the archive in the folder, or the new folder's name
 		// taken while it extracted.
 		sitefiles.ErrExists: {"files in the archive are already there", "the new folder's name"},
-		// Not enough room before it starts, or the disk filled while it ran.
-		sitefiles.ErrNoSpace: {"does not have room", "anything written before the disk filled was removed"},
-		// The archive, the folder, or a folder in it the archive adds to.
-		sitefiles.ErrPermission: {"reading the archive", "a folder in it"},
+		// Not enough room, with the spare an extract leaves, before it
+		// starts; or the disk filled while it ran.
+		sitefiles.ErrNoSpace: {"enough free space to unpack the archive safely", "space free for the server's other websites", "anything already unpacked was removed"},
+		// The archive; the folder to extract into, a folder in it the
+		// archive adds or replaces files in, or the folder a new folder
+		// would be made in.
+		sitefiles.ErrPermission: {"cannot read the archive", "the folder to extract into", "a folder in it where the archive adds or replaces files", "for a new folder, the folder it would be made in"},
 		// An entry for .lsns, or a folder to extract into in it.
 		sitefiles.ErrLocked: {"the archive holds files or folders for it", "the folder to extract into is in it"},
 	} {
@@ -816,5 +820,32 @@ func TestWebsiteFilesExtractWordsFitEveryCause(t *testing.T) {
 	}
 	if extractErrorText[sitefiles.ErrLocked].status != 409 || fileErrorText[sitefiles.ErrLocked].detail != filesLsns {
 		t.Error("locked is a conflict with the lock's own words")
+	}
+}
+
+// TestWebsiteFilesExtractedSaysWhatCanStay: names that were not put in
+// place are removed, but the hidden folder they were in stays, empty, in a
+// folder to extract into whose own permissions changed while the archive
+// was extracted; the answer's description says so instead of promising
+// nothing is left. A folder read-only from the start refuses the extract
+// only when the archive adds or replaces names in it.
+func TestWebsiteFilesExtractedSaysWhatCanStay(t *testing.T) {
+	doc := func(field string) string {
+		f, ok := reflect.TypeFor[WebsiteFileExtracted]().FieldByName(field)
+		if !ok {
+			t.Fatalf("no field %s", field)
+		}
+		return f.Tag.Get("doc")
+	}
+	for _, field := range []string{"NotPlaced", "Denied"} {
+		if d := doc(field); strings.Contains(d, "not left behind") || !strings.Contains(d, "They were removed.") {
+			t.Errorf("%s: %q", field, d)
+		}
+	}
+	if d := doc("Path"); !strings.Contains(d, "an empty hidden folder") || !strings.Contains(d, "made read-only while the archive was extracted") {
+		t.Errorf("Path: %q", doc("Path"))
+	}
+	if d := doc("Denied"); !strings.Contains(d, "adds or replaces names in") {
+		t.Errorf("Denied: %q", d)
 	}
 }

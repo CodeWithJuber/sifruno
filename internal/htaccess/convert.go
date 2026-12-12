@@ -1143,6 +1143,12 @@ type SiteConversion struct {
 	// another server fills them (internal/hostaccounts); ConvertSite does
 	// not.
 	PHPFolders []FolderPHP `json:"php_folders,omitempty"`
+	// FolderLines are the php_value and php_flag lines of the .htaccess
+	// files below the document root (Finding.FolderPHP), in scan order. A
+	// move from another server carries those its old server applied into
+	// PHPFolders (sitesource HtaccessFolderPHP), and every move names the
+	// others in its plan; ConvertSite carries none.
+	FolderLines []FolderPHPLine `json:"-"`
 }
 
 // MaxSiteRedirects bounds the redirects a site's root .htaccess converts;
@@ -1259,6 +1265,8 @@ func ConvertSite(site SiteResult) SiteConversion {
 				}
 			case g.ErrorPage != nil:
 				pages[g.ErrorPage.Status] = *g.ErrorPage
+			case g.FolderPHP != nil:
+				out.FolderLines = append(out.FolderLines, *g.FolderPHP)
 			}
 		}
 	}
@@ -1278,7 +1286,7 @@ func ConvertSite(site SiteResult) SiteConversion {
 	sort.Slice(out.Rules, func(i, j int) bool { return out.Rules[i].Path < out.Rules[j].Path })
 	out.Native = len(out.Refused) == 0
 	if !out.Native {
-		out.Rules, out.Redirects, out.ErrorPages, out.PHPSettings = []FolderRule{}, nil, nil, nil
+		out.Rules, out.Redirects, out.ErrorPages, out.PHPSettings, out.FolderLines = []FolderRule{}, nil, nil, nil, nil
 	}
 	return out
 }

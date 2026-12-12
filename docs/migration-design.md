@@ -154,7 +154,8 @@ certificate. OpenLiteSpeed reads a site's `.htaccess` rewrite rules itself.
   and every `php_admin_*` line are refused, naming the line. A move from
   another Linux server also carries nginx's `fastcgi_param PHP_VALUE` and,
   for PHP-FPM, the document root's `.user.ini` (PHP settings, "From another
-  Linux server").
+  Linux server"), and a folder's `.htaccess` lines for that folder where
+  the old server's mod_php applied them.
 
 ## PHP settings
 
@@ -222,10 +223,15 @@ refuses.
 `auto_append_file`, `include_path`, `sendmail_path`, `session.save_path`
 and any value that names a file or folder; `open_basedir` and
 `disable_functions`; every `php_admin_value` and `php_admin_flag`; any
-other setting or value; and a setting in a folder's `.htaccess` or a
-`<Files>` section, which applied to part of the site only. Wordfence's
+other setting or value; and a setting in a `<Files>` or `<If>` section,
+or in an `<IfModule>` that is negated or names LiteSpeed, which applied to
+part of the site only, or only when its condition held. Wordfence's
 mod_php block is refused at its `php_value auto_prepend_file` line, not as
-an access rule.
+an access rule. A folder's `.htaccess` lines where the root's would
+convert are the folder's (`Finding.FolderPHP`, gathered into
+`SiteConversion.FolderLines`): the site stays Native for them, and the
+move decides from the old server's PHP whether they carry for the folder
+("PHP settings for single folders" below).
 
 **Limits the server keeps:** `memory_limit` is written no larger than
 the account's memory, the address space each of its lsphp processes gets
@@ -283,8 +289,9 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
 - PHP settings for single folders below the document root (2026-12-09),
   `htaccess.FolderPHP`, one set per folder path. There are three sources:
   - mod_php: the virtual host's literal `<Directory>` sections for a folder
-    (`sitesource.ModPHPFolders`), merged in Apache's order: shorter path
-    first, a folder's sections in configuration order;
+    and the folder's own `.htaccess` (2026-12-11), merged in Apache's
+    order (`sitesource.ModPHPFolders`): shorter path first, a folder's
+    sections in configuration order, then its `.htaccess`;
   - PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`: each folder's
     `.user.ini` (`htaccess.UserINIFolderPHP`, at most 64 files read);
   - OpenLiteSpeed: a context for a folder below the document root whose
@@ -300,6 +307,43 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   writes one OpenLiteSpeed context per folder, only while the folder
   exists (`olsweb` phpfolders.go; the broker's check in
   `hostaccounts/phpfolders_web*.go`).
+
+  A folder's `.htaccess` `php_value` and `php_flag` lines count only where
+  the old server's PHP applied them (`sitesource.HtaccessFolderPHP`).
+  Apache gives those two lines to a `.htaccess` only through PHP's module,
+  which declares them for it, and only mod_php applies them: PHP-FPM, CGI
+  and FastCGI PHP read no `.htaccess`. So:
+  - from a mod_php site, a line at the top of the file, or inside
+    `<IfModule>` sections that all held, carries for its folder. The
+    sections are decided from Apache's list of loaded modules
+    (`httpd -M`), which names every module loaded by the time Apache reads
+    a `.htaccess`: `<IfModule mod_php7.c>` on a PHP 8 server, or
+    `<IfModule lsapi_module>` where that module is not loaded, did nothing,
+    and the plan says so; a section the move cannot decide is a note that
+    whether the line applied is not known. A line that names a file PHP
+    ran before or after every script is a warning, as a `<Directory>`
+    line's is;
+  - from a PHP-FPM site, each file is one note: the lines did nothing for
+    the website's PHP. Where Apache loaded no module that reads
+    `php_value` (no PHP module, no CloudLinux `lsapi_module`), a line
+    outside such a section made Apache answer every request for the folder
+    with 500 ("Invalid command 'php_value'"); that file is a warning
+    instead, since the copy serves the folder;
+  - from a site whose handler does not show which PHP ran, each file is a
+    note that whether its lines applied is not known; OpenLiteSpeed and
+    nginx read no PHP settings from a `.htaccess`, and the plan says so;
+  - a move from cPanel, over its API or from a backup file, does not read
+    which handler ran the site: Apache's PHP module (DSO), mod_lsapi and
+    LiteSpeed apply the lines, and PHP-FPM, CGI, FastCGI and suPHP do not.
+    None carries, and the plan names each file;
+  - a `php_admin_value` or `php_admin_flag` line in a `.htaccess` is
+    refused: Apache answers the folder with 500 ("php_admin_value not
+    allowed here").
+
+  The move takes every `.htaccess` as read, as the scan does: Apache's
+  `AllowOverride` is not read. Seen on Apache 2.4.58 with mod_php 8.3.6,
+  and with PHP-FPM 8.3.6 behind `proxy_fcgi` and no PHP module
+  (2026-12-11).
 
   Seen on:
   - Apache 2.4.58 with mod_php 8.3.6;
@@ -1096,7 +1140,8 @@ Linux server still leaves behind, each named in the plan:
   (`<DirectoryMatch>`, a wildcard, `<Location>`, a section inside a
   folder's `<Directory>`), or under a condition other than PHP's module;
   the main server's `<Directory>` for a folder below the document root;
-  and a folder's `.htaccess` PHP lines, which the scan still refuses;
+  and a folder's `.htaccess` PHP line in an `<IfModule>` for a module the
+  move cannot tell from Apache's list of loaded modules;
 - an Apache line whose variable the move cannot give a value: one set
   only in Apache's environment (Debian's `/etc/apache2/envvars`, RHEL's
   `/etc/sysconfig/httpd`), or by a `Define` the table `httpd -S` prints
@@ -1115,6 +1160,14 @@ Linux server still leaves behind, each named in the plan:
   names no PHP package for that file and the file holds no single
   version of the module's major version, on a server with several
   PHP-FPM versions of that major version.
+
+A move from cPanel carries no folder's `.htaccess` PHP lines: it does not
+read the site's PHP handler yet (whmapi1 `php_get_vhost_versions` gives
+`php_fpm` for each virtual host, and `php_get_handlers` the handler of
+each PHP version), and names each file in the plan. Every move takes a
+`.htaccess` as read: Apache's `AllowOverride`, which can keep Apache from
+reading a folder's file or its PHP lines (`php_value` needs `Options`),
+is not read yet.
 
 ## Not in this design yet
 

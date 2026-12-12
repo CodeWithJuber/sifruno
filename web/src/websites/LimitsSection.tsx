@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { useLocation } from "@tanstack/react-router";
 import { CircleCheck, LoaderCircle, RotateCcw } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
+import { useSectionLanding } from "@/hooks/use-section-landing";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -64,9 +64,10 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
   // click; the button's own action checks every field anyway.
   const pressing = useRef(false);
 
-  // Arriving from a link to this section: bring it into view.
-  const hash = useLocation({ select: (location) => location.hash });
-  useEffect(() => { if (hash === limitsAnchor) headingRef.current?.focus(); }, [hash]);
+  // Arriving from a link to this section: bring it into view, and keep it
+  // there while the sections above it load.
+  const sectionRef = useRef<HTMLElement>(null);
+  useSectionLanding(limitsAnchor, sectionRef, headingRef);
 
   useEffect(() => {
     if (open) { inputs.current.processes?.focus(); return; }
@@ -115,7 +116,7 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
   const reloadable = Boolean(failed && (failed.status === 409 || failed.status === 0 || failed.status >= 500));
   const notice = c.said("limits");
 
-  return <section id={limitsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-limits" data-open={String(open)} data-busy={busy ? "limits" : ""}>
+  return <section ref={sectionRef} id={limitsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-limits" data-open={String(open)} data-busy={busy ? "limits" : ""}>
     <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="sr-only scroll-mt-24 outline-none">Limits</h2>
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 grow basis-64 flex-col gap-1">

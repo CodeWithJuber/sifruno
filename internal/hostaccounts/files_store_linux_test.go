@@ -772,3 +772,175 @@ func TestFilesExtractWakesTheWatcherWhenTheHelperDies(t *testing.T) {
 		t.Fatalf("a request refused before the helper ran: %v, %d wakes", err, wakes)
 	}
 }
+
+func compressFixture(t *testing.T, home string) {
+	t.Helper()
+	blog := filepath.Join(home, "public_html", "blog")
+	if err := os.MkdirAll(filepath.Join(blog, "css"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"index.php": "<?php echo 1;", "css/site.css": "body{}"} {
+		if err := os.WriteFile(filepath.Join(blog, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/etc/passwd", filepath.Join(blog, "passwd")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFilesCompressThroughTheBroker: the broker passes compress as a change
+// of the tenant's files: active accounts only, not during an install,
+// counted against the account's runs, on the transfer time limit, which
+// the helper's own limit stays inside; its route takes exactly path, names
+// and to, names up to the helper's bounds, and answers the helper's
+// checked counts.
+func TestFilesCompressThroughTheBroker(t *testing.T) {
+	if !fileWrites(sitefiles.OpCompress) || fileLimit(sitefiles.OpCompress) != fileTransferTimeout {
+		t.Fatal("a compress must be a change on the transfer time limit")
+	}
+	if sitefiles.CompressTime+2*time.Minute > fileTransferTimeout {
+		t.Fatal("the helper must stop a compress, and remove what it wrote, well before the broker ends it")
+	}
+	s, f := webStore(t)
+	a := createFixture(t, s)
+	compressFixture(t, a.Home)
+	ctx := context.Background()
+	compress := sitefiles.Request{Op: sitefiles.OpCompress, Path: "public_html/blog", To: "public_html/blog.zip"}
+	run := func(req sitefiles.Request) (sitefiles.Answer, error) {
+		return s.runFile(ctx, a.ID, "test operator", req, nil, nil)
+	}
+	suspended, err := s.setState(ctx, a.ID, StateInput{State: "suspended", ExpectedRevision: a.Revision, Reason: "Unpaid"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(compress); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a compress in a suspended site: %v", err)
+	}
+	if _, err := s.setState(ctx, a.ID, StateInput{State: "active", ExpectedRevision: suspended.Revision, Reason: "Paid"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.installing = map[string]bool{a.ID: true}
+	s.mu.Unlock()
+	if _, err := run(compress); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a compress during an install: %v", err)
+	}
+	s.mu.Lock()
+	s.installing = nil
+	s.fileRuns = map[string]int{a.ID: maxFileRuns}
+	s.mu.Unlock()
+	if _, err := run(compress); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a compress past the account's running file operations: %v", err)
+	}
+	s.mu.Lock()
+	s.fileRuns = nil
+	s.mu.Unlock()
+	if f.fileRuns() != 0 {
+		t.Fatal("a refused compress reached the helper")
+	}
+	before := recordFor(t, s, a.ID)
+	for _, bad := range []sitefiles.Request{
+		{Op: sitefiles.OpCompress, Path: "public_html/blog", To: "public_html/blog.tar.gz"},
+		{Op: sitefiles.OpCompress, Path: "public_html/blog", To: "blog.zip"},
+		{Op: sitefiles.OpCompress, Path: "public_html", To: "public_html/a.zip", Names: []string{"blog/index.php"}},
+		{Op: sitefiles.OpList, Path: "public_html", Names: []string{"blog"}},
+	} {
+		if _, err := run(bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+	got, err := run(compress)
+	if err != nil || got.Compress == nil || got.File != nil {
+		t.Fatalf("compress %+v %v", got, err)
+	}
+	info, err := os.Lstat(filepath.Join(a.Home, "public_html", "blog.zip"))
+	if err != nil || info.Mode() != 0o600 {
+		t.Fatalf("blog.zip %v %v", info, err)
+	}
+	if c := *got.Compress; c != (sitefiles.CompressResult{Files: 2, Folders: 1, Bytes: 19, Size: info.Size(), Links: 1}) {
+		t.Fatalf("compress counts %+v", c)
+	}
+	_, err = run(compress)
+	fileError(t, err, sitefiles.ErrExists)
+
+	h := handler(s)
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/files/compress", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := post(`{"input":{"path":"public_html/blog","names":["index.php","css","passwd"],"to":"public_html/blog/pick.zip"},"actor":"op"}`)
+	var counts sitefiles.CompressResult
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &counts) != nil || counts.Files != 2 || counts.Folders != 1 || counts.Links != 1 || counts.Size < sitefiles.EmptyZipBytes {
+		t.Fatalf("compress over HTTP %d %s", rec.Code, rec.Body)
+	}
+	rec = post(`{"input":{"path":"public_html/blog","names":[],"to":"public_html/blog.zip"},"actor":"op"}`)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"reason":"exists"`) {
+		t.Fatalf("refused compress %d %s", rec.Code, rec.Body)
+	}
+	// The most names a compress takes, each of the longest, pass the
+	// broker's bound on a request and reach the helper (which finds none of
+	// them).
+	var names []string
+	for i := range sitefiles.MaxCompressNames {
+		names = append(names, strings.Repeat("<", sitefiles.MaxCompressNameBytes/sitefiles.MaxCompressNames-4)+strconv.Itoa(1000+i))
+	}
+	many, _ := json.Marshal(names)
+	rec = post(`{"input":{"path":"public_html","names":` + string(many) + `,"to":"public_html/many.zip"},"actor":"op"}`)
+	if len(many) <= MaxRequestBytes || rec.Code != 422 || !strings.Contains(rec.Body.String(), `"reason":"not_found"`) {
+		t.Fatalf("a compress of %d bytes of names: %d %s", len(many), rec.Code, rec.Body)
+	}
+	for _, body := range []string{
+		`{"input":{"path":"public_html/blog","names":[],"to":"public_html/x.zip","overwrite":false},"actor":"op"}`,
+		`{"input":{"path":"public_html/blog","names":null,"to":"public_html/x.zip"},"actor":"op"}`,
+		`{"input":{"path":"public_html/blog","names":"css","to":"public_html/x.zip"},"actor":"op"}`,
+		`{"input":{"path":"public_html/blog","names":[],"to":"public_html/x.zip"},"actor":"op","extra":1}`,
+		`{"input":{"path":"public_html/blog","names":[],"to":"/tmp/x.zip"},"actor":"op"}`,
+		`{"input":{"path":"public_html/blog","names":[],"to":"public_html/x.zip"},"actor":"` + strings.Repeat("a", 300<<10) + `"}`,
+	} {
+		if rec := post(body); rec.Code != 400 {
+			t.Errorf("%.200s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	// Names are compress's own: the other routes refuse them.
+	req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/files/list", strings.NewReader(`{"input":{"path":"public_html","names":["blog"]},"actor":"op"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 400 {
+		t.Fatalf("a list with names: %d %s", rec.Code, rec.Body)
+	}
+	if after := recordFor(t, s, a.ID); after != before {
+		t.Fatalf("a compress changed the account record: %+v", after.Account)
+	}
+	if len(s.fileRuns) != 0 {
+		t.Fatalf("runs left counted: %v", s.fileRuns)
+	}
+}
+
+// TestFilesCompressAsksNoWake: a compress puts one new file in place and
+// no folder, so unlike an extract it asks the .htaccess watcher for no
+// restart, whatever its end.
+func TestFilesCompressAsksNoWake(t *testing.T) {
+	s, f := webStore(t)
+	r := liveFixture(t, s)
+	wakes := 0
+	s.htaccessWake = func() { wakes++ }
+	compressFixture(t, r.Account.Home)
+	run := func(req sitefiles.Request) error {
+		_, err := s.runFile(context.Background(), r.Account.ID, "test operator", req, nil, nil)
+		return err
+	}
+	if err := run(sitefiles.Request{Op: sitefiles.OpCompress, Path: "public_html/blog", To: "public_html/blog.zip"}); err != nil {
+		t.Fatal(err)
+	}
+	f.files.reply = `{"error":"failed"}` + "\n"
+	fileError(t, run(sitefiles.Request{Op: sitefiles.OpCompress, Path: "public_html/blog", To: "public_html/blog-2.zip"}), sitefiles.ErrFailed)
+	f.files.reply = ""
+	if wakes != 0 {
+		t.Fatalf("a compress asked for %d wakes", wakes)
+	}
+}

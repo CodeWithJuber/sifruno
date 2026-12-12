@@ -30,9 +30,12 @@ const FilesHelper = "/usr/local/lib/sifruno/bin/sifruno-files"
 
 // fileTimeout bounds a list, read, write, new folder, rename, delete or
 // mode change; fileTransferTimeout an upload or a download, whose bytes
-// arrive or leave at the caller's pace, and an extract, which may write
-// sitefiles.MaxExtractBytes. Neither follows the caller, so a client that
-// gives up does not cut a delete in half.
+// arrive or leave at the caller's pace, an extract, which may write
+// sitefiles.MaxExtractBytes, and a compress, which may read
+// sitefiles.MaxCompressBytes (the helper stops a compress itself after
+// sitefiles.CompressTime, two minutes sooner, so that it can remove what
+// it wrote). Neither follows the caller, so a client that gives up does
+// not cut a delete in half.
 const (
 	fileTimeout         = 2 * time.Minute
 	fileTransferTimeout = 15 * time.Minute
@@ -139,7 +142,7 @@ type FilesService interface {
 // for a suspended account and while a WordPress install or restore runs.
 func fileWrites(op string) bool {
 	switch op {
-	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract:
+	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract, sitefiles.OpCompress:
 		return true
 	}
 	return false
@@ -147,7 +150,7 @@ func fileWrites(op string) bool {
 
 // fileLimit is the operation's own time limit.
 func fileLimit(op string) time.Duration {
-	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract {
+	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract || op == sitefiles.OpCompress {
 		return fileTransferTimeout
 	}
 	return fileTimeout

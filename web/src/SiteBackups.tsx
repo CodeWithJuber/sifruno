@@ -195,7 +195,7 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
 function JobLight({ label, result, timezone, testId, restricted, hostName }: { label: string; result: JobResult | null; timezone: string; testId: string; restricted: boolean; hostName?: string }) {
   if (!result) return null;
   const ok = result.status === "succeeded";
-  const failure = ok ? undefined : jobFailure(result, hostLabel(hostName), "backups");
+  const failure = ok ? undefined : jobFailure(result, hostLabel(hostName));
   return <div className="flex flex-col gap-1" data-testid={testId} data-status={result.status}>
     <StatusLight fact={{ tone: ok ? "ok" : "problem", text: `${label} ${ok ? "finished" : "failed"}`, when: formatWhen(result.finished_at, timezone) }} />
     {failure && <div className="flex flex-col gap-2 ps-4 text-sm" data-testid={`${testId}-problem`}>

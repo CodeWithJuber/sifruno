@@ -782,11 +782,8 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
         detail: `${disk.used} of ${disk.limit}. ${disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`,
         next: link(site, "files") ? `Delete files you do not need. ${more}` : `${more} ${contactYourHost}`, ...openTab(site, "files") });
     }
-    // The last backup failed, as its page's header says. The website itself
-    // is not affected, but the newest backup to go back to is older. A
-    // customer cannot back up itself: the nightly backup tries again, and
-    // its host can act. The list says nothing of the backups kept, so
-    // neither does this: its Backups tab lists them.
+    // The list reports the failure but not the backups kept or a future
+    // retry. Use the same host guidance as the website's Backups tab.
     const failed = site.last_backup ? backupNote({ last_backup: site.last_backup }, yourHost).failed : undefined;
     if (failed) {
       add(1, site, { id: `backup-${site.account_id}`, tone: "danger", title: `${name}: the last backup failed`,

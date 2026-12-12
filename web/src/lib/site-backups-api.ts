@@ -401,17 +401,15 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // for each reader, and Technical details: the step, the admin's step and the
 // server's own words, then the backup's id. host is the screen's words for
 // the customer's host (hostLabel in lib/your-host.ts). A customer cannot
-// back up or restore itself. The Backups tab cannot infer a retry from a
-// failed job, even when the scheduler started it.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host", surface: "home" | "backups" = "home"): { why: string; adminNext: string; customerNext: string; technical: string } {
+// back up or restore itself. Even a failed scheduled job says nothing about
+// whether another backup will run.
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
   const again = result.kind === "restore" ? "restore the backup again" : "back up again";
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
-    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.`
-      : surface === "backups" ? `Ask ${host} to check the failure and run another backup.`
-      : `The nightly backup tries again tonight. If it keeps failing, contact ${host}.`,
+    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.` : `Ask ${host} to check the failure and run another backup.`,
   };
 }
 

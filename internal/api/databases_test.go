@@ -488,7 +488,7 @@ func TestSiteDatabasesAdmissionAndStrictKeys(t *testing.T) {
 		}
 	}
 	// Each route names its own keys.
-	for path, only := range map[string]string{"": "Send only name_suffix.", "/users": "Send only name_suffix, password and database.", "/users/alpha_wp/password": "Send only password.", "/alpha_wp/delete": "Send only confirm_name.", "/users/alpha_wp/delete": "Send only confirm_name."} {
+	for path, only := range map[string]string{"": "Send only name_suffix.", "/users": "Send only name_suffix, password, database and max_user_connections.", "/users/alpha_wp/password": "Send only password.", "/alpha_wp/delete": "Send only confirm_name.", "/users/alpha_wp/delete": "Send only confirm_name."} {
 		w := websiteRequest(f.handler, "POST", alphaDatabases+path, `{"other":"x"}`, cookie, csrf)
 		if w.Code != 422 || !strings.HasSuffix(problemDetail(t, w), only) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
@@ -526,6 +526,31 @@ func TestSiteDatabasesAdmissionAndStrictKeys(t *testing.T) {
 	}
 	if get := paths[base].(map[string]any)["get"].(map[string]any); strings.Contains(fmt.Sprint(get["security"]), "sessionCSRF") || !strings.Contains(fmt.Sprint(get["security"]), "operatorSession") {
 		t.Fatalf("GET security %v", get["security"])
+	}
+}
+
+func TestSiteDatabasesConnectionLimitAdmission(t *testing.T) {
+	f, db, _ := databasesFixture(t)
+	admin, csrf := websiteSignIn(t, f)
+	const path = alphaDatabases + "/users"
+	body := map[string]any{"name_suffix": "app", "database": "alpha_wp", "password": databasePassword}
+	for _, value := range []any{nil, true, "2", -1, 0, 1.5, 1001, json.RawMessage("1e2")} {
+		body["max_user_connections"] = value
+		w := websiteRequest(f.handler, "POST", path, body, admin, csrf)
+		if w.Code != 422 || len(db.calls) != 0 {
+			t.Fatalf("limit %v: status %d, calls %v", value, w.Code, db.calls)
+		}
+	}
+	customer, customerCSRF := customerSession(t, f, admin, csrf, "alice", loopback(f), alphaID)
+	body["max_user_connections"] = 1
+	w := websiteRequest(f.handler, "POST", path, body, customer, customerCSRF)
+	if w.Code != 403 || len(db.calls) != 0 {
+		t.Fatalf("customer limit: status %d, calls %v", w.Code, db.calls)
+	}
+	delete(body, "max_user_connections")
+	w = websiteRequest(f.handler, "POST", path, body, customer, customerCSRF)
+	if w.Code != 201 || db.users["alpha_app"].Owner != "alpha" {
+		t.Fatalf("ordinary customer create: status %d", w.Code)
 	}
 }
 
@@ -772,6 +797,7 @@ func TestSiteDatabasesConflictAndUnavailable(t *testing.T) {
 type sqlRecorder struct {
 	mu         sync.Mutex
 	statements []string
+	failGrant  bool
 }
 
 func (r *sqlRecorder) Run(_ context.Context, sql string) ([]string, error) {
@@ -779,6 +805,9 @@ func (r *sqlRecorder) Run(_ context.Context, sql string) ([]string, error) {
 	defer r.mu.Unlock()
 	if sql != "SELECT VERSION()" {
 		r.statements = append(r.statements, sql)
+	}
+	if r.failGrant && strings.HasPrefix(sql, "GRANT ") {
+		return nil, errors.New("grant refused")
 	}
 	return []string{"10.11.9-MariaDB"}, nil
 }
@@ -789,6 +818,39 @@ func (r *sqlRecorder) take() []string {
 	out := r.statements
 	r.statements = nil
 	return out
+}
+
+func TestSiteDatabasesConnectionLimitAndRollback(t *testing.T) {
+	f, _, broker := databasesFixture(t)
+	registry, err := dbhost.OpenRegistry(filepath.Join(realTempDir(t), "dbmap.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := &sqlRecorder{failGrant: true}
+	service := &dbhost.LocalService{Run: sql, Registry: registry}
+	if err := service.CreateDatabaseStrict(context.Background(), "alpha", "alpha_wp"); err != nil {
+		t.Fatal(err)
+	}
+	sql.take()
+	f.handler = New(Options{Operator: f.manager, Accounts: broker, Databases: service, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	admin, csrf := websiteSignIn(t, f)
+	body := map[string]any{"name_suffix": "app", "database": "alpha_wp", "password": databasePassword, "max_user_connections": 1}
+	post := func() *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", alphaDatabases+"/users", body, admin, csrf)
+	}
+	const create = "CREATE USER 'alpha_app'@'localhost' IDENTIFIED BY '" + databasePassword + "' WITH MAX_USER_CONNECTIONS "
+	if w, got := post(), sql.take(); w.Code != 502 || len(got) < 2 || got[0] != create+"1" || got[len(got)-1] != "DROP USER IF EXISTS 'alpha_app'@'localhost'" {
+		t.Fatalf("grant failure: status %d, expected capped create and rollback", w.Code)
+	}
+	sql.failGrant = false
+	body["max_user_connections"] = 1000
+	if w, got := post(), sql.take(); w.Code != 201 || len(got) == 0 || got[0] != create+"1000" {
+		t.Fatalf("retry: status %d, expected capped create", w.Code)
+	}
+	body["max_user_connections"] = 2
+	if w, got := post(), sql.take(); w.Code != 409 || len(got) != 0 {
+		t.Fatalf("existing user: status %d, expected no SQL", w.Code)
+	}
 }
 
 // The page's routes over dbhost's own service and registry, with only the

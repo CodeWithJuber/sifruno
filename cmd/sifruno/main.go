@@ -501,17 +501,36 @@ func run() error {
 	}
 	var alertWebsites alerts.Websites
 	var alertBackups alerts.Backups
-	if websiteJobs != nil {
-		alertWebsites = alerts.AccountWebsites{Accounts: hostaccounts.NewClient(*accountsSocket), Jobs: websiteJobs}
+	var alertUsage alerts.Usage
+	var alertAccounts alerts.Accounts
+	var alertJobs alerts.Jobs
+	var alertRestoreTests alerts.RestoreTests
+	if *accountsSocket != "" {
+		// Every hosting account, for the recovery check; the websites, their
+		// disk use and their certificates only where websites are set up.
+		accounts := hostaccounts.NewClient(*accountsSocket)
+		alertAccounts = accounts
+		if websiteJobs != nil {
+			alertJobs = websiteJobs
+			alertWebsites = alerts.AccountWebsites{Accounts: accounts, Jobs: websiteJobs}
+			if usage, ok := accounts.(hostaccounts.SiteToolsService); ok {
+				alertUsage = usage
+			}
+		}
 	}
 	if siteBackups != nil {
 		alertBackups = siteBackups
+		alertRestoreTests = siteBackups
 	}
 	serverName, _ := os.Hostname()
 	if serverName == "" {
 		serverName = "this server"
 	}
-	alertEvaluator := alerts.NewEvaluator(alertStore, []alerts.Check{alerts.DiskCheck{Monitor: monitor}, alerts.CertificateCheck{Websites: alertWebsites}, alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups}}, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
+	alertEvaluator := alerts.NewEvaluator(alertStore, []alerts.Check{
+		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage},
+		alerts.CertificateCheck{Websites: alertWebsites}, alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups},
+		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},
+	}, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,

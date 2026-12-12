@@ -4,6 +4,46 @@
 
 ### Changed
 
+- An admin's Home warns before something runs out. "Needs attention"
+  lists a website at or past 80% of its own disk limit (a problem once
+  it is full), an API token that ends within 14 days or has ended, with
+  its name and the day, and a customer login whose setup link expired
+  (a turned-off login is left out). Several websites near their limit
+  are one item, fullest first, linking to Websites; each token opens API
+  tokens; each expired setup link says to make a new one on Customers.
+  "Nothing needs attention" now waits for the customer logins and, when
+  the admin may read them, the API tokens. A customer's Home is
+  unchanged.
+
+- A failed backup or restore on a website's Backups tab says what
+  happened in plain words for both readers. It used to show the admin's
+  step ("check the storage server's address, user and host key under
+  Backups"), which a customer cannot take. That step and the account
+  service's own words now sit under Technical details, an admin is told
+  to open them, and a customer is told to wait for tonight's backup or
+  ask its host to restore again. Only what the panel shows changes; the
+  stored record keeps its words.
+
+- A failed cPanel backup file says what to do next for each problem,
+  such as waiting for the file being made, making the file again without
+  the certificate, or making a website that is too large smaller, in a
+  new optional `next` field of the problem. The message keeps to what
+  happened and why, and a step only an admin can take is handed to
+  whoever runs the server, which the panel words as the customer's host.
+
+- When Always use HTTPS is refused because the website was suspended
+  or changed meanwhile, the panel shows the server's reason instead of
+  a general sentence, and says it has read the website again.
+
+- When the panel cannot reach its server while checking the sign-in, it
+  says why in words true for an admin and a customer ("This device may
+  be offline, or the server may be down or restarting") and gives a
+  step either can take. It used to tell everyone to check that Sifruno
+  is running. A customer's page load no longer asks for the server's
+  readings before the sign-in check answers, so it sends none of the
+  requests the server refuses a customer. (Needs human review: the
+  sign-in wording in `web/src/lib/auth-api.ts`.)
+
 - A failure to list a website's backups says why in plain words, such as
   "The backup storage server could not be reached, so the backups cannot
   be listed." It used to name `journalctl` and `restic` and send the

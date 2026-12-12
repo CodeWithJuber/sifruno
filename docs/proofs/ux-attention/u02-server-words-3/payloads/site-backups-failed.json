@@ -1,0 +1,45 @@
+{
+  "$schema": "http://127.0.0.1:8080/SiteBackups.json",
+  "configured": true,
+  "domain": "example.com",
+  "last_backup": {
+    "actor": "local-operator",
+    "detail": "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user\nssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic",
+    "finished_at": "2026-12-11T21:15:26.97944651Z",
+    "kind": "backup",
+    "message": "The backup storage server could not be reached, so nothing was backed up.",
+    "started_at": "2026-12-11T21:15:26.979407776Z",
+    "status": "failed",
+    "step": "connect"
+  },
+  "last_drill": null,
+  "last_restore": {
+    "actor": "local-operator",
+    "detail": "fix the cause, then restore the database again\nERROR 1064 (42000) at line 3",
+    "finished_at": "2026-12-11T21:15:26.979773501Z",
+    "kind": "restore",
+    "message": "The database could not be loaded from the backup, so it may be partly restored.",
+    "snapshot": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "started_at": "2026-12-11T21:15:26.979760139Z",
+    "status": "failed",
+    "step": "import",
+    "what": "both"
+  },
+  "nightly_at": "02:30",
+  "ready": true,
+  "revision": 2,
+  "running": null,
+  "snapshots": [
+    {
+      "bytes": 0,
+      "databases": [
+        "example_wp"
+      ],
+      "files": 0,
+      "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "time": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "snapshots_error": "",
+  "timezone": "Etc/UTC"
+}

@@ -286,17 +286,33 @@ test("the switch sends exactly always_https and the revision, with the session's
   });
 });
 
-test("a refused switch says what happened, why and what next; a 409 says the website changed meanwhile", async () => {
+test("a refused switch says what happened, why and what next; a 409 says the server's reason", async () => {
   const site = api.parseSiteDomains(detail());
   const stale = "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.";
-  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: stale }, 409), async () => {
+  const suspended = "This website is suspended, so Always use HTTPS cannot change. Whoever runs this server can resume it.";
+  // The server's reason is the why, for both readers: a suspended website
+  // says so, and a customer reads its host where the server hands the step
+  // to whoever runs it. Only the request and the revision are technical.
+  for (const [said, customer] of [[stale, stale], [suspended, "This website is suspended, so Always use HTTPS cannot change. HostLelo (your host) can resume it."]]) {
+    await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: said }, 409), async () => {
+      await assert.rejects(api.setAlwaysHttps(site, false), (error) => {
+        assert.equal(error.status, 409);
+        assert.equal(error.message, "Always use HTTPS did not change.");
+        assert.equal(error.why, said);
+        assert.equal(host.serverWordsForCustomer(error.why, "HostLelo"), customer);
+        assert.equal(error.next, "The page has read the website again and shows it as it is now.");
+        assert.equal(error.customerNext, undefined, "one next step for both readers");
+        assert.doesNotMatch(error.technical, /the server said/);
+        assert.match(error.technical, /always-https returned HTTP 409 \(Conflict\); expected revision 7$/);
+        return true;
+      });
+    });
+  }
+  // A 409 without the server's words: the panel's own reason.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409 }, 409), async () => {
     await assert.rejects(api.setAlwaysHttps(site, false), (error) => {
-      assert.equal(error.status, 409);
-      assert.equal(error.message, "Always use HTTPS did not change.");
       assert.match(error.why, /changed after the page read it, or another change to it was still running, so nothing changed/);
-      assert.match(error.next, /The page has read the website again/);
-      // The server's own words and the revision are technical details.
-      assert.match(error.technical, /always-https returned HTTP 409 \(Conflict\); the server said: This website changed after the page loaded it.*; expected revision 7$/);
+      assert.match(error.next, /^The page has read the website again and shows it as it is now\. Check the switch/);
       return true;
     });
   });
@@ -364,6 +380,31 @@ test("a failed server: the admin's step names the server, and a customer's own s
   });
   await withFetch(async () => json({ nothing: true }), async () => {
     await assert.rejects(api.getSiteDomains(accountId), (error) => /different versions/.test(error.next) && error.customerNext === "Reload the page.");
+  });
+});
+
+test("a switch that cannot reach the server gives the admin its step and a customer its own", async () => {
+  const site = api.parseSiteDomains(detail());
+  // The session read before the change fails: nothing was sent.
+  await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.setAlwaysHttps(site, true), (error) => {
+      assert.equal(error.status, 0);
+      assert.equal(error.message, "Always use HTTPS did not change.");
+      assert.equal(error.why, "The panel could not reach its server.");
+      assert.equal(error.next, "Check that Sifruno is running and this computer is online, then try again.");
+      assert.equal(error.customerNext, "Check that this computer is online, then try again.");
+      assert.match(error.technical, /GET \/api\/v1\/session: network error/);
+      return true;
+    });
+  });
+  // The change itself loses its answer: it may still finish, for both readers.
+  await withFetch(async (url) => { if (url === "/api/v1/session") return json(session); throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.setAlwaysHttps(site, true), (error) => {
+      assert.equal(error.message, "The panel could not confirm the change.");
+      assert.match(error.why, /lost its connection .* The change may still finish\./);
+      assert.doesNotMatch(`${error.next} ${error.customerNext}`, adminSteps);
+      return true;
+    });
   });
 });
 

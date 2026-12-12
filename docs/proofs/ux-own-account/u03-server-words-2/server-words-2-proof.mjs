@@ -45,8 +45,15 @@ const goNote = (rel, name) => {
 // explainList's "connect" case: its reason (+ cannot) and the admin's line.
 const explain = source("internal/sitebackups/explain.go");
 const cannot = str(/const cannot = "((?:[^"\\]|\\.)*)"/.exec(explain)[1]);
-const connect = /case "connect":\s*return "((?:[^"\\]|\\.)*)" \+ cannot, failed\.Step, lines\("((?:[^"\\]|\\.)*)", said\)/.exec(explain);
-if (!connect) throw new Error("the connect case of explainList not found in explain.go");
+// The admin's line is a string, or (since ux-attention) a named constant.
+const found = /case "connect":\s*return "((?:[^"\\]|\\.)*)" \+ cannot, failed\.Step, lines\((?:"((?:[^"\\]|\\.)*)"|(\w+)), said\)/.exec(explain);
+if (!found) throw new Error("the connect case of explainList not found in explain.go");
+const named = (name) => {
+  const m = new RegExp(`\\b${name}\\s+=\\s+"((?:[^"\\\\]|\\\\.)*)"`).exec(explain);
+  if (!m) throw new Error(`${name} not found in explain.go`);
+  return m[1];
+};
+const connect = [found[0], found[1], found[2] ?? named(found[3])];
 
 const api = "internal/api/";
 const said = {

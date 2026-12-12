@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
@@ -186,7 +188,8 @@ func TestWebsiteExportExplainsAFailure(t *testing.T) {
 		t.Fatalf("start: %d %s", w.Code, w.Body.String())
 	}
 	got := waitExport(t, f, site, cookie, "failed")
-	if got.Problem == nil || got.Problem.Step != "space" || !strings.HasPrefix(got.Problem.Message, "The server has less than") {
+	if got.Problem == nil || got.Problem.Step != "space" || !strings.HasPrefix(got.Problem.Message, "There is not enough free disk space") ||
+		!strings.Contains(got.Problem.Next, "ask whoever runs this server to free up disk space") || !strings.HasPrefix(got.Problem.Detail, "The server has less than 2.0 GiB") {
 		t.Fatalf("failed: %+v", got.Problem)
 	}
 	broker.exportErr = &hostaccounts.BackupError{Step: "dump", Detail: "mariadb-dump: Got error: 1045"}
@@ -301,5 +304,114 @@ func TestWebsiteExportRefusalsUsePlainWords(t *testing.T) {
 		if p := exportProblem(c.err); p.Message != c.message || !strings.Contains(p.Detail, c.detail) {
 			t.Errorf("%v: %+v", c.err, p)
 		}
+	}
+}
+
+// The rules TestCustomerProblemSentencesUsePlainWords keeps for the panel's
+// fixed sentences, for words made from the account service's answer.
+var (
+	readerInternal  = regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b|\bmariadb\b|\bregistry\b`)
+	readerAdminStep = regexp.MustCompile(`(?i)check its log|update and restart|restart the|resume the website|resume it|delete the website|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that [a-z ]+ is running|settings tab|under backups|set it up|run the installer|free up disk space|check the storage server`)
+	readerWords     = regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?|\bexports?\b|\brepositor(y|ies)\b|\bsnapshots?\b|\bdrills?\b`)
+	readerHost      = regexp.MustCompile(`(?i)whoever runs this server`)
+	readerSentence  = regexp.MustCompile(`[.!?]\s+`)
+)
+
+// plainForBoth reports words that a website's customer reads as well as an
+// admin and that are not plain for both: an internal name, a word the
+// glossary replaces, or a step only an admin can take that is not handed to
+// whoever runs this server.
+func plainForBoth(t *testing.T, name, text string) {
+	t.Helper()
+	if strings.TrimSpace(text) == "" {
+		t.Errorf("%s: empty", name)
+		return
+	}
+	if m := readerInternal.FindString(text); m != "" {
+		t.Errorf("%s names %q, which belongs under Technical details: %q", name, m, text)
+	}
+	if m := readerWords.FindString(text); m != "" {
+		t.Errorf("%s says %q where the glossary has another word: %q", name, m, text)
+	}
+	for _, s := range readerSentence.Split(text, -1) {
+		if m := readerAdminStep.FindString(s); m != "" && !readerHost.MatchString(s) {
+			t.Errorf("%s tells every reader %q, a step only an admin can take: %q", name, m, text)
+		}
+	}
+}
+
+// A failed cPanel backup file says what happened and why, and what to do
+// next for that problem, in plain words for both readers; the account
+// service's step and own words are kept for Technical details.
+func TestWebsiteExportFailuresFitEachProblem(t *testing.T) {
+	said := map[string][]string{
+		"database": {
+			"The database examplecom_wp does not exist.",
+			"The database examplecom_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported.",
+			"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock'",
+		},
+		"dump": {
+			"The dump of the database examplecom_wp grew past 20.0 GiB, the most an export takes of one database, so it was stopped.",
+			"mariadb-dump: Got error: 1045",
+		},
+		"space": {
+			"The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
+		},
+		"certificate": {"The website's certificate could not be read as the server keeps it, so the export was stopped. Try again without the certificate; the new host can make one."},
+		"files": {
+			"The website's home folder could not be opened, so nothing was exported.",
+			"A file of the website changed while it was read (it shrank, or stopped being a plain file of the site's own), so the export was stopped. Try again when the site is quiet.",
+		},
+		"size": {"The website's backup file grew past 50.0 GiB, the most a move into Sifruno takes, so it was stopped. Make the website smaller (old backups, caches, logs), then try again."},
+		"time": {"The export took longer than two hours, so it was stopped. Make the website smaller, then try again."},
+		"site": {"This hosting account has no website yet, so there is nothing to export."},
+		"":     {"hostbroker: export: exit status 1; see journalctl -u sifruno-broker"},
+		"tar":  {"tar: ./public_html: Cannot open: Permission denied"},
+	}
+	next := map[string]string{}
+	for step, details := range said {
+		for _, detail := range details {
+			name := step + " " + detail
+			p := exportProblem(&hostaccounts.BackupError{Step: step, Detail: detail})
+			plainForBoth(t, name+" message", p.Message)
+			plainForBoth(t, name+" next", p.Next)
+			if p.Step != step || p.Detail != detail {
+				t.Errorf("%s: the account service's words are not kept for Technical details: %+v", name, p)
+			}
+			if strings.Contains(p.Message+p.Next, detail) {
+				t.Errorf("%s: the account service's own sentence is shown to every reader: %+v", name, p)
+			}
+			if readerHost.MatchString(readerSentence.Split(p.Message, -1)[0]) {
+				t.Errorf("%s hands over to the host in its first sentence: %q", name, p.Message)
+			}
+			next[step] = p.Next
+		}
+	}
+	for _, err := range []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")} {
+		p := exportProblem(err)
+		plainForBoth(t, err.Error()+" message", p.Message)
+		plainForBoth(t, err.Error()+" next", p.Next)
+		next[err.Error()] = p.Next
+	}
+	// The next step fits the problem: the one place to act is named.
+	for key, want := range map[string]string{
+		"space":                          "free up disk space",
+		"certificate":                    "without the certificate",
+		"size":                           "Make the website smaller",
+		"time":                           "Make the website smaller",
+		"site":                           "Go back to Websites",
+		hostaccounts.ErrConflict.Error(): "Wait a few minutes",
+		hostaccounts.ErrRecovery.Error(): "ask whoever runs this server to check the hosting account",
+		hostaccounts.ErrNotFound.Error(): "Go back to Websites",
+	} {
+		if !strings.Contains(strings.ToLower(next[key]), strings.ToLower(want)) {
+			t.Errorf("%s: next step %q does not say %q", key, next[key], want)
+		}
+	}
+	// The job's start error says the reason and the next step together.
+	p := exportProblem(hostaccounts.ErrConflict)
+	var m *huma.ErrorModel
+	if !errors.As(exportStartError(hostaccounts.ErrConflict), &m) || m.Detail != p.Message+" "+p.Next {
+		t.Errorf("start error: %+v", m)
 	}
 }

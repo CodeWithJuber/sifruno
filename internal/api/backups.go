@@ -62,7 +62,10 @@ type BackupStoragePassword struct {
 	Password string `json:"password" doc:"The repository password. Keep it in a password manager, away from this server."`
 }
 
-// SiteBackups is a site's Backups section.
+// SiteBackups is a site's Backups section. A failed last_backup or
+// last_restore says what happened in its message, in plain words for the
+// website's customer as well as an admin, and keeps the admin's step and
+// the account service's words in detail (sitebackups.WebsiteResult).
 type SiteBackups struct {
 	Configured bool   `json:"configured"`
 	Ready      bool   `json:"ready"`
@@ -268,7 +271,12 @@ func registerSiteBackups(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
 		}
 		at, zone := o.Backups.Schedule()
-		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, Site: o.Backups.Site(account.ID), Snapshots: []hostaccounts.Snapshot{}}
+		jobs := o.Backups.Site(account.ID)
+		// The website's customer reads its last backup and restore as well
+		// as an admin: a failure in plain words, the admin's step and the
+		// internal names in detail, for Technical details.
+		jobs.LastBackup, jobs.LastRestore = sitebackups.WebsiteResult(jobs.LastBackup), sitebackups.WebsiteResult(jobs.LastRestore)
+		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
 		if status.Configured {
 			list, cancel := context.WithTimeout(ctx, backupListWait)
 			defer cancel()

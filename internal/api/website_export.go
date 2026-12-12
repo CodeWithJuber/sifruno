@@ -39,12 +39,16 @@ type SiteExport struct {
 	Problem        *Problem  `json:"problem,omitempty"`
 }
 
-// Problem is what went wrong, why and what to do next, with the account
-// service's step and words for "Technical details".
+// Problem is what went wrong and why, what to do next, and the account
+// service's step and words for "Technical details". A website's customer
+// reads message and next as well as an admin, so both are plain words, and
+// a step only an admin can take is handed to "whoever runs this server",
+// which the panel words as the customer's host.
 type Problem struct {
-	Message string `json:"message"`
-	Step    string `json:"step,omitempty"`
-	Detail  string `json:"detail,omitempty"`
+	Message string `json:"message" doc:"What happened and why, in plain words."`
+	Next    string `json:"next,omitempty" doc:"What to do next, in plain words. A step only an admin can take is handed to whoever runs this server."`
+	Step    string `json:"step,omitempty" doc:"The account service's step that failed, for Technical details."`
+	Detail  string `json:"detail,omitempty" doc:"The account service's own words, for Technical details."`
 }
 
 // SiteExportBody starts an export.
@@ -68,14 +72,14 @@ type siteExportOutput struct{ Body SiteExport }
 const (
 	exportNotSetUp  = "Making a cPanel backup file is not set up on this server, so the panel cannot show or make one."
 	exportNoAnswer  = "The server did not answer, so the panel cannot show the cPanel backup file's state. Reload the page to try again."
-	exportBusy      = "Another website's cPanel backup file is being made on this server, so this one did not start. Wait for it to finish, then try again."
+	exportBusy      = "Another website's cPanel backup file is being made on this server, so this one did not start."
 	exportRunning   = "This website's cPanel backup file is already being made. Wait for it to finish."
 	exportNoFile    = "There is no finished file to download. It is removed after one complete download, or 24 hours after it was made. Make it again."
 	exportNoDBList  = "The panel could not read this website's list of databases, so the cPanel backup file was not started. Try again in a minute; if it keeps failing, ask whoever runs this server to check that the database server is running."
 	exportUnread    = "The server could not read the file, so the download did not start. Try the download again."
-	exportDatabase  = "A database of this website could not be read, so the cPanel backup file was not made. Try again; if it fails again, Technical details say what the database server answered."
-	exportRefused   = "The server refused to make the file because a database it was given is not this website's, so there is no file. Reload the page and try again."
-	exportUnfinish  = "The server did not finish the cPanel backup file, so there is no file. Try again in a few minutes."
+	exportDatabase  = "One of this website's databases could not be read, so the cPanel backup file was not made."
+	exportRefused   = "The server refused to make the file because a database it was given is not this website's, so there is no file."
+	exportUnfinish  = "The server did not finish the cPanel backup file, so there is no file."
 	exportFailed    = "The export did not finish."
 	exportRunWait   = 2*time.Hour + 5*time.Minute // the broker allows two hours
 	exportFileWait  = 2 * time.Hour
@@ -93,34 +97,72 @@ type siteExports struct {
 	failed  map[string]Problem
 }
 
-// exportProblem explains a broker answer: what happened, why, what next.
+// What to do after a failed cPanel backup file, for both readers.
+const (
+	exportAgainLater  = "Make the file again in a few minutes."
+	exportSeeWebsites = "Go back to Websites to see the websites as they are now."
+)
+
+// exportProblem explains a broker answer: what happened and why, and what
+// to do next, in plain words for both readers. The broker's own sentence,
+// which may name the server's internals or a step only an admin can take,
+// goes under Technical details with its step.
 func exportProblem(err error) Problem {
 	var failed *hostaccounts.BackupError
 	switch {
 	case errors.As(err, &failed):
-		// The broker's own sentences say what, why and what next; a
-		// database step may carry MariaDB's words instead, which go under
-		// Technical details.
-		message := failed.Detail
-		if (failed.Step == "database" || failed.Step == "dump") && !strings.HasPrefix(message, "The d") || message == "" {
-			message = exportDatabase
-		}
-		return Problem{Message: message, Step: failed.Step, Detail: failed.Detail}
+		p := exportStepProblem(failed.Step, failed.Detail)
+		p.Step, p.Detail = failed.Step, failed.Detail
+		return p
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return Problem{Message: exportBusy}
+		return Problem{Message: exportBusy, Next: "Wait a few minutes for it to finish, then make the file again."}
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return Problem{Message: websiteRecovery, Detail: websiteRecoveryNote.Error()}
+		return Problem{Message: websiteRecovery, Next: "Ask whoever runs this server to check the hosting account.", Detail: websiteRecoveryNote.Error()}
 	case errors.Is(err, hostaccounts.ErrNotFound):
-		return Problem{Message: websiteNotFound}
+		return Problem{Message: websiteNotFound, Next: exportSeeWebsites}
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return Problem{Message: exportRefused, Detail: "account service: " + err.Error()}
+		return Problem{Message: exportRefused, Next: "Reload the page, then make the file again.", Detail: "account service: " + err.Error()}
 	default:
-		return Problem{Message: exportUnfinish, Detail: "account service: " + err.Error()}
+		return Problem{Message: exportUnfinish, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the server.", Detail: "account service: " + err.Error()}
 	}
+}
+
+// exportStepProblem is what a broker step's failure means for the file.
+// human is a broker sentence written for a person, kept for Technical
+// details: it names the database or the size that stopped the file.
+func exportStepProblem(step, detail string) Problem {
+	human := strings.HasPrefix(detail, "The ") || strings.HasPrefix(detail, "A ")
+	const notMade = ", so the cPanel backup file was not made."
+	switch step {
+	case "database":
+		if human {
+			return Problem{Message: exportDatabase, Next: "Technical details say which database and why. Put that right, then make the file again; if you cannot, ask whoever runs this server."}
+		}
+		return Problem{Message: exportDatabase, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the database server."}
+	case "dump":
+		if human {
+			return Problem{Message: "One of this website's databases is larger than the file can take" + notMade, Next: "Technical details say which database. Make it smaller, then make the file again."}
+		}
+		return Problem{Message: exportDatabase, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the database server."}
+	case "space":
+		return Problem{Message: "There is not enough free disk space on this server to make the file" + notMade, Next: "Try again later. If it keeps failing, ask whoever runs this server to free up disk space."}
+	case "certificate":
+		return Problem{Message: "The website's HTTPS certificate could not be read" + notMade, Next: "Make the file again without the certificate and its key; the new host makes a new certificate."}
+	case "files":
+		return Problem{Message: "The website's files could not all be read" + notMade, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the website's files."}
+	case "size":
+		return Problem{Message: "The website is larger than one cPanel backup file can take" + notMade, Next: "Make the website smaller, for example by removing old backups, caches and logs from its home folder, then make the file again."}
+	case "time":
+		return Problem{Message: "Making the file took longer than two hours, so it was stopped and there is no file.", Next: "Make the website smaller, then make the file again."}
+	case "site":
+		return Problem{Message: "This hosting account has no website yet, so there is nothing to put in a cPanel backup file.", Next: exportSeeWebsites}
+	}
+	return Problem{Message: "A step of making the file failed" + notMade, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to look at Technical details."}
 }
 
 func exportStartError(err error) error {
 	p := exportProblem(err)
+	p.Message = strings.TrimSpace(p.Message + " " + p.Next)
 	var technical []error
 	if p.Step != "" {
 		technical = append(technical, errors.New("step: "+p.Step))

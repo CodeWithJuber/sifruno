@@ -178,10 +178,11 @@ const waitFocus = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 50
 const rows = (page) => page.getByTestId("own-session-row");
 const sessionCalls = (w) => w.sent.filter((s) => sessionRoutes.includes(s.key));
 // Every request a restricted page sent is one the table lets through. The
-// shell's server readings (platform, server, services) go out once at first
-// paint on the server itself, before the shell has read the session
-// (AppShell.tsx readingsAllowed, not this unit's file): they are counted
-// apart, in shellFirstPaint, and checked once to be sent only that once.
+// shell's server readings (platform, server, services) used to go out once
+// at first paint, before the shell had read the session; since ux-attention
+// they wait for the sign-in check (AppShell.tsx readingsAllowed), so a
+// customer sends none. They are counted apart, in shellFirstPaint, and
+// checked once to be sent not at all.
 const firstPaint = /^\/api\/v1\/(platform|server|services)$/;
 const refused = (w) => w.sent.filter((s) => s.limited && (!s.key || s.access === "adminOnly") && !firstPaint.test(s.path)).map((s) => `${s.method} ${s.path}`);
 const shellFirstPaint = (w) => w.sent.filter((s) => firstPaint.test(s.path)).map((s) => `${s.method} ${s.path}`);
@@ -233,10 +234,10 @@ for (const width of [390, 1440]) {
   check(`${tag}: every request was answered, but for the shell's first-paint readings`, early.length === 0, early.join(", "));
   if (width === 390) {
     // The server reading repeats every 5 seconds while readings are allowed;
-    // for a customer it must not, once the session is known.
+    // a customer's page waits for the sign-in check and sends none of them.
     await page.waitForTimeout(6000);
     const seen = shellFirstPaint(w);
-    check(`${tag}: the shell's server readings went out once each, at first paint, and not again (seen: ${seen.join(", ")})`, seen.length === 3 && new Set(seen).size === 3, seen.join(", "));
+    check(`${tag}: the shell sent none of its server readings, at first paint or after (seen: ${seen.join(", ") || "none"})`, seen.length === 0, seen.join(", "));
   }
   await context.close();
 }

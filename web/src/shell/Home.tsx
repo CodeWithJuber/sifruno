@@ -87,7 +87,8 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
 
 function AdminHome() {
   const shell = useShell();
-  const home = useHome({ revision: shell.revision, server: shell.server.data, origin: window.location.origin, restricted: shell.viewer.restricted, alerts: shell.viewer.can(readRoute) });
+  // The API tokens are read only for a viewer that may: their items say when one ends.
+  const home = useHome({ revision: shell.revision, server: shell.server.data, origin: window.location.origin, restricted: shell.viewer.restricted, alerts: shell.viewer.can(readRoute), tokens: shell.viewer.can("GET /api/v1/session/tokens") });
   const quiet = home.attention.length === 0;
   const unreadLine = home.alerts.state === "unread" || (home.alerts.state === "loading" && home.alertsRetrying);
   // Try again answered: its line goes, and with it the button that had

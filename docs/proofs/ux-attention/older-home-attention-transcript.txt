@@ -1,0 +1,212 @@
+PASS  admin 390, all clear: "Nothing needs attention" shows
+PASS  admin 390, all clear: no Needs attention list and no line about the checks
+PASS  admin 390, all clear: Home asked for the alerts once  [1]
+PASS  admin 390, all clear: Home sent no change  [[]]
+PASS  admin 390, all clear: no page overflow
+PASS  admin 390, three findings: three items, all from the server's checks  [["attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","attention-alert-disk:disk-1","attention-alert-certificate:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]]
+PASS  admin 390, three findings: the failed backup (loses data) leads, then the disk and the certificate (need a look soon)  [The last backup of blog.example.com failed | Volume 1 is 91% full | The certificate of shop.example.com expires in 9 days]
+PASS  admin 390, three findings: tones: backup a problem, the other two warnings, also said to a screen reader  [danger Problem: ,warning Warning: ,warning Warning: ]
+PASS  admin 390, three findings: each detail is the short first sentence  [The backup that ended at 02:41 on 11 December 2026 (UTC) failed: The backup storage could not be reached. | 9.0 GB of 100.0 GB is free. | It ends on 20 December 2026 (UTC).]
+PASS  admin 390, three findings: each action names and links its screen  [[["Open its Backups tab","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups"],["Open Server, Storage","/server/storage"],["Open its Domains and SSL tab","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains"]]]
+PASS  admin 390, three findings: the heading says 3  [Needs attention 3]
+PASS  admin 390, three findings: the heading row links "Alert settings" to Settings at Alerts  [/settings#alerts]
+PASS  admin 390, three findings: no webhook saved, so one line offers "Get these as messages"  [These are shown in the panel only.Get these as messages]
+PASS  admin 390, three findings: no all-clear
+PASS  admin 390, three findings: the rest of Home drew (strip, websites)
+PASS  admin 390, three findings: no page overflow
+PASS  admin 390, three findings: nothing sticks out of the Needs attention list sideways
+PASS  admin 390, three findings: Tab reaches the first item's action (10 presses)
+PASS  admin 390, three findings: Enter on it opens the website's Backups tab  [/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups]
+PASS  admin 390, three findings: item 2's action opens /server/storage  [/server/storage]
+PASS  admin 390, three findings: item 3's action opens /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains  [/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains]
+PASS  admin 390, three findings: "Alert settings" opens /settings#alerts  [/settings#alerts]
+PASS  admin 390, three findings: there the Alerts heading has focus  [alerts-heading]
+PASS  admin 390, three findings: and is in view  [152]
+PASS  admin 390, three findings: Back returns to Home  [/]
+PASS  admin 390, three findings: "Get these as messages" opens /settings#alerts  [/settings#alerts]
+PASS  admin 390, three findings: there the Alerts heading has focus  [alerts-heading]
+PASS  admin 390, three findings: and is in view, with the webhook form below it  [152]
+PASS  admin 390, three findings: Home and Settings sent no change  [[]]
+PASS  admin 390, findings Home already shows: three items, not five  [["attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","attention-disk-disk-1"]]
+PASS  admin 390, findings Home already shows: the volume once, as Home's own item  [[["attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","shop.example.com: certificate expired"],["attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","The last backup of blog.example.com failed"],["attention-disk-disk-1","Volume 1 is 91% full"]]]
+PASS  admin 390, findings Home already shows: shop's certificate once, as Home's own item
+PASS  admin 390, findings Home already shows: the failed backup, the checks' alone, is there
+PASS  admin 390, findings Home already shows: order: the expired certificate (stops visitors), then the backup and the volume at 91%  [attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,attention-disk-disk-1]
+PASS  admin 390, findings Home already shows: a webhook is saved, so no "Get these as messages"
+PASS  admin 390, findings Home already shows: no page overflow
+PASS  admin 390, findings Home already shows: nothing sticks out of the Needs attention list sideways
+PASS  admin 390, alerts HTTP 403: Home's other sections all drew
+PASS  admin 390, alerts HTTP 403: no all-clear
+PASS  admin 390, alerts HTTP 403: one quiet line says the server checks could not be read, with Try again  [The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.Try again]
+PASS  admin 390, alerts HTTP 403: no page overflow
+PASS  admin 390, alerts HTTP 403: nothing sticks out of the line sideways
+PASS  admin 390, alerts HTTP 503: Home's other sections all drew
+PASS  admin 390, alerts HTTP 503: no all-clear
+PASS  admin 390, alerts HTTP 503: one quiet line says the server checks could not be read, with Try again  [The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.Try again]
+PASS  admin 390, alerts HTTP 503: no page overflow
+PASS  admin 390, alerts HTTP 503: nothing sticks out of the line sideways
+PASS  admin 390, alerts HTTP 503: Tab reaches Try again (9 presses)
+PASS  admin 390, alerts HTTP 503: Try again reads the checks once more  [1 -> 2]
+PASS  admin 390, alerts HTTP 503: read and empty, the line goes and "Nothing needs attention" shows
+PASS  admin 390, alerts HTTP 503: focus goes to the top of Home, not to the start of the page  [this-server-heading]
+PASS  admin 390, alerts connection lost: Home's other sections all drew
+PASS  admin 390, alerts connection lost: no all-clear
+PASS  admin 390, alerts connection lost: one quiet line says the server checks could not be read, with Try again  [The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.Try again]
+PASS  admin 390, alerts connection lost: no page overflow
+PASS  admin 390, alerts connection lost: nothing sticks out of the line sideways
+PASS  admin 390, the checks 3 s slow: the strip and the websites drew before the checks answered  [drawn after 614 ms; answers so far 0]
+PASS  admin 390, the checks 3 s slow: no all-clear while the checks are still reading
+PASS  admin 390, the checks 3 s slow: then the finding joins the list  [answered 3552 ms after start (a time measure: depends on how busy the machine is)]
+PASS  admin 390, Settings: the list names the four sections and their addresses  [[["Your business","/settings#your-business"],["Alerts","/settings#alerts"],["AI spending","/settings#ai-spending"],["Other settings","/settings#other-settings"]]]
+PASS  admin 390, Settings: the sections keep their order (Alerts right after Your business)  [Your business | Alerts | AI spending | December 2026 | Other settings]
+PASS  admin 390, Settings: the first section's heading is on the first screen  [top 248 px]
+PASS  admin 390, Settings: on a phone the list is compact  [88 px tall]
+PASS  admin 390, Settings: no page overflow
+PASS  admin 390, Settings: nothing sticks out of the section list sideways
+PASS  admin 390, Settings: "alerts" in the list jumps there, focus on its heading, in view  [/settings#alerts focus=alerts-heading]
+PASS  admin 390, Settings: "ai-spending" in the list jumps there, focus on its heading, in view  [/settings#ai-spending focus=ai-spending-heading]
+PASS  admin 390, Settings: "other-settings" in the list jumps there, focus on its heading, in view  [/settings#other-settings focus=other-settings-heading]
+PASS  admin 390, Settings: "your-business" in the list jumps there, focus on its heading, in view  [/settings#your-business focus=your-business-heading]
+PASS  admin 390, Settings: only the section in the address is marked as current  [[["settings-nav-your-business","page"]]]
+PASS  admin 390, Settings: Back returns to the address before  [/settings#other-settings]
+PASS  admin 390, Settings: Tab reaches "AI spending" in the list (7 presses)
+PASS  admin 390, Settings: Enter jumps there, focus on its heading  [/settings#ai-spending ai-spending-heading]
+PASS  admin 390, Settings: Settings sent no change  [[]]
+PASS  admin 390, /settings#alerts opened directly: focus on the Alerts heading  [alerts-heading]
+PASS  admin 390, /settings#alerts opened directly: the Alerts heading is in view once Your business has loaded above it  [144]
+PASS  admin 390, /settings#alerts opened directly, reduced motion: focus on the Alerts heading  [alerts-heading]
+PASS  admin 390, /settings#alerts opened directly, reduced motion: moved at once, with no smooth scrolling  [999 then 999]
+PASS  admin 390, /settings#alerts opened directly, reduced motion: the Alerts heading is in view once Your business has loaded above it  [152]
+PASS  admin 390, Ctrl+K: "Alerts" finds "Settings › AlertsSettings" first  [Settings › AlertsSettings highlighted=true]
+PASS  admin 390, Ctrl+K: Enter opens /settings#alerts with focus on its heading, in view  [/settings#alerts focus=alerts-heading top=152 scrollY=999 max=1891]
+PASS  admin 390, Ctrl+K: "Webhook" finds "Settings › AlertsSettings" first  [Settings › AlertsSettings highlighted=true]
+PASS  admin 390, Ctrl+K: nothing sticks out of the search dialog sideways
+PASS  admin 390, Ctrl+K: no page overflow with search open
+PASS  admin 390, Ctrl+K: Enter opens /settings#alerts with focus on its heading, in view  [/settings#alerts focus=alerts-heading top=150 scrollY=1001 max=1891]
+PASS  admin 390, Ctrl+K: "Your business" finds "Settings › Your businessSettings" first  [Settings › Your businessSettings highlighted=true]
+PASS  admin 390, Ctrl+K: Enter opens /settings#your-business with focus on its heading, in view  [/settings#your-business focus=your-business-heading top=152 scrollY=96 max=1891]
+PASS  admin 390, Ctrl+K: "Support email" finds "Settings › Your businessSettings" first  [Settings › Your businessSettings highlighted=true]
+PASS  admin 390, Ctrl+K: Enter opens /settings#your-business with focus on its heading, in view  [/settings#your-business focus=your-business-heading top=152 scrollY=96 max=1891]
+PASS  admin 390, Ctrl+K: "AI spending" finds "Settings › AI spendingSettings" first  [Settings › AI spendingSettings highlighted=true]
+PASS  admin 390, Ctrl+K: Enter opens /settings#ai-spending with focus on its heading, in view  [/settings#ai-spending focus=ai-spending-heading top=150 scrollY=1876 max=1891]
+PASS  customer 390: Home is the customer's Home
+PASS  customer 390: no Needs attention of the server, no line about its checks, no Alert settings
+PASS  customer 390: search for "webhook" lists no part of Settings
+PASS  customer 390: search for "alerts" lists no part of Settings
+PASS  customer 390: search for "support email" lists no part of Settings
+PASS  customer 390: no request went to /api/v1/alerts  [0]
+PASS  customer 390: no page overflow
+PASS  view-as 390: Home is the customer's Home
+PASS  view-as 390: no Needs attention of the server, no line about its checks, no Alert settings
+PASS  view-as 390: search for "webhook" lists no part of Settings
+PASS  view-as 390: search for "alerts" lists no part of Settings
+PASS  view-as 390: search for "support email" lists no part of Settings
+PASS  view-as 390: no request went to /api/v1/alerts  [0]
+PASS  view-as 390: no page overflow
+PASS  admin 1440, all clear: "Nothing needs attention" shows
+PASS  admin 1440, all clear: no Needs attention list and no line about the checks
+PASS  admin 1440, all clear: Home asked for the alerts once  [1]
+PASS  admin 1440, all clear: Home sent no change  [[]]
+PASS  admin 1440, all clear: no page overflow
+PASS  admin 1440, three findings: three items, all from the server's checks  [["attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","attention-alert-disk:disk-1","attention-alert-certificate:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]]
+PASS  admin 1440, three findings: the failed backup (loses data) leads, then the disk and the certificate (need a look soon)  [The last backup of blog.example.com failed | Volume 1 is 91% full | The certificate of shop.example.com expires in 9 days]
+PASS  admin 1440, three findings: tones: backup a problem, the other two warnings, also said to a screen reader  [danger Problem: ,warning Warning: ,warning Warning: ]
+PASS  admin 1440, three findings: each detail is the short first sentence  [The backup that ended at 02:41 on 11 December 2026 (UTC) failed: The backup storage could not be reached. | 9.0 GB of 100.0 GB is free. | It ends on 20 December 2026 (UTC).]
+PASS  admin 1440, three findings: each action names and links its screen  [[["Open its Backups tab","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups"],["Open Server, Storage","/server/storage"],["Open its Domains and SSL tab","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains"]]]
+PASS  admin 1440, three findings: the heading says 3  [Needs attention 3]
+PASS  admin 1440, three findings: the heading row links "Alert settings" to Settings at Alerts  [/settings#alerts]
+PASS  admin 1440, three findings: no webhook saved, so one line offers "Get these as messages"  [These are shown in the panel only.Get these as messages]
+PASS  admin 1440, three findings: no all-clear
+PASS  admin 1440, three findings: the rest of Home drew (strip, websites)
+PASS  admin 1440, three findings: no page overflow
+PASS  admin 1440, three findings: nothing sticks out of the Needs attention list sideways
+PASS  admin 1440, three findings: Tab reaches the first item's action (25 presses)
+PASS  admin 1440, three findings: Enter on it opens the website's Backups tab  [/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups]
+PASS  admin 1440, three findings: item 2's action opens /server/storage  [/server/storage]
+PASS  admin 1440, three findings: item 3's action opens /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains  [/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains]
+PASS  admin 1440, three findings: "Alert settings" opens /settings#alerts  [/settings#alerts]
+PASS  admin 1440, three findings: there the Alerts heading has focus  [alerts-heading]
+PASS  admin 1440, three findings: and is in view  [233]
+PASS  admin 1440, three findings: Back returns to Home  [/]
+PASS  admin 1440, three findings: "Get these as messages" opens /settings#alerts  [/settings#alerts]
+PASS  admin 1440, three findings: there the Alerts heading has focus  [alerts-heading]
+PASS  admin 1440, three findings: and is in view, with the webhook form below it  [569]
+PASS  admin 1440, three findings: Home and Settings sent no change  [[]]
+PASS  admin 1440, findings Home already shows: three items, not five  [["attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","attention-disk-disk-1"]]
+PASS  admin 1440, findings Home already shows: the volume once, as Home's own item  [[["attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","shop.example.com: certificate expired"],["attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","The last backup of blog.example.com failed"],["attention-disk-disk-1","Volume 1 is 91% full"]]]
+PASS  admin 1440, findings Home already shows: shop's certificate once, as Home's own item
+PASS  admin 1440, findings Home already shows: the failed backup, the checks' alone, is there
+PASS  admin 1440, findings Home already shows: order: the expired certificate (stops visitors), then the backup and the volume at 91%  [attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,attention-alert-backup:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,attention-disk-disk-1]
+PASS  admin 1440, findings Home already shows: a webhook is saved, so no "Get these as messages"
+PASS  admin 1440, findings Home already shows: no page overflow
+PASS  admin 1440, findings Home already shows: nothing sticks out of the Needs attention list sideways
+PASS  admin 1440, alerts HTTP 403: Home's other sections all drew
+PASS  admin 1440, alerts HTTP 403: no all-clear
+PASS  admin 1440, alerts HTTP 403: one quiet line says the server checks could not be read, with Try again  [The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.Try again]
+PASS  admin 1440, alerts HTTP 403: no page overflow
+PASS  admin 1440, alerts HTTP 403: nothing sticks out of the line sideways
+PASS  admin 1440, alerts HTTP 503: Home's other sections all drew
+PASS  admin 1440, alerts HTTP 503: no all-clear
+PASS  admin 1440, alerts HTTP 503: one quiet line says the server checks could not be read, with Try again  [The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.Try again]
+PASS  admin 1440, alerts HTTP 503: no page overflow
+PASS  admin 1440, alerts HTTP 503: nothing sticks out of the line sideways
+PASS  admin 1440, alerts HTTP 503: Tab reaches Try again (24 presses)
+PASS  admin 1440, alerts HTTP 503: Try again reads the checks once more  [1 -> 2]
+PASS  admin 1440, alerts HTTP 503: read and empty, the line goes and "Nothing needs attention" shows
+PASS  admin 1440, alerts HTTP 503: focus goes to the top of Home, not to the start of the page  [this-server-heading]
+PASS  admin 1440, alerts connection lost: Home's other sections all drew
+PASS  admin 1440, alerts connection lost: no all-clear
+PASS  admin 1440, alerts connection lost: one quiet line says the server checks could not be read, with Try again  [The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.Try again]
+PASS  admin 1440, alerts connection lost: no page overflow
+PASS  admin 1440, alerts connection lost: nothing sticks out of the line sideways
+PASS  admin 1440, the checks 3 s slow: the strip and the websites drew before the checks answered  [drawn after 337 ms; answers so far 0]
+PASS  admin 1440, the checks 3 s slow: no all-clear while the checks are still reading
+PASS  admin 1440, the checks 3 s slow: then the finding joins the list  [answered 3291 ms after start (a time measure: depends on how busy the machine is)]
+PASS  admin 1440, Settings: the list names the four sections and their addresses  [[["Your business","/settings#your-business"],["Alerts","/settings#alerts"],["AI spending","/settings#ai-spending"],["Other settings","/settings#other-settings"]]]
+PASS  admin 1440, Settings: the sections keep their order (Alerts right after Your business)  [Your business | Alerts | AI spending | December 2026 | Other settings]
+PASS  admin 1440, Settings: the first section's heading is on the first screen  [top 136 px]
+PASS  admin 1440, Settings: no page overflow
+PASS  admin 1440, Settings: nothing sticks out of the section list sideways
+PASS  admin 1440, Settings: "alerts" in the list jumps there, focus on its heading, in view  [/settings#alerts focus=alerts-heading]
+PASS  admin 1440, Settings: "ai-spending" in the list jumps there, focus on its heading, in view  [/settings#ai-spending focus=ai-spending-heading]
+PASS  admin 1440, Settings: "other-settings" in the list jumps there, focus on its heading, in view  [/settings#other-settings focus=other-settings-heading]
+PASS  admin 1440, Settings: "your-business" in the list jumps there, focus on its heading, in view  [/settings#your-business focus=your-business-heading]
+PASS  admin 1440, Settings: only the section in the address is marked as current  [[["settings-nav-your-business","page"]]]
+PASS  admin 1440, Settings: on a wide screen the list stays in view while the page scrolls  [scrollY 1328, list top 80]
+PASS  admin 1440, Settings: Back returns to the address before  [/settings#your-business]
+PASS  admin 1440, Settings: Tab reaches "AI spending" in the list (42 presses)
+PASS  admin 1440, Settings: Enter jumps there, focus on its heading  [/settings#ai-spending ai-spending-heading]
+PASS  admin 1440, Settings: Settings sent no change  [[]]
+PASS  admin 1440, /settings#alerts opened directly: focus on the Alerts heading  [alerts-heading]
+PASS  admin 1440, /settings#alerts opened directly: the Alerts heading is in view once Your business has loaded above it  [191]
+PASS  admin 1440, /settings#alerts opened directly, reduced motion: focus on the Alerts heading  [alerts-heading]
+PASS  admin 1440, /settings#alerts opened directly, reduced motion: moved at once, with no smooth scrolling  [581 then 581]
+PASS  admin 1440, /settings#alerts opened directly, reduced motion: the Alerts heading is in view once Your business has loaded above it  [152]
+PASS  admin 1440, Ctrl+K: "Alerts" finds "Settings › AlertsSettings" first  [Settings › AlertsSettings highlighted=true]
+PASS  admin 1440, Ctrl+K: Enter opens /settings#alerts with focus on its heading, in view  [/settings#alerts focus=alerts-heading top=233 scrollY=500 max=1183]
+PASS  admin 1440, Ctrl+K: "Webhook" finds "Settings › AlertsSettings" first  [Settings › AlertsSettings highlighted=true]
+PASS  admin 1440, Ctrl+K: nothing sticks out of the search dialog sideways
+PASS  admin 1440, Ctrl+K: no page overflow with search open
+PASS  admin 1440, Ctrl+K: Enter opens /settings#alerts with focus on its heading, in view  [/settings#alerts focus=alerts-heading top=233 scrollY=500 max=1183]
+PASS  admin 1440, Ctrl+K: "Your business" finds "Settings › Your businessSettings" first  [Settings › Your businessSettings highlighted=true]
+PASS  admin 1440, Ctrl+K: Enter opens /settings#your-business with focus on its heading, in view  [/settings#your-business focus=your-business-heading top=136 scrollY=0 max=1183]
+PASS  admin 1440, Ctrl+K: "Support email" finds "Settings › Your businessSettings" first  [Settings › Your businessSettings highlighted=true]
+PASS  admin 1440, Ctrl+K: Enter opens /settings#your-business with focus on its heading, in view  [/settings#your-business focus=your-business-heading top=136 scrollY=0 max=1183]
+PASS  admin 1440, Ctrl+K: "AI spending" finds "Settings › AI spendingSettings" first  [Settings › AI spendingSettings highlighted=true]
+PASS  admin 1440, Ctrl+K: Enter opens /settings#ai-spending with focus on its heading, in view  [/settings#ai-spending focus=ai-spending-heading top=231 scrollY=1183 max=1183]
+PASS  customer 1440: Home is the customer's Home
+PASS  customer 1440: no Needs attention of the server, no line about its checks, no Alert settings
+PASS  customer 1440: search for "webhook" lists no part of Settings
+PASS  customer 1440: search for "alerts" lists no part of Settings
+PASS  customer 1440: search for "support email" lists no part of Settings
+PASS  customer 1440: no request went to /api/v1/alerts  [0]
+PASS  customer 1440: no page overflow
+PASS  view-as 1440: Home is the customer's Home
+PASS  view-as 1440: no Needs attention of the server, no line about its checks, no Alert settings
+PASS  view-as 1440: search for "webhook" lists no part of Settings
+PASS  view-as 1440: search for "alerts" lists no part of Settings
+PASS  view-as 1440: search for "support email" lists no part of Settings
+PASS  view-as 1440: no request went to /api/v1/alerts  [0]
+PASS  view-as 1440: no page overflow
+
+210 passed, 0 failed

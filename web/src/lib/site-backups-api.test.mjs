@@ -344,3 +344,57 @@ test("why the backups could not be listed: the reason for both readers, the rest
   // The reason a person reads first names no internal part; those are in the technical part.
   assert.doesNotMatch(api.listFailure(read).why, /restic|broker|account service|journalctl|installer/i);
 });
+
+// A failed backup or restore as the server now answers it (internal/api's
+// GET …/backups, words from sitebackups.JobFailure): the reason in plain
+// words for both readers, a next step for each, the rest under Technical
+// details.
+test("a failed backup or restore: the reason for both readers, a step for each, the rest under Technical details", () => {
+  const backup = { kind: "backup", status: "failed", started_at: "2026-12-11T21:15:06Z", finished_at: "2026-12-11T21:15:07Z", actor: "scheduler",
+    message: "The backup storage server could not be reached, so nothing was backed up.", step: "connect",
+    detail: "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user\nssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic" };
+  const restore = { kind: "restore", status: "failed", started_at: "2026-12-11T21:15:06Z", finished_at: "2026-12-11T21:15:07Z", actor: "local-operator", snapshot: snapshotId, what: "both",
+    message: "The database could not be loaded from the backup, so it may be partly restored.", step: "import", detail: "fix the cause, then restore the database again\nERROR 1064 (42000) at line 3" };
+  const read = api.parseSiteBackups(site({ last_backup: backup, last_restore: restore }));
+  assert.deepEqual(read.last_backup, { snapshot: undefined, what: undefined, ...backup });
+  assert.deepEqual(read.last_restore, restore);
+
+  const failed = api.jobFailure(read.last_backup, "HostLelo (your host)");
+  assert.equal(failed.why, backup.message);
+  assert.equal(failed.adminNext, "Open Technical details to see what to check, then back up again.");
+  assert.equal(failed.customerNext, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
+  assert.equal(failed.technical, `step: connect\n${backup.detail}`);
+  const restored = api.jobFailure(read.last_restore);
+  assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
+  assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
+  assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);
+  // What a person reads first names no internal part and no step only an
+  // admin can take; the admin's step and the server's words are technical.
+  for (const f of [failed, restored]) {
+    assert.doesNotMatch(`${f.why} ${f.customerNext}`, /restic|broker|account service|journalctl|installer|MariaDB|under Backups|Sifruno/i);
+  }
+  assert.match(failed.technical, /under Backups/);
+  // An older record with no step or detail: nothing to open, so the admin's
+  // step says where to look.
+  const bare = api.jobFailure({ kind: "backup", message: "The backup did not finish." });
+  assert.equal(bare.technical, "");
+  assert.equal(bare.adminNext, "Back up again. If it fails again, check the Sifruno service log.");
+});
+
+test("a cPanel backup file that could not be made: the server's reason and its next step, the rest under Technical details", () => {
+  const problem = {
+    message: "There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.",
+    next: "Try again later. If it keeps failing, ask whoever runs this server to free up disk space.",
+    step: "space",
+    detail: "The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
+  };
+  const read = api.parseSiteExport(siteExport({ state: "failed", problem }));
+  assert.deepEqual(read.problem, problem);
+  assert.deepEqual(api.exportFailure(read.problem), { why: problem.message, next: problem.next, technical: `step: space\n${problem.detail}` });
+  // An older server sends no next step: the panel's own.
+  const older = api.parseSiteExport(siteExport({ state: "failed", problem: { message: "The server did not finish the cPanel backup file, so there is no file." } }));
+  assert.deepEqual(api.exportFailure(older.problem), { why: "The server did not finish the cPanel backup file, so there is no file.", next: "Make the file again. If it fails again, look at Technical details.", technical: "" });
+  // next is read strictly, as the other fields are.
+  for (const bad of [42, null, "x".repeat(2001)]) assert.equal(api.parseSiteExport(siteExport({ state: "failed", problem: { ...problem, next: bad } })), undefined, JSON.stringify(bad).slice(0, 40));
+  assert.equal("next" in api.parseSiteExport(siteExport({ state: "failed", problem: { ...problem, next: "" } })).problem, false);
+});

@@ -18,7 +18,9 @@ func (e *registryError) Unwrap() error { return e.err }
 // says what happened, why and what to do next, with the step and the
 // broker's own words for "Technical details". kind is backup, restore,
 // drill, prune or list. A list's message is the reason a website's Backups
-// tab shows to its customer as well as to an admin (ExplainList).
+// tab shows to its customer as well as to an admin (ExplainList); that tab
+// shows a failed backup or restore in JobFailure's words, made from the
+// step and detail given here.
 func Explain(err error, kind string) (message, step, detail string) {
 	if kind == "list" {
 		return explainList(err)
@@ -59,19 +61,43 @@ func ExplainList(err error) (reason, details string) {
 	return reason, details
 }
 
+// The admin's steps and the internal names that a website's Backups tab
+// keeps under Technical details, for a list and for a finished job alike.
+const (
+	adminSetUpStorage = "set up backup storage under Backups, then try again"
+	adminConnect      = "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user"
+	adminPassword     = "the storage folder holds a restic repository this server's password does not open: choose an empty folder under Backups, or the folder this server's own backups are in"
+	adminRepository   = "restic could not open the repository in the storage folder; restic's message:"
+	adminFreeSpace    = "free up disk space on the server, then try again"
+	adminSnapshots    = "try again; if it keeps failing, check the storage server"
+	adminStepFailed   = "the account service's backup step failed"
+	adminMariaDB      = "check that MariaDB is running"
+	adminInvalid      = "the panel and the account service may be different versions"
+	adminRecovery     = "it refuses changes until it is checked: check its log (journalctl -u sifruno-broker), put it right, then try again"
+	adminUnavailable  = "restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for: run the installer again, then try again"
+)
+
+// lines joins the parts that are not empty, one to a line.
+func lines(parts ...string) string {
+	kept := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+// human is whether the broker's words for a step are a sentence written
+// for a person, not a program's output.
+func human(detail string) bool {
+	return strings.HasPrefix(detail, "The ") || strings.HasPrefix(detail, "That ") || strings.HasPrefix(detail, "This ")
+}
+
 // explainList is ExplainList as Explain answers it: the reason, the step,
 // and the admin's step with the internal names and the broker's words.
 func explainList(err error) (reason, step, detail string) {
 	const cannot = ", so the backups cannot be listed."
-	lines := func(parts ...string) string {
-		kept := make([]string, 0, len(parts))
-		for _, p := range parts {
-			if p != "" {
-				kept = append(kept, p)
-			}
-		}
-		return strings.Join(kept, "\n")
-	}
 	var failed *hostaccounts.BackupError
 	var registry *registryError
 	switch {
@@ -79,33 +105,166 @@ func explainList(err error) (reason, step, detail string) {
 		said := technical(failed.Detail)
 		switch failed.Step {
 		case "target":
-			return "Backup storage is not set up" + cannot, failed.Step, lines("set up backup storage under Backups, then try again", said)
+			return "Backup storage is not set up" + cannot, failed.Step, lines(adminSetUpStorage, said)
 		case "connect":
-			return "The backup storage server could not be reached" + cannot, failed.Step, lines("check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user", said)
+			return "The backup storage server could not be reached" + cannot, failed.Step, lines(adminConnect, said)
 		case "password":
-			return "The backups in the backup storage were made with another password, so this server cannot read them.", failed.Step, lines("the storage folder holds a restic repository this server's password does not open: choose an empty folder under Backups, or the folder this server's own backups are in", said)
+			return "The backups in the backup storage were made with another password, so this server cannot read them.", failed.Step, lines(adminPassword, said)
 		case "repository":
-			return "The backup storage server answered, but the backups there could not be opened" + cannot, failed.Step, lines("restic could not open the repository in the storage folder; restic's message:", said)
+			return "The backup storage server answered, but the backups there could not be opened" + cannot, failed.Step, lines(adminRepository, said)
 		case "space":
-			return "There is not enough free disk space on this server" + cannot, failed.Step, lines("free up disk space on the server, then try again", said)
+			return "There is not enough free disk space on this server" + cannot, failed.Step, lines(adminFreeSpace, said)
 		case "snapshot":
-			return "The list of backups could not be read from the backup storage server.", failed.Step, lines("try again; if it keeps failing, check the storage server", said)
+			return "The list of backups could not be read from the backup storage server.", failed.Step, lines(adminSnapshots, said)
 		}
-		return "A backup step failed" + cannot, failed.Step, lines("the account service's backup step failed", said)
+		return "A backup step failed" + cannot, failed.Step, lines(adminStepFailed, said)
 	case errors.As(err, &registry):
-		return "The panel could not read this website's databases" + cannot, "registry", lines("check that MariaDB is running", technical(registry.Error()))
+		return "The panel could not read this website's databases" + cannot, "registry", lines(adminMariaDB, technical(registry.Error()))
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "This website was busy with another change" + cannot, "", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return "The server refused the request as invalid" + cannot, "", lines("account service: "+technical(err.Error()), "the panel and the account service may be different versions")
+		return "The server refused the request as invalid" + cannot, "", lines("account service: "+technical(err.Error()), adminInvalid)
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return "This website's hosting account was not found, so its backups cannot be listed. It may have been deleted.", "", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return "This website's hosting account has an unfinished change that must be checked first" + cannot, "", lines("account service: "+technical(err.Error()), "it refuses changes until it is checked: check its log (journalctl -u sifruno-broker), put it right, then try again")
+		return "This website's hosting account has an unfinished change that must be checked first" + cannot, "", lines("account service: "+technical(err.Error()), adminRecovery)
 	case errors.Is(err, hostaccounts.ErrUnavailable):
-		return "The server's backup tools could not run" + cannot, "", lines("account service: "+technical(err.Error()), "restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for: run the installer again, then try again")
+		return "The server's backup tools could not run" + cannot, "", lines("account service: "+technical(err.Error()), adminUnavailable)
 	default:
 		return "The server did not answer" + cannot, "", technical(err.Error())
+	}
+}
+
+// JobFailure is a failed backup or restore as a website's Backups tab and
+// its activity show it, made from what the job's record keeps: its kind,
+// and the step and detail Explain gave when the job ended. The website's
+// customer reads it as well as an admin, so reason says what happened and
+// why in plain words that are true for both, and names no step: the panel
+// adds the step that fits its reader. details holds what reason leaves
+// out, for Technical details: the admin's step and the internal names,
+// then the broker's own words. The step itself stays in the record's step.
+//
+// The record keeps Explain's message, the admin's words, which the job's
+// start and the Backup storage page answer with.
+func JobFailure(kind, step, detail string) (reason, details string) {
+	return jobFailure(recorded(step, detail), kind)
+}
+
+// WebsiteResult is a finished job as a website's Backups tab shows it: a
+// failed backup or restore with JobFailure's reason and details, anything
+// else as it is. r itself is not changed.
+func WebsiteResult(r *BackupResult) *BackupResult {
+	if r == nil || r.Status != "failed" || (r.Kind != "backup" && r.Kind != "restore") {
+		return r
+	}
+	out := *r
+	out.Message, out.Detail = JobFailure(r.Kind, r.Step, r.Detail)
+	return &out
+}
+
+// recordedError is the account service's error as a job's record keeps it:
+// its words, and the known error they name.
+type recordedError struct {
+	words string
+	known error
+}
+
+func (e *recordedError) Error() string { return e.words }
+func (e *recordedError) Unwrap() error { return e.known }
+
+// recorded is the error a finished job's record stands for. Explain keeps
+// a broker step's own words as they are, the registry's error under the
+// step "registry", the account service's error after "account service: ",
+// and any other error's text. A broker failure without a step reads as an
+// error the panel cannot place; the broker always names its step.
+func recorded(step, detail string) error {
+	switch step {
+	case "":
+		if words, ok := strings.CutPrefix(detail, "account service: "); ok {
+			for _, known := range []error{hostaccounts.ErrConflict, hostaccounts.ErrInvalid, hostaccounts.ErrNotFound, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable} {
+				if strings.Contains(words, known.Error()) {
+					return &recordedError{words: words, known: known}
+				}
+			}
+		}
+		return errors.New(detail)
+	case "registry":
+		return &registryError{errors.New(detail)}
+	}
+	return &hostaccounts.BackupError{Step: step, Detail: detail}
+}
+
+// jobFailure is JobFailure from the error itself.
+func jobFailure(err error, kind string) (reason, details string) {
+	noun := "backup"
+	done := "nothing was backed up"
+	if kind == "restore" {
+		noun, done = "restore", "the website was not changed"
+	}
+	end := ", so " + done + "."
+	service := func() string { return "account service: " + technical(err.Error()) }
+	var failed *hostaccounts.BackupError
+	var registry *registryError
+	switch {
+	case errors.As(err, &failed):
+		said := technical(failed.Detail)
+		switch failed.Step {
+		case "target":
+			return "Backup storage is not set up" + end, lines(adminSetUpStorage, said)
+		case "connect":
+			return "The backup storage server could not be reached" + end, lines(adminConnect, said)
+		case "password":
+			return "The backups in the backup storage were made with another password, so this server cannot read them and " + done + ".", lines(adminPassword, said)
+		case "repository":
+			return "The backup storage server answered, but the backups there could not be opened" + end, lines(adminRepository, said)
+		case "space":
+			return "There is not enough free disk space on this server" + end, lines(adminFreeSpace, said)
+		case "database":
+			// The broker's own sentence names the database and what to do.
+			switch {
+			case !human(failed.Detail):
+				return "The database server did not answer" + end, lines(adminMariaDB+", then try again", said)
+			case kind == "restore":
+				return "One of the backup's databases could not be restored into this website" + end, said
+			}
+			return "One of this website's databases could not be copied into the backup" + end, said
+		case "dump":
+			if human(failed.Detail) {
+				return "One of this website's databases is larger than a backup can take" + end, said
+			}
+			return "One of this website's databases could not be copied into the backup" + end, lines("MariaDB could not dump the database: "+adminMariaDB+", then try again", said)
+		case "backup":
+			return "The backup could not be written to the backup storage, so no new backup was made.", lines("restic could not finish the backup: the storage server may be full or out of reach; restic's message:", said)
+		case "snapshot":
+			if human(failed.Detail) {
+				return "The chosen backup cannot be used for this " + noun + end, said
+			}
+			return "The list of backups could not be read from the backup storage server" + end, lines(adminSnapshots, said)
+		case "restore":
+			return "The backup's files could not be read from the backup storage" + end, lines("restic could not restore the backup into the staging folder; restic's message:", said)
+		case "copy":
+			if human(failed.Detail) {
+				return "The files were restored, but their access rights could not all be set as they should be.", said
+			}
+			return "Copying the backup's files into this website stopped partway, so some files may already be restored.", lines("fix the cause, then restore the files again", said)
+		case "import":
+			return "The database could not be loaded from the backup, so it may be partly restored.", lines("fix the cause, then restore the database again", said)
+		}
+		return "A " + noun + " step failed" + end, lines(adminStepFailed, said)
+	case errors.As(err, &registry):
+		return "The panel could not read this website's list of databases" + end, lines(adminMariaDB, technical(registry.Error()))
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return "This website was busy with another change" + end, lines(service(), "the hosting account was busy with another change, or its folders were changed: try again in a few minutes")
+	case errors.Is(err, hostaccounts.ErrInvalid):
+		return "The server refused the " + noun + " as invalid" + end, lines(service(), adminInvalid)
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		return "This website's hosting account was not found" + end + " It may have been deleted.", service()
+	case errors.Is(err, hostaccounts.ErrRecovery):
+		return "This website's hosting account has an unfinished change that must be checked first" + end, lines(service(), adminRecovery)
+	case errors.Is(err, hostaccounts.ErrUnavailable):
+		return "The server's backup tools could not run" + end, lines(service(), adminUnavailable)
+	default:
+		return "The server did not answer, so the panel cannot tell how the " + noun + " ended.", technical(err.Error())
 	}
 }
 
@@ -114,7 +273,7 @@ func stepMessage(step, detail, kind string) string {
 	if done == "" {
 		done = "nothing changed"
 	}
-	human := strings.HasPrefix(detail, "The ") || strings.HasPrefix(detail, "That ") || strings.HasPrefix(detail, "This ")
+	person := human(detail)
 	switch step {
 	case "target":
 		return "Backup storage is not set up, so " + done + ". Set it up under Backups, then try again."
@@ -126,12 +285,12 @@ func stepMessage(step, detail, kind string) string {
 		return "The storage server answered, but the backup repository there could not be opened, so " + done + ". Open Technical details for restic's message."
 	case "database":
 		// What happened first: the broker's words end with what to do.
-		if human {
+		if person {
 			return strings.ToUpper(done[:1]) + done[1:] + ". " + detail
 		}
 		return "MariaDB did not answer the check of this site's databases, so " + done + ". Check that MariaDB is running, then try again."
 	case "space":
-		if human {
+		if person {
 			return "There is not enough free disk space on this server, so " + done + ". " + detail
 		}
 		return "There is not enough free disk space on this server, so " + done + ". Free up disk space on the server, then try again."
@@ -140,7 +299,7 @@ func stepMessage(step, detail, kind string) string {
 	case "backup":
 		return "restic could not finish the backup, so no new backup was made. The storage server may be full or out of reach. Open Technical details for restic's message."
 	case "snapshot":
-		if human {
+		if person {
 			return detail
 		}
 		return "The list of backups could not be read from the storage server, so " + done + ". Try again; if it keeps failing, check the storage server."

@@ -217,10 +217,18 @@ func TestExpiringCertificateFallsBackToTheDomain(t *testing.T) {
 	if got := f.m.Waiting(id); !slices.Equal(got, []string{"www.example.com"}) {
 		t.Fatalf("waiting %q", got)
 	}
-	// Not expiring: the old certificate stays, and nothing else is asked for.
+	// Not expiring: the certificate installed names the domain, and the
+	// alias that stopped the order is left out for a day, so nothing is
+	// asked for.
 	f.issuer.domains, f.installer.calls = nil, nil
 	f.now = f.now.Add(2 * time.Hour)
 	site.NotAfter = f.now.Add(60 * 24 * time.Hour)
+	if err := f.m.Refresh(context.Background(), site); err != nil || len(f.issuer.domains) != 0 || len(f.installer.calls) != 0 {
+		t.Fatalf("%v, asked %q, installed %q", err, f.issuer.domains, f.installer.calls)
+	}
+	// A day after the failure it is asked for again; the old certificate
+	// stays when that fails.
+	f.now = f.now.Add(22 * time.Hour)
 	if err := f.m.Refresh(context.Background(), site); !errors.Is(err, ErrValidation) || len(f.issuer.domains) != 1 || len(f.installer.calls) != 0 {
 		t.Fatalf("%v, asked %q, installed %q", err, f.issuer.domains, f.installer.calls)
 	}
@@ -340,15 +348,17 @@ func TestExpiringCertificateFallsBackWhateverTheAliasProblem(t *testing.T) {
 	}
 	caa := fmt.Errorf("resolver: one or more domains had a problem: [shop.example.net: invalid challenge: %w]", problem(legoacme.CaaErrorType, "CAA record for shop.example.net prevents issuance"))
 	connection := fmt.Errorf("invalid challenge: %w", problem(legoacme.ConnectionErrorType, "www.example.com: Fetching http://www.example.com/.well-known/acme-challenge/x: Connection refused"))
+	both := "shop.example.net, www.example.com"
 	for name, tc := range map[string]struct {
 		failMany error
 		stopped  string // what the log line says stopped it
+		leftOut  string // the aliases left out for a day
 	}{
-		"a CAA record":                      {caa, "shop.example.net stopped the certificate"},
-		"a name the authority refuses":      {problem(legoacme.RejectedIdentifierErrorType, `Cannot issue for "shop.example.net": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy`), "shop.example.net stopped the certificate"},
-		"a CAA record, then a refused port": {errors.Join(caa, connection), "shop.example.net, www.example.com stopped the certificate"},
-		"a refused port, then a CAA record": {errors.Join(connection, caa), "shop.example.net, www.example.com stopped the certificate"},
-		"another refusal":                   {problem(legoacme.ServerInternalErrorType, "internal error"), "the certificate authority refused the certificate"},
+		"a CAA record":                      {caa, "shop.example.net stopped the certificate", "shop.example.net"},
+		"a name the authority refuses":      {problem(legoacme.RejectedIdentifierErrorType, `Cannot issue for "shop.example.net": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy`), "shop.example.net stopped the certificate", "shop.example.net"},
+		"a CAA record, then a refused port": {errors.Join(caa, connection), both + " stopped the certificate", both},
+		"a refused port, then a CAA record": {errors.Join(connection, caa), both + " stopped the certificate", both},
+		"another refusal":                   {problem(legoacme.ServerInternalErrorType, "internal error"), "the certificate authority refused the certificate", both},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newManagerFixture(t)
@@ -368,8 +378,9 @@ func TestExpiringCertificateFallsBackWhateverTheAliasProblem(t *testing.T) {
 				t.Fatalf("record %+v", r)
 			}
 			// Three lines: the refusal with the authority's reason, the
-			// fallback naming the alias that stopped it, the install.
-			want := "acme: example.com (account " + id + "): " + tc.stopped + " for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them"
+			// fallback naming the alias that stopped it and how long it is
+			// left out, the install.
+			want := "acme: example.com (account " + id + "): " + tc.stopped + " for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them, and the panel leaves " + tc.leftOut + " out of the site's certificate until 2026-11-24T10:00:00Z and asks for all of its domains again at its first look after that, or sooner if the site's aliases change"
 			if lines := f.lines(); len(lines) != 3 || lines[1] != want || !strings.HasPrefix(lines[2], "acme: example.com (account "+id+"): certificate installed") {
 				t.Fatalf("log %q", lines)
 			}

@@ -103,14 +103,30 @@ test("moving a website is optional and follows the latest move", () => {
   assert.equal(ready.action.to, `/websites/move/${id(7)}`);
 });
 
-test("backups: set up storage and save the password before testing a restore", () => {
+test("backups: storage, password, restore test", () => {
   const sites = ok([site()]);
   const none = gs.backupsStep(ok(storage({ configured: false })), sites, day);
   assert.equal(none.state, "todo");
   assert.deepEqual(none.action, { kind: "page", label: "Set up backup storage", to: "/server/backups" });
 
   const unsaved = gs.backupsStep(ok(storage({ password_saved: false })), sites, day);
-  assert.equal(unsaved.action.label, "Save the backup password");
+  assert.equal(unsaved.state, "todo");
+  assert.deepEqual(unsaved.action, { kind: "page", label: "Save the backup password", to: "/server/backups" });
+
+  const untested = gs.backupsStep(ok(storage()), sites, day);
+  assert.equal(untested.state, "todo");
+  assert.deepEqual(untested.action, { kind: "page", label: "Open site backups", to: `/websites/sites/${id(1)}/backups` });
+  assert.doesNotMatch(untested.status, /every night/);
+  assert.match(untested.status, /Back up now.*listed.*Test a restore/);
+
+  const failed = gs.backupsStep(ok(storage({ last_drill: drill(false) })), sites, day);
+  assert.equal(failed.state, "todo");
+  assert.deepEqual(failed.action, { kind: "page", label: "See why it failed", to: "/server/backups" });
+
+  const passed = gs.backupsStep(ok(storage({ last_drill: drill(true) })), sites, day);
+  assert.equal(passed.state, "done");
+  assert.match(passed.status, /restore test passed on 2026-11-27 for example\.com/);
+  assert.equal(passed.action, undefined);
 });
 
 test("backups: prefer an eligible website with a successful backup, but check what is still listed", () => {

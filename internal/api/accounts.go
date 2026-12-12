@@ -141,9 +141,26 @@ func registerAccounts(a huma.API, o Options) {
 			return nil, accountError(hostaccounts.ErrInvalid)
 		}
 		noteActivityVariant(ctx, in.Body.State)
+		// A resume asks for the account's certificate at once, as the
+		// website's page does (refreshResumed). The change's answer says
+		// neither whether the account was active before nor whether its
+		// site folder changed, so the account list is read first, only for a
+		// resume with certificates set up.
+		var before hostaccounts.Account
+		var beforeErr error
+		known := false
+		if in.Body.State == "active" && o.Certificates != nil {
+			before, known, beforeErr = accountAt(ctx, service, in.ID, in.Body.ExpectedRevision)
+		}
 		v, err := service.SetState(ctx, in.ID, hostaccounts.StateInput(in.Body), siteActor(ctx))
 		if err != nil {
 			return nil, accountError(err)
+		}
+		switch {
+		case known:
+			refreshResumed(ctx, o.Certificates, before, v)
+		case beforeErr != nil:
+			log.Printf("certificates: account %s is active; its certificate was not asked for now because the account list could not be read before the change (%v); the renewal check asks for it when it is due", in.ID, beforeErr)
 		}
 		noteActivityID(ctx, "domain", v.Domain)
 		// This older screen takes no reason for the customer. Whatever
@@ -244,6 +261,22 @@ func forgetWebsite(o Options, accountID string) {
 	if err := o.Operator.ForgetWebsite(accountID); err != nil {
 		log.Printf("customer logins: website %s was deleted but could not be taken off the customers' lists: %v", accountID, err)
 	}
+}
+
+// accountAt answers the account as the account list shows it, and whether
+// it is there at revision: the account a change expecting that revision
+// starts from, since the broker refuses a change at any other revision.
+func accountAt(ctx context.Context, service hostaccounts.Service, id string, revision uint64) (hostaccounts.Account, bool, error) {
+	accounts, err := service.List(ctx)
+	if err != nil {
+		return hostaccounts.Account{}, false, err
+	}
+	for _, a := range accounts {
+		if a.ID == id && a.Revision == revision {
+			return a, true, nil
+		}
+	}
+	return hostaccounts.Account{}, false, nil
 }
 
 // missingWebsites is the operator's check that the websites given to a

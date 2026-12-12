@@ -9,22 +9,37 @@
 // - the address: the website's read carries point_to only when the panel's
 //   --dns-ip is an address visitors can reach (websitePointTo in
 //   internal/api/websites_domains.go); A for IPv4, AAAA for IPv6, as a
-//   move's Cutover names them (dnsType in internal/wizard/migrate.go);
+//   move's Cutover names them (dnsType in internal/wizard/migrate.go). No
+//   website is served on an IPv6 address (IPv4 only, below), so an AAAA
+//   point_to (a server installed with an IPv6 --public-ip, before the
+//   installer refused one) is a problem the card names, not a record to
+//   set; the Go side, which a move's cutover also uses, is left as it is;
 // - www: a record for www.<domain> only when that name is one of the
 //   website's own domains (an alias), as Cutover names www only when the
 //   old site answered for it;
-// - how an admin sets the address: install.sh --public-ip, which the
-//   installer passes to the panel as --dns-ip and itself advises when it
-//   could not find a public address;
+// - how an admin sets the address: install.sh --public-ip, with the
+//   server's public IPv4 address, which the installer passes to the panel
+//   as --dns-ip and itself advises when it could not find a public
+//   address; it refuses an IPv6 one;
 // - email: the reviewed advice is on the Email page (email-page.ts,
 //   sections email-dns and email-dns-admin). This card says only that the
 //   MX record can carry email here and that this server receives none, and
 //   links there for the steps;
 // - "Check now": what DNS says, from this server, about the names the
 //   card lists (dns-check-api.ts and internal/api/dns_check.go). The words
-//   for each answer are below, under "Check now".
+//   for each answer are below, under "Check now";
+// - IPv4 only: this server serves websites over IPv4 only. OpenLiteSpeed's
+//   listeners on 80 and 443 are "*" (webServer in
+//   internal/hostaccounts/web.go), which binds IPv4 only, as an IPv6
+//   listener would see IPv4 visitors as ::ffff: addresses that a folder's
+//   deny list misses (checkFolderListeners in internal/olsweb/access.go);
+//   the Compat tier's Apache listens on one IPv4 address
+//   (internal/hostweb/compiler.go). So the record to set is always an A
+//   record, and an AAAA record for the name can send visitors on IPv6 to
+//   another server, or to a port here where nothing listens. Browsers fall
+//   back to IPv4, so the words say they "may".
 
-import { hostLabel, onlyYourHostCan } from "./your-host";
+import { hostLabel, hostLabelStart, onlyYourHostCan } from "./your-host";
 
 export type RecordType = "A" | "AAAA";
 export interface PointTo { type: RecordType; address: string }
@@ -47,9 +62,10 @@ export type Part = string | { name: string };
 export type Words = readonly Part[];
 export const plain = (words: Words): string => words.map((part) => typeof part === "string" ? part : part.name).join("");
 
-// One record to set. value is undefined when the panel does not know the
-// address; typeNote then says which type an IPv6 address takes.
-export interface DnsRecord { type: RecordType; typeNote?: string; name: string; value?: string }
+// One record to set: always an A record (IPv4 only, at the top of this
+// file). value is undefined when the panel has no IPv4 address for this
+// server: none given, not read yet, or an IPv6 one (addressProblem).
+export interface DnsRecord { type: "A"; name: string; value?: string }
 
 export interface AddressProblem { why: string; next: string }
 
@@ -57,7 +73,8 @@ export interface DnsHelpView {
   title: Words;
   where: string;
   records: DnsRecord[];
-  // The record of the other type with the same name.
+  // The record of the other type with the same name: this server serves
+  // websites over IPv4 only, so a name keeps no AAAA record.
   otherType: string;
   timing: string;
   // Set when the card cannot show the value.
@@ -72,8 +89,7 @@ export function recordNames(domain: string, ownNames: readonly string[] = []): s
   return !domain.startsWith("www.") && ownNames.includes(www) ? [domain, www] : [domain];
 }
 
-export const unknownValue = "This server's public address";
-export const unknownTypeNote = "AAAA for an IPv6 address";
+export const unknownValue = "This server's public IPv4 address";
 
 export const timing = "A change can take a few hours to reach everyone.";
 
@@ -83,23 +99,34 @@ function where(count: number): string {
     : "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
 }
 
-function otherType(type: RecordType): string {
-  const other = type === "AAAA" ? "an A record (IPv4)" : "an AAAA record (IPv6)";
-  return `If there is also ${other} with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.`;
+// IPv4 only (see the top of this file): no AAAA record can point here.
+// Customers read it too, so it names nothing of the server's own.
+const ipv4Only = (count: number): string => count > 1
+  ? "This server serves websites over IPv4 only, so the A records are all you need. If either name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect."
+  : "This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.";
+
+// This server's recorded address is IPv6 (an AAAA point_to): no website is
+// served on it, so no record with it sends visitors here, and the panel has
+// no IPv4 address to show. The admin sets one with the installer; a
+// customer, who is never sent to the server, asks its host.
+function ipv6Problem(admin: boolean, hostName?: string): AddressProblem {
+  return admin
+    ? { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." }
+    : { why: `${hostLabelStart(hostName)} has not set this server's IPv4 address, so the panel cannot show the value to enter.`, next: `Ask ${hostLabel(hostName)} for the address to use.` };
 }
 
 // Why the card shows no value, and what to do. admin: the reader runs this
 // server; anyone else is a customer, told to ask its host by name.
 export function addressProblem(address: Address, admin: boolean, hostName?: string): AddressProblem | undefined {
   switch (address.state) {
-    case "known": return undefined;
+    case "known": return address.pointTo.type === "A" ? undefined : ipv6Problem(admin, hostName);
     case "loading": return { why: "Reading this server's address…", next: "" };
     case "unread": return admin
       ? { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." }
       : { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." };
     case "unknown": return admin
-      ? { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and the address visitors reach this server at, such as --public-ip 203.0.113.10." }
-      : { why: "The panel does not know this server's public address, so it cannot show the value to enter.", next: `Ask ${hostLabel(hostName)} for the address to use.` };
+      ? { why: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." }
+      : { why: "The panel does not know this server's public IPv4 address, so it cannot show the value to enter.", next: `Ask ${hostLabel(hostName)} for the address to use.` };
   }
 }
 
@@ -111,16 +138,15 @@ export function emailCheck(admin: boolean): DnsHelpView["email"] {
 }
 
 export function dnsHelp({ domain, names, address, admin, hostName }: { domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string }): DnsHelpView {
-  const known = address.state === "known" ? address.pointTo : undefined;
-  const type: RecordType = known?.type ?? "A";
-  const records = recordNames(domain, names).map((name): DnsRecord => known
-    ? { type, name, value: known.address }
-    : { type, typeNote: unknownTypeNote, name });
+  // Only an IPv4 address is a value to enter; an IPv6 one is the problem
+  // the address note names.
+  const value = address.state === "known" && address.pointTo.type === "A" ? address.pointTo.address : undefined;
+  const records = recordNames(domain, names).map((name): DnsRecord => value ? { type: "A", name, value } : { type: "A", name });
   return {
     title: ["Point ", { name: domain }, " at this server"],
     where: where(records.length),
     records,
-    otherType: otherType(type),
+    otherType: ipv4Only(records.length),
     timing,
     address: addressProblem(address, admin, hostName),
     email: emailCheck(admin),
@@ -357,15 +383,70 @@ export const checkLabel = "Check now";
 export const checkingLabel = "Checking…";
 export const checkIntro = "See where these names point right now.";
 
+// A name with an AAAA record while the record to set is an A record
+// (pointTo): websites are served over IPv4 only (see the top of this file),
+// so its IPv6 addresses send visitors on IPv6 away, and an AAAA record
+// cannot hold this server's IPv4 address: the step is to remove it. Other
+// IPv4 addresses keep their own step, "A record" or "A records" by their
+// count. The server sorts the addresses, IPv4 first, before it cuts the
+// list at 16, so a list with no IPv4 address means the name has no A
+// record. Undefined when the name has no IPv6 address besides this
+// server's, or the record to set is not an A record: the general words fit
+// then.
+function aaaaWords(name: CheckedName, pointTo?: PointTo): { why: string; next: string } | undefined {
+  if (pointTo?.type !== "A") return undefined;
+  const other = name.addresses.filter((address) => address !== pointTo.address);
+  const v6 = other.filter((address) => address.includes(":")).length;
+  const v4 = other.length - v6;
+  if (v6 === 0) return undefined;
+  const records = v6 > 1 ? "AAAA records" : "AAAA record";
+  const sent = `on IPv6 are sent to the ${v6 > 1 ? "addresses" : "address"} in its ${records}`;
+  const otherA = v4 > 1 ? "the A records that give another address" : "the A record that gives another address";
+  if (name.state === "partly_here") return v4 === 0
+    ? { why: `Visitors ${sent}, but this server serves websites over IPv4 only, so they may not reach the website here.`, next: `Remove the ${records} for this name where you manage the domain's DNS.` }
+    : { why: `It has this server's address and ${v4 > 1 ? "other IPv4 addresses" : "another IPv4 address"}, so some visitors still reach another server. Visitors ${sent}, but this server serves websites over IPv4 only.`,
+      next: `Remove the ${records} for this name. Remove ${otherA} too, or change ${v4 > 1 ? "them" : "it"} to this server's address.` };
+  return v4 === 0
+    ? { why: `It has no A record, and visitors ${sent}. This server serves websites over IPv4 only.`, next: `Add the A record shown above, and remove the ${records}.` }
+    : { why: `Its address is not this server's. Visitors ${sent}, but this server serves websites over IPv4 only.`, next: `Set the record shown above, and remove or change ${otherA}. Remove the ${records} too.` };
+}
+
+// The check against an AAAA pointTo: this server's recorded address is
+// IPv6, where no website is served, and the panel has no IPv4 address, so
+// no answer can say a name points here. A name with addresses says the
+// panel cannot tell, one without has no record yet; both give the address
+// note's next step (ipv6Problem). Undefined for a lookup that failed,
+// which keeps its own words.
+function ipv6Check(name: CheckedName, admin: boolean, hostName?: string): CheckResult | undefined {
+  const { next } = ipv6Problem(admin, hostName);
+  switch (name.state) {
+    case "not_checked": return undefined;
+    case "no_record": return { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next };
+    default: return {
+      tone: "neutral", label: "Cannot be compared", addressesLead: "DNS gave:", addresses: name.addresses,
+      why: admin
+        ? "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+        : `${hostLabelStart(hostName)} has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here.`,
+      next,
+    };
+  }
+}
+
 // admin: the reader runs this server. Anyone else is a customer: a lookup
 // this server could not make is for its host, by name when the admin set
 // one. A record is the domain owner's to change, so that step is the same
-// for both.
-export function checkResult(name: CheckedName, admin: boolean, hostName?: string): CheckResult {
+// for both. pointTo: the address the server compared with (the check's
+// point_to); with an A record, a name's AAAA record gets its own words
+// (aaaaWords); with an AAAA one, the panel cannot compare (ipv6Check).
+export function checkResult(name: CheckedName, admin: boolean, hostName?: string, pointTo?: PointTo): CheckResult {
+  const ipv6 = pointTo?.type === "AAAA" ? ipv6Check(name, admin, hostName) : undefined;
+  if (ipv6) return ipv6;
   switch (name.state) {
     case "points_here": return { tone: "success", label: "Points here", addressesLead: "", addresses: [], why: "", next: "" };
-    case "partly_here": return { tone: "warning", label: "Points here and somewhere else", addressesLead: "DNS gave:", addresses: name.addresses, why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." };
-    case "points_elsewhere": return { tone: "warning", label: "Points somewhere else", addressesLead: "DNS gave:", addresses: name.addresses, why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." };
+    case "partly_here": return { tone: "warning", label: "Points here and somewhere else", addressesLead: "DNS gave:", addresses: name.addresses,
+      ...(aaaaWords(name, pointTo) ?? { why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." }) };
+    case "points_elsewhere": return { tone: "warning", label: "Points somewhere else", addressesLead: "DNS gave:", addresses: name.addresses,
+      ...(aaaaWords(name, pointTo) ?? { why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." }) };
     case "no_record": return { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next: "Add the record shown above." };
     case "not_checked": return {
       tone: "neutral", label: "Could not be checked", addressesLead: "DNS gave:", addresses: name.addresses,
@@ -378,9 +459,10 @@ export function checkResult(name: CheckedName, admin: boolean, hostName?: string
   }
 }
 
-// What the screen reader hears when a check ends, in the card's order.
-export function checkSummary(names: readonly CheckedName[]): string {
-  return `Checked just now from this server. ${names.map((name) => `${name.name}: ${checkResult(name, true).label}.`).join(" ")}`;
+// What the screen reader hears when a check ends, in the card's order, by
+// the labels the record lines show (pointTo: the check's point_to).
+export function checkSummary(names: readonly CheckedName[], pointTo?: PointTo): string {
+  return `Checked just now from this server. ${names.map((name) => `${name.name}: ${checkResult(name, true, undefined, pointTo).label}.`).join(" ")}`;
 }
 
 // The line under the button: where and when the check was made. time is

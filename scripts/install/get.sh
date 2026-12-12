@@ -87,7 +87,7 @@ Every other option goes to install.sh unchanged:
                       host name or IP (several: comma-separated)
   --acme-email ADDR   turn on Let's Encrypt certificates for websites and the
                       panel; accepts the certificate authority's terms
-  --public-ip ADDR    this server's public IP address, for DNS records
+  --public-ip ADDR    this server's public IPv4 address, for DNS records
   --no-start          install everything, but leave the Sifruno units off
   --no-firewall       leave firewalld as it is
   --dry-run           check the server and print the plan; change nothing

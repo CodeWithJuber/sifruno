@@ -4,6 +4,35 @@
 
 ### Changed
 
+- The DNS help says that this server serves websites over IPv4 only: a
+  domain needs its A record, and an AAAA record (IPv6) must be removed,
+  or visitors on IPv6 may reach another server or fail to connect. It
+  says so on a website's Domains and SSL tab, at the end of New website
+  and on the Email page, which used to say AAAA records "need to point
+  here too". Check now explains an AAAA address beside this server's
+  address as visitors on IPv6 being sent elsewhere, and says to remove
+  the AAAA record; its other steps say "A record" or "A records" by
+  their count. When the panel's recorded address is IPv6, no website is
+  reached at it: the card lists A records with no value, Check now shows
+  "Cannot be compared" instead of a green "Points here", and both say
+  why, telling an admin to run `install.sh` again with the server's
+  public IPv4 address and a customer to ask their host.
+  Why: OpenLiteSpeed listens on 80 and 443 on IPv4 only, on purpose (an
+  IPv6 listener sees IPv4 visitors as `::ffff:` addresses that a
+  folder's deny list misses), so an AAAA record pointing here sent IPv6
+  visitors to a port where nothing listens. Serving websites over IPv6
+  needs a change to the root broker and to folder access lists; it is
+  not in this change.
+
+- `install.sh` refuses an IPv6 or empty `--public-ip`, and stops with a
+  plain message, where it exited with status 2 and no word, on a server
+  with no IPv4 address on its default route. Without the `ip` command it
+  says to install `iproute` or give `--public-ip`, instead of naming the
+  wrong cause. An update from the panel on a server installed with an
+  IPv6 `--public-ip` stops for that reason before it changes anything:
+  update once from the command line with the IPv4 address (see "Update
+  Sifruno" in `docs/installation.md`).
+
 - Pressing a button on a website's Limits form no longer loses the
   click: the field it leaves is no longer marked first, so a message
   appearing under that field cannot move the button away. Save still

@@ -47,9 +47,13 @@ test("the customer's view: where email lives, what to check in DNS first, websit
   assert.match(all, /SPF record .* that says a or mx/);
   assert.match(all, /cannot tell you whether your email keeps arriving/);
   assert.doesNotMatch(all, /Change only that record|needs one DNS record|leave (the )?MX/i);
-  // A2: www and AAAA, not "one record".
+  // A2: www and AAAA, not "one record". Websites are served over IPv4 only
+  // (the DNS card says the same), so an AAAA record is removed, never
+  // pointed here.
   assert.match(all, /the A record of www when your website uses it/);
-  assert.match(all, /AAAA records \(IPv6\)/);
+  const dnsA = page.sections.find((s) => s.id === "email-dns").blocks.find((b) => b.testId === "email-dns-a");
+  assert.equal(dnsA.text, "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only.");
+  assert.doesNotMatch(all, /point here too|need to point here/);
   // A3: mailboxes on an old host end with that account.
   assert.match(all, /If your mailboxes are with your old host, they end when that hosting account is closed\. Move them to an email provider before then/);
   // Website email: WordPress and other PHP websites.
@@ -159,10 +163,14 @@ test("what each kind of move leaves out, and what a cPanel zone does with MX", (
   const zone = repo("internal/dnshost/zone.go");
   assert.match(zone, /\{Name: "@", Type: "MX", Value: "0 " \+ d \+ "\."\}/);
   assert.match(zone, /v=spf1 \+a \+mx ~all/);
-  // Cutover: www as a second record, AAAA for an IPv6 address.
+  // Cutover: www as a second record.
   const wizard = repo("internal/wizard/migrate.go");
   assert.match(wizard, /Name: "www\." \+ job\.Domain/);
-  assert.match(wizard, /return "AAAA"/);
+  // IPv4 only: the web server's listeners on 80 and 443 are "*", which binds
+  // IPv4 only, so an AAAA record cannot reach a website here.
+  const web = repo("internal/hostaccounts/web.go");
+  assert.match(web, /\{Name: "http", Address: "\*", Port: 80\}/);
+  assert.match(web, /\{Name: "https", Address: "\*", Port: 443, Secure: true/);
   // The move's own Cutover step asks for the MX check first.
   const moveScreen = read("../MoveWebsite.tsx");
   assert.ok(moveScreen.indexOf('data-testid="move-dns-mail"') < moveScreen.indexOf("change these records:"), "the MX check comes before the records");

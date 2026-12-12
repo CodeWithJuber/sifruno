@@ -1,0 +1,10 @@
+Full checks on aed304b (scripts in scratch, same list as .github/workflows/source-checks.yml):
+typecheck rc=0
+web rc=0 # pass 887 # fail 0
+scripts rc=0 # pass 117 # fail 0
+guard rc=0
+diffcheck rc=0
+vet rc=0
+gotest rc=0 ok=62 fail=0
+build rc=0
+python rc=0

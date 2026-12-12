@@ -1,0 +1,941 @@
+TAP version 13
+# (node:29874) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: www gets a record only when it is one of the website's own names
+ok 1 - www gets a record only when it is one of the website's own names
+  ---
+  duration_ms: 1.351951
+  type: 'test'
+  ...
+# Subtest: the address known, IPv4: A records with the address, for the domain and its www
+not ok 2 - the address known, IPv4: A records with the address, for the domain and its www
+  ---
+  duration_ms: 5.325072
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:57:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+
+    + 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect.'
+    - 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.'
+  actual: 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect.'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:64:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: the address known, IPv4: the card says websites are served over IPv4 only, so a name keeps no AAAA record
+not ok 3 - the address known, IPv4: the card says websites are served over IPv4 only, so a name keeps no AAAA record
+  ---
+  duration_ms: 0.270121
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:79:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+
+    + 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect.'
+    - 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.'
+  actual: 'This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect.'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:83:14)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: the address known, IPv6: no AAAA record and no value; the card says why, and who sets the IPv4 address
+not ok 4 - the address known, IPv6: no AAAA record and no value; the card says why, and who sets the IPv4 address
+  ---
+  duration_ms: 0.708315
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:98:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+      [
+        {
+          name: 'example.com',
+    +     type: 'AAAA',
+    +     value: '2001:db8::10'
+    -     type: 'A'
+        }
+      ]
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      type: 'A'
+      name: 'example.com'
+  actual:
+    0:
+      type: 'AAAA'
+      name: 'example.com'
+      value: '2001:db8::10'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:101:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: the address not known: an A record with no value, IPv4 words, and who can fix it
+not ok 5 - the address not known: an A record with no value, IPv4 words, and who can fix it
+  ---
+  duration_ms: 0.600487
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:125:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+      [
+        {
+          name: 'example.com',
+          type: 'A',
+    +     typeNote: 'AAAA for an IPv6 address'
+        }
+      ]
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      type: 'A'
+      name: 'example.com'
+  actual:
+    0:
+      type: 'A'
+      typeNote: 'AAAA for an IPv6 address'
+      name: 'example.com'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:127:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: the address not read, or being read
+not ok 6 - the address not read, or being read
+  ---
+  duration_ms: 0.550645
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:146:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+      [
+        {
+          name: 'example.com',
+          type: 'A',
+    +     typeNote: 'AAAA for an IPv6 address'
+        },
+        {
+          name: 'www.example.com',
+          type: 'A',
+    +     typeNote: 'AAAA for an IPv6 address'
+        }
+      ]
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      type: 'A'
+      name: 'example.com'
+    1:
+      type: 'A'
+      name: 'www.example.com'
+  actual:
+    0:
+      type: 'A'
+      typeNote: 'AAAA for an IPv6 address'
+      name: 'example.com'
+    1:
+      type: 'A'
+      typeNote: 'AAAA for an IPv6 address'
+      name: 'www.example.com'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:150:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: the card starts open while a name does not reach this server or the website has no certificate of its own
+ok 7 - the card starts open while a name does not reach this server or the website has no certificate of its own
+  ---
+  duration_ms: 0.395663
+  type: 'test'
+  ...
+# Subtest: the card also starts open once the certificate has missed its renewal: 14 days or fewer left
+ok 8 - the card also starts open once the certificate has missed its renewal: 14 days or fewer left
+  ---
+  duration_ms: 4.611669
+  type: 'test'
+  ...
+# Subtest: the card starts closed for a missed renewal when certificates are not set up on this server
+ok 9 - the card starts closed for a missed renewal when certificates are not set up on this server
+  ---
+  duration_ms: 0.693331
+  type: 'test'
+  ...
+# Subtest: renewal missed: on, ending within 14 days and not yet ended, as Home's certificate not renewed
+ok 10 - renewal missed: on, ending within 14 days and not yet ended, as Home's certificate not renewed
+  ---
+  duration_ms: 0.540545
+  type: 'test'
+  ...
+# Subtest: renewal missed: the threshold is Home's and the website Overview's
+ok 11 - renewal missed: the threshold is Home's and the website Overview's
+  ---
+  duration_ms: 1.290758
+  type: 'test'
+  ...
+# Subtest: renewal missed: what happened, when it ends, the most common cause and the next step, the check below
+ok 12 - renewal missed: what happened, when it ends, the most common cause and the next step, the check below
+  ---
+  duration_ms: 0.406048
+  type: 'test'
+  ...
+# Subtest: renewal missed: the retry sentence promises 6 hours only where a week can follow a refused certificate
+ok 13 - renewal missed: the retry sentence promises 6 hours only where a week can follow a refused certificate
+  ---
+  duration_ms: 0.229686
+  type: 'test'
+  ...
+# Subtest: renewal missed: when Check now finds the domain pointing here, the notice already says what to do next
+ok 14 - renewal missed: when Check now finds the domain pointing here, the notice already says what to do next
+  ---
+  duration_ms: 0.478181
+  type: 'test'
+  ...
+# Subtest: renewal missed: the log command is narrowed to the domain's own lines
+ok 15 - renewal missed: the log command is narrowed to the domain's own lines
+  ---
+  duration_ms: 0.071291
+  type: 'test'
+  ...
+# Subtest: renewal missed: a certificate copied from the old server is not replaced yet
+ok 16 - renewal missed: a certificate copied from the old server is not replaced yet
+  ---
+  duration_ms: 0.073645
+  type: 'test'
+  ...
+# Subtest: renewal missed: without this server's address, the step says why the record has no value, in the address note's words
+ok 17 - renewal missed: without this server's address, the step says why the record has no value, in the address note's words
+  ---
+  duration_ms: 0.225227
+  type: 'test'
+  ...
+# Subtest: renewal missed: with an IPv6 address recorded, the step says why the record has no value
+not ok 18 - renewal missed: with an IPv6 address recorded, the step says why the record has no value
+  ---
+  duration_ms: 0.205979
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:326:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+
+    + 'Next step: check that example.com points at this server with the record below.'
+    - "Next step: check that example.com points at this server. This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: "Next step: check that example.com points at this server. This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+  actual: 'Next step: check that example.com points at this server with the record below.'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:328:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: renewal missed: with certificates not set up on this server, the admin is told to set them up, with the installer
+ok 19 - renewal missed: with certificates not set up on this server, the admin is told to set them up, with the installer
+  ---
+  duration_ms: 0.281778
+  type: 'test'
+  ...
+# Subtest: renewal missed: with certificates not set up on this server, a customer is told only its host can set them up
+ok 20 - renewal missed: with certificates not set up on this server, a customer is told only its host can set them up
+  ---
+  duration_ms: 0.221883
+  type: 'test'
+  ...
+# Subtest: renewal missed: a changed website folder is the cause, with the step that fixes it
+ok 21 - renewal missed: a changed website folder is the cause, with the step that fixes it
+  ---
+  duration_ms: 0.433763
+  type: 'test'
+  ...
+# Subtest: renewal missed: a suspended website, or one that needs a check, is renewed once it runs again
+ok 22 - renewal missed: a suspended website, or one that needs a check, is renewed once it runs again
+  ---
+  duration_ms: 0.406804
+  type: 'test'
+  ...
+# Subtest: renewal missed: a customer is told to contact its host, never sent to the server
+ok 23 - renewal missed: a customer is told to contact its host, never sent to the server
+  ---
+  duration_ms: 0.184248
+  type: 'test'
+  ...
+# Subtest: renewal missed: the words follow the glossary and invent no reason
+ok 24 - renewal missed: the words follow the glossary and invent no reason
+  ---
+  duration_ms: 0.741496
+  type: 'test'
+  ...
+# Subtest: point_to is read only in the form the API sends
+ok 25 - point_to is read only in the form the API sends
+  ---
+  duration_ms: 0.417912
+  type: 'test'
+  ...
+# Subtest: the card agrees with the Email page and links to the section it means
+ok 26 - the card agrees with the Email page and links to the section it means
+  ---
+  duration_ms: 5.087814
+  type: 'test'
+  ...
+# Subtest: the address rule is the API's: the panel shows only what the server sent
+ok 27 - the address rule is the API's: the panel shows only what the server sent
+  ---
+  duration_ms: 0.481336
+  type: 'test'
+  ...
+# Subtest: check now: each state, in words, beside its record
+ok 28 - check now: each state, in words, beside its record
+  ---
+  duration_ms: 0.473001
+  type: 'test'
+  ...
+# Subtest: check now: an AAAA record beside an A record: visitors on IPv6 go there, and the step is to remove it
+not ok 29 - check now: an AAAA record beside an A record: visitors on IPv6 go there, and the step is to remove it
+  ---
+  duration_ms: 0.423269
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:549:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+
+      {
+        addresses: [
+          '203.0.113.10',
+          '2001:db8::99'
+        ],
+    ...
+        tone: 'warning',
+    +   why: 'Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they do not reach the website here.'
+    -   why: 'Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they may not reach the website here.'
+      }
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    tone: 'warning'
+    label: 'Points here and somewhere else'
+    addressesLead: 'DNS gave:'
+    addresses:
+      0: '203.0.113.10'
+      1: '2001:db8::99'
+    why: 'Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they may not reach the website here.'
+    next: "Remove the AAAA record for this name where you manage the domain's DNS."
+  actual:
+    tone: 'warning'
+    label: 'Points here and somewhere else'
+    addressesLead: 'DNS gave:'
+    addresses:
+      0: '203.0.113.10'
+      1: '2001:db8::99'
+    why: 'Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they do not reach the website here.'
+    next: "Remove the AAAA record for this name where you manage the domain's DNS."
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:551:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: check now: with no address to compare with, the words are as they were
+ok 30 - check now: with no address to compare with, the words are as they were
+  ---
+  duration_ms: 0.083959
+  type: 'test'
+  ...
+# Subtest: check now: with an IPv6 address recorded, nothing says points here; each name says the panel cannot tell, with the card's next step
+not ok 31 - check now: with an IPv6 address recorded, nothing says points here; each name says the panel cannot tell, with the card's next step
+  ---
+  duration_ms: 0.509161
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:602:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    points_here
+    + actual - expected
+
+      {
+    +   addresses: [],
+    +   addressesLead: '',
+    +   label: 'Points here',
+    +   next: '',
+    +   tone: 'success',
+    +   why: ''
+    -   addresses: [
+    -     '2001:db8::10'
+    -   ],
+    -   addressesLead: 'DNS gave:',
+    -   label: 'Cannot be compared',
+    -   next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10.",
+    -   tone: 'neutral',
+    -   why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+      }
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    tone: 'neutral'
+    label: 'Cannot be compared'
+    addressesLead: 'DNS gave:'
+    addresses:
+      0: '2001:db8::10'
+    why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+    next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+  actual:
+    tone: 'success'
+    label: 'Points here'
+    addressesLead: ''
+    addresses:
+    why: ''
+    next: ''
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:605:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: check now: the record line is given the address the server compared with
+not ok 32 - check now: the record line is given the address the server compared with
+  ---
+  duration_ms: 0.899884
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:619:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /setSaid\(checkSummary\(check\.names, check\.point_to\)\)/. Input:
+
+    'import { Fragment, useEffect, useRef, useState } from "react";\n' +
+      'import { Link } from "@tanstack/react-router";\n' +
+      'import { Check, Copy, Mail, RefreshCw } from "lucide-react";\n' +
+      'import { ProblemAlert } from "@/components/problem-alert";\n' +
+      'import type { Problem } from "@/components/problem-alert";\n' +
+      'import { Button } from "@/components/ui/button";\n' +
+      'import { StatusLight } from "@/components/ui/status-light";\n' +
+      'import { checkDns, whatFailed } from "@/lib/dns-check-api";\n' +
+      'import type { DnsCheck } from "@/lib/dns-check-api";\n' +
+      'import { checkedWhen, checkIntro, checkLabel, checkingLabel, checkNamesChanged, checkResult, checkSummary, checkTiming, dnsHelp, unknownValue } from "@/lib/dns-help";\n' +
+      'import type { Address, CheckedName, PointTo, Words } from "@/lib/dns-help";\n' +
+      'import { formatDateTime } from "@/lib/format";\n' +
+      'import { BusyButton } from "@/websites/busy-button";\n' +
+      'import { problemFrom } from "@/websites/state";\n' +
+      '\n' +
+      '// How to point a domain at this server: the records to set, with this\n' +
+      "// server's address and a Copy button on each value a person types\n" +
+      '// elsewhere, then the short email check with the Email page for the steps.\n' +
+      '// The words are lib/dns-help.ts. Shown folded under the domain that needs\n' +
+      "// it: a website's Domains and SSL tab, and the end of New website. The\n" +
+      "// caller's summary carries the card's title (dnsTitle).\n" +
+      '//\n' +
+      `// With check, the card also offers "Check now" (the Main domain's card,\n` +
+      "// when the panel knows this server's address and the login may use the\n" +
+      "// check): the server looks up the card's names and each record line says\n" +
+      '// what DNS gave. Nothing is looked up until the button is pressed.\n' +
+      '\n' +
+      '// Words with the names the panel did not write in <bdi>.\n' +
+      'export function DnsWords({ words }: { words: Words }) {\n' +
+      '  return <>{words.map((part, index) => typeof part === "string" ? part : <bdi key={index} translate="no">{part.name}</bdi>)}</>;\n' +
+      '}\n' +
+      '\n' +
+      'export function dnsTitle(domain: string): Words {\n' +
+      '  return dnsHelp({ domain, address: { state: "unknown" }, admin: false }).title;\n' +
+      '}\n' +
+      '\n' +
+      '// One value with its own Copy button and status line. A refused clipboard\n' +
+      '// says so where the button is, and how to copy it by hand.\n' +
+      'function CopyValue({ value, label, testId }: { value: string; label: string; testId: string }) {\n' +
+      '  const [state, setState] = useState<"" | "copied" | "failed">("");\n' +
+      '  useEffect(() => {\n' +
+      '    if (state !== "copied") return;\n' +
+      '    const timer = window.setTimeout(() => setState(""), 2000);\n' +
+      '    return () => window.clearTimeout(timer);\n' +
+      '  }, [state]);\n' +
+      '  const copy = async () => {\n' +
+      '    setState("");\n' +
+      '    try { await navigator.clipboard.writeText(value); setState("copied"); } catch { setState("failed"); }\n' +
+      '  };\n' +
+      '  return <span className="flex min-w-0 flex-col gap-1">\n' +
+      '    <span className="flex min-w-0 flex-wrap items-center gap-1">\n' +
+      '      <code className="min-w-0 rounded-lg bg-background px-1 font-mono text-sm wrap-anywhere text-foreground" dir="ltr" translate="no" data-testid={testId}><bdi>{value}</bdi></code>\n' +
+      '      <Button type="button" variant="outline" size="icon-xs" className="shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => void copy()} data-testid={`${testId}-copy`}>\n' +
+      '        {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span className="sr-only">Copy the {label} <bdi>{value}</bdi></span>\n' +
+      '      </Button>\n' +
+      '    </span>\n' +
+      '    <span role="status" className={state === "failed" ? "text-xs text-foreground" : "sr-only"} data-testid={`${testId}-status`}>\n' +
+      '      {state === "copied" ? `${label[0].toUpperCase()}${label.slice(1)} copied` : state === "failed" ? "Copy failed. Select the text and copy it with the keyboard." : ""}\n' +
+      '    </span>\n' +
+      '  </span>;\n' +
+      '}\n' +
+      '\n' +
+      '// "Check now": one check at a time, its answer for this website, or why\n' +
+      '// there is none, and what the live region says. A check still on its way\n' +
+      '// when the card goes is cancelled.\n' +
+      'function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: string) {\n' +
+      '  const [answer, setAnswer] = useState<{ accountId: string; check: DnsCheck }>();\n' +
+      '  const [problem, setProblem] = useState<Problem>();\n' +
+      '  const [busy, setBusy] = useState(false);\n' +
+      '  const [said, setSaid] = useState("");\n' +
+      '  const running = useRef<AbortController | null>(null);\n' +
+      '  useEffect(() => () => running.current?.abort(), []);\n' +
+      '  const run = async () => {\n' +
+      '    if (!accountId || running.current) return;\n' +
+      '    const controller = new AbortController();\n' +
+      '    running.current = controller;\n' +
+      '    setBusy(true);\n' +
+      '    setProblem(undefined);\n' +
+      '    setSaid(checkingLabel);\n' +
+      '    try {\n' +
+      '      const check = await checkDns(accountId, { signal: controller.signal });\n' +
+      '      setAnswer({ accountId, check });\n' +
+      '      setSaid(checkSummary(check.names));\n' +
+      '    } catch (error) {\n' +
+      '      if (controller.signal.aborted) return;\n' +
+      '      setProblem(problemFrom(error, whatFailed, !admin, hostName));\n' +
+      '      setSaid("");\n' +
+      '    } finally {\n' +
+      '      if (running.current === controller) {\n' +
+      '        running.current = null;\n' +
+      '        setBusy(false);\n' +
+      '      }\n' +
+      '    }\n' +
+      '  };\n' +
+      '  return { check: answer && answer.accountId === accountId ? answer.check : undefined, problem, busy, said, run };\n' +
+      '}\n' +
+      '\n' +
+      "// What the check found for one record's name, under the record. pointTo:\n" +
+      '// the address the server compared with.\n' +
+      'function CheckedLine({ name, pointTo, admin, hostName, testId }: { name: CheckedName; pointTo: PointTo; admin: boolean; hostName?: string; testId: string }) {\n' +
+      '  const result = checkResult(name, admin, hostName, pointTo);\n' +
+      '  return <div className="mt-3 flex min-w-0 flex-col gap-1 border-t border-border pt-3" data-testid={testId} data-state={name.state}>\n' +
+      '    <StatusLight tone={result.tone} label={result.label} />\n' +
+      '    {result.addresses.length > 0 && <p className="min-w-0 text-muted-foreground" data-testid={`${testId}-addresses`}>\n' +
+      '      {result.addressesLead}{" "}\n' +
+      '      {result.addresses.map((address, index) => <Fragment key={address}>{index > 0 && ", "}<code className="font-mono text-xs wrap-anywhere text-foreground" dir="ltr" translate="no"><bdi>{address}</bdi></code></Fragment>)}\n' +
+      '    </p>}\n' +
+      '    {result.why && <p className="text-foreground" data-testid={`${testId}-why`}>{result.why}</p>}\n' +
+      '    {result.next && <p className="text-muted-foreground" data-testid={`${testId}-next`}>{result.next}</p>}\n' +
+      '    {result.technical && <details data-testid={`${testId}-technical`}>\n' +
+      '      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>\n' +
+      '      <div translate="no" className="mt-2 rounded-lg border border-border bg-background p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{result.technical}</div>\n' +
+      '    </details>}\n' +
+      '  </div>;\n' +
+      '}\n' +
+      '\n' +
+      'export function DnsHelp({ id, domain, names, address, admin, hostName, check }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string; check?: { accountId: string } }) {\n' +
+      '  const view = dnsHelp({ domain, names, address, admin, hostName });\n' +
+      '  // Offered only with an address to compare with.\n' +
+      '  const offer = check !== undefined && address.state === "known";\n' +
+      '  const dns = useDnsCheck(offer ? check.accountId : undefined, admin, hostName);\n' +
+      '  const answered = dns.check?.names ?? [];\n' +
+      '  const answerFor = (name: string) => answered.find((answer) => answer.name === name);\n' +
+      '  const changed = dns.check !== undefined && view.records.some((record) => !answerFor(record.name));\n' +
+      '  return <div id={id} className="mt-2 flex flex-col gap-3 rounded-lg border border-border bg-muted p-4 text-sm" data-testid="dns-help" data-address={address.state} data-records={view.records.length}>\n' +
+      '    <p className="text-foreground" data-testid="dns-help-where">{view.where}</p>\n' +
+      '    <ul role="list" className="flex flex-col gap-2" aria-label="DNS records">\n' +
+      '      {view.records.map((record, index) => {\n' +
+      '        const answer = answerFor(record.name);\n' +
+      '        return <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>\n' +
+      '          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">\n' +
+      '            <dt className="text-muted-foreground">Type</dt>\n' +
+      '            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>\n' +
+      '            <dt className="text-muted-foreground">Name</dt>\n' +
+      '            <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>\n' +
+      '            <dt className="text-muted-foreground">Value</dt>\n' +
+      '            <dd className="min-w-0">{record.value\n' +
+      '              ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />\n' +
+      '              : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>\n' +
+      '          </dl>\n' +
+      '          {answer && dns.check && <CheckedLine name={answer} pointTo={dns.check.point_to} admin={admin} hostName={hostName} testId={`${id}-check-${index}`} />}\n' +
+      '        </li>;\n' +
+      '      })}\n' +
+      '    </ul>\n' +
+      '    {offer && <div className="flex flex-col gap-2" data-testid="dns-check">\n' +
+      '      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">\n' +
+      '        <BusyButton type="button" variant="outline" size="sm" busy={dns.busy} busyLabel={checkingLabel} onClick={() => void dns.run()} aria-describedby={`${id}-check-intro`} className="pointer-coarse:min-h-11" data-testid="dns-check-now">\n' +
+      '          <RefreshCw aria-hidden="true" />{checkLabel}\n' +
+      '        </BusyButton>\n' +
+      '        <span id={`${id}-check-intro`} className="min-w-0 text-muted-foreground">{checkIntro}</span>\n' +
+      '      </div>\n' +
+      '      {dns.check && <p className="text-muted-foreground" data-testid="dns-check-when">{checkedWhen(formatDateTime(dns.check.checked_at, "auto"))}</p>}\n' +
+      '      {dns.check && <p className="text-foreground" data-testid="dns-check-timing">{checkTiming(dns.check.names)}</p>}\n' +
+      '      {changed && <p className="text-foreground" data-testid="dns-check-names-changed">{ch'... 1312 more characters
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    import { Fragment, useEffect, useRef, useState } from "react";
+    import { Link } from "@tanstack/react-router";
+    import { Check, Copy, Mail, RefreshCw } from "lucide-react";
+    import { ProblemAlert } from "@/components/problem-alert";
+    import type { Problem } from "@/components/problem-alert";
+    import { Button } from "@/components/ui/button";
+    import { StatusLight } from "@/components/ui/status-light";
+    import { checkDns, whatFailed } from "@/lib/dns-check-api";
+    import type { DnsCheck } from "@/lib/dns-check-api";
+    import { checkedWhen, checkIntro, checkLabel, checkingLabel, checkNamesChanged, checkResult, checkSummary, checkTiming, dnsHelp, unknownValue } from "@/lib/dns-help";
+    import type { Address, CheckedName, PointTo, Words } from "@/lib/dns-help";
+    import { formatDateTime } from "@/lib/format";
+    import { BusyButton } from "@/websites/busy-button";
+    import { problemFrom } from "@/websites/state";
+
+    // How to point a domain at this server: the records to set, with this
+    // server's address and a Copy button on each value a person types
+    // elsewhere, then the short email check with the Email page for the steps.
+    // The words are lib/dns-help.ts. Shown folded under the domain that needs
+    // it: a website's Domains and SSL tab, and the end of New website. The
+    // caller's summary carries the card's title (dnsTitle).
+    //
+    // With check, the card also offers "Check now" (the Main domain's card,
+    // when the panel knows this server's address and the login may use the
+    // check): the server looks up the card's names and each record line says
+    // what DNS gave. Nothing is looked up until the button is pressed.
+
+    // Words with the names the panel did not write in <bdi>.
+    export function DnsWords({ words }: { words: Words }) {
+      return <>{words.map((part, index) => typeof part === "string" ? part : <bdi key={index} translate="no">{part.name}</bdi>)}</>;
+    }
+
+    export function dnsTitle(domain: string): Words {
+      return dnsHelp({ domain, address: { state: "unknown" }, admin: false }).title;
+    }
+
+    // One value with its own Copy button and status line. A refused clipboard
+    // says so where the button is, and how to copy it by hand.
+    function CopyValue({ value, label, testId }: { value: string; label: string; testId: string }) {
+      const [state, setState] = useState<"" | "copied" | "failed">("");
+      useEffect(() => {
+        if (state !== "copied") return;
+        const timer = window.setTimeout(() => setState(""), 2000);
+        return () => window.clearTimeout(timer);
+      }, [state]);
+      const copy = async () => {
+        setState("");
+        try { await navigator.clipboard.writeText(value); setState("copied"); } catch { setState("failed"); }
+      };
+      return <span className="flex min-w-0 flex-col gap-1">
+        <span className="flex min-w-0 flex-wrap items-center gap-1">
+          <code className="min-w-0 rounded-lg bg-background px-1 font-mono text-sm wrap-anywhere text-foreground" dir="ltr" translate="no" data-testid={testId}><bdi>{value}</bdi></code>
+          <Button type="button" variant="outline" size="icon-xs" className="shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => void copy()} data-testid={`${testId}-copy`}>
+            {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span className="sr-only">Copy the {label} <bdi>{value}</bdi></span>
+          </Button>
+        </span>
+        <span role="status" className={state === "failed" ? "text-xs text-foreground" : "sr-only"} data-testid={`${testId}-status`}>
+          {state === "copied" ? `${label[0].toUpperCase()}${label.slice(1)} copied` : state === "failed" ? "Copy failed. Select the text and copy it with the keyboard." : ""}
+        </span>
+      </span>;
+    }
+
+    // "Check now": one check at a time, its answer for this website, or why
+    // there is none, and what the live region says. A check still on its way
+    // when the card goes is cancelled.
+    function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: string) {
+      const [answer, setAnswer] = useState<{ accountId: string; check: DnsCheck }>();
+      const [problem, setProblem] = useState<Problem>();
+      const [busy, setBusy] = useState(false);
+      const [said, setSaid] = useState("");
+      const running = useRef<AbortController | null>(null);
+      useEffect(() => () => running.current?.abort(), []);
+      const run = async () => {
+        if (!accountId || running.current) return;
+        const controller = new AbortController();
+        running.current = controller;
+        setBusy(true);
+        setProblem(undefined);
+        setSaid(checkingLabel);
+        try {
+          const check = await checkDns(accountId, { signal: controller.signal });
+          setAnswer({ accountId, check });
+          setSaid(checkSummary(check.names));
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          setProblem(problemFrom(error, whatFailed, !admin, hostName));
+          setSaid("");
+        } finally {
+          if (running.current === controller) {
+            running.current = null;
+            setBusy(false);
+          }
+        }
+      };
+      return { check: answer && answer.accountId === accountId ? answer.check : undefined, problem, busy, said, run };
+    }
+
+    // What the check found for one record's name, under the record. pointTo:
+    // the address the server compared with.
+    function CheckedLine({ name, pointTo, admin, hostName, testId }: { name: CheckedName; pointTo: PointTo; admin: boolean; hostName?: string; testId: string }) {
+      const result = checkResult(name, admin, hostName, pointTo);
+      return <div className="mt-3 flex min-w-0 flex-col gap-1 border-t border-border pt-3" data-testid={testId} data-state={name.state}>
+        <StatusLight tone={result.tone} label={result.label} />
+        {result.addresses.length > 0 && <p className="min-w-0 text-muted-foreground" data-testid={`${testId}-addresses`}>
+          {result.addressesLead}{" "}
+          {result.addresses.map((address, index) => <Fragment key={address}>{index > 0 && ", "}<code className="font-mono text-xs wrap-anywhere text-foreground" dir="ltr" translate="no"><bdi>{address}</bdi></code></Fragment>)}
+        </p>}
+        {result.why && <p className="text-foreground" data-testid={`${testId}-why`}>{result.why}</p>}
+        {result.next && <p className="text-muted-foreground" data-testid={`${testId}-next`}>{result.next}</p>}
+        {result.technical && <details data-testid={`${testId}-technical`}>
+          <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>
+          <div translate="no" className="mt-2 rounded-lg border border-border bg-background p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{result.technical}</div>
+        </details>}
+      </div>;
+    }
+
+    export function DnsHelp({ id, domain, names, address, admin, hostName, check }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string; check?: { accountId: string } }) {
+      const view = dnsHelp({ domain, names, address, admin, hostName });
+      // Offered only with an address to compare with.
+      const offer = check !== undefined && address.state === "known";
+      const dns = useDnsCheck(offer ? check.accountId : undefined, admin, hostName);
+      const answered = dns.check?.names ?? [];
+      const answerFor = (name: string) => answered.find((answer) => answer.name === name);
+      const changed = dns.check !== undefined && view.records.some((record) => !answerFor(record.name));
+      return <div id={id} className="mt-2 flex flex-col gap-3 rounded-lg border border-border bg-muted p-4 text-sm" data-testid="dns-help" data-address={address.state} data-records={view.records.length}>
+        <p className="text-foreground" data-testid="dns-help-where">{view.where}</p>
+        <ul role="list" className="flex flex-col gap-2" aria-label="DNS records">
+          {view.records.map((record, index) => {
+            const answer = answerFor(record.name);
+            return <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
+              <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
+                <dt className="text-muted-foreground">Type</dt>
+                <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>
+                <dt className="text-muted-foreground">Name</dt>
+                <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
+                <dt className="text-muted-foreground">Value</dt>
+                <dd className="min-w-0">{record.value
+                  ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
+                  : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
+              </dl>
+              {answer && dns.check && <CheckedLine name={answer} pointTo={dns.check.point_to} admin={admin} hostName={hostName} testId={`${id}-check-${index}`} />}
+            </li>;
+          })}
+        </ul>
+        {offer && <div className="flex flex-col gap-2" data-testid="dns-check">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <BusyButton type="button" variant="outline" size="sm" busy={dns.busy} busyLabel={checkingLabel} onClick={() => void dns.run()} aria-describedby={`${id}-check-intro`} className="pointer-coarse:min-h-11" data-testid="dns-check-now">
+              <RefreshCw aria-hidden="true" />{checkLabel}
+            </BusyButton>
+            <span id={`${id}-check-intro`} className="min-w-0 text-muted-foreground">{checkIntro}</span>
+          </div>
+          {dns.check && <p className="text-muted-foreground" data-testid="dns-check-when">{checkedWhen(formatDateTime(dns.check.checked_at, "auto"))}</p>}
+          {dns.check && <p className="text-foreground" data-testid="dns-check-timing">{checkTiming(dns.check.names)}</p>}
+          {changed && <p className="text-foreground" data-testid="dns-check-names-changed">{checkNamesChanged}</p>}
+          {dns.problem && <ProblemAlert problem={dns.problem} testId="dns-check-problem" />}
+          <div role="status" className="sr-only" data-testid="dns-check-announcer">{dns.said}</div>
+        </div>}
+        {view.address && <p className="text-foreground" role={address.state === "loading" ? "status" : undefined} data-testid="dns-help-address">
+          {view.address.why}{view.address.next && <> <span className="text-muted-foreground">{view.address.next}</span></>}
+        </p>}
+        <p className="text-muted-foreground" data-testid="dns-help-other-type">{view.otherType}</p>
+        {/* A check's answer says the same, beside what it found. */}
+        {!dns.check && <p className="text-muted-foreground" data-testid="dns-help-timing">{view.timing}</p>}
+        <div className="flex items-start gap-2 border-t border-border pt-3" data-testid="dns-help-email">
+          <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <p className="min-w-0 text-foreground">{view.email.text}{" "}
+            <Link to="/email" hash={view.email.hash} className="font-medium text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-email-link">{view.email.link}</Link>
+          </p>
+        </div>
+      </div>;
+    }
+
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/dns-help.test.mjs:624:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: check now: points here is this server's address alone, and IPv4 comes first: the server's rule
+ok 33 - check now: points here is this server's address alone, and IPv4 comes first: the server's rule
+  ---
+  duration_ms: 0.322655
+  type: 'test'
+  ...
+# Subtest: check now: a name that could not be checked says why; the admin checks the server, a customer asks its host
+ok 34 - check now: a name that could not be checked says why; the admin checks the server, a customer asks its host
+  ---
+  duration_ms: 0.91816
+  type: 'test'
+  ...
+# Subtest: check now: what the live region says, when and from where, and why not yet is normal
+ok 35 - check now: what the live region says, when and from where, and why not yet is normal
+  ---
+  duration_ms: 0.236073
+  type: 'test'
+  ...
+# Subtest: check now: the words follow the glossary and keep the server's parts under Technical details
+ok 36 - check now: the words follow the glossary and keep the server's parts under Technical details
+  ---
+  duration_ms: 1.667462
+  type: 'test'
+  ...
+# Subtest: an address as the server writes one
+ok 37 - an address as the server writes one
+  ---
+  duration_ms: 0.150737
+  type: 'test'
+  ...
+# (node:29875) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a restricted session reads the customer's view, an admin the host's
+ok 38 - a restricted session reads the customer's view, an admin the host's
+  ---
+  duration_ms: 0.957341
+  type: 'test'
+  ...
+# Subtest: the customer's view: where email lives, what to check in DNS first, website email, who to ask
+not ok 39 - the customer's view: where email lives, what to check in DNS first, website email, who to ask
+  ---
+  duration_ms: 1.716227
+  type: 'test'
+  location: '/home/user/sifruno-ag/web/src/lib/email-page.test.mjs:34:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+
+    + "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), they need to point here too, or be removed."
+    - "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only."
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only."
+  actual: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), they need to point here too, or be removed."
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/web/src/lib/email-page.test.mjs:55:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: an empty contact is said only after a read found it empty (A4)
+ok 40 - an empty contact is said only after a read found it empty (A4)
+  ---
+  duration_ms: 0.898695
+  type: 'test'
+  ...
+# Subtest: the admin's view: the server's side, the DNS trap, what customers see, what a move leaves out
+ok 41 - the admin's view: the server's side, the DNS trap, what customers see, what a move leaves out
+  ---
+  duration_ms: 0.459725
+  type: 'test'
+  ...
+# Subtest: no sentence promises mail, a date or a control the panel does not have
+ok 42 - no sentence promises mail, a date or a control the panel does not have
+  ---
+  duration_ms: 0.717067
+  type: 'test'
+  ...
+# Subtest: the installer sets up no mail server and opens only web ports, and only while firewalld runs
+ok 43 - the installer sets up no mail server and opens only web ports, and only while firewalld runs
+  ---
+  duration_ms: 0.696514
+  type: 'test'
+  ...
+# Subtest: the panel sends no email: no Go code uses net/smtp
+ok 44 - the panel sends no email: no Go code uses net/smtp
+  ---
+  duration_ms: 34.476815
+  type: 'test'
+  ...
+# Subtest: what each kind of move leaves out, and what a cPanel zone does with MX
+ok 45 - what each kind of move leaves out, and what a cPanel zone does with MX
+  ---
+  duration_ms: 0.678774
+  type: 'test'
+  ...
+# Subtest: Email is in a customer's menu, named for the job; an admin reaches it from Settings and search
+ok 46 - Email is in a customer's menu, named for the job; an admin reaches it from Settings and search
+  ---
+  duration_ms: 0.62739
+  type: 'test'
+  ...
+# Subtest: search: what an admin and a customer get first for email words
+ok 47 - search: what an admin and a customer get first for email words
+  ---
+  duration_ms: 1.398981
+  type: 'test'
+  ...
+1..47
+# tests 47
+# suites 0
+# pass 37
+# fail 10
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 177.935544
+exit=1

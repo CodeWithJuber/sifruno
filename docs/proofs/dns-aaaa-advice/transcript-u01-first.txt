@@ -1,0 +1,514 @@
+PASS  domains admin 1440 A record to set, points here: one A record per name, for example.com and www
+PASS  domains admin 1440 A record to set, points here: the values are 203.0.113.10
+PASS  domains admin 1440 A record to set, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 A record to set, points here: it no longer says to point an AAAA record here
+PASS  domains admin 1440 A record to set, points here: nothing is looked up before the button is pressed
+PASS  domains admin 1440 A record to set, points here: one check request, GET, no query
+PASS  domains admin 1440 A record to set, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 A record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 A record to set, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 A record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 A record to set, points here: the live region says the result
+PASS  domains admin 1440 A record to set, points here: no horizontal scroll
+PASS  domains admin 1440 A record to set, points here: nothing sticks out of the card sideways
+PASS  domains admin 1440 A record to set, points here: every request had a stand-in answer
+PASS  domains admin 1440 A record to set, points here: no request the route table refuses
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: one A record per name, for example.com and www
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: the values are 203.0.113.10
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: it no longer says to point an AAAA record here
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: one check request, GET, no query
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they do not reach the website here."
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: the live region says the result
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: no horizontal scroll
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains admin 1440 A record to set, partly here, an AAAA address: no request the route table refuses
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: one A record per name, for example.com and www
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: the values are 203.0.113.10
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: it no longer says to point an AAAA record here
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: the live region says the result
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: no horizontal scroll
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains admin 1440 A record to set, partly here, another IPv4 address: no request the route table refuses
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: one A record per name, for example.com and www
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: the values are 203.0.113.10
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: it no longer says to point an AAAA record here
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: one check request, GET, no query
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: the live region says the result
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: no horizontal scroll
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: every request had a stand-in answer
+PASS  domains admin 1440 A record to set, partly here, another IPv4 and an AAAA address: no request the route table refuses
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: one A record per name, for example.com and www
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: the values are 203.0.113.10
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: it no longer says to point an AAAA record here
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains admin 1440 A record to set, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains admin 1440 AAAA record to set, points here: one AAAA record per name, for example.com and www
+PASS  domains admin 1440 AAAA record to set, points here: the values are 2001:db8::10
+PASS  domains admin 1440 AAAA record to set, points here: with an AAAA record to set, the other-type line is as before
+PASS  domains admin 1440 AAAA record to set, points here: and there is no IPv4-only line
+PASS  domains admin 1440 AAAA record to set, points here: nothing is looked up before the button is pressed
+PASS  domains admin 1440 AAAA record to set, points here: one check request, GET, no query
+PASS  domains admin 1440 AAAA record to set, points here: example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains admin 1440 AAAA record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 AAAA record to set, points here: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains admin 1440 AAAA record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 AAAA record to set, points here: the live region says the result
+PASS  domains admin 1440 AAAA record to set, points here: no IPv4-only words after the check either
+PASS  domains admin 1440 AAAA record to set, points here: no horizontal scroll
+PASS  domains admin 1440 AAAA record to set, points here: nothing sticks out of the card sideways
+PASS  domains admin 1440 AAAA record to set, points here: every request had a stand-in answer
+PASS  domains admin 1440 AAAA record to set, points here: no request the route table refuses
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: one AAAA record per name, for example.com and www
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: the values are 2001:db8::10
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: with an AAAA record to set, the other-type line is as before
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: and there is no IPv4-only line
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: one check request, GET, no query
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Points here and somewhere else"
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: example.com: the addresses DNS gave
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: the live region says the result
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: no IPv4-only words after the check either
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: no horizontal scroll
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: nothing sticks out of the card sideways
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: every request had a stand-in answer
+PASS  domains admin 1440 AAAA record to set, partly here, an A address: no request the route table refuses
+PASS  domains admin 390 A record to set, points here: one A record per name, for example.com and www
+PASS  domains admin 390 A record to set, points here: the values are 203.0.113.10
+PASS  domains admin 390 A record to set, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 A record to set, points here: it no longer says to point an AAAA record here
+PASS  domains admin 390 A record to set, points here: nothing is looked up before the button is pressed
+PASS  domains admin 390 A record to set, points here: one check request, GET, no query
+PASS  domains admin 390 A record to set, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 A record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 A record to set, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 A record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 A record to set, points here: the live region says the result
+PASS  domains admin 390 A record to set, points here: no horizontal scroll
+PASS  domains admin 390 A record to set, points here: nothing sticks out of the card sideways
+PASS  domains admin 390 A record to set, points here: every request had a stand-in answer
+PASS  domains admin 390 A record to set, points here: no request the route table refuses
+PASS  domains admin 390 A record to set, partly here, an AAAA address: one A record per name, for example.com and www
+PASS  domains admin 390 A record to set, partly here, an AAAA address: the values are 203.0.113.10
+PASS  domains admin 390 A record to set, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 A record to set, partly here, an AAAA address: it no longer says to point an AAAA record here
+PASS  domains admin 390 A record to set, partly here, an AAAA address: one check request, GET, no query
+PASS  domains admin 390 A record to set, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 390 A record to set, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 390 A record to set, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they do not reach the website here."
+PASS  domains admin 390 A record to set, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains admin 390 A record to set, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 A record to set, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 A record to set, partly here, an AAAA address: the live region says the result
+PASS  domains admin 390 A record to set, partly here, an AAAA address: no horizontal scroll
+PASS  domains admin 390 A record to set, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 390 A record to set, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains admin 390 A record to set, partly here, an AAAA address: no request the route table refuses
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: one A record per name, for example.com and www
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: the values are 203.0.113.10
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: it no longer says to point an AAAA record here
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: the live region says the result
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: no horizontal scroll
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains admin 390 A record to set, partly here, another IPv4 address: no request the route table refuses
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: one A record per name, for example.com and www
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: the values are 203.0.113.10
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: it no longer says to point an AAAA record here
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: one check request, GET, no query
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: the live region says the result
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: no horizontal scroll
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: every request had a stand-in answer
+PASS  domains admin 390 A record to set, partly here, another IPv4 and an AAAA address: no request the route table refuses
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: one A record per name, for example.com and www
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: the values are 203.0.113.10
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: it no longer says to point an AAAA record here
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains admin 390 A record to set, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains admin 390 AAAA record to set, points here: one AAAA record per name, for example.com and www
+PASS  domains admin 390 AAAA record to set, points here: the values are 2001:db8::10
+PASS  domains admin 390 AAAA record to set, points here: with an AAAA record to set, the other-type line is as before
+PASS  domains admin 390 AAAA record to set, points here: and there is no IPv4-only line
+PASS  domains admin 390 AAAA record to set, points here: nothing is looked up before the button is pressed
+PASS  domains admin 390 AAAA record to set, points here: one check request, GET, no query
+PASS  domains admin 390 AAAA record to set, points here: example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains admin 390 AAAA record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 AAAA record to set, points here: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains admin 390 AAAA record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 AAAA record to set, points here: the live region says the result
+PASS  domains admin 390 AAAA record to set, points here: no IPv4-only words after the check either
+PASS  domains admin 390 AAAA record to set, points here: no horizontal scroll
+PASS  domains admin 390 AAAA record to set, points here: nothing sticks out of the card sideways
+PASS  domains admin 390 AAAA record to set, points here: every request had a stand-in answer
+PASS  domains admin 390 AAAA record to set, points here: no request the route table refuses
+PASS  domains admin 390 AAAA record to set, partly here, an A address: one AAAA record per name, for example.com and www
+PASS  domains admin 390 AAAA record to set, partly here, an A address: the values are 2001:db8::10
+PASS  domains admin 390 AAAA record to set, partly here, an A address: with an AAAA record to set, the other-type line is as before
+PASS  domains admin 390 AAAA record to set, partly here, an A address: and there is no IPv4-only line
+PASS  domains admin 390 AAAA record to set, partly here, an A address: one check request, GET, no query
+PASS  domains admin 390 AAAA record to set, partly here, an A address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Points here and somewhere else"
+PASS  domains admin 390 AAAA record to set, partly here, an A address: example.com: the addresses DNS gave
+PASS  domains admin 390 AAAA record to set, partly here, an A address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains admin 390 AAAA record to set, partly here, an A address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains admin 390 AAAA record to set, partly here, an A address: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains admin 390 AAAA record to set, partly here, an A address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 AAAA record to set, partly here, an A address: the live region says the result
+PASS  domains admin 390 AAAA record to set, partly here, an A address: no IPv4-only words after the check either
+PASS  domains admin 390 AAAA record to set, partly here, an A address: no horizontal scroll
+PASS  domains admin 390 AAAA record to set, partly here, an A address: nothing sticks out of the card sideways
+PASS  domains admin 390 AAAA record to set, partly here, an A address: every request had a stand-in answer
+PASS  domains admin 390 AAAA record to set, partly here, an A address: no request the route table refuses
+PASS  domains customer 1440 A record to set, points here: one A record per name, for example.com and www
+PASS  domains customer 1440 A record to set, points here: the values are 203.0.113.10
+PASS  domains customer 1440 A record to set, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 A record to set, points here: it no longer says to point an AAAA record here
+PASS  domains customer 1440 A record to set, points here: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 A record to set, points here: nothing is looked up before the button is pressed
+PASS  domains customer 1440 A record to set, points here: one check request, GET, no query
+PASS  domains customer 1440 A record to set, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 A record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 A record to set, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 A record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 A record to set, points here: the live region says the result
+PASS  domains customer 1440 A record to set, points here: a customer is shown no server options after the check
+PASS  domains customer 1440 A record to set, points here: no horizontal scroll
+PASS  domains customer 1440 A record to set, points here: nothing sticks out of the card sideways
+PASS  domains customer 1440 A record to set, points here: every request had a stand-in answer
+PASS  domains customer 1440 A record to set, points here: no request the route table refuses
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: one A record per name, for example.com and www
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: the values are 203.0.113.10
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: it no longer says to point an AAAA record here
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: one check request, GET, no query
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they do not reach the website here."
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: the live region says the result
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: a customer is shown no server options after the check
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: no horizontal scroll
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains customer 1440 A record to set, partly here, an AAAA address: no request the route table refuses
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: one A record per name, for example.com and www
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: the values are 203.0.113.10
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: it no longer says to point an AAAA record here
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: the live region says the result
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: a customer is shown no server options after the check
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: no horizontal scroll
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains customer 1440 A record to set, partly here, another IPv4 address: no request the route table refuses
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: one A record per name, for example.com and www
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: the values are 203.0.113.10
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: it no longer says to point an AAAA record here
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: one check request, GET, no query
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: the live region says the result
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: a customer is shown no server options after the check
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: no horizontal scroll
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: every request had a stand-in answer
+PASS  domains customer 1440 A record to set, partly here, another IPv4 and an AAAA address: no request the route table refuses
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: one A record per name, for example.com and www
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: the values are 203.0.113.10
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: it no longer says to point an AAAA record here
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: a customer is shown no server options after the check
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains customer 1440 A record to set, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains customer 1440 AAAA record to set, points here: one AAAA record per name, for example.com and www
+PASS  domains customer 1440 AAAA record to set, points here: the values are 2001:db8::10
+PASS  domains customer 1440 AAAA record to set, points here: with an AAAA record to set, the other-type line is as before
+PASS  domains customer 1440 AAAA record to set, points here: and there is no IPv4-only line
+PASS  domains customer 1440 AAAA record to set, points here: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 AAAA record to set, points here: nothing is looked up before the button is pressed
+PASS  domains customer 1440 AAAA record to set, points here: one check request, GET, no query
+PASS  domains customer 1440 AAAA record to set, points here: example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains customer 1440 AAAA record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 AAAA record to set, points here: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains customer 1440 AAAA record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 AAAA record to set, points here: the live region says the result
+PASS  domains customer 1440 AAAA record to set, points here: no IPv4-only words after the check either
+PASS  domains customer 1440 AAAA record to set, points here: a customer is shown no server options after the check
+PASS  domains customer 1440 AAAA record to set, points here: no horizontal scroll
+PASS  domains customer 1440 AAAA record to set, points here: nothing sticks out of the card sideways
+PASS  domains customer 1440 AAAA record to set, points here: every request had a stand-in answer
+PASS  domains customer 1440 AAAA record to set, points here: no request the route table refuses
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: one AAAA record per name, for example.com and www
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: the values are 2001:db8::10
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: with an AAAA record to set, the other-type line is as before
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: and there is no IPv4-only line
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: one check request, GET, no query
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Points here and somewhere else"
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: example.com: the addresses DNS gave
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: the live region says the result
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: no IPv4-only words after the check either
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: a customer is shown no server options after the check
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: no horizontal scroll
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: nothing sticks out of the card sideways
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: every request had a stand-in answer
+PASS  domains customer 1440 AAAA record to set, partly here, an A address: no request the route table refuses
+PASS  domains customer 390 A record to set, points here: one A record per name, for example.com and www
+PASS  domains customer 390 A record to set, points here: the values are 203.0.113.10
+PASS  domains customer 390 A record to set, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 A record to set, points here: it no longer says to point an AAAA record here
+PASS  domains customer 390 A record to set, points here: a customer is shown no server options, commands or installer
+PASS  domains customer 390 A record to set, points here: nothing is looked up before the button is pressed
+PASS  domains customer 390 A record to set, points here: one check request, GET, no query
+PASS  domains customer 390 A record to set, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 A record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 A record to set, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 A record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 A record to set, points here: the live region says the result
+PASS  domains customer 390 A record to set, points here: a customer is shown no server options after the check
+PASS  domains customer 390 A record to set, points here: no horizontal scroll
+PASS  domains customer 390 A record to set, points here: nothing sticks out of the card sideways
+PASS  domains customer 390 A record to set, points here: every request had a stand-in answer
+PASS  domains customer 390 A record to set, points here: no request the route table refuses
+PASS  domains customer 390 A record to set, partly here, an AAAA address: one A record per name, for example.com and www
+PASS  domains customer 390 A record to set, partly here, an AAAA address: the values are 203.0.113.10
+PASS  domains customer 390 A record to set, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 A record to set, partly here, an AAAA address: it no longer says to point an AAAA record here
+PASS  domains customer 390 A record to set, partly here, an AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 A record to set, partly here, an AAAA address: one check request, GET, no query
+PASS  domains customer 390 A record to set, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 390 A record to set, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 390 A record to set, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they do not reach the website here."
+PASS  domains customer 390 A record to set, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains customer 390 A record to set, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 A record to set, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 A record to set, partly here, an AAAA address: the live region says the result
+PASS  domains customer 390 A record to set, partly here, an AAAA address: a customer is shown no server options after the check
+PASS  domains customer 390 A record to set, partly here, an AAAA address: no horizontal scroll
+PASS  domains customer 390 A record to set, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 390 A record to set, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains customer 390 A record to set, partly here, an AAAA address: no request the route table refuses
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: one A record per name, for example.com and www
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: the values are 203.0.113.10
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: it no longer says to point an AAAA record here
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: the live region says the result
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: a customer is shown no server options after the check
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: no horizontal scroll
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains customer 390 A record to set, partly here, another IPv4 address: no request the route table refuses
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: one A record per name, for example.com and www
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: the values are 203.0.113.10
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: it no longer says to point an AAAA record here
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: one check request, GET, no query
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: the live region says the result
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: a customer is shown no server options after the check
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: no horizontal scroll
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: every request had a stand-in answer
+PASS  domains customer 390 A record to set, partly here, another IPv4 and an AAAA address: no request the route table refuses
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: one A record per name, for example.com and www
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: the values are 203.0.113.10
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: it no longer says to point an AAAA record here
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: a customer is shown no server options, commands or installer
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: a customer is shown no server options after the check
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains customer 390 A record to set, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains customer 390 AAAA record to set, points here: one AAAA record per name, for example.com and www
+PASS  domains customer 390 AAAA record to set, points here: the values are 2001:db8::10
+PASS  domains customer 390 AAAA record to set, points here: with an AAAA record to set, the other-type line is as before
+PASS  domains customer 390 AAAA record to set, points here: and there is no IPv4-only line
+PASS  domains customer 390 AAAA record to set, points here: a customer is shown no server options, commands or installer
+PASS  domains customer 390 AAAA record to set, points here: nothing is looked up before the button is pressed
+PASS  domains customer 390 AAAA record to set, points here: one check request, GET, no query
+PASS  domains customer 390 AAAA record to set, points here: example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains customer 390 AAAA record to set, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 AAAA record to set, points here: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains customer 390 AAAA record to set, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 AAAA record to set, points here: the live region says the result
+PASS  domains customer 390 AAAA record to set, points here: no IPv4-only words after the check either
+PASS  domains customer 390 AAAA record to set, points here: a customer is shown no server options after the check
+PASS  domains customer 390 AAAA record to set, points here: no horizontal scroll
+PASS  domains customer 390 AAAA record to set, points here: nothing sticks out of the card sideways
+PASS  domains customer 390 AAAA record to set, points here: every request had a stand-in answer
+PASS  domains customer 390 AAAA record to set, points here: no request the route table refuses
+PASS  domains customer 390 AAAA record to set, partly here, an A address: one AAAA record per name, for example.com and www
+PASS  domains customer 390 AAAA record to set, partly here, an A address: the values are 2001:db8::10
+PASS  domains customer 390 AAAA record to set, partly here, an A address: with an AAAA record to set, the other-type line is as before
+PASS  domains customer 390 AAAA record to set, partly here, an A address: and there is no IPv4-only line
+PASS  domains customer 390 AAAA record to set, partly here, an A address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 AAAA record to set, partly here, an A address: one check request, GET, no query
+PASS  domains customer 390 AAAA record to set, partly here, an A address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Points here and somewhere else"
+PASS  domains customer 390 AAAA record to set, partly here, an A address: example.com: the addresses DNS gave
+PASS  domains customer 390 AAAA record to set, partly here, an A address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains customer 390 AAAA record to set, partly here, an A address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains customer 390 AAAA record to set, partly here, an A address: www.example.com (DNS gave 2001:db8::10) says "Points here"
+PASS  domains customer 390 AAAA record to set, partly here, an A address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 AAAA record to set, partly here, an A address: the live region says the result
+PASS  domains customer 390 AAAA record to set, partly here, an A address: no IPv4-only words after the check either
+PASS  domains customer 390 AAAA record to set, partly here, an A address: a customer is shown no server options after the check
+PASS  domains customer 390 AAAA record to set, partly here, an A address: no horizontal scroll
+PASS  domains customer 390 AAAA record to set, partly here, an A address: nothing sticks out of the card sideways
+PASS  domains customer 390 AAAA record to set, partly here, an A address: every request had a stand-in answer
+PASS  domains customer 390 AAAA record to set, partly here, an A address: no request the route table refuses
+PASS  new website admin 1440 A record to set: the card is offered while the website is on http
+PASS  new website admin 1440 A record to set: one A record per name, for example.com and www
+PASS  new website admin 1440 A record to set: the values are 203.0.113.10
+PASS  new website admin 1440 A record to set: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 1440 A record to set: it no longer says to point an AAAA record here
+PASS  new website admin 1440 A record to set: no "Check now" at the end of New website
+PASS  new website admin 1440 A record to set: no horizontal scroll
+PASS  new website admin 1440 A record to set: nothing sticks out of the card sideways
+PASS  new website admin 1440 A record to set: every request had a stand-in answer
+PASS  new website admin 1440 AAAA record to set: the card is offered while the website is on http
+PASS  new website admin 1440 AAAA record to set: one AAAA record per name, for example.com and www
+PASS  new website admin 1440 AAAA record to set: the values are 2001:db8::10
+PASS  new website admin 1440 AAAA record to set: with an AAAA record to set, the other-type line is as before
+PASS  new website admin 1440 AAAA record to set: and there is no IPv4-only line
+PASS  new website admin 1440 AAAA record to set: no "Check now" at the end of New website
+PASS  new website admin 1440 AAAA record to set: no horizontal scroll
+PASS  new website admin 1440 AAAA record to set: nothing sticks out of the card sideways
+PASS  new website admin 1440 AAAA record to set: every request had a stand-in answer
+PASS  new website admin 390 A record to set: the card is offered while the website is on http
+PASS  new website admin 390 A record to set: one A record per name, for example.com and www
+PASS  new website admin 390 A record to set: the values are 203.0.113.10
+PASS  new website admin 390 A record to set: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 390 A record to set: it no longer says to point an AAAA record here
+PASS  new website admin 390 A record to set: no "Check now" at the end of New website
+PASS  new website admin 390 A record to set: no horizontal scroll
+PASS  new website admin 390 A record to set: nothing sticks out of the card sideways
+PASS  new website admin 390 A record to set: every request had a stand-in answer
+PASS  new website admin 390 AAAA record to set: the card is offered while the website is on http
+PASS  new website admin 390 AAAA record to set: one AAAA record per name, for example.com and www
+PASS  new website admin 390 AAAA record to set: the values are 2001:db8::10
+PASS  new website admin 390 AAAA record to set: with an AAAA record to set, the other-type line is as before
+PASS  new website admin 390 AAAA record to set: and there is no IPv4-only line
+PASS  new website admin 390 AAAA record to set: no "Check now" at the end of New website
+PASS  new website admin 390 AAAA record to set: no horizontal scroll
+PASS  new website admin 390 AAAA record to set: nothing sticks out of the card sideways
+PASS  new website admin 390 AAAA record to set: every request had a stand-in answer
+PASS  no page errors or unexpected console errors
+513 PASS, 0 FAIL; 40 screenshots in /tmp/claude-0/s/454673829483/scratchpad/ag2/browser

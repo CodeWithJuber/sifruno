@@ -334,7 +334,8 @@ export function WebsiteOverviewTab() {
   const hostName = useHostName();
   const ids = useId();
   const partly = site.state === "partly_deleted";
-  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted));
+  const canFiles = siteTab("files").needs.every(viewer.can);
+  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles));
   const disk = usage ? diskUse(usage) : undefined;
   // Whoever may change the limits gets a link from the line that states them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");

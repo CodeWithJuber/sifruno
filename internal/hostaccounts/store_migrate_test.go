@@ -468,6 +468,17 @@ func TestMigrationPlanReadsTheAccount(t *testing.T) {
 	if err != nil || plan.Tier != "native" || len(plan.TierWarnings) != 1 || !strings.Contains(plan.TierWarnings[0], "legacy/.htaccess line 1 (AddHandler): the old server runs /legacy/ with PHP ea-php74") || !strings.Contains(plan.TierWarnings[0], "ea-php82") {
 		t.Fatalf("another PHP version: %q %v", plan.TierWarnings, err)
 	}
+	// A folder's .htaccess PHP lines keep the site Native. The move does
+	// not read which of cPanel's handlers ran the site, so none carries
+	// for the folder, and the plan names the file and why.
+	wpAdmin := htaccess.ClassifyFile("wp-admin/.htaccess", "/wp-admin/", []byte("php_value memory_limit 256M\nphp_flag display_errors off\n"))
+	f.site = htaccess.SiteResult{Verdict: htaccess.VerdictNative, Files: []htaccess.FileResult{root, wpAdmin}}
+	plan, err = s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "Move a website here"}, "test operator")
+	if err != nil || plan.Tier != "native" || len(plan.TierWarnings) != 0 || !reflect.DeepEqual(plan.Converted, []MigrationFolder{{File: ".htaccess", Path: "upload_max_filesize", Rule: "PHP setting 64M"}}) ||
+		len(plan.NotCarried) != 1 || plan.NotCarried[0].Where != "wp-admin/.htaccess line 1" ||
+		plan.NotCarried[0].Text != "The PHP settings in the .htaccess of the folder /wp-admin/ (wp-admin/.htaccess line 1, and 1 more line) are not carried: "+cpanelFolderPHP+"." {
+		t.Fatalf("a folder's PHP lines: %+v %v", plan, err)
+	}
 	// More memory than a new account's PHP may use is a warning naming the
 	// line, and so is a .user.ini that runs a file before every script.
 	big := htaccess.ClassifyFile(".htaccess", "/", []byte("php_value memory_limit 512M\nphp_value memory_limit -1\n"))

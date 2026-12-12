@@ -1,0 +1,37 @@
+[Fri Dec 11 22:36:50.508994 2026] [core:warn] [pid 9456:tid 140152964392832] AH00111: Config variable ${USEDBEFORE} is not defined
+[Fri Dec 11 22:36:50.509074 2026] [core:warn] [pid 9456:tid 140152964392832] AH00111: Config variable ${NOTSET} is not defined
+[Fri Dec 11 22:36:50.509082 2026] [core:warn] [pid 9456:tid 140152964392832] AH00111: Config variable ${CLIVAL} is not defined
+[Fri Dec 11 22:36:50.509083 2026] [core:warn] [pid 9456:tid 140152964392832] AH00111: Config variable ${CLIBARE} is not defined
+[Fri Dec 11 22:36:50.509084 2026] [core:warn] [pid 9456:tid 140152964392832] AH00111: Config variable ${BARE} is not defined
+AH00112: Warning: DocumentRoot [/srv/www] does not exist
+VirtualHost configuration:
+127.0.0.1:4330         /srv/www/blog.example.test (@DIR@/main.conf:27)
+ServerRoot: "@DIR@"
+Main DocumentRoot: "/var/www/html"
+Main ErrorLog: "@DIR@/logs/error.log"
+Mutex default: dir="/var/run/apache2/" mechanism=default
+Mutex watchdog-callback: using_defaults
+PidFile: "@DIR@/logs/httpd.pid"
+Define: CLIBARE
+Define: CLIVAL=fromcli
+Define: DUMP_VHOSTS
+Define: DUMP_RUN_CFG
+Define: PLAIN=/srv/www/blog
+Define: BARE
+Define: SPACED=/srv/www/my blog
+Define: QUOTED=a"b
+Define: BACKS=a\b
+Define: ONEBS=a\b
+Define: TAILBS=a\
+Define: EQ=a=b
+Define: NAMEEQ=x
+Define: NAME2=y=z
+Define: EMPTY
+Define: KEEPS=${NOTSET}/x
+Define: FROMENV=/from/env/x
+Define: Mixed=two
+Define: MIXED=two
+Define: LAST1=last
+Define: USEDBEFORE=late
+User: name="#-1" id=4294967295
+Group: name="#-1" id=4294967295

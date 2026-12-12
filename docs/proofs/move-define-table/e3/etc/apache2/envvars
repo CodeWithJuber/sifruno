@@ -1,0 +1,8 @@
+export APACHE_RUN_USER=www-data
+export APACHE_RUN_GROUP=www-data
+export APACHE_PID_FILE=@VAR@/run/apache2.pid
+export APACHE_RUN_DIR=@VAR@/run
+export APACHE_LOCK_DIR=@VAR@/lock
+export APACHE_LOG_DIR=@VAR@/log
+export LANG=C
+export APACHE_ARGUMENTS='-D CLIBARE -D CLIVAL=fromcli'

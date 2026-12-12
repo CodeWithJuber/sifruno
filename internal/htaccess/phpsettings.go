@@ -3,6 +3,7 @@ package htaccess
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -41,9 +42,13 @@ import (
 //
 // A setting carries from the root .htaccess, at its top level or inside
 // <IfModule> sections Apache reads (movable, as for redirects): in a
-// folder's .htaccess or a <Files> section it applied to part of the site
-// only, and the vhost's phpIniOverride applies to all of it. The later line
-// for a setting wins, as in Apache.
+// <Files> section it applied to part of the site only, and the vhost's
+// phpIniOverride applies to all of it. The later line for a setting wins,
+// as in Apache. A folder's .htaccess line in the same places applied to
+// that folder and the folders below it, where the old server's PHP read
+// it: it is the folder's (FolderPHPLine, folderphp.go), the file is Native
+// for it, and a move decides from the old server's PHP whether it carries
+// into the folder's own settings or is a note in its plan.
 //
 // Everything else refuses, naming the line: settings that name a file,
 // folder or program (auto_prepend_file, auto_append_file, include_path,
@@ -266,35 +271,43 @@ func phpValue(shape phpShape, minusOne bool, v string, fromFlag bool) (string, b
 
 // convertPHP reads a php_value, php_flag, php_admin_value or
 // php_admin_flag line OpenLiteSpeed ignores ("engine off" is access
-// control and never gets here). It returns the setting the vhost carries,
-// a handling class for the two lines that do nothing either way, or no
-// handling and why not.
-func (c *classifier) convertPHP(name string, args []string, sc scope) (Handling, string, *PHPSetting) {
+// control and never gets here). It returns the setting the vhost carries
+// with the line itself (Path "/", its <IfModule> sections kept), so that
+// a move from another server can judge it as the old server's Apache read
+// it (SiteConversion.RootLines); the line a folder's .htaccess gives its
+// folder; a handling class for the two lines that do nothing either way;
+// or no handling and why not.
+func (c *classifier) convertPHP(name string, args []string, sc scope) (Handling, string, *PHPSetting, *FolderPHPLine) {
 	if name == "php_admin_value" || name == "php_admin_flag" {
-		return "", "a PHP setting only the old server's administrator could set (" + name + "): this server does not take one from a website", nil
+		return "", "a PHP setting only the old server's administrator could set (" + name + "): this server does not take one from a website", nil, nil
 	}
 	if len(args) != 2 {
-		return "", "a " + name + " line without a setting name and one value, which Apache refuses", nil
+		return "", "a " + name + " line without a setting name and one value, which Apache refuses", nil, nil
 	}
 	setting, value := strings.ToLower(args[0]), args[1]
 	if removedPHPSettings[setting] && isOff(value) {
-		return HandlingIgnored, "a PHP setting PHP " + removedPHP[setting].in + " removed: the PHP this server runs has no such setting, so the line does nothing", nil
+		return HandlingIgnored, "a PHP setting PHP " + removedPHP[setting].in + " removed: the PHP this server runs has no such setting, so the line does nothing", nil, nil
 	}
-	if !c.root || !movable(sc) {
-		why := "a PHP setting in a folder's .htaccess or inside a section: on the old server it applied there only, and this server sets PHP options for the whole site"
+	if !movable(sc) {
+		why := "a PHP setting inside a <Files>, <If>, or negated or LiteSpeed <IfModule> section: on the old server it applied there only, or only when its condition held, and this server sets PHP options for a whole site or folder"
 		if setting == "short_open_tag" && !isOff(value) {
 			why += ". " + shortTagRisk
 		}
-		return "", why, nil
+		return "", why, nil, nil
+	}
+	if !c.root {
+		l := &FolderPHPLine{Path: c.urlPath, File: c.file, Directive: name, Name: args[0], Value: value, Modules: slices.Clone(sc.modules)}
+		return HandlingConverted, "PHP setting for this folder: OpenLiteSpeed does not read it from .htaccess. A move from a server whose PHP applied it to the folder (Apache's mod_php) writes it into the folder's own PHP settings in the site's web server configuration, and its plan names it otherwise", nil, l
 	}
 	if setting == "session.save_path" && name == "php_value" && cpanelSessions.MatchString(value) {
-		return HandlingSifruno, "cPanel's own session folder for its PHP package: this server's PHP keeps the site's sessions in its own session folder", nil
+		return HandlingSifruno, "cPanel's own session folder for its PHP package: this server's PHP keeps the site's sessions in its own session folder", nil, nil
 	}
 	carried, ok, why := CarryPHP(setting, value, name == "php_flag")
 	if !ok {
-		return "", why, nil
+		return "", why, nil, nil
 	}
-	return HandlingConverted, "PHP setting: OpenLiteSpeed does not read it from .htaccess, so this server writes it into the site's web server configuration, where the site's PHP reads it", &carried
+	l := &FolderPHPLine{Path: c.urlPath, File: c.file, Directive: name, Name: args[0], Value: value, Modules: slices.Clone(sc.modules)}
+	return HandlingConverted, "PHP setting: OpenLiteSpeed does not read it from .htaccess, so this server writes it into the site's web server configuration, where the site's PHP reads it. A move from another server leaves it out where the old server's PHP did not apply it, and its plan says why", &carried, l
 }
 
 // CarryPHP checks one setting against what this server carries into a
@@ -458,6 +471,30 @@ func sitePHPSettings(files []FileResult) ([]PHPSetting, *FileRefusal) {
 		}
 	}
 	return out, nil
+}
+
+// RootPHPSettings are the PHP settings a move from another server carries
+// from the root .htaccess lines its old server applied (SiteConversion.
+// RootLines, as sitesource's HtaccessRootPHP keeps them): each setting
+// once, its later line winning, in the order the settings first appear, as
+// sitePHPSettings collects them from every carried line. So where Apache
+// skipped a later line (an <IfModule> for another PHP version's module),
+// the earlier line it applied is the one that carries.
+func RootPHPSettings(lines []FolderPHPLine) []PHPSetting {
+	var out []PHPSetting
+	for _, l := range lines {
+		s, ok, _ := CarryPHP(l.Name, l.Value, l.Directive == "php_flag")
+		if !ok {
+			continue
+		}
+		s.File, s.Line = l.File, l.Line
+		if i := slices.IndexFunc(out, func(p PHPSetting) bool { return p.Name == s.Name }); i >= 0 {
+			out[i] = s
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // The document root's .user.ini. CGI and FastCGI PHP (PHP-FPM, as on

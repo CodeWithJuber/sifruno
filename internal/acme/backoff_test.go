@@ -1,8 +1,15 @@
 package acme
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	legoacme "github.com/go-acme/lego/v5/acme"
 )
 
 // A refused install takes two rows of the account's journal, so the panel
@@ -21,4 +28,140 @@ func TestRefusedInstallWaitsAWeek(t *testing.T) {
 	if !due(time.Time{}, dns.LastAttempt.Add(retryWait(dns)), now) {
 		t.Fatal("a site that failed validation 7 hours ago was not tried again")
 	}
+}
+
+// A website the web server does not serve (its PHP is off or its site
+// folder changed) is not renewed while it is not: the account service
+// would refuse the certificate, after an order was spent on it, and the
+// refusal would hold the site back a week. Nothing is asked for or
+// recorded, it is said once, and the loop does not come back sooner for
+// it. Once the website is served again, the next check renews it.
+func TestRenewalWaitsForTheWebsiteToBeServed(t *testing.T) {
+	f := newManagerFixture(t)
+	ctx := context.Background()
+	id := strings.Repeat("a", 32)
+	day := 24 * time.Hour
+	notAfter, last := f.now.Add(10*day), f.now.Add(-80*day)
+	f.m.records.change(id, func(r *record) {
+		r.Domain, r.NotAfter, r.LastAttempt, r.LastResult = "shop.example", notAfter, last, "installed"
+	})
+	f.sites.sites = []Site{{AccountID: id, Domain: "shop.example", Revision: 4, Active: true, NotAfter: notAfter}}
+	// What the account service answers for a site it does not serve.
+	f.installer.err = errors.New("account service: conflict")
+	for i := range 3 {
+		if wait := f.m.check(ctx); wait != checkEvery {
+			t.Errorf("check %d: next check in %v", i, wait)
+		}
+		f.now = f.now.Add(checkEvery)
+	}
+	if len(f.issuer.domains) != 0 || len(f.installer.calls) != 0 {
+		t.Errorf("a website that is not served: asked for %q, installed %q", f.issuer.domains, f.installer.calls)
+	}
+	if r, _ := f.m.records.get(id); !r.LastAttempt.Equal(last) || r.LastResult != "installed" {
+		t.Errorf("record %+v", r)
+	}
+	want := "acme: shop.example (account " + id + "): the certificate runs out on 2026-12-03 and is not renewed: the website is not served (its PHP is off or its site folder changed), and the account service installs a certificate only on a website it serves; the panel asks for none until the website is served again, and renews it at the first check after that"
+	if got := f.lines(); !slices.Equal(got, []string{want}) {
+		t.Errorf("log %q", got)
+	}
+
+	// Served again: the next check renews it.
+	f.sites.sites[0].Live = true
+	f.installer.err = nil
+	f.issuer.domains, f.installer.calls = nil, nil
+	f.log.Reset()
+	f.m.check(ctx)
+	if !slices.Equal(f.issuer.domains, []string{"shop.example"}) || !slices.Equal(f.installer.calls, []string{id + " rev=4 chain shop.example"}) {
+		t.Fatalf("served again: asked for %q, installed %q", f.issuer.domains, f.installer.calls)
+	}
+	if r, _ := f.m.records.get(id); r.LastResult != "installed" || !r.NotAfter.Equal(f.installer.notAfter) {
+		t.Fatalf("record %+v", r)
+	}
+}
+
+// brokerFake stands in for the account broker behind the installer and the
+// site list: it refuses a certificate for a site that is not live, as the
+// account service does, and after an install reports the new certificate's
+// expiry and names in the list, as the account list does.
+type brokerFake struct {
+	sites *sitesFake
+	next  *installerFake
+}
+
+func (b brokerFake) Install(ctx context.Context, id string, revision uint64, certPEM, keyPEM []byte) (uint64, time.Time, error) {
+	i := slices.IndexFunc(b.sites.sites, func(s Site) bool { return s.AccountID == id })
+	if i < 0 || !b.sites.sites[i].Live {
+		return 0, time.Time{}, errors.New("account service: conflict")
+	}
+	newRevision, notAfter, err := b.next.Install(ctx, id, revision, certPEM, keyPEM)
+	if err == nil {
+		s := &b.sites.sites[i]
+		s.Revision, s.NotAfter, s.Covered = newRevision, notAfter, strings.Split(strings.TrimPrefix(string(certPEM), "chain "), ",")
+	}
+	return newRevision, notAfter, err
+}
+
+// TestLoopTranscript drives the renewal loop as Run does (each check
+// answers the wait before the next one), over the fake issuer, broker and
+// clock, and logs every check and every line the manager writes: run it
+// with -v for the transcript. No real certificate authority is used. One
+// website is not served (its site folder changed) and its certificate runs
+// out in 10 days; another's alias has a CAA record for another authority.
+func TestLoopTranscript(t *testing.T) {
+	f := newManagerFixture(t)
+	broker := brokerFake{sites: f.sites, next: f.installer}
+	f.m.installer = broker
+	day := 24 * time.Hour
+	folder, aliased := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	f.issuer.failMany = fmt.Errorf("resolver: one or more domains had a problem: [shop.example.net: invalid challenge: %w]", &legoacme.ProblemDetails{Type: legoacme.CaaErrorType, Detail: "CAA record for shop.example.net prevents issuance", HTTPStatus: 403})
+	for _, s := range []Site{
+		{AccountID: folder, Domain: "folder.example", Covered: []string{"folder.example"}, Revision: 4, Active: true, NotAfter: f.now.Add(10 * day)},
+		{AccountID: aliased, Domain: "example.com", Aliases: []string{"shop.example.net"}, Covered: []string{"example.com", "shop.example.net"}, Revision: 7, Active: true, Live: true, NotAfter: f.now.Add(10 * day)},
+	} {
+		f.sites.sites = append(f.sites.sites, s)
+		f.m.records.change(s.AccountID, func(r *record) {
+			r.Domain, r.NotAfter, r.LastAttempt, r.LastResult = s.Domain, s.NotAfter, f.now.Add(-80*day), "installed"
+		})
+	}
+	t.Log("No real certificate authority: the issuer, the broker and the clock are fakes.")
+	run := func(note string) time.Duration {
+		t.Helper()
+		t.Logf("--- check at %s: %s", f.now.UTC().Format(time.RFC3339), note)
+		f.log.Reset()
+		ordered := len(f.issuer.domains)
+		wait := f.m.check(context.Background())
+		for _, line := range f.lines() {
+			if line != "" {
+				t.Log(line)
+			}
+		}
+		t.Logf("orders this check: %q; next check in %v", f.issuer.domains[ordered:], wait)
+		return wait
+	}
+
+	wait := run("folder.example is not served; example.com's alias has a CAA record for another authority")
+	if wait != checkEvery || !slices.Equal(f.issuer.domains, []string{"example.com,shop.example.net", "example.com"}) {
+		t.Fatalf("first check: next in %v, orders %q", wait, f.issuer.domains)
+	}
+	if got := f.m.Waiting(aliased); !slices.Equal(got, []string{"shop.example.net"}) {
+		t.Fatalf("waiting %q", got)
+	}
+	f.now = f.now.Add(wait)
+	wait = run("nothing changed")
+	if wait != checkEvery || slices.Contains(f.issuer.domains, "folder.example") {
+		t.Fatalf("second check: next in %v, orders %q", wait, f.issuer.domains)
+	}
+	f.now = f.now.Add(wait)
+	f.sites.sites[0].Live = true
+	run("folder.example's folder was put back, so it is served again")
+	if !slices.Contains(f.issuer.domains, "folder.example") {
+		t.Fatalf("orders %q", f.issuer.domains)
+	}
+	if r, _ := f.m.records.get(folder); r.LastResult != "installed" || !r.NotAfter.Equal(f.installer.notAfter) {
+		t.Fatalf("folder.example record %+v", r)
+	}
+	if r, _ := f.m.records.get(aliased); !r.NotAfter.Equal(f.installer.notAfter) {
+		t.Fatalf("example.com record %+v", r)
+	}
+	t.Logf("installs: %q", f.installer.calls)
 }

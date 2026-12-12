@@ -1,0 +1,322 @@
+#### before-1-account-resume.txt
+=== RUN   TestResumingAnAccountAsksForItsCertificate
+    accounts_certificate_test.go:82: no certificate refresh after a domain change
+--- FAIL: TestResumingAnAccountAsksForItsCertificate (5.28s)
+=== RUN   TestResumingAnAccountWithoutCertificatesReadsNoList
+--- PASS: TestResumingAnAccountWithoutCertificatesReadsNoList (0.08s)
+FAIL
+FAIL	sifruno/internal/api	5.375s
+FAIL
+exit=1
+
+#### after-1-account-resume.txt
+=== RUN   TestResumingAnAccountAsksForItsCertificate
+2026/12/12 02:59:42 certificates: account acc00000000000000000000000000001 is active; its certificate was not asked for now because the account list could not be read before the change (broker busy); the renewal check asks for it when it is due
+--- PASS: TestResumingAnAccountAsksForItsCertificate (1.68s)
+=== RUN   TestResumingAnAccountWithoutCertificatesReadsNoList
+--- PASS: TestResumingAnAccountWithoutCertificatesReadsNoList (0.08s)
+=== RUN   TestAccountSessionAdmissionAfterBody
+=== RUN   TestAccountSessionAdmissionAfterBody/create/logout
+=== RUN   TestAccountSessionAdmissionAfterBody/create/targeted-revoke
+=== RUN   TestAccountSessionAdmissionAfterBody/create/revoke-others
+=== RUN   TestAccountSessionAdmissionAfterBody/create/active
+=== RUN   TestAccountSessionAdmissionAfterBody/create/invalid-csrf
+=== RUN   TestAccountSessionAdmissionAfterBody/create/malformed-after-logout
+=== RUN   TestAccountSessionAdmissionAfterBody/state/logout
+=== RUN   TestAccountSessionAdmissionAfterBody/state/targeted-revoke
+=== RUN   TestAccountSessionAdmissionAfterBody/state/revoke-others
+=== RUN   TestAccountSessionAdmissionAfterBody/state/active
+=== RUN   TestAccountSessionAdmissionAfterBody/state/invalid-csrf
+=== RUN   TestAccountSessionAdmissionAfterBody/state/malformed-after-logout
+--- PASS: TestAccountSessionAdmissionAfterBody (0.57s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/create/logout (0.06s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/create/targeted-revoke (0.05s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/create/revoke-others (0.05s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/create/active (0.05s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/create/invalid-csrf (0.05s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/create/malformed-after-logout (0.05s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/state/logout (0.05s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/state/targeted-revoke (0.05s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/state/revoke-others (0.04s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/state/active (0.04s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/state/invalid-csrf (0.04s)
+    --- PASS: TestAccountSessionAdmissionAfterBody/state/malformed-after-logout (0.05s)
+=== RUN   TestAccountPlanAndLimits
+--- PASS: TestAccountPlanAndLimits (0.05s)
+=== RUN   TestAccountFinishDelete
+--- PASS: TestAccountFinishDelete (0.05s)
+=== RUN   TestAccountAbandonCreate
+--- PASS: TestAccountAbandonCreate (0.05s)
+=== RUN   TestAccountHTTPAdmission
+--- PASS: TestAccountHTTPAdmission (0.09s)
+=== RUN   TestActivityAccountStateIsNamed
+--- PASS: TestActivityAccountStateIsNamed (0.07s)
+=== RUN   TestHostwebAccountHTTPEnvelope
+--- PASS: TestHostwebAccountHTTPEnvelope (0.06s)
+=== RUN   TestAccountCreateRefusesThePanelHost
+--- PASS: TestAccountCreateRefusesThePanelHost (0.05s)
+=== RUN   TestWebsiteSFTPKeysNeedTheAccountService
+--- PASS: TestWebsiteSFTPKeysNeedTheAccountService (0.06s)
+=== RUN   TestSiteToolsNeedTheAccountService
+--- PASS: TestSiteToolsNeedTheAccountService (0.05s)
+=== RUN   TestUpdatesWithoutTheAccountServiceOrAFeed
+--- PASS: TestUpdatesWithoutTheAccountServiceOrAFeed (0.03s)
+=== RUN   TestUpdatesWithAnAccountClientThatIsNotConfigured
+--- PASS: TestUpdatesWithAnAccountClientThatIsNotConfigured (0.05s)
+=== RUN   TestWebsiteFilesExplainTheAccountService
+--- PASS: TestWebsiteFilesExplainTheAccountService (0.06s)
+=== RUN   TestSuspendReasonRefusals
+--- PASS: TestSuspendReasonRefusals (0.07s)
+=== RUN   TestSuspendReasonOnlyAfterTheAccountServiceSuspends
+--- PASS: TestSuspendReasonOnlyAfterTheAccountServiceSuspends (0.06s)
+=== RUN   TestSuspendReasonWithoutAStore
+--- PASS: TestSuspendReasonWithoutAStore (0.05s)
+=== RUN   TestSuspendReasonWithADamagedFile
+2026/12/12 02:59:44 suspension reasons: suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+2026/12/12 02:59:44 suspension reasons: acc00000000000000000000000000001 was suspended but its reason could not be read: suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+2026/12/12 02:59:44 suspension reasons: suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+2026/12/12 02:59:44 suspension reasons: suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+2026/12/12 02:59:44 suspension reasons: suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+2026/12/12 02:59:44 suspension reasons: suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+2026/12/12 02:59:44 suspension reasons: acc00000000000000000000000000001 was resumed but its reason could not be removed (a later read removes it): suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+2026/12/12 02:59:44 suspension reasons: suspendnote: the saved reasons could not be read: invalid character 'd' looking for beginning of object key string
+--- PASS: TestSuspendReasonWithADamagedFile (0.06s)
+=== RUN   TestSuspendReasonNotKeptOverAnOlderOne
+--- PASS: TestSuspendReasonNotKeptOverAnOlderOne (0.00s)
+=== RUN   TestSuspendReasonForgottenWhenResumedElsewhere
+--- PASS: TestSuspendReasonForgottenWhenResumedElsewhere (0.06s)
+=== RUN   TestSuspendReasonForgottenOnTheAccountsRoute
+--- PASS: TestSuspendReasonForgottenOnTheAccountsRoute (0.05s)
+=== RUN   TestSuspendReasonAdmission
+--- PASS: TestSuspendReasonAdmission (0.06s)
+=== RUN   TestWebsiteShowsAccountLimits
+--- PASS: TestWebsiteShowsAccountLimits (0.06s)
+=== RUN   TestResumingAWebsiteAsksForItsCertificate
+--- PASS: TestResumingAWebsiteAsksForItsCertificate (1.07s)
+PASS
+ok  	sifruno/internal/api	4.532s
+exit=0
+
+#### before-2-left-out.txt
+=== RUN   TestExpiringCertificateFallsBackToTheDomain
+    aliases_test.go:227: acme: the certificate authority could not validate the domain: www.example.com: connection refused, asked ["example.com,www.example.com"], installed []
+--- FAIL: TestExpiringCertificateFallsBackToTheDomain (0.01s)
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record
+    aliases_test.go:385: log ["acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority could not validate the domain: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:connection :: www.example.com: Fetching http://www.example.com/.well-known/acme-challenge/x: Connection refused resolver: one or more domains had a problem: [shop.example...." "acme: example.com (account 99999999999999999999999999999999): shop.example.net, www.example.com stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them" "acme: example.com (account 99999999999999999999999999999999): certificate installed, valid until 2027-02-21"]
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal
+    aliases_test.go:385: log ["acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: acme: error: 403 :: urn:ietf:params:acme:error:serverInternal :: internal error" "acme: example.com (account 99999999999999999999999999999999): the certificate authority refused the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them" "acme: example.com (account 99999999999999999999999999999999): certificate installed, valid until 2027-02-21"]
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record
+    aliases_test.go:385: log ["acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]" "acme: example.com (account 99999999999999999999999999999999): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them" "acme: example.com (account 99999999999999999999999999999999): certificate installed, valid until 2027-02-21"]
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses
+    aliases_test.go:385: log ["acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: acme: error: 403 :: urn:ietf:params:acme:error:rejectedIdentifier :: Cannot issue for \"shop.example.net\": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy" "acme: example.com (account 99999999999999999999999999999999): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them" "acme: example.com (account 99999999999999999999999999999999): certificate installed, valid until 2027-02-21"]
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port
+    aliases_test.go:385: log ["acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance] invalid challenge: acme: error: 403 :: urn:ietf:par..." "acme: example.com (account 99999999999999999999999999999999): shop.example.net, www.example.com stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them" "acme: example.com (account 99999999999999999999999999999999): certificate installed, valid until 2027-02-21"]
+--- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem (0.02s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port (0.00s)
+=== RUN   TestLoopLeavesAStoppedAliasOutForADay
+=== RUN   TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_fixed
+    leftout_test.go:72: No real certificate authority: the issuer, the broker and the clock are fakes.
+    leftout_test.go:111: --- check at 2026-11-23T10:00:00Z: example.com's certificate runs out in 10 days; shop.example.net has a CAA record for another authority
+    leftout_test.go:111: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:111: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them
+    leftout_test.go:111: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:111: orders: ["example.com,shop.example.net,www.example.com" "example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: ["shop.example.net" "www.example.com"]; next check in 12h0m0s
+    leftout_test.go:113: check 1: the log does not say "the panel leaves shop.example.net out of the site's certificate until 2026-11-24T10:00:00Z, then asks for all of its domains again, or sooner if the site's aliases change":
+        acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+        acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them
+        acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:116: check 1: open /tmp/TestLoopLeavesAStoppedAliasOutForADaythe_alias_is_fixed2081802715/001/acme/certificates-left-out.json: no such file or directory
+    leftout_test.go:122: --- check at 2026-11-23T22:00:00Z: 12 hours later
+    leftout_test.go:122: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:122: orders: ["example.com,shop.example.net,www.example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:123: check 2: ordered ["example.com,shop.example.net,www.example.com"], failed ["example.com,shop.example.net,www.example.com"]; want ["example.com,www.example.com"], []
+    leftout_test.go:124: check 2: the log does not say "asks without shop.example.net until 2026-11-24T10:00:00Z, since an order with it failed at 2026-11-23T10:00:00Z (reason: caa)":
+        acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:125: check 2: aliases waiting [], want ["shop.example.net"]
+    leftout_test.go:128: --- check at 2026-11-24T10:00:00Z: a day after the failed order
+    leftout_test.go:128: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:128: orders: ["example.com,shop.example.net,www.example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:130: check 3: the log does not say "asks for all of the site's domains again, shop.example.net included":
+        acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:131: check 3: the log does not say "the installed certificate stays, and the panel leaves shop.example.net out of the site's certificate until 2026-11-25T10:00:00Z":
+        acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:132: check 3: aliases waiting [], want ["shop.example.net"]
+    leftout_test.go:135: --- the panel restarts
+    leftout_test.go:137: --- check at 2026-11-24T22:00:00Z: after the restart
+    leftout_test.go:137: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:137: orders: ["example.com,shop.example.net,www.example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:138: check 4: ordered ["example.com,shop.example.net,www.example.com"], failed ["example.com,shop.example.net,www.example.com"]; want [], []
+    leftout_test.go:139: check 4: aliases waiting [], want ["shop.example.net"]
+    leftout_test.go:143: --- check at 2026-11-25T10:00:00Z: shop.example.net's CAA record was fixed
+    leftout_test.go:143: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:143: orders: ["example.com,shop.example.net,www.example.com"]; failed: []; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:148: --- check at 2026-11-25T22:00:00Z: nothing changed
+    leftout_test.go:148: orders: []; failed: []; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:151: after the fix certificates-left-out.json:  open /tmp/TestLoopLeavesAStoppedAliasOutForADaythe_alias_is_fixed2081802715/001/acme/certificates-left-out.json: no such file or directory
+    leftout_test.go:153: installs: ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=7 chain example.com" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=8 chain example.com,shop.example.net,www.example.com"]
+=== RUN   TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_removed
+    leftout_test.go:72: No real certificate authority: the issuer, the broker and the clock are fakes.
+    leftout_test.go:158: --- check at 2026-11-23T10:00:00Z: example.com's certificate runs out in 10 days; shop.example.net has a CAA record for another authority
+    leftout_test.go:158: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:158: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them
+    leftout_test.go:158: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:158: orders: ["example.com,shop.example.net,www.example.com" "example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: ["shop.example.net" "www.example.com"]; next check in 12h0m0s
+    leftout_test.go:161: --- check at 2026-11-23T22:00:00Z: 12 hours later
+    leftout_test.go:161: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:161: orders: ["example.com,shop.example.net,www.example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:162: check 2: ordered ["example.com,shop.example.net,www.example.com"], failed ["example.com,shop.example.net,www.example.com"]; want ["example.com,www.example.com"], []
+    leftout_test.go:168: --- refresh at 2026-11-24T00:00:00Z: shop.example.net removed and blog.example.com added on the website's domains page
+    leftout_test.go:175: acme: example.com, www.example.com, blog.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:177: orders: ["example.com,www.example.com,blog.example.com"]
+    leftout_test.go:181: refresh: the log does not say "the site's aliases changed, so the panel no longer leaves out shop.example.net, left out since 2026-11-23T10:00:00Z (reason: caa)":
+        acme: example.com, www.example.com, blog.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:185: --- check at 2026-11-24T10:00:00Z: nothing changed
+    leftout_test.go:185: orders: []; failed: []; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:187: installs: ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=7 chain example.com" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=8 chain example.com,www.example.com,blog.example.com"]
+--- FAIL: TestLoopLeavesAStoppedAliasOutForADay (0.02s)
+    --- FAIL: TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_fixed (0.01s)
+    --- FAIL: TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_removed (0.01s)
+=== RUN   TestAliasChangeEndsTheHoldAtOnce
+    leftout_test.go:218: log:
+        acme: example.com, shop.example.net, www.example.com, blog.example.com (account 66666666666666666666666666666666): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+--- FAIL: TestAliasChangeEndsTheHoldAtOnce (0.00s)
+=== RUN   TestLeftOutAliasesSurviveARestartAndOlderPanelsReadTheState
+    leftout_test.go:280: certificates-left-out.json: <nil> stat /tmp/TestLeftOutAliasesSurviveARestartAndOlderPanelsReadTheState1412710997/001/acme/certificates-left-out.json: no such file or directory
+--- FAIL: TestLeftOutAliasesSurviveARestartAndOlderPanelsReadTheState (0.00s)
+=== RUN   TestUnusableLeftOutFileIsReplaced
+    leftout_test.go:347: cut short: log ""
+--- FAIL: TestUnusableLeftOutFileIsReplaced (0.00s)
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp/a_rate_limit
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp/no_answer_in_time
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp/a_refused_install
+=== NAME  TestNoHoldWhenAskingAgainCannotHelp
+    leftout_test.go:414: rate limited: acme: the certificate authority's rate limit was reached: acme: error: 429 :: urn:ietf:params:acme:error:rateLimited :: too many new orders recently, ordered ["example.com,shop.example.net,www.example.com"]
+--- FAIL: TestNoHoldWhenAskingAgainCannotHelp (0.01s)
+    --- PASS: TestNoHoldWhenAskingAgainCannotHelp/a_rate_limit (0.00s)
+    --- PASS: TestNoHoldWhenAskingAgainCannotHelp/no_answer_in_time (0.00s)
+    --- PASS: TestNoHoldWhenAskingAgainCannotHelp/a_refused_install (0.00s)
+=== RUN   TestLeftOutAliasNeverStopsTheDomain
+    leftout_test.go:447: asked ["example.com,shop.example.net,www.example.com" "example.com"], installed ["44444444444444444444444444444444 rev=7 chain example.com"]
+        acme: example.com, shop.example.net, www.example.com (account 44444444444444444444444444444444): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+        acme: example.com (account 44444444444444444444444444444444): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-11-28, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them
+        acme: example.com (account 44444444444444444444444444444444): certificate installed, valid until 2027-02-21
+--- FAIL: TestLeftOutAliasNeverStopsTheDomain (0.01s)
+FAIL
+FAIL	sifruno/internal/acme	0.080s
+FAIL
+exit=1
+
+#### after-2-left-out.txt
+=== RUN   TestExpiringCertificateFallsBackToTheDomain
+--- PASS: TestExpiringCertificateFallsBackToTheDomain (0.05s)
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal
+--- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem (0.17s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record (0.04s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses (0.02s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port (0.03s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record (0.04s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal (0.04s)
+=== RUN   TestLoopLeavesAStoppedAliasOutForADay
+=== RUN   TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_fixed
+    leftout_test.go:72: No real certificate authority: the issuer, the broker and the clock are fakes.
+    leftout_test.go:111: --- check at 2026-11-23T10:00:00Z: example.com's certificate runs out in 10 days; shop.example.net has a CAA record for another authority
+    leftout_test.go:111: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:111: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them, and the panel leaves shop.example.net out of the site's certificate until 2026-11-24T10:00:00Z and asks for all of its domains again at its first look after that, or sooner if the site's aliases change
+    leftout_test.go:111: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:111: orders: ["example.com,shop.example.net,www.example.com" "example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: ["shop.example.net" "www.example.com"]; next check in 12h0m0s
+    leftout_test.go:118: certificates-left-out.json: {"version":1,"sites":[{"account_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","domain":"example.com","aliases":["shop.example.net"],"site_aliases":["shop.example.net","www.example.com"],"reason":"caa","at":"2026-11-23T10:00:00Z","until":"2026-11-24T10:00:00Z"}]}
+    leftout_test.go:122: --- check at 2026-11-23T22:00:00Z: 12 hours later
+    leftout_test.go:122: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): asks without shop.example.net until 2026-11-24T10:00:00Z, since an order with it failed at 2026-11-23T10:00:00Z (reason: caa); the panel asks for all of the site's domains again at its first look after that, or sooner if the site's aliases change
+    leftout_test.go:122: acme: example.com, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:122: orders: ["example.com,www.example.com"]; failed: []; aliases waiting: ["shop.example.net"]; next check in 12h0m0s
+    leftout_test.go:128: --- check at 2026-11-24T10:00:00Z: a day after the failed order
+    leftout_test.go:128: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): asks for all of the site's domains again, shop.example.net included; the panel left it out from 2026-11-23T10:00:00Z to 2026-11-24T10:00:00Z, since an order with it failed (reason: caa)
+    leftout_test.go:128: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:128: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before); the installed certificate stays, and the panel leaves shop.example.net out of the site's certificate until 2026-11-25T10:00:00Z and asks for all of its domains again at its first look after that, or sooner if the site's aliases change
+    leftout_test.go:128: orders: ["example.com,shop.example.net,www.example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: ["shop.example.net"]; next check in 12h0m0s
+    leftout_test.go:135: --- the panel restarts
+    leftout_test.go:137: --- check at 2026-11-24T22:00:00Z: after the restart
+    leftout_test.go:137: orders: []; failed: []; aliases waiting: ["shop.example.net"]; next check in 12h0m0s
+    leftout_test.go:143: --- check at 2026-11-25T10:00:00Z: shop.example.net's CAA record was fixed
+    leftout_test.go:143: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): asks for all of the site's domains again, shop.example.net included; the panel left it out from 2026-11-24T10:00:00Z to 2026-11-25T10:00:00Z, since an order with it failed (reason: caa)
+    leftout_test.go:143: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:143: orders: ["example.com,shop.example.net,www.example.com"]; failed: []; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:148: --- check at 2026-11-25T22:00:00Z: nothing changed
+    leftout_test.go:148: orders: []; failed: []; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:153: installs: ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=7 chain example.com" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=8 chain example.com,www.example.com" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=9 chain example.com,shop.example.net,www.example.com"]
+=== RUN   TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_removed
+    leftout_test.go:72: No real certificate authority: the issuer, the broker and the clock are fakes.
+    leftout_test.go:158: --- check at 2026-11-23T10:00:00Z: example.com's certificate runs out in 10 days; shop.example.net has a CAA record for another authority
+    leftout_test.go:158: acme: example.com, shop.example.net, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    leftout_test.go:158: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them, and the panel leaves shop.example.net out of the site's certificate until 2026-11-24T10:00:00Z and asks for all of its domains again at its first look after that, or sooner if the site's aliases change
+    leftout_test.go:158: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:158: orders: ["example.com,shop.example.net,www.example.com" "example.com"]; failed: ["example.com,shop.example.net,www.example.com"]; aliases waiting: ["shop.example.net" "www.example.com"]; next check in 12h0m0s
+    leftout_test.go:161: --- check at 2026-11-23T22:00:00Z: 12 hours later
+    leftout_test.go:161: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): asks without shop.example.net until 2026-11-24T10:00:00Z, since an order with it failed at 2026-11-23T10:00:00Z (reason: caa); the panel asks for all of the site's domains again at its first look after that, or sooner if the site's aliases change
+    leftout_test.go:161: acme: example.com, www.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:161: orders: ["example.com,www.example.com"]; failed: []; aliases waiting: ["shop.example.net"]; next check in 12h0m0s
+    leftout_test.go:168: --- refresh at 2026-11-24T00:00:00Z: shop.example.net removed and blog.example.com added on the website's domains page
+    leftout_test.go:175: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): the site's aliases changed, so the panel no longer leaves out shop.example.net, left out since 2026-11-23T10:00:00Z (reason: caa)
+    leftout_test.go:175: acme: example.com, www.example.com, blog.example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    leftout_test.go:177: orders: ["example.com,www.example.com,blog.example.com"]
+    leftout_test.go:185: --- check at 2026-11-24T10:00:00Z: nothing changed
+    leftout_test.go:185: orders: []; failed: []; aliases waiting: []; next check in 12h0m0s
+    leftout_test.go:187: installs: ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=7 chain example.com" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=8 chain example.com,www.example.com" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=9 chain example.com,www.example.com,blog.example.com"]
+--- PASS: TestLoopLeavesAStoppedAliasOutForADay (0.15s)
+    --- PASS: TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_fixed (0.08s)
+    --- PASS: TestLoopLeavesAStoppedAliasOutForADay/the_alias_is_removed (0.07s)
+=== RUN   TestAliasChangeEndsTheHoldAtOnce
+--- PASS: TestAliasChangeEndsTheHoldAtOnce (0.07s)
+=== RUN   TestLeftOutAliasesSurviveARestartAndOlderPanelsReadTheState
+--- PASS: TestLeftOutAliasesSurviveARestartAndOlderPanelsReadTheState (0.06s)
+=== RUN   TestUnusableLeftOutFileIsReplaced
+acme: /tmp/TestUnusableLeftOutFileIsReplaced2574363847/001/acme/certificates-left-out.json could not be used (unexpected end of JSON input); each site's aliases are asked for again at its next look, and the file is replaced at the next change
+acme: /tmp/TestUnusableLeftOutFileIsReplaced2574363847/001/acme/certificates-left-out.json could not be used (not a version 1 list); each site's aliases are asked for again at its next look, and the file is replaced at the next change
+acme: /tmp/TestUnusableLeftOutFileIsReplaced2574363847/001/acme/certificates-left-out.json could not be used (acme: /tmp/TestUnusableLeftOutFileIsReplaced2574363847/001/acme/certificates-left-out.json must be a regular file with mode 0600, not -rw-r--r--); each site's aliases are asked for again at its next look, and the file is replaced at the next change
+--- PASS: TestUnusableLeftOutFileIsReplaced (0.06s)
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp/a_rate_limit
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp/no_answer_in_time
+=== RUN   TestNoHoldWhenAskingAgainCannotHelp/a_refused_install
+--- PASS: TestNoHoldWhenAskingAgainCannotHelp (0.12s)
+    --- PASS: TestNoHoldWhenAskingAgainCannotHelp/a_rate_limit (0.02s)
+    --- PASS: TestNoHoldWhenAskingAgainCannotHelp/no_answer_in_time (0.03s)
+    --- PASS: TestNoHoldWhenAskingAgainCannotHelp/a_refused_install (0.03s)
+=== RUN   TestLeftOutAliasNeverStopsTheDomain
+--- PASS: TestLeftOutAliasNeverStopsTheDomain (0.03s)
+=== RUN   TestLeftOutAliasStaysOnTheInstalledCertificate
+--- PASS: TestLeftOutAliasStaysOnTheInstalledCertificate (0.02s)
+PASS
+ok  	sifruno/internal/acme	0.749s
+exit=0
+
+#### before-2b-covered-alias.txt
+=== RUN   TestLeftOutAliasStaysOnTheInstalledCertificate
+    leftout_test.go:482: a certificate without shop.example.net was asked for while it still names it: <nil>, ordered ["example.com,blog.example.com"]
+--- FAIL: TestLeftOutAliasStaysOnTheInstalledCertificate (0.00s)
+FAIL
+FAIL	sifruno/internal/acme	0.010s
+FAIL
+=== RUN   TestLeftOutAliasStaysOnTheInstalledCertificate
+    leftout_test.go:482: a certificate without shop.example.net was asked for while it still names it: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance], ordered ["example.com,shop.example.net,blog.example.com"]
+--- FAIL: TestLeftOutAliasStaysOnTheInstalledCertificate (0.00s)
+FAIL
+FAIL	sifruno/internal/acme	0.008s
+FAIL
+
+#### after-2b-covered-alias.txt
+=== RUN   TestLeftOutAliasStaysOnTheInstalledCertificate
+--- PASS: TestLeftOutAliasStaysOnTheInstalledCertificate (0.01s)
+PASS
+ok  	sifruno/internal/acme	0.011s

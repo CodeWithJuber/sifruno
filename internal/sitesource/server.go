@@ -2,6 +2,7 @@ package sitesource
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"path"
@@ -983,6 +984,152 @@ func ApacheFiles(out []byte) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// ApacheDefineTable is the table of Define variables Apache holds once it
+// has read its whole configuration, as ApacheVhostsCommand's answer prints
+// it (ParseApacheDefineTable). ParseApacheMainDefined reads a variable from
+// it where its own walk through the files does not know the value and no
+// line can have changed it since the line being read (apacheDefines). The
+// zero ApacheDefineTable is an Apache that printed none: the walk then
+// reads as ParseApacheMainLoaded does.
+//
+// How httpd -S prints it (github.com/apache/httpd, 2.4.58):
+//
+//   - -S pushes DUMP_VHOSTS and DUMP_RUN_CFG onto the names -D gives
+//     (ap_server_config_defines), in the command line's order, and -D NAME
+//     pushes its whole word as a name (main in server/main.c): -D A=B is a
+//     name "A=B" with no value.
+//   - Define NAME [VALUE] pushes NAME when no name on the list is NAME
+//     (set_define in server/core.c; ap_exists_config_define, strcmp) and
+//     sets VALUE in a table of values (server_config_defined_vars, an
+//     apr_table, so the name's case does not count). A Define line whose
+//     value is "" sets none (TAKE12 in invoke_cmd, server/config.c, passes
+//     an empty second word as none). UnDefine NAME takes the value away and
+//     moves the last name of the list into the place of NAME (unset_define),
+//     so a name only ever moves towards the start of the list.
+//   - Once the whole configuration is read, core_dump_config (server/core.c,
+//     a test_config hook DUMP_RUN_CFG turns on) prints for each name of the
+//     list, in its order, "Define: NAME=VALUE" when the table holds a value
+//     for it, else "Define: NAME". The value is printed as Apache holds it,
+//     without quotes or escapes, and a name that holds "=" prints the same
+//     way as a name and a value.
+//   - ap_resolve_env (server/core.c) warns "AH00111: Config variable
+//     ${NAME} is not defined" where it finds no value for a variable, in
+//     the table or in its environment; the command keeps Apache's error
+//     output with the rest. Variables of Apache's environment are not in
+//     the table.
+//
+// core_dump_config's loop over the names is the same text in each of the
+// 28 releases from 2.4.0 to 2.4.66 read for this (and on trunk); 2.3.0 and
+// 2.2.34 have no such function. Before 2.4.20 unset_define put a pointer
+// into the list in the place of the name it took off (PR 59019), so the
+// list could lose a name and print a garbled one; the table of values was
+// right all the same, and the reading below never takes a name's absence
+// from the list for anything.
+//
+// Apache 2.4.58, run from a configuration of its own as
+// "apache2 -D CLIBARE -D CLIVAL=fromcli -S", printed (with others):
+//
+//	Define: CLIBARE
+//	Define: CLIVAL=fromcli
+//	Define: DUMP_VHOSTS
+//	Define: DUMP_RUN_CFG
+//	Define: PLAIN=/srv/www/blog
+//	Define: SPACED=/srv/www/my blog
+//	Define: QUOTED=a"b
+//	Define: BACKS=a\b
+//	Define: EQ=a=b
+//	Define: NAMEEQ=x
+//	Define: NAME2=y=z
+//	Define: EMPTY
+//	Define: Mixed=two
+//	Define: MIXED=two
+//
+// for Define SPACED "/srv/www/my blog", Define QUOTED "a\"b", Define BACKS
+// "a\\b", Define EQ a=b, Define NAMEEQ=x, Define NAME2=y z, Define EMPTY ""
+// and Define Mixed one before Define MIXED two; ${CLIVAL} and ${NAMEEQ}
+// had no value there (AH00111).
+//
+// So a line is read as NAME=VALUE at its first "=", and a name's value is
+// taken only where its lines say it for certain: no line names it without a
+// value (then Apache holds none), every line for it prints the same value,
+// none stands before the "Define: DUMP_RUN_CFG" line (the names -D gives,
+// where -D A=B prints like a value), and Apache did not warn that it had no
+// value for it (AH00111), as it does at a ${NAME} where the line is a name
+// that holds "=". A Define line whose name holds "=" in a file the move did
+// not read prints like a value all the same, and Apache warns of it only
+// where it has no such variable in its environment either and logs
+// warnings (the default; -e on the command line can raise that level).
+type ApacheDefineTable struct {
+	// vars are the names printed, by the part before the first "=" in
+	// lower case (asciiLower).
+	vars map[string]apacheTableVar
+}
+
+// apacheTableVar is what httpd -S prints for one name: the value of its
+// first line with one (valued) and that line ("NAME=VALUE", for notes), and
+// bare, the first line that names it without a value ("NAME"), when one
+// does; doubt, when not "", says why its lines do not say its value for
+// certain.
+type apacheTableVar struct {
+	value, line, bare, doubt string
+	valued                   bool
+}
+
+// apacheWarned is the name in Apache's warning that it found no value for a
+// variable (ap_resolve_env, server/core.c).
+var apacheWarned = regexp.MustCompile(`AH00111: Config variable \$\{([^}]*)\} is not defined`)
+
+// ParseApacheDefineTable reads the Define lines of ApacheVhostsCommand's
+// answer (ApacheDefineTable). An answer with none, or none for
+// DUMP_RUN_CFG, which -S always defines, is an Apache that printed no
+// table.
+func ParseApacheDefineTable(out []byte) ApacheDefineTable {
+	text := string(out)
+	var lines []string
+	for _, l := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(l, "Define: "); ok {
+			lines = append(lines, v)
+		}
+	}
+	cfg := slices.IndexFunc(lines, func(l string) bool {
+		name, _, _ := strings.Cut(l, "=")
+		return name == "DUMP_RUN_CFG"
+	})
+	if cfg < 0 {
+		return ApacheDefineTable{}
+	}
+	t := ApacheDefineTable{vars: map[string]apacheTableVar{}}
+	for i, l := range lines {
+		name, value, valued := strings.Cut(l, "=")
+		key := asciiLower(name)
+		if key == "" {
+			continue
+		}
+		v := t.vars[key]
+		switch {
+		case !valued:
+			v.bare = cmp.Or(v.bare, l)
+		case !utf8.ValidString(name):
+			v.doubt = cmp.Or(v.doubt, "its name is not UTF-8 text, which Sifruno does not match")
+		case !v.valued:
+			v.value, v.line, v.valued = value, l, true
+		case value != v.value:
+			v.doubt = cmp.Or(v.doubt, "httpd -S prints Define: "+clip(l)+" for it too, and a name that holds = prints as if it were a name and a value")
+		}
+		if valued && i < cfg {
+			v.doubt = cmp.Or(v.doubt, "it stands among the names Apache's command line gives, before Define: DUMP_RUN_CFG, where -D NAME=VALUE names a variable that holds = and has no value")
+		}
+		t.vars[key] = v
+	}
+	for _, m := range apacheWarned.FindAllStringSubmatch(text, -1) {
+		if v, ok := t.vars[asciiLower(m[1])]; ok && v.valued && v.doubt == "" {
+			v.doubt = "Apache warned, as it read its configuration, that it had no value for ${" + clip(m[1]) + "} at a line (AH00111): either a line took it in before a Define line gave it a value, or the line httpd -S prints is a name that holds = and has no value, and Sifruno cannot tell which"
+			t.vars[asciiLower(m[1])] = v
+		}
+	}
+	return t
 }
 
 func slicesContains(list []string, s string) bool {

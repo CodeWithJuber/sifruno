@@ -237,10 +237,12 @@
   up on this server, an admin is told to run the installer again with
   `--acme-email` and a customer to contact the host. When the website's
   folder was changed, an admin is sent to the website's Settings tab and
-  a customer to Files to put `public_html` back. Otherwise the most
-  common cause is named as that (the domain does not point here), the
-  step is Check now on the Main domain's card, which then starts open,
-  and the panel tries again within 6 hours; if the domain already
+  a customer is told to contact the host and say that `public_html` was
+  changed, since Files cannot change that folder itself. Otherwise the
+  most common cause is named as that (the domain does not point here),
+  the step is Check now on the Main domain's card, which then starts
+  open, and the panel tries again within 6 hours, or within a week if it
+  could not install the last certificate; if the domain already
   points here, an admin gets the log command for that domain and a
   customer is told to contact the host now. A certificate copied from
   the old server gets its own words. The Overview's checklist, its
@@ -255,12 +257,168 @@
   not arrive, in two sentences and without a link that would leave the
   form.
 
+- Home names a website not backed up for over 2 days, with how old the
+  last backup is and when it ran, and a website older than 2 days that
+  the panel has no record of a backup of. An admin sees them while backup
+  storage is set up: one website links to its Backups tab, several to the
+  Backups page. A customer sees them for their own websites, with a link
+  to the website's Backups tab and the words that only the host can back
+  it up now; for one with no record, the customer is told to check that
+  tab and to contact the host if no backup is listed there. A customer's
+  Home no longer says "Nothing needs attention" while nothing is backed
+  up. A website whose hosting account needs a check is left out, as the
+  nightly backup skips it and it has its own item. The Backups page links
+  each website it names as not backed up yet, or not for over 2 days, to
+  its Backups tab, as it does the failed ones.
+
+- The Backups page names only the websites the nightly backup takes. A
+  website made less than 2 days ago and not backed up yet is counted as
+  "new (first backup tonight)", the rule Home and the website's Overview
+  use, instead of being named as not backed up. One made earlier and
+  never backed up is named in warning tone, with "Back it up from its
+  Backups tab". A website whose hosting account needs a check is left out
+  of the failed, old and not-backed-up lines and named on its own line,
+  "Waiting for a check", which links to its Settings tab: until it is
+  checked the panel does not back it up and Back up now refuses it. A
+  state the panel does not know is counted, not named. The Backup storage
+  answer's websites carry each website's `state` and `created_at`, as the
+  Websites list sends them; a partly deleted website stays off that list.
+  An answer from an older server, without those fields, names the same
+  websites as before.
+
+- Whether a website with no backup waits for its first nightly backup is
+  now the server's answer, so the Backups page, admin and customer Home,
+  and the website's Overview name the same websites. A website the nightly
+  backup takes waits until a backup of it ends, however it was made (a
+  moved-in website too), unless the nightly backups have stopped: when
+  neither of the last two nights finished, every website without a backup
+  is named "No backup yet". On a server without backup storage no website
+  waits. A website whose hosting account needs a check is no longer
+  promised a first nightly backup; its Overview says the nightly backup
+  skips it until it is checked. Until a night finishes after backup
+  storage is set up, the Backups page says "No nightly backup has finished
+  since backup storage was set up" and when the next one starts. The
+  Websites list, the Backups list and a website's backups answer carry
+  `waits_first_nightly`, and the Backups list `nightly`; the Backup storage
+  answer's `last_nightly_started_at` is when the last finished night first
+  listed the websites, recorded so it stays right on the nights the clocks
+  change. A panel talking to an older server keeps the 48-hour rule.
+
+- Home's "certificate not renewed" item and the HTTPS line on a
+  website's Overview give the cause in the Domains and SSL notice's
+  words. They no longer say the panel renews a month before the end or
+  tries every few hours. The causes are, in order: certificates not set
+  up on the server, which any website's alias shows (an admin is pointed
+  to Domains and SSL, which shows the installer's command; a customer is
+  told only the host can set them up); a suspended website, or one whose
+  hosting account needs a check, which the panel does not renew until it
+  runs again or is checked (shown on the Overview, with Settings for an
+  admin and what only the host can do for a customer); the website's
+  folder; and otherwise the most common cause, that the domain does not
+  point here. A website whose own aliases cannot show that certificates
+  are off gets the usual cause on its Overview. The Main domain's card on
+  Domains and SSL starts closed when certificates are not set up, since
+  pointing the domain does not renew it then.
+
 ### Fixed
+
+- On Move a website here, Mark ready, Accept and Compare again no longer
+  get lost when they are pressed while the move is still running its last
+  steps (comparing the copy, or removing its key from the old server).
+  The move saves "copied" before those steps end and used to write its
+  older record over the action: the page said ready or accepted, and on
+  the next read the cutover gate was back to open or closed and the DNS
+  records were gone. A website deleted during those steps came back in
+  Websites the same way. Now the panel refuses the three actions while
+  the move's steps still run, says that nothing was changed and to wait
+  until every step has ended, and keeps a delete's marks. Two actions
+  pressed together no longer drop each other's change, and pressing
+  Compare again twice starts one comparison. Mark ready waits for a
+  running comparison, whose result decides whether the gate stays open.
 
 - The SFTP guide on a website's Files tab no longer tells an admin to
   use "the port your host gave you". Its app steps now say, to every
   reader, to type another port only if this server's SSH uses one; the
   Port line above them still says who to ask.
+
+- Moves from Apache: a website whose folder or names use a
+  `${VARIABLE}` set by a `Define` in a file the move does not read now
+  moves with the value Apache itself prints in `httpd -S`, where nothing
+  Apache reads later can change it. Where that is not certain, the
+  plan's note says what Apache printed and why the move did not take it.
+  `Define NAME ""` now counts as no value, as it does in Apache.
+- Moves: a `php_value` or `php_flag` line in a folder's `.htaccess` no
+  longer keeps a website off OpenLiteSpeed. A move from
+  another Linux server carries it into that folder's own PHP settings
+  where the old server's PHP module applied it, merged with the virtual
+  host's lines in Apache's order. Where it did nothing on the old server
+  (PHP-FPM, another PHP version's `<IfModule>`), or gave Apache's
+  "Invalid command" error, the plan says so and carries nothing. A move
+  from cPanel names each such file in its plan, because the move does not
+  read which PHP handler ran the website.
+- Moves: a folder's `.htaccess` PHP lines carry only where the old
+  server's Apache read them. A move from another Linux server reads
+  Apache's `AllowOverride` and `AllowOverrideList` for each folder. Where
+  `AllowOverride None` held, Apache never read the file, so nothing from
+  it carries and the plan says why; if the file holds other rules, the
+  plan warns that the copy would apply them. Where the file was read but
+  `Options` was not allowed, Apache answered that folder with an error,
+  and the plan warns. Where Sifruno cannot tell, the lines carry as
+  before, with a note.
+
+- Moves: the root `.htaccess`'s `php_value` and `php_flag` lines are
+  judged as a folder's are. A move from another Linux server used to
+  carry them always. Now they carry only where the old server's Apache
+  read the file, let it hold them, and applied them through mod_php.
+  Under PHP-FPM, inside an `<IfModule>` for another PHP version's
+  module, or where `AllowOverride` kept Apache from reading them, they
+  carry nothing and the plan says why. Where Apache answered the website
+  with an error because of such a line, the plan warns. Where Sifruno
+  cannot tell (an unknown PHP handler, a module list it could not
+  read), they carry as before, with a note. A move from cPanel is
+  unchanged.
+
+- Moves from another Linux server: the plan now warns about a folder's
+  or the website's `.htaccess` whose other rules the old server's
+  Apache did not let it hold. Examples are a `RewriteRule` under
+  `AllowOverride AuthConfig`, and an `ExpiresActive` line where
+  mod_expires was not loaded. Apache answered that folder with 500,
+  and the copy applies the rules. A line that `Nonfatal` made Apache
+  skip did nothing there, and gets a warning too. Each warning names
+  the line and the `AllowOverride` line that held, and asks for a
+  check before cutover. What the move carries is unchanged.
+
+- Certificate renewal no longer orders a certificate for a website the
+  web server does not serve (its PHP is off or its folder was changed).
+  Such an order ended in a refused install and held the website back a
+  week; the panel now logs once why it waits, and renews at the first
+  check after the website is served again.
+
+- An alias the certificate authority refuses (a CAA record for another
+  authority, a name it will not issue for) no longer lets the website's
+  own certificate run out. When a renewal for the domain and its aliases
+  fails for any reason other than a rate limit, a refused install or no
+  answer from the authority, the panel asks for the main domain alone
+  and logs which alias stopped it.
+
+- Resuming a suspended website on its page asks for its certificate at
+  once, instead of waiting up to 12 hours for the next renewal check.
+
+- Resuming an account on the Hosting accounts screen now asks for its
+  website's certificate at once, as resuming the website on its own page
+  does. A suspend, an account that is already active and a change that
+  failed ask for nothing.
+
+- When a website's alias stops the certificate order for all of its
+  domains (a CAA record for another authority, a name the authority
+  refuses, a validation that fails), the panel leaves that alias out of
+  the certificate for a day instead of failing an order at every check.
+  After the day it asks for all of the domains again once, or at once if
+  the website's aliases change. The main domain keeps renewing, and an
+  alias the installed certificate still names keeps https until that
+  certificate is due. The log says which alias is left out, why and until
+  when. The list is kept in its own file, `certificates-left-out.json`,
+  so older panels still read `certificates.json` after a downgrade.
 
 ## [0.2.0] - 2026-12-12
 

@@ -1,0 +1,248 @@
+== Apache: Server version: Apache/2.4.58 (Ubuntu)
+== e1: MYENV=/from/env apache2 -f main.conf -D CLIBARE -D CLIVAL=fromcli -S 2>&1, rc=0
+AH00112: Warning: DocumentRoot [/srv/www] does not exist
+VirtualHost configuration:
+127.0.0.1:4330         /srv/www/blog.example.test (<work>/e1/main.conf:27)
+ServerRoot: "<work>/e1"
+Main DocumentRoot: "/var/www/html"
+Main ErrorLog: "<work>/e1/logs/error.log"
+Mutex default: dir="/var/run/apache2/" mechanism=default
+Mutex watchdog-callback: using_defaults
+PidFile: "<work>/e1/logs/httpd.pid"
+Define: CLIBARE
+Define: CLIVAL=fromcli
+Define: DUMP_VHOSTS
+Define: DUMP_RUN_CFG
+Define: PLAIN=/srv/www/blog
+Define: BARE
+Define: SPACED=/srv/www/my blog
+Define: QUOTED=a"b
+Define: BACKS=a\b
+Define: ONEBS=a\b
+Define: TAILBS=a\
+Define: EQ=a=b
+Define: NAMEEQ=x
+Define: NAME2=y=z
+Define: EMPTY
+Define: KEEPS=${NOTSET}/x
+Define: FROMENV=/from/env/x
+Define: Mixed=two
+Define: MIXED=two
+Define: LAST1=last
+Define: USEDBEFORE=late
+User: name="#-1" id=4294967295
+Group: name="#-1" id=4294967295
+== e1b: MYENV=/from/env apache2 -f main.conf -D CLIBARE -D CLIVAL=fromcli -S 2>&1, rc=0
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 127.0.0.1. Set the 'ServerName' directive globally to suppress this message
+VirtualHost configuration:
+127.0.0.1:4331         one.example.test (<work>/e1b/main.conf:12)
+ServerRoot: "<work>/e1b"
+Main DocumentRoot: "/var/www/html"
+Main ErrorLog: "<work>/e1b/logs/error.log"
+Mutex watchdog-callback: using_defaults
+Mutex default: dir="/var/run/apache2/" mechanism=default
+PidFile: "<work>/e1b/logs/httpd.pid"
+Define: SECOND=two
+Define: CLIVAL=fromcli=conf
+Define: DUMP_VHOSTS
+Define: DUMP_RUN_CFG=x
+Define: FIRST=one
+User: name="#-1" id=4294967295
+Group: name="#-1" id=4294967295
+== e2: apache2ctl -S 2>&1, rc=0
+AH00112: Warning: DocumentRoot [/srv/www/shop] does not exist
+AH00112: Warning: DocumentRoot [/srv/www/blog/public] does not exist
+AH00112: Warning: DocumentRoot [/srv/www/redef] does not exist
+AH00112: Warning: DocumentRoot [/srv/www/flags] does not exist
+VirtualHost configuration:
+127.0.0.1:4332         is a NameVirtualHost
+         default server shop.example.test (<work>/e2/root/etc/apache2/sites-enabled/a-shop.conf:1)
+         port 4332 namevhost shop.example.test (<work>/e2/root/etc/apache2/sites-enabled/a-shop.conf:1)
+         port 4332 namevhost blog.example.test (<work>/e2/root/etc/apache2/sites-enabled/b-blog.conf:1)
+         port 4332 namevhost redef.example.test (<work>/e2/root/etc/apache2/sites-enabled/c-redef.conf:1)
+                 alias first.redef.example.test
+         port 4332 namevhost flags.example.test (<work>/e2/root/etc/apache2/sites-enabled/d-flags.conf:1)
+                 alias ${FLAG}.flags.example.test
+                 alias ${NAMEEQ}.flags.example.test
+                 alias ${CLIVAL}.flags.example.test
+                 alias a.spacey.example.test
+                 alias b.spacey.example.test
+ServerRoot: "<work>/e2/root/etc/apache2"
+Main DocumentRoot: "/var/www/html"
+Main ErrorLog: "<work>/e2/log/error.log"
+Mutex watchdog-callback: using_defaults
+Mutex default: dir="/var/run/apache2/" mechanism=default
+PidFile: "<work>/e2/run/apache2.pid"
+Define: CLIBARE
+Define: CLIVAL=fromcli
+Define: DUMP_VHOSTS
+Define: DUMP_RUN_CFG
+Define: SITEROOT=/srv/www/blog
+Define: BLOGHOST=blog.example.test
+Define: SHOPROOT=/srv/www/shop
+Define: REDEF=second
+Define: FLAG
+Define: SPACEY=a.spacey.example.test b.spacey.example.test
+Define: NAMEEQ=x
+User: name="#-1" id=4294967295
+Group: name="#-1" id=4294967295
+== e2: apache2ctl -t -D DUMP_INCLUDES, rc=0
+Included configuration files:
+  (*) <work>/e2/root/etc/apache2/apache2.conf
+    (5) <work>/e2/root/etc/apache2/mods-enabled/authz_core.load
+    (5) <work>/e2/root/etc/apache2/mods-enabled/mpm_event.load
+    (6) <work>/e2/root/opt/site/defines.conf
+    (8) <work>/e2/root/etc/apache2/conf-enabled/security.conf
+    (9) <work>/e2/root/etc/apache2/sites-enabled/a-shop.conf
+      (4) <work>/e2/root/opt/certbot/options-ssl-apache.conf
+    (4) <work>/e2/root/etc/apache2/sites-enabled/b-blog.conf
+    (4) <work>/e2/root/etc/apache2/sites-enabled/c-redef.conf
+    (4) <work>/e2/root/etc/apache2/sites-enabled/d-flags.conf
+== e2: apache2ctl -M, rc=0
+== e2: the move's reading code on that output
+=== RUN   TestLiveProof
+    zz_liveproof_test.go:49: files the move reads: ["/etc/apache2/apache2.conf" "/etc/apache2/mods-enabled/authz_core.load" "/etc/apache2/mods-enabled/mpm_event.load" "/etc/apache2/conf-enabled/security.conf" "/etc/apache2/sites-enabled/a-shop.conf" "/etc/apache2/sites-enabled/b-blog.conf" "/etc/apache2/sites-enabled/c-redef.conf" "/etc/apache2/sites-enabled/d-flags.conf"]
+    zz_liveproof_test.go:59: table bloghost: value="blog.example.test" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table clibare: value="" valued=false bare="CLIBARE" doubt=""
+    zz_liveproof_test.go:59: table clival: value="fromcli" valued=true bare="" doubt="it stands among the names Apache's command line gives, before Define: DUMP_RUN_CFG, where -D NAME=VALUE names a variable that holds = and has no value"
+    zz_liveproof_test.go:59: table dump_run_cfg: value="" valued=false bare="DUMP_RUN_CFG" doubt=""
+    zz_liveproof_test.go:59: table dump_vhosts: value="" valued=false bare="DUMP_VHOSTS" doubt=""
+    zz_liveproof_test.go:59: table flag: value="" valued=false bare="FLAG" doubt=""
+    zz_liveproof_test.go:59: table nameeq: value="x" valued=true bare="" doubt="Apache warned, as it read its configuration, that it had no value for ${NAMEEQ} at a line (AH00111): either a line took it in before a Define line gave it a value, or the line httpd -S prints is a name that holds = and has no value, and Sifruno cannot tell which"
+    zz_liveproof_test.go:59: table redef: value="second" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table shoproot: value="/srv/www/shop" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table siteroot: value="/srv/www/blog" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table spacey: value="a.spacey.example.test b.spacey.example.test" valued=true bare="" doubt=""
+    zz_liveproof_test.go:98: a-shop.conf, with the table: names ["shop.example.test"] root "${SHOPROOT}"
+    zz_liveproof_test.go:100: a-shop.conf, with the table: note: /etc/apache2/sites-enabled/a-shop.conf line 3: DocumentRoot ${SHOPROOT}: Apache puts in the value of ${SHOPROOT} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: SHOPROOT=/srv/www/shop from the Define variables Apache holds once it has read its whole configuration, but Apache may have changed it after it put it in here: Apache read /opt/certbot/options-ssl-apache.conf, and Sifruno did not read it (it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders)). So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.
+    zz_liveproof_test.go:98: a-shop.conf, today (no table): names ["shop.example.test"] root "${SHOPROOT}"
+    zz_liveproof_test.go:100: a-shop.conf, today (no table): note: /etc/apache2/sites-enabled/a-shop.conf line 3: DocumentRoot ${SHOPROOT}: Apache puts in the value of ${SHOPROOT} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.
+    zz_liveproof_test.go:98: b-blog.conf, with the table: names ["blog.example.test"] root "/srv/www/blog/public"
+    zz_liveproof_test.go:98: b-blog.conf, today (no table): names [] root "${SITEROOT}/public"
+    zz_liveproof_test.go:100: b-blog.conf, today (no table): note: /etc/apache2/sites-enabled/b-blog.conf line 2: ServerName ${BLOGHOST}: Apache puts in the value of ${BLOGHOST} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: b-blog.conf, today (no table): note: /etc/apache2/sites-enabled/b-blog.conf line 3: DocumentRoot ${SITEROOT}/public: Apache puts in the value of ${SITEROOT} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.
+    zz_liveproof_test.go:98: c-redef.conf, with the table: names ["redef.example.test"] root "/srv/www/redef"
+    zz_liveproof_test.go:100: c-redef.conf, with the table: note: /etc/apache2/sites-enabled/c-redef.conf line 3: ServerAlias ${REDEF}.redef.example.test: Apache puts in the value of ${REDEF} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: REDEF=second from the Define variables Apache holds once it has read its whole configuration, but Sifruno read Define REDEF second (/etc/apache2/sites-enabled/c-redef.conf line 6), which sets it or takes it away, and Apache ran it after it put the value in here. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:98: c-redef.conf, today (no table): names ["redef.example.test"] root "/srv/www/redef"
+    zz_liveproof_test.go:100: c-redef.conf, today (no table): note: /etc/apache2/sites-enabled/c-redef.conf line 3: ServerAlias ${REDEF}.redef.example.test: Apache puts in the value of ${REDEF} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:98: d-flags.conf, with the table: names ["flags.example.test"] root "/srv/www/flags"
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${FLAG}.flags.example.test: Apache puts in the value of ${FLAG} as it reads the line, and Sifruno does not know that value: httpd -S names it without a value (Define: FLAG) once Apache has read its whole configuration, and no line Apache read at or after this one changes that: it had none here either, so Apache took the value from its environment, or kept the text as written where that has none, and Sifruno does not read Apache's environment (Debian's apache2ctl fills it from /etc/apache2/envvars). So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${NAMEEQ}.flags.example.test: Apache puts in the value of ${NAMEEQ} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: NAMEEQ=x from the Define variables Apache holds once it has read its whole configuration, but Apache warned, as it read its configuration, that it had no value for ${NAMEEQ} at a line (AH00111): either a line took it in before a Define line gave it a value, or the line httpd -S prints is a name that holds = and has no value, and Sifruno cannot tell which. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${CLIVAL}.flags.example.test: Apache puts in the value of ${CLIVAL} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: CLIVAL=fromcli from the Define variables Apache holds once it has read its whole configuration, but it stands among the names Apache's command line gives, before Define: DUMP_RUN_CFG, where -D NAME=VALUE names a variable that holds = and has no value. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 4: ServerAlias ${SPACEY}: Apache puts in the value of ${SPACEY} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: SPACEY=a.spacey.example.test b.spacey.example.test from the Define variables Apache holds once it has read its whole configuration, but its value holds a space, a quote, or a backslash Apache may read as an escape, and Apache splits the line into words only after it puts the value in. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:98: d-flags.conf, today (no table): names ["flags.example.test"] root "/srv/www/flags"
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${FLAG}.flags.example.test: Apache puts in the value of ${FLAG} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${NAMEEQ}.flags.example.test: Apache puts in the value of ${NAMEEQ} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${CLIVAL}.flags.example.test: Apache puts in the value of ${CLIVAL} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 4: ServerAlias ${SPACEY}: Apache puts in the value of ${SPACEY} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:109: PASS b-blog: root /srv/www/blog/public taken from the table (Apache: DocumentRoot [/srv/www/blog/public])
+    zz_liveproof_test.go:109: PASS b-blog: name blog.example.test taken from the table (Apache -S: namevhost blog.example.test)
+    zz_liveproof_test.go:109: PASS b-blog: no note on a variable
+    zz_liveproof_test.go:109: PASS b-blog today: root not known
+    zz_liveproof_test.go:109: PASS a-shop: root not taken, certbot's file comes after the line
+    zz_liveproof_test.go:109: PASS c-redef: alias not taken, Define REDEF second read after it (Apache -S: alias first.redef.example.test, table REDEF=second)
+    zz_liveproof_test.go:109: PASS d-flags: FLAG named without a value: none here either (Apache -S: alias ${FLAG}.flags.example.test)
+    zz_liveproof_test.go:109: PASS d-flags: NAMEEQ not taken, Apache warned (AH00111)
+    zz_liveproof_test.go:109: PASS d-flags: CLIVAL not taken, -D CLIVAL=fromcli from APACHE_ARGUMENTS
+    zz_liveproof_test.go:109: PASS d-flags: SPACEY not taken, a space Apache splits on (Apache -S: two aliases)
+    zz_liveproof_test.go:109: PASS d-flags: no name taken from a refused variable
+    zz_liveproof_test.go:145: checks: 11 pass, 0 fail
+--- PASS: TestLiveProof
+PASS
+ok  	sifruno/internal/sitesource
+== e3: apache2ctl -S 2>&1, rc=0
+AH00112: Warning: DocumentRoot [/srv/www/blog/public] does not exist
+AH00112: Warning: DocumentRoot [/srv/www/redef] does not exist
+AH00112: Warning: DocumentRoot [/srv/www/flags] does not exist
+AH00112: Warning: DocumentRoot [/srv/www/shop] does not exist
+VirtualHost configuration:
+127.0.0.1:4333         is a NameVirtualHost
+         default server blog.example.test (<work>/e3/root/etc/apache2/sites-enabled/b-blog.conf:1)
+         port 4333 namevhost blog.example.test (<work>/e3/root/etc/apache2/sites-enabled/b-blog.conf:1)
+         port 4333 namevhost redef.example.test (<work>/e3/root/etc/apache2/sites-enabled/c-redef.conf:1)
+                 alias first.redef.example.test
+         port 4333 namevhost flags.example.test (<work>/e3/root/etc/apache2/sites-enabled/d-flags.conf:1)
+                 alias ${FLAG}.flags.example.test
+                 alias ${NAMEEQ}.flags.example.test
+                 alias ${CLIVAL}.flags.example.test
+                 alias a.spacey.example.test
+                 alias b.spacey.example.test
+         port 4333 namevhost shop.example.test (<work>/e3/root/etc/apache2/sites-enabled/z-shop.conf:1)
+ServerRoot: "<work>/e3/root/etc/apache2"
+Main DocumentRoot: "/var/www/html"
+Main ErrorLog: "<work>/e3/log/error.log"
+Mutex watchdog-callback: using_defaults
+Mutex default: dir="/var/run/apache2/" mechanism=default
+PidFile: "<work>/e3/run/apache2.pid"
+Define: CLIBARE
+Define: CLIVAL=fromcli
+Define: DUMP_VHOSTS
+Define: DUMP_RUN_CFG
+Define: SITEROOT=/srv/www/blog
+Define: BLOGHOST=blog.example.test
+Define: SHOPROOT=/srv/www/shop
+Define: REDEF=second
+Define: FLAG
+Define: SPACEY=a.spacey.example.test b.spacey.example.test
+Define: NAMEEQ=x
+User: name="#-1" id=4294967295
+Group: name="#-1" id=4294967295
+== e3: apache2ctl -t -D DUMP_INCLUDES, rc=0
+Included configuration files:
+  (*) <work>/e3/root/etc/apache2/apache2.conf
+    (5) <work>/e3/root/etc/apache2/mods-enabled/authz_core.load
+    (5) <work>/e3/root/etc/apache2/mods-enabled/mpm_event.load
+    (6) <work>/e3/root/opt/site/defines.conf
+    (8) <work>/e3/root/etc/apache2/conf-enabled/security.conf
+    (9) <work>/e3/root/etc/apache2/sites-enabled/b-blog.conf
+    (9) <work>/e3/root/etc/apache2/sites-enabled/c-redef.conf
+    (9) <work>/e3/root/etc/apache2/sites-enabled/d-flags.conf
+    (9) <work>/e3/root/etc/apache2/sites-enabled/z-shop.conf
+      (4) <work>/e3/root/opt/certbot/options-ssl-apache.conf
+== e3: apache2ctl -M, rc=0
+== e3: the move's reading code on that output
+=== RUN   TestLiveProof
+    zz_liveproof_test.go:49: files the move reads: ["/etc/apache2/apache2.conf" "/etc/apache2/mods-enabled/authz_core.load" "/etc/apache2/mods-enabled/mpm_event.load" "/etc/apache2/conf-enabled/security.conf" "/etc/apache2/sites-enabled/b-blog.conf" "/etc/apache2/sites-enabled/c-redef.conf" "/etc/apache2/sites-enabled/d-flags.conf" "/etc/apache2/sites-enabled/z-shop.conf"]
+    zz_liveproof_test.go:59: table bloghost: value="blog.example.test" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table clibare: value="" valued=false bare="CLIBARE" doubt=""
+    zz_liveproof_test.go:59: table clival: value="fromcli" valued=true bare="" doubt="it stands among the names Apache's command line gives, before Define: DUMP_RUN_CFG, where -D NAME=VALUE names a variable that holds = and has no value"
+    zz_liveproof_test.go:59: table dump_run_cfg: value="" valued=false bare="DUMP_RUN_CFG" doubt=""
+    zz_liveproof_test.go:59: table dump_vhosts: value="" valued=false bare="DUMP_VHOSTS" doubt=""
+    zz_liveproof_test.go:59: table flag: value="" valued=false bare="FLAG" doubt=""
+    zz_liveproof_test.go:59: table nameeq: value="x" valued=true bare="" doubt="Apache warned, as it read its configuration, that it had no value for ${NAMEEQ} at a line (AH00111): either a line took it in before a Define line gave it a value, or the line httpd -S prints is a name that holds = and has no value, and Sifruno cannot tell which"
+    zz_liveproof_test.go:59: table redef: value="second" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table shoproot: value="/srv/www/shop" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table siteroot: value="/srv/www/blog" valued=true bare="" doubt=""
+    zz_liveproof_test.go:59: table spacey: value="a.spacey.example.test b.spacey.example.test" valued=true bare="" doubt=""
+    zz_liveproof_test.go:98: b-blog.conf, with the table: names [] root "${SITEROOT}/public"
+    zz_liveproof_test.go:100: b-blog.conf, with the table: note: /etc/apache2/sites-enabled/b-blog.conf line 2: ServerName ${BLOGHOST}: Apache puts in the value of ${BLOGHOST} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: BLOGHOST=blog.example.test from the Define variables Apache holds once it has read its whole configuration, but Apache may have changed it after it put it in here: Apache read /opt/certbot/options-ssl-apache.conf, and Sifruno did not read it (it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders)). So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: b-blog.conf, with the table: note: /etc/apache2/sites-enabled/b-blog.conf line 3: DocumentRoot ${SITEROOT}/public: Apache puts in the value of ${SITEROOT} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: SITEROOT=/srv/www/blog from the Define variables Apache holds once it has read its whole configuration, but Apache may have changed it after it put it in here: Apache read /opt/certbot/options-ssl-apache.conf, and Sifruno did not read it (it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders)). So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.
+    zz_liveproof_test.go:98: b-blog.conf, today (no table): names [] root "${SITEROOT}/public"
+    zz_liveproof_test.go:100: b-blog.conf, today (no table): note: /etc/apache2/sites-enabled/b-blog.conf line 2: ServerName ${BLOGHOST}: Apache puts in the value of ${BLOGHOST} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: b-blog.conf, today (no table): note: /etc/apache2/sites-enabled/b-blog.conf line 3: DocumentRoot ${SITEROOT}/public: Apache puts in the value of ${SITEROOT} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.
+    zz_liveproof_test.go:98: c-redef.conf, with the table: names ["redef.example.test"] root "/srv/www/redef"
+    zz_liveproof_test.go:100: c-redef.conf, with the table: note: /etc/apache2/sites-enabled/c-redef.conf line 3: ServerAlias ${REDEF}.redef.example.test: Apache puts in the value of ${REDEF} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: REDEF=second from the Define variables Apache holds once it has read its whole configuration, but Sifruno read Define REDEF second (/etc/apache2/sites-enabled/c-redef.conf line 6), which sets it or takes it away, and Apache ran it after it put the value in here. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:98: c-redef.conf, today (no table): names ["redef.example.test"] root "/srv/www/redef"
+    zz_liveproof_test.go:100: c-redef.conf, today (no table): note: /etc/apache2/sites-enabled/c-redef.conf line 3: ServerAlias ${REDEF}.redef.example.test: Apache puts in the value of ${REDEF} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:98: d-flags.conf, with the table: names ["flags.example.test"] root "/srv/www/flags"
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${FLAG}.flags.example.test: Apache puts in the value of ${FLAG} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S names it without a value (Define: FLAG) once Apache has read its whole configuration, but Apache may have changed it after it put it in here: Apache read /opt/certbot/options-ssl-apache.conf, and Sifruno did not read it (it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders)). So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${NAMEEQ}.flags.example.test: Apache puts in the value of ${NAMEEQ} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: NAMEEQ=x from the Define variables Apache holds once it has read its whole configuration, but Apache warned, as it read its configuration, that it had no value for ${NAMEEQ} at a line (AH00111): either a line took it in before a Define line gave it a value, or the line httpd -S prints is a name that holds = and has no value, and Sifruno cannot tell which. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${CLIVAL}.flags.example.test: Apache puts in the value of ${CLIVAL} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: CLIVAL=fromcli from the Define variables Apache holds once it has read its whole configuration, but it stands among the names Apache's command line gives, before Define: DUMP_RUN_CFG, where -D NAME=VALUE names a variable that holds = and has no value. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, with the table: note: /etc/apache2/sites-enabled/d-flags.conf line 4: ServerAlias ${SPACEY}: Apache puts in the value of ${SPACEY} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: SPACEY=a.spacey.example.test b.spacey.example.test from the Define variables Apache holds once it has read its whole configuration, but Apache may have changed it after it put it in here: Apache read /opt/certbot/options-ssl-apache.conf, and Sifruno did not read it (it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders)). So the name is not known, and it is not added here.
+    zz_liveproof_test.go:98: d-flags.conf, today (no table): names ["flags.example.test"] root "/srv/www/flags"
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${FLAG}.flags.example.test: Apache puts in the value of ${FLAG} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${NAMEEQ}.flags.example.test: Apache puts in the value of ${NAMEEQ} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 3: ServerAlias ${CLIVAL}.flags.example.test: Apache puts in the value of ${CLIVAL} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:100: d-flags.conf, today (no table): note: /etc/apache2/sites-enabled/d-flags.conf line 4: ServerAlias ${SPACEY}: Apache puts in the value of ${SPACEY} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the name is not known, and it is not added here.
+    zz_liveproof_test.go:98: z-shop.conf, with the table: names ["shop.example.test"] root "${SHOPROOT}"
+    zz_liveproof_test.go:100: z-shop.conf, with the table: note: /etc/apache2/sites-enabled/z-shop.conf line 3: DocumentRoot ${SHOPROOT}: Apache puts in the value of ${SHOPROOT} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. httpd -S prints Define: SHOPROOT=/srv/www/shop from the Define variables Apache holds once it has read its whole configuration, but Apache may have changed it after it put it in here: Apache read /opt/certbot/options-ssl-apache.conf, and Sifruno did not read it (it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders)). So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.
+    zz_liveproof_test.go:98: z-shop.conf, today (no table): names ["shop.example.test"] root "${SHOPROOT}"
+    zz_liveproof_test.go:100: z-shop.conf, today (no table): note: /etc/apache2/sites-enabled/z-shop.conf line 3: DocumentRoot ${SHOPROOT}: Apache puts in the value of ${SHOPROOT} as it reads the line, and Sifruno does not know that value: Apache read /opt/site/defines.conf before the line, and Sifruno did not read it: it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders). A Define or UnDefine line there may have set the variable or taken it away. So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.
+    zz_liveproof_test.go:109: PASS b-blog: root not taken, certbot's file in z-shop comes after the line
+    zz_liveproof_test.go:109: PASS b-blog: name not taken either
+    zz_liveproof_test.go:145: checks: 2 pass, 0 fail
+--- PASS: TestLiveProof
+PASS
+ok  	sifruno/internal/sitesource
+== Apache processes left running:
+none

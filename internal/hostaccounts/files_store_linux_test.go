@@ -597,3 +597,63 @@ func TestFilesExtractThroughTheBroker(t *testing.T) {
 		t.Fatalf("runs left counted: %v", s.fileRuns)
 	}
 }
+
+// TestFilesExtractClient: the client sends exactly extract's keys, waits on
+// its long limit, and passes on only counts that check.
+func TestFilesExtractClient(t *testing.T) {
+	s, _ := webStore(t)
+	a := createFixture(t, s)
+	extractFixture(t, a.Home)
+	c := brokerClient(t, s)
+	ctx := context.Background()
+	got, err := c.ExtractArchive(ctx, a.ID, FileExtractInput{Path: "public_html/shop.zip", To: "public_html"}, "test operator")
+	if err != nil || got != (FileExtract{Files: 2, Folders: 1, Bytes: 19, Links: 1}) {
+		t.Fatalf("extract %+v %v", got, err)
+	}
+	_, err = c.ExtractArchive(ctx, a.ID, FileExtractInput{Path: "public_html/shop.zip", To: "public_html"}, "test operator")
+	fileError(t, err, sitefiles.ErrExists)
+	got, err = c.ExtractArchive(ctx, a.ID, FileExtractInput{Path: "public_html/shop.zip", To: "public_html", Overwrite: true}, "test operator")
+	if err != nil || got.Replaced != 2 {
+		t.Fatalf("extract over %+v %v", got, err)
+	}
+
+	id := strings.Repeat("a", 32)
+	for name, in := range map[string]FileExtractInput{
+		"not an archive": {Path: "notes.txt", To: "notes"},
+		"outside":        {Path: "a.zip", To: "../a"},
+		"into itself":    {Path: "a.zip", To: "a.zip/x"},
+		"absolute":       {Path: "/tmp/a.zip", To: "a"},
+	} {
+		if _, err := c.ExtractArchive(ctx, id, in, "operator"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var sent string
+	answer := func(body string) *client {
+		h := &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+			b, _ := io.ReadAll(r.Body)
+			sent = string(b)
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1, Request: r}, nil
+		})}
+		// Only the long client answers: an extract may run 15 minutes,
+		// past the slow client's limit.
+		return &client{configured: true, long: h}
+	}
+	ok := `{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}`
+	if got, err := answer(ok).ExtractArchive(ctx, id, FileExtractInput{Path: "a.zip", To: "a"}, "op"); err != nil || got.Files != 1 {
+		t.Fatalf("a good answer: %+v %v", got, err)
+	}
+	if sent != `{"input":{"overwrite":false,"path":"a.zip","to":"a"},"actor":"op"}` {
+		t.Fatalf("sent %s", sent)
+	}
+	for _, bad := range []string{
+		`{"new_folder":true,"files":-1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}`,
+		`{"new_folder":true,"files":1,"folders":0,"replaced":1,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}`,
+		`{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0,"extra":1}`,
+		`{"name":"a","type":"folder","size":0,"mode":"0755","modified":"2026-11-24T10:00:00Z"}`,
+	} {
+		if _, err := answer(bad).ExtractArchive(ctx, id, FileExtractInput{Path: "a.zip", To: "a"}, "op"); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}

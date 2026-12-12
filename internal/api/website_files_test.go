@@ -145,6 +145,13 @@ func (b *filesBroker) DeleteFile(_ context.Context, id, path, actor string) (hos
 func (b *filesBroker) SetFileMode(_ context.Context, id, path, mode, actor string) (hostaccounts.FileEntry, error) {
 	return b.entry(id, actor, sitefiles.Request{Op: sitefiles.OpMode, Path: path, Mode: mode})
 }
+func (b *filesBroker) ExtractArchive(_ context.Context, id string, in hostaccounts.FileExtractInput, actor string) (hostaccounts.FileExtract, error) {
+	a, _, err := b.serve(id, actor, sitefiles.Request{Op: sitefiles.OpExtract, Path: in.Path, To: in.To, Overwrite: in.Overwrite}, nil)
+	if err != nil {
+		return hostaccounts.FileExtract{}, err
+	}
+	return *a.Extract, nil
+}
 func (b *filesBroker) entry(id, actor string, req sitefiles.Request) (hostaccounts.FileEntry, error) {
 	a, _, err := b.serve(id, actor, req, nil)
 	if err != nil {

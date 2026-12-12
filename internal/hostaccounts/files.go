@@ -85,6 +85,17 @@ type FileUploadInput struct {
 	Overwrite bool   `json:"overwrite"`
 }
 
+// FileExtractInput unpacks the archive at Path (.zip, .tar, .tar.gz or
+// .tgz) into the folder at To: "" is the home, and a folder that is not
+// there yet is made, in a folder that is. Overwrite lets it replace files
+// of the same name; without it, any such file refuses the whole extract
+// before anything is written.
+type FileExtractInput struct {
+	Path      string `json:"path"`
+	To        string `json:"to"`
+	Overwrite bool   `json:"overwrite"`
+}
+
 // ErrFileFailed is a file operation the helper refused or could not do.
 var ErrFileFailed = errors.New("file operation failed")
 
@@ -118,6 +129,10 @@ type FilesService interface {
 	// SetFileMode sets the permission bits only ("0644"); setuid, setgid
 	// and sticky are refused.
 	SetFileMode(ctx context.Context, id, path, mode, actor string) (FileEntry, error)
+	// ExtractArchive unpacks an archive as the site's user: files and
+	// folders only, never a link or a special bit; a failure leaves
+	// nothing (sitefiles' extract).
+	ExtractArchive(ctx context.Context, id string, in FileExtractInput, actor string) (FileExtract, error)
 }
 
 // fileWrites are the operations that change the tenant's files: refused

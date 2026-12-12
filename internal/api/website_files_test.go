@@ -1035,3 +1035,26 @@ func TestWebsiteFilesCompressWordsFitEveryCause(t *testing.T) {
 		t.Errorf("the answer does not say the .zip is the website user's only: %q", d)
 	}
 }
+
+// A customer compresses their own website's files, and nobody else's.
+func TestWebsiteFilesCompressForACustomer(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	compressSite(t, broker.home(site.AccountID))
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	w := websiteRequest(f.handler, "POST", filesURL(site, "/compress"), map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "public_html/blog.zip"}, customer, customerCSRF)
+	if x := decodeCompressed(t, w); x.Path != "public_html/blog.zip" || x.Files != 2 || x.Folders != 2 || x.Links != 1 {
+		t.Fatalf("customer compress %+v", x)
+	}
+	w = websiteRequest(f.handler, "POST", filesURL(site, "/compress"), map[string]any{"path": "public_html/blog", "to": "public_html/blog.zip"}, customer, customerCSRF)
+	if w.Code != 409 || problemDetail(t, w) != compressErrorText[sitefiles.ErrExists].detail {
+		t.Fatalf("customer compress over a file %d %s", w.Code, w.Body.String())
+	}
+	w = websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+strings.Repeat("d", 32)+"/files/compress", map[string]any{"path": "a", "to": "a.zip"}, customer, customerCSRF)
+	if w.Code != 404 || problem(w) != "website_not_found" {
+		t.Fatalf("customer compress elsewhere %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", filesURL(site, "/compress"), map[string]any{"path": "public_html/blog", "to": "public_html/b.zip"}, customer, ""); w.Code != 403 {
+		t.Fatalf("customer compress without CSRF: %d", w.Code)
+	}
+}

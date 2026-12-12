@@ -35,6 +35,10 @@
   the old public_html back in Files" promised what Files cannot do for a
   replaced folder or changed permissions.
 
+## [0.3.0] - 2026-12-12
+
+### Changed
+
 - The DNS help says that this server serves websites over IPv4 only: a
   domain needs its A record, and an AAAA record (IPv6) must be removed,
   or visitors on IPv6 may reach another server or fail to connect. It
@@ -46,8 +50,8 @@
   their count. When the panel's recorded address is IPv6, no website is
   reached at it: the card lists A records with no value, Check now shows
   "Cannot be compared" instead of a green "Points here", and both say
-  why, giving an admin the installer's command with the server's public
-  IPv4 address and telling a customer to ask their host.
+  why, telling an admin to run `install.sh` again with the server's
+  public IPv4 address and a customer to ask their host.
   Why: OpenLiteSpeed listens on 80 and 443 on IPv4 only, on purpose (an
   IPv6 listener sees IPv4 visitors as `::ffff:` addresses that a
   folder's deny list misses), so an AAAA record pointing here sent IPv6

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
 ### Changed
 
 - The DNS help says that this server serves websites over IPv4 only: a

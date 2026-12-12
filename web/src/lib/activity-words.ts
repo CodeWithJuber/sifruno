@@ -57,6 +57,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-website-file": "Deleted a file or folder in a website",
   "set-website-file-mode": "Changed a file's permissions in a website",
   "extract-website-archive": "Extracted an archive in a website",
+  "compress-website-files": "Compressed files in a website",
   "set-website-sftp-keys": "Changed the SFTP keys of a website",
   "set-website-cron": "Changed the cron jobs of a website",
   // Databases

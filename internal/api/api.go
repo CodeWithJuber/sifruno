@@ -66,6 +66,10 @@ type Options struct {
 	// PanelHosts are the panel's own --panel-host names, which no website
 	// may take as a domain.
 	PanelHosts []string
+	// PanelAddress is how people reach the panel, for Settings, Panel
+	// address (panel_address.go); its Let's Encrypt part is read at each
+	// request. Nil answers 503 on its route.
+	PanelAddress *PanelAddress
 	// ServerAddress is this server's public address (--dns-ip), which a
 	// website's domains point at. A website's page shows it only when it
 	// is one visitors can reach (websitePointTo).

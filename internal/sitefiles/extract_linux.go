@@ -45,9 +45,12 @@ import (
 // does not read (not_archive); in a folder that is already there, any name
 // the archive would write over that is a link (is_link), of the other kind
 // (is_a_folder, not_a_folder, not_a_file), or a file while Overwrite is
-// off (exists), and any folder the archive adds names to that the user may
-// not write (permission); and less free room on the destination's disk,
-// for the user, than the archive unpacks to and a margin (no_space). zip's
+// off (exists), and the folder itself, or any folder in it the archive
+// adds a name to or replaces a file in, that the user may not write
+// (permission: a folder the archive only goes through, all its names in
+// the archive being folders it has, need not be writable); and less free
+// room on the destination's disk, for the user, than the archive unpacks
+// to and a margin (no_space). zip's
 // directory gives all of this up front; a tar is read twice, once to check
 // and once to write, and the second read must match the first (changed).
 //
@@ -349,8 +352,15 @@ func (s *server) extract(r Request, names, to []string) error {
 	}
 	code := x.check()
 	if code == "" && x.existing {
+		// The hidden folder is made in the destination, so the user must
+		// be able to write it whatever the archive puts in it.
+		if err := writable(x.dest); err != nil {
+			code = errorCode(err)
+		}
+	}
+	if code == "" && x.existing {
 		var conflicts int
-		if conflicts, code = precheck(x.dest, x.plan.root); code == "" && conflicts > 0 && !r.Overwrite {
+		if conflicts, code = precheck(x.dest, x.plan.root, r.Overwrite); code == "" && conflicts > 0 && !r.Overwrite {
 			code = ErrExists
 		}
 	}
@@ -626,14 +636,22 @@ func (x *extractor) checkTar() string {
 
 // precheck walks the tree against a destination that is there already,
 // without writing: a link, or a name of the other kind, in the archive's
-// way refuses the extract, and so does a folder the archive adds names to
-// that the user may not write; it counts the files the archive would
-// replace.
-func precheck(dst int, n *node) (int, string) {
-	if len(n.names) > 0 {
-		if err := writable(dst); err != nil {
-			return 0, errorCode(err)
+// way refuses the extract, and so does a folder the user may not write
+// that the archive adds a name to, or replaces a file in (overwrite). A
+// folder whose names in the archive are all folders it has already gets
+// no name of its own: the merge only goes through it, so it need not be
+// writable. precheck counts the files the archive would replace.
+func precheck(dst int, n *node, overwrite bool) (int, string) {
+	checked := false
+	changes := func() string {
+		if checked {
+			return ""
 		}
+		checked = true
+		if err := writable(dst); err != nil {
+			return errorCode(err)
+		}
+		return ""
 	}
 	conflicts := 0
 	for _, name := range n.names {
@@ -641,6 +659,9 @@ func precheck(dst int, n *node) (int, string) {
 		var st unix.Stat_t
 		err := unix.Fstatat(dst, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 		if errors.Is(err, unix.ENOENT) {
+			if code := changes(); code != "" {
+				return 0, code
+			}
 			continue
 		}
 		if err != nil {
@@ -657,7 +678,7 @@ func precheck(dst int, n *node) (int, string) {
 			if err != nil {
 				return 0, classify(dst, name, err)
 			}
-			k, code := precheck(fd, c)
+			k, code := precheck(fd, c, overwrite)
 			unix.Close(fd)
 			if code != "" {
 				return 0, code
@@ -668,6 +689,11 @@ func precheck(dst int, n *node) (int, string) {
 				return 0, ErrNotAFolder
 			}
 			conflicts++
+			if overwrite {
+				if code := changes(); code != "" {
+					return 0, code
+				}
+			}
 		default:
 			if c.folder {
 				return 0, ErrNotAFolder

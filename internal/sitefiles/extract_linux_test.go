@@ -846,6 +846,57 @@ func TestExtractTellsAPermissionFailureFromAChange(t *testing.T) {
 	}
 }
 
+// TestExtractAsksForWriteOnlyWhereItAddsOrReplaces: a folder already there
+// whose names in the archive are all folders that are there too gets no
+// name of its own, so the site's user need not be able to write it; a
+// folder under it that gets a new name must be. A file already there in a
+// folder the user may not write is refused as exists without replacing,
+// as anywhere, and as permission with it. The destination itself must
+// always take names: the hidden folder is made in it. Root writes
+// anywhere, so this runs as an ordinary user (as CI does).
+func TestExtractAsksForWriteOnlyWhereItAddsOrReplaces(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores permission bits")
+	}
+	dir, home := newHome(t)
+	site := filepath.Join(dir, "site")
+	sub, b := filepath.Join(site, "sub"), filepath.Join(site, "sub", "b")
+	write(t, filepath.Join(b, "old.txt"), "old", 0o644)
+	write(t, filepath.Join(dir, "a.zip"), string(makeZip(t, []item{{name: "sub/", mode: fs.ModeDir | 0o755}, {name: "sub/b/c.txt", body: "c"}})), 0o644)
+	write(t, filepath.Join(dir, "r.zip"), string(makeZip(t, []item{{name: "sub/b/old.txt", body: "new"}})), 0o644)
+	t.Cleanup(func() { os.Chmod(site, 0o755); os.Chmod(sub, 0o755); os.Chmod(b, 0o755) })
+
+	// sub only leads to sub/b, which is there: the extract adds nothing
+	// to sub.
+	os.Chmod(sub, 0o555)
+	wantResult(t, extract(t, home, "a.zip", "site", false), ExtractResult{Files: 1, Bytes: 1})
+	if readFile(t, filepath.Join(b, "c.txt")) != "c" {
+		t.Fatal("c.txt was not put in place")
+	}
+	os.Remove(filepath.Join(b, "c.txt"))
+
+	// sub/b gets c.txt, a new name: it must take it.
+	os.Chmod(b, 0o555)
+	wantError(t, extract(t, home, "a.zip", "site", false), ErrPermission)
+
+	// A file there already, in a folder the user may not write.
+	wantError(t, extract(t, home, "r.zip", "site", false), ErrExists)
+	wantError(t, extract(t, home, "r.zip", "site", true), ErrPermission)
+	if readFile(t, filepath.Join(b, "old.txt")) != "old" {
+		t.Fatal("a file in a folder the user may not write was replaced")
+	}
+
+	// The destination, read-only, though the archive adds nothing at its
+	// top: the hidden folder goes in it.
+	os.Chmod(b, 0o755)
+	os.Chmod(sub, 0o755)
+	os.Chmod(site, 0o555)
+	wantError(t, extract(t, home, "a.zip", "site", false), ErrPermission)
+	os.Chmod(site, 0o755)
+	sameTree(t, site, "sub folder rwxr-xr-x", "sub/b folder rwxr-xr-x", "sub/b/old.txt file rw-r--r--")
+	noTemporaries(t, site)
+}
+
 // TestExtractChecksTheFreeSpaceFirst: the destination's filesystem must
 // have room, for the site's user (Bavail), for what the archive unpacks to
 // and a margin; without it the extract is refused as no_space before

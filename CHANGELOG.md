@@ -126,6 +126,22 @@
   above the list. A partly deleted website gets no mark. Customers, and
   admins viewing as a customer, never see the admin's moves.
 
+- A move's own page no longer offers Compare again, Accept the
+  differences or Mark ready for Cutover when they cannot apply. When the
+  website the move made was deleted since, the page says so, when, why
+  its last steps no longer apply and what to do next (start a new move),
+  with the job and the server's 409 under Technical details. When it was
+  partly deleted (its hosting account is gone), the page says so and
+  links to the website's page to delete the rest; it reads the website
+  once, only for a move a delete was asked for. While a copied move still
+  runs its own last steps (its comparison, then removing its key or the
+  uploaded backup file), the page says which step runs and that the
+  actions come once every step has ended, and reads the move again by
+  itself until then. A failed move's key removal reads in progress
+  instead of "Stopped". In the list of several websites being moved, a
+  failed move that the server is still undoing reads Failed, and the next
+  website still waits for the server.
+
 - When the moves cannot be read, both pages say why and what to do next:
   after a panel restart, a move that was running has stopped; when
   website creation is not set up, no move can start. The Move page keeps

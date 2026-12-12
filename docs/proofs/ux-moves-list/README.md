@@ -93,10 +93,11 @@ container on main too); `npm run panel:build`; and the Python suites.
 - The move's own page reads the job through `getWebsiteJob`, which does
   not carry `removed_at`, so a deleted website's move page still offers
   the Cutover actions (the server answers 409). A partly deleted
-  website's move still offers its last steps.
+  website's move still offers its last steps. (Built since:
+  move-page-followups, `docs/proofs/move-page-followups/`.)
 - The running-move line in the queue (`queueLine` in
   `web/src/lib/move-queue.ts`) still says "Copying" for a failed move the
-  server is still undoing.
+  server is still undoing. (Built since: move-page-followups.)
 - Not run: the AlmaLinux 9 dev VM (the OpenSandbox expired on
   2026-12-09), a real move between two servers, `brand:check`, and a
   person's review.

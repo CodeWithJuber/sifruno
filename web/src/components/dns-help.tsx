@@ -80,7 +80,7 @@ function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: s
     try {
       const check = await checkDns(accountId, { signal: controller.signal });
       setAnswer({ accountId, check });
-      setSaid(checkSummary(check.names));
+      setSaid(checkSummary(check.names, check.point_to));
     } catch (error) {
       if (controller.signal.aborted) return;
       setProblem(problemFrom(error, whatFailed, !admin, hostName));
@@ -130,7 +130,7 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
         return <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
           <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
             <dt className="text-muted-foreground">Type</dt>
-            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>
+            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span></dd>
             <dt className="text-muted-foreground">Name</dt>
             <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
             <dt className="text-muted-foreground">Value</dt>

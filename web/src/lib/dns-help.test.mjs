@@ -1,6 +1,7 @@
 // The words of "Point a domain at this server" in every state: the address
-// known (IPv4, IPv6), not known, not read, being read; a customer and an
-// admin; a host with a name and without; a domain with www and without.
+// known (IPv4; IPv6, which no website is served on), not known, not read,
+// being read; a customer and an admin; a host with a name and without; a
+// domain with www and without.
 // Also holds the card to the Email page's reviewed advice and to the Go
 // rule for the address. No browser, no server.
 import assert from "node:assert/strict";
@@ -21,14 +22,23 @@ const loading = { state: "loading" };
 
 const whereOne = "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
 const whereTwo = "Set these records where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
-const otherAAAA = "If there is also an AAAA record (IPv6) with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.";
-const otherA = "If there is also an A record (IPv4) with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.";
-// With an A record to set: websites are served over IPv4 only (the web
-// server's listeners are IPv4: internal/hostaccounts/web.go webServer, and
-// why in internal/olsweb/access.go checkFolderListeners), so an AAAA record
-// for the name sends visitors on IPv6 elsewhere, or nowhere.
-const ipv4OnlyOne = "This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect.";
-const ipv4OnlyTwo = "This server serves websites over IPv4 only, so the A records are all you need. If either name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect.";
+// Websites are served over IPv4 only (the web server's listeners are IPv4:
+// internal/hostaccounts/web.go webServer, and why in
+// internal/olsweb/access.go checkFolderListeners), so an AAAA record for
+// the name can send visitors on IPv6 elsewhere, or nowhere. Browsers fall
+// back to IPv4, so the words say "may". The record to set is always an A
+// record, so the card says so whatever it knows of the address.
+const ipv4OnlyOne = "This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.";
+const ipv4OnlyTwo = "This server serves websites over IPv4 only, so the A records are all you need. If either name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.";
+// The words the card gave before, which told people to point an AAAA
+// record here, or offered one for an IPv6 address.
+const oldWords = /point it here too|AAAA for an IPv6 address|an A record \(IPv4\) with the same name|reach another server or cannot connect/;
+// This server's recorded address is IPv6 (installed with an IPv6
+// --public-ip before the installer refused one; websitePointTo still sends
+// it as AAAA): no record with it reaches a website here, so the card shows
+// no value and says why, and how to set the IPv4 address.
+const ipv6Admin = { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." };
+const ipv6Customer = (host = "your host", start = "Your host") => ({ why: `${start} has not set this server's IPv4 address, so the panel cannot show the value to enter.`, next: `Ask ${host} for the address to use.` });
 // Words a customer, who also sees the card, must not be given: the
 // server's own options, commands or installer.
 const serverWords = /install|--[a-z]|\bflags?\b|\boptions?\b|command|as root|on the server|whoever runs/i;
@@ -78,29 +88,54 @@ test("the address known, IPv4: the card says websites are served over IPv4 only,
   }
 });
 
-test("the address known, IPv6: AAAA records, and the A record is the other type", () => {
-  const view = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address: v6, admin: false });
-  assert.deepEqual(view.records, [{ type: "AAAA", name: "example.com", value: "2001:db8::10" }, { type: "AAAA", name: "www.example.com", value: "2001:db8::10" }]);
-  assert.equal(view.otherType, otherA);
-  // No IPv4-only line with an AAAA record to set (an admin gave an IPv6
-  // public address): the card is as it was.
-  assert.doesNotMatch(JSON.stringify(view), /IPv4 only/);
-  assert.equal(view.address, undefined);
+// Finding 1 of the IPv4-only review: with an IPv6 address recorded, the
+// card listed AAAA records with it and told people to remove the A record,
+// which sent every visitor to an address no website is served on. The API
+// still sends that address as AAAA (websitePointTo, which a move's cutover
+// also uses, is left as it is), so the card says what is wrong instead:
+// A records with no value, the IPv4-only line, and why there is no value,
+// with the admin's step, or a customer's, in a customer's words.
+test("the address known, IPv6: no AAAA record and no value; the card says why, and who sets the IPv4 address", () => {
+  for (const hostName of [undefined, "HostLelo"]) for (const [names, line] of [[[], ipv4OnlyOne], [["www.example.com"], ipv4OnlyTwo]]) {
+    const admin = dns.dnsHelp({ domain: "example.com", names, address: v6, admin: true, hostName });
+    assert.deepEqual(admin.records, names.length ? [{ type: "A", name: "example.com" }, { type: "A", name: "www.example.com" }] : [{ type: "A", name: "example.com" }]);
+    assert.equal(admin.otherType, line);
+    assert.deepEqual(admin.address, ipv6Admin);
+    assert.equal(admin.where, names.length ? whereTwo : whereOne);
+    const customer = dns.dnsHelp({ domain: "example.com", names, address: v6, admin: false, hostName });
+    assert.deepEqual(customer.records, admin.records);
+    assert.equal(customer.otherType, line);
+    assert.deepEqual(customer.address, hostName ? ipv6Customer("HostLelo (your host)", "HostLelo (your host)") : ipv6Customer());
+    for (const view of [admin, customer]) {
+      const text = JSON.stringify(view);
+      assert.doesNotMatch(text, /"AAAA"|2001:db8::10/, "no AAAA record and not the IPv6 address");
+      assert.doesNotMatch(text, oldWords);
+      assert.doesNotMatch(text, /remove the A record|an A record \(IPv4\)/i, "nobody is told to remove the A record");
+    }
+    // A customer is never sent to the server or the installer.
+    assert.doesNotMatch(JSON.stringify(customer), serverWords);
+  }
+  assert.deepEqual(dns.addressProblem(v6, true), ipv6Admin);
+  assert.deepEqual(dns.addressProblem(v6, false, "HostLelo"), ipv6Customer("HostLelo (your host)", "HostLelo (your host)"));
 });
 
-test("the address not known: no value, the type says what IPv6 takes, and who can fix it", () => {
+// Without the address the record to set is still an A record: websites
+// are served over IPv4 only, so the card no longer offers AAAA for an IPv6
+// address, and the admin's step asks for the IPv4 address.
+test("the address not known: an A record with no value, IPv4 words, and who can fix it", () => {
   const customer = dns.dnsHelp({ domain: "example.com", names: [], address: unknown, admin: false });
-  assert.deepEqual(customer.records, [{ type: "A", typeNote: "AAAA for an IPv6 address", name: "example.com" }]);
-  assert.equal(dns.unknownValue, "This server's public address");
-  // Without the address the card cannot tell the record type, so it keeps
-  // its words about the other type.
-  assert.equal(customer.otherType, otherAAAA);
-  assert.deepEqual(customer.address, { why: "The panel does not know this server's public address, so it cannot show the value to enter.", next: "Ask your host for the address to use." });
+  assert.deepEqual(customer.records, [{ type: "A", name: "example.com" }]);
+  assert.equal(dns.unknownValue, "This server's public IPv4 address");
+  assert.equal(dns.unknownTypeNote, undefined, "no note offers AAAA");
+  assert.equal(customer.otherType, ipv4OnlyOne);
+  assert.deepEqual(customer.address, { why: "The panel does not know this server's public IPv4 address, so it cannot show the value to enter.", next: "Ask your host for the address to use." });
   const named = dns.dnsHelp({ domain: "example.com", names: [], address: unknown, admin: false, hostName: "HostLelo" });
   assert.equal(named.address.next, "Ask HostLelo (your host) for the address to use.");
   const admin = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address: unknown, admin: true, hostName: "HostLelo" });
-  assert.equal(admin.records.length, 2);
-  assert.deepEqual(admin.address, { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and the address visitors reach this server at, such as --public-ip 203.0.113.10." });
+  assert.deepEqual(admin.records, [{ type: "A", name: "example.com" }, { type: "A", name: "www.example.com" }]);
+  assert.equal(admin.otherType, ipv4OnlyTwo);
+  assert.deepEqual(admin.address, { why: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." });
+  for (const view of [customer, named, admin]) assert.doesNotMatch(JSON.stringify(view), oldWords);
   // A customer is never sent to the server or to install.sh.
   for (const hostName of [undefined, "HostLelo"]) {
     const text = JSON.stringify(dns.dnsHelp({ domain: "example.com", address: unknown, admin: false, hostName }));
@@ -109,6 +144,13 @@ test("the address not known: no value, the type says what IPv6 takes, and who ca
 });
 
 test("the address not read, or being read", () => {
+  // The record and the line about AAAA records are the same as without it.
+  for (const address of [unread, loading]) for (const admin of [false, true]) {
+    const view = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address, admin });
+    assert.deepEqual(view.records, [{ type: "A", name: "example.com" }, { type: "A", name: "www.example.com" }]);
+    assert.equal(view.otherType, ipv4OnlyTwo);
+    assert.doesNotMatch(JSON.stringify(view), oldWords);
+  }
   assert.deepEqual(dns.addressProblem(unread, true), { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." });
   assert.deepEqual(dns.addressProblem(unread, false), { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." });
   assert.deepEqual(dns.addressProblem(loading, true), { why: "Reading this server's address…", next: "" });
@@ -279,6 +321,17 @@ test("renewal missed: without this server's address, the step says why the recor
   assert.doesNotMatch(all(customer), /journalctl|on the server|as root|install\.sh|\blog\b/i);
 });
 
+// With an IPv6 address recorded, the record below has no value either: the
+// step says why in the card's own words.
+test("renewal missed: with an IPv6 address recorded, the step says why the record has no value", () => {
+  const admin = notice({ canCheck: false, address: v6 });
+  assert.equal(dns.plain(admin.next), `Next step: check that example.com points at this server. ${ipv6Admin.why} ${ipv6Admin.next}`);
+  const customer = notice({ canCheck: false, address: v6, admin: false, hostName: "HostLelo" });
+  const words = ipv6Customer("HostLelo (your host)", "HostLelo (your host)");
+  assert.equal(dns.plain(customer.next), `Next step: check that example.com points at this server. ${words.why} ${words.next}`);
+  assert.doesNotMatch(all(customer), /journalctl|on the server|as root|install\.sh|\blog\b/i);
+});
+
 // Finding 1: with no certificate manager (installed without --acme-email)
 // the panel never renews; the read says so only through an alias's https
 // "off" (websiteAliases in internal/api/websites_domains.go).
@@ -435,13 +488,18 @@ test("the address rule is the API's: the panel shows only what the server sent",
   const go = readFileSync(new URL("../../../internal/api/websites_domains.go", import.meta.url), "utf8");
   assert.match(go, /json:"type" enum:"A,AAAA"/);
   assert.match(go, /json:"address"/);
-  // dnsType in migrate.go: AAAA for an address with a colon, as the card says.
+  // An IPv6 address the panel was given still comes as AAAA (websitePointTo;
+  // a move's cutover names AAAA for it too, dnsType in migrate.go). The Go
+  // side is left as it is, so the card shows the problem (above).
+  assert.match(go, /return &WebsitePointTo\{Type: "AAAA", Address: a\.String\(\)\}/);
   const migrate = readFileSync(new URL("../../../internal/wizard/migrate.go", import.meta.url), "utf8");
   assert.match(migrate, /if strings\.Contains\(address, ":"\) \{\n\t\treturn "AAAA"/);
   // How an admin sets it: the installer's --public-ip becomes --dns-ip.
   const install = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
   assert.match(install, /remote="\$remote --dns-ip \$PUBLIC_IP"/);
   assert.match(install, /run install\.sh again with --public-ip ADDR/);
+  // The installer now refuses an IPv6 --public-ip, so the steps ask for IPv4.
+  assert.match(install, /die "--public-ip is an IPv6 address: \$PUBLIC_IP"/);
 });
 
 // ---- Check now ----------------------------------------------------------------
@@ -461,6 +519,12 @@ const partlyBoth = { name: "example.com", state: "partly_here", addresses: ["198
 const partlyTwoV6 = { name: "example.com", state: "partly_here", addresses: ["203.0.113.10", "2001:db8::98", "2001:db8::99"] };
 const elsewhereV6 = { name: "www.example.com", state: "points_elsewhere", addresses: ["2001:db8::99"] };
 const elsewhereBoth = { name: "www.example.com", state: "points_elsewhere", addresses: ["198.51.100.7", "2001:db8::99"] };
+const partlyBothPlural = { name: "example.com", state: "partly_here", addresses: ["198.51.100.7", "198.51.100.8", "203.0.113.10", "2001:db8::98", "2001:db8::99"] };
+const elsewhereBothPlural = { name: "www.example.com", state: "points_elsewhere", addresses: ["198.51.100.7", "198.51.100.8", "2001:db8::98", "2001:db8::99"] };
+// Answers to a check against this server's recorded IPv6 address.
+const here6 = { name: "example.com", state: "points_here", addresses: ["2001:db8::10"] };
+const partly6 = { name: "example.com", state: "partly_here", addresses: ["203.0.113.7", "2001:db8::10"] };
+const elsewhere6 = { name: "www.example.com", state: "points_elsewhere", addresses: ["203.0.113.7"] };
 const partlyWords = { why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." };
 const elsewhereWords = { why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." };
 const result = (name, words) => ({ tone: "warning", label: name.state === "partly_here" ? "Points here and somewhere else" : "Points somewhere else", addressesLead: "DNS gave:", addresses: name.addresses, ...words });
@@ -477,32 +541,40 @@ test("check now: each state, in words, beside its record", () => {
 // An AAAA record cannot hold this server's IPv4 address, so "change them to
 // this server's address" cannot be done for it. Websites are served over
 // IPv4 only, so with an A record to set, an IPv6 address DNS gave sends
-// visitors on IPv6 there: the step is to remove the AAAA record. Other IPv4
-// addresses keep their own step. The server lists IPv4 first, so a list
-// with no IPv4 address means the name has no A record.
+// visitors on IPv6 there: the step is to remove the AAAA record. Browsers
+// fall back to IPv4, so they "may not" reach the website. Other IPv4
+// addresses keep their own step, "A record" or "A records" by their count
+// (finding 5). The server lists IPv4 first, so a list with no IPv4 address
+// means the name has no A record.
 test("check now: an AAAA record beside an A record: visitors on IPv6 go there, and the step is to remove it", () => {
   for (const admin of [false, true]) for (const hostName of [undefined, "HostLelo"]) {
     assert.deepEqual(dns.checkResult(partly, admin, hostName, ours), result(partly, {
-      why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they do not reach the website here.",
+      why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they may not reach the website here.",
       next: "Remove the AAAA record for this name where you manage the domain's DNS.",
     }));
     assert.deepEqual(dns.checkResult(partlyTwoV6, admin, hostName, ours), result(partlyTwoV6, {
-      why: "Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only, so they do not reach the website here.",
+      why: "Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only, so they may not reach the website here.",
       next: "Remove the AAAA records for this name where you manage the domain's DNS.",
     }));
     assert.deepEqual(dns.checkResult(partlyBoth, admin, hostName, ours), result(partlyBoth, {
       why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only.",
-      next: "Remove the AAAA record for this name. Remove the A records that give another address too, or change them to this server's address.",
+      next: "Remove the AAAA record for this name. Remove the A record that gives another address too, or change it to this server's address.",
     }));
-    assert.deepEqual(dns.checkResult({ ...partlyBoth, addresses: ["198.51.100.7", "198.51.100.8", "203.0.113.10", "2001:db8::99"] }, admin, hostName, ours).why,
-      "It has this server's address and other IPv4 addresses, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only.");
+    assert.deepEqual(dns.checkResult(partlyBothPlural, admin, hostName, ours), result(partlyBothPlural, {
+      why: "It has this server's address and other IPv4 addresses, so some visitors still reach another server. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only.",
+      next: "Remove the AAAA records for this name. Remove the A records that give another address too, or change them to this server's address.",
+    }));
     assert.deepEqual(dns.checkResult(elsewhereV6, admin, hostName, ours), result(elsewhereV6, {
       why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only.",
       next: "Add the A record shown above, and remove the AAAA record.",
     }));
     assert.deepEqual(dns.checkResult(elsewhereBoth, admin, hostName, ours), result(elsewhereBoth, {
       why: "Its address is not this server's. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only.",
-      next: "Set the record shown above, and remove or change the A records that give another address. Remove the AAAA record too.",
+      next: "Set the record shown above, and remove or change the A record that gives another address. Remove the AAAA record too.",
+    }));
+    assert.deepEqual(dns.checkResult(elsewhereBothPlural, admin, hostName, ours), result(elsewhereBothPlural, {
+      why: "Its address is not this server's. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only.",
+      next: "Set the record shown above, and remove or change the A records that give another address. Remove the AAAA records too.",
     }));
     // Other IPv4 addresses only: the words as they were.
     assert.deepEqual(dns.checkResult(partlyV4, admin, hostName, ours), result(partlyV4, partlyWords));
@@ -513,22 +585,45 @@ test("check now: an AAAA record beside an A record: visitors on IPv6 go there, a
   assert.deepEqual(dns.checkResult(here, false, undefined, ours), { tone: "success", label: "Points here", addressesLead: "", addresses: [], why: "", next: "" });
 });
 
-// An admin who gave an IPv6 public address gets AAAA records to set; the
-// IPv4-only words are for an A record only, so the words stay as they were.
-// Without the address compared with, the same.
-test("check now: with an AAAA record to set, or no address to compare with, the words are as they were", () => {
-  const partly6 = { name: "example.com", state: "partly_here", addresses: ["203.0.113.7", "2001:db8::10"] };
-  const elsewhere6 = { name: "example.com", state: "points_elsewhere", addresses: ["2001:db8::99"] };
-  assert.deepEqual(dns.checkResult(partly6, true, undefined, ours6), result(partly6, partlyWords));
-  assert.deepEqual(dns.checkResult(elsewhere6, true, undefined, ours6), result(elsewhere6, elsewhereWords));
+// Without the address compared with, the words are as they were.
+test("check now: with no address to compare with, the words are as they were", () => {
   assert.deepEqual(dns.checkResult(partly, true), result(partly, partlyWords));
   assert.deepEqual(dns.checkResult(elsewhereV6, false), result(elsewhereV6, elsewhereWords));
+});
+
+// Finding 1: with an IPv6 address recorded the server compares DNS with an
+// address no website is served on, and the panel has no IPv4 address, so
+// no answer can say the name points here. "Points here" was green for a
+// name whose AAAA record held that IPv6 address. Now a name with addresses
+// says the panel cannot tell, a name with none has no record yet, and both
+// give the card's next step. A lookup that failed keeps its own words.
+const cannotWhy = { admin: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here.",
+  customer: (start = "Your host") => `${start} has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here.` };
+test("check now: with an IPv6 address recorded, nothing says points here; each name says the panel cannot tell, with the card's next step", () => {
+  for (const name of [here6, partly6, elsewhere6]) {
+    const admin = dns.checkResult(name, true, "HostLelo", ours6);
+    assert.deepEqual(admin, { tone: "neutral", label: "Cannot be compared", addressesLead: "DNS gave:", addresses: name.addresses, why: cannotWhy.admin, next: ipv6Admin.next }, name.state);
+    const customer = dns.checkResult(name, false, "HostLelo", ours6);
+    assert.deepEqual(customer, { tone: "neutral", label: "Cannot be compared", addressesLead: "DNS gave:", addresses: name.addresses, why: cannotWhy.customer("HostLelo (your host)"), next: "Ask HostLelo (your host) for the address to use." }, name.state);
+    assert.equal(dns.checkResult(name, false, undefined, ours6).why, cannotWhy.customer());
+    for (const result of [admin, customer]) assert.notEqual(result.tone, "success");
+  }
+  assert.deepEqual(dns.checkResult(none, true, undefined, ours6), { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next: ipv6Admin.next });
+  assert.deepEqual(dns.checkResult(none, false, undefined, ours6), { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next: "Ask your host for the address to use." });
+  assert.deepEqual(dns.checkResult(timedOut, true, undefined, ours6), dns.checkResult(timedOut, true));
+  // What the live region says: no "Points here" either.
+  assert.equal(dns.checkSummary([here6, none], ours6), "Checked just now from this server. example.com: Cannot be compared. www.example.com: No record yet.");
+  assert.equal(dns.checkSummary([here], ours), "Checked just now from this server. example.com: Points here.");
 });
 
 test("check now: the record line is given the address the server compared with", () => {
   const card = read("../components/dns-help.tsx");
   assert.match(card, /checkResult\(name, admin, hostName, pointTo\)/);
   assert.match(card, /<CheckedLine name=\{answer\} pointTo=\{dns\.check\.point_to\}/);
+  // The live region too, so it never says "Points here" for an IPv6 address.
+  assert.match(card, /setSaid\(checkSummary\(check\.names, check\.point_to\)\)/);
+  // No type note offers AAAA.
+  assert.doesNotMatch(card, /typeNote/);
 });
 
 // What the words above rely on, from internal/api/dns_check.go: a name
@@ -553,7 +648,7 @@ test("check now: a name that could not be checked says why; the admin checks the
   assert.equal(dns.checkResult(failed, false, "HostLelo").next, "Check again in a minute. If it keeps failing, contact HostLelo (your host).");
   assert.equal(dns.checkResult(failed, false).technical, failed.technical);
   // A customer is never sent to the server.
-  for (const name of [here, partly, partlyV4, partlyBoth, partlyTwoV6, elsewhere, elsewhereV6, elsewhereBoth, none, timedOut, failed]) {
+  for (const name of [here, partly, partlyV4, partlyBoth, partlyBothPlural, partlyTwoV6, elsewhere, elsewhereV6, elsewhereBoth, elsewhereBothPlural, here6, partly6, elsewhere6, none, timedOut, failed]) {
     for (const hostName of [undefined, "HostLelo"]) for (const pointTo of [undefined, ours, ours6]) {
       const result = dns.checkResult(name, false, hostName, pointTo);
       assert.doesNotMatch(`${result.label} ${result.why} ${result.next}`, /resolv\.conf|install\.sh|--public-ip|--dns-ip|as root|whoever runs|on the server/i, name.state);
@@ -577,13 +672,16 @@ test("check now: what the live region says, when and from where, and why not yet
 
 test("check now: the words follow the glossary and keep the server's parts under Technical details", () => {
   const sentences = [dns.checkIntro, dns.checkNamesChanged, dns.checkedWhen("14:05"), dns.checkTiming([here]), dns.checkTiming([none]), dns.checkSummary([here, elsewhere, none, timedOut])];
-  for (const name of [here, partly, partlyV4, partlyBoth, partlyTwoV6, elsewhere, elsewhereV6, elsewhereBoth, none, timedOut, failed]) {
-    for (const pointTo of [undefined, ours, ours6]) {
-      const result = dns.checkResult(name, false, "HostLelo", pointTo);
+  for (const name of [here, partly, partlyV4, partlyBoth, partlyBothPlural, partlyTwoV6, elsewhere, elsewhereV6, elsewhereBoth, elsewhereBothPlural, here6, partly6, elsewhere6, none, timedOut, failed]) {
+    for (const pointTo of [undefined, ours, ours6]) for (const admin of [false, true]) {
+      const result = dns.checkResult(name, admin, "HostLelo", pointTo);
       sentences.push(result.label, result.why, result.next);
     }
   }
-  for (const names of [[], ["www.example.com"]]) sentences.push(dns.dnsHelp({ domain: "example.com", names, address: v4, admin: false }).otherType);
+  for (const address of [v4, v6, unknown, unread]) for (const admin of [false, true]) for (const names of [[], ["www.example.com"]]) {
+    const view = dns.dnsHelp({ domain: "example.com", names, address, admin, hostName: "HostLelo" });
+    sentences.push(view.otherType, view.address?.why, view.address?.next, dns.unknownValue);
+  }
   for (const text of sentences.filter(Boolean)) {
     // GLOSSARY: Website, not site; Your host, not whoever runs this server.
     assert.doesNotMatch(text, /\bsites?\b|whoever runs this server|hosting provider/i, text);

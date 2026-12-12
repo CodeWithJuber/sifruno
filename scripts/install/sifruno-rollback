@@ -1,0 +1,293 @@
+#!/usr/bin/bash
+# Also sourced by the verified installer, which holds the same lock through
+# the end of the update. Never take destinations or commands from a manifest.
+readonly RB_STORE=/var/lib/sifruno-rollback
+readonly RB_BIN=/usr/local/lib/sifruno/bin
+readonly RB_UI=/usr/local/lib/sifruno/ui
+readonly RB_PANEL=sifruno.service RB_BROKER=sifruno-broker.service
+readonly RB_OPTIONS=/etc/sifruno/install-options
+readonly RB_FILES=("$RB_BIN" "$RB_UI"
+  "/etc/systemd/system/$RB_PANEL" "/etc/systemd/system/$RB_BROKER" "$RB_OPTIONS")
+readonly RB_STATE=(/var/lib/sifpanel/state /var/lib/sifruno-broker)
+readonly RB_PATTERN='^[0-9]{8}-[0-9]{6}-[0-9]{9}$'
+
+rb_fail() {
+  printf 'sifruno-rollback: %s\n  Why: %s\n  What to do: %s\n' "$@" >&2
+  exit 1
+}
+
+rb_private() {
+  [[ ! -L "$1" && -d "$1" && $(/usr/bin/stat -c '%u:%g:%a' "$1") == 0:0:700 ]]
+}
+
+rb_lock() {
+  if [[ ! -e "$RB_STORE" ]]; then
+    /usr/bin/mkdir -m 0700 -- "$RB_STORE"
+  fi
+  rb_private "$RB_STORE" || rb_fail "Cannot keep a release." "The store is not private." "Check root ownership and mode 0700 on $RB_STORE."
+  exec 9<"$RB_STORE"
+  /usr/bin/flock -n 9 || rb_fail "Cannot continue." "Another installer or rollback holds the lock." "Wait for it to finish."
+}
+
+rb_names() {
+  local dir
+  for dir in "$RB_STORE"/*; do
+    [[ ${dir##*/} =~ $RB_PATTERN && -f "$dir/manifest" ]] || continue
+    rb_private "$dir" || continue
+    echo "${dir##*/}"
+  done
+}
+
+rb_prune() {
+  local names=() name count
+  mapfile -t names < <(rb_names)
+  count=${#names[@]}
+  for name in "${names[@]}"; do
+    (( count > 3 )) || break
+    # A clock adjustment must not discard the copy just made.
+    [[ $name != "$rb_name" ]] || continue
+    /usr/bin/rm -rf -- "${RB_STORE:?}/${name:?}"
+    count=$((count - 1))
+  done
+}
+
+rb_space() {
+  local needed free
+  needed="$(/usr/bin/du -scB1 -- "$@" | /usr/bin/tail -1)"
+  free="$(/usr/bin/df -B1 --output=avail "$RB_STORE" | /usr/bin/tail -1)"
+  (( free >= ${needed%%[[:space:]]*} + 1048576 )) ||
+    rb_fail "Cannot keep a release." "Not enough free space for the copy." "Free space or remove older kept releases in $RB_STORE."
+}
+
+rb_idle() {
+  local status
+  status="$(/usr/bin/systemctl show --property=ActiveState --value -- sifruno-update.service)" || status=unknown
+  # A transient unit disappears when it exits. Its status file may still
+  # say running after an interruption, just as the broker reports.
+  [[ $status == inactive || $status == failed ]] ||
+    rb_fail "Rollback refused." "An update is running or its status is unknown." "Check systemctl status sifruno-update.service and wait for the update to finish."
+}
+
+rb_record_services() {
+  local unit
+  rb_resume=()
+  rb_inactive=()
+  for unit in "$RB_BROKER" "$RB_PANEL"; do
+    if /usr/bin/systemctl is-active --quiet "$unit"; then
+      rb_resume+=("$unit")
+    elif [[ $? == 3 ]]; then
+      rb_inactive+=("$unit")
+    else
+      rb_fail "Cannot check $unit." "Service status is unknown." "Check systemctl status $unit before retrying."
+    fi
+  done
+}
+
+rb_snapshot() {
+  local path version sources=()
+  rb_name="$(/usr/bin/date -u +%Y%m%d-%H%M%S-%N)"
+  for path in "${RB_FILES[@]}" "${RB_STATE[@]}"; do
+    # Older installations predate the updater's options file.
+    [[ $path == "$RB_OPTIONS" && ! -e $path && ! -L $path ]] && continue
+    # step_programs can be interrupted between the two UI renames. Keep
+    # the survivors outside the list of complete, restorable releases.
+    if [[ $2 == rollback && $path == "$RB_UI" && ! -e $path && ! -L $path ]]; then
+      rb_name="partial-$rb_name"
+      continue
+    fi
+    [[ -e $path && ! -L $path ]] || rb_fail "Cannot copy $path." "Missing path or symbolic link." "Check the installed layout before retrying."
+    sources+=("$path")
+  done
+  rb_space "${sources[@]}"
+  version="$("$RB_BIN/sifruno" --version)" || version=unknown
+  rb_record_services
+  rb_copy "$1" "$2" "$version" "${sources[@]}"
+  echo "Kept $version in $RB_STORE/$rb_name"
+  if [[ $rb_name == partial-* ]]; then echo "Missing UI: this partial copy is for manual recovery only."; fi
+}
+
+# bbolt databases and the broker journal must be copied with both writers
+# stopped. On update or copy failure resume only units that had been active.
+rb_copy() (
+  local target=$1 action=$2 version=$3 pending path resume=("${rb_resume[@]}")
+  shift 3
+  pending="$(/usr/bin/mktemp -d "$RB_STORE/.pending.XXXXXXXX")"
+  trap 'rb_copy_exit "$?" "$pending" "${resume[@]}"' EXIT
+  /usr/bin/systemctl stop "$RB_PANEL" "$RB_BROKER"
+  if [[ $action == rollback ]]; then rb_idle; fi
+  for path in "$@"; do
+    /usr/bin/cp -a -- "$path" "$pending/"
+  done
+  {
+    printf 'version=%s\ntarget=%s\nutc=%s\n' "$version" "$target" "$(/usr/bin/date -u +%FT%TZ)"
+    printf 'kept=%s\n' "$@"
+    if [[ $rb_name == partial-* ]]; then printf 'absent=%s\n' "$RB_UI"; fi
+    if [[ ! -e "$pending/install-options" ]]; then printf 'absent=%s\n' "$RB_OPTIONS"; fi
+  } > "$pending/manifest"
+  /usr/bin/mv -T -- "$pending" "$RB_STORE/$rb_name"
+  if [[ $action == rollback ]]; then resume=(); fi
+)
+
+rb_copy_exit() {
+  if (( $1 != 0 )); then
+    echo "Could not keep the release: stop or copy failed. Check the error above and free space in $RB_STORE before retrying." >&2
+    /usr/bin/rm -rf -- "${2:?}"
+  fi
+  shift 2
+  if (( $# )); then
+    /usr/bin/systemctl start "$@" || rb_fail "Could not resume Sifruno." "Service start failed." "Check journalctl -u $RB_PANEL -u $RB_BROKER."
+  fi
+}
+
+rb_list() {
+  local name
+  echo "NAME  SIZE  OLD VERSION  TIME (UTC)"
+  while read -r name; do
+    printf '%s  ' "$name"
+    /usr/bin/du -sh "$RB_STORE/$name" | /usr/bin/cut -f1 | /usr/bin/tr '\n' ' '
+    /usr/bin/awk '/^version=/{printf "%s  ", $0} /^utc=/{print}' "$RB_STORE/$name/manifest"
+  done < <(rb_names)
+  echo "Usage: sifruno-rollback [--dry-run] [--restore-state] NAME"
+  echo "Keeps this release, restores programs, UI, units and install options, then starts both services."
+  echo "Current state stays unless --restore-state discards later panel changes. Homes, websites, databases and mail stay."
+}
+
+rb_stage() {
+  local path=$1 source="$selected/${1##*/}" stage
+  stage="$(/usr/bin/mktemp -d "${path%/*}/.rollback.XXXXXXXX")"
+  stages+=("$stage")
+  if [[ -e $source ]]; then
+    /usr/bin/cp -a -- "$source" "$stage/new"
+    # The first kept version may predate this command. Keep undo available.
+    if [[ $path == "$RB_BIN" && ! -e "$stage/new/sifruno-rollback" ]]; then
+      /usr/bin/install -m 0755 -- "${BASH_SOURCE[0]}" "$stage/new/sifruno-rollback"
+    fi
+  fi
+}
+
+rb_swap() {
+  local path=$1 stage=$2
+  if [[ -e $path ]]; then
+    /usr/bin/mv -T -- "$path" "$stage/old"
+  else
+    : > "$stage/absent"
+  fi
+  if [[ -e $stage/new ]]; then
+    /usr/bin/mv -T -- "$stage/new" "$path"
+    if [[ -x /usr/sbin/selinuxenabled ]] && /usr/sbin/selinuxenabled; then
+      # install.sh's persistent fcontext rule gives bin and its files bin_t.
+      /usr/sbin/restorecon -RF "$path"
+    fi
+  fi
+}
+
+rb_reverse_swaps() {
+  local i path stage
+  for ((i=${#stages[@]}-1; i>=0; i--)); do
+    stage=${stages[i]}
+    path=${paths[i]}
+    if [[ -e $stage/old || -e $stage/absent ]]; then
+      if [[ -e $path ]]; then /usr/bin/mv -T -- "$path" "$stage/failed"; fi
+      if [[ -e $stage/old ]]; then /usr/bin/mv -T -- "$stage/old" "$path"; fi
+    fi
+    /usr/bin/rm -rf -- "$stage"
+  done
+}
+
+rb_restore_error() {
+  echo "Rollback failed during restore or startup. Check the error and journalctl -u $RB_PANEL -u $RB_BROKER. Recovery copy: $RB_STORE/$rb_name." >&2
+  # Once a writer starts it may already have committed new state.
+  if [[ $phase == running ]]; then
+    if (( ${#rb_inactive[@]} )); then /usr/bin/systemctl stop "${rb_inactive[@]}"; fi
+    if [[ $rb_name != partial-* ]]; then echo "Retry with $rb_name to go back." >&2; fi
+  else
+    # Cancel any pending Restart=on-failure before undoing the swaps.
+    if [[ $phase == start ]]; then /usr/bin/systemctl stop "$RB_BROKER"; fi
+    rb_reverse_swaps
+    if [[ $phase != swap ]]; then
+      /usr/bin/systemctl daemon-reload || echo "Could not reload the original units. Check systemd and retry daemon-reload." >&2
+    fi
+  fi
+  if (( ${#rb_resume[@]} )); then
+    /usr/bin/systemctl start "${rb_resume[@]}" || echo "Could not resume the original services. Check their journal." >&2
+  fi
+}
+
+rb_start() {
+  local attempt
+  phase=reload
+  /usr/bin/systemctl daemon-reload
+  phase=start
+  /usr/bin/systemctl start "$RB_BROKER"
+  phase=running
+  /usr/bin/rm -rf -- "${stages[@]}"
+  for ((attempt=0; attempt<120; attempt++)); do
+    if [[ -S /run/sifruno-broker/control.sock ]] && /usr/bin/systemctl is-active --quiet "$RB_BROKER"; then
+      break
+    fi
+    if /usr/bin/systemctl is-failed --quiet "$RB_BROKER"; then return 1; fi
+    /usr/bin/sleep 1
+  done
+  (( attempt < 120 )) || return 1
+  /usr/bin/systemctl start "$RB_PANEL"
+  for ((attempt=0; attempt<90; attempt++)); do
+    if /usr/bin/systemctl is-active --quiet "$RB_BROKER" &&
+       /usr/bin/systemctl is-active --quiet "$RB_PANEL" &&
+       /usr/bin/curl -q --noproxy '*' --max-time 2 -fsS -o /dev/null http://127.0.0.1:8080/ 2>/dev/null; then
+      return 0
+    fi
+    if /usr/bin/systemctl is-failed --quiet "$RB_PANEL"; then return 1; fi
+    /usr/bin/sleep 2
+  done
+  return 1
+}
+
+rb_restore() (
+  local path i stages=() phase=swap
+  rb_idle
+  rb_snapshot "rollback ${selected##*/}" rollback
+  trap rb_restore_error EXIT
+  for path in "${paths[@]}"; do rb_stage "$path"; done
+  for i in "${!stages[@]}"; do rb_swap "${paths[i]}" "${stages[i]}"; done
+  rb_start
+  trap - EXIT
+  # The target may be the oldest of three: prune only after using it.
+  rb_prune
+  echo "Restored ${selected##*/}. Both services are active and the panel answers on http://127.0.0.1:8080/."
+)
+
+rb_main() {
+  local dry=no state=no selected path paths=("${RB_FILES[@]}")
+  if [[ $EUID -ne 0 ]]; then rb_fail "Permission denied." "Recovery copies are private." "Run as root."; fi
+  if [[ -e $RB_STORE || -L $RB_STORE ]]; then
+    rb_private "$RB_STORE" || rb_fail "Unsafe store." "Not a private directory." "Check $RB_STORE ownership and permissions."
+  fi
+  if (( $# == 0 )); then rb_list; return; fi
+  if [[ $1 == --dry-run ]]; then dry=yes; shift; fi
+  if [[ ${1:-} == --restore-state ]]; then state=yes; shift; paths+=("${RB_STATE[@]}"); fi
+  if [[ $# != 1 || ! ${1:-} =~ $RB_PATTERN ]] || ! rb_private "$RB_STORE/$1" || [[ ! -f $RB_STORE/$1/manifest ]]; then
+    rb_fail "Unknown release." "Expected a kept release name." "Run sifruno-rollback without arguments to list names."
+  fi
+  selected="$RB_STORE/$1"
+  if [[ $dry == no ]]; then rb_lock; fi
+  for path in "${paths[@]}"; do
+    if [[ $path == "$RB_OPTIONS" ]] && /usr/bin/grep -Fxq "absent=$path" "$selected/manifest"; then continue; fi
+    if [[ ! -e "$selected/${path##*/}" || -L "$selected/${path##*/}" ]] ||
+       ! /usr/bin/grep -Fxq "kept=$path" "$selected/manifest"; then
+      rb_fail "Incomplete release." "Missing or invalid $path." "Choose another kept release."
+    fi
+  done
+  echo "Keep this release, stop Sifruno, restore programs, UI, units and options from $selected, then start and check both services."
+  if [[ $state == yes ]]; then
+    echo "WARNING: restoring state loses later panel changes. Linux users, homes and databases may no longer match the broker."
+  else
+    echo "Keep current panel and broker state."
+  fi
+  if [[ $dry == no ]]; then rb_restore; fi
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  set -euo pipefail
+  umask 077
+  rb_main "$@"
+fi

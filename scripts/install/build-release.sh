@@ -6,7 +6,7 @@
 #   artifacts/release/sifruno-linux-amd64.tar.gz.sha256
 #
 # The tarball unpacks to sifruno-linux-amd64/ with bin/ (sifruno, hostbroker,
-# hostsetup, panelctl, sifruno-files, and the updater sifruno-update with the
+# hostsetup, panelctl, sifruno-files, sifruno-rollback and sifruno-update with the
 # get.sh it runs), ui/ (the built panel), phpmyadmin/
 # (phpMyAdmin's configuration and sign-in script), install.sh and a
 # SHA256SUMS of those files. Set SIFRUNO_RELEASE_OUT to write somewhere else.
@@ -87,9 +87,8 @@ echo "Building the panel UI"
 [ -f "$REPO/web/dist/index.html" ] || die "npm run panel:build left no web/dist/index.html"
 cp -R -- "$REPO/web/dist" "$root/ui"
 cp -- "$HERE/install.sh" "$root/install.sh"
-# The panel's updater (scripts/install/sifruno-update) and the one-line
-# installer it runs; install.sh installs both next to the programs.
-cp -- "$HERE/sifruno-update" "$HERE/get.sh" "$root/bin/"
+# Install the updater, rollback command and one-line installer together.
+cp -- "$HERE/sifruno-update" "$HERE/sifruno-rollback" "$HERE/get.sh" "$root/bin/"
 # phpMyAdmin's configuration and Sifruno's sign-in script for it; the
 # installer downloads phpMyAdmin itself and checks it against its pin.
 mkdir -p "$root/phpmyadmin"

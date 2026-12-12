@@ -1,0 +1,368 @@
+== Domains and SSL: admin 1440 10-days (shop.example.com)
+  certificate line: "Certificate for shop.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS admin 1440 10-days: the Main domain's card starts open
+PASS admin 1440 10-days: the not-renewed notice is shown
+  notice: "The certificate for shop.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. The panel renews certificates 30 days before they end, so renewal has not worked yet." | "Usually this is because shop.example.com no longer points at this server, so the panel cannot get a new certificate." | "Next step: press Check now below to see where shop.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, see why in the panel's log on the server: journalctl -u sifruno | grep acme"
+PASS admin 1440 10-days: the notice says the certificate has not renewed
+PASS admin 1440 10-days: the notice says when it ends (10 days from now)
+PASS admin 1440 10-days: renewal has not worked
+PASS admin 1440 10-days: the notice gives the usual cause
+PASS admin 1440 10-days: the next step is the check below
+PASS admin 1440 10-days: the admin is told where to look on the server
+  notice top=380 (viewport 900); certificate section top=618
+PASS admin 1440 10-days: the notice comes before the certificate and HTTPS section
+PASS admin 1440 10-days: the notice is on the first screen without scrolling (top 380 < 900)
+PASS admin 1440 10-days: no horizontal overflow (1440/1440 <= 1440)
+  after Go to Check now: focus on dns-check-now; Check now in view: true
+PASS admin 1440 10-days: "Go to Check now" moves focus to Check now, on screen
+  check: "Points somewhere else DNS gave: 198.51.100.7 Its address is not this server's. Set the record shown above, and remove or change the records that give another address."
+PASS admin 1440 10-days: Check now answers where shop.example.com points
+PASS admin 1440 10-days: after the card is closed, "Go to Check now" opens it again and focuses the check
+PASS admin 1440 10-days: no page errors
+PASS admin 1440 10-days: every request answered, none refused
+== Domains and SSL: admin 1440 40-days (bakery.example.com)
+  certificate line: "Certificate for bakery.example.com HTTPS until Jan 21, 2027"; card closed; notice absent
+PASS admin 1440 40-days: the Main domain's card starts closed
+PASS admin 1440 40-days: the not-renewed notice is absent
+PASS admin 1440 40-days: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 40-days: no page errors
+PASS admin 1440 40-days: every request answered, none refused
+== Domains and SSL: admin 1440 expired (blog.example.com)
+  certificate line: "Certificate for blog.example.com Certificate expired Dec 9, 2026"; card open; notice absent
+PASS admin 1440 expired: the Main domain's card starts open
+PASS admin 1440 expired: the not-renewed notice is absent
+  expired: "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Check on this tab that blog.example.com still points at this server as shown below. The panel asks for a new certificate every few hours."
+PASS admin 1440 expired: the expired certificate keeps its own words beside Always use HTTPS
+PASS admin 1440 expired: the certificate light says expired
+PASS admin 1440 expired: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 expired: no page errors
+PASS admin 1440 expired: every request answered, none refused
+== Domains and SSL: admin 1440 copied-10-days (moved.example.com)
+  certificate line: "Certificate for moved.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS admin 1440 copied-10-days: the Main domain's card starts open
+PASS admin 1440 copied-10-days: the not-renewed notice is shown
+  notice: "The certificate for moved.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. It is the certificate copied from the old server, and the panel has not replaced it yet." | "Usually this is because moved.example.com still points at the old server, so the panel cannot get a certificate of its own." | "Next step: press Check now below to see where moved.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, see why in the panel's log on the server: journalctl -u sifruno | grep acme"
+PASS admin 1440 copied-10-days: the notice says the certificate has not renewed
+PASS admin 1440 copied-10-days: the notice says when it ends (10 days from now)
+PASS admin 1440 copied-10-days: it is the copied certificate, not replaced yet
+PASS admin 1440 copied-10-days: the notice gives the usual cause
+PASS admin 1440 copied-10-days: the next step is the check below
+PASS admin 1440 copied-10-days: the admin is told where to look on the server
+  notice top=380 (viewport 900); certificate section top=618
+PASS admin 1440 copied-10-days: the notice comes before the certificate and HTTPS section
+PASS admin 1440 copied-10-days: the notice is on the first screen without scrolling (top 380 < 900)
+PASS admin 1440 copied-10-days: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 copied-10-days: no page errors
+PASS admin 1440 copied-10-days: every request answered, none refused
+== Domains and SSL: admin 1440 copied-60-days (store.example.com)
+  certificate line: "Certificate for store.example.com HTTPS until Feb 10, 2027"; card open; notice absent
+PASS admin 1440 copied-60-days: the Main domain's card starts open
+PASS admin 1440 copied-60-days: the not-renewed notice is absent
+  copied: "Copied from the old server when the website moved here, valid until Feb 10, 2027. The panel replaces it with a Let's Encrypt certificate before then, once store.example.com points at this server."
+PASS admin 1440 copied-60-days: the copied certificate keeps its own line
+PASS admin 1440 copied-60-days: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 copied-60-days: no page errors
+PASS admin 1440 copied-60-days: every request answered, none refused
+== Domains and SSL: admin 390 10-days (shop.example.com)
+  certificate line: "Certificate for shop.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS admin 390 10-days: the Main domain's card starts open
+PASS admin 390 10-days: the not-renewed notice is shown
+  notice: "The certificate for shop.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. The panel renews certificates 30 days before they end, so renewal has not worked yet." | "Usually this is because shop.example.com no longer points at this server, so the panel cannot get a new certificate." | "Next step: press Check now below to see where shop.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, see why in the panel's log on the server: journalctl -u sifruno | grep acme"
+PASS admin 390 10-days: the notice says the certificate has not renewed
+PASS admin 390 10-days: the notice says when it ends (10 days from now)
+PASS admin 390 10-days: renewal has not worked
+PASS admin 390 10-days: the notice gives the usual cause
+PASS admin 390 10-days: the next step is the check below
+PASS admin 390 10-days: the admin is told where to look on the server
+  notice top=645 (viewport 844); certificate section top=1095
+PASS admin 390 10-days: the notice comes before the certificate and HTTPS section
+PASS admin 390 10-days: the notice is on the first screen without scrolling (top 645 < 844)
+PASS admin 390 10-days: no horizontal overflow (390/390 <= 390)
+  after Go to Check now: focus on dns-check-now; Check now in view: true
+PASS admin 390 10-days: "Go to Check now" moves focus to Check now, on screen
+  check: "Points somewhere else DNS gave: 198.51.100.7 Its address is not this server's. Set the record shown above, and remove or change the records that give another address."
+PASS admin 390 10-days: Check now answers where shop.example.com points
+PASS admin 390 10-days: after the card is closed, "Go to Check now" opens it again and focuses the check
+PASS admin 390 10-days: no page errors
+PASS admin 390 10-days: every request answered, none refused
+== Domains and SSL: admin 390 40-days (bakery.example.com)
+  certificate line: "Certificate for bakery.example.com HTTPS until Jan 21, 2027"; card closed; notice absent
+PASS admin 390 40-days: the Main domain's card starts closed
+PASS admin 390 40-days: the not-renewed notice is absent
+PASS admin 390 40-days: no horizontal overflow (390/390 <= 390)
+PASS admin 390 40-days: no page errors
+PASS admin 390 40-days: every request answered, none refused
+== Domains and SSL: admin 390 expired (blog.example.com)
+  certificate line: "Certificate for blog.example.com Certificate expired Dec 9, 2026"; card open; notice absent
+PASS admin 390 expired: the Main domain's card starts open
+PASS admin 390 expired: the not-renewed notice is absent
+  expired: "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Check on this tab that blog.example.com still points at this server as shown below. The panel asks for a new certificate every few hours."
+PASS admin 390 expired: the expired certificate keeps its own words beside Always use HTTPS
+PASS admin 390 expired: the certificate light says expired
+PASS admin 390 expired: no horizontal overflow (390/390 <= 390)
+PASS admin 390 expired: no page errors
+PASS admin 390 expired: every request answered, none refused
+== Domains and SSL: admin 390 copied-10-days (moved.example.com)
+  certificate line: "Certificate for moved.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS admin 390 copied-10-days: the Main domain's card starts open
+PASS admin 390 copied-10-days: the not-renewed notice is shown
+  notice: "The certificate for moved.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. It is the certificate copied from the old server, and the panel has not replaced it yet." | "Usually this is because moved.example.com still points at the old server, so the panel cannot get a certificate of its own." | "Next step: press Check now below to see where moved.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, see why in the panel's log on the server: journalctl -u sifruno | grep acme"
+PASS admin 390 copied-10-days: the notice says the certificate has not renewed
+PASS admin 390 copied-10-days: the notice says when it ends (10 days from now)
+PASS admin 390 copied-10-days: it is the copied certificate, not replaced yet
+PASS admin 390 copied-10-days: the notice gives the usual cause
+PASS admin 390 copied-10-days: the next step is the check below
+PASS admin 390 copied-10-days: the admin is told where to look on the server
+  notice top=645 (viewport 844); certificate section top=1075
+PASS admin 390 copied-10-days: the notice comes before the certificate and HTTPS section
+PASS admin 390 copied-10-days: the notice is on the first screen without scrolling (top 645 < 844)
+PASS admin 390 copied-10-days: no horizontal overflow (390/390 <= 390)
+PASS admin 390 copied-10-days: no page errors
+PASS admin 390 copied-10-days: every request answered, none refused
+== Domains and SSL: admin 390 copied-60-days (store.example.com)
+  certificate line: "Certificate for store.example.com HTTPS until Feb 10, 2027"; card open; notice absent
+PASS admin 390 copied-60-days: the Main domain's card starts open
+PASS admin 390 copied-60-days: the not-renewed notice is absent
+  copied: "Copied from the old server when the website moved here, valid until Feb 10, 2027. The panel replaces it with a Let's Encrypt certificate before then, once store.example.com points at this server."
+PASS admin 390 copied-60-days: the copied certificate keeps its own line
+PASS admin 390 copied-60-days: no horizontal overflow (390/390 <= 390)
+PASS admin 390 copied-60-days: no page errors
+PASS admin 390 copied-60-days: every request answered, none refused
+== Domains and SSL: customer 1440 10-days (shop.example.com)
+  certificate line: "Certificate for shop.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS customer 1440 10-days: the Main domain's card starts open
+PASS customer 1440 10-days: the not-renewed notice is shown
+  notice: "The certificate for shop.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. The panel renews certificates 30 days before they end, so renewal has not worked yet." | "Usually this is because shop.example.com no longer points at this server, so the panel cannot get a new certificate." | "Next step: press Check now below to see where shop.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host)."
+PASS customer 1440 10-days: the notice says the certificate has not renewed
+PASS customer 1440 10-days: the notice says when it ends (10 days from now)
+PASS customer 1440 10-days: renewal has not worked
+PASS customer 1440 10-days: the notice gives the usual cause
+PASS customer 1440 10-days: the next step is the check below
+PASS customer 1440 10-days: the customer is told to contact its host by name
+  notice top=332 (viewport 900); certificate section top=550
+PASS customer 1440 10-days: the notice comes before the certificate and HTTPS section
+PASS customer 1440 10-days: the notice is on the first screen without scrolling (top 332 < 900)
+PASS customer 1440 10-days: no horizontal overflow (1440/1440 <= 1440)
+  after Go to Check now: focus on dns-check-now; Check now in view: true
+PASS customer 1440 10-days: "Go to Check now" moves focus to Check now, on screen
+  check: "Points somewhere else DNS gave: 198.51.100.7 Its address is not this server's. Set the record shown above, and remove or change the records that give another address."
+PASS customer 1440 10-days: Check now answers where shop.example.com points
+PASS customer 1440 10-days: after the card is closed, "Go to Check now" opens it again and focuses the check
+PASS customer 1440 10-days: no page errors
+PASS customer 1440 10-days: every request answered, none refused
+== Domains and SSL: customer 1440 40-days (bakery.example.com)
+  certificate line: "Certificate for bakery.example.com HTTPS until Jan 21, 2027"; card closed; notice absent
+PASS customer 1440 40-days: the Main domain's card starts closed
+PASS customer 1440 40-days: the not-renewed notice is absent
+PASS customer 1440 40-days: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 40-days: no page errors
+PASS customer 1440 40-days: every request answered, none refused
+== Domains and SSL: customer 1440 expired (blog.example.com)
+  certificate line: "Certificate for blog.example.com Certificate expired Dec 9, 2026"; card open; notice absent
+PASS customer 1440 expired: the Main domain's card starts open
+PASS customer 1440 expired: the not-renewed notice is absent
+  expired: "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Check on this tab that blog.example.com still points at this server as shown below. The panel asks for a new certificate every few hours."
+PASS customer 1440 expired: the expired certificate keeps its own words beside Always use HTTPS
+PASS customer 1440 expired: the certificate light says expired
+PASS customer 1440 expired: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 expired: no page errors
+PASS customer 1440 expired: every request answered, none refused
+== Domains and SSL: customer 1440 copied-10-days (moved.example.com)
+  certificate line: "Certificate for moved.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS customer 1440 copied-10-days: the Main domain's card starts open
+PASS customer 1440 copied-10-days: the not-renewed notice is shown
+  notice: "The certificate for moved.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. It is the certificate copied from the old server, and the panel has not replaced it yet." | "Usually this is because moved.example.com still points at the old server, so the panel cannot get a certificate of its own." | "Next step: press Check now below to see where moved.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host)."
+PASS customer 1440 copied-10-days: the notice says the certificate has not renewed
+PASS customer 1440 copied-10-days: the notice says when it ends (10 days from now)
+PASS customer 1440 copied-10-days: it is the copied certificate, not replaced yet
+PASS customer 1440 copied-10-days: the notice gives the usual cause
+PASS customer 1440 copied-10-days: the next step is the check below
+PASS customer 1440 copied-10-days: the customer is told to contact its host by name
+  notice top=332 (viewport 900); certificate section top=550
+PASS customer 1440 copied-10-days: the notice comes before the certificate and HTTPS section
+PASS customer 1440 copied-10-days: the notice is on the first screen without scrolling (top 332 < 900)
+PASS customer 1440 copied-10-days: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 copied-10-days: no page errors
+PASS customer 1440 copied-10-days: every request answered, none refused
+== Domains and SSL: customer 1440 copied-60-days (store.example.com)
+  certificate line: "Certificate for store.example.com HTTPS until Feb 10, 2027"; card open; notice absent
+PASS customer 1440 copied-60-days: the Main domain's card starts open
+PASS customer 1440 copied-60-days: the not-renewed notice is absent
+  copied: "Copied from the old server when the website moved here, valid until Feb 10, 2027. The panel replaces it with a Let's Encrypt certificate before then, once store.example.com points at this server."
+PASS customer 1440 copied-60-days: the copied certificate keeps its own line
+PASS customer 1440 copied-60-days: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 copied-60-days: no page errors
+PASS customer 1440 copied-60-days: every request answered, none refused
+== Domains and SSL: customer 390 10-days (shop.example.com)
+  certificate line: "Certificate for shop.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS customer 390 10-days: the Main domain's card starts open
+PASS customer 390 10-days: the not-renewed notice is shown
+  notice: "The certificate for shop.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. The panel renews certificates 30 days before they end, so renewal has not worked yet." | "Usually this is because shop.example.com no longer points at this server, so the panel cannot get a new certificate." | "Next step: press Check now below to see where shop.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host)."
+PASS customer 390 10-days: the notice says the certificate has not renewed
+PASS customer 390 10-days: the notice says when it ends (10 days from now)
+PASS customer 390 10-days: renewal has not worked
+PASS customer 390 10-days: the notice gives the usual cause
+PASS customer 390 10-days: the next step is the check below
+PASS customer 390 10-days: the customer is told to contact its host by name
+  notice top=585 (viewport 844); certificate section top=1015
+PASS customer 390 10-days: the notice comes before the certificate and HTTPS section
+PASS customer 390 10-days: the notice is on the first screen without scrolling (top 585 < 844)
+PASS customer 390 10-days: no horizontal overflow (390/390 <= 390)
+  after Go to Check now: focus on dns-check-now; Check now in view: true
+PASS customer 390 10-days: "Go to Check now" moves focus to Check now, on screen
+  check: "Points somewhere else DNS gave: 198.51.100.7 Its address is not this server's. Set the record shown above, and remove or change the records that give another address."
+PASS customer 390 10-days: Check now answers where shop.example.com points
+PASS customer 390 10-days: after the card is closed, "Go to Check now" opens it again and focuses the check
+PASS customer 390 10-days: no page errors
+PASS customer 390 10-days: every request answered, none refused
+== Domains and SSL: customer 390 40-days (bakery.example.com)
+  certificate line: "Certificate for bakery.example.com HTTPS until Jan 21, 2027"; card closed; notice absent
+PASS customer 390 40-days: the Main domain's card starts closed
+PASS customer 390 40-days: the not-renewed notice is absent
+PASS customer 390 40-days: no horizontal overflow (390/390 <= 390)
+PASS customer 390 40-days: no page errors
+PASS customer 390 40-days: every request answered, none refused
+== Domains and SSL: customer 390 expired (blog.example.com)
+  certificate line: "Certificate for blog.example.com Certificate expired Dec 9, 2026"; card open; notice absent
+PASS customer 390 expired: the Main domain's card starts open
+PASS customer 390 expired: the not-renewed notice is absent
+  expired: "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Check on this tab that blog.example.com still points at this server as shown below. The panel asks for a new certificate every few hours."
+PASS customer 390 expired: the expired certificate keeps its own words beside Always use HTTPS
+PASS customer 390 expired: the certificate light says expired
+PASS customer 390 expired: no horizontal overflow (390/390 <= 390)
+PASS customer 390 expired: no page errors
+PASS customer 390 expired: every request answered, none refused
+== Domains and SSL: customer 390 copied-10-days (moved.example.com)
+  certificate line: "Certificate for moved.example.com HTTPS until Dec 22, 2026"; card open; notice shown
+PASS customer 390 copied-10-days: the Main domain's card starts open
+PASS customer 390 copied-10-days: the not-renewed notice is shown
+  notice: "The certificate for moved.example.com has not renewed" | "It ends on Dec 22, 2026, 10 days from now. It is the certificate copied from the old server, and the panel has not replaced it yet." | "Usually this is because moved.example.com still points at the old server, so the panel cannot get a certificate of its own." | "Next step: press Check now below to see where moved.example.com points." | [Go to Check now] | "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host)."
+PASS customer 390 copied-10-days: the notice says the certificate has not renewed
+PASS customer 390 copied-10-days: the notice says when it ends (10 days from now)
+PASS customer 390 copied-10-days: it is the copied certificate, not replaced yet
+PASS customer 390 copied-10-days: the notice gives the usual cause
+PASS customer 390 copied-10-days: the next step is the check below
+PASS customer 390 copied-10-days: the customer is told to contact its host by name
+  notice top=585 (viewport 844); certificate section top=995
+PASS customer 390 copied-10-days: the notice comes before the certificate and HTTPS section
+PASS customer 390 copied-10-days: the notice is on the first screen without scrolling (top 585 < 844)
+PASS customer 390 copied-10-days: no horizontal overflow (390/390 <= 390)
+PASS customer 390 copied-10-days: no page errors
+PASS customer 390 copied-10-days: every request answered, none refused
+== Domains and SSL: customer 390 copied-60-days (store.example.com)
+  certificate line: "Certificate for store.example.com HTTPS until Feb 10, 2027"; card open; notice absent
+PASS customer 390 copied-60-days: the Main domain's card starts open
+PASS customer 390 copied-60-days: the not-renewed notice is absent
+  copied: "Copied from the old server when the website moved here, valid until Feb 10, 2027. The panel replaces it with a Let's Encrypt certificate before then, once store.example.com points at this server."
+PASS customer 390 copied-60-days: the copied certificate keeps its own line
+PASS customer 390 copied-60-days: no horizontal overflow (390/390 <= 390)
+PASS customer 390 copied-60-days: no page errors
+PASS customer 390 copied-60-days: every request answered, none refused
+== admin 1440 Home: "certificate not renewed" -> Domains and SSL
+  item: "Warning: shop.example.com: certificate not renewed Ends Dec 22, 2026 Open Domains and SSL"
+PASS admin 1440 Home: Home lists shop.example.com: certificate not renewed
+  landed: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains
+PASS admin 1440 Home: the item opens shop.example.com's Domains and SSL tab
+PASS admin 1440 Home: the tab says the certificate has not renewed, with the card open
+PASS admin 1440 Home: no page errors
+== admin 390 Home: "certificate not renewed" -> Domains and SSL
+  item: "Warning: shop.example.com: certificate not renewed Ends Dec 22, 2026 Open Domains and SSL"
+PASS admin 390 Home: Home lists shop.example.com: certificate not renewed
+  landed: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains
+PASS admin 390 Home: the item opens shop.example.com's Domains and SSL tab
+PASS admin 390 Home: the tab says the certificate has not renewed, with the card open
+PASS admin 390 Home: no page errors
+== customer 1440 Home: "certificate not renewed" -> Domains and SSL
+  item: "Warning: shop.example.com: certificate not renewed It ends Dec 22, 2026. The panel normally renews it a month before. Check in Domains and SSL that shop.example.com still points at your website. The panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host). Open Domains and SSL"
+PASS customer 1440 Home: Home lists shop.example.com: certificate not renewed
+  landed: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains
+PASS customer 1440 Home: the item opens shop.example.com's Domains and SSL tab
+PASS customer 1440 Home: the tab says the certificate has not renewed, with the card open
+PASS customer 1440 Home: no page errors
+== customer 390 Home: "certificate not renewed" -> Domains and SSL
+  item: "Warning: shop.example.com: certificate not renewed It ends Dec 22, 2026. The panel normally renews it a month before. Check in Domains and SSL that shop.example.com still points at your website. The panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host). Open Domains and SSL"
+PASS customer 390 Home: Home lists shop.example.com: certificate not renewed
+  landed: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains
+PASS customer 390 Home: the item opens shop.example.com's Domains and SSL tab
+PASS customer 390 Home: the tab says the certificate has not renewed, with the card open
+PASS customer 390 Home: no page errors
+== admin 1440 Overview: a WordPress website's note
+  note: "WordPress password resets may not arrive" | "Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through their email provider's SMTP server: their Email page says how. More on the Email page" | href=/email#email-server
+PASS admin 1440 Overview: the note says WordPress password resets may not arrive
+PASS admin 1440 Overview: the note's words are the admin's
+PASS admin 1440 Overview: the note links to /email#email-server
+PASS admin 1440 Overview: the admin is told what to tell customers
+PASS admin 1440 Overview: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview: a PHP website shows no WordPress note
+  link -> /email#email-server {"exists":true,"inView":true,"top":290,"scrollY":0,"holds":true}
+PASS admin 1440 Overview: the link opens the Email page at #email-server, whose section holds the same sentence
+NOTE admin 1440 Overview: Email page section #email-server is on screen, page scrolled 0px, after the link
+PASS admin 1440 Overview: no page errors
+== admin 390 Overview: a WordPress website's note
+  note: "WordPress password resets may not arrive" | "Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through their email provider's SMTP server: their Email page says how. More on the Email page" | href=/email#email-server
+PASS admin 390 Overview: the note says WordPress password resets may not arrive
+PASS admin 390 Overview: the note's words are the admin's
+PASS admin 390 Overview: the note links to /email#email-server
+PASS admin 390 Overview: the admin is told what to tell customers
+PASS admin 390 Overview: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview: a PHP website shows no WordPress note
+  link -> /email#email-server {"exists":true,"inView":true,"top":350,"scrollY":0,"holds":true}
+PASS admin 390 Overview: the link opens the Email page at #email-server, whose section holds the same sentence
+NOTE admin 390 Overview: Email page section #email-server is on screen, page scrolled 0px, after the link
+PASS admin 390 Overview: no page errors
+== customer 1440 Overview: a WordPress website's note
+  note: "WordPress password resets may not arrive" | "This panel does not set up a way for your website to send email, so it may not arrive. To send it reliably, send it through your email provider's SMTP server. How to send it, on the Email page" | href=/email#email-website
+PASS customer 1440 Overview: the note says WordPress password resets may not arrive
+PASS customer 1440 Overview: the note's words are the customer's
+PASS customer 1440 Overview: the note links to /email#email-website
+PASS customer 1440 Overview: a customer is not told the admin's words
+PASS customer 1440 Overview: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview: a PHP website shows no WordPress note
+  link -> /email#email-website {"exists":true,"inView":false,"top":1050,"scrollY":0,"holds":true}
+PASS customer 1440 Overview: the link opens the Email page at #email-website, whose section holds the same sentence
+NOTE customer 1440 Overview: Email page section #email-website is not scrolled into view (top 1050px), page scrolled 0px, after the link
+PASS customer 1440 Overview: no page errors
+== customer 390 Overview: a WordPress website's note
+  note: "WordPress password resets may not arrive" | "This panel does not set up a way for your website to send email, so it may not arrive. To send it reliably, send it through your email provider's SMTP server. How to send it, on the Email page" | href=/email#email-website
+PASS customer 390 Overview: the note says WordPress password resets may not arrive
+PASS customer 390 Overview: the note's words are the customer's
+PASS customer 390 Overview: the note links to /email#email-website
+PASS customer 390 Overview: a customer is not told the admin's words
+PASS customer 390 Overview: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview: a PHP website shows no WordPress note
+  link -> /email#email-website {"exists":true,"inView":false,"top":1630,"scrollY":0,"holds":true}
+PASS customer 390 Overview: the link opens the Email page at #email-website, whose section holds the same sentence
+NOTE customer 390 Overview: Email page section #email-website is not scrolled into view (top 1630px), page scrolled 0px, after the link
+PASS customer 390 Overview: no page errors
+== admin 1440 New website: the WordPress email field
+  hint: "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through their email provider's SMTP server: their Email page says how. More on the Email page" | aria-describedby=nw-admin-email-hint | href=/email#email-server
+PASS admin 1440 New website: the field says what the address is for, that the email may not arrive, and what to tell customers
+PASS admin 1440 New website: the old "For password resets" alone is gone
+PASS admin 1440 New website: the field reads its hint
+PASS admin 1440 New website: the hint links to /email#email-server
+PASS admin 1440 New website: no horizontal overflow (1440/1440 <= 1440)
+  link -> /email#email-server {"exists":true,"inView":true,"top":290,"scrollY":0,"holds":true}
+PASS admin 1440 New website: the link opens the Email page at #email-server, whose section holds the same sentence
+NOTE admin 1440 New website: Email page section #email-server is on screen, page scrolled 0px, after the link
+PASS admin 1440 New website: no page errors
+== admin 390 New website: the WordPress email field
+  hint: "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through their email provider's SMTP server: their Email page says how. More on the Email page" | aria-describedby=nw-admin-email-hint | href=/email#email-server
+PASS admin 390 New website: the field says what the address is for, that the email may not arrive, and what to tell customers
+PASS admin 390 New website: the old "For password resets" alone is gone
+PASS admin 390 New website: the field reads its hint
+PASS admin 390 New website: the hint links to /email#email-server
+PASS admin 390 New website: no horizontal overflow (390/390 <= 390)
+  link -> /email#email-server {"exists":true,"inView":true,"top":350,"scrollY":0,"holds":true}
+PASS admin 390 New website: the link opens the Email page at #email-server, whose section holds the same sentence
+NOTE admin 390 New website: Email page section #email-server is on screen, page scrolled 0px, after the link
+PASS admin 390 New website: no page errors
+  customer 1440 probe: existing card link -> /email#email-dns {"exists":true,"inView":true,"top":506,"scrollY":0,"holds":true}
+NOTE customer 1440 probe: the existing Domains card link to #email-dns is on screen, page scrolled 0px
+  customer 1440 probe: direct visit /email#email-website {"exists":true,"inView":true,"top":304,"scrollY":746,"holds":true}
+NOTE customer 1440 probe: a fresh visit to /email#email-website shows the section, page scrolled 746px
+  customer 390 probe: existing card link -> /email#email-dns {"exists":true,"inView":true,"top":666,"scrollY":0,"holds":true}
+NOTE customer 390 probe: the existing Domains card link to #email-dns is on screen, page scrolled 0px
+  customer 390 probe: direct visit /email#email-website {"exists":true,"inView":true,"top":152,"scrollY":1478,"holds":true}
+NOTE customer 390 probe: a fresh visit to /email#email-website shows the section, page scrolled 1478px
+
+250 PASS, 0 FAIL

@@ -43,6 +43,9 @@ export const readTimeoutMs = 20000;
 // The server gives a change 3 minutes, and an upload 16.
 export const changeTimeoutMs = 3.5 * 60 * 1000;
 export const uploadTimeoutMs = 16.5 * 60 * 1000;
+// An extract may write a whole website: the server allows it 16 minutes
+// (fileRouteWait "transfer" in internal/api/website_files.go).
+export const extractTimeoutMs = 16.5 * 60 * 1000;
 
 // ---- Names and paths ----------------------------------------------------------
 
@@ -216,6 +219,18 @@ export const folderLabel = (path: string) => path ? `/${path}` : "the home folde
 
 export const inSiteFolder = (path: string) => path === siteFolder || path.startsWith(`${siteFolder}/`);
 
+// The archives the file manager extracts, by the name's ending, as the
+// server reads them (sitefiles.ArchiveKind): zip, tar, and tar with gzip.
+export type ArchiveKind = "zip" | "tar" | "tar.gz";
+export function archiveKind(name: string): ArchiveKind | undefined {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) return "tar.gz";
+  if (lower.endsWith(".tar")) return "tar";
+  if (lower.endsWith(".zip")) return "zip";
+  return undefined;
+}
+export const notAnArchive = "Only .zip, .tar, .tar.gz and .tgz archives can be extracted here. Choose an archive with one of those endings, or use SFTP or SSH for other formats.";
+
 // What the move of from into folder would be refused for before anything is
 // sent, or undefined. taken: the names already in folder, when it was read.
 // lockedFolder: the folder's own lock note from its listing.
@@ -282,10 +297,32 @@ export function parseFileText(v: unknown, path: string): FileText | undefined {
   return { path, file, content: v.content };
 }
 
+// What an extract did (WebsiteFileExtracted in internal/api/website_files.go).
+// path is the folder it extracted into. folders leaves out a folder that was
+// there already, and the new folder itself. links, special and unusable are
+// entries of the archive that were not extracted; not_placed are files and
+// folders the extract wrote but did not put in place because the folder
+// changed meanwhile (they were removed).
+export interface ExtractResult {
+  path: string; new_folder: boolean; files: number; folders: number; replaced: number; bytes: number;
+  links: number; special: number; unusable: number; not_placed: number;
+}
+const counts = ["files", "folders", "replaced", "bytes", "links", "special", "unusable", "not_placed"] as const;
+const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+export function parseExtractResult(v: unknown, to: string, overwrite: boolean): ExtractResult | undefined {
+  if (!object(v) || v.path !== to || typeof v.new_folder !== "boolean") return undefined;
+  if (!counts.every((key) => count(v[key]))) return undefined;
+  const result = { path: to, new_folder: v.new_folder } as ExtractResult;
+  for (const key of counts) result[key] = v[key] as number;
+  if (result.replaced > result.files || (!overwrite && result.replaced > 0)) return undefined;
+  return result;
+}
+
 // ---- Errors ---------------------------------------------------------------------------
 
-export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode";
-const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode"];
+export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode" | "extract";
+const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode", "extract"];
 
 export const whatFailed: Record<Operation, string> = {
   list: "The folder could not be opened.",
@@ -297,6 +334,7 @@ export const whatFailed: Record<Operation, string> = {
   move: "Nothing was moved.",
   delete: "Nothing was deleted.",
   mode: "The permissions were not changed.",
+  extract: "Nothing was extracted.",
 };
 const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the folder to see it as it is now, then try again.";
@@ -487,6 +525,25 @@ export async function setPermissions(accountId: string, path: string, mode: stri
   checkRequest("mode", accountId, [path]);
   if (!/^0[0-7]{3}$/.test(mode)) throw refused("mode", "Choose read, write and run permissions; special bits cannot be set here.", "mode outside the files contract");
   return change("mode", accountId, "mode", { path, mode }, options.signal);
+}
+
+// Extracts the archive at path into the folder to ("" is the home). A
+// folder that is not there yet is made, in a folder that is. Without
+// overwrite, a file of the same name refuses the whole extract before
+// anything is written; with it, such files are replaced. The server writes
+// into a hidden folder first, so a refusal or failure leaves nothing.
+export async function extractArchive(accountId: string, path: string, to: string, overwrite: boolean, options: { signal?: AbortSignal } = {}): Promise<ExtractResult> {
+  checkRequest("extract", accountId, [path]);
+  checkRequest("extract", accountId, [to], false);
+  if (!archiveKind(baseName(path))) throw refused("extract", notAnArchive, "not a .zip, .tar, .tar.gz or .tgz name");
+  if (to === path || to.startsWith(`${path}/`)) throw refused("extract", "An archive cannot be extracted into itself. Choose a new folder next to it, or the folder it is in.", "destination is the archive or inside it");
+  if (to === lsnsFolder || to.startsWith(`${lsnsFolder}/`)) throw refused("extract", `${folderLabel(to)} is locked: the web server keeps its own files there. Choose another folder.`, "destination under .lsns");
+  const csrf = await csrfToken("extract", options.signal);
+  const url = `${base(accountId)}/extract`;
+  const value = await request("extract", url, { method: "POST", body: { path, to, overwrite }, csrf, timeoutMs: extractTimeoutMs, signal: options.signal });
+  const result = parseExtractResult(value, to, overwrite);
+  if (!result) throw unexpected("extract", `POST ${url}`);
+  return result;
 }
 
 // A download is an ordinary link: the browser streams the file to disk

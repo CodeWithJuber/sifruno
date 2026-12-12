@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useContext, useDeferredValue, useEffe
 import type { FormEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, ArrowUp, Check, CircleAlert, Copy, Download, File, FileText, Folder, FolderInput, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Check, CircleAlert, Copy, Download, File, FileText, Folder, FolderInput, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, PackageOpen, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -10,16 +10,19 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { actionsFor, checkMove, checkName, checkText, deleteEntry, downloadURL, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
+import { actionsFor, checkMove, checkName, checkText, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
+import { canExtract, extractButton, extractRoute, extractRules, extractSummary, extractTo, newFolderName, newFolderTaken } from "@/lib/files-extract";
+import type { ExtractChoice } from "@/lib/files-extract";
 import { filterEntries, findActive, findAnnouncement, findCountText, findHint } from "@/lib/files-find";
 import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
 import type { FileRights, RunKind } from "@/lib/files-select";
@@ -72,6 +75,7 @@ type Dialogs =
   | { kind: "move"; entry: FileEntry }
   | { kind: "delete"; entry: FileEntry }
   | { kind: "mode"; entry: FileEntry }
+  | { kind: "extract"; entry: FileEntry }
   // Several ticked entries: the destination once, the question once, then
   // the run with its progress and report.
   | { kind: "move-many"; entries: FileEntry[] }
@@ -151,7 +155,10 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // and Move are one route; a viewer who may not call it is offered neither.
   const rights = useMemo(() => fileRights(viewer.can), [viewer.can]);
   const mayRename = rights.rename;
+  const mayExtract = viewer.can(extractRoute);
   const limits = rightsNote(rights, hostName);
+  // An extract can take minutes; its dialog stays open until it answers.
+  const [extracting, setExtracting] = useState(false);
 
   const say = useCallback((message: string) => { setNotice(message); setSpoken(""); window.setTimeout(() => setSpoken(message), 150); }, []);
   const reload = useCallback(() => setRound((value) => value + 1), []);
@@ -465,7 +472,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
                 {selectableShown.length > 0 && <SelectionBar boxRef={selectAllRef} count={chosen.length} selectableShown={selectableShown.length} finding={finding}
                   mayMove={rights.rename} mayDelete={rights.remove} onToggleAll={toggleAll} onClear={clearSelection}
                   onMove={() => open({ kind: "move-many", entries: chosen })} onDelete={() => open({ kind: "delete-many", entries: chosen })} />}
-                <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} accountId={accountId} busy={loading}
+                <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} mayExtract={mayExtract} accountId={accountId} busy={loading}
                   selected={rowsSelected} selectable={selectableSet} onToggle={toggle} onEdit={onEdit} onDialog={onDialog} />
               </>}
           </>}
@@ -478,7 +485,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
     <SftpAccess site={site} />
 
-    <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
+    <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
       <DialogContent className="sm:max-w-md" data-testid="files-dialog"
         finalFocus={() => {
           // After a run the bar's buttons may be gone: its first box, else the search.
@@ -507,6 +514,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               }} />
           : dialog.kind === "delete-many"
             ? <DeleteManyForm entries={dialog.entries} onCancel={() => setDialogOpen(false)} onDelete={() => void startRun("delete", dialog.entries)} />
+          : dialog.kind === "extract"
+            ? <ExtractForm key={`extract-${dialog.entry.name}`} accountId={accountId} entry={dialog.entry} folder={path} taken={names} onBusy={setExtracting}
+              onCancel={() => setDialogOpen(false)} onDone={(message, partial) => { setLeftBehind(partial ? message : ""); finished(message); }} />
           : dialog.kind === "rename"
             ? <NameForm key={`rename-${dialog.entry.name}`} title={`Rename ${dialog.entry.name}`} label="New name" description={dialog.entry.type === "link" ? "The link itself is renamed; what it points to is not." : "Links to it by its old name, in pages or code, stop working."}
               initial={dialog.entry.name} taken={names} submit="Rename" onCancel={() => setDialogOpen(false)}
@@ -554,7 +564,7 @@ function FindField({ inputRef, query, onChange, onClear, hint, count }: { inputR
 // page answers at once, and the rest come with Show all.
 const rowsAtOnce = 500;
 
-function FileTable({ entries: all, path, writable, rights, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+function FileTable({ entries: all, path, writable, rights, mayExtract, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const caption = useId();
   const [showAll, setShowAll] = useState(false);
   const entries = showAll ? all : all.slice(0, rowsAtOnce);
@@ -578,7 +588,7 @@ function FileTable({ entries: all, path, writable, rights, accountId, busy, sele
       </TableHeader>
       <TableBody className="@max-xl:block">
         <TickedContext.Provider value={selected}>
-          {entries.map((entry) => <FileRow key={entry.name} entry={entry} path={path} writable={writable} rights={rights} accountId={accountId}
+          {entries.map((entry) => <FileRow key={entry.name} entry={entry} path={path} writable={writable} rights={rights} mayExtract={mayExtract} accountId={accountId}
             ticking={ticking} tickable={canTick.has(entry.name)} onToggle={onToggle} onEdit={onEdit} onDialog={onDialog} />)}
         </TickedContext.Provider>
       </TableBody>
@@ -602,12 +612,15 @@ function RowTick({ name, onToggle }: { name: string; onToggle: (name: string, on
 // One entry's row. Drawn again only when its own entry changes; its tick
 // box follows the selection by itself, so ticking one of thousands, or all
 // of them, stays quick. A ticked row is shaded from its box's state.
-const FileRow = memo(function FileRow({ entry, path, writable, rights, accountId, ticking, tickable, onToggle, onEdit, onDialog }: { entry: FileEntry; path: string; writable: boolean; rights: FileRights; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtract, accountId, ticking, tickable, onToggle, onEdit, onDialog }: { entry: FileEntry; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const can = actionsFor(entry, joinPath(path, entry.name), writable);
   const rename = can.rename && rights.rename;
   const move = can.move && rights.rename;
   const permissions = can.permissions && rights.permissions;
   const remove = can.remove && rights.remove;
+  // An archive the server reads (.zip, .tar, .tar.gz, .tgz) offers Extract
+  // where the folder can be changed.
+  const extract = writable && mayExtract && canExtract(entry);
   // The lines under the name start where the name does.
   const indent = ticking ? "ps-12" : "ps-6";
   return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-slot=checkbox][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:flex-col" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
@@ -645,7 +658,8 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, accountId
       <div className="flex flex-wrap justify-end gap-1 @max-xl:justify-start">
         {can.edit && rights.read && <Button variant="ghost" size="icon-sm" onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{writable && rights.save ? "Edit" : "Read"} {entry.name}</span></Button>}
         {can.download && rights.download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
-        {(rename || permissions || remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
+        {(extract || rename || permissions || remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
+          ...(extract ? [{ label: "Extract…", onClick: () => onDialog({ kind: "extract", entry }), testId: "extract-entry" }] : []),
           ...(rename ? [{ label: "Rename", onClick: () => onDialog({ kind: "rename", entry }), testId: "rename-entry" }] : []),
           ...(move ? [{ label: "Move…", onClick: () => onDialog({ kind: "move", entry }), testId: "move-entry" }] : []),
           ...(permissions ? [{ label: "Permissions", onClick: () => onDialog({ kind: "mode", entry }), testId: "mode-entry" }] : []),
@@ -856,6 +870,104 @@ function DeleteForm({ entry, onDelete, onCancel }: { entry: FileEntry; onDelete:
       <Button type="button" variant="destructive" onClick={() => void send()} disabled={busy} data-testid="delete-confirm"><Trash2 aria-hidden="true" />{busy ? "Deleting…" : "Delete"}</Button>
     </DialogFooter>
   </div>;
+}
+
+// Extracts an archive into a new folder next to it (the default) or into
+// the folder it is in. The new folder's name is checked against the
+// listing before anything is sent; the server checks everything again and
+// unpacks into a hidden folder first, so a refusal or failure leaves
+// nothing behind. Replacing files is asked for only when extracting here:
+// a new folder has nothing to replace.
+function ExtractForm({ accountId, entry, folder, taken, onBusy, onDone, onCancel }: { accountId: string; entry: FileEntry; folder: string; taken: ReadonlySet<string>; onBusy: (busy: boolean) => void; onDone: (message: string, partial: boolean) => void; onCancel: () => void }) {
+  const problemFrom = useProblemFrom();
+  const id = useId();
+  const [choice, setChoice] = useState<ExtractChoice>("new");
+  const [name, setName] = useState(() => newFolderName(entry.name, taken));
+  const [overwrite, setOverwrite] = useState(false);
+  const [error, setError] = useState<string>();
+  const [problem, setProblem] = useState<Problem>();
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const check = (value: string) => checkName(value) ?? newFolderTaken(value, taken);
+  const to = extractTo(folder, choice, name);
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (choice === "new") {
+      const wrong = check(name);
+      setError(wrong);
+      if (wrong) { input.current?.focus(); return; }
+    }
+    setBusy(true);
+    onBusy(true);
+    setProblem(undefined);
+    try {
+      const result = await extractArchive(accountId, joinPath(folder, entry.name), to, choice === "here" && overwrite);
+      onBusy(false);
+      onDone(extractSummary(result, formatNumber), result.not_placed > 0);
+    } catch (failure) {
+      onBusy(false);
+      setProblem(problemFrom(failure, "Nothing was extracted."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <form onSubmit={send} noValidate className="flex min-w-0 flex-col gap-4" aria-labelledby={`${id}-title`} data-testid="extract-form" data-state={busy ? "extracting" : "ready"}>
+    <DialogHeader>
+      <DialogTitle id={`${id}-title`} className="wrap-anywhere">Extract <span translate="no">{entry.name}</span></DialogTitle>
+      <DialogDescription data-testid="extract-rules">{extractRules}</DialogDescription>
+    </DialogHeader>
+    <FieldSet className="min-w-0 gap-3" disabled={busy}>
+      <FieldLegend id={`${id}-where`} variant="label" className="mb-0">Extract into</FieldLegend>
+      <RadioGroup value={choice} disabled={busy} aria-labelledby={`${id}-where`}
+        onValueChange={(value) => { setChoice(value === "here" ? "here" : "new"); setError(undefined); setProblem(undefined); }}>
+        <FieldLabel htmlFor={`${id}-new`}>
+          <Field orientation="horizontal">
+            <RadioGroupItem value="new" id={`${id}-new`} data-testid="extract-new" />
+            <FieldContent className="min-w-0">
+              <FieldTitle>A new folder</FieldTitle>
+              <FieldDescription className="text-start wrap-anywhere">Made next to the archive, in <span translate="no">{folderLabel(folder)}</span>.</FieldDescription>
+            </FieldContent>
+          </Field>
+        </FieldLabel>
+        <FieldLabel htmlFor={`${id}-here`}>
+          <Field orientation="horizontal">
+            <RadioGroupItem value="here" id={`${id}-here`} data-testid="extract-here" />
+            <FieldContent className="min-w-0">
+              <FieldTitle>This folder</FieldTitle>
+              <FieldDescription className="text-start wrap-anywhere">The files go in beside the archive, in <span translate="no">{folderLabel(folder)}</span>.</FieldDescription>
+            </FieldContent>
+          </Field>
+        </FieldLabel>
+      </RadioGroup>
+    </FieldSet>
+    {choice === "new"
+      ? <Field data-invalid={error ? true : undefined}>
+        <FieldLabel htmlFor={`${id}-name`}>Name of the new folder</FieldLabel>
+        <Input ref={input} id={`${id}-name`} name="name" value={name} disabled={busy} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} translate="no"
+          aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : `${id}-hint`}
+          onChange={(event) => { setName(event.target.value); if (error && !check(event.target.value)) setError(undefined); }}
+          onBlur={() => setError(check(name))} data-testid="extract-name" />
+        {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : <FieldDescription id={`${id}-hint`} className="wrap-anywhere">The files go into <span translate="no">{folderLabel(to)}</span>.</FieldDescription>}
+      </Field>
+      : <Field orientation="horizontal">
+        <Checkbox id={`${id}-overwrite`} checked={overwrite} disabled={busy} onCheckedChange={(checked) => setOverwrite(checked)} data-testid="extract-overwrite" />
+        <FieldContent>
+          <FieldLabel htmlFor={`${id}-overwrite`}>Replace files that are already there</FieldLabel>
+          <FieldDescription className="text-start">Without it, a file of the same name stops the extract before anything is written. A replaced file keeps its permissions.</FieldDescription>
+        </FieldContent>
+      </Field>}
+    {/* The server answers once, when it is done: there is no count to show
+        on the way, so the line says it is working and how long it can take. */}
+    {busy && <div className="flex items-start gap-2 rounded-lg bg-muted p-3 text-sm text-foreground" role="status" data-testid="extract-progress">
+      <progress className="wizard-spinner shrink-0 translate-y-0.5" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere">Extracting <span translate="no">{entry.name}</span>. A large archive can take a few minutes; this window stays open until it is done.</span>
+    </div>}
+    {problem && <ProblemAlert problem={problem} testId="dialog-problem" />}
+    <DialogFooter>
+      <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+      <BusyButton type="submit" busy={busy} busyLabel="Extracting…" data-testid="extract-submit"><PackageOpen aria-hidden="true" />{extractButton(choice)}</BusyButton>
+    </DialogFooter>
+  </form>;
 }
 
 // Moves one entry to another folder of the website, with the rename route

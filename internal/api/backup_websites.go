@@ -19,13 +19,17 @@ import (
 // every website's at once. A failed one says what happened and why in plain
 // words (sitebackups.WebsiteResult), what the admin does next, and the rest
 // for Technical details. State and CreatedAt are the Websites list's (website
-// in websites.go), so the page can tell the websites the nightly backup takes
-// and those too new to have had a night.
+// in websites.go). Nightly is the nightly run's own rule
+// (sitebackups.TakesNightly), so the page does not work it out from the
+// state; with CreatedAt and the answer's last_nightly_started_at the page
+// tells a website waiting for its first nightly backup from one never backed
+// up.
 type WebsiteLastBackup struct {
 	AccountID  string     `json:"account_id" doc:"The website's hosting account. Its Backups tab is /websites/sites/{account_id}/backups."`
 	Domain     string     `json:"domain"`
-	State      string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. The nightly backup takes an active or suspended website whose PHP version the account service reports; one that is recovery_required waits for a check, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
-	CreatedAt  string     `json:"created_at" doc:"When the wizard job that made the website started, RFC 3339, as the Websites list sends it. A website never backed up may be too new to have had a nightly backup."`
+	State      string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. One that is recovery_required waits for a check: the nightly backup skips it, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
+	Nightly    bool       `json:"nightly" doc:"Whether the nightly backup takes the website, by the rule the nightly run uses: its hosting account is active or suspended and the account service reports its PHP version. False for one that is recovery_required."`
+	CreatedAt  string     `json:"created_at" doc:"When the wizard job that made the website started, RFC 3339, as the Websites list sends it. A website never backed up that was made after last_nightly_started_at waits for its first nightly backup."`
 	Status     string     `json:"status" enum:"failed,succeeded,never" doc:"How the website's last backup ended. never: no backup of it has ended yet."`
 	FinishedAt *time.Time `json:"finished_at" doc:"When the last backup ended. Null when never."`
 	Actor      string     `json:"actor" doc:"Who started the last backup: scheduler for the nightly backup. Empty when never."`
@@ -105,7 +109,7 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 // websiteLastBackup is one website's entry: its hosting account, the job
 // that made it, and its last backup's record.
 func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.BackupResult) WebsiteLastBackup {
-	out := WebsiteLastBackup{AccountID: a.ID, Domain: a.Domain, State: a.State, CreatedAt: j.CreatedAt, Status: "never"}
+	out := WebsiteLastBackup{AccountID: a.ID, Domain: a.Domain, State: a.State, Nightly: sitebackups.TakesNightly(a), CreatedAt: j.CreatedAt, Status: "never"}
 	if last == nil {
 		return out
 	}

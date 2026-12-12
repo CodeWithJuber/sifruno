@@ -2,7 +2,9 @@ package sitebackups
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,11 +22,11 @@ type fakeBroker struct {
 	configured bool
 	// notReady: the backup tools cannot run (restic missing, or not the
 	// version the panel was built for), so the status says ready false.
-	notReady bool
-	calls      []string
-	backupErr  error
-	drill      hostaccounts.DrillResult
-	restoreIn  []hostaccounts.RestoreInput
+	notReady  bool
+	calls     []string
+	backupErr error
+	drill     hostaccounts.DrillResult
+	restoreIn []hostaccounts.RestoreInput
 	// hang names a site (by its id's first letter) whose backup waits until
 	// its context ends; during runs before a backup is answered.
 	hang   string
@@ -387,5 +389,130 @@ func TestExplainList(t *testing.T) {
 	// The other kinds keep the admin's sentences.
 	if got, _, _ := Explain(&hostaccounts.BackupError{Step: "target"}, "backup"); !strings.Contains(got, "Set it up under Backups") {
 		t.Errorf("a backup's own message changed: %q", got)
+	}
+}
+
+// The panel tells a website waiting for its first nightly backup from one
+// the nightly backup skipped by when the last nightly backup that ended
+// began: the night's date at the nightly time in the server's timezone, as
+// an instant. Only a night that ran with backup storage set up counts: a
+// night without storage backs up nothing, though it counts as done
+// (LastNightly), so the broker is asked once a day. A night that has not
+// ended leaves the last one that did.
+func TestServerSaysWhenTheLastEndedNightlyBegan(t *testing.T) {
+	b := &fakeBroker{accounts: []hostaccounts.Account{site("a", "alpha", true), site("b", "beta", true)}, drill: hostaccounts.DrillResult{Passed: true}}
+	m, now := testManager(t, b)
+	m.loc = time.FixedZone("UTC+4", 4*60*60) // 06:00 there: the night is due
+	ctx := context.Background()
+	if got := m.Server().LastNightlyStartedAt; got != nil {
+		t.Fatalf("before any night: %v", got)
+	}
+	if raw, err := json.Marshal(m.Server()); err != nil || !strings.Contains(string(raw), `"last_nightly_started_at":null`) {
+		t.Fatalf("the answer before any night: %s %v", raw, err)
+	}
+	// No backup storage: the night is done and nothing was backed up.
+	m.RunDue(ctx, *now)
+	if len(b.calls) != 0 || m.st.LastNightly != "2026-11-23" || m.Server().LastNightlyStartedAt != nil {
+		t.Fatalf("a night without storage: calls %q, last night %q, started %v", b.calls, m.st.LastNightly, m.Server().LastNightlyStartedAt)
+	}
+	// Storage set up; the next night backs up every website and ends.
+	b.configured = true
+	*now = now.Add(24 * time.Hour)
+	m.RunDue(ctx, *now)
+	want := time.Date(2026, 11, 23, 22, 30, 0, 0, time.UTC) // 24 Nov 02:30 at UTC+4
+	if got := m.Server().LastNightlyStartedAt; got == nil || !got.Equal(want) || got.Location() != time.UTC {
+		t.Fatalf("after the first night with storage: %v, want %v", got, want)
+	}
+	if raw, _ := json.Marshal(m.Server()); !strings.Contains(string(raw), `"last_nightly_started_at":"2026-11-23T22:30:00Z"`) {
+		t.Fatalf("the answer: %s", raw)
+	}
+	// The next night stops before it ends: the last ended night stays.
+	*now = now.Add(24 * time.Hour)
+	stopping, stop := context.WithCancel(ctx)
+	b.during = func(id string) {
+		if id[:1] == "b" {
+			stop()
+		}
+	}
+	m.RunDue(stopping, *now)
+	if got := m.Server().LastNightlyStartedAt; got == nil || !got.Equal(want) {
+		t.Fatalf("a night that did not end: %v", got)
+	}
+	// After a restart the night goes on and ends; the state file keeps it.
+	again, err := Open(m.path, b, fakeRegistry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.loc, again.now, b.during = m.loc, m.now, nil
+	again.RunDue(ctx, *now)
+	if got := again.Server().LastNightlyStartedAt; got == nil || !got.Equal(want.Add(24*time.Hour)) {
+		t.Fatalf("after the night ended: %v", got)
+	}
+	reopened, err := Open(m.path, b, fakeRegistry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened.loc = m.loc
+	if got := reopened.Server().LastNightlyStartedAt; got == nil || !got.Equal(want.Add(24*time.Hour)) {
+		t.Fatalf("read back: %v", got)
+	}
+}
+
+// A state file from a panel older than last_nightly_run has only
+// last_nightly, which a night without storage sets too. A website whose
+// nightly backup ended that night shows it ran with storage; without one
+// the panel does not know, and says no nightly backup has ended yet.
+func TestAnOlderStateFileKeepsItsLastNightlyWhenAWebsiteHadIt(t *testing.T) {
+	for _, c := range []struct {
+		name, state string
+		want        *time.Time
+	}{
+		{"a website was backed up that night", `{"version":1,"last_nightly":"2026-11-23","sites":{"` + strings.Repeat("a", 32) + `":{"nightly":"2026-11-23"}}}`, new(time.Date(2026, 11, 23, 2, 30, 0, 0, time.UTC))},
+		{"no website was backed up that night", `{"version":1,"last_nightly":"2026-11-23","sites":{"` + strings.Repeat("a", 32) + `":{"nightly":"2026-11-20"}}}`, nil},
+		{"no night yet", `{"version":1,"last_nightly":"","sites":{}}`, nil},
+	} {
+		path := filepath.Join(t.TempDir(), "site-backups.json")
+		if err := os.WriteFile(path, []byte(c.state), 0600); err != nil {
+			t.Fatal(err)
+		}
+		m, err := Open(path, &fakeBroker{}, fakeRegistry{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.loc = time.UTC
+		got := m.Server().LastNightlyStartedAt
+		if (got == nil) != (c.want == nil) || (got != nil && !got.Equal(*c.want)) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TakesNightly is the nightly run's own rule (liveSites): an active or
+// suspended hosting account whose PHP version the account service reports.
+func TestTakesNightlyIsTheNightlyRunsRule(t *testing.T) {
+	withState := func(state string, live bool) hostaccounts.Account {
+		a := site("a", "alpha", live)
+		a.State = state
+		return a
+	}
+	cases := []struct {
+		account hostaccounts.Account
+		want    bool
+	}{
+		{withState("active", true), true},
+		{withState("suspended", true), true},
+		{withState("active", false), false},
+		{withState("recovery_required", true), false},
+		{withState("something_new", true), false},
+	}
+	all := []hostaccounts.Account{}
+	for _, c := range cases {
+		if got := TakesNightly(c.account); got != c.want {
+			t.Errorf("%s with PHP %q: %v, want %v", c.account.State, c.account.Web.PHPVersion, got, c.want)
+		}
+		all = append(all, c.account)
+	}
+	if got := liveSites(all); len(got) != 2 || got[0].State != "active" || got[1].State != "suspended" {
+		t.Fatalf("liveSites %+v", got)
 	}
 }

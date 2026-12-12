@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { FormEvent, ReactNode } from "react";
 import { cn } from "cn";
 import { Database, ExternalLink, Eye, EyeOff, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
+import { InstallerSteps } from "@/components/command-line";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -12,9 +13,12 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { checkConfirmName, checkDatabaseChoice, checkPassword, checkSuffix, databaseHost, databasesFor, fullName, suffixLimit, usedByWordPress } from "@/lib/databases-api";
+import { checkConfirmName, checkDatabaseChoice, checkPassword, checkSuffix, databaseHost, databasesFor, fullName, phpMyAdminNotSetUp, suffixLimit, usedByWordPress } from "@/lib/databases-api";
 import type { NameKind, SiteDatabase } from "@/lib/databases-api";
+import { panelNameSetUp } from "@/lib/dns-help";
+import { hostLabel } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { useSiteDatabases } from "@/websites/use-site-databases";
 import type { DeleteTarget } from "@/websites/use-site-databases";
@@ -265,6 +269,7 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
 
 export function SiteDatabases({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
+  const hostName = useHostName();
   const d = useSiteDatabases(accountId);
   const [dialog, setDialog] = useState<"database" | "user">();
   const [passwordFor, setPasswordFor] = useState<string>();
@@ -290,6 +295,8 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   const { site, list } = d.data;
   const username = site.username;
   const hasDatabases = list.databases.length > 0;
+  const failure = d.failed("phpmyadmin");
+  const needsSetup = failure && phpMyAdminNotSetUp(failure);
   // A change worked: close its dialog and move to the list it changed.
   const done = (list: HTMLHeadingElement | null) => (ok: boolean) => {
     if (!ok) return;
@@ -318,7 +325,9 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
         </a>
       </AlertDescription>
     </Alert>}
-    {d.failed("phpmyadmin") && <ProblemAlert problem={d.failed("phpmyadmin")!} testId="phpmyadmin-problem" />}
+    {failure && <ProblemAlert problem={needsSetup && viewer.restricted ? { ...failure, next: `Ask ${hostLabel(hostName)} to set up phpMyAdmin.` } : failure} testId="phpmyadmin-problem">
+      {needsSetup && !viewer.restricted && <InstallerSteps step={panelNameSetUp} testId="phpmyadmin-install" className="text-foreground" />}
+    </ProblemAlert>}
     {!dialog && !passwordFor && !target && <Outcome text={d.notice} testId="databases-notice" />}
 
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="databases-list-heading">

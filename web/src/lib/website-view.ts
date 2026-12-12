@@ -14,8 +14,6 @@ import type { AliasHttps } from "./site-domains-api";
 export type Tone = "ok" | "attention" | "problem" | "neutral";
 export interface Fact { id: "state" | "https" | "backup"; tone: Tone; text: string; when?: string }
 
-const day = 24 * 60 * 60 * 1000;
-
 export function stateFact(state: string): Fact {
   switch (state) {
     case "active": return { id: "state", tone: "ok", text: "Live" };

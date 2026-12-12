@@ -4,6 +4,35 @@
 
 ### Changed
 
+- The DNS help says that this server serves websites over IPv4 only: a
+  domain needs its A record, and an AAAA record (IPv6) must be removed,
+  or visitors on IPv6 may reach another server or fail to connect. It
+  says so on a website's Domains and SSL tab, at the end of New website
+  and on the Email page, which used to say AAAA records "need to point
+  here too". Check now explains an AAAA address beside this server's
+  address as visitors on IPv6 being sent elsewhere, and says to remove
+  the AAAA record; its other steps say "A record" or "A records" by
+  their count. When the panel's recorded address is IPv6, no website is
+  reached at it: the card lists A records with no value, Check now shows
+  "Cannot be compared" instead of a green "Points here", and both say
+  why, telling an admin to run `install.sh` again with the server's
+  public IPv4 address and a customer to ask their host.
+  Why: OpenLiteSpeed listens on 80 and 443 on IPv4 only, on purpose (an
+  IPv6 listener sees IPv4 visitors as `::ffff:` addresses that a
+  folder's deny list misses), so an AAAA record pointing here sent IPv6
+  visitors to a port where nothing listens. Serving websites over IPv6
+  needs a change to the root broker and to folder access lists; it is
+  not in this change.
+
+- `install.sh` refuses an IPv6 or empty `--public-ip`, and stops with a
+  plain message, where it exited with status 2 and no word, on a server
+  with no IPv4 address on its default route. Without the `ip` command it
+  says to install `iproute` or give `--public-ip`, instead of naming the
+  wrong cause. An update from the panel on a server installed with an
+  IPv6 `--public-ip` stops for that reason before it changes anything:
+  update once from the command line with the IPv4 address (see "Update
+  Sifruno" in `docs/installation.md`).
+
 - Pressing a button on a website's Limits form no longer loses the
   click: the field it leaves is no longer marked first, so a message
   appearing under that field cannot move the button away. Save still
@@ -149,6 +178,58 @@
     limit. (Needs human review: the root broker, in
     `internal/hostaccounts/store_files.go` and `htaccess_watch.go`, and
     permissions, in the customer route table.)
+
+- Move a website here lists the moves in progress and the recent ones,
+  newest first. It shows the moves among the server's 20 newest attempts
+  to create or move a website, failed ones included, and says that an
+  older move is not listed. Each line names the website and where it
+  comes from, and says where the move is: copying (step N of M),
+  comparing, finishing, copied, ready for Cutover, failed, stopped by a
+  panel restart, or website deleted since. It links to the move's own
+  page; a failed or stopped move says what happened, why and what to do
+  next. A move that failed while the server is still removing what it
+  made here now says so, on the list and on the move's page, instead of
+  "Copying". While the server makes or moves a website, the page says it
+  does one at a time and links to the move that runs.
+
+- The Websites list marks a website that is being moved in, with a link
+  to its move, and shows a move whose website has no row yet as one line
+  above the list. A partly deleted website gets no mark. Customers, and
+  admins viewing as a customer, never see the admin's moves.
+
+- A move's own page no longer offers Compare again, Accept the
+  differences or Mark ready for Cutover when they cannot apply. When the
+  website the move made was deleted since, the page says so, when, why
+  its last steps no longer apply and what to do next (start a new move),
+  with the job and the server's 409 under Technical details. When it was
+  partly deleted (its hosting account is gone), the page says so and
+  links to the website's page to delete the rest; it reads the website
+  once, only for a move a delete was asked for. While a copied move still
+  runs its own last steps (its comparison, then removing its key or the
+  uploaded backup file), the page says which step runs and that the
+  actions come once every step has ended, and reads the move again by
+  itself until then. A failed move's key removal reads in progress
+  instead of "Stopped". In the list of several websites being moved, a
+  failed move that the server is still undoing reads Failed, and the next
+  website still waits for the server.
+
+- When the moves cannot be read, both pages say why and what to do next:
+  after a panel restart, a move that was running has stopped; when
+  website creation is not set up, no move can start. The Move page keeps
+  the last answer without spinners and marks each move it can no longer
+  follow as "Not known now". Both pages read again by themselves, every
+  5 seconds at first and then less often.
+
+- A moved website keeps its mark on the Websites list however old its
+  move is. Each website in the list's answer carries the move that made
+  it, with where that move is (comparing, finishing, copied or ready for
+  Cutover), read from the move's own record, so a website is still
+  marked once its move is older than the server's 20 newest jobs. A
+  website marked ready for Cutover gets no mark. While a row's move
+  compares the copy or ends its last step, the page reads that move again
+  every 5 seconds, and the list once the move has ended, instead of
+  reading the whole list each time. Customers, and admins viewing as a
+  customer, are not sent the move.
 
 - A website's Settings tab has PHP settings. An admin sets
   `memory_limit` (up to the website's memory), `upload_max_filesize` and
@@ -420,6 +501,11 @@
   certificate is due. The log says which alias is left out, why and until
   when. The list is kept in its own file, `certificates-left-out.json`,
   so older panels still read `certificates.json` after a downgrade.
+
+- A list that was being read when a change answered no longer puts back
+  what the change replaced: suspending or resuming a website on the
+  Websites list, saving PHP settings, alerts or the host's contact
+  details. The read starts again instead.
 
 ## [0.2.0] - 2026-12-12
 

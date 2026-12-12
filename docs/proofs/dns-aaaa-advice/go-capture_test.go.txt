@@ -1,0 +1,101 @@
+package api
+
+// Scratch capture for the review fixes of batch dns-aaaa-advice (not in the
+// repository): the Go handlers' own answers for the website read and
+// "Check now", with the test resolver, for the browser proof's stand-in.
+// The earlier capture (ag2/go/capture_test.go) with more checks appended,
+// so its own answers come out the same, and a server with no public
+// address (the read without point_to). Laid over the package with go test
+// -overlay, so nothing is written to the worktree. Writes
+// $AG2_CAPTURE_OUT.
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"sifruno/internal/operator"
+)
+
+type ag2Answer struct {
+	Status int             `json:"status"`
+	Body   json.RawMessage `json:"body"`
+}
+
+func TestAg2FixCapture(t *testing.T) {
+	out := map[string]ag2Answer{}
+	keep := func(name string, w *httptest.ResponseRecorder) {
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+		out[name] = ag2Answer{Status: w.Code, Body: json.RawMessage(w.Body.Bytes())}
+	}
+	type answers = map[string]fakeAnswer
+	cases := []struct {
+		address string
+		prefix  string
+		checks  []struct {
+			name    string
+			answers answers
+		}
+	}{
+		{"203.0.113.10", "a", []struct {
+			name    string
+			answers answers
+		}{
+			{"here", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}}},
+			{"partly_aaaa", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 example.com.": {addrs: []string{"2001:db8::99"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}}},
+			{"partly_v4", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10", "198.51.100.7"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}}},
+			{"partly_both", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10", "198.51.100.7"}}, "ip6 example.com.": {addrs: []string{"2001:db8::99"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}}},
+			{"elsewhere_aaaa", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 www.example.com.": {addrs: []string{"2001:db8::99"}}}},
+			{"partly_both_plural", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10", "198.51.100.7", "198.51.100.8"}}, "ip6 example.com.": {addrs: []string{"2001:db8::98", "2001:db8::99"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}}},
+			{"elsewhere_both", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"198.51.100.7"}}, "ip6 www.example.com.": {addrs: []string{"2001:db8::99"}}}},
+			{"elsewhere_both_plural", answers{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"198.51.100.7", "198.51.100.8"}}, "ip6 www.example.com.": {addrs: []string{"2001:db8::98", "2001:db8::99"}}}},
+		}},
+		{"2001:db8::10", "aaaa", []struct {
+			name    string
+			answers answers
+		}{
+			{"here", answers{"ip6 example.com.": {addrs: []string{"2001:db8::10"}}, "ip6 www.example.com.": {addrs: []string{"2001:db8::10"}}}},
+			{"partly_v4", answers{"ip4 example.com.": {addrs: []string{"203.0.113.7"}}, "ip6 example.com.": {addrs: []string{"2001:db8::10"}}, "ip6 www.example.com.": {addrs: []string{"2001:db8::10"}}}},
+			{"elsewhere_none", answers{"ip4 example.com.": {addrs: []string{"203.0.113.7"}}}},
+		}},
+		{"127.0.0.1", "none", nil},
+	}
+	for _, c := range cases {
+		f, broker, _, dns, clock, site, _ := dnsCheckFixture(t, c.address)
+		adminCookie, adminCSRF := websiteSignIn(t, f)
+		addAlias(t, f, broker, site, "www.example.com", adminCookie, adminCSRF)
+		remote := operator.Remote(f.handler, []string{"panel.example.test"})
+		request := func(method, path string, body any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+			return remoteRequest(remote, method, path, body, cookie, csrf)
+		}
+		customerCookie, _ := customerSession(t, f, adminCookie, adminCSRF, "example", request, site.AccountID)
+		out[c.prefix+"_account_id"] = ag2Answer{Status: 200, Body: json.RawMessage(`"` + site.AccountID + `"`)}
+		read := "/api/v1/websites/sites/" + site.AccountID
+		keep(c.prefix+"_read_admin", websiteRequest(f.handler, "GET", read, nil, adminCookie, ""))
+		keep(c.prefix+"_read_customer", websiteRequest(f.handler, "GET", read, nil, customerCookie, ""))
+		for _, check := range c.checks {
+			for _, who := range []struct {
+				role   string
+				cookie *http.Cookie
+			}{{"admin", adminCookie}, {"customer", customerCookie}} {
+				dns.set(check.answers)
+				clock.add(time.Minute)
+				w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, who.cookie, "")
+				decodeDNSCheck(t, w)
+				keep(c.prefix+"_check_"+check.name+"_"+who.role, w)
+			}
+		}
+	}
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("AG2_CAPTURE_OUT"), append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

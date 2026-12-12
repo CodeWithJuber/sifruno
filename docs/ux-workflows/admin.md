@@ -144,7 +144,7 @@ The Admin's sidebar today:
 | | |
 |---|---|
 | Today [E] | "Move a website here" (`/websites/move`) from a cPanel server, a cPanel backup file or another source (`pages.ts:54`). Each row has its own "Move this website" (`MoveWebsite.tsx:328, 338, 349`). "Email and DNS stay on the old server." (`:186`; "Leave the MX…" `:402`). Cutover buttons: "Mark ready for Cutover", "Check before Cutover", "Accept and allow Cutover" (`:423, 427, 441`). Mail, DNS zones, FTP and addon domains are not carried (`docs/migration-design.md:1009`). Builds run one at a time (`runner.go:235`). |
-| Gap [I] | No "select all and queue" for a server with many accounts. The moved website gets no Customer. |
+| Gap [I] | No "select all and queue" for a server with many accounts. The moved website gets no Customer. (Built since: ux-moves-list lists the moves in progress and the recent ones on Move a website here, each with its state and step, and marks a website being moved in on Websites. It reads the server's 20 newest website jobs, so an older move is not listed and a website still being moved in is marked only while its move is among them; a field on the Websites list would fix that.) |
 | WHM [E] | Transfer Tool copies "one or more cPanel accounts, packages, and configurations", with "Live Transfer" on by default (docs.cpanel.net/whm/transfers/transfer-tool/). |
 
 ### J14. DNS, SSL, mail: what exists

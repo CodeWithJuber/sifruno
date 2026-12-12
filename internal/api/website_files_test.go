@@ -696,3 +696,30 @@ func TestWebsiteFilesExtractArchives(t *testing.T) {
 		t.Fatalf("calls %q", broker.calls)
 	}
 }
+
+// A customer extracts on its own website, through the same route and
+// checks as an admin; a website that is not its own is refused like one
+// that does not exist.
+func TestWebsiteFilesExtractForACustomer(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	home := broker.home(site.AccountID)
+	os.MkdirAll(filepath.Join(home, "public_html"), 0o755)
+	os.WriteFile(filepath.Join(home, "public_html", "shop.zip"), archive(t, "index.php", "<?php echo 1;"), 0o644)
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	w := websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/shop.zip", "to": "public_html/shop", "overwrite": false}, customer, customerCSRF)
+	if x := decodeExtracted(t, w); x.Files != 1 || !x.NewFolder {
+		t.Fatalf("customer extract %+v", x)
+	}
+	w = websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/shop.zip", "to": "public_html/shop", "overwrite": false}, customer, customerCSRF)
+	if w.Code != 409 || problemDetail(t, w) != extractErrorText[sitefiles.ErrExists].detail {
+		t.Fatalf("customer extract over files %d %s", w.Code, w.Body.String())
+	}
+	w = websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+strings.Repeat("d", 32)+"/files/extract", map[string]any{"path": "a.zip", "to": "a", "overwrite": false}, customer, customerCSRF)
+	if w.Code != 404 || problem(w) != "website_not_found" {
+		t.Fatalf("customer extract elsewhere %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/shop.zip", "to": "x", "overwrite": false}, customer, ""); w.Code != 403 {
+		t.Fatalf("customer extract without CSRF: %d", w.Code)
+	}
+}

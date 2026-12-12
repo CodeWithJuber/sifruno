@@ -250,10 +250,10 @@ test("a failed backup never claims there is no backup when the backups were not 
   assert.equal(view.backupFact({ ...page, last_backup: late }, false, now).text, "Last backup failed");
 });
 
-test("an alias's certificate light says on, on its way, waiting for DNS or http only", () => {
+test("an alias without coverage distinguishes pending from a DNS problem without promising issuance", () => {
   assert.deepEqual(view.aliasFact("on"), { tone: "ok", text: "HTTPS" });
-  assert.equal(view.aliasFact("pending").text, "Certificate on its way");
-  assert.equal(view.aliasFact("waiting_for_dns").tone, "attention");
+  assert.deepEqual(view.aliasFact("pending"), { tone: "neutral", text: "No certificate yet" });
+  assert.deepEqual(view.aliasFact("waiting_for_dns"), { tone: "attention", text: "Check DNS" });
   assert.equal(view.aliasFact("off").text, "http only");
 });
 

@@ -8,7 +8,7 @@ import { useAnnouncer, useChange, useRead } from "./state";
 // A website's Domains and SSL: its aliases and redirects with an add and a
 // remove for each, and its "Always use HTTPS" switch. Each change answers
 // with the website's domains as they are now, which become the page's read.
-// While an alias's certificate is on its way, the page reads again by itself.
+// A pending alias triggers a limited number of status reads.
 
 export type DomainChange = "add-domain" | "add-redirect" | `remove-domain:${string}` | `remove-redirect:${string}` | "always-https";
 
@@ -32,18 +32,16 @@ export function useSiteDomains(accountId: string) {
     const timer = window.setTimeout(() => { polls.current += 1; read.retry(); }, pendingPollMs);
     return () => window.clearTimeout(timer);
   }, [pending, site, read.retry]);
-  // Still on its way after the page stopped asking: the server keeps trying.
   const stillPending = pending && polls.current >= pendingPolls;
 
   const apply = async (name: DomainChange, failed: string, work: (current: SiteDomains) => Promise<SiteDomains>, done: (next: SiteDomains) => string) => {
     if (!site) return false;
     return change.run(name, failed, () => work(site), (next) => { read.replace(next); return done(next); });
   };
-  const httpsNote = (domain: string, next: SiteDomains) => next.aliases.find((a) => a.name === domain)?.https === "off" ? "" : " Its certificate follows once its DNS points here.";
 
   return {
     site, problem: read.problem, loading: read.loading, reload: read.retry, announcement, announcer, ...change, httpsTarget, stillPending,
-    addAlias: (domain: string) => apply("add-domain", "The domain was not added.", (s) => addDomain(s, domain), (next) => `Added ${domain}.${httpsNote(domain, next)}`),
+    addAlias: (domain: string) => apply("add-domain", "The domain was not added.", (s) => addDomain(s, domain), () => `Added ${domain}.`),
     removeAlias: (domain: string) => apply(`remove-domain:${domain}`, "The domain was not removed.", (s) => removeDomain(s, domain), () => `Removed ${domain}.`),
     addRedirect: (from: string, to: string, status: 301 | 302) => apply("add-redirect", "The redirect was not added.", (s) => addRedirect(s, from, to, status), () => `Added the redirect from ${from.trim()}.`),
     removeRedirect: (r: WebsiteRedirect) => apply(`remove-redirect:${r.from}`, "The redirect was not removed.", (s) => removeRedirect(s, r.from), () => `Removed the redirect from ${r.from}.`),

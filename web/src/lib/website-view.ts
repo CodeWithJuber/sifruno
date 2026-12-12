@@ -139,13 +139,12 @@ export function websiteSections(state: string, siteActions: boolean, current?: S
   return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"));
 }
 
-// An alias's certificate as a light. pending: the panel is asking for one,
-// so the page reads again by itself until it is on.
+// Pending says the alias lacks coverage, not that an order is in progress.
 export function aliasFact(https: AliasHttps): Pick<Fact, "tone" | "text"> {
   switch (https) {
     case "on": return { tone: "ok", text: "HTTPS" };
-    case "pending": return { tone: "neutral", text: "Certificate on its way" };
-    case "waiting_for_dns": return { tone: "attention", text: "Waiting for DNS" };
+    case "pending": return { tone: "neutral", text: "No certificate yet" };
+    case "waiting_for_dns": return { tone: "attention", text: "Check DNS" };
     default: return { tone: "neutral", text: "http only" };
   }
 }

@@ -730,6 +730,20 @@ test("a customer's certificate not renewed: the most common cause, where to chec
 // tries again. Files never changes public_html itself, and only an admin
 // can use the folder as it is now, so otherwise the customer contacts its
 // host and tells them what changed. The Domains tab's notice says the same.
+test("expired certificates point to the changed folder before suggesting DNS", () => {
+  const expired = { site_folder_changed: true, https: { on: true, not_after: "2026-11-20T00:00:00Z" } };
+  const admin = home.homeModel({ ...ready, websites: ok([site(1, expired)]) }).attention.find(a => a.id === `cert-${id(1)}`);
+  assert.match(admin.action.to, /\/settings$/);
+  assert.match(admin.detail, /folder/);
+  const website = own(1, "shop.example.com", expired);
+  const notice = customer([website]).attention.find(a => a.id === `cert-${id(1)}`);
+  assert.match(notice.action.to, /\/files$/);
+  assert.doesNotMatch(notice.next, /every few hours|Settings/);
+  const limited = customer([website], { can: route => can(route) && !route.endsWith("/files") }).attention.find(a => a.id === `cert-${id(1)}`);
+  assert.equal(limited.action, undefined);
+  assert.match(limited.next, /host/);
+});
+
 test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, with the folder's step", () => {
   const ending = { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } };
   const m = customer([own(6, "atelier.example.com", ending)]);

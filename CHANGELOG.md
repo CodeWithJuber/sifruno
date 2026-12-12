@@ -10,6 +10,10 @@
 
 ### Changed
 
+- When a changed `public_html` blocks certificate renewal, Home, Overview
+  and Domains and SSL explain how to restore the folder or contact the
+  host. HTTP-only aliases now explain when certificates are not set up.
+
 - When certificates are not set up on the server (it was installed
   without `--acme-email`), the panel says so wherever a website has no
   certificate or misses a renewal, instead of promising one "once the

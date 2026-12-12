@@ -220,12 +220,13 @@ export const folderChanged = {
 // viewing as one. A customer's login cannot open a website's Settings
 // actions (PHP, the folder, suspend, delete), so its lines never send it
 // there: they name what only the host can do instead.
-function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
+function servingLine(site: WebsiteDetail, restricted: boolean, canFiles: boolean): HealthLine {
   const line = (state: HealthState, detail: string, act: Act = {}): HealthLine => ({ id: "serving", label: "Serving visitors", state, detail, ...act });
   switch (site.state) {
     case "active":
       // From the account's state: the panel does not fetch the website itself.
       if (!site.site_folder_changed) return line("ok", "The web server is set to serve this website.");
+      if (restricted && !canFiles) return line("problem", folderChanged.cause, { host: folderChanged.hostCan });
       return restricted
         ? line("problem", `${folderChanged.cause} ${folderChanged.renameBack}`, { fix: "files", host: folderChanged.hostCan })
         : line("problem", "The website's folder was changed from inside the hosting account, so the website may not load.", { fix: "settings" });
@@ -302,7 +303,7 @@ const renewal = {
 // that was only renamed or moved, and only its host can use the folder as
 // it is now. Files never changes public_html itself (lockedFile in
 // internal/api/website_files.go).
-function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthLine {
+function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean, canFiles: boolean): HealthLine {
   const line = (state: HealthState, detail: string, act: Act = { fix: "domains" }): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : act) });
   const https = httpsState(site.https, now);
   if (https.kind === "off") {
@@ -312,6 +313,12 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthL
   }
   if (https.kind === "expired") {
     const ended = `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`;
+    if (!certificatesOff(site) && site.state === "active" && site.site_folder_changed) {
+      if (restricted && !canFiles) return line("problem", `${ended} ${renewal.folderCause(true)}`, { host: folderChanged.hostCan });
+      return restricted
+        ? line("problem", `${ended} ${renewal.folderCause(true)} ${folderChanged.renameBack}`, { fix: "files", host: folderChanged.hostCan })
+        : line("problem", `${ended} ${renewal.folderCause(false)} ${renewal.folderStep}`, { fix: "settings" });
+    }
     if (!certificatesOff(site)) return line("problem", ended);
     return restricted
       ? line("problem", `${ended} ${renewal.offCause(true)}`, { host: renewal.offHost })
@@ -336,6 +343,7 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthL
         : line("attention", `${valid} ${idle.cause} ${idle.step} ${idle.after}`, { fix: "settings" });
     }
     if (site.site_folder_changed) {
+      if (restricted && !canFiles) return line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(true)}`, { host: folderChanged.hostCan });
       return restricted
         ? line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(true)} ${folderChanged.renameBack} ${renewal.folderRetry}`, { fix: "files", host: folderChanged.hostCan })
         : line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(false)} ${renewal.folderStep} ${renewal.folderRetry}`, { fix: "settings" });
@@ -423,9 +431,9 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
 // no hosting account left to check, so it has the one line that says so.
 // restricted: the reader is a customer (the shell's viewer.restricted), so
 // no line sends it to a screen or an action only an admin has.
-export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false): HealthLine[] {
-  if (site.state === "partly_deleted") return [servingLine(site, restricted)];
-  return [servingLine(site, restricted), httpsLine(site, now, restricted), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state), diskLine(usage, restricted)];
+export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false, canFiles = true): HealthLine[] {
+  if (site.state === "partly_deleted") return [servingLine(site, restricted, canFiles)];
+  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state), diskLine(usage, restricted)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

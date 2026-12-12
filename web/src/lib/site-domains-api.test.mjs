@@ -102,7 +102,7 @@ test("certificates not set up, as the server says it, with the aliases of an old
   const dns = await import(dnsURL);
   // The step in a sentence, then the installer's own step as the tab's
   // notice shows it: its command in a block of its own (SiteDomains.tsx).
-  assert.equal(admin.next, "Set up certificates on this server; websites then get certificates by themselves.");
+  assert.equal(admin.next, "Set up certificates on this server.");
   assert.deepEqual(admin.install, dns.certificatesSetUp);
   // A customer's words name "your website's server", as its Home does.
   const customer = api.alwaysHttps(none, now, false, "HostLelo");
@@ -123,7 +123,7 @@ test("certificates not set up, as the server says it, with the aliases of an old
   assert.doesNotMatch(blocked.next, /every few hours|Settings/);
   assert.equal(ended.kind, "expired");
   assert.equal(ended.why, "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Certificates are not set up on this server, so the panel cannot renew it.");
-  assert.equal(ended.next, "Set up certificates on this server; the panel then gets a new certificate by itself.");
+  assert.equal(ended.next, "Set up certificates on this server.");
   assert.deepEqual(ended.install, dns.certificatesSetUp);
   const endedCustomer = api.alwaysHttps(expired, now, false);
   assert.equal(endedCustomer.why, "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Certificates are not set up on your website's server, so the panel cannot renew it.");
@@ -131,7 +131,7 @@ test("certificates not set up, as the server says it, with the aliases of an old
   assert.equal(endedCustomer.install, undefined);
   for (const words of [ended, endedCustomer]) assert.doesNotMatch(`${words.why} ${words.next}`, /every few hours|points at/);
   for (const words of [customer, endedCustomer]) assert.doesNotMatch(`${words.why} ${words.next}`, /this server/);
-  assert.match(api.alwaysHttps({ ...expired, certificates_set_up: true }, now, true).next, /every few hours/);
+  assert.match(api.alwaysHttps({ ...expired, certificates_set_up: true }, now, true).next, /journalctl/);
   assert.equal(api.alwaysHttps({ ...expired, certificates_set_up: true }, now, true).install, undefined);
 });
 
@@ -149,6 +149,23 @@ test("Home reads certificates not set up by the Domains tab's rule, over every w
   }
   assert.equal(dns.certificatesOffOn([]), false);
   assert.equal(dns.certificatesOffOn([{ aliases: [] }, { aliases: [] }]), false, "no website has an alias: it cannot be told");
+});
+
+test("a changed folder blocks a first certificate too, unless setup needs attention first", () => {
+  const site = api.parseSiteDomains(detail({ https: { on: false, not_after: "" }, site_folder_changed: true, certificates_set_up: true }));
+  const admin = api.alwaysHttps(site, undefined, true);
+  assert.equal(admin.kind, "no-certificate");
+  assert.match(admin.why, /public_html/);
+  assert.match(admin.next, /Settings/);
+  const customer = api.alwaysHttps(site, undefined, false, "HostLelo");
+  assert.match(customer.next, /HostLelo/);
+  assert.doesNotMatch(customer.next, /Files|Settings|journalctl/);
+  assert.match(api.alwaysHttps(site, undefined, false, "HostLelo", true).next, /Files.*HostLelo/);
+  for (const certificates_set_up of [false, undefined]) {
+    const off = { ...site, certificates_set_up, aliases: [{ name: "www.example.com", https: "off" }] };
+    assert.equal(api.alwaysHttps(off).kind, "no-certificates-here");
+    assert.equal(api.alwaysHttps(off, undefined, true).next, "Set up certificates on this server.");
+  }
 });
 
 test("the Domains tab's not-renewed notice is told when certificates are off and when the folder changed", () => {
@@ -246,8 +263,11 @@ test("a redirect's source and target are checked, with no way into the server's 
 
 test("each alias's HTTPS is said in words", () => {
   assert.equal(api.aliasHttps("on").label, "https");
-  assert.match(api.aliasHttps("waiting_for_dns").detail, /DNS does not point at this server/);
-  assert.match(api.aliasHttps("pending").detail, /asking for one/);
+  assert.match(api.aliasHttps("waiting_for_dns").detail, /DNS record/);
+  assert.match(api.aliasHttps("pending").detail, /No certificate covers/);
+  for (const state of ["waiting_for_dns", "pending"]) {
+    assert.doesNotMatch(api.aliasHttps(state).detail, /every few hours|asking for one|few minutes/);
+  }
   assert.match(api.aliasHttps("off").detail, /not set up/);
   const customer = api.aliasHttps("off", false, "HostLelo");
   assert.match(customer.detail, /not set up.*HostLelo/);
@@ -324,8 +344,7 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   assert.equal(none.kind, "no-certificate");
   assert.match(none.why, /no certificate yet/);
   assert.match(none.next, /^Get a certificate on this tab first: point example\.com at this server/);
-  // The panel leaves alone a site made before certificates were set up.
-  assert.match(none.next, /if no certificate comes within a day, contact your host\.$/);
+  assert.match(none.next, /If no certificate comes within a day, contact your host\.$/);
 
   const expired = api.alwaysHttps({ ...site, https: { on: true, not_after: "2026-11-26T11:59:59Z" } }, now);
   assert.equal(expired.kind, "expired");
@@ -365,7 +384,9 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   const forAdmin = states(true);
   for (const state of forAdmin) assert.doesNotMatch(`${state.why} ${state.next}`, /your host|whoever runs this server/i, state.kind);
   assert.match(forAdmin[0].next, /keep port 80 open.*journalctl -u sifruno \| grep acme$/);
-  assert.equal(forAdmin[1].next, "Set up certificates on this server; websites then get certificates by themselves.");
+  assert.equal(forAdmin[1].next, "Set up certificates on this server.");
+  for (const state of [...forAdmin, ...states(false)]) assert.doesNotMatch(state.next, /every few hours|by itself|by themselves/);
+  assert.match(states(false)[4].next, /contact your host/);
   assert.match(forAdmin[1].install.command, /^sudo bash \/usr\/local\/lib\/sifruno\/bin\/get\.sh .* --acme-email YOUR-ADDRESS$/);
   for (const state of states(false)) assert.equal(state.install, undefined, state.kind);
   assert.match(forAdmin[2].next, /Hosting accounts, under Advanced/);
@@ -462,7 +483,7 @@ test("a certificate copied from the old server says so, with its date", () => {
   const copied = api.parseSiteDomains(detail({ https: { on: true, not_after: "2027-02-22T15:44:09Z", source: "copied" } }));
   assert.deepEqual(copied.https, { on: true, not_after: "2027-02-22T15:44:09Z", source: "copied" });
   const said = api.certificateOrigin(copied, "en-GB");
-  assert.equal(said, "Copied from the old server when the website moved here, valid until 22 Feb 2027. The panel replaces it with a Let's Encrypt certificate before then, once example.com points at this server.");
+  assert.equal(said, "Copied from the old server when the website moved here. Expiry date: 22 Feb 2027.");
   // Any other certificate, or none, has no such line.
   assert.equal(api.certificateOrigin(api.parseSiteDomains(detail()), "en-GB"), undefined);
   assert.equal(api.parseSiteDomains(detail()).https.source, undefined);
@@ -484,7 +505,7 @@ test("a copied certificate's day is the reader's day, as the not-renewed notice 
     const day = websites.dayLabel(copied.https.not_after, "en-US");
     assert.equal(day, "Dec 21, 2026", "the reader's day in Los Angeles");
     const said = api.certificateOrigin(copied, "en-US");
-    assert.equal(said, `Copied from the old server when the website moved here, valid until ${day}. The panel replaces it with a Let's Encrypt certificate before then, once example.com points at this server.`);
+    assert.equal(said, `Copied from the old server when the website moved here. Expiry date: ${day}.`);
     // And the same day as the screen's notice, which formats with dayLabel.
     assert.match(readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8"), /renewalNotice\(\{ domain: site\.domain, day: dayLabel\(missed\.until\)/);
   } finally {

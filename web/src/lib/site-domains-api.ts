@@ -167,8 +167,8 @@ export function redirectBody(from: string, to: string, status: 301 | 302): { fro
 export function aliasHttps(https: AliasHttps, admin = false, hostName?: string): { label: string; detail: string; tone: "on" | "waiting" | "off" } {
   switch (https) {
     case "on": return { label: "https", detail: "The website's certificate covers this domain.", tone: "on" };
-    case "waiting_for_dns": return { label: "http only", detail: "Its DNS does not point at this server yet, so the certificate leaves it out. Add the DNS record below; the panel tries again every few hours.", tone: "waiting" };
-    case "pending": return { label: "http for now", detail: "No certificate covers it yet. The panel is asking for one; reload the page in a few minutes.", tone: "waiting" };
+    case "waiting_for_dns": return { label: "http only", detail: "This domain did not reach the server at the last check. Check the DNS record below and point the domain at this server.", tone: "waiting" };
+    case "pending": return { label: "http for now", detail: "No certificate covers this domain yet. Reload the page later to check its status.", tone: "waiting" };
     default: return { label: "http", tone: "off", detail: admin
       ? "Certificates are not set up on this server. Set up certificates to enable HTTPS for this domain."
       : `Certificates are not set up for this domain. Contact ${hostLabel(hostName)} to enable HTTPS.` };
@@ -183,7 +183,7 @@ export function certificateOrigin(site: Pick<SiteDomains, "domain" | "https">, l
   if (!site.https.on || site.https.source !== "copied" || !site.https.not_after) return undefined;
   const until = new Date(site.https.not_after);
   if (Number.isNaN(until.getTime())) return undefined;
-  return `Copied from the old server when the website moved here, valid until ${dayLabel(until, locale)}. The panel replaces it with a Let's Encrypt certificate before then, once ${site.domain} points at this server.`;
+  return `Copied from the old server when the website moved here. Expiry date: ${dayLabel(until, locale)}.`;
 }
 
 // Whether this server has no certificate manager (installed without
@@ -222,38 +222,38 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
       ? { kind: "not-live", why: "The hosting account needs a check before this can change.", next: "Open Hosting accounts, under Advanced in the menu, to see what the account needs." }
       : { kind: "not-live", why: "The hosting account needs a check before this can change.", next: onlyYourHostCan("run that check", hostName) };
   }
-  if (!site.https.on) {
-    // This server has no certificate manager: none comes until it is set up.
-    if (certificatesNotSetUp(site)) {
-      return admin
-        ? { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: "Set up certificates on this server; websites then get certificates by themselves.", install: certificatesSetUp }
-        : { kind: "no-certificates-here", why: `Certificates are not set up on ${customerServer}, so the website has none and stays on http://.`, next: onlyYourHostCan(`set up certificates on ${customerServer}`, hostName) };
-    }
-    // The panel asks for one by itself once the domain points here, but
-    // one may still not come (the certificate authority refuses or limits
-    // it), so the step ends with who to ask, or for an admin where to look.
-    return { kind: "no-certificate", why: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning.", next: admin
-      ? `Point ${site.domain} at this server as shown below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
-      : `Get a certificate on this tab first: point ${site.domain} at this server as shown below. The panel tries every few hours; if no certificate comes within a day, contact ${hostLabel(hostName)}.` };
-  }
   const until = site.https.not_after ? new Date(site.https.not_after) : undefined;
-  if (until && !Number.isNaN(until.getTime()) && until.getTime() <= now.getTime()) {
-    const why = "This website's certificate has expired, so visitors stay on http:// until a new one is in force.";
-    // Without a certificate manager no new one comes: say who sets it up.
-    if (certificatesNotSetUp(site)) {
-      return admin
-        ? { kind: "expired", why: `${why} Certificates are not set up on this server, so the panel cannot renew it.`, next: "Set up certificates on this server; the panel then gets a new certificate by itself.", install: certificatesSetUp }
-        : { kind: "expired", why: `${why} Certificates are not set up on ${customerServer}, so the panel cannot renew it.`, next: onlyYourHostCan(`set up certificates on ${customerServer}`, hostName) };
-    }
-    if (site.site_folder_changed) {
-      return { kind: "expired", why: `${why} The website's folder, public_html, changed, so the panel cannot install a new certificate.`,
-        next: admin ? "Fix the folder on the website's Settings tab." : canFiles
-          ? `${folderBack} Otherwise, contact ${hostLabel(hostName)}.`
-          : `Contact ${hostLabel(hostName)} to check the website's folder.` };
-    }
-    return { kind: "expired", why, next: `Check on this tab that ${site.domain} still points at this server as shown below. The panel asks for a new certificate every few hours.` };
+  if (site.https.on && !(until && until.getTime() <= now.getTime())) return { kind: "ready" };
+
+  const kind = site.https.on ? "expired" : "no-certificate";
+  const why = site.https.on
+    ? "This website's certificate has expired, so visitors stay on http:// until a new one is in force."
+    : "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning.";
+  if (certificatesNotSetUp(site)) {
+    const server = admin ? "this server" : customerServer;
+    const reason = site.https.on
+      ? `${why} Certificates are not set up on ${server}, so the panel cannot renew it.`
+      : `Certificates are not set up on ${server}, so the website has none and stays on http://.`;
+    const blocked = site.https.on ? "expired" : "no-certificates-here";
+    return admin
+      ? { kind: blocked, why: reason, next: "Set up certificates on this server.", install: certificatesSetUp }
+      : { kind: blocked, why: reason, next: onlyYourHostCan(`set up certificates on ${server}`, hostName) };
   }
-  return { kind: "ready" };
+  if (site.site_folder_changed) {
+    return { kind, why: `${why} The website's folder, public_html, changed, so the panel cannot install a new certificate.`,
+      next: admin ? "Fix the folder on the website's Settings tab." : canFiles
+        ? `${folderBack} Otherwise, contact ${hostLabel(hostName)}.`
+        : `Contact ${hostLabel(hostName)} to check the website's folder.` };
+  }
+  if (!site.https.on) {
+    return { kind, why, next: admin
+      ? `Point ${site.domain} at this server as shown below, and keep port 80 open to the internet: the certificate authority checks the domain there. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
+      : `Get a certificate on this tab first: point ${site.domain} at this server as shown below. If no certificate comes within a day, contact ${hostLabel(hostName)}.` };
+  }
+  const check = `Check on this tab that ${site.domain} still points at this server as shown below.`;
+  return { kind, why, next: admin
+    ? `${check} Check the renewal log on the server: journalctl -u sifruno | grep acme`
+    : `${check} If it does, contact ${hostLabel(hostName)} to check the renewal.` };
 }
 
 // What a change of the switch did, said once the server has saved it.

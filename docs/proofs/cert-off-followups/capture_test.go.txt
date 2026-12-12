@@ -1,0 +1,125 @@
+package api
+
+// Scratch capture for the review fixes of batch aj (cert-off-followups),
+// a copy of the builder's capture with one more website; not in the
+// repository:
+// the Go handlers' own answers for the Websites list and each website's
+// read, for an admin and a customer session, on a server with a
+// certificate manager and on one without (installed without
+// --acme-email). Laid over the package with go test -overlay, so nothing
+// is written to the worktree. Writes $AJ_CAPTURE_OUT.
+//
+// Websites, made by the wizard against the test broker:
+//   covered.example: alias www.covered.example; a certificate covering both,
+//     ending in 10 days (its renewal was missed); every alias covered, so
+//     no alias says "off" on either server.
+//   bare.example: no alias, no certificate.
+//   ended.example: no alias, a certificate that ended 3 days ago.
+//   folder.example: no alias; the hosting account changed public_html
+//     (site_folder_changed); a certificate valid for 70 days.
+//   folderend.example: no alias; public_html changed, and a certificate
+//     ending in 10 days (its renewal was missed): one cause, one step.
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"sifruno/internal/hostaccounts"
+)
+
+type ajAnswer struct {
+	Status int             `json:"status"`
+	Body   json.RawMessage `json:"body"`
+}
+
+func TestAjFixCapture(t *testing.T) {
+	path := os.Getenv("AJ_CAPTURE_OUT")
+	if path == "" {
+		t.Skip("AJ_CAPTURE_OUT not set")
+	}
+	out := map[string]ajAnswer{}
+	keep := func(name string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+		out[name] = ajAnswer{Status: w.Code, Body: json.RawMessage(w.Body.Bytes())}
+	}
+	now := time.Now()
+	for _, setUp := range []bool{true, false} {
+		prefix := "off"
+		if setUp {
+			prefix = "on"
+		}
+		f, runner, broker, _, first := actionsFixture(t)
+		o := Options{Operator: f.manager, Accounts: &domainsBroker{sitesBroker: broker}, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+		if setUp {
+			o.Certificates = &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
+		}
+		f.handler = New(o)
+		// The fixture's first website is example.com; three more.
+		for _, d := range []string{"covered.example", "bare.example", "ended.example", "folder.example", "folderend.example"} {
+			makeSite(t, runner, d, "8.3")
+		}
+		broker.mu.Lock()
+		ids := map[string]string{}
+		for _, a := range broker.accounts {
+			ids[a.Domain] = a.ID
+		}
+		broker.mu.Unlock()
+		_ = first
+		cookie, csrf := websiteSignIn(t, f)
+		// covered.example: its alias, then a certificate covering both.
+		covered := ids["covered.example"]
+		var site WebsiteDetail
+		if err := json.Unmarshal(websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+covered, nil, cookie, "").Body.Bytes(), &site); err != nil {
+			t.Fatal(err)
+		}
+		if w := websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+covered+"/domain-add", map[string]any{"domain": "www.covered.example", "expected_revision": site.Revision}, cookie, csrf); w.Code != 200 {
+			t.Fatalf("domain-add %d %s", w.Code, w.Body.String())
+		}
+		cert := func(names string, until time.Time) hostaccounts.CertificateState {
+			return hostaccounts.CertificateState{NotAfter: until.Unix(), Fingerprint: strings.Repeat("ab", 32), Names: names}
+		}
+		broker.change(covered, func(a *hostaccounts.Account) {
+			a.Certificate = cert("covered.example,www.covered.example", now.Add(10*24*time.Hour-time.Hour))
+		})
+		broker.change(ids["ended.example"], func(a *hostaccounts.Account) {
+			a.Certificate = cert("ended.example", now.Add(-3*24*time.Hour))
+		})
+		broker.change(ids["folder.example"], func(a *hostaccounts.Account) {
+			a.Certificate = cert("folder.example", now.Add(70*24*time.Hour))
+			a.SiteFolderChanged = true
+		})
+		broker.change(ids["folderend.example"], func(a *hostaccounts.Account) {
+			a.Certificate = cert("folderend.example", now.Add(10*24*time.Hour-time.Hour))
+			a.SiteFolderChanged = true
+		})
+		broker.change(ids["example.com"], func(a *hostaccounts.Account) {
+			a.Certificate = cert("example.com", now.Add(70*24*time.Hour))
+		})
+		mine := []string{covered, ids["bare.example"], ids["ended.example"], ids["folder.example"], ids["folderend.example"]}
+		customer, _ := customerSession(t, f, cookie, csrf, "bakery", loopback(f), mine...)
+		for who, session := range map[string]*http.Cookie{"admin": cookie, "customer": customer} {
+			keep(prefix+"_list_"+who, websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, session, ""))
+			for _, d := range []string{"covered.example", "bare.example", "ended.example", "folder.example", "folderend.example"} {
+				keep(prefix+"_read_"+who+"_"+d, websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+ids[d], nil, session, ""))
+			}
+		}
+		for d, id := range ids {
+			out[prefix+"_id_"+d] = ajAnswer{Status: 200, Body: json.RawMessage(`"` + id + `"`)}
+		}
+	}
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

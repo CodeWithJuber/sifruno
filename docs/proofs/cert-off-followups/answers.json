@@ -1,0 +1,1346 @@
+{
+  "off_id_bare.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000003"
+  },
+  "off_id_covered.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000002"
+  },
+  "off_id_ended.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000004"
+  },
+  "off_id_example.com": {
+    "status": 200,
+    "body": "acc00000000000000000000000000001"
+  },
+  "off_id_folder.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000005"
+  },
+  "off_id_folderend.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000006"
+  },
+  "off_list_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteListBody.json",
+      "sites": [
+        {
+          "account_id": "acc00000000000000000000000000006",
+          "username": "folderend",
+          "domain": "folderend.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folderend.example/",
+          "admin_url": "http://folderend.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000005",
+          "username": "folder",
+          "domain": "folder.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2027-02-20T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folder.example/",
+          "admin_url": "http://folder.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000004",
+          "username": "ended",
+          "domain": "ended.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-09T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://ended.example/",
+          "admin_url": "http://ended.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000003",
+          "username": "bare",
+          "domain": "bare.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": false,
+            "not_after": ""
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://bare.example/",
+          "admin_url": "http://bare.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000002",
+          "username": "covered",
+          "domain": "covered.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://covered.example/",
+          "admin_url": "http://covered.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 3,
+          "site_folder_changed": false,
+          "certificates_set_up": false,
+          "aliases": [
+            {
+              "name": "www.covered.example",
+              "https": "on"
+            }
+          ],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000001",
+          "username": "example",
+          "domain": "example.com",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2027-02-20T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://example.com/",
+          "admin_url": "http://example.com/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        }
+      ]
+    }
+  },
+  "off_list_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteListBody.json",
+      "sites": [
+        {
+          "account_id": "acc00000000000000000000000000006",
+          "username": "folderend",
+          "domain": "folderend.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folderend.example/",
+          "admin_url": "http://folderend.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000005",
+          "username": "folder",
+          "domain": "folder.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2027-02-20T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folder.example/",
+          "admin_url": "http://folder.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000004",
+          "username": "ended",
+          "domain": "ended.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-09T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://ended.example/",
+          "admin_url": "http://ended.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000003",
+          "username": "bare",
+          "domain": "bare.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": false,
+            "not_after": ""
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://bare.example/",
+          "admin_url": "http://bare.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": false,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000002",
+          "username": "covered",
+          "domain": "covered.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://covered.example/",
+          "admin_url": "http://covered.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 3,
+          "site_folder_changed": false,
+          "certificates_set_up": false,
+          "aliases": [
+            {
+              "name": "www.covered.example",
+              "https": "on"
+            }
+          ],
+          "redirect_count": 0
+        }
+      ]
+    }
+  },
+  "off_read_admin_bare.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000003",
+      "username": "bare",
+      "domain": "bare.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://bare.example/",
+      "admin_url": "http://bare.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_admin_covered.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000002",
+      "username": "covered",
+      "domain": "covered.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://covered.example/",
+      "admin_url": "http://covered.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "certificates_set_up": false,
+      "aliases": [
+        {
+          "name": "www.covered.example",
+          "https": "on"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_admin_ended.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000004",
+      "username": "ended",
+      "domain": "ended.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-09T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://ended.example/",
+      "admin_url": "http://ended.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_admin_folder.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000005",
+      "username": "folder",
+      "domain": "folder.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2027-02-20T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folder.example/",
+      "admin_url": "http://folder.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_admin_folderend.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000006",
+      "username": "folderend",
+      "domain": "folderend.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folderend.example/",
+      "admin_url": "http://folderend.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_customer_bare.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000003",
+      "username": "bare",
+      "domain": "bare.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://bare.example/",
+      "admin_url": "http://bare.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_customer_covered.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000002",
+      "username": "covered",
+      "domain": "covered.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://covered.example/",
+      "admin_url": "http://covered.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "certificates_set_up": false,
+      "aliases": [
+        {
+          "name": "www.covered.example",
+          "https": "on"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_customer_ended.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000004",
+      "username": "ended",
+      "domain": "ended.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-09T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://ended.example/",
+      "admin_url": "http://ended.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_customer_folder.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000005",
+      "username": "folder",
+      "domain": "folder.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2027-02-20T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folder.example/",
+      "admin_url": "http://folder.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "off_read_customer_folderend.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000006",
+      "username": "folderend",
+      "domain": "folderend.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folderend.example/",
+      "admin_url": "http://folderend.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": false,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_id_bare.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000003"
+  },
+  "on_id_covered.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000002"
+  },
+  "on_id_ended.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000004"
+  },
+  "on_id_example.com": {
+    "status": 200,
+    "body": "acc00000000000000000000000000001"
+  },
+  "on_id_folder.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000005"
+  },
+  "on_id_folderend.example": {
+    "status": 200,
+    "body": "acc00000000000000000000000000006"
+  },
+  "on_list_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteListBody.json",
+      "sites": [
+        {
+          "account_id": "acc00000000000000000000000000006",
+          "username": "folderend",
+          "domain": "folderend.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folderend.example/",
+          "admin_url": "http://folderend.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000005",
+          "username": "folder",
+          "domain": "folder.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2027-02-20T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folder.example/",
+          "admin_url": "http://folder.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000004",
+          "username": "ended",
+          "domain": "ended.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-09T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://ended.example/",
+          "admin_url": "http://ended.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000003",
+          "username": "bare",
+          "domain": "bare.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": false,
+            "not_after": ""
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://bare.example/",
+          "admin_url": "http://bare.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000002",
+          "username": "covered",
+          "domain": "covered.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://covered.example/",
+          "admin_url": "http://covered.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 3,
+          "site_folder_changed": false,
+          "certificates_set_up": true,
+          "aliases": [
+            {
+              "name": "www.covered.example",
+              "https": "on"
+            }
+          ],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000001",
+          "username": "example",
+          "domain": "example.com",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2027-02-20T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://example.com/",
+          "admin_url": "http://example.com/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        }
+      ]
+    }
+  },
+  "on_list_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteListBody.json",
+      "sites": [
+        {
+          "account_id": "acc00000000000000000000000000006",
+          "username": "folderend",
+          "domain": "folderend.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folderend.example/",
+          "admin_url": "http://folderend.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000005",
+          "username": "folder",
+          "domain": "folder.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2027-02-20T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://folder.example/",
+          "admin_url": "http://folder.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": true,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000004",
+          "username": "ended",
+          "domain": "ended.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-09T07:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://ended.example/",
+          "admin_url": "http://ended.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000003",
+          "username": "bare",
+          "domain": "bare.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": false,
+            "not_after": ""
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://bare.example/",
+          "admin_url": "http://bare.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 2,
+          "site_folder_changed": false,
+          "certificates_set_up": true,
+          "aliases": [],
+          "redirect_count": 0
+        },
+        {
+          "account_id": "acc00000000000000000000000000002",
+          "username": "covered",
+          "domain": "covered.example",
+          "kind": "wordpress",
+          "state": "active",
+          "https": {
+            "on": true,
+            "not_after": "2026-12-22T06:36:52Z"
+          },
+          "always_https": true,
+          "php_version": "8.3",
+          "wordpress_version": "7.1.5",
+          "url": "http://covered.example/",
+          "admin_url": "http://covered.example/wp-admin/",
+          "created_at": "2026-12-12T07:36:52Z",
+          "revision": 3,
+          "site_folder_changed": false,
+          "certificates_set_up": true,
+          "aliases": [
+            {
+              "name": "www.covered.example",
+              "https": "on"
+            }
+          ],
+          "redirect_count": 0
+        }
+      ]
+    }
+  },
+  "on_read_admin_bare.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000003",
+      "username": "bare",
+      "domain": "bare.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://bare.example/",
+      "admin_url": "http://bare.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_admin_covered.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000002",
+      "username": "covered",
+      "domain": "covered.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://covered.example/",
+      "admin_url": "http://covered.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "certificates_set_up": true,
+      "aliases": [
+        {
+          "name": "www.covered.example",
+          "https": "on"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_admin_ended.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000004",
+      "username": "ended",
+      "domain": "ended.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-09T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://ended.example/",
+      "admin_url": "http://ended.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_admin_folder.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000005",
+      "username": "folder",
+      "domain": "folder.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2027-02-20T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folder.example/",
+      "admin_url": "http://folder.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_admin_folderend.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000006",
+      "username": "folderend",
+      "domain": "folderend.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folderend.example/",
+      "admin_url": "http://folderend.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_customer_bare.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000003",
+      "username": "bare",
+      "domain": "bare.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://bare.example/",
+      "admin_url": "http://bare.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_customer_covered.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000002",
+      "username": "covered",
+      "domain": "covered.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://covered.example/",
+      "admin_url": "http://covered.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "certificates_set_up": true,
+      "aliases": [
+        {
+          "name": "www.covered.example",
+          "https": "on"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_customer_ended.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000004",
+      "username": "ended",
+      "domain": "ended.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-09T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://ended.example/",
+      "admin_url": "http://ended.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": false,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_customer_folder.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000005",
+      "username": "folder",
+      "domain": "folder.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2027-02-20T07:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folder.example/",
+      "admin_url": "http://folder.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "on_read_customer_folderend.example": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000006",
+      "username": "folderend",
+      "domain": "folderend.example",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": true,
+        "not_after": "2026-12-22T06:36:52Z"
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://folderend.example/",
+      "admin_url": "http://folderend.example/wp-admin/",
+      "created_at": "2026-12-12T07:36:52Z",
+      "revision": 2,
+      "site_folder_changed": true,
+      "certificates_set_up": true,
+      "aliases": [],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  }
+}

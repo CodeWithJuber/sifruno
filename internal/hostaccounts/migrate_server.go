@@ -1243,7 +1243,11 @@ func (s *store) serverChainFile(ctx context.Context, m migrationRecord, file str
 // not let the folder's .htaccess hold one. A .htaccess the old server's
 // Apache never read (AllowOverride None) is a warning too
 // (sitesource.UnreadHtaccess): its lines did nothing there, and the copy
-// applies the ones the move carries.
+// applies the ones the move carries. So is one Apache read whose other
+// lines its AllowOverride did not let it hold, or no module it loaded
+// declares (sitesource.RefusedHtaccess): Apache answered that folder with
+// 500, or under Nonfatal skipped the line, and the copy applies the rules
+// the move carries from it; it carries them as before.
 func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	if !conv.Native {
 		return nil
@@ -1259,6 +1263,7 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 	applied, folderNotes, folderWarnings := sitesource.HtaccessFolderPHP(site, conv.FolderLines)
 	conv.Warnings = append(conv.Warnings, folderWarnings...)
 	conv.Warnings = append(conv.Warnings, sitesource.UnreadHtaccess(site, scanned.Files)...)
+	conv.Warnings = append(conv.Warnings, sitesource.RefusedHtaccess(site, scanned.Files, conv.RootLines, conv.FolderLines)...)
 	if site.Server == "apache" && site.PHPValue.ModPHP {
 		return modPHPSettings(conv, scanned, site, rootNotes, applied, folderNotes)
 	}

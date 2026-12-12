@@ -61,7 +61,7 @@ export class SiteApiError extends Error {
 const domainTaken = "Another website already uses this domain. Choose a different domain; nothing was changed.";
 function message(status: number, code = ""): string {
   if (status === 409 && code === "domain_taken") return domainTaken;
-  if (status === 401) return "Operator authentication is required. Sign in again; your editor draft is kept.";
+  if (status === 401) return "Your sign-in has ended. Sign in again; your editor draft is kept.";
   if (status === 403) return "The session or request origin was rejected. Refresh your session and try again.";
   if (status === 404) return "This website, file or backup could not be found. Your editor draft is kept.";
   if (status === 409) return "The website changed on the server. Your editor draft is kept; compare the latest version before saving.";
@@ -140,7 +140,7 @@ function transferMessage(status: number): string {
   if (status === 404) return message(404);
   if (status === 409) return message(409);
   if (status === 413) return "The ZIP archive exceeds the 34 MiB transfer limit.";
-  if (status === 422) return "This is not a valid native Sifruno site archive, or its site values are invalid.";
+  if (status === 422) return "This is not a valid static site ZIP made by Sifruno, or the values it holds are not valid.";
   if (status === 503) return message(503);
   return `The local transfer returned HTTP ${status}. No successful result was confirmed.`;
 }
@@ -310,7 +310,7 @@ export async function importSiteArchive(input: { name: string; domain: string; a
   const nameBytes = new TextEncoder().encode(input.name.trim()).length;
   const domainBytes = new TextEncoder().encode(input.domain.trim()).length;
   if (!input.name.trim() || nameBytes > 80 || !input.domain.trim() || input.domain.trim().length > 253 || domainBytes > 253 || !input.csrf) {
-    throw new SiteApiError(422, "invalid_request", "Check the website name, domain and operator session before importing.");
+    throw new SiteApiError(422, "invalid_request", "Check the website name and domain, and that you are signed in, before importing.");
   }
   if (!input.archive || input.archive.size === 0 || input.archive.size > maxTransferArchive) {
     throw new SiteApiError(413, "invalid_request", "Choose a nonempty ZIP archive up to 34 MiB.");
@@ -350,7 +350,7 @@ async function writeSiteFileBytes(input: SiteByteInput, expectedSHA256?: string)
   if (!id(input.siteId) || !path(input.path) || !count(input.expectedRevision) || input.expectedRevision < 1 || !input.csrf) throw new SiteApiError(422, "invalid_request", "Check the destination and website revision before uploading.");
   if (input.file.size > 2 * 1024 * 1024) throw new SiteApiError(413, "invalid_request", "Choose one static file up to 2 MiB.");
   const raw = new Uint8Array(await input.file.arrayBuffer());
-  if (!input.isLive()) throw new SiteApiError(401, "session_changed", "The operator session changed before upload. Sign in and review the destination again.");
+  if (!input.isLive()) throw new SiteApiError(401, "session_changed", "Your session changed before the upload. Sign in and review the destination again.");
   if (raw.length !== input.file.size || raw.length > 2 * 1024 * 1024) throw new SiteApiError(413, "invalid_request", "The local file exceeded its expected size.");
   let binary = "";
   for (let offset = 0; offset < raw.length; offset += 8192) binary += String.fromCharCode(...raw.subarray(offset, offset + 8192));

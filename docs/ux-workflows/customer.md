@@ -11,7 +11,7 @@
 7. The DNS help says to point the domain at "This server's public IP address" but never shows the address, and a customer cannot read it anywhere.
 8. There is no email at all (Stalwart is not wired in). Nobody can change PHP settings, because OpenLiteSpeed ignores .htaccess and .user.ini. Changing the PHP version is admin-only by decision.
 9. The file manager has no extract, compress, copy, move, search or trash. SFTP takes keys only, and the only guide is one terminal command.
-10. Account has no session list (that route is admin-only), no "forgot password" and no contact email. Setup lands on /websites with no welcome and no "sign in here next time".
+10. Account has no session list (that route is admin-only), no "forgot password" and no contact email. *Since built (ux-own-account): a customer sees and signs out its own sessions on Account, and an admin can keep a name and contact email on the login for its records; the customer still cannot set one, and there is still no "forgot password".* Setup lands on /websites with no welcome and no "sign in here next time".
 11. Usage shows only disk and this month's traffic. Limits are hidden under Technical details, and nothing warns at 80%.
 12. A customer with several websites gets no combined view, Files asks them to choose even when there is only one website, and there is no website switcher.
 13. Naming problems: "scheduled jobs" where the glossary says "Cron job", "site"/"Open site"/"PHP site", "account service", "broker", "restic" and "Last jobs".
@@ -131,7 +131,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 
 ### 1.5 One website: the page and its tabs
 
-**[E] Tabs.** `websiteSections()` always uses "advanced" mode (website-view.ts:73-75). The tabs are listed at site-page.ts:32-43. A customer sees Overview, Domains and SSL, Files, Databases, Backups, Cron jobs and Logs. Settings is not in the tab bar, but its address still opens.
+**[E] Tabs.** `websiteSections()` always uses "advanced" mode (website-view.ts:73-75). The tabs are listed at site-page.ts:32-43. A customer sees Overview, Domains and SSL, Files, Databases, Backups, Cron jobs and Logs. Settings is not in the tab bar, but its address still opens. (Since ux-batch-q: a customer's tab bar has Settings too, when its login may read the PHP settings. The tab shows them read-only, and says that only the host can change the PHP version, suspend or delete the website. A partly deleted website still has only Overview.)
 
 **[E] Header:** "Open site", "WordPress admin" (WebsiteLayout.tsx:141-142) and the badges "Status / Certificate / Backup" (:147).
 
@@ -233,7 +233,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 
 **[E] What exists.** Certificate state appears as a badge in the header (WebsiteLayout.tsx:147), as "No certificate yet" (SiteDomains.tsx:262), and as "Copied from the old server…" for migrated certificates (site-domains-api.ts:168). "Always use HTTPS" is customer-allowed (customer_routes.go:20-29).
 
-**Gap [I].** There is no per-domain status list showing why a certificate failed (for example, "the domain does not point here yet"). The customer sees a state, not a reason and a next step. I did not run a failing certificate as a customer, so this is **not checked**.
+**Gap [I].** There is no per-domain status list showing why a certificate failed (for example, "the domain does not point here yet"). The customer sees a state, not a reason and a next step. I did not run a failing certificate as a customer, so this is **not checked**. (Built since: ux-site-warnings tells a customer at the top of Domains and SSL when the certificate has not renewed, why where the panel can tell, and the next step: Check now or contacting the host (for a changed folder, with what to tell them; Files cannot change `public_html` itself). Since ux-followups, the customer's Home and the website's Overview say the same, and Home names a website not backed up for over 2 days or with no backup record. There is still no per-domain list of errors.)
 
 **Comparison.**
 - cPanel SSL/TLS Status shows each domain's certificate, AutoSSL errors and filters (https://docs.cpanel.net/cpanel/security/ssl-tls-status/).
@@ -303,7 +303,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 **[E] PHP settings.**
 - OpenLiteSpeed reads PHP settings only from the vhost `phpIniOverride`, "never from .htaccess, and Sifruno's LSPHP reads no .user.ini" (internal/olsweb/phpini.go:11-24).
 - PHP settings come only from a migration; after a website is created, only .htaccess access rules are re-checked (internal/hostaccounts/folders.go:30-50).
-- No panel route sets PHP settings, for an admin or a customer.
+- No panel route sets PHP settings, for an admin or a customer. (Since ux-php-settings: an admin sets six of them on a website's Settings tab, and a customer reads them there, from its tab bar since ux-batch-q; see the CHANGELOG.)
 
 **[I] Effect.** A WordPress customer who hits "The uploaded file exceeds the upload_max_filesize directive" cannot fix it, and the usual fixes found online (.htaccess, .user.ini) do nothing on this server. Nothing in the panel says so.
 
@@ -353,6 +353,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 
 **[E] Missing.**
 - `GET /api/v1/session/sessions` and `/session/revoke-others` are adminOnly (customer_routes.go:78, :80). A customer cannot see where they are signed in or sign out other devices, short of changing the password.
+- *Since built (ux-own-account):* those two routes and `POST /api/v1/session/sessions/{id}/revoke` are customerOpen, and the operator gives a customer only its own login's sessions (internal/operator/sessions.go); Account shows "Where you are signed in" with a sign-out for each other browser and for all of them (web/src/account/own-sessions.tsx).
 - No contact email, no language setting, and no host contact.
 
 **Comparison.**
@@ -480,16 +481,17 @@ GLOSSARY.md is the reference. Its preferred terms include Website (avoid "site")
 | Account (foot) | Sign-in methods, sessions, "Your host" contact card | 1 |
 | Help (foot) | The host's contact and "What to tell your host" | 1 (with P2) |
 
-The website page tabs for a customer: Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and usage. Add a WordPress tab later. Settings stays hidden and does not open for a customer; its facts (PHP version, folder) move to Overview, read-only, with "To change this, contact your host".
+The website page tabs for a customer: Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and usage. Add a WordPress tab later. Settings stays hidden and does not open for a customer; its facts (PHP version, folder) move to Overview, read-only, with "To change this, contact your host". (Built otherwise in ux-batch-q: the customer's tab bar has Settings, with the PHP settings read-only and the rest said to be the host's.)
 
 ### 4.3 Customer Home
 
 1. **Heading:** "Your websites". Subtitle: "Signed in as `username`".
-2. **Needs your attention** (only when something does): a failing or missing certificate ("example.com does not point to this server yet. Point it to 203.0.113.7", with that value), a suspended website ("Contact your host"), disk above 80% of the limit, or last night's backup failed. Each line has one action the customer can take.
+2. **Needs your attention** (only when something does): a failing or missing certificate ("example.com does not point to this server yet. Point it to 203.0.113.7", with that value), a suspended website ("Contact your host"), disk above 80% of the limit, or last night's backup failed. Each line has one action the customer can take. (Built: the website's state, the website's folder, the certificate, disk space, and since ux-batch-q a last backup that failed, which the Websites list carries for each website (`last_backup`, the panel's own record), so Home makes one read. It says when it failed and why, "The nightly backup tries again tonight. If it keeps failing, contact your host.", and Open Backups; the backups kept are on the Backups tab, so Home does not say how old the newest is.)
 3. **Website cards** (one per website):
    - domain, status, certificate and last backup;
    - disk used of the limit, and this month's traffic;
    - quick actions: Visit website, Files, Databases, WordPress admin (WordPress websites only).
+   - (Built: the domain opens the website's page. With several websites, the rest of the card picks the website the tools open; until the customer picks one, that is the website the attention list leads with.)
 4. **Connection details** (collapsed, per website): panel address (to bookmark), SFTP server, port, username and folder, and the server's IP address for DNS.
 5. **Your host:** name, email or support link, and "When you contact them, mention your username `username`."
 
@@ -588,7 +590,7 @@ Proposed: Logs and usage shows disk used and the limit with a bar (warning at 80
 | P4 | Role-aware error next steps (section 1.19): pass the viewer's role into the error helpers; the customer gets "contact your host"; internal names go under Technical details | web/src/lib/files-api.ts, databases-api.ts, site-backups-api.ts, site-domains-api.ts, site-tools-api.ts, websites-api.ts; internal/api/site_tools.go, sftp_keys.go, internal/hostaccounts/store_backup.go (text only) | No (text only; store_backup.go text is in hostaccounts, not the broker, but check whether it is broker-adjacent) | S | 1 |
 | P5 | Show the server's public IP in DNS help, plus a "Check now" DNS lookup | web/src/components/dns-help.tsx, SiteDomains.tsx; a field on the website detail response in internal/api/websites.go (or the P2 route) | No strictly, but it adds a server value customers can read; say so in the commit | S (IP) / M (check) | 1 |
 | P6 | Setup welcome and finish screen with "Sign in here next time"; admin "Copy message" | web/src/CustomerLogin.tsx (setup part); web/src/Customers.tsx (Copy message) | **Yes** for CustomerLogin.tsx setup (sign-in); Customers.tsx is a separate, non-review commit | S | 1 |
-| P7 | Customer sessions: list own sessions and "Sign out other sessions" | customer_routes.go:78, :80 (adminOnly → customerOpen, self only), customer-routes.json, internal/operator session listing scoped to the caller, CustomerLogin.tsx Account | **Yes** (sign-in and permissions) | S | 1 |
+| P7 | Customer sessions: list own sessions and "Sign out other sessions" (built in ux-own-account) | customer_routes.go:78, :80 (adminOnly → customerOpen, self only), customer-routes.json, internal/operator session listing scoped to the caller, CustomerLogin.tsx Account | **Yes** (sign-in and permissions) | S | 1 |
 | P8 | Usage and limits visible: on Home and Overview, with a warning at 80%; database sizes later | WebsiteLayout.tsx, home-model.ts, CustomerHome.tsx, websites-api.ts, SiteTools.tsx | No | S (show) / M (DB sizes) | 1 |
 | P9 | Several websites: Files, Databases and Backups open the only or last website; a website switcher in the header; Account stops repeating the list | SiteFiles.tsx:785-817, pages.ts, AppShell.tsx, WebsiteLayout.tsx, CustomerLogin.tsx:560-573 | No | S | 1 |
 | P10 | Naming fixes (section 3) and the "your host" glossary entry | GLOSSARY.md, the files listed in section 3, and their tests (e.g. get-started.test.mjs:187) | No | S | 1 |
@@ -597,7 +599,7 @@ Proposed: Logs and usage shows disk used and the limit with a bar (warning at 80
 | P12 | "Ask for a restore": pick what and which night; the panel shows a pre-filled message for the host | SiteBackups.tsx, site-backups-api.ts (no new API; uses P2's contact) | No | S | 1 (after P2) |
 | P13 | Customer self-restore of their own website's file, folder or database | customer_routes.go:132 and new narrower restore routes, internal/api backup handlers, the hostbroker restore operation scoped to one website, SiteBackups.tsx | **Yes** (permissions and the broker) | L | Later, issue first |
 | P14 | Extract and compress (zip, tar.gz) in Files; then copy, move and search | SiteFiles.tsx, files-api.ts, internal/api/website_files.go, hostaccounts file operations (and a typed broker operation if extraction runs as root) | **Yes** if a broker operation is added; I did not trace which process performs file writes | M | 1 candidate, issue first |
-| P15 | PHP settings per website (admin sets them; customer sees them read-only, and later may change them within a range); say on screen that .htaccess and .user.ini are ignored | internal/olsweb/phpini.go, hostaccounts vhost writer, a new broker operation, internal/api routes, customer_routes.go, a Settings/Overview UI | **Yes** (broker, permissions) | L | Read-only text: 1. Editing: issue first |
+| P15 | PHP settings per website (admin sets them; customer sees them read-only, and later may change them within a range); say on screen that .htaccess and .user.ini are ignored (admin editing and the customer's read-only view built in ux-php-settings; customer editing waits for its own review, decision D-0001 in `.forge/decisions.md`) | internal/olsweb/phpini.go, hostaccounts vhost writer, a new broker operation, internal/api routes, customer_routes.go, a Settings/Overview UI | **Yes** (broker, permissions) | L | Read-only text: 1. Editing: issue first |
 | P16 | Email: Phase 1 honest page (S); later Stalwart mailboxes, forwarders, webmail and DNS records | Phase 1: pages.ts and a small page. Later: new internal Stalwart integration, routes and UI | Phase 1: No. Later: **Yes** (credentials, broker) | S / L | 1 (text) / Later |
 | P17 | WordPress tools: one-click WordPress sign-in, updates, reset the WordPress admin password | internal/api/wordpress*, wordpress-api.ts, WebsiteLayout.tsx, customer_routes.go:146 | **Yes** (credentials, permissions) | L | Later, issue first |
 | P18 | Contact email and "Forgot password" by email; notices (disk, certificate expiry, sign-in) | internal/operator, AuthGate.tsx, CustomerLogin.tsx, a mail-sending path | **Yes** (sign-in, credentials) | M | Later (needs mail) |

@@ -19,9 +19,12 @@
 // - the panel sends no email: no Go code uses net/smtp, and alerts go to a
 //   webhook (internal/alerts/alerts.go);
 // - pointing a website here: an A record per domain
-//   (components/dns-help.tsx), and at Cutover www too and AAAA for an IPv6
-//   address (internal/wizard/migrate.go); a cPanel-style zone has its MX at
-//   the domain itself and SPF "+a +mx" (internal/dnshost/zone.go
+//   (components/dns-help.tsx), and at Cutover www too
+//   (internal/wizard/migrate.go). Websites are served over IPv4 only (the
+//   web server's listeners on 80 and 443 are "*", which binds IPv4 only:
+//   internal/hostaccounts/web.go; why at the top of lib/dns-help.ts), so an
+//   AAAA record is removed, never pointed here; a cPanel-style zone has its
+//   MX at the domain itself and SPF "+a +mx" (internal/dnshost/zone.go
 //   NewDefaultZone), so pointing the domain here can carry its mail along;
 // - what a move carries and leaves out: internal/hostaccounts/migrate.go (a
 //   cPanel server), internal/cpmove/read.go (a cPanel backup file),
@@ -75,6 +78,29 @@ export function emailViewFor(restricted: boolean): EmailView {
 
 const nameOf = (host: HostFacts) => (host.known ? host.name : undefined);
 
+// ---- Email a website sends ----------------------------------------------------------
+
+// A website's own email, such as WordPress's password reset. The panel sets
+// up no way to send it (install.sh sets up no mail server; delivery was not
+// checked), so it may not arrive; it arrives when the website sends it
+// through an email provider's SMTP server. The Email page says so in full,
+// in its section named here; a WordPress website's Overview and New
+// website say it short with the same sentences (website-email.ts), so the
+// copies cannot disagree. A customer is told the step to take, an admin
+// what to tell customers.
+export const websiteEmail: Record<EmailView, { notSent: string; step: string; section: string }> = {
+  customer: {
+    notSent: "This panel does not set up a way for your website to send email, so it may not arrive.",
+    step: "To send it reliably, send it through your email provider's SMTP server.",
+    section: "email-website",
+  },
+  admin: {
+    notSent: "Sifruno does not set up a way for websites to send email, so it may not arrive.",
+    step: "Tell customers to send it through their email provider's SMTP server: their Email page says how.",
+    section: "email-server",
+  },
+};
+
 // ---- A customer's view --------------------------------------------------------------
 
 function whoToAsk(host: HostFacts): EmailBlock[] {
@@ -112,8 +138,9 @@ function customerPage(host: HostFacts): EmailPage {
         id: "email-dns",
         heading: "Before you point your domain here",
         blocks: [
-          // dns-help.tsx (one A record per domain); migrate.go (www, AAAA).
-          { kind: "p", text: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), they need to point here too, or be removed.", testId: "email-dns-a" },
+          // dns-help.tsx (one A record per domain); migrate.go (www); web.go
+          // (IPv4 only, so AAAA records go).
+          { kind: "p", text: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only.", testId: "email-dns-a" },
           // zone.go NewDefaultZone: MX "0 <domain>.", SPF "+a +mx".
           { kind: "p", text: "That change can also send your email here, because a domain's email record often names the domain itself. This server does not receive email, so mail sent to you would not arrive.", testId: "email-dns-risk" },
           { kind: "list", lead: "Before you change anything, look at your domain's MX record, or ask whoever manages your DNS to:", items: [
@@ -129,13 +156,13 @@ function customerPage(host: HostFacts): EmailPage {
         ],
       },
       {
-        id: "email-website",
+        id: websiteEmail.customer.section,
         heading: "Email sent by your website",
         blocks: [
           { kind: "p", text: "A website sends email of its own: a contact form's messages, or WordPress's password reset.", testId: "email-website-sends" },
           // install.sh sets up no mail server; delivery was not checked.
-          { kind: "p", text: "This panel does not set up a way to send that email, so it may not arrive. Nothing on this panel shows whether it did.", testId: "email-website-not-set-up" },
-          { kind: "list", lead: "To send it reliably, send it through your email provider. Your provider gives you its SMTP server's name, its port and a login.", items: [
+          { kind: "p", text: `${websiteEmail.customer.notSent} Nothing on this panel shows whether it did.`, testId: "email-website-not-set-up" },
+          { kind: "list", lead: `${websiteEmail.customer.step} Your provider gives you the server's name, its port and a login.`, items: [
             "WordPress: add an SMTP plugin and enter those details in it.",
             "Another PHP website: set its mail settings, or its mail library, to send through that SMTP server. Whoever built the website can do this.",
           ], testId: "email-website-smtp" },
@@ -165,7 +192,7 @@ function adminPage(host: HostFacts): EmailPage {
     },
     sections: [
       {
-        id: "email-server",
+        id: websiteEmail.admin.section,
         heading: "What this server does for email",
         blocks: [
           { kind: "p", text: "The panel's screens do not create mailboxes, forwarders or webmail, and have no email settings.", testId: "email-no-mailboxes" },
@@ -176,7 +203,7 @@ function adminPage(host: HostFacts): EmailPage {
           // No net/smtp in the Go code; internal/alerts sends to a webhook.
           { kind: "p", text: "The panel itself sends no email. Its alerts go to a webhook.", testId: "email-panel-sends-none" },
           { kind: "link", text: "Alerts in Settings", to: "/settings", hash: "alerts", testId: "email-link-alerts" },
-          { kind: "p", text: "Sifruno does not set up a way for websites to send email either, such as a WordPress password reset, so that email may not arrive. Customers are told to send it through their email provider's SMTP server.", testId: "email-website-admin" },
+          { kind: "p", text: `Websites send email of their own, such as a WordPress password reset. ${websiteEmail.admin.notSent} ${websiteEmail.admin.step}`, testId: "email-website-admin" },
         ],
       },
       {

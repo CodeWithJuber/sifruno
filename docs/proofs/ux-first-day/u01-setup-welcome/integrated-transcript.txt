@@ -1,0 +1,186 @@
+PASS  (a) welcome, host named 1440: the welcome appears after Finish setup
+PASS  (a) welcome, host named 1440: its heading has focus on arrival  [setup-welcome-heading]
+PASS  (a) welcome, host named 1440: the heading says the login is ready
+PASS  (a) welcome, host named 1440: the address stays /setup, with no secret in it  [http://panel.example.test:4453/setup]
+PASS  (a) welcome, host named 1440: one finish was sent with exactly {token, password, totp_code}, as before  [[["token","password","totp_code"]]]
+PASS  (a) welcome, host named 1440: the panel's address is shown in full  [http://panel.example.test:4453]
+PASS  (a) welcome, host named 1440: it says to sign in there next time and to bookmark it
+PASS  (a) welcome, host named 1440: it lists what each sign-in needs: username, password, the app's code  [Your username: alice | Your password | The 6-digit code from the authenticator app you just connected]
+PASS  (a) welcome, host named 1440: it says a passkey can be added on Account
+PASS  (a) welcome, host named 1440: it says who to ask on a lost phone or password: HostLelo (your host)  [Ask HostLelo (your host) for a new setup link. With it you choose a new password and connect your authenticator app again.]
+PASS  (a) welcome, host named 1440: no retired phrase for the host
+PASS  (a) welcome, host named 1440: the buttons go to Websites and Account
+PASS  (a) welcome, host named 1440: the shell is signed in as alice  [Signed in as alice]
+PASS  (a) welcome, host named 1440: no horizontal overflow
+PASS  (a) welcome, host named 1440: the host's name was read once the login was signed in  [1 reads]
+PASS  (a) welcome, host named 1440: Copy address copies the address and says Copied  [["http://panel.example.test:4453"]]
+PASS  (a) welcome, host named 1440: a refused copy says so and selects the address for the keyboard  [Copy failed. The address is selected: press Ctrl+C or ⌘C.]
+PASS  (a) welcome, host named 1440: a reload shows the welcome again, heading focused
+PASS  (a) welcome, host named 1440: after the reload there is no "needs the whole setup link" dead end
+PASS  (a) welcome, host named 1440: Tab from the heading goes address, Copy address, Go to your websites  [setup-welcome-address,copy-panel-address,setup-welcome-websites]
+PASS  (a) welcome, host named 1440: Enter on Go to your websites lands on /websites  [http://panel.example.test:4453/websites]
+PASS  (a) welcome, host named 1440: Websites lists alice's website
+PASS  (a) welcome, host named 1440: Back from Websites shows the welcome again
+PASS  (a) welcome, host named 1440: Add a passkey on Account lands on /account  [http://panel.example.test:4453/account]
+PASS  (a) welcome, host named 1440: Account names the host for a lost phone or password  [Lost your phone or password? Ask HostLelo (your host) for a new setup link.]
+PASS  (b) welcome, host unnamed 1440: the welcome appears after Finish setup
+PASS  (b) welcome, host unnamed 1440: its heading has focus on arrival  [setup-welcome-heading]
+PASS  (b) welcome, host unnamed 1440: the heading says the login is ready
+PASS  (b) welcome, host unnamed 1440: the address stays /setup, with no secret in it  [http://panel.example.test:4453/setup]
+PASS  (b) welcome, host unnamed 1440: one finish was sent with exactly {token, password, totp_code}, as before  [[["token","password","totp_code"]]]
+PASS  (b) welcome, host unnamed 1440: the panel's address is shown in full  [http://panel.example.test:4453]
+PASS  (b) welcome, host unnamed 1440: it says to sign in there next time and to bookmark it
+PASS  (b) welcome, host unnamed 1440: it lists what each sign-in needs: username, password, the app's code  [Your username: alice | Your password | The 6-digit code from the authenticator app you just connected]
+PASS  (b) welcome, host unnamed 1440: it says a passkey can be added on Account
+PASS  (b) welcome, host unnamed 1440: it says who to ask on a lost phone or password: your host  [Ask your host for a new setup link. With it you choose a new password and connect your authenticator app again.]
+PASS  (b) welcome, host unnamed 1440: no retired phrase for the host
+PASS  (b) welcome, host unnamed 1440: the buttons go to Websites and Account
+PASS  (b) welcome, host unnamed 1440: the shell is signed in as alice  [Signed in as alice]
+PASS  (b) welcome, host unnamed 1440: no horizontal overflow
+PASS  (b) welcome, host unnamed 1440: no host name in brackets
+PASS  (c) someone was signed in 1440: the page warns that bob will be signed out
+PASS  (c) someone was signed in 1440: the welcome appears after Finish setup
+PASS  (c) someone was signed in 1440: its heading has focus on arrival  [setup-welcome-heading]
+PASS  (c) someone was signed in 1440: the heading says the login is ready
+PASS  (c) someone was signed in 1440: the address stays /setup, with no secret in it  [http://panel.example.test:4453/setup]
+PASS  (c) someone was signed in 1440: one finish was sent with exactly {token, password, totp_code}, as before  [[["token","password","totp_code"]]]
+PASS  (c) someone was signed in 1440: the panel's address is shown in full  [http://panel.example.test:4453]
+PASS  (c) someone was signed in 1440: it says to sign in there next time and to bookmark it
+PASS  (c) someone was signed in 1440: it lists what each sign-in needs: username, password, the app's code  [Your username: alice | Your password | The 6-digit code from the authenticator app you just connected]
+PASS  (c) someone was signed in 1440: it says a passkey can be added on Account
+PASS  (c) someone was signed in 1440: it says who to ask on a lost phone or password: HostLelo (your host)  [Ask HostLelo (your host) for a new setup link. With it you choose a new password and connect your authenticator app again.]
+PASS  (c) someone was signed in 1440: no retired phrase for the host
+PASS  (c) someone was signed in 1440: the buttons go to Websites and Account
+PASS  (c) someone was signed in 1440: the shell is signed in as alice  [Signed in as alice]
+PASS  (c) someone was signed in 1440: no horizontal overflow
+PASS  (c) someone was signed in 1440: the warning is gone with the welcome
+PASS  (d1) used link, host named 1440: the next step names the host  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask HostLelo (your host) for a new link.Next step: Ask HostLelo (your host) for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d1) used link, host named 1440: the server's reason reads the host too, never "whoever sent it"  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask HostLelo (your host) for a new link.Next step: Ask HostLelo (your host) for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d1) used link, host named 1440: what happened and the code under Technical details  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask HostLelo (your host) for a new link.Next step: Ask HostLelo (your host) for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d1) used link, host named 1440: no horizontal overflow
+PASS  (d2) used link, nobody signed in 1440: without a session the host's name cannot be read, so it says "your host"  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask your host for a new link.Next step: Ask your host for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d3) finish not saved, host named 1440: the step names the host, and the reason too  [Setup stoppedYour login could not be saved on the server, so nothing changed. Try again; if it keeps failing, tell HostLelo (your host).Next step: Try again in a minute. If it keeps failing, tell HostLelo (your host).Technical detailsHTTP 503 (operator_unavailable)Try again]
+PASS  (d3) finish not saved, host named 1440: no welcome without a finished setup
+PASS  (d4) link without its code 1440: the next step names the host  [This page needs the whole setup linkThe address has no setup code after the # sign. It may have been cut short when it was copied.Next step: open the link again from the message you got, or ask HostLelo (your host) for a new one.Already set up your login? Sign in at http://panel.example.test:4453.]
+PASS  (d4) link without its code 1440: someone already set up is shown where to sign in  [This page needs the whole setup linkThe address has no setup code after the # sign. It may have been cut short when it was copied.Next step: open the link again from the message you got, or ask HostLelo (your host) for a new one.Already set up your login? Sign in at http://panel.example.test:4453.]
+PASS  (d4) link without its code 1440: bob's session sees no welcome of someone else
+PASS  (e) Account, login turned off 1440: it says sign-in is off and this browser was signed out  [Your passkeys could not be loadedSign-in is off for your login, or your login was removed, so this browser was signed out.Next step: Ask HostLelo (your host) to turn sign-in on again or to send you a new setup link.Technical detailsHTTP 401 (login_disabled)Try again]
+PASS  (e) Account, login turned off 1440: the next step is the host, by name, not "sign in again"  [Your passkeys could not be loadedSign-in is off for your login, or your login was removed, so this browser was signed out.Next step: Ask HostLelo (your host) to turn sign-in on again or to send you a new setup link.Technical detailsHTTP 401 (login_disabled)Try again]
+PASS  (e) Account, login turned off 1440: the code is under Technical details
+PASS  (e) Account, login turned off 1440: a password change refused the same way gives the same next step  [Your password was not changedSign-in is off for your login, or your login was removed, so this browser was signed out.Next step: Ask HostLelo (your host) to turn sign-in on again or to send you a new setup link.Technical detailsHTTP 401 (login_disabled)]
+PASS  (e2) Account, session ended (unchanged) 1440: an ended session still says to reload and sign in again  [Your passkeys could not be loadedYour session ended. Sign in again.Next step: Reload the page and sign in again.Technical detailsHTTP 401 (unauthorized)Try again]
+PASS  (f) New customer, Copy message 1440: the last step shows the link and both Copy link and Copy message  [https://panel.example.com:2083/setup#sssssssssssssssssssssssssssssssssssssssssss]
+PASS  (f) New customer, Copy message 1440: Copy link still copies the link alone  ["https://panel.example.com:2083/setup#sssssssssssssssssssssssssssssssssssssssssss"]
+PASS  (f) New customer, Copy message 1440: Copy message says Copied
+PASS  (f) New customer, Copy message 1440: the message greets the customer by the name kept  [Hello Dana Fischer,]
+PASS  (f) New customer, Copy message 1440: the message holds the link on its own line
+PASS  (f) New customer, Copy message 1440: the message says it works once for 24 hours
+PASS  (f) New customer, Copy message 1440: the message says to have an authenticator app on the phone
+PASS  (f) New customer, Copy message 1440: the message gives the username
+PASS  (f) New customer, Copy message 1440: the message says where to sign in afterwards: the link's own address
+PASS  (f) New customer, Copy message 1440: the message has no retired phrase and no internal words
+PASS  (f) New customer, Copy message 1440: the message shown matches what was copied
+PASS  (f) New customer, Copy message 1440: the link is still in no href, and there is no mailto
+PASS  f-1-copy-message-1440: nothing sticks out of the dialog sideways
+PASS  (f) New customer, Copy message 1440: a refused copy says so and where the message is  [Copy failed. The message is selected below: press Ctrl+C or ⌘C.]
+PASS  (f) New customer, Copy message 1440: the message opens, focused and wholly selected
+PASS  (f) New customer, Copy message 1440: the link's own copy status is not touched by it
+PASS  (f) New customer, Copy message 1440: no horizontal overflow
+PASS  f-2-copy-message-refused-1440: nothing sticks out of the dialog sideways
+PASS  (f) New setup link 1440: Copy message is there and greets by the username when no name is kept  [Hello erin,]
+PASS  (f) Reset sign-in 1440: the link step has Copy message too
+PASS  (a) welcome, host named 390: the welcome appears after Finish setup
+PASS  (a) welcome, host named 390: its heading has focus on arrival  [setup-welcome-heading]
+PASS  (a) welcome, host named 390: the heading says the login is ready
+PASS  (a) welcome, host named 390: the address stays /setup, with no secret in it  [http://panel.example.test:4453/setup]
+PASS  (a) welcome, host named 390: one finish was sent with exactly {token, password, totp_code}, as before  [[["token","password","totp_code"]]]
+PASS  (a) welcome, host named 390: the panel's address is shown in full  [http://panel.example.test:4453]
+PASS  (a) welcome, host named 390: it says to sign in there next time and to bookmark it
+PASS  (a) welcome, host named 390: it lists what each sign-in needs: username, password, the app's code  [Your username: alice | Your password | The 6-digit code from the authenticator app you just connected]
+PASS  (a) welcome, host named 390: it says a passkey can be added on Account
+PASS  (a) welcome, host named 390: it says who to ask on a lost phone or password: HostLelo (your host)  [Ask HostLelo (your host) for a new setup link. With it you choose a new password and connect your authenticator app again.]
+PASS  (a) welcome, host named 390: no retired phrase for the host
+PASS  (a) welcome, host named 390: the buttons go to Websites and Account
+PASS  (a) welcome, host named 390: the shell is signed in as alice (menu closed at 390: the session answer says alice)
+PASS  (a) welcome, host named 390: no horizontal overflow
+PASS  (a) welcome, host named 390: the host's name was read once the login was signed in  [1 reads]
+PASS  (a) welcome, host named 390: Copy address copies the address and says Copied  [["http://panel.example.test:4453"]]
+PASS  (a) welcome, host named 390: a refused copy says so and selects the address for the keyboard  [Copy failed. The address is selected: press Ctrl+C or ⌘C.]
+PASS  (a) welcome, host named 390: a reload shows the welcome again, heading focused
+PASS  (a) welcome, host named 390: after the reload there is no "needs the whole setup link" dead end
+PASS  (a) welcome, host named 390: Tab from the heading goes address, Copy address, Go to your websites  [setup-welcome-address,copy-panel-address,setup-welcome-websites]
+PASS  (a) welcome, host named 390: Enter on Go to your websites lands on /websites  [http://panel.example.test:4453/websites]
+PASS  (a) welcome, host named 390: Websites lists alice's website
+PASS  (a) welcome, host named 390: Back from Websites shows the welcome again
+PASS  (a) welcome, host named 390: Add a passkey on Account lands on /account  [http://panel.example.test:4453/account]
+PASS  (a) welcome, host named 390: Account names the host for a lost phone or password  [Lost your phone or password? Ask HostLelo (your host) for a new setup link.]
+PASS  (b) welcome, host unnamed 390: the welcome appears after Finish setup
+PASS  (b) welcome, host unnamed 390: its heading has focus on arrival  [setup-welcome-heading]
+PASS  (b) welcome, host unnamed 390: the heading says the login is ready
+PASS  (b) welcome, host unnamed 390: the address stays /setup, with no secret in it  [http://panel.example.test:4453/setup]
+PASS  (b) welcome, host unnamed 390: one finish was sent with exactly {token, password, totp_code}, as before  [[["token","password","totp_code"]]]
+PASS  (b) welcome, host unnamed 390: the panel's address is shown in full  [http://panel.example.test:4453]
+PASS  (b) welcome, host unnamed 390: it says to sign in there next time and to bookmark it
+PASS  (b) welcome, host unnamed 390: it lists what each sign-in needs: username, password, the app's code  [Your username: alice | Your password | The 6-digit code from the authenticator app you just connected]
+PASS  (b) welcome, host unnamed 390: it says a passkey can be added on Account
+PASS  (b) welcome, host unnamed 390: it says who to ask on a lost phone or password: your host  [Ask your host for a new setup link. With it you choose a new password and connect your authenticator app again.]
+PASS  (b) welcome, host unnamed 390: no retired phrase for the host
+PASS  (b) welcome, host unnamed 390: the buttons go to Websites and Account
+PASS  (b) welcome, host unnamed 390: the shell is signed in as alice (menu closed at 390: the session answer says alice)
+PASS  (b) welcome, host unnamed 390: no horizontal overflow
+PASS  (b) welcome, host unnamed 390: no host name in brackets
+PASS  (c) someone was signed in 390: the page warns that bob will be signed out
+PASS  (c) someone was signed in 390: the welcome appears after Finish setup
+PASS  (c) someone was signed in 390: its heading has focus on arrival  [setup-welcome-heading]
+PASS  (c) someone was signed in 390: the heading says the login is ready
+PASS  (c) someone was signed in 390: the address stays /setup, with no secret in it  [http://panel.example.test:4453/setup]
+PASS  (c) someone was signed in 390: one finish was sent with exactly {token, password, totp_code}, as before  [[["token","password","totp_code"]]]
+PASS  (c) someone was signed in 390: the panel's address is shown in full  [http://panel.example.test:4453]
+PASS  (c) someone was signed in 390: it says to sign in there next time and to bookmark it
+PASS  (c) someone was signed in 390: it lists what each sign-in needs: username, password, the app's code  [Your username: alice | Your password | The 6-digit code from the authenticator app you just connected]
+PASS  (c) someone was signed in 390: it says a passkey can be added on Account
+PASS  (c) someone was signed in 390: it says who to ask on a lost phone or password: HostLelo (your host)  [Ask HostLelo (your host) for a new setup link. With it you choose a new password and connect your authenticator app again.]
+PASS  (c) someone was signed in 390: no retired phrase for the host
+PASS  (c) someone was signed in 390: the buttons go to Websites and Account
+PASS  (c) someone was signed in 390: the shell is signed in as alice (menu closed at 390: the session answer says alice)
+PASS  (c) someone was signed in 390: no horizontal overflow
+PASS  (c) someone was signed in 390: the warning is gone with the welcome
+PASS  (d1) used link, host named 390: the next step names the host  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask HostLelo (your host) for a new link.Next step: Ask HostLelo (your host) for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d1) used link, host named 390: the server's reason reads the host too, never "whoever sent it"  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask HostLelo (your host) for a new link.Next step: Ask HostLelo (your host) for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d1) used link, host named 390: what happened and the code under Technical details  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask HostLelo (your host) for a new link.Next step: Ask HostLelo (your host) for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d1) used link, host named 390: no horizontal overflow
+PASS  (d2) used link, nobody signed in 390: without a session the host's name cannot be read, so it says "your host"  [This setup link does not workThis setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask your host for a new link.Next step: Ask your host for a new link, then open the new one.Technical detailsHTTP 404 (setup_link_invalid)Try again]
+PASS  (d3) finish not saved, host named 390: the step names the host, and the reason too  [Setup stoppedYour login could not be saved on the server, so nothing changed. Try again; if it keeps failing, tell HostLelo (your host).Next step: Try again in a minute. If it keeps failing, tell HostLelo (your host).Technical detailsHTTP 503 (operator_unavailable)Try again]
+PASS  (d3) finish not saved, host named 390: no welcome without a finished setup
+PASS  (d4) link without its code 390: the next step names the host  [This page needs the whole setup linkThe address has no setup code after the # sign. It may have been cut short when it was copied.Next step: open the link again from the message you got, or ask HostLelo (your host) for a new one.Already set up your login? Sign in at http://panel.example.test:4453.]
+PASS  (d4) link without its code 390: someone already set up is shown where to sign in  [This page needs the whole setup linkThe address has no setup code after the # sign. It may have been cut short when it was copied.Next step: open the link again from the message you got, or ask HostLelo (your host) for a new one.Already set up your login? Sign in at http://panel.example.test:4453.]
+PASS  (d4) link without its code 390: bob's session sees no welcome of someone else
+PASS  (e) Account, login turned off 390: it says sign-in is off and this browser was signed out  [Your passkeys could not be loadedSign-in is off for your login, or your login was removed, so this browser was signed out.Next step: Ask HostLelo (your host) to turn sign-in on again or to send you a new setup link.Technical detailsHTTP 401 (login_disabled)Try again]
+PASS  (e) Account, login turned off 390: the next step is the host, by name, not "sign in again"  [Your passkeys could not be loadedSign-in is off for your login, or your login was removed, so this browser was signed out.Next step: Ask HostLelo (your host) to turn sign-in on again or to send you a new setup link.Technical detailsHTTP 401 (login_disabled)Try again]
+PASS  (e) Account, login turned off 390: the code is under Technical details
+PASS  (e) Account, login turned off 390: a password change refused the same way gives the same next step  [Your password was not changedSign-in is off for your login, or your login was removed, so this browser was signed out.Next step: Ask HostLelo (your host) to turn sign-in on again or to send you a new setup link.Technical detailsHTTP 401 (login_disabled)]
+PASS  (e2) Account, session ended (unchanged) 390: an ended session still says to reload and sign in again  [Your passkeys could not be loadedYour session ended. Sign in again.Next step: Reload the page and sign in again.Technical detailsHTTP 401 (unauthorized)Try again]
+PASS  (f) New customer, Copy message 390: the last step shows the link and both Copy link and Copy message  [https://panel.example.com:2083/setup#sssssssssssssssssssssssssssssssssssssssssss]
+PASS  (f) New customer, Copy message 390: Copy link still copies the link alone  ["https://panel.example.com:2083/setup#sssssssssssssssssssssssssssssssssssssssssss"]
+PASS  (f) New customer, Copy message 390: Copy message says Copied
+PASS  (f) New customer, Copy message 390: the message greets the customer by the name kept  [Hello Dana Fischer,]
+PASS  (f) New customer, Copy message 390: the message holds the link on its own line
+PASS  (f) New customer, Copy message 390: the message says it works once for 24 hours
+PASS  (f) New customer, Copy message 390: the message says to have an authenticator app on the phone
+PASS  (f) New customer, Copy message 390: the message gives the username
+PASS  (f) New customer, Copy message 390: the message says where to sign in afterwards: the link's own address
+PASS  (f) New customer, Copy message 390: the message has no retired phrase and no internal words
+PASS  (f) New customer, Copy message 390: the message shown matches what was copied
+PASS  (f) New customer, Copy message 390: the link is still in no href, and there is no mailto
+PASS  f-1-copy-message-390: nothing sticks out of the dialog sideways
+PASS  (f) New customer, Copy message 390: a refused copy says so and where the message is  [Copy failed. The message is selected below: press Ctrl+C or ⌘C.]
+PASS  (f) New customer, Copy message 390: the message opens, focused and wholly selected
+PASS  (f) New customer, Copy message 390: the link's own copy status is not touched by it
+PASS  (f) New customer, Copy message 390: no horizontal overflow
+PASS  f-2-copy-message-refused-390: nothing sticks out of the dialog sideways
+PASS  (f) New setup link 390: Copy message is there and greets by the username when no name is kept  [Hello erin,]
+PASS  (f) Reset sign-in 390: the link step has Copy message too
+PASS  real clipboard 1440: Copy address puts http://127.0.0.1:4453 on the clipboard  [http://127.0.0.1:4453]
+PASS  real clipboard 1440: Copy message puts the whole message on the clipboard (no name kept: the username)  [Hello dana,]
+PASS  no unexpected browser errors
+185 passed, 0 failed

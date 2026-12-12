@@ -1,12 +1,18 @@
 // Client for the Customers page: an admin gives a customer (a site owner) a
 // login for some of the server's websites, sends it the one-time setup link,
-// changes its websites, turns it off or on, makes a new link, or removes it.
-// The setup link is held in memory until the admin hides it: never in
-// storage, the URL, a log or an error message. The checks here mirror the
-// server's so the form can say what is wrong first; the server decides.
+// changes its websites or its name and email, turns it off or on, makes a
+// new link, or removes it. The setup link is held in memory until the admin
+// hides it: never in storage, the URL, a log or an error message. The checks
+// here mirror the server's so the form can say what is wrong first; the
+// server decides.
 
 export interface CustomerLogin {
   username: string;
+  // The admin's record of who the login is for: a person or a business,
+  // and an address to reach them. "" when not set. The customer never sees
+  // them, and the panel sends no email.
+  name: string;
+  email: string;
   websites: string[];
   disabled: boolean;
   // done: the customer chose a password and connected its app; pending: the
@@ -19,6 +25,9 @@ export interface CustomerList { items: CustomerLogin[]; capacity: number }
 export interface CustomerSetupLink extends CustomerLogin { setup_link: string }
 
 export const maxWebsites = 64;
+// In characters (code points), as the server counts them.
+export const maxName = 100;
+export const maxEmail = 254;
 export const readTimeoutMs = 10000;
 // Giving websites asks the account service whether they exist.
 export const writeTimeoutMs = 30000;
@@ -43,6 +52,44 @@ export function checkWebsites(ids: readonly string[]): string | undefined {
   if (ids.length === 0) return "Choose at least one website for this login.";
   if (ids.length > maxWebsites) return `Choose at most ${maxWebsites} websites.`;
   return ids.every(validAccountId) ? undefined : "Choose the websites from the list.";
+}
+
+const characters = (value: string) => [...value].length;
+const control = /\p{Cc}/u;
+
+// A name: optional, trimmed, at most 100 characters on one line.
+export function checkName(value: string): string | undefined {
+  const name = value.trim();
+  if (control.test(name)) return "Keep the name on one line, without tabs.";
+  if (characters(name) > maxName) return `Use at most ${maxName} characters. This name has ${characters(name)}.`;
+  return undefined;
+}
+
+// A contact email: optional, trimmed, one address of the form local@domain
+// with no spaces, at most 254 characters. Whether it receives mail is the
+// admin's to know: the panel sends none.
+export function checkEmail(value: string): string | undefined {
+  const email = value.trim();
+  if (!email) return undefined;
+  const at = email.indexOf("@");
+  if (/\s/u.test(email) || control.test(email)) return "Remove the spaces: enter one email address, such as name@example.com.";
+  if (at <= 0 || at === email.length - 1 || email.indexOf("@", at + 1) !== -1) return "Enter one email address, such as name@example.com.";
+  if (characters(email) > maxEmail) return `Use at most ${maxEmail} characters.`;
+  return undefined;
+}
+
+// The name and email as they are sent and kept: trimmed.
+export function profileOf(name: string, email: string): { name: string; email: string } {
+  return { name: name.trim(), email: email.trim() };
+}
+
+// Which field a refused change names, from its technical details: the
+// server's invalid_name and invalid_email.
+export function profileFieldFor(status: number, technical: string): "name" | "email" | undefined {
+  if (status !== 422) return undefined;
+  if (technical.includes("(invalid_name)")) return "name";
+  if (technical.includes("(invalid_email)")) return "email";
+  return undefined;
 }
 
 // The secret in a setup link's fragment (#...), or undefined.
@@ -72,23 +119,29 @@ export function loginState(login: CustomerLogin): { label: string; tone: LoginTo
 // ---- Reading the server's answers -------------------------------------------
 
 const loginFields = ["username", "websites", "disabled", "setup", "setup_expires_at", "created_at"] as const;
+// A server from before names and emails answers without both; one after,
+// with both.
+const profileFields = ["name", "email"] as const;
+const fieldsOf = (v: ObjectValue, extra: readonly string[] = []) => exact(v, [...loginFields, ...extra]) || exact(v, [...loginFields, ...profileFields, ...extra]);
+const profileText = (v: unknown, max: number) => v === undefined || (text(v) && characters(v) <= max && !control.test(v));
 
 function loginShape(v: ObjectValue): boolean {
   return validUsername(v.username) && Array.isArray(v.websites) && v.websites.length <= maxWebsites && v.websites.every(validAccountId)
     && new Set(v.websites).size === v.websites.length && typeof v.disabled === "boolean" && (v.setup === "done" || v.setup === "pending" || v.setup === "expired")
-    && (v.setup === "done" ? v.setup_expires_at === null : timestamp(v.setup_expires_at)) && timestamp(v.created_at);
+    && (v.setup === "done" ? v.setup_expires_at === null : timestamp(v.setup_expires_at)) && timestamp(v.created_at)
+    && profileText(v.name, maxName) && profileText(v.email, maxEmail);
 }
 
 function login(v: ObjectValue): CustomerLogin {
-  return { username: v.username as string, websites: [...(v.websites as string[])], disabled: v.disabled as boolean, setup: v.setup as CustomerLogin["setup"], setup_expires_at: v.setup_expires_at as string | null, created_at: v.created_at as string };
+  return { username: v.username as string, name: (v.name as string | undefined) ?? "", email: (v.email as string | undefined) ?? "", websites: [...(v.websites as string[])], disabled: v.disabled as boolean, setup: v.setup as CustomerLogin["setup"], setup_expires_at: v.setup_expires_at as string | null, created_at: v.created_at as string };
 }
 
 export function parseCustomer(v: unknown): CustomerLogin | undefined {
-  return object(v) && exact(v, loginFields) && loginShape(v) ? login(v) : undefined;
+  return object(v) && fieldsOf(v) && loginShape(v) ? login(v) : undefined;
 }
 
 export function parseSetupLink(v: unknown): CustomerSetupLink | undefined {
-  if (!object(v) || !exact(v, [...loginFields, "setup_link"]) || !loginShape(v) || !text(v.setup_link)) return undefined;
+  if (!object(v) || !fieldsOf(v, ["setup_link"]) || !loginShape(v) || !text(v.setup_link)) return undefined;
   const [path, secret] = v.setup_link.split("#");
   if (!path.endsWith("/setup") || !validLinkSecret(secret)) return undefined;
   return { ...login(v), setup_link: v.setup_link };
@@ -108,12 +161,13 @@ export function parseCustomerList(v: unknown): CustomerList | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "list" | "create" | "websites" | "state" | "link" | "remove";
+export type Operation = "list" | "create" | "websites" | "profile" | "state" | "link" | "remove";
 
 export const whatFailed: Record<Operation, string> = {
   list: "The customer logins could not be loaded.",
   create: "The login was not made.",
   websites: "The websites were not changed.",
+  profile: "The name and email were not saved.",
   state: "The login was not changed.",
   link: "No new setup link was made.",
   remove: "The login was not removed.",
@@ -155,8 +209,18 @@ function explain(operation: Operation, status: number, detail: string): { why: s
 const unexpected = (operation: Operation, where: string) =>
   new CustomersApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page to see the logins as they are now. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the customer logins contract`);
 
-const notSent = (operation: Operation, why: string) =>
-  new CustomersApiError(422, whatFailed[operation], why, "Fix the marked value, then try again.", "not sent: the value failed the panel's checks");
+// code: the server's code for the same refusal, so the form marks the same
+// field whichever of the two refused.
+const notSent = (operation: Operation, why: string, code = "") =>
+  new CustomersApiError(422, whatFailed[operation], why, "Fix the marked value, then try again.", `not sent: the value failed the panel's checks${code ? ` (${code})` : ""}`);
+
+// The first problem with a name and email, with the server's code for it.
+function profileProblem(name: string, email: string): { why: string; code: "invalid_name" | "invalid_email" } | undefined {
+  const nameProblem = checkName(name);
+  if (nameProblem) return { why: nameProblem, code: "invalid_name" };
+  const emailProblem = checkEmail(email);
+  return emailProblem ? { why: emailProblem, code: "invalid_email" } : undefined;
+}
 
 // ---- Requests ---------------------------------------------------------------
 
@@ -239,16 +303,31 @@ export async function listCustomers(options: { signal?: AbortSignal } = {}): Pro
   return list;
 }
 
-export async function createCustomer(username: string, websites: readonly string[]): Promise<CustomerSetupLink> {
-  const problem = checkUsername(username) ?? checkWebsites(websites);
-  if (problem) throw notSent("create", problem);
-  return change("create", base, { username, websites: [...websites] }, parseSetupLink);
+// A name and email are sent only when given, so a login without them is
+// made the same way on a server from before names and emails.
+export async function createCustomer(username: string, websites: readonly string[], profile: { name?: string; email?: string } = {}): Promise<CustomerSetupLink> {
+  const { name, email } = profileOf(profile.name ?? "", profile.email ?? "");
+  const usernameProblem = checkUsername(username);
+  if (usernameProblem) throw notSent("create", usernameProblem);
+  const refused = profileProblem(name, email);
+  if (refused) throw notSent("create", refused.why, refused.code);
+  const websitesProblem = checkWebsites(websites);
+  if (websitesProblem) throw notSent("create", websitesProblem);
+  return change("create", base, { username, ...(name ? { name } : {}), ...(email ? { email } : {}), websites: [...websites] }, parseSetupLink);
 }
 
 export async function setCustomerWebsites(username: string, websites: readonly string[]): Promise<CustomerLogin> {
   const problem = checkWebsites(websites);
   if (problem) throw notSent("websites", problem);
   return change("websites", `${target(username)}/websites`, { websites: [...websites] }, parseCustomer);
+}
+
+// Both are sent; an empty one clears it.
+export async function setCustomerProfile(username: string, name: string, email: string): Promise<CustomerLogin> {
+  const profile = profileOf(name, email);
+  const refused = profileProblem(profile.name, profile.email);
+  if (refused) throw notSent("profile", refused.why, refused.code);
+  return change("profile", `${target(username)}/profile`, profile, parseCustomer);
 }
 
 export async function setCustomerDisabled(username: string, disabled: boolean): Promise<CustomerLogin> {

@@ -51,6 +51,22 @@ const (
 	// the broker refuse it is not likely to change by itself, and each try
 	// costs an order and two rows of the account's journal.
 	installRetryEvery = 7 * 24 * time.Hour
+	// Aliases that stopped an order for all of a site's domains are left
+	// out of its certificate for a day (aliasHold), and then asked for again.
+	// Before, every look asked for them again: each renewal check (every 12
+	// hours, once the site's 6 hours since its last attempt are over), and
+	// each change of the site's domains (at most once an hour), so a CAA
+	// record for another authority or a name the authority refuses cost a
+	// failed order at every look. Now it costs one a day, well inside the 5
+	// authorization failures per name per account an hour above, and
+	// someone who fixes the alias's DNS outside the panel sees it named at
+	// the first check a day after the failure: within a day and a half with
+	// checks every 12 hours. The week a refused install waits
+	// (installRetryEvery) is for the broker's answer, which does not change
+	// by itself; an alias's DNS is changed by a person, who expects it to
+	// work within a day, not a week. A change of the site's aliases asks for
+	// all of them again at once.
+	aliasRetryEvery = 24 * time.Hour
 	// The renewal loop also asks a first certificate for a live site the
 	// panel never tried: one made before certificates were set up, one
 	// moved from another server, or one whose record was lost. It asks for
@@ -121,7 +137,7 @@ type Site struct {
 	// Live says the web server serves the site and the broker would install
 	// a certificate on it now: its account is active, its PHP is on and its
 	// site folder is as the broker recorded it. The renewal loop asks a
-	// first certificate only for a live site.
+	// certificate, the first or a renewal, only for a live site.
 	Live     bool
 	NotAfter time.Time
 }
@@ -159,9 +175,12 @@ type Manager struct {
 	reaches   func(context.Context, string) bool
 	// notHere are the live sites without a certificate whose domain did
 	// not reach this server at the last check, by account, with that
-	// domain: each is logged once, not every hour. Only check uses it, and
-	// Run calls check from one goroutine.
-	notHere map[string]string
+	// domain: each is logged once, not every hour. notServed are the sites
+	// due for a certificate that the loop left alone because they are not
+	// live, logged once too. Only check uses them, and Run calls check from
+	// one goroutine.
+	notHere   map[string]string
+	notServed map[string]bool
 }
 
 // NewManager returns a manager over any issuer, keeping its records in
@@ -188,7 +207,9 @@ func NewManager(issuer Issuer, installer Installer, sites Sites, stateDir string
 // Alongside returns a manager for other certificates, such as the panel's
 // own, over m's issuer: the same certificate authority account, and one
 // attempt at a time across both managers. Its records are kept in stateDir
-// (made 0700), which must not be m's.
+// (made 0700), which must not be m's. Its sites are not hosting accounts:
+// the account broker does not install their certificates, so nothing
+// refuses one for the state of a website, and each counts as live.
 func (m *Manager) Alongside(installer Installer, sites Sites, stateDir string) (*Manager, error) {
 	dir, err := filepath.Abs(stateDir)
 	if err != nil {
@@ -197,12 +218,23 @@ func (m *Manager) Alongside(installer Installer, sites Sites, stateDir string) (
 	if dir == filepath.Dir(m.records.path) {
 		return nil, errors.New("acme: a manager alongside another needs its own state directory")
 	}
-	n, err := NewManager(m.issuer, installer, sites, dir)
+	n, err := NewManager(m.issuer, installer, liveSites{sites}, dir)
 	if err != nil {
 		return nil, err
 	}
 	n.busy = m.busy
 	return n, nil
+}
+
+// liveSites lists the sites of a manager alongside, each as live.
+type liveSites struct{ list Sites }
+
+func (l liveSites) Sites(ctx context.Context) ([]Site, error) {
+	sites, err := l.list.Sites(ctx)
+	for i := range sites {
+		sites[i].Live = true
+	}
+	return sites, err
 }
 
 // Reaches says whether domain reaches this server's HTTP-01 challenge path
@@ -319,12 +351,21 @@ func (m *Manager) Waiting(accountID string) []string {
 // or does not name one of those. A certificate that names more, an alias
 // since removed, stays: an extra name is harmless, the next renewal of an
 // expiring certificate drops it, and asking again on every removal would
-// let a site that adds and removes an alias spend an order each time. A
-// failed validation of an expiring certificate with aliases is tried once
-// more for the site's own domain alone, so an alias the certificate
-// authority cannot reach does not let the site's certificate run out. For
-// a refresh (Refresh) the site's last attempt must be refreshWait old; for
-// a first certificate the site must still have no record.
+// let a site that adds and removes an alias spend an order each time.
+//
+// Aliases that stopped an order for all of the site's domains are left out
+// for a day (aliasHold, leaveOut): those the failure names, or every alias
+// asked for when it names none. The site's domain is never left out, and an
+// alias left out that the installed certificate names keeps it until that
+// certificate is due. An expiring certificate whose order the certificate
+// authority did not issue is asked once more for the site's own domain
+// alone (fallsBack), so an alias it cannot reach or will not name does not
+// let the site's certificate run out. A rate limit, a refused install and
+// an authority that did not answer say nothing of an alias, so they leave
+// none out.
+//
+// For a refresh (Refresh) the site's last attempt must be refreshWait old;
+// for a first certificate the site must still have no record.
 func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) error {
 	// The probes run before the manager is taken, all at once: a domain
 	// that answers slowly holds up neither another site's certificate nor
@@ -344,8 +385,24 @@ func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) 
 			return nil
 		}
 	}
-	m.records.waiting(s.AccountID, s.Domain, waiting)
-	if !expiring && namesAll(covered(s), names) {
+	hold, stands := m.leaveOut(s)
+	ask, out := names, []string(nil)
+	if stands {
+		ask, out = without(names, hold.Aliases)
+	}
+	// The aliases left out are served over http, as those that wait for
+	// their DNS are.
+	m.records.waiting(s.AccountID, s.Domain, inSiteOrder(s, waiting, out))
+	if !expiring && namesAll(covered(s), ask) {
+		if hold.held() && !stands {
+			// The certificate installed names every alias again.
+			m.records.release(s.AccountID)
+		}
+		return nil
+	}
+	// An alias left out that the installed certificate still names keeps
+	// https until that certificate is due: one without it waits until then.
+	if !expiring && slices.ContainsFunc(out, func(n string) bool { return slices.Contains(covered(s), n) }) {
 		return nil
 	}
 	// Read while the manager is held, so two refreshes of one site at once
@@ -353,16 +410,166 @@ func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) 
 	if by == byRefresh {
 		r, _ := m.records.get(s.AccountID)
 		if at := r.LastAttempt.Add(refreshWait(r)); m.now().Before(at) {
-			m.logf("acme: %s (account %s): no certificate asked for: the last attempt was at %s; the renewal check asks again from %s", strings.Join(names, ", "), s.AccountID, r.LastAttempt.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339))
+			m.logf("acme: %s (account %s): no certificate asked for: the last attempt was at %s; the renewal check asks again from %s", strings.Join(ask, ", "), s.AccountID, r.LastAttempt.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339))
 			return ErrTooSoon
 		}
 	}
-	_, _, err := m.secure(ctx, s.AccountID, names, s.Revision)
-	if errors.Is(err, ErrValidation) && expiring && len(names) > 1 {
-		m.records.waiting(s.AccountID, s.Domain, append(waiting, names[1:]...))
-		_, _, err = m.secure(ctx, s.AccountID, names[:1], s.Revision)
+	switch {
+	case len(out) > 0:
+		m.logf("acme: %s (account %s): asks without %s until %s, since an order with %s failed at %s (reason: %s); the panel asks for all of the site's domains again at its first look after that, or sooner if the site's aliases change", s.Domain, s.AccountID, strings.Join(out, ", "), stamp(hold.Until), them(out), stamp(hold.At), hold.Reason)
+	case hold.held() && !stands && slices.ContainsFunc(ask, func(n string) bool { return slices.Contains(hold.Aliases, n) }):
+		m.logf("acme: %s (account %s): asks for all of the site's domains again, %s included; the panel left %s out from %s to %s, since an order with %s failed (reason: %s)", s.Domain, s.AccountID, strings.Join(hold.Aliases, ", "), them(hold.Aliases), stamp(hold.At), stamp(hold.Until), them(hold.Aliases), hold.Reason)
 	}
+	_, _, err := m.secure(ctx, s.AccountID, ask, s.Revision)
+	stopped := len(ask) > 1 && fallsBack(err) && ctx.Err() == nil
+	switch {
+	case stopped:
+		var before []string
+		if stands {
+			before = hold.Aliases
+		}
+		hold = m.holdAfter(s, ask, before, err)
+		m.records.hold(s.AccountID, hold)
+	case err == nil && hold.held() && !stands:
+		// All of the site's domains are named again.
+		m.records.release(s.AccountID)
+	}
+	if !stopped {
+		return err
+	}
+	what := "all of the site's domains"
+	if len(out) > 0 {
+		what = "the site's domains it asked for"
+	}
+	if !expiring {
+		m.records.waiting(s.AccountID, s.Domain, inSiteOrder(s, waiting, hold.Aliases))
+		m.logf("acme: %s (account %s): %s for %s (the reason is on the line before); the installed certificate stays, and %s", s.Domain, s.AccountID, stoppedBy(err, ask[1:]), what, holdSentence(hold))
+		return err
+	}
+	m.records.waiting(s.AccountID, s.Domain, inSiteOrder(s, waiting, hold.Aliases, ask[1:]))
+	m.logf("acme: %s (account %s): %s for %s (the reason is on the line before), and %s, so the panel asks for %s alone; the aliases left out (%s) are served over http until a later check gets a certificate that names them, and %s", s.Domain, s.AccountID, stoppedBy(err, ask[1:]), what, m.expiry(s), s.Domain, strings.Join(ask[1:], ", "), holdSentence(hold))
+	_, _, err = m.secure(ctx, s.AccountID, ask[:1], s.Revision)
 	return err
+}
+
+// leaveOut answers the site's hold on aliases (aliasHold) and whether it
+// stands: it was made for the site's domain and aliases as they are now,
+// and its day is not over. A hold made for other aliases ends here, so a
+// change of the site's aliases asks for all of them again at once. One
+// whose day is over stays recorded until an order names all of its
+// aliases, or another is made in its place.
+func (m *Manager) leaveOut(s Site) (aliasHold, bool) {
+	r, _ := m.records.get(s.AccountID)
+	h := r.Hold
+	switch {
+	case !h.held():
+		return aliasHold{}, false
+	case h.Domain != s.Domain:
+		m.records.release(s.AccountID)
+		return aliasHold{}, false
+	case !slices.Equal(h.SiteAliases, sortedAliases(s)):
+		m.records.release(s.AccountID)
+		m.logf("acme: %s (account %s): the site's aliases changed, so the panel no longer leaves out %s, left out since %s (reason: %s)", s.Domain, s.AccountID, strings.Join(h.Aliases, ", "), stamp(h.At), h.Reason)
+		return aliasHold{}, false
+	}
+	return h, m.now().Before(h.Until)
+}
+
+// holdAfter is the site's hold once an order for ask (the site's domain
+// first) failed with err for a reason that falls back: the aliases err
+// names, or every alias asked for when it names none, with those before
+// left out already, for aliasRetryEvery from now.
+func (m *Manager) holdAfter(s Site, ask, before []string, err error) aliasHold {
+	left := namedIn(err, ask[1:])
+	if len(left) == 0 {
+		left = ask[1:]
+	}
+	now := m.now().UTC()
+	return aliasHold{
+		AccountID:   s.AccountID,
+		Domain:      s.Domain,
+		Aliases:     inSiteOrder(s, before, left),
+		SiteAliases: sortedAliases(s),
+		Reason:      string(ReasonOf(err)),
+		At:          now,
+		Until:       now.Add(aliasRetryEvery),
+	}
+}
+
+// holdSentence says, for a log line, which aliases h leaves out and until
+// when.
+func holdSentence(h aliasHold) string {
+	return fmt.Sprintf("the panel leaves %s out of the site's certificate until %s and asks for all of its domains again at its first look after that, or sooner if the site's aliases change", strings.Join(h.Aliases, ", "), stamp(h.Until))
+}
+
+// them is the pronoun for names in a log line.
+func them(names []string) string {
+	if len(names) == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+// stamp is a time in a log line.
+func stamp(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+// fallsBack reports whether a certificate the authority did not issue for
+// a site's domain and its aliases is asked again for the domain alone: on
+// any failure but three, where asking again cannot help. A rate limit
+// (ErrRateLimited) would only be hit again. A refused install (ErrInstall)
+// is the broker's answer for the site, not for a name. And an authority
+// the panel could not reach, or that did not answer in time, would not
+// answer the next request either: lego's network errors and the attempt's
+// time running out, which classify counts as ErrAuthority with no problem
+// from the authority, and ReasonOf as ReasonNoAnswer.
+func fallsBack(err error) bool {
+	return err != nil && !errors.Is(err, ErrRateLimited) && !errors.Is(err, ErrInstall) && ReasonOf(err) != ReasonNoAnswer
+}
+
+// namedIn answers the aliases err names, as the authority's problem and
+// lego's error for each domain ("[shop.example.net: ...]") do.
+func namedIn(err error, aliases []string) []string {
+	words := strings.FieldsFunc(strings.ToLower(err.Error()), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '.' && r != '-'
+	})
+	var named []string
+	for _, alias := range aliases {
+		for _, w := range words {
+			if strings.TrimRight(w, ".") == alias {
+				named = append(named, alias)
+				break
+			}
+		}
+	}
+	return named
+}
+
+// stoppedBy says what stopped a certificate, for a log line: the aliases
+// err names (namedIn), or the authority when it names none.
+func stoppedBy(err error, aliases []string) string {
+	named := namedIn(err, aliases)
+	if len(named) == 0 {
+		return "the certificate authority refused the certificate"
+	}
+	return strings.Join(named, ", ") + " stopped the certificate"
+}
+
+// expiry says when the site's certificate runs out, for a log line.
+func (m *Manager) expiry(s Site) string {
+	notAfter := s.NotAfter
+	if notAfter.IsZero() {
+		r, _ := m.records.get(s.AccountID)
+		notAfter = r.NotAfter
+	}
+	switch {
+	case notAfter.IsZero():
+		return "the site has no certificate"
+	case m.now().Before(notAfter):
+		return "its certificate runs out on " + notAfter.UTC().Format(time.DateOnly)
+	}
+	return "its certificate ran out on " + notAfter.UTC().Format(time.DateOnly)
 }
 
 // renewal says who asks renew for a certificate.
@@ -379,12 +586,7 @@ const (
 // first, then the aliases that reach it, in the site's order) and the
 // aliases that wait for their DNS.
 func (m *Manager) probe(ctx context.Context, s Site) (names, waiting []string) {
-	aliases := []string{}
-	for _, alias := range s.Aliases {
-		if alias != s.Domain && !slices.Contains(aliases, alias) {
-			aliases = append(aliases, alias)
-		}
-	}
+	aliases := aliasesOf(s)
 	reached := make([]bool, len(aliases))
 	var wg sync.WaitGroup
 	for i, alias := range aliases {
@@ -400,6 +602,54 @@ func (m *Manager) probe(ctx context.Context, s Site) (names, waiting []string) {
 		}
 	}
 	return names, waiting
+}
+
+// aliasesOf are the site's aliases in its order, each once, without its
+// own domain.
+func aliasesOf(s Site) []string {
+	aliases := []string{}
+	for _, alias := range s.Aliases {
+		if alias != s.Domain && !slices.Contains(aliases, alias) {
+			aliases = append(aliases, alias)
+		}
+	}
+	return aliases
+}
+
+// sortedAliases are the site's aliases (aliasesOf), sorted, as a hold
+// records them.
+func sortedAliases(s Site) []string {
+	aliases := aliasesOf(s)
+	slices.Sort(aliases)
+	return aliases
+}
+
+// inSiteOrder answers the site's aliases that are in any of lists, in the
+// site's order, each once.
+func inSiteOrder(s Site, lists ...[]string) []string {
+	out := []string{}
+	for _, alias := range aliasesOf(s) {
+		for _, list := range lists {
+			if slices.Contains(list, alias) {
+				out = append(out, alias)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// without answers names without the domains of leave, and those it left
+// out, both in names' order.
+func without(names, leave []string) (kept, left []string) {
+	for _, name := range names {
+		if slices.Contains(leave, name) {
+			left = append(left, name)
+		} else {
+			kept = append(kept, name)
+		}
+	}
+	return kept, left
 }
 
 // covered are the domains the site's installed certificate names: what the
@@ -454,10 +704,12 @@ func (m *Manager) Run(ctx context.Context) {
 // A site is due when it has no certificate or less than 30 days left, and
 // was not tried in the last 6 hours. A live site the panel has not tried and
 // the broker reports no certificate for gets its first certificate once its
-// domain reaches this server, for at most firstOrders sites per check; one
-// that is not live is left alone, since the broker would refuse it. A
-// certificate copied from a moved site's old server (Copied) is due as any
-// other, and replaced once the site's domain reaches this server.
+// domain reaches this server, for at most firstOrders sites per check. A
+// site that is not live is left alone, for a first certificate and a
+// renewal alike, since the broker would refuse it; the first check after it
+// is live again asks. A certificate copied from a moved site's old server
+// (Copied) is due as any other, and replaced once the site's domain reaches
+// this server.
 func (m *Manager) check(ctx context.Context) time.Duration {
 	sites, err := m.sites.Sites(ctx)
 	if err != nil {
@@ -483,7 +735,7 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 	// soon: a site waits for its domain to reach this server, or over
 	// firstOrders, so the next check comes within the hour.
 	first, soon := 0, false
-	notHere := map[string]string{}
+	notHere, notServed := map[string]string{}, map[string]bool{}
 	for _, s := range sites {
 		if ctx.Err() != nil {
 			break
@@ -523,6 +775,21 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 		// due: an alias whose DNS now points here is a name it should
 		// carry. One removed waits for the renewal (renew).
 		expiring := due(notAfter, retryAt, now)
+		// A site the web server does not serve is not renewed: the broker
+		// installs a certificate only on a live site, so an order now would
+		// end in a refused install and hold the site back a week
+		// (installRetryEvery). Nothing is recorded for it, so the first
+		// check once it is live again renews it, and nextWait does not come
+		// back sooner for it.
+		if !s.Live {
+			if expiring {
+				notServed[s.AccountID] = true
+				if !m.notServed[s.AccountID] {
+					m.logNotServed(s, notAfter, now)
+				}
+			}
+			continue
+		}
 		// The certificate copied from a moved site's old server is replaced
 		// only once the site's domain reaches this server: an order before
 		// that fails validation and counts against the authority's limits.
@@ -540,12 +807,26 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 			_ = m.renew(ctx, s, expiring, byLoop)
 		}
 	}
-	m.notHere = notHere
+	m.notHere, m.notServed = notHere, notServed
 	wait := m.nextWait()
 	if soon {
 		wait = min(wait, firstLookEvery)
 	}
 	return wait
+}
+
+// logNotServed says once that a site due for a certificate is left alone
+// because the web server does not serve it, and what happens next.
+func (m *Manager) logNotServed(s Site, notAfter, now time.Time) {
+	what, next := "no certificate is asked for", "asks for one"
+	switch {
+	case notAfter.IsZero():
+	case now.Before(notAfter):
+		what, next = "the certificate runs out on "+notAfter.UTC().Format(time.DateOnly)+" and is not renewed", "renews it"
+	default:
+		what, next = "the certificate ran out on "+notAfter.UTC().Format(time.DateOnly)+" and is not renewed", "renews it"
+	}
+	m.logf("acme: %s (account %s): %s: the website is not served (its PHP is off or its site folder changed), and the account service installs a certificate only on a website it serves; the panel asks for none until the website is served again, and %s at the first check after that", s.Domain, s.AccountID, what, next)
 }
 
 // due: no certificate yet, or less than 30 days left, and the site may be
@@ -578,8 +859,9 @@ func refreshWait(r record) time.Duration {
 
 // nextWait is the time to the next check: 12 hours, or sooner when a
 // recorded site becomes due, but never less than a minute. A site already
-// due was left alone by the check just made (its account is suspended, or
-// the list could not be read), so it waits for the regular check.
+// due was left alone by the check just made (its account is suspended, its
+// site is not live, or the list could not be read), so it waits for the
+// regular check.
 func (m *Manager) nextWait() time.Duration {
 	now := m.now()
 	wait := checkEvery

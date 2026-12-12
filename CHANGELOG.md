@@ -2,12 +2,468 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The DNS help says that this server serves websites over IPv4 only: a
+  domain needs its A record, and an AAAA record (IPv6) must be removed,
+  or visitors on IPv6 may reach another server or fail to connect. It
+  says so on a website's Domains and SSL tab, at the end of New website
+  and on the Email page, which used to say AAAA records "need to point
+  here too". Check now explains an AAAA address beside this server's
+  address as visitors on IPv6 being sent elsewhere, and says to remove
+  the AAAA record; its other steps say "A record" or "A records" by
+  their count. When the panel's recorded address is IPv6, no website is
+  reached at it: the card lists A records with no value, Check now shows
+  "Cannot be compared" instead of a green "Points here", and both say
+  why, telling an admin to run `install.sh` again with the server's
+  public IPv4 address and a customer to ask their host.
+  Why: OpenLiteSpeed listens on 80 and 443 on IPv4 only, on purpose (an
+  IPv6 listener sees IPv4 visitors as `::ffff:` addresses that a
+  folder's deny list misses), so an AAAA record pointing here sent IPv6
+  visitors to a port where nothing listens. Serving websites over IPv6
+  needs a change to the root broker and to folder access lists; it is
+  not in this change.
+
+- `install.sh` refuses an IPv6 or empty `--public-ip`, and stops with a
+  plain message, where it exited with status 2 and no word, on a server
+  with no IPv4 address on its default route. Without the `ip` command it
+  says to install `iproute` or give `--public-ip`, instead of naming the
+  wrong cause. An update from the panel on a server installed with an
+  IPv6 `--public-ip` stops for that reason before it changes anything:
+  update once from the command line with the IPv4 address (see "Update
+  Sifruno" in `docs/installation.md`).
+
+- Pressing a button on a website's Limits form no longer loses the
+  click: the field it leaves is no longer marked first, so a message
+  appearing under that field cannot move the button away. Save still
+  checks every field.
+
+- A customer's setup ends on a welcome instead of jumping to Websites.
+  "Your login is ready" shows the panel's address in full with Copy
+  address and a line to bookmark it, what each sign-in needs (the
+  username, the password and the authenticator app's code; a passkey can
+  be added on Account), who to ask when the phone or password is lost
+  (the host, by name when set), and buttons to Websites and Account. A
+  reload or Back in that tab shows it again; a new setup link, another
+  login or signing out ends it. Setup refusals name the host. (Needs
+  human review: the setup page, `web/src/CustomerLogin.tsx`, and the
+  sign-out in `web/src/shell/AppShell.tsx`.)
+
+- A customer whose login was turned off or removed while signed in is
+  told to ask its host to turn it on again or to send a new setup link.
+  It used to say "whoever gave you the login". (Needs human review:
+  `internal/operator/principal.go`.)
+
+- An admin's Home warns before something runs out. "Needs attention"
+  lists a website at or past 80% of its own disk limit (a problem once
+  it is full), an API token that ends within 14 days or has ended, with
+  its name and the day, and a customer login whose setup link expired
+  (a turned-off login is left out). Several websites near their limit
+  are one item, fullest first, linking to Websites; each token opens API
+  tokens; each expired setup link says to make a new one on Customers.
+  "Nothing needs attention" now waits for the customer logins and, when
+  the admin may read them, the API tokens. A customer's Home is
+  unchanged.
+
+- A failed backup or restore on a website's Backups tab says what
+  happened in plain words for both readers. It used to show the admin's
+  step ("check the storage server's address, user and host key under
+  Backups"), which a customer cannot take. That step and the account
+  service's own words now sit under Technical details, an admin is told
+  to open them, and a customer is told to wait for tonight's backup or
+  ask its host to restore again. Only what the panel shows changes; the
+  stored record keeps its words.
+
+- A failed cPanel backup file says what to do next for each problem,
+  such as waiting for the file being made, making the file again without
+  the certificate, or making a website that is too large smaller, in a
+  new optional `next` field of the problem. The message keeps to what
+  happened and why, and a step only an admin can take is handed to
+  whoever runs the server, which the panel words as the customer's host.
+
+- When Always use HTTPS is refused because the website was suspended
+  or changed meanwhile, the panel shows the server's reason instead of
+  a general sentence, and says it has read the website again.
+
+- When the panel cannot reach its server while checking the sign-in, it
+  says why in words true for an admin and a customer ("This device may
+  be offline, or the server may be down or restarting") and gives a
+  step either can take. It used to tell everyone to check that Sifruno
+  is running. A customer's page load no longer asks for the server's
+  readings before the sign-in check answers, so it sends none of the
+  requests the server refuses a customer. (Needs human review: the
+  sign-in wording in `web/src/lib/auth-api.ts`.)
+
+- A failure to list a website's backups says why in plain words, such as
+  "The backup storage server could not be reached, so the backups cannot
+  be listed." It used to name `journalctl` and `restic` and send the
+  reader to the installer or to "Set it up under Backups", which a
+  customer cannot open. The step, the admin's next step and the account
+  service's own words now sit under Technical details
+  (`snapshots_error_technical`), and a customer is told to try again and
+  then contact their host. Refusals to add or remove a domain or a
+  redirect, to change Always use HTTPS, and to make a cPanel backup file
+  say what happened in the same plain words; the admin's step (update
+  Sifruno and restart the account service, or resume the website on its
+  Settings tab) moved under Technical details.
+
+- A failed change on Account (the password, the authenticator app or a
+  passkey) ends with the reader's own next step: a customer is told to
+  contact their host, by name when the admin has set one, and an admin
+  to check the Sifruno services on this server. It used to say "tell
+  whoever runs this server" to both.
+
+- A customer reads its own line under the page title: "Your websites on
+  this server." on Websites, and "Your password, authenticator app,
+  passkeys and where you are signed in." on Account.
+
+- A customer's Home lists the customer's own website whose last backup
+  failed under "Needs attention", with "Open Backups", and each
+  website's name on Home opens that website. Before, the name was a
+  picker and the failure showed only on the website's own page. Each
+  website in the Websites list carries its last backup from the panel's
+  own record (`last_backup`), so Home makes no read of its own and lists
+  nothing in the backup storage.
+
+- The menu entry under the Server heading is Health, not Server again,
+  and its pages are headed Server health, so the menu, the browser tab
+  and the page agree. API tokens is listed under Security.
+
+- A suspended website whose last backup failed is in the admin's "Needs
+  attention" and in Alerts, as an active one is. The nightly backup backs
+  up suspended websites too, but the check left them out, so a failed
+  backup of one went unseen. A suspended website's certificate is still
+  left out: it is not renewed on purpose.
+
+### Added
+
+- Move a website here lists the moves in progress and the recent ones,
+  newest first. It shows the moves among the server's 20 newest attempts
+  to create or move a website, failed ones included, and says that an
+  older move is not listed. Each line names the website and where it
+  comes from, and says where the move is: copying (step N of M),
+  comparing, finishing, copied, ready for Cutover, failed, stopped by a
+  panel restart, or website deleted since. It links to the move's own
+  page; a failed or stopped move says what happened, why and what to do
+  next. A move that failed while the server is still removing what it
+  made here now says so, on the list and on the move's page, instead of
+  "Copying". While the server makes or moves a website, the page says it
+  does one at a time and links to the move that runs.
+
+- The Websites list marks a website that is being moved in, with a link
+  to its move, and shows a move whose website has no row yet as one line
+  above the list. A partly deleted website gets no mark. Customers, and
+  admins viewing as a customer, never see the admin's moves.
+
+- A move's own page no longer offers Compare again, Accept the
+  differences or Mark ready for Cutover when they cannot apply. When the
+  website the move made was deleted since, the page says so, when, why
+  its last steps no longer apply and what to do next (start a new move),
+  with the job and the server's 409 under Technical details. When it was
+  partly deleted (its hosting account is gone), the page says so and
+  links to the website's page to delete the rest; it reads the website
+  once, only for a move a delete was asked for. While a copied move still
+  runs its own last steps (its comparison, then removing its key or the
+  uploaded backup file), the page says which step runs and that the
+  actions come once every step has ended, and reads the move again by
+  itself until then. A failed move's key removal reads in progress
+  instead of "Stopped". In the list of several websites being moved, a
+  failed move that the server is still undoing reads Failed, and the next
+  website still waits for the server.
+
+- When the moves cannot be read, both pages say why and what to do next:
+  after a panel restart, a move that was running has stopped; when
+  website creation is not set up, no move can start. The Move page keeps
+  the last answer without spinners and marks each move it can no longer
+  follow as "Not known now". Both pages read again by themselves, every
+  5 seconds at first and then less often.
+
+- A moved website keeps its mark on the Websites list however old its
+  move is. Each website in the list's answer carries the move that made
+  it, with where that move is (comparing, finishing, copied or ready for
+  Cutover), read from the move's own record, so a website is still
+  marked once its move is older than the server's 20 newest jobs. A
+  website marked ready for Cutover gets no mark. While a row's move
+  compares the copy or ends its last step, the page reads that move again
+  every 5 seconds, and the list once the move has ended, instead of
+  reading the whole list each time. Customers, and admins viewing as a
+  customer, are not sent the move.
+
+- A website's Settings tab has PHP settings. An admin sets
+  `memory_limit` (up to the website's memory), `upload_max_filesize` and
+  `post_max_size` (1 MB to 2 GB), `max_execution_time` and
+  `max_input_time` (1 to 3600 seconds) and `max_input_vars` (100 to
+  100000), each by name with its range, or clears one to fall back to
+  the value the move brought or PHP's default. Settings a move brought
+  are listed with where they came from, and a setting the old server
+  locked stays locked. A wrong value is named by its field, and the
+  section says that `php_value` lines in `.htaccess` and `.user.ini`
+  files are ignored on this server. A customer reads the same list on
+  its own website's Settings tab, with "Only your host can change
+  these". Customer editing waits for its own review (decision D-0001).
+  (Needs human review: the new `php_settings` account-service and
+  broker operation in `internal/hostaccounts`, and the customer route
+  table, `internal/api/customer_routes.go`.)
+
+- "Check now" on a website's Main domain card, for an admin and the
+  website's customer: the panel asks DNS, from this server, where the
+  website's domain and its www point right now and says, under each
+  record, Points here, Points here and somewhere else, Points somewhere
+  else (with the addresses), No record yet, or Could not be checked
+  (why under Technical details), with the time. Only the website's own
+  names are looked up, never one from the request; a website may check
+  once every 5 seconds and the server runs at most 8 at once (429 with
+  Retry-After). `GET /api/v1/websites/sites/{account_id}/dns-check`.
+  (Needs human review: the customer route table.)
+
+- "Copy message" on the setup link step of New customer, New setup link
+  and Reset sign-in: a message ready to send to the customer, with a
+  greeting by name, the setup link on its own line, that it works once
+  and for 24 hours, to have an authenticator app ready, the username,
+  and where to sign in afterwards. The link's own Copy still copies the
+  link alone.
+
+- A name and a contact email on a customer login, for the admin's
+  records. New customer asks for both, optional, beside the username (its
+  first step is now "Customer"), and a customer's row in Customers offers
+  "Edit name and email". The list shows the name beside the username and
+  the email under it; the filter and the search (Ctrl+K) find a customer
+  by either. The panel sends no email to the address, and the customer
+  never sees either value. Once a login has one, a panel older than this
+  one refuses its customer logins file at start; remove the `name` and
+  `email` fields to go back. (Needs human review: customer login data and
+  the admin-only route `POST /api/v1/session/customers/{username}/profile`.)
+
+- Where you are signed in, on a customer's Account. A customer sees each
+  browser its login is signed in on (this browser first, when each signed
+  in, and which are kept signed in), signs one out, or signs out
+  everywhere else, while this browser stays signed in. It was an admin's
+  list only; a customer could end its other sessions only by changing its
+  password. A customer sees and ends only its own sessions, and its login
+  keeps at most 4 of them, as before. An admin's Account points to
+  Security, where its own sessions are; an admin viewing as a customer
+  reads that the sessions are the customer's own, and the panel does not
+  ask for them. (Needs human review: the session routes are open to a
+  customer's login, each scoped to the caller's own sessions.)
+
+- A customer's website page has a Settings tab, with the website's PHP
+  settings to read. Before, a customer could not reach them at all. The
+  customer's search finds them by "php settings", "upload size",
+  "memory_limit" or "php.ini".
+
+- The admin's header search finds each website's tools: its tabs (File
+  manager, Databases, Domains and SSL, Backups, Cron jobs, Logs) and the
+  parts of its Settings tab (PHP version, PHP settings, Limits), by the
+  tool's words and the website's domain in any order, as "bakery ssl".
+  Before, "ssl", "dns" and "cron" found nothing or a server service.
+  "plan" or "package" says that each website has its own limits, where
+  they are and how to find them. Opening PHP settings or Limits keeps
+  that section in view while the sections above it load.
+
+- The admin's Backups page lists each website with its last backup:
+  failed first, with when it failed, why, the next step and a link to
+  that website's Backups tab; then websites never backed up; then those
+  that succeeded. A website whose last backup succeeded more than 2 days
+  ago is named as not backed up for over 2 days, not as fine. The list
+  comes from the panel's own record, so the page reads nothing from the
+  backup storage for it. When the list of websites does not come within
+  5 seconds (a change to a website is still running), the page still
+  shows the storage and its schedule, and says why the list is missing
+  and to reload in a minute.
+
+- A website whose certificate has not renewed (14 days or fewer left)
+  says so at the top of its Domains and SSL tab: the day it ends, why,
+  and the next step, with a button to it. When certificates are not set
+  up on this server, an admin is told to run the installer again with
+  `--acme-email` and a customer to contact the host. When the website's
+  folder was changed, an admin is sent to the website's Settings tab and
+  a customer is told to contact the host and say that `public_html` was
+  changed, since Files cannot change that folder itself. Otherwise the
+  most common cause is named as that (the domain does not point here),
+  the step is Check now on the Main domain's card, which then starts
+  open, and the panel tries again within 6 hours, or within a week if it
+  could not install the last certificate; if the domain already
+  points here, an admin gets the log command for that domain and a
+  customer is told to contact the host now. A certificate copied from
+  the old server gets its own words. The Overview's checklist, its
+  header light and this tab now use one rule, so 13.5 and 14 days left
+  warn in all three.
+
+- A WordPress website's Overview says under Details that the panel sets
+  up no way for the website to send email, so password resets may not
+  arrive, with a link to the Email page; a customer is told to send it
+  through their email provider's SMTP server. New website's WordPress
+  admin email field says what the address is for and that the email may
+  not arrive, in two sentences and without a link that would leave the
+  form.
+
+- Home names a website not backed up for over 2 days, with how old the
+  last backup is and when it ran, and a website older than 2 days that
+  the panel has no record of a backup of. An admin sees them while backup
+  storage is set up: one website links to its Backups tab, several to the
+  Backups page. A customer sees them for their own websites, with a link
+  to the website's Backups tab and the words that only the host can back
+  it up now; for one with no record, the customer is told to check that
+  tab and to contact the host if no backup is listed there. A customer's
+  Home no longer says "Nothing needs attention" while nothing is backed
+  up. A website whose hosting account needs a check is left out, as the
+  nightly backup skips it and it has its own item. The Backups page links
+  each website it names as not backed up yet, or not for over 2 days, to
+  its Backups tab, as it does the failed ones.
+
+- The Backups page names only the websites the nightly backup takes. A
+  website made less than 2 days ago and not backed up yet is counted as
+  "new (first backup tonight)", the rule Home and the website's Overview
+  use, instead of being named as not backed up. One made earlier and
+  never backed up is named in warning tone, with "Back it up from its
+  Backups tab". A website whose hosting account needs a check is left out
+  of the failed, old and not-backed-up lines and named on its own line,
+  "Waiting for a check", which links to its Settings tab: until it is
+  checked the panel does not back it up and Back up now refuses it. A
+  state the panel does not know is counted, not named. The Backup storage
+  answer's websites carry each website's `state` and `created_at`, as the
+  Websites list sends them; a partly deleted website stays off that list.
+  An answer from an older server, without those fields, names the same
+  websites as before.
+
+- Whether a website with no backup waits for its first nightly backup is
+  now the server's answer, so the Backups page, admin and customer Home,
+  and the website's Overview name the same websites. A website the nightly
+  backup takes waits until a backup of it ends, however it was made (a
+  moved-in website too), unless the nightly backups have stopped: when
+  neither of the last two nights finished, every website without a backup
+  is named "No backup yet". On a server without backup storage no website
+  waits. A website whose hosting account needs a check is no longer
+  promised a first nightly backup; its Overview says the nightly backup
+  skips it until it is checked. Until a night finishes after backup
+  storage is set up, the Backups page says "No nightly backup has finished
+  since backup storage was set up" and when the next one starts. The
+  Websites list, the Backups list and a website's backups answer carry
+  `waits_first_nightly`, and the Backups list `nightly`; the Backup storage
+  answer's `last_nightly_started_at` is when the last finished night first
+  listed the websites, recorded so it stays right on the nights the clocks
+  change. A panel talking to an older server keeps the 48-hour rule.
+
+- Home's "certificate not renewed" item and the HTTPS line on a
+  website's Overview give the cause in the Domains and SSL notice's
+  words. They no longer say the panel renews a month before the end or
+  tries every few hours. The causes are, in order: certificates not set
+  up on the server, which any website's alias shows (an admin is pointed
+  to Domains and SSL, which shows the installer's command; a customer is
+  told only the host can set them up); a suspended website, or one whose
+  hosting account needs a check, which the panel does not renew until it
+  runs again or is checked (shown on the Overview, with Settings for an
+  admin and what only the host can do for a customer); the website's
+  folder; and otherwise the most common cause, that the domain does not
+  point here. A website whose own aliases cannot show that certificates
+  are off gets the usual cause on its Overview. The Main domain's card on
+  Domains and SSL starts closed when certificates are not set up, since
+  pointing the domain does not renew it then.
+
 ### Fixed
+
+- On Move a website here, Mark ready, Accept and Compare again no longer
+  get lost when they are pressed while the move is still running its last
+  steps (comparing the copy, or removing its key from the old server).
+  The move saves "copied" before those steps end and used to write its
+  older record over the action: the page said ready or accepted, and on
+  the next read the cutover gate was back to open or closed and the DNS
+  records were gone. A website deleted during those steps came back in
+  Websites the same way. Now the panel refuses the three actions while
+  the move's steps still run, says that nothing was changed and to wait
+  until every step has ended, and keeps a delete's marks. Two actions
+  pressed together no longer drop each other's change, and pressing
+  Compare again twice starts one comparison. Mark ready waits for a
+  running comparison, whose result decides whether the gate stays open.
 
 - The SFTP guide on a website's Files tab no longer tells an admin to
   use "the port your host gave you". Its app steps now say, to every
   reader, to type another port only if this server's SSH uses one; the
   Port line above them still says who to ask.
+
+- Moves from Apache: a website whose folder or names use a
+  `${VARIABLE}` set by a `Define` in a file the move does not read now
+  moves with the value Apache itself prints in `httpd -S`, where nothing
+  Apache reads later can change it. Where that is not certain, the
+  plan's note says what Apache printed and why the move did not take it.
+  `Define NAME ""` now counts as no value, as it does in Apache.
+- Moves: a `php_value` or `php_flag` line in a folder's `.htaccess` no
+  longer keeps a website off OpenLiteSpeed. A move from
+  another Linux server carries it into that folder's own PHP settings
+  where the old server's PHP module applied it, merged with the virtual
+  host's lines in Apache's order. Where it did nothing on the old server
+  (PHP-FPM, another PHP version's `<IfModule>`), or gave Apache's
+  "Invalid command" error, the plan says so and carries nothing. A move
+  from cPanel names each such file in its plan, because the move does not
+  read which PHP handler ran the website.
+- Moves: a folder's `.htaccess` PHP lines carry only where the old
+  server's Apache read them. A move from another Linux server reads
+  Apache's `AllowOverride` and `AllowOverrideList` for each folder. Where
+  `AllowOverride None` held, Apache never read the file, so nothing from
+  it carries and the plan says why; if the file holds other rules, the
+  plan warns that the copy would apply them. Where the file was read but
+  `Options` was not allowed, Apache answered that folder with an error,
+  and the plan warns. Where Sifruno cannot tell, the lines carry as
+  before, with a note.
+
+- Moves: the root `.htaccess`'s `php_value` and `php_flag` lines are
+  judged as a folder's are. A move from another Linux server used to
+  carry them always. Now they carry only where the old server's Apache
+  read the file, let it hold them, and applied them through mod_php.
+  Under PHP-FPM, inside an `<IfModule>` for another PHP version's
+  module, or where `AllowOverride` kept Apache from reading them, they
+  carry nothing and the plan says why. Where Apache answered the website
+  with an error because of such a line, the plan warns. Where Sifruno
+  cannot tell (an unknown PHP handler, a module list it could not
+  read), they carry as before, with a note. A move from cPanel is
+  unchanged.
+
+- Moves from another Linux server: the plan now warns about a folder's
+  or the website's `.htaccess` whose other rules the old server's
+  Apache did not let it hold. Examples are a `RewriteRule` under
+  `AllowOverride AuthConfig`, and an `ExpiresActive` line where
+  mod_expires was not loaded. Apache answered that folder with 500,
+  and the copy applies the rules. A line that `Nonfatal` made Apache
+  skip did nothing there, and gets a warning too. Each warning names
+  the line and the `AllowOverride` line that held, and asks for a
+  check before cutover. What the move carries is unchanged.
+
+- Certificate renewal no longer orders a certificate for a website the
+  web server does not serve (its PHP is off or its folder was changed).
+  Such an order ended in a refused install and held the website back a
+  week; the panel now logs once why it waits, and renews at the first
+  check after the website is served again.
+
+- An alias the certificate authority refuses (a CAA record for another
+  authority, a name it will not issue for) no longer lets the website's
+  own certificate run out. When a renewal for the domain and its aliases
+  fails for any reason other than a rate limit, a refused install or no
+  answer from the authority, the panel asks for the main domain alone
+  and logs which alias stopped it.
+
+- Resuming a suspended website on its page asks for its certificate at
+  once, instead of waiting up to 12 hours for the next renewal check.
+
+- Resuming an account on the Hosting accounts screen now asks for its
+  website's certificate at once, as resuming the website on its own page
+  does. A suspend, an account that is already active and a change that
+  failed ask for nothing.
+
+- When a website's alias stops the certificate order for all of its
+  domains (a CAA record for another authority, a name the authority
+  refuses, a validation that fails), the panel leaves that alias out of
+  the certificate for a day instead of failing an order at every check.
+  After the day it asks for all of the domains again once, or at once if
+  the website's aliases change. The main domain keeps renewing, and an
+  alias the installed certificate still names keeps https until that
+  certificate is due. The log says which alias is left out, why and until
+  when. The list is kept in its own file, `certificates-left-out.json`,
+  so older panels still read `certificates.json` after a downgrade.
+
+- A list that was being read when a change answered no longer puts back
+  what the change replaced: suspending or resuming a website on the
+  Websites list, saving PHP settings, alerts or the host's contact
+  details. The read starts again instead.
 
 ## [0.2.0] - 2026-12-12
 

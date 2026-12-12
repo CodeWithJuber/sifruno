@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -17,8 +19,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"sifruno/internal/acme"
 	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/migrateverify"
+	"sifruno/internal/sitebackups"
+	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
 )
 
@@ -241,6 +247,47 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 			t.Fatalf("point_to %s", raw)
 		}
 		delete(item, "point_to")
+	}
+	// last_backup is in the list when the panel has a record of the
+	// website's last backup: the record's keys, the optional ones only
+	// when they are set.
+	if raw, ok := item["last_backup"]; ok {
+		var last map[string]json.RawMessage
+		if json.Unmarshal(raw, &last) != nil {
+			t.Fatalf("last_backup %s", raw)
+		}
+		for _, key := range []string{"kind", "status", "started_at", "finished_at", "actor", "message"} {
+			if last[key] == nil {
+				t.Fatalf("last_backup lacks %s: %s", key, raw)
+			}
+			delete(last, key)
+		}
+		for key := range last {
+			if !slices.Contains([]string{"snapshot", "what", "step", "detail"}, key) {
+				t.Fatalf("last_backup has %s: %s", key, raw)
+			}
+		}
+		delete(item, "last_backup")
+	}
+	// waits_first_nightly is in the list where last_backup can be (the
+	// panel runs with backups, and the website is not partly deleted): a
+	// boolean.
+	if raw, ok := item["waits_first_nightly"]; ok {
+		if string(raw) != "true" && string(raw) != "false" {
+			t.Fatalf("waits_first_nightly %s", raw)
+		}
+		delete(item, "waits_first_nightly")
+	}
+	// move is in the list, for an admin, when the website was moved here:
+	// exactly the move's ID, where it is and its Cutover gate.
+	if raw, ok := item["move"]; ok {
+		var move map[string]string
+		if json.Unmarshal(raw, &move) != nil || len(move) != 3 || !wizard.ValidID(move["job_id"]) ||
+			!slices.Contains([]string{"comparing", "finishing", "copied", "ready"}, move["state"]) ||
+			!slices.Contains([]string{wizard.GateClosed, wizard.GateOpen, wizard.GateAccepted, wizard.GateReady}, move["gate"]) {
+			t.Fatalf("move %s", raw)
+		}
+		delete(item, "move")
 	}
 	// suspension_warning is in the state action's answer only, when a
 	// reason could not be kept.
@@ -469,7 +516,10 @@ func TestWebsiteShowsAccountLimits(t *testing.T) {
 // only an admin can take; such a step is handed to "whoever runs this
 // server", which the panel words as the customer's host, and never in the
 // first sentence. And the words are the glossary's: Website, Cron job, SSH
-// key.
+// key, cPanel backup file (not export), Backup and Backup storage (not
+// snapshot or repository). They include a website's domains, redirects and
+// Always use HTTPS, its cPanel backup file, and why its backups could not
+// be listed (snapshots_error, from sitebackups.Explain).
 func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 	detail := func(err error) string {
 		var m *huma.ErrorModel
@@ -492,6 +542,11 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		"phpMyAdminNotSetUp": phpMyAdminNotSetUp, "phpMyAdminNoData": phpMyAdminNoData, "phpMyAdminTooMany": phpMyAdminTooMany, "phpMyAdminRecord": phpMyAdminRecord,
 		"phpMyAdminTooManyForSite": phpMyAdminTooManyForSite, "phpMyAdminTooManyForActor": phpMyAdminTooManyForActor,
 		"backupsNotSetUp": backupsNotSetUp, "backupsNoAnswer": backupsNoAnswer,
+		"domainsNotSetUp": domainsNotSetUp, "domainsNotActive": domainsNotActive, "domainsUnreadable": domainsUnreadable, "mainDomainKept": mainDomainKept("example.com"),
+		"domainForm": domainForm, "redirectPathForm": redirectPathForm, "redirectTargetForm": redirectTargetForm, "redirectDomainTo": redirectDomainTo, "redirectLoop": redirectLoop,
+		"alwaysHTTPSNotSetUp": alwaysHTTPSNotSetUp, "alwaysHTTPSNotActive": alwaysHTTPSNotActive, "panelHostTaken": panelHostTaken,
+		"exportNotSetUp": exportNotSetUp, "exportNoAnswer": exportNoAnswer, "exportBusy": exportBusy, "exportRunning": exportRunning, "exportNoFile": exportNoFile,
+		"exportNoDBList": exportNoDBList, "exportUnread": exportUnread, "exportDatabase": exportDatabase, "exportRefused": exportRefused, "exportUnfinish": exportUnfinish,
 	}
 	for code, known := range fileErrorText {
 		sentences["fileErrorText "+code] = known.detail
@@ -504,14 +559,30 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		sentences["siteToolsReadError keys "+err.Error()] = detail(siteToolsReadError(err, sftpKeysDamaged))
 		sentences["siteToolsReadError cron "+err.Error()] = detail(siteToolsReadError(err, cronDamaged))
 		sentences["websitesListFailed "+err.Error()] = detail(websitesListFailed(err))
+		sentences["exportProblem "+err.Error()] = exportProblem(err).Message
+		sentences["exportStartError "+err.Error()] = detail(exportStartError(err))
+	}
+	// Why a website's backups could not be listed: the reason both readers
+	// see on its Backups tab, for each answer the broker can give.
+	listErrors := []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")}
+	for _, step := range []string{"target", "connect", "password", "repository", "space", "snapshot", "database", "backup", "check", ""} {
+		listErrors = append(listErrors, &hostaccounts.BackupError{Step: step, Detail: "restic: Fatal: unable to open repository at sftp:backup@backup.example.com:/srv/backups"})
+	}
+	for _, err := range listErrors {
+		reason, _ := sitebackups.ExplainList(err)
+		message, _, _ := sitebackups.Explain(err, "list")
+		if reason != message {
+			t.Errorf("list %v: ExplainList %q, Explain %q", err, reason, message)
+		}
+		sentences["sitebackups list "+err.Error()] = reason
 	}
 	sentences["databaseCreateFailure removed"] = detail(databaseCreateFailure("database", "shop_db", true, dbhost.ErrNotRegistered))
 	sentences["databaseCreateFailure kept"] = detail(databaseCreateFailure("database user", "shop_u", false, dbhost.ErrNotRegistered))
 	sentences["databaseFailure down"] = detail(databaseFailure(dbhost.ErrUnavailable))
 
-	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b`)
-	adminStep := regexp.MustCompile(`(?i)check its log|update and restart|resume the website|delete the website again|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that it is running`)
-	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?`)
+	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b|\bmariadb\b|\bregistry\b`)
+	adminStep := regexp.MustCompile(`(?i)check its log|update and restart|restart the|resume the website|resume it|delete the website|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that [a-z ]+ is running|settings tab|under backups|set it up|run the installer|free up disk space|check the storage server`)
+	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?|\bexports?\b|\brepositor(y|ies)\b|\bsnapshots?\b|\bdrills?\b`)
 	host := regexp.MustCompile(`(?i)whoever runs this server`)
 	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
 	for name, text := range sentences {
@@ -534,5 +605,484 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 				t.Errorf("%s tells every reader %q, a step only an admin can take: %q", name, m, text)
 			}
 		}
+	}
+}
+
+// Resuming a website asks for its certificate at once, in the background,
+// as a domain change does: the renewal check skips a suspended website and
+// may be 12 hours away, so one resumed with 10 days left would show "not
+// renewed" that long. A suspend asks for nothing, nor does a resume of a
+// website already active, nor one of a website the web server does not
+// serve (its PHP is off or its site folder changed): the account service
+// would refuse its certificate, and the renewal check asks once it is
+// served.
+func TestResumingAWebsiteAsksForItsCertificate(t *testing.T) {
+	f, runner, broker, _, site := actionsFixture(t)
+	certs := &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
+	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, Certificates: certs, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	notAfter := time.Now().Add(10 * 24 * time.Hour).Truncate(time.Second)
+	broker.change(site.AccountID, func(a *hostaccounts.Account) {
+		a.Certificate = hostaccounts.CertificateState{NotAfter: notAfter.Unix(), Fingerprint: strings.Repeat("ab", 32), Names: "example.com,www.example.com"}
+		a.SiteDomains = &hostaccounts.SiteDomainsSummary{Aliases: []string{"www.example.com"}}
+	})
+	cookie, csrf := websiteSignIn(t, f)
+	revision := site.Revision
+	state := func(to string) {
+		t.Helper()
+		got := decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "state"), map[string]any{"state": to, "expected_revision": revision}, cookie, csrf))
+		if got.State != to {
+			t.Fatalf("state %q after asking for %q", got.State, to)
+		}
+		revision = got.Revision
+	}
+	refreshes := func() []acme.Site {
+		certs.mu.Lock()
+		defer certs.mu.Unlock()
+		return slices.Clone(certs.refreshed)
+	}
+	none := func(what string) {
+		t.Helper()
+		select {
+		case <-certs.done:
+			t.Fatalf("%s asked for a certificate: %+v", what, refreshes())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+
+	state("suspended")
+	none("a suspend")
+	state("active")
+	s := certs.last(t)
+	if s.AccountID != site.AccountID || s.Domain != "example.com" || !s.Active || !s.Live || s.Revision != revision || !s.NotAfter.Equal(notAfter) || !slices.Equal(s.Aliases, []string{"www.example.com"}) || !slices.Equal(s.Covered, []string{"example.com", "www.example.com"}) {
+		t.Fatalf("refresh %+v", s)
+	}
+	none("the same resume a second time")
+	state("active")
+	none("a resume of an active website")
+
+	// Not served once resumed: nothing is asked for.
+	for name, edit := range map[string]func(*hostaccounts.Account){
+		"its site folder changed": func(a *hostaccounts.Account) { a.SiteFolderChanged = true },
+		"its PHP is off":          func(a *hostaccounts.Account) { a.Web = hostaccounts.WebState{} },
+	} {
+		broker.change(site.AccountID, edit)
+		state("suspended")
+		state("active")
+		none("a resume of a website whose " + name)
+		broker.change(site.AccountID, func(a *hostaccounts.Account) {
+			a.SiteFolderChanged, a.Web = false, hostaccounts.WebState{PHPVersion: "8.3"}
+		})
+	}
+	if got := refreshes(); len(got) != 1 {
+		t.Fatalf("refreshes %+v", got)
+	}
+}
+
+// TestWebsitesListCarriesTheLastBackup: each entry of the list carries the
+// website's last backup from the panel's own record, the same words its
+// Backups tab gives, so a customer's Home names a failed one without a read
+// of each website's backups. The list asks the account service for neither
+// the backup status nor the backups in the storage: that is a restic run
+// over SSH for each website. Here the backup tools cannot run (restic
+// missing, or not the version the panel was built for), so the backup ends
+// as failed, as the nightly one does then.
+func TestWebsitesListCarriesTheLastBackup(t *testing.T) {
+	f, b, m, site := backupsFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	b.configured = true
+	b.backupErr = hostaccounts.ErrUnavailable
+	backUp := func() {
+		t.Helper()
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "backups"), map[string]any{}, adminCookie, adminCSRF); w.Code != 202 {
+			t.Fatalf("back up now %d: %s", w.Code, w.Body)
+		}
+		m.Wait()
+	}
+	// Before any backup has ended there is nothing to carry.
+	if sites := decodeSites(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, adminCookie, "").Body.Bytes()); len(sites) != 1 || sites[0].LastBackup != nil {
+		t.Fatalf("no backup yet %+v", sites)
+	}
+	backUp()
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	b.bmu.Lock()
+	b.statuses, b.lists = 0, 0
+	b.bmu.Unlock()
+	list := func(who string, cookie *http.Cookie) *sitebackups.BackupResult {
+		t.Helper()
+		w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
+		if w.Code != 200 {
+			t.Fatalf("%s list %d: %s", who, w.Code, w.Body)
+		}
+		if !strings.Contains(w.Body.String(), `"last_backup":{"kind":"backup","status":`) {
+			t.Fatalf("%s list has no last_backup: %s", who, w.Body)
+		}
+		sites := decodeSites(t, w.Body.Bytes())
+		if len(sites) != 1 || sites[0].AccountID != site.AccountID || sites[0].LastBackup == nil {
+			t.Fatalf("%s sites %+v", who, sites)
+		}
+		return sites[0].LastBackup
+	}
+	for _, who := range []struct {
+		name   string
+		cookie *http.Cookie
+	}{{"customer", cookie}, {"admin", adminCookie}} {
+		got := list(who.name, who.cookie)
+		if got.Status != "failed" || got.Message != "The server's backup tools could not run, so nothing was backed up." || got.Actor != "local-operator" || got.FinishedAt.IsZero() {
+			t.Fatalf("%s: last backup %+v", who.name, got)
+		}
+		plainForBoth(t, who.name, got.Message)
+		if !strings.Contains(got.Detail, "run the installer again") {
+			t.Fatalf("%s: Technical details lack the admin's step: %q", who.name, got.Detail)
+		}
+	}
+	b.bmu.Lock()
+	statuses, lists := b.statuses, b.lists
+	b.bmu.Unlock()
+	if statuses != 0 || lists != 0 {
+		t.Fatalf("the list asked the account service for the backup status %d times and for the backups %d times", statuses, lists)
+	}
+	// A backup that worked is the last one now.
+	b.backupErr = nil
+	backUp()
+	if got := list("customer", cookie); got.Status != "succeeded" || got.Message != "The site and its databases were backed up." || got.Detail != "" {
+		t.Fatalf("after a backup that worked %+v", got)
+	}
+}
+
+// heldMoves is the old server's migration surface for a move whose
+// comparison and last step wait until the test lets them go, so the list
+// can be read while the move compares and while it finishes.
+type heldMoves struct {
+	*migrationSpy
+	finishing chan struct{} // the key step asks the old server to remove the key
+	letFinish chan struct{}
+	// ended is closed when the test ends, so a test that failed while a
+	// step waits does not keep the runner waiting.
+	ended chan struct{}
+}
+
+func (h *heldMoves) FinishMigration(ctx context.Context, id string, in hostaccounts.MigrationFinishInput, actor string) (hostaccounts.MigrationFinishResult, error) {
+	h.hold(h.finishing, h.letFinish)
+	return h.migrationSpy.FinishMigration(ctx, id, in, actor)
+}
+
+// hold says a step started and waits until the test lets it end, or ends.
+func (h *heldMoves) hold(started, let chan struct{}) {
+	select {
+	case started <- struct{}{}:
+	case <-h.ended:
+		return
+	}
+	select {
+	case <-let:
+	case <-h.ended:
+	}
+}
+
+// heldMoveFixture is migrationFixture with a comparison that waits: compared
+// says it started, letCompare lets it end green.
+func heldMoveFixture(t *testing.T) (siteFixture, *wizard.Runner, *heldMoves, chan struct{}, chan struct{}) {
+	t.Helper()
+	f := websiteFixture(t)
+	store, err := wizard.OpenStore(filepath.Join(realTempDir(t), "wizard"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker := &sitesBroker{}
+	held := &heldMoves{migrationSpy: &migrationSpy{}, finishing: make(chan struct{}), letFinish: make(chan struct{}), ended: make(chan struct{})}
+	compared, letCompare := make(chan struct{}), make(chan struct{})
+	runner := wizard.New(broker, wizardDatabaseSpy{}, store, nil)
+	logins := whmsource.NewSessions()
+	runner.EnableMigrations(wizard.MigrationOptions{Broker: held, Databases: hashSpy{}, Connect: "127.0.0.1:80", Address: "203.0.113.7", WHM: logins,
+		Verify: func(context.Context, migrateverify.Options) (migrateverify.Report, error) {
+			held.hold(compared, letCompare)
+			return migrateverify.Report{CutoverAllowed: true, Verdict: "CUTOVER ALLOWED", Counts: migrateverify.Counts{PagesCompared: 1, PagesPass: 1}}, nil
+		}})
+	// Cleanups run last first: the held steps are let go, then the runner ends.
+	t.Cleanup(runner.Wait)
+	t.Cleanup(func() { close(held.ended) })
+	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, Migrations: held.migrationSpy, MigrationLogins: logins, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	return f, runner, held, compared, letCompare
+}
+
+// listedMoves reads the Websites list and gives each row's move by its
+// hosting account, nil for a row without one.
+func listedMoves(t *testing.T, f siteFixture, cookie *http.Cookie) map[string]map[string]string {
+	t.Helper()
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
+	if w.Code != 200 {
+		t.Fatalf("list %d: %s", w.Code, w.Body.String())
+	}
+	decodeSites(t, w.Body.Bytes())
+	var body struct {
+		Sites []map[string]json.RawMessage `json:"sites"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]string{}
+	for _, site := range body.Sites {
+		var id string
+		_ = json.Unmarshal(site["account_id"], &id)
+		var move map[string]string
+		if raw, ok := site["move"]; ok {
+			if err := json.Unmarshal(raw, &move); err != nil {
+				t.Fatalf("move %s", raw)
+			}
+		}
+		out[id] = move
+	}
+	return out
+}
+
+// TestWebsitesListCarriesTheMoveThatMadeIt: a website moved here carries
+// its move, read from the move's own record (the job that made the
+// website), so the Websites list can mark it and link to the move however
+// many websites were made since. GET /api/v1/websites/jobs answers only
+// the newest 20; the moved website keeps its move. A customer's session,
+// and an admin's viewing as a customer, never gets it: the move and its
+// page are the admin's (customer_routes.go: the jobs and every migration
+// route are adminOnly).
+func TestWebsitesListCarriesTheMoveThatMadeIt(t *testing.T) {
+	f, runner, held, compared, letCompare := heldMoveFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	base := "/api/v1/websites/migrations"
+	if w := websiteRequest(f.handler, "POST", base+"/sources", map[string]any{"host": "old.example.test", "port": 22}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("open: %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", base+"/sources/"+testSourceID+"/host-key", map[string]any{"fingerprint": "SHA256:abc"}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("pin: %d %s", w.Code, w.Body.String())
+	}
+	w := websiteRequest(f.handler, "POST", base, map[string]any{"source": testSourceID, "username": "shopone"}, cookie, csrf)
+	var started websiteJobBody
+	if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &started) != nil {
+		t.Fatalf("start: %d %s", w.Code, w.Body.String())
+	}
+	id := started.Job.ID
+	// A step that never comes fails the test instead of keeping it waiting.
+	reached := func(step chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-step:
+		case <-time.After(time.Minute):
+			job, _ := runner.Get(id)
+			t.Fatalf("the move did not reach %s: %+v %+v", what, job.Steps, job.Error)
+		}
+	}
+	want := func(when string, state, gate string) string {
+		t.Helper()
+		moves := listedMoves(t, f, cookie)
+		if len(moves) == 0 {
+			t.Fatalf("%s: no website listed", when)
+		}
+		for account, move := range moves {
+			if job, _ := runner.Get(id); job.Result != nil && job.Result.AccountID == account {
+				if !reflect.DeepEqual(move, map[string]string{"job_id": id, "state": state, "gate": gate}) {
+					t.Fatalf("%s: move %v, want %s with gate %s", when, move, state, gate)
+				}
+				return account
+			}
+		}
+		t.Fatalf("%s: the moved website is not listed: %v", when, moves)
+		return ""
+	}
+
+	// Copied, and compared with the old site: the server saved "succeeded"
+	// first (migrate.go), so the website is listed while it compares.
+	reached(compared, "its comparison")
+	want("comparing", "comparing", wizard.GateClosed)
+	letCompare <- struct{}{}
+	// Its last step removes the move's key from the old server.
+	reached(held.finishing, "its last step")
+	want("finishing", "finishing", wizard.GateOpen)
+	held.letFinish <- struct{}{}
+	runner.Wait()
+	moved := want("copied", "copied", wizard.GateOpen)
+
+	// Twenty-one websites made since: the jobs list no longer names the
+	// move, and the moved website still carries it. The others carry none.
+	for i := 1; i <= 21; i++ {
+		makeSite(t, runner, fmt.Sprintf("later%d.example", i), "8.3")
+	}
+	w = websiteRequest(f.handler, "GET", "/api/v1/websites/jobs", nil, cookie, "")
+	var listed websiteJobListBody
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &listed) != nil || len(listed.Jobs) != 20 || strings.Contains(w.Body.String(), id) {
+		t.Fatalf("jobs: %d, %d jobs, names the move: %v", w.Code, len(listed.Jobs), strings.Contains(w.Body.String(), id))
+	}
+	moves := listedMoves(t, f, cookie)
+	if len(moves) != 22 {
+		t.Fatalf("listed %d websites", len(moves))
+	}
+	for account, move := range moves {
+		if account != moved && move != nil {
+			t.Fatalf("a website made with New website carries a move: %v", move)
+		}
+	}
+	want("older than the jobs list", "copied", wizard.GateOpen)
+
+	// Compared again: an older move is compared like any other.
+	if w := websiteRequest(f.handler, "POST", base+"/"+id+"/verify", map[string]any{}, cookie, csrf); w.Code >= 300 {
+		t.Fatalf("compare again: %d %s", w.Code, w.Body.String())
+	}
+	reached(compared, "its second comparison")
+	want("compared again", "comparing", wizard.GateOpen)
+	letCompare <- struct{}{}
+	runner.Wait()
+	want("compared again, ended", "copied", wizard.GateOpen)
+
+	// The customer of the moved website, and the admin viewing as them, get
+	// the website without its move.
+	customer, _ := customerSession(t, f, cookie, csrf, "alice", loopback(f), moved)
+	if got := listedMoves(t, f, customer); len(got) != 1 || got[moved] != nil {
+		t.Fatalf("customer: %v", got)
+	}
+	if w := websiteRequest(f.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "alice"}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("view as: %d %s", w.Code, w.Body.String())
+	}
+	if got := listedMoves(t, f, cookie); len(got) != 1 || got[moved] != nil {
+		t.Fatalf("viewing as: %v", got)
+	}
+	if w := websiteRequest(f.handler, "POST", "/api/v1/session/view-as/end", map[string]string{}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("end view as: %d", w.Code)
+	}
+
+	// Marked ready for Cutover: only the DNS change is left.
+	if w := websiteRequest(f.handler, "POST", base+"/"+id+"/ready", map[string]any{}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("ready: %d %s", w.Code, w.Body.String())
+	}
+	want("ready", "ready", wizard.GateReady)
+	// The one-site read is the website's page: it reads the move itself.
+	if w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+moved, nil, cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), `"move"`) {
+		t.Fatalf("one site: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// moveSteps are a move's ten steps, each in the state given by name, done
+// otherwise.
+func moveSteps(states map[string]string) []wizard.Step {
+	names := []string{wizard.StepSource, wizard.StepPHP, wizard.StepAccount, wizard.StepWeb, wizard.StepFiles, wizard.StepDatabase, wizard.StepCron, wizard.StepSSL, wizard.StepVerify, wizard.StepKey}
+	steps := make([]wizard.Step, len(names))
+	for i, name := range names {
+		state := wizard.StepDone
+		if s, ok := states[name]; ok {
+			state = s
+		}
+		steps[i] = wizard.Step{Name: name, Title: name, State: state}
+	}
+	return steps
+}
+
+// TestWebsitesListMoveFromTheStoredRecord: the move a website carries is
+// read from the record the panel keeps (jobs.json), for every gate, and
+// after a panel restart cut a comparison and the last step short (job.go
+// closedAfterRestart: they are no longer running). A partly deleted
+// website, a website made with New website and a move whose record has no
+// move details carry none; a website deleted since is not listed.
+func TestWebsitesListMoveFromTheStoredRecord(t *testing.T) {
+	f := websiteFixture(t)
+	dir := filepath.Join(realTempDir(t), "wizard")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	account := func(n int) string { return fmt.Sprintf("%032x", n) }
+	at := func(n int) string { return time.Date(2026, 12, 1, 10, n, 0, 0, time.UTC).Format(time.RFC3339) }
+	verified := func(allowed bool) *wizard.VerifySummary {
+		return &wizard.VerifySummary{Ran: true, CutoverAllowed: allowed, Verdict: "CUTOVER ALLOWED", Lines: []string{}, Problems: []string{}}
+	}
+	move := func(n int, gate string, verify *wizard.VerifySummary, steps map[string]string) wizard.Job {
+		domain := fmt.Sprintf("moved%d.example", n)
+		return wizard.Job{ID: fmt.Sprintf("%032x", 0xa00+n), Kind: wizard.KindMigration, Domain: domain, Username: fmt.Sprintf("moved%d", n), State: wizard.StateSucceeded,
+			Steps: moveSteps(steps), Result: &wizard.Result{URL: "https://" + domain + "/", AccountID: account(n)}, Actor: "local-operator", CreatedAt: at(n), UpdatedAt: at(n),
+			Migration: &wizard.Migration{Source: strings.Repeat("e", 32), SourceHost: "old.example.test", SourceUser: fmt.Sprintf("moved%d", n), Databases: []string{}, DatabaseUsers: []string{},
+				Tables: []wizard.TableDifference{}, Notes: []string{}, Converted: []hostaccounts.MigrationFolder{}, Probes: []migrateverify.Probe{}, Verify: verify, Gate: gate, Activity: []wizard.Activity{}}}
+	}
+	wordpressSteps := []wizard.Step{{Name: "account", State: "done"}, {Name: "web", State: "done"}, {Name: "ssl", State: "done"}, {Name: "database", State: "done"}, {Name: "wordpress", State: "done"}}
+	made := wizard.Job{ID: fmt.Sprintf("%032x", 0xb01), Kind: wizard.KindWordPress, Domain: "made.example", Username: "made", State: wizard.StateSucceeded, Steps: wordpressSteps,
+		Result: &wizard.Result{URL: "https://made.example/", AdminURL: "https://made.example/wp-admin/", WordPressVersion: "6.9", AccountID: account(1)}, Actor: "local-operator", CreatedAt: at(1), UpdatedAt: at(1)}
+	closed := move(2, wizard.GateClosed, verified(false), nil)
+	accepted := move(3, wizard.GateAccepted, verified(false), nil)
+	ready := move(4, wizard.GateReady, verified(true), nil)
+	// Saved while the comparison and the last step ran; the panel stopped.
+	cut := move(5, wizard.GateClosed, &wizard.VerifySummary{Running: true, Lines: []string{}, Problems: []string{}}, map[string]string{wizard.StepVerify: wizard.StepRunning, wizard.StepKey: wizard.StepPending})
+	partly := move(6, wizard.GateOpen, verified(true), nil)
+	partly.DeleteRevision = 4
+	removed := move(7, wizard.GateOpen, verified(true), nil)
+	removed.RemovedAt = at(30)
+	bare := move(8, wizard.GateOpen, verified(true), nil)
+	bare.Migration = nil
+	raw, err := json.Marshal(map[string]any{"version": 1, "jobs": []wizard.Job{made, closed, accepted, ready, cut, partly, removed, bare}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "jobs.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := wizard.OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker := &sitesBroker{}
+	// The partly deleted website's and the deleted website's hosting accounts are gone.
+	for _, n := range []int{1, 2, 3, 4, 5, 8} {
+		broker.accounts = append(broker.accounts, hostaccounts.Account{ID: account(n), Username: fmt.Sprintf("site%d", n), Domain: fmt.Sprintf("moved%d.example", n), State: "active", Revision: 2})
+	}
+	runner := wizard.New(broker, wizardDatabaseSpy{}, store, nil)
+	t.Cleanup(runner.Wait)
+	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, _ := websiteSignIn(t, f)
+
+	moves := listedMoves(t, f, cookie)
+	wantMove := func(job wizard.Job, state, gate string) map[string]string {
+		return map[string]string{"job_id": job.ID, "state": state, "gate": gate}
+	}
+	want := map[string]map[string]string{
+		account(1): nil,
+		account(2): wantMove(closed, "copied", wizard.GateClosed),
+		account(3): wantMove(accepted, "copied", wizard.GateAccepted),
+		account(4): wantMove(ready, "ready", wizard.GateReady),
+		// A comparison the restart cut short did not run: nothing is running.
+		account(5): wantMove(cut, "copied", wizard.GateClosed),
+		account(6): nil,
+		account(8): nil,
+	}
+	if !reflect.DeepEqual(moves, want) {
+		t.Fatalf("moves %v\nwant %v", moves, want)
+	}
+}
+
+// TestWebsiteMoveFollowsTheMovePage: where a move is, in the order the
+// Move page reads its job (move-history.ts moveLine, move-queue.ts
+// holdsSlot), including the moment between the end of the comparison and
+// the start of the last step, which the live move passes too fast to read.
+func TestWebsiteMoveFollowsTheMovePage(t *testing.T) {
+	id := strings.Repeat("c", 32)
+	job := func(gate string, verify *wizard.VerifySummary, steps map[string]string) wizard.Job {
+		return wizard.Job{ID: id, Kind: wizard.KindMigration, State: wizard.StateSucceeded, Steps: moveSteps(steps), Migration: &wizard.Migration{Gate: gate, Verify: verify}}
+	}
+	ran := &wizard.VerifySummary{Ran: true, CutoverAllowed: true}
+	for _, tc := range []struct {
+		name string
+		job  wizard.Job
+		want string
+	}{
+		{"its own comparison", job(wizard.GateClosed, nil, map[string]string{wizard.StepVerify: wizard.StepRunning, wizard.StepKey: wizard.StepPending}), "comparing"},
+		{"compared again", job(wizard.GateOpen, &wizard.VerifySummary{Running: true}, nil), "comparing"},
+		{"compared, the last step not begun", job(wizard.GateOpen, ran, map[string]string{wizard.StepKey: wizard.StepPending}), "finishing"},
+		{"the last step runs", job(wizard.GateOpen, ran, map[string]string{wizard.StepKey: wizard.StepRunning}), "finishing"},
+		{"the last step failed: the key stays, the move is copied", job(wizard.GateOpen, ran, map[string]string{wizard.StepKey: wizard.StepFailed}), "copied"},
+		{"the comparison could not run", job(wizard.GateClosed, &wizard.VerifySummary{}, map[string]string{wizard.StepVerify: wizard.StepFailed}), "copied"},
+		{"accepted", job(wizard.GateAccepted, ran, nil), "copied"},
+		{"marked ready", job(wizard.GateReady, ran, nil), "ready"},
+	} {
+		got := websiteMove(tc.job)
+		if got == nil || *got != (WebsiteMove{JobID: id, State: tc.want, Gate: tc.job.Migration.Gate}) {
+			t.Errorf("%s: %+v, want %s", tc.name, got, tc.want)
+		}
+	}
+	made := wizard.Job{ID: id, Kind: wizard.KindWordPress, State: wizard.StateSucceeded}
+	bare := job(wizard.GateOpen, ran, nil)
+	bare.Migration = nil
+	if websiteMove(made) != nil || websiteMove(bare) != nil {
+		t.Error("a website made with New website, or a move without its record, carries a move")
 	}
 }

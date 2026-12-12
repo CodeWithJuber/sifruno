@@ -1,0 +1,241 @@
+package hostaccounts
+
+// Temporary proof test for the batch move-htaccess-rules (u01), laid over
+// the package with `go test -overlay` (run.sh); it is never written into
+// the worktree, and it runs only when PROOF_RUN, PROOF_WWW and PROOF_CASE
+// are set. It reads what a private Apache 2.4.58 listed (apache2 -t -D
+// DUMP_INCLUDES, apache2 -M) and the files it read, with the run's conf
+// folder named /etc/apache2 and its pages below /var/www/u01proof, parses
+// them as a move from another server does (sitesource), scans each site's
+// DocumentRoot as the preflight does (htaccess.Scan), runs the move's own
+// sitesource.RefusedHtaccess on the result (and serverPHPSettings where
+// the scan converts the site), and sets the warning on each folder's
+// .htaccess beside what Apache answered for that folder and logged.
+
+import (
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+	"sifruno/internal/sitesource"
+)
+
+// zzGaps are the folders whose lines the move does not judge, by design:
+// they are shown, not counted.
+var zzGaps = map[string]string{
+	"ifmodrw":    "a line inside an <IfModule> is not judged (the scan does not say which module it names)",
+	"requireall": "a line inside <RequireAll> is not judged (Apache judges it by AuthConfig alone)",
+	"misspelled": "a directive not in the table is not judged",
+}
+
+func TestZZU01RulesProof(t *testing.T) {
+	run, www, kase := os.Getenv("PROOF_RUN"), os.Getenv("PROOF_WWW"), os.Getenv("PROOF_CASE")
+	if run == "" || www == "" || kase == "" {
+		t.Skip("PROOF_RUN, PROOF_WWW and PROOF_CASE not set")
+	}
+	conf := run + "/" + kase + "/conf"
+	const vw = "/var/www/u01proof"
+	etc := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, conf, "/etc/apache2"), www, vw)
+	}
+	real := func(s string) string { return strings.Replace(s, vw, www, 1) }
+	w := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, www, "W"), vw, "W"), run, "R")
+	}
+	list, err := os.ReadFile(run + "/" + kase + "/includes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modsOut, err := os.ReadFile(run + "/" + kase + "/modules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The answer to the move's FilesCommand: each file the list names, in
+	// its order, as "== FILE" and one line of base64.
+	var answer strings.Builder
+	texts := map[string]string{}
+	for _, l := range strings.Split(string(list), "\n") {
+		i := strings.Index(l, conf+"/")
+		if i < 0 {
+			continue
+		}
+		file := strings.TrimSpace(l[i:])
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[etc(file)] = etc(string(b))
+		answer.WriteString("== " + etc(file) + "\n" + base64.StdEncoding.EncodeToString([]byte(etc(string(b)))) + "\n")
+	}
+	inc, err := sitesource.ParseApacheIncludes([]byte(etc(string(list))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods := sitesource.ParseApacheModules(modsOut)
+	m, err := sitesource.ParseApacheMainLoaded(inc, []byte(answer.String()), mods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vhostFiles []string
+	for f := range texts {
+		if strings.HasPrefix(f, "/etc/apache2/sites/") {
+			vhostFiles = append(vhostFiles, f)
+		}
+	}
+	sort.Strings(vhostFiles)
+	var apache []sitesource.ApacheSite
+	for _, f := range vhostFiles {
+		sites, err := sitesource.ParseApacheLoaded(f, []byte(texts[f]), mods)
+		if err != nil {
+			t.Fatal(err)
+		}
+		apache = append(apache, sites...)
+	}
+	m.Inherit(apache)
+	servers := sitesource.ServerSites(nil, apache, nil)
+
+	pass, fail, shown := 0, 0, 0
+	check := func(ok bool, what string) {
+		if ok {
+			t.Logf("PASS   %s", w(what))
+			pass++
+			return
+		}
+		t.Logf("FAIL   %s", w(what))
+		fail++
+	}
+	// logged is the directive Apache's error log names for a request it
+	// answered with 500, and whether it logged a line Nonfatal skipped.
+	alert := regexp.MustCompile(`\.htaccess: (?:Invalid command '([^']+)'|(\S+) not allowed (?:here|in <[^>]+> context))`)
+	var table []string
+	for _, site := range servers {
+		t.Logf("")
+		t.Logf("=== site %s (%s), DocumentRoot %s", site.Domain, w(site.Where), w(site.DocRoot))
+		report, err := htaccess.Scan(real(site.DocRoot), htaccess.LayoutSingle, htaccess.DefaultLimits())
+		if err != nil || len(report.Sites) != 1 {
+			t.Fatalf("scan: %v %+v", err, report)
+		}
+		scanned := report.Sites[0]
+		conv := htaccess.ConvertSite(scanned)
+		t.Logf("scan: verdict %s, native %v, %d files", scanned.Verdict, conv.Native, len(scanned.Files))
+		warnings := sitesource.RefusedHtaccess(site, scanned.Files, conv.RootLines, conv.FolderLines)
+		for _, x := range warnings {
+			t.Logf("RefusedHtaccess: %s: %s", tierWhere(x.File, x.Line, x.Directive), w(x.Reason))
+		}
+		if conv.Native {
+			c := conv
+			serverPHPSettings(&c, scanned, site)
+			plan := tierWarnings(c, site.PHPSource)
+			for _, x := range plan {
+				t.Logf("plan: warning: %s", w(x))
+			}
+			// The move's plan lists each warning RefusedHtaccess gave.
+			for _, x := range warnings {
+				line := tierWhere(x.File, x.Line, x.Directive) + ": " + x.Reason
+				check(slices.ContainsFunc(plan, func(p string) bool { return strings.HasPrefix(line, strings.TrimSuffix(p, "…")) || p == line }), site.Domain+": the move's plan (serverPHPSettings, tierWarnings) lists the warning on "+x.File)
+			}
+		} else {
+			t.Logf("plan: the scan does not convert the site (%s), so serverPHPSettings leaves it as it is; RefusedHtaccess above is what it would add", scanned.Verdict)
+		}
+		byFile := map[string]htaccess.FileWarning{}
+		for _, x := range warnings {
+			byFile[x.File] = x
+		}
+		host := strings.Split(site.Domain, ".")[0]
+		var names []string
+		entries, _ := os.ReadDir(run + "/" + kase + "/live")
+		for _, e := range entries {
+			if name, ok := strings.CutSuffix(e.Name(), ".status"); ok && strings.HasPrefix(name, host+"_") {
+				names = append(names, strings.TrimPrefix(name, host+"_"))
+			}
+		}
+		sort.Strings(names)
+		read := func(name, ext string) string {
+			b, _ := os.ReadFile(run + "/" + kase + "/live/" + host + "_" + name + "." + ext)
+			return strings.TrimSpace(string(b))
+		}
+		for _, name := range names {
+			status, urlPath, log := read(name, "status"), read(name, "path"), read(name, "log")
+			// file is the nearest .htaccess at or above the folder asked for.
+			dir := urlPath
+			if !strings.HasSuffix(dir, "/") {
+				dir = path.Dir(dir) + "/"
+			}
+			file := ""
+			for d := dir; ; d = path.Dir(strings.TrimSuffix(d, "/")) + "/" {
+				rel := strings.TrimPrefix(d, "/") + ".htaccess"
+				if _, err := os.Stat(real(site.DocRoot) + "/" + rel); err == nil {
+					file = rel
+					break
+				}
+				if d == "/" {
+					break
+				}
+			}
+			answer := "HTTP " + status
+			loggedName := ""
+			if mm := alert.FindStringSubmatch(log); mm != nil {
+				loggedName = mm[1] + mm[2]
+				answer += " (" + strings.TrimPrefix(mm[0], ".htaccess: ") + ")"
+			}
+			skippedLog := strings.Contains(log, "AH02295") || strings.Contains(log, "AH02296")
+			if skippedLog {
+				for _, l := range strings.Split(log, "\n") {
+					if i := strings.Index(l, "AH0229"); i >= 0 {
+						answer += " (" + l[i:] + ")"
+					}
+				}
+			}
+			if hdr := read(name, "headers"); strings.Contains(strings.ToLower(hdr), "x-proof-header:") {
+				for _, l := range strings.Split(hdr, "\n") {
+					if strings.HasPrefix(strings.ToLower(l), "x-proof-header:") {
+						answer += " [" + strings.TrimSpace(l) + "]"
+					}
+				}
+			}
+			x, warned := byFile[file]
+			move := "no warning"
+			if warned {
+				move = fmt.Sprintf("warning on %s line %d (%s): %s", x.File, x.Line, x.Directive, strings.SplitN(x.Reason, ":", 2)[0])
+			}
+			table = append(table, fmt.Sprintf("| %s %s | %s | %s |", host, urlPath, answer, move))
+			folder := strings.Trim(strings.Split(strings.TrimPrefix(dir, "/"), "/")[0], "/")
+			if why, ok := zzGaps[folder]; ok {
+				t.Logf("SHOWN  %s %s: live %s; the move: %s; %s (not counted)", host, urlPath, answer, move, why)
+				shown++
+				continue
+			}
+			switch {
+			case file == "":
+				continue
+			case status == "500":
+				check(warned && strings.Contains(x.Reason, "with 500"), host+" "+urlPath+": live "+answer+"; the plan warns that Apache answered "+file+"'s folder with 500")
+				if dir == "/"+strings.TrimSuffix(file, ".htaccess") || file == ".htaccess" && dir == "/" {
+					check(warned && strings.TrimSuffix(x.Directive, ">") == loggedName, host+" "+urlPath+": the warning names the line Apache's log names ("+loggedName+")")
+				}
+			case skippedLog:
+				check(warned && strings.Contains(x.Reason, "skipped "), host+" "+urlPath+": live "+answer+"; the plan warns that Apache skipped a line of "+file)
+			default:
+				check(!warned, host+" "+urlPath+": live "+answer+" with "+file+"'s lines applied; no warning")
+			}
+		}
+	}
+	t.Logf("")
+	t.Logf("| request | Apache 2.4.58 answered | the move's warning |")
+	t.Logf("|---|---|---|")
+	for _, r := range table {
+		t.Logf("%s", w(r))
+	}
+	t.Logf("")
+	t.Logf("checks: %d passed, %d failed; %d shown, not counted", pass, fail, shown)
+	if fail > 0 {
+		t.Fail()
+	}
+}

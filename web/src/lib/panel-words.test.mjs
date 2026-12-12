@@ -11,6 +11,7 @@
 // left out of the check: an API route or a file path is not a sentence.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { parseSync } from "vite";
 
@@ -22,12 +23,16 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf
 // Hosting accounts are admin-only, under More.
 const sources = [
   "Access.tsx", "Accounts.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx",
-  "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx",
-  "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx",
-  "lib/access-api.ts", "lib/accounts-api.ts", "lib/accounts-web-preview.ts", "lib/backupCopy.ts", "lib/customer-websites.ts",
+  "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx", "SiteExport.tsx",
+  "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx", "account/own-sessions.tsx", "CustomerLogin.tsx",
+  "lib/access-api.ts", "lib/accounts-api.ts", "lib/accounts-web-preview.ts", "lib/archiveRestore.ts", "lib/backupCopy.ts", "lib/backupSchedule.ts", "lib/customer-websites.ts",
   "lib/customers-api.ts", "lib/databases-api.ts", "lib/delete-website.ts", "lib/files-api.ts", "lib/move-queue.ts",
-  "lib/new-customer.ts", "lib/restoreHandoff.ts", "lib/site-backups-api.ts", "lib/site-limits.ts", "lib/site-page.ts",
-  "lib/site-tools-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
+  "lib/new-customer.ts", "lib/own-sessions.ts", "lib/restoreHandoff.ts", "lib/site-backups-api.ts", "lib/site-limits.ts", "lib/site-page.ts",
+  "lib/site-tools-api.ts", "lib/sites-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
+  "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx", "shell/home-model.ts",
+  "SiteDomains.tsx", "components/dns-help.tsx", "lib/dns-help.ts", "lib/dns-check-api.ts", "lib/setup-welcome.ts",
+  "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "websites/LimitsSection.tsx",
+  "lib/website-email.ts",
 ];
 
 // The retired words, each with the glossary's word.
@@ -51,7 +56,6 @@ const allowed = [
   { file: "WebsiteLayout.tsx", text: "(login turned off)", why: "names Customers.tsx's menu item 'Turn off sign-in', which this list does not own; both change together" },
   { file: "lib/customers-api.ts", text: "Sign-in turned off", why: "the state of Customers.tsx's 'Turn off sign-in'; both change together" },
   { file: "lib/customer-websites.ts", text: "Turn off sign-in, in this row's menu", why: "names the menu item in Customers.tsx by its label" },
-  { file: "lib/access-api.ts", text: "Your local operator session expired or was revoked.", why: "accessError is called nowhere; a candidate for removal, not a sentence anyone reads" },
 ];
 
 const readable = /^(aria-label|aria-description|title|placeholder|alt|label|summary|description|what|why|next|note|hint|busyLabel|retryLabel)$/;
@@ -127,4 +131,71 @@ test("the sentences a person reads use the glossary's words", () => {
   assert.deepEqual(found, [], `retired words in sentences a person reads:\n${found.join("\n")}`);
   const stale = allowed.filter((a) => !used.has(a)).map((a) => `${a.file}: "${a.text}"`);
   assert.deepEqual(stale, [], "allow-list entries that no longer match a sentence");
+});
+
+// The sign-in's own words are read before anyone is known to be signed in,
+// by an admin or a customer: a lost connection says why in words true for
+// both, with no step only an admin can take (each form adds its next step),
+// and an answer with a blank reason still says why.
+test("the sign-in says why it failed in words for both readers", async () => {
+  const source = stripTypeScriptTypes(read("lib/auth-api.ts"), { mode: "transform" });
+  const auth = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  const original = globalThis.fetch;
+  const failure = async (answer) => {
+    globalThis.fetch = answer;
+    try { await auth.signInAdmin("bakery", "a long password", "123456"); } catch (error) { return error; } finally { globalThis.fetch = original; }
+    assert.fail("the sign-in did not fail");
+  };
+  const lost = await failure(async () => { throw new TypeError("fetch failed"); });
+  assert.equal(lost.code, "connection_failed");
+  assert.equal(lost.message, "The panel could not reach its server. This device may be offline, or the server may be down or restarting.");
+  assert.doesNotMatch(lost.message, /Sifruno|check that|is running|whoever|your host/i);
+  for (const blank of ["", "   "]) {
+    const refused = await failure(async () => new Response(JSON.stringify({ error: "invalid_credentials", detail: blank }), { status: 401 }));
+    assert.equal(refused.code, "invalid_credentials");
+    assert.equal(refused.message, "The server did not accept the request. Try again.", JSON.stringify(blank));
+  }
+  // The server's own reason is shown as it comes.
+  const said = await failure(async () => new Response(JSON.stringify({ error: "invalid_credentials", detail: "The username, password or code is wrong." }), { status: 401 }));
+  assert.equal(said.message, "The username, password or code is wrong.");
+});
+
+// A field's description is read with the field on every focus
+// (aria-describedby), so it stays short and holds words only: a link in it
+// would be read each time, and one that leaves New website would lose every
+// entry, the typed password too (the leave guard asks first, and OK loses
+// them). New website is the admin's (a customer may not run it:
+// internal/api/customer_routes.go), so its email field has the admin's
+// words; the website's Overview links to the Email page.
+test("New website's WordPress email field says what the address is for and that email may not arrive, in two short sentences without a link", async () => {
+  const source = read("NewWebsite.tsx");
+  const program = parseSync("NewWebsite.tsx", source, { lang: "tsx" }).program;
+  let hint;
+  const find = (node) => {
+    if (!node || typeof node !== "object" || hint) return;
+    if (node.type === "JSXElement" && nameOf(node.openingElement.name) === "Hint"
+      && node.openingElement.attributes.some((a) => a.type === "JSXAttribute" && nameOf(a.name) === "name" && a.value?.value === "admin_email")) { hint = node; return; }
+    for (const v of Object.values(node)) Array.isArray(v) ? v.forEach(find) : find(v);
+  };
+  find(program);
+  assert.ok(hint, "New website has the admin email field's Hint");
+  const elements = [];
+  const collect = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "JSXElement" && node !== hint) elements.push(nameOf(node.openingElement.name));
+    for (const v of Object.values(node)) Array.isArray(v) ? v.forEach(collect) : collect(v);
+  };
+  collect(hint);
+  assert.deepEqual(elements, ["span"], "only the words, in one span, and no link");
+  const inner = source.slice(hint.start, hint.end);
+  assert.match(inner, /^<Hint name="admin_email"><span data-testid="admin-email-hint">\{emailHint\}<\/span><\/Hint>$/);
+  assert.doesNotMatch(source, /adminEmailHint|emailViewFor/, "no customer view on an admin-only form");
+  // The words: what the address is for, then the Email page's own sentence
+  // for an admin (websiteEmail in email-page.ts).
+  assert.match(source, /const emailHint = `WordPress sends password resets to this address\. \$\{websiteEmail\.admin\.notSent\}`;/);
+  const hostURL = `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(read("lib/your-host.ts"), { mode: "transform" })).toString("base64")}`;
+  const email = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(read("lib/email-page.ts").replace('"./your-host"', JSON.stringify(hostURL)), { mode: "transform" })).toString("base64")}`);
+  const words = `WordPress sends password resets to this address. ${email.websiteEmail.admin.notSent}`;
+  assert.equal(words, "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive.");
+  assert.equal(words.split(/(?<=\.)\s+/).length, 2);
 });

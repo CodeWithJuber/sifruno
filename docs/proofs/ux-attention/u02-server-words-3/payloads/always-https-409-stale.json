@@ -1,0 +1,6 @@
+{
+  "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+  "detail": "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.",
+  "status": 409,
+  "title": "Conflict"
+}

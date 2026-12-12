@@ -1,16 +1,18 @@
 import type { MenuSection, Page } from "./pages";
-import { customerTools, settingsSections, toolExternal, toolHref, toolSearchText } from "./tools";
+import { adminWebsiteTools, customerSearchTools, settingsSections, tabSegment, toolExternal, toolHref, toolNameWords, toolSearchText } from "./tools";
 import type { Tool } from "./tools";
 import type { SiteTabId } from "../lib/site-page";
 
 // Search, in two places: Ctrl+K's lists (the actions people come to do,
 // each website by its domain, for the admin each customer login by its
-// username and its websites' domains, a customer's tools, every page under
-// its sidebar heading, for the admin each part of Settings, the server's services) and the filter at the top of
-// the sidebar. Pure, so the lists and their search words are tested without
-// a browser (home-model.test.mjs, admin-nav.test.mjs, website-rows.test.mjs).
-// Both match what is
-// typed against `search` with paletteMatch.
+// username, name, email and its websites' domains, a website's tools,
+// every page under its sidebar heading, for the admin each part of
+// Settings, the server's services) and the filter at the top of the
+// sidebar. Pure, so the lists and their search words are tested without a
+// browser (home-model.test.mjs, admin-nav.test.mjs, website-rows.test.mjs,
+// customer-search.test.mjs, palette.test.mjs). Both match what is typed
+// against `search` with paletteMatch. Customers' own filter shares the
+// customer rule here (filterCustomers).
 
 export interface PaletteCommand {
   id: string;
@@ -30,7 +32,7 @@ export interface PaletteCommand {
 export interface PaletteGroup { value: string; items: PaletteCommand[] }
 
 // The website fields a tool needs to know where it goes; the admin's
-// search reads only the domain and aliases.
+// search finds a website by its domain and aliases.
 export interface PaletteWebsite {
   account_id: string;
   domain: string;
@@ -41,10 +43,14 @@ export interface PaletteWebsite {
   admin_url?: string;
 }
 
-// A customer login as the admin's search knows it: its username and the
-// websites it can open, by account ID (their domains come from websites).
+// A customer login as the admin's search knows it: its username, the
+// admin's record of who it is for (name and email, "" or left out when not
+// set), and the websites it can open, by account ID (their domains come from
+// websites).
 export interface PaletteCustomer {
   username: string;
+  name?: string;
+  email?: string;
   websites: readonly string[];
 }
 
@@ -68,7 +74,8 @@ export interface PaletteInput {
   // What is typed. Websites show once something is typed, at most siteLimit
   // of them, so search stays quick on a server with 2000 websites.
   query?: string;
-  // A restricted session's tools; left out for an admin.
+  // A restricted session's tools; left out for an admin, whose search finds
+  // each website's tools from websites (adminToolCommands).
   tools?: ToolAccess;
   // The customer logins, for an admin who may list them; left out
   // otherwise, and while they are not read (search works without them).
@@ -77,24 +84,53 @@ export interface PaletteInput {
 
 export const siteLimit = 8;
 export const customerLimit = 8;
+// The admin's search lists at most this many of the websites' tools.
+export const toolLimit = 8;
 
 // The words that name what is looked for rather than who: "alice customer"
 // finds alice.
 const customerWords = new Set(["customer", "customers", "login", "logins"]);
 
-// The entry's name: the username and the websites it can open, so the admin
-// sees why it matched ("alice · bakery.example.com and 2 more").
-export function customerCommandLabel(username: string, domains: readonly string[]): string {
-  if (domains.length === 0) return username;
-  if (domains.length === 1) return `${username} · ${domains[0]}`;
-  return `${username} · ${domains[0]} and ${domains.length - 1} more`;
+// A name the panel did not write, isolated for plain text as <bdi> isolates
+// it on a page (U+2068 FIRST STRONG ISOLATE ... U+2069 POP DIRECTIONAL
+// ISOLATE), so a right-to-left name keeps the label's order.
+export const isolate = (text: string) => `\u2068${text}\u2069`;
+
+// The entry's name: the username, the customer's name when the admin keeps
+// one, and the websites it can open, so the admin sees who it is and why it
+// matched ("alice (Alice Baker) · bakery.example.com and 2 more").
+export function customerCommandLabel(username: string, domains: readonly string[], name = ""): string {
+  const who = name ? `${username} (${isolate(name)})` : username;
+  if (domains.length === 0) return who;
+  if (domains.length === 1) return `${who} · ${domains[0]}`;
+  return `${who} · ${domains[0]} and ${domains.length - 1} more`;
 }
 
-// The admin's search finds a customer login by its username and by the
-// domains (and aliases) of the websites it can open, as Customers' own
-// search does, once something is typed: every typed word is in the
-// username or in one of those names. At most customerLimit, by username.
-// Choosing one opens Customers filtered on that login.
+// The texts a customer login is found by, in lower case: its username, the
+// admin's name and email for it, and the names of its websites (domains,
+// and in Ctrl+K their aliases). Customers' own filter and Ctrl+K share it.
+export function customerSearchFields(login: PaletteCustomer, websiteNames: readonly string[]): string[] {
+  return [login.username, login.name ?? "", login.email ?? "", ...websiteNames].filter(Boolean).map((value) => value.toLowerCase());
+}
+
+// The rule both use: every typed word is in one of those texts.
+export function customerMatches(fields: readonly string[], words: readonly string[]): boolean {
+  return words.every((word) => fields.some((field) => field.includes(word)));
+}
+
+// Customers' own filter: the logins whose username, name, email or website
+// domains hold every word typed; all of them with nothing typed.
+export function filterCustomers<T extends PaletteCustomer>(logins: readonly T[], query: string, domainOf: (id: string) => string | undefined): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...logins];
+  return logins.filter((login) => customerMatches(customerSearchFields(login, login.websites.map((id) => domainOf(id) ?? "")), words));
+}
+
+// The admin's search finds a customer login by its username, by the name
+// and email the admin keeps for it, and by the domains (and aliases) of the
+// websites it can open, as Customers' own search does, once something is
+// typed: every typed word is in one of those. At most customerLimit, by
+// username. Choosing one opens Customers filtered on that login.
 export function customerCommands(customers: readonly PaletteCustomer[], websites: readonly PaletteWebsite[], query: string): PaletteCommand[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word && !customerWords.has(word));
   if (words.length === 0) return [];
@@ -102,17 +138,16 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
   const sitesOf = (login: PaletteCustomer) => login.websites.flatMap((id) => byId.get(id) ?? []).sort((a, b) => a.domain.localeCompare(b.domain));
   const namesOf = (login: PaletteCustomer) => sitesOf(login).flatMap((site) => [site.domain, ...(site.aliases ?? []).map((a) => a.name)]);
   return customers
-    .filter((login) => {
-      const fields = [login.username, ...namesOf(login)].map((value) => value.toLowerCase());
-      return words.every((word) => fields.some((field) => field.includes(word)));
-    })
+    .filter((login) => customerMatches(customerSearchFields(login, namesOf(login)), words))
     .sort((a, b) => a.username.localeCompare(b.username))
     .slice(0, customerLimit)
     .map((login) => ({
       id: `customer-${login.username}`,
-      label: customerCommandLabel(login.username, sitesOf(login).map((site) => site.domain)),
+      label: customerCommandLabel(login.username, sitesOf(login).map((site) => site.domain), login.name ?? ""),
       hint: "Customer",
-      search: `${login.username} ${namesOf(login).join(" ")} customer login`,
+      // The list filters again on these words (paletteMatch), so they hold
+      // everything the login was found by.
+      search: [login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
       to: "/customers",
       toSearch: { q: login.username },
     }));
@@ -123,7 +158,49 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
 // any order ("disk usage" finds "disk space usage").
 export function paletteMatch(search: string, query: string): boolean {
   const text = search.toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word) || (word.length > 3 && word.endsWith("s") && text.includes(word.slice(0, -1))));
+  return wordsOf(query).every((word) => wordIn(text, word));
+}
+
+// The typed words, in lower case.
+const wordsOf = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
+// One typed word in a lower-case text, a plural also as its singular.
+const wordIn = (text: string, word: string): boolean => text.includes(word) || (word.length > 3 && word.endsWith("s") && text.includes(word.slice(0, -1)));
+
+// Whether an entry's name says what is typed, not only its search words:
+// every typed word is a word of its label, its singular, or the start of
+// one while it is being typed ("data" names Databases; "logs" names Logs,
+// not "login"). A website's tools come first in the admin's search when one
+// is named so and no action, website, login, part of Settings or page is
+// ("php" opens a website's PHP settings rather than New website, whose
+// search words hold "php"; "backup" still opens Set up or check backups).
+export function labelNames(label: string, query: string): boolean {
+  const words = wordsOf(query);
+  if (words.length === 0) return false;
+  const own = label.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+  return words.every((word) => own.some((w) => w.startsWith(word) || (word.length > 3 && word.endsWith("s") && w === word.slice(0, -1))));
+}
+
+// Tools with the ones whose name says what is typed first, each keeping
+// its place among its kind: "php" lists PHP settings before Databases,
+// found by "phpmyadmin". The sidebar's filter shows them in this order too.
+export function rankTools<T extends Pick<PaletteCommand, "label">>(tools: readonly T[], query: string): T[] {
+  const named = tools.filter((tool) => labelNames(tool.label, query));
+  return [...named, ...tools.filter((tool) => !named.includes(tool))];
+}
+
+// A website's names, its domain and its aliases.
+const siteNames = (site: PaletteWebsite): string[] => [site.domain, ...(site.aliases ?? []).map((a) => a.name)];
+const byDomain = (a: PaletteWebsite, b: PaletteWebsite) => a.domain.localeCompare(b.domain);
+
+// Where a tool goes for one website, as a command's address: a tab of its
+// page (and the part of it, toHash), or the website itself and
+// WordPress's admin, which leave the panel (href).
+function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) => string): Pick<PaletteCommand, "to" | "toHash" | "href"> | undefined {
+  const to = toolHref(tool, { account_id: site.account_id, kind: site.kind ?? "", url: site.url ?? "", admin_url: site.admin_url ?? "" }, segment);
+  if (!to) return undefined;
+  if (toolExternal(tool)) return { href: to };
+  const section = tool.target.kind === "tab" ? tool.target.section : undefined;
+  return section ? { to, toHash: section } : { to };
 }
 
 // A customer's tools (shell/tools.ts), each opening its place for the
@@ -134,22 +211,76 @@ export function paletteMatch(search: string, query: string): boolean {
 // typing another website's domain lists that one's own Files and Backups.
 // A tool this login may not open, or one with no place for the website
 // (WordPress admin on a PHP website), is left out. Password and security
-// is the login's own and needs no website.
+// is the login's own and needs no website. After the Home's tools come the
+// parts of the website's Settings tab a customer has: its PHP settings,
+// read only.
 export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess): PaletteCommand[] {
-  const usable = websites.filter((site) => site.state !== "partly_deleted").sort((a, b) => a.domain.localeCompare(b.domain));
+  const usable = websites.filter((site) => site.state !== "partly_deleted").sort(byDomain);
   const first = usable[0];
   const several = usable.length > 1;
-  return customerTools.flatMap((tool): PaletteCommand[] => {
+  return customerSearchTools.flatMap((tool): PaletteCommand[] => {
     if (!access.opens(tool)) return [];
     const base = { id: `tool-${tool.id}`, label: tool.label, hint: "Tool", search: toolSearchText(tool) };
     if (tool.target.kind === "account") return [{ ...base, to: "/account" }];
     if (!first) return [];
     if (several && tool.target.kind === "tab" && tool.target.tab === "files") return [{ ...base, to: "/websites/files" }];
-    const to = toolHref(tool, { account_id: first.account_id, kind: first.kind ?? "", url: first.url ?? "", admin_url: first.admin_url ?? "" }, access.segment);
-    if (!to) return [];
+    const place = toolPlace(tool, first, access.segment);
+    if (!place) return [];
     const named = several ? { label: `${first.domain} › ${tool.label}`, search: `${base.search} ${first.domain}` } : {};
-    return [{ ...base, ...named, ...(toolExternal(tool) ? { href: to } : { to }) }];
+    return [{ ...base, ...named, ...place }];
   });
+}
+
+// The admin's search for a website's tools (shell/tools.ts adminWebsiteTools),
+// once something is typed: each website's tab or part of its Settings tab
+// whose name or search words hold a typed word, every other typed word
+// naming the website ("shop ssl" finds "shop.example.com › Domains and SSL";
+// "shop" alone is the website, which the Websites group lists). Those whose
+// name says the typed words that do not name the website come first
+// ("www.shop.example.com limits" opens Limits, not the Overview whose
+// search words hold "limits"), then by domain, at most toolLimit. A partly
+// deleted website has no hosting account, so no tools.
+export function adminToolCommands(websites: readonly PaletteWebsite[], query: string): PaletteCommand[] {
+  const words = wordsOf(query);
+  if (words.length === 0) return [];
+  // Each tool with the typed words its own words hold; a tool that holds
+  // none of them is not looked for.
+  const tools = adminWebsiteTools.map((tool) => {
+    const own = toolNameWords(tool).toLowerCase();
+    return { tool, own, hits: words.map((word) => wordIn(own, word)) };
+  }).filter((t) => t.hits.some(Boolean));
+  if (tools.length === 0) return [];
+  const named: PaletteCommand[] = [];
+  const others: PaletteCommand[] = [];
+  for (const site of websites.filter((s) => s.state !== "partly_deleted").sort(byDomain)) {
+    const names = siteNames(site).join(" ");
+    const lower = names.toLowerCase();
+    const inNames = words.map((word) => wordIn(lower, word));
+    const toolWords = words.filter((_, i) => !inNames[i]).join(" ") || query;
+    for (const { tool, own, hits } of tools) {
+      if (!words.every((_, i) => hits[i] || inNames[i])) continue;
+      const place = toolPlace(tool, site, tabSegment);
+      if (!place) continue;
+      const entry = { id: `tool-${site.account_id}-${tool.id}`, label: `${site.domain} › ${tool.label}`, hint: "Tool", search: `${names} ${own}`, ...place };
+      (labelNames(tool.label, toolWords) ? named : others).push(entry);
+    }
+  }
+  return [...named, ...others].slice(0, toolLimit);
+}
+
+// What is typed asks for hosting plans or packages, which Sifruno does not
+// have (they come in Phase 2): search then says where a website's limits
+// are instead of finding nothing (CommandPalette.tsx).
+export function asksForPlans(query: string): boolean {
+  return wordsOf(query).some((word) => /^(plans?|packages?)$/.test(word));
+}
+
+// Those words, for each reader. hostCan is the customer's sentence about
+// its host, "Only Example Hosting (your host) can change them." (lib/your-host.ts).
+export function plansHelp(restricted: boolean, hostCan: string): string {
+  return restricted
+    ? `There are no hosting plans or packages here. Your website’s limits are on its Overview. ${hostCan}`
+    : "Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits. Type the website’s domain and “limits” to open them.";
 }
 
 // The admin's Settings by its parts, one entry each: "Settings › Alerts".
@@ -180,10 +311,9 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     ...(input.signedIn ? [{ id: "sign-out", label: "Sign out", hint: "Action", search: "sign out log out logout", run: "sign-out" as const }] : []),
   ];
   const word = (input.query ?? "").trim().toLowerCase().split(/\s+/)[0] ?? "";
-  const names = (site: PaletteWebsite) => [site.domain, ...(site.aliases ?? []).map((a) => a.name)];
-  const matching = word ? input.websites.filter((site) => names(site).some((name) => name.toLowerCase().includes(word))) : [];
-  const sites = [...matching].sort((a, b) => a.domain.localeCompare(b.domain)).slice(0, siteLimit).flatMap((site) => {
-    const words = names(site).join(" ");
+  const matching = word ? input.websites.filter((site) => siteNames(site).some((name) => name.toLowerCase().includes(word))) : [];
+  const sites = [...matching].sort(byDomain).slice(0, siteLimit).flatMap((site) => {
+    const words = siteNames(site).join(" ");
     const base = `/websites/sites/${site.account_id}`;
     return [
       { id: `site-${site.account_id}`, label: site.domain, hint: "Website", search: `${words} website site`, to: base },
@@ -191,11 +321,13 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
       { id: `site-${site.account_id}-backups`, label: `${site.domain} › Backups`, hint: "Website", search: `${words} backups restore`, to: `${base}/backups` },
     ];
   });
-  const tools = input.tools ? toolCommands(input.websites, input.tools) : [];
+  const typed = input.query ?? "";
+  // A customer's tools; for the admin, each website's tools once something
+  // is typed. Both with the tools whose name says what is typed first.
+  const tools = input.tools ? rankTools(toolCommands(input.websites, input.tools), typed) : input.admin ? adminToolCommands(input.websites, typed) : [];
   // The admin's Settings by its parts ("webhook" finds Settings › Alerts),
   // only those that match what is typed, ahead of the pages so Enter opens
   // the part.
-  const typed = input.query ?? "";
   const settings = input.admin && can("settings") && word ? settingsCommands().filter((c) => paletteMatch(c.search, typed)) : [];
   const customers = input.admin && input.customers ? customerCommands(input.customers, input.websites, input.query ?? "") : [];
   const pageCommands = input.pages.map((p) => {
@@ -204,16 +336,38 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     return { id: `page-${p.id}`, label, hint: "Page", search: `${label} ${p.keywords ?? ""}`.trim(), to: p.path };
   });
   const services = input.services.map((s) => ({ id: `service-${s.id}`, label: s.display_name || s.name, hint: "Service", search: `${s.name} ${s.display_name} service`, to: "/server" }));
-  // A customer comes to use a tool, so its tools lead.
-  return [
-    ...(tools.length ? [{ value: "Tools", items: tools }] : []),
+  // A customer comes to use a tool, so its tools lead. The admin's lead
+  // when one is named by what is typed and nothing else shown is ("ssl",
+  // "php", "limits", "cron"); otherwise they follow the pages, ahead of the
+  // server's services, which run the tools rather than open them ("cron"
+  // is the website's Cron jobs before the cron service).
+  const shown = (c: PaletteCommand) => paletteMatch(c.search, typed);
+  const toolsLead = tools.length > 0 && (Boolean(input.tools)
+    || (tools.some((c) => labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands].some((c) => shown(c) && labelNames(c.label, typed))));
+  const toolGroup = tools.length ? [{ value: "Tools", items: tools }] : [];
+  const groups: PaletteGroup[] = [
+    ...(toolsLead ? toolGroup : []),
     { value: "Actions", items: actions },
     ...(sites.length ? [{ value: "Websites", items: sites }] : []),
     ...(customers.length ? [{ value: "Customers", items: customers }] : []),
     ...(settings.length ? [{ value: "Settings", items: settings }] : []),
     { value: "Pages", items: pageCommands },
+    ...(toolsLead ? [] : toolGroup),
     ...(services.length ? [{ value: "Services", items: services }] : []),
   ];
+  // A website's Files or Backups is both a tool and one of the website's
+  // own entries ("bakery files"): shown once, where it comes first.
+  const seen = new Set<string>();
+  return groups.map((group) => group.value !== "Tools" && group.value !== "Websites" ? group : {
+    ...group,
+    items: group.items.filter((c) => {
+      if (!c.to || !shown(c)) return true;
+      const key = `${c.to}#${c.toHash ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }),
+  }).filter((group) => group.items.length > 0 || group.value === "Actions" || group.value === "Pages");
 }
 
 // ---- The sidebar's own filter ---------------------------------------------------

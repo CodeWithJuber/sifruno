@@ -124,7 +124,8 @@ does not run while the account list or a snapshot is read, so a snapshot
 lease never sees a record change under it.
 
 The operations a tenant can reach (web, domains, Always use HTTPS, cron,
-certificate, adopt, SFTP keys, plan) are refused (409) before anything is journaled once fewer than 19
+certificate, adopt, SFTP keys, plan), and PHP settings, which the panel
+offers an admin only for now, are refused (409) before anything is journaled once fewer than 19
 rows are free: their two rows and a spare, plus 16 that stay for the
 operator's suspend, resume and delete and the broker's own conflict record,
 which are refused only when fewer than 3 rows are free (an adopt that ends a
@@ -1063,6 +1064,77 @@ Limits for now:
 - OpenLiteSpeed reads `%{HTTPS}` as `on` when the request carries
   `X-Forwarded-Proto: https` (olsweb doc.go), so a client that sends it on
   plain http is not redirected. That only keeps the client itself on http.
+
+## PHP settings
+
+A live site's page sets six PHP limits, each from a fixed range:
+
+| name | kind | allowed |
+|---|---|---|
+| `memory_limit` | size | 32M up to the account's memory |
+| `upload_max_filesize` | size | 1M to 2G |
+| `post_max_size` | size | 1M to 2G, and at least `upload_max_filesize` when both are set |
+| `max_execution_time` | seconds | 1 to 3600 |
+| `max_input_time` | seconds | 1 to 3600 |
+| `max_input_vars` | count | 100 to 100000 |
+
+A size is 1 to 5 digits, the first not 0, then `K`, `M` or `G` in either
+case, stored upper case; seconds and counts are plain digits, the first not
+0. PHP reads a number that starts with 0 as octal (LSPHP 8.3.37 reads
+`memory_limit=064M` as 52M), so a leading zero is refused rather than
+guessed. Nothing else is taken: no `-1`, no units on times, no other name.
+`CheckPHPSettingsInput` is the one check, the panel's and the broker's; it
+answers one problem for each wrong entry, with what it must be.
+
+The record keeps the set (`php_settings`, canonical JSON sorted by name,
+empty for none) apart from the PHP settings a move carried (in `folders`,
+see Migration), and the set being installed beside it
+(`php_settings_next`, durable before the config changes; empty also when
+the change clears them). `records()` refuses a stored set that is not in
+that form, not one the check takes for an account with the largest memory a
+plan may give, or a next set without its pending operation.
+
+olsweb writes the site's `phpIniOverride` from both (`mergePHPSettings`):
+the move's settings, each one the page set replacing the move's of the same
+name. A setting the old server locked (`php_admin_value`) stays locked with
+the page's value, since that server's administrator locked the name; one
+only the page set is written as `php_value`, which the site's own code may
+still change with `ini_set`, as on Apache. Then `memory_limit` is capped at
+the account's memory, as for a moved one, so a plan that lowers the memory
+lowers it too; the recorded value is kept. The settings OpenLiteSpeed and
+LSPHP read are only these: a `php_value` line in an `.htaccess` file and a
+`.user.ini` file change nothing (olsweb phpini.go).
+
+`PHPSettings` (`GET /v1/accounts/{id}/php-settings`) answers the account's
+revision, its memory in MiB, the move's settings (`moved`, `admin` for a
+locked one) and the page's (`panel`); a change in flight counts as done.
+`SetPHPSettings` (`POST /v1/accounts/{id}/php-settings`) replaces the whole
+set: the input is exactly `settings` (required, possibly empty; each entry
+exactly `name` and `value`, both text), `expected_revision` and `reason`;
+it needs the web operation on. An empty list clears the set.
+
+Checked before anything is journaled: the form and each value, against the
+account's memory (400 `invalid`), and that the settings the vhost would get
+pass olsweb's own check; then the account (409 `conflict`) as for an "Always
+use HTTPS" change: the revision matches, the account is active, its site is
+live, no WordPress install or move holds it, and its identity and folders
+verify. An unchanged set changes nothing.
+
+The intent is journaled (action `php_settings`, target
+`php_settings=<sha256 of the set>`); its after is the account with the next
+revision and nothing else, and replay refuses one that changes anything
+else. Then the site list is rendered, tested and reloaded as for a domains
+change: a failed test restores the old files and ends it `rejected` with
+the account unchanged (422 `web_rejected`); any other failure leaves it
+pending, and the next start finishes it from the recorded next set or ends
+it rejected. The answer is the account at its new revision.
+
+Limits for now:
+
+- The page sets the site's settings only. PHP settings a move carried for a
+  folder (`.htaccess` or `.user.ini` below the site's root) still apply in
+  that folder.
+- The panel lets an admin change them; a customer reads them (D-0001).
 
 ## Certificates
 
@@ -2234,7 +2306,11 @@ root over the migration's SSH with every path checked first:
   chain or CA path is read below the last `ServerRoot`; the plan's notes
   name those lines. An Apache that lists no files, or files that cannot
   be read, leaves a note on each site with a certificate and no chain of
-  its own, and on each relative path, and the listing goes on.
+  its own, and on each relative path, and the listing goes on. The same
+  walk gives a `${VARIABLE}` that no file it read sets the value of the
+  Define table `httpd -S` printed (`ParseApacheDefineTable`,
+  `ParseApacheMainDefined`), only where no line Apache read at or after
+  that line can have changed it; it asks the old server nothing more.
 
 Not carried from such a server yet: a database of a site that is not
 WordPress unless the admin types it in (no file says which one it uses),

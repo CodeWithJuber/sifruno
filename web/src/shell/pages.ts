@@ -19,6 +19,9 @@ export interface Page {
   title: string;
   // One short line under the heading, or empty when the heading says it.
   subtitle: string;
+  // The line a customer (or an admin viewing as one) reads instead, where
+  // subtitle speaks of the whole server or of what only an admin has.
+  customerSubtitle?: string;
   icon: LucideIcon;
   testId: string;
   // private: local panel only. preview: the public demo only. Both: everywhere.
@@ -65,7 +68,7 @@ export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
 export const pages: readonly Page[] = [
   { id: "home", path: "/", label: "Home", title: "Home", subtitle: "", icon: Home, testId: "nav-overview", audience: "both", menu: "main", needs: websitesRead },
   { id: "tour", path: "/tour", label: "Panel tour", title: "Panel tour", subtitle: "Websites, Files and Backups with sample content.", icon: Layers, testId: "nav-panel-preview", audience: "preview", menu: "main" },
-  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The WordPress and PHP websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
+  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The WordPress and PHP websites on this server.", customerSubtitle: "Your websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
   { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", audience: "private", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
   { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress or PHP website on this server.", icon: Plus, testId: "nav-new-website", audience: "private", parent: "websites", keywords: "create add site wordpress php" },
   // The job's own heading says where it stands (creating, ready, failed), so
@@ -92,9 +95,14 @@ export const pages: readonly Page[] = [
   { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders autoresponder smtp inbox", needs: ["GET /api/v1/host-contact"] },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
-  { id: "server", path: "/server", label: "Server", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "services health cpu memory uptime" },
-  { id: "storage", path: "/server/storage", label: "Storage", title: "Server", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
-  { id: "network", path: "/server/network", label: "Network", title: "Server", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
+  // The server's health: its readings, services, storage and network. Its
+  // entry sits under the Server heading, so it names the job, not the
+  // server again, and the page's heading is Server health, so the menu
+  // entry, the browser tab and the page agree. Other screens' "the Server
+  // page" is the page under the Server heading.
+  { id: "server", path: "/server", label: "Health", title: "Server health", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "server services health status cpu memory uptime" },
+  { id: "storage", path: "/server/storage", label: "Storage", title: "Server health", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
+  { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "panel", keywords: "ai spending budget limit" },
@@ -110,7 +118,7 @@ export const pages: readonly Page[] = [
   { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "ZIP backups of the websites made with the old static-file model.", icon: Archive, testId: "nav-backups", audience: "private", menu: "more" },
   // The signed-in person's own login: its password and authenticator app,
   // and for a customer the websites it manages. Admins and customers both.
-  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "Your password, authenticator app and passkeys.", icon: UserRound, testId: "nav-account", audience: "private", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
+  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "Your password, authenticator app and passkeys.", customerSubtitle: "Your password, authenticator app, passkeys and where you are signed in.", icon: UserRound, testId: "nav-account", audience: "private", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
   // Where a customer lands from its setup link. It needs no session.
   { id: "setup", path: "/setup", label: "Set up your login", title: "Set up your login", subtitle: "Choose a password and connect an authenticator app.", icon: ShieldCheck, testId: "nav-setup", audience: "private", pattern: /^\/setup$/ },
 ];
@@ -159,7 +167,7 @@ export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin"
 }
 
 // The sidebar entry a page lights: its own, or the nearest one above it
-// (a website's tab lights Websites, Storage lights Server).
+// (a website's tab lights Websites, Storage lights Health).
 export function menuEntry(page: Page | undefined): PageId | undefined {
   for (let p = page; p; p = p.parent ? pageById(p.parent) : undefined) if (p.menu) return p.id;
   return undefined;
@@ -168,9 +176,10 @@ export function menuEntry(page: Page | undefined): PageId | undefined {
 // Jobs the admin's sidebar lists under the page they belong to, as WHM
 // lists "Create a New Account" among its account tools and CyberPanel
 // "Create Website" under Websites: the two ways a website gets onto the
-// server sit under Websites. They are not main-menu pages, so
-// sidebarSections keeps its meaning. A customer's menu has neither.
-export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"] };
+// server sit under Websites, and API tokens under Security, whose own page
+// lists only the sessions. They are not main-menu pages, so
+// sidebarSections keeps its meaning. A customer's menu has none of them.
+export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], security: ["api-tokens"] };
 
 export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin"): Page[] {
   const shown = visiblePages(publicPreview, role);
@@ -178,17 +187,23 @@ export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRo
 }
 
 // The sidebar entry a page lights, counting those jobs: New website lights
-// itself, not Websites.
+// itself, not Websites; API tokens itself, not Security.
 export function litEntry(page: Page | undefined): PageId | undefined {
   if (page && Object.values(menuActions).some((ids) => ids?.includes(page.id))) return page.id;
   return menuEntry(page);
 }
 
-// Where a page sits in the sidebar, as search shows it ("Server › Backups"):
-// for an admin the heading of the menu entry it is under, "More" for the
-// older screens, or else the page above it; for a customer, whose menu has
-// no headings, the page above it. Undefined where it would only repeat the
-// page's own name (Server under Server) or the page is at the top (Home).
+// The line under a page's heading for this reader: a customer's own where
+// the page has one, the page's line otherwise.
+export function pageSubtitle(page: Page, role: MenuRole = "admin"): string {
+  return role === "customer" && page.customerSubtitle !== undefined ? page.customerSubtitle : page.subtitle;
+}
+
+// Where a page sits in the sidebar, as search shows it ("Server › Backups",
+// "Server › Health"): for an admin the heading of the menu entry it is
+// under, "More" for the older screens, or else the page above it; for a
+// customer, whose menu has no headings, the page above it. Undefined where
+// it would only repeat the page's own name or the page is at the top (Home).
 export function pagePlace(page: Page, role: MenuRole = "admin"): string | undefined {
   const entry = menuEntry(page);
   const top = entry ? pageById(entry) : undefined;

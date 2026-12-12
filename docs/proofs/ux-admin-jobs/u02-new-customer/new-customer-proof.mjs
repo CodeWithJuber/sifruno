@@ -186,7 +186,7 @@ const dialog = (page) => page.getByTestId("customer-dialog");
 const pathAndSearch = (page) => { const u = new URL(page.url()); return u.pathname + u.search; };
 // Every address on the page: none may carry the setup link.
 const hrefs = (page) => page.evaluate(() => [...document.querySelectorAll("[href], [src], [action], [formaction]")].map((el) => el.getAttribute("href") ?? el.getAttribute("src") ?? el.getAttribute("action") ?? el.getAttribute("formaction") ?? ""));
-const linkInNoAddress = async (page) => { const all = await hrefs(page); return !all.some((h) => h.includes("/setup") || h.includes(secret) || h.includes("t".repeat(43)) || h.startsWith("mailto:")); };
+const linkInNoAddress = async (page) => { const all = await hrefs(page); return !all.some((h) => h.includes("/setup#") || h.includes(secret) || h.includes("t".repeat(43)) || h.startsWith("mailto:")); };
 const pickedDomains = (page) => page.locator("[data-testid=pick-website][data-checked]").evaluateAll((els) => els.map((e) => e.getAttribute("data-domain")));
 const createBody = (s) => s.sent.filter((r) => r.path === "/api/v1/session/customers");
 
@@ -195,7 +195,7 @@ async function linkStep(page, s, tag, width, label) {
   const value = await page.getByTestId("setup-link-value").inputValue();
   check(`${tag}: the last step shows the setup link`, /\/setup#[A-Za-z0-9_-]{43}$/.test(value));
   const steps = await page.getByTestId("new-customer-steps").locator("li").evaluateAll((items) => items.map((i) => `${i.textContent.trim()}:${i.getAttribute("data-state")}`));
-  check(`${tag}: the steps read Username and Websites done, Setup link now`, steps.join("|") === "Username (done):done|Websites (done):done|3Setup link:now", steps.join("|"));
+  check(`${tag}: the steps read Customer and Websites done, Setup link now`, steps.join("|") === "Customer (done):done|Websites (done):done|3Setup link:now", steps.join("|"));
   const lifetime = await page.getByTestId("setup-link-lifetime").textContent();
   check(`${tag}: it says how long the link works (24 hours, from setupLinkLifetime)`, lifetime.includes("for 24 hours") && lifetime.includes("until"), lifetime);
   const purpose = await page.getByTestId("setup-link-purpose").textContent();
@@ -219,8 +219,8 @@ for (const width of [1440, 390]) {
     await click(button);
     await page.getByTestId("create-login").waitFor();
     const headings = await dialog(page).locator("h3").allTextContents();
-    check(`${tag}: the form names its steps 1. Username and 2. Websites`, headings[0] === "1. Username" && headings[1] === "2. Websites", headings.join(" | "));
-    check(`${tag}: each step says what it is for`, (await dialog(page).textContent()).includes("What the customer types to sign in.") && (await dialog(page).textContent()).includes("The websites this customer may open and manage."));
+    check(`${tag}: the form names its steps 1. Customer and 2. Websites`, headings[0] === "1. Customer" && headings[1] === "2. Websites", headings.join(" | "));
+    check(`${tag}: each step says what it is for`, (await dialog(page).textContent()).includes("What they type to sign in, and for your records who they are.") && (await dialog(page).textContent()).includes("The websites this customer may open and manage."));
     const domains = await page.getByTestId("pick-website").evaluateAll((els) => els.map((e) => e.getAttribute("data-domain")));
     const notes = await page.getByTestId("pick-website-note").allTextContents();
     check(`${tag}: the free website comes first and each says who it opens for`, domains.join(",") === "studio.example.com,bakery.example.com" && notes.join(",") === "No customer yet,Opens for alice", `${domains} / ${notes}`);

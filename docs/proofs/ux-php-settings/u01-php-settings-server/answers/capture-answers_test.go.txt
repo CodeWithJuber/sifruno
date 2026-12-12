@@ -1,0 +1,110 @@
+package api
+
+// Throwaway proof file, not committed: added to the api package with go test
+// -overlay. It sends requests to the panel's real handler (New with the
+// routes this unit adds) and saves each answer: status, the headers a client
+// reads, and the body. The account service behind it is the unit tests' fake
+// (phpSettingsBroker), not the broker. ANSWERS_OUT names the folder.
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sifruno/internal/olsweb"
+)
+
+func TestZZPHPSettingsAnswers(t *testing.T) {
+	out := os.Getenv("ANSWERS_OUT")
+	if out == "" {
+		t.Skip("ANSWERS_OUT is not set")
+	}
+	save := func(name, who, method, path string, body any, w *httptest.ResponseRecorder) {
+		t.Helper()
+		headers := map[string]string{}
+		for _, h := range []string{"Content-Type", "Cache-Control", "X-Content-Type-Options"} {
+			if v := w.Header().Get(h); v != "" {
+				headers[h] = v
+			}
+		}
+		var parsed any
+		if err := json.Unmarshal(w.Body.Bytes(), &parsed); err != nil {
+			parsed = w.Body.String()
+		}
+		record := map[string]any{
+			"request":    map[string]any{"who": who, "method": method, "path": path, "body": body},
+			"status":     w.Code,
+			"headers":    headers,
+			"body":       parsed,
+			"provenance": "real panel handler (api.New) in a throwaway go test; account service is the unit tests' fake phpSettingsBroker",
+		}
+		b, _ := json.MarshalIndent(record, "", "  ")
+		if err := os.WriteFile(filepath.Join(out, name+".json"), append(b, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s: %d", name, w.Code)
+	}
+
+	f, broker, site, other := phpSettingsFixture(t, nil)
+	// The panel's set already recorded beside the move's settings.
+	broker.panel[site.AccountID] = []olsweb.PHPSetting{{Name: "max_input_vars", Value: "3000"}, {Name: "post_max_size", Value: "128M"}, {Name: "upload_max_filesize", Value: "64M"}}
+	cookie, csrf := websiteSignIn(t, f)
+	path := sitePath(site, "php-settings")
+
+	w := websiteRequest(f.handler, "GET", path, nil, cookie, "")
+	save("get-move-and-panel", "admin", "GET", path, nil, w)
+	if w.Code != 200 {
+		t.Fatalf("get %d", w.Code)
+	}
+
+	good := map[string]any{"settings": []map[string]string{
+		{"name": "max_execution_time", "value": "120"}, {"name": "max_input_vars", "value": "3000"},
+		{"name": "upload_max_filesize", "value": "64m"}, {"name": "post_max_size", "value": "128M"},
+	}, "expected_revision": site.Revision}
+	w = websiteRequest(f.handler, "POST", path, good, cookie, csrf)
+	save("post-200", "admin", "POST", path, good, w)
+	if w.Code != 200 {
+		t.Fatalf("post %d %s", w.Code, w.Body.String())
+	}
+
+	bad := map[string]any{"settings": []map[string]string{
+		{"name": "memory_limit", "value": "1G"}, {"name": "max_input_vars", "value": "3000"}, {"name": "max_execution_time", "value": "0120"},
+	}, "expected_revision": site.Revision + 1}
+	w = websiteRequest(f.handler, "POST", path, bad, cookie, csrf)
+	save("post-422-two-bad-entries", "admin", "POST", path, bad, w)
+	if w.Code != 422 {
+		t.Fatalf("bad %d", w.Code)
+	}
+
+	stale := map[string]any{"settings": []map[string]string{{"name": "max_input_vars", "value": "2000"}}, "expected_revision": site.Revision}
+	w = websiteRequest(f.handler, "POST", path, stale, cookie, csrf)
+	save("post-409-stale", "admin", "POST", path, stale, w)
+	if w.Code != 409 {
+		t.Fatalf("stale %d", w.Code)
+	}
+
+	customerCookie, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	byCustomer := map[string]any{"settings": []map[string]string{{"name": "max_input_vars", "value": "2000"}}, "expected_revision": site.Revision + 1}
+	w = websiteRequest(f.handler, "POST", path, byCustomer, customerCookie, customerCSRF)
+	save("post-403-customer", "customer alice (owns this website)", "POST", path, byCustomer, w)
+	if w.Code != 403 {
+		t.Fatalf("customer %d", w.Code)
+	}
+
+	theirsPath := sitePath(other, "php-settings")
+	w = websiteRequest(f.handler, "GET", theirsPath, nil, customerCookie, "")
+	save("get-404-other-customers-website", "customer alice (another customer's website)", "GET", theirsPath, nil, w)
+	missingPath := "/api/v1/websites/sites/" + strings.Repeat("d", 32) + "/php-settings"
+	missing := websiteRequest(f.handler, "GET", missingPath, nil, customerCookie, "")
+	save("get-404-missing-website", "customer alice (no such website)", "GET", missingPath, nil, missing)
+	if w.Code != 404 || w.Body.String() != missing.Body.String() {
+		t.Fatalf("theirs %d %s / missing %d %s", w.Code, w.Body.String(), missing.Code, missing.Body.String())
+	}
+
+	// The customer's own read, for the page a customer sees.
+	w = websiteRequest(f.handler, "GET", path, nil, customerCookie, "")
+	save("get-200-customer-own", "customer alice (owns this website)", "GET", path, nil, w)
+}

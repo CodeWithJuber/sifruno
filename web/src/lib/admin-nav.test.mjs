@@ -1,8 +1,11 @@
 // The sidebar and search of batch ux-nav-search: the admin's menu under its
-// headings with New website and Move a website here under Websites, the
-// field at the sidebar's top that filters it (shell/palette.ts menuView),
-// where each page sits ("Server › Backups", shell/pages.ts pagePlace), and a
-// customer's tools in search (palette.ts toolCommands). Synthetic data only.
+// headings with New website and Move a website here under Websites (and,
+// since ux-batch-q, API tokens under Security and the server's Health under
+// the Server heading), the field at the sidebar's top that filters it
+// (shell/palette.ts menuView), where each page sits ("Server › Backups",
+// shell/pages.ts pagePlace), and a customer's tools in search (palette.ts
+// toolCommands). The admin's own website tools are palette.test.mjs.
+// Synthetic data only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -41,15 +44,31 @@ const adminMenu = (query) => {
   return palette.menuView(pages.sidebarSections(false, "admin"), menu.more, (p) => pages.sidebarActions(p, false, "admin"), query);
 };
 const customerMenu = (query) => palette.menuView(pages.sidebarSections(false, "customer"), pages.sidebarMenu(false, "customer").more, (p) => pages.sidebarActions(p, false, "customer"), query);
+const byIdOf = (commands) => Object.fromEntries(commands.map((c) => [c.id.replace(/^tool-/, ""), c]));
 const shape = (view) => view.sections.map((s) => [s.label, s.entries.map((e) => [e.page.label, ...e.actions.map((a) => `› ${a.label}`)])]);
 
-test("the admin's sidebar: Home, then three headings, New website and Move a website here under Websites", () => {
+test("the admin's sidebar: Home, then three headings, New website and Move a website here under Websites, API tokens under Security", () => {
+  // Under the Server heading the entry names its job, Health, not the
+  // server again (ux-batch-q renamed it from "Server").
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers"]]],
-    ["Server", [["Backups"], ["Server"]]],
-    ["This panel", [["Security"], ["Settings"], ["Updates"]]],
+    ["Server", [["Backups"], ["Health"]]],
+    ["This panel", [["Security", "› API tokens"], ["Settings"], ["Updates"]]],
   ]);
+  // API tokens is reached from Security in the menu, lights itself there,
+  // and is found by the filter under Security.
+  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), false, "admin").map((p) => p.path), ["/security/api-tokens"]);
+  assert.equal(pages.litEntry(pages.pageById("api-tokens")), "api-tokens");
+  assert.deepEqual(shape(adminMenu("token")), [["This panel", [["Security", "› API tokens"]]]]);
+  assert.deepEqual(shape(adminMenu("api")), [["This panel", [["Security", "› API tokens"]]]]);
+  // "server" still finds the server's own page in the menu, Health, after
+  // moving a website here from another server.
+  assert.deepEqual(shape(adminMenu("server")), [["Websites and customers", [["Websites", "› Move a website here"]]], ["Server", [["Health"]]]]);
+  // No label in the admin's menu repeats the heading it sits under.
+  for (const section of adminMenu("").sections) for (const entry of section.entries) assert.notEqual(entry.page.label, section.label, entry.page.id);
+  // A customer's menu has neither job.
+  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), false, "customer"), []);
   assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.
   assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"], ["Files"], ["Email"]]]]);
@@ -84,7 +103,9 @@ test("search shows where each page sits in the sidebar", () => {
   const place = (pageId, role = "admin") => pages.pagePlace(pages.pageById(pageId), role);
   assert.equal(place("backup-storage"), "Server");
   assert.equal(place("storage"), "Server");
-  assert.equal(place("server"), undefined, "Server under Server says nothing");
+  // Health sits under the Server heading (ux-batch-q: it was "Server",
+  // which said nothing under Server).
+  assert.equal(place("server"), "Server");
   assert.equal(place("new-website"), "Websites and customers");
   assert.equal(place("api-tokens"), "This panel");
   assert.equal(place("hosting-accounts"), "More");
@@ -97,9 +118,11 @@ test("search shows where each page sits in the sidebar", () => {
 test("a customer with one website: each tool opens its place for it", () => {
   const bakery = site("a", "bakery.example.com");
   const commands = palette.toolCommands([bakery], customerAccess);
-  // A customer's login may open every tool the panel has (customer-routes.json).
-  assert.deepEqual(commands.map((c) => c.label), tools.customerTools.map((t) => t.label));
-  const byId = Object.fromEntries(commands.map((c) => [c.id.replace(/^tool-/, ""), c]));
+  // A customer's login may open every tool the panel has (customer-routes.json),
+  // and search also finds its website's PHP settings (ux-batch-q).
+  assert.deepEqual(commands.map((c) => c.label), [...tools.customerTools.map((t) => t.label), "PHP settings"]);
+  assert.deepEqual([byIdOf(commands)["php-settings"].to, byIdOf(commands)["php-settings"].toHash], [`/websites/sites/${id("a")}/settings`, "php-settings"]);
+  const byId = byIdOf(commands);
   assert.equal(byId.files.to, `/websites/sites/${id("a")}/files`);
   assert.equal(byId.overview.to, `/websites/sites/${id("a")}`);
   assert.equal(byId.domains.to, `/websites/sites/${id("a")}/domains`);
@@ -119,7 +142,8 @@ test("a customer with one website: each tool opens its place for it", () => {
   assert.equal(first("ssl")?.label, "Domains and SSL");
   assert.equal(first("phpmyadmin")?.label, "Databases");
   assert.equal(first("wp admin")?.label, "WordPress admin");
-  // An admin's search has no Tools group.
+  // An admin's search has no Tools group until something is typed (its
+  // websites' tools are palette.test.mjs).
   const admin = palette.paletteGroups({ pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: [bakery], services: [] });
   assert.ok(!admin.some((g) => g.value === "Tools"));
   // "suspend" finds the job on Customers for an admin; a customer has no such action.
@@ -153,4 +177,20 @@ test("a tool is left out where it has no place or the login may not open it", ()
   // website only the login's own Password and security is left.
   assert.deepEqual(palette.toolCommands([site("d", "old.example.com", { state: "partly_deleted" })], customerAccess).map((c) => c.id), ["tool-account"]);
   assert.deepEqual(palette.toolCommands([], customerAccess).map((c) => c.id), ["tool-account"]);
+});
+
+// A customer reads its own line under a page's heading: its websites, not
+// every website on the server, and on Account where it is signed in. An
+// admin's line is unchanged; a page without a customer's line gives both the
+// same.
+test("a customer reads its own line under Websites and Account", () => {
+  const line = (id, role) => pages.pageSubtitle(pages.pageById(id), role);
+  assert.equal(line("websites", "admin"), "The WordPress and PHP websites on this server.");
+  assert.equal(line("websites", "customer"), "Your websites on this server.");
+  assert.equal(line("account", "admin"), "Your password, authenticator app and passkeys.");
+  assert.equal(line("account", "customer"), "Your password, authenticator app, passkeys and where you are signed in.");
+  assert.equal(line("files", "customer"), line("files", "admin"));
+  for (const page of pages.pages.filter(pages.customerPage)) {
+    assert.doesNotMatch(line(page.id, "customer"), /\bthe (WordPress and PHP )?websites on this server\b/i, page.id);
+  }
 });

@@ -1,0 +1,1066 @@
+PASS  domains admin 1440 IPv4 address recorded, points here: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, points here: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, points here: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, points here: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, points here: nothing is looked up before the button is pressed
+PASS  domains admin 1440 IPv4 address recorded, points here: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, points here: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, points here: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, points here: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, points here: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, points here: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, points here: no request the route table refuses
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they may not reach the website here."
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, partly here, an AAAA address: no request the route table refuses
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, partly here, another IPv4 address: no request the route table refuses
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A record that gives another address too, or change it to this server's address."
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com (DNS gave 198.51.100.7, 198.51.100.8, 203.0.113.10, 2001:db8::98, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: why: "It has this server's address and other IPv4 addresses, so some visitors still reach another server. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: next: "Remove the AAAA records for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com (DNS gave 198.51.100.7, 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: next: "Set the record shown above, and remove or change the A record that gives another address. Remove the AAAA record too."
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 198.51.100.7, 198.51.100.8, 2001:db8::98, 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: next: "Set the record shown above, and remove or change the A records that give another address. Remove the AAAA records too."
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains admin 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: nothing is looked up before the button is pressed
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: one check request, GET, no query
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: the live region says the result
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: no green light in the card
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words after the check
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: no horizontal scroll
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: every request had a stand-in answer
+PASS  domains admin 1440 IPv6 address recorded, both names on this server's IPv6 address: no request the route table refuses
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: one check request, GET, no query
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: the live region says the result
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: no green light in the card
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words after the check
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: no horizontal scroll
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: every request had a stand-in answer
+PASS  domains admin 1440 IPv6 address recorded, an A address and this server's IPv6 address: no request the route table refuses
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: the values are "This server's public IPv4 address"
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: the IPv6 address is not offered as a value
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: one check request, GET, no query
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: example.com (DNS gave 203.0.113.7) says "Cannot be compared"
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: example.com: the light is neutral, not green
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: example.com: the addresses DNS gave
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: www.example.com (DNS gave nothing) says "No record yet"
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: www.example.com: the light is warning, not green
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: www.example.com: no address line when DNS gave none
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: www.example.com: why: "DNS has no address for this name yet."
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: www.example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: the live region says the result
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: nothing in the card says "Points here"
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: no green light in the card
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: still no AAAA record and no IPv6 value offered after the check
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: none of the earlier words after the check
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: no horizontal scroll
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: nothing sticks out of the card sideways
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: every request had a stand-in answer
+PASS  domains admin 1440 IPv6 address recorded, an A address only, and no record: no request the route table refuses
+PASS  domains admin 1440 no address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 1440 no address recorded: the values are "This server's public IPv4 address"
+PASS  domains admin 1440 no address recorded: the IPv6 address is not offered as a value
+PASS  domains admin 1440 no address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 1440 no address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 1440 no address recorded: the note says why there is no value and what to do: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 1440 no address recorded: no "Check now", since there is no address to compare with
+PASS  domains admin 1440 no address recorded: nothing is looked up
+PASS  domains admin 1440 no address recorded: no horizontal scroll
+PASS  domains admin 1440 no address recorded: nothing sticks out of the card sideways
+PASS  domains admin 1440 no address recorded: every request had a stand-in answer
+PASS  domains admin 1440 no address recorded: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, points here: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, points here: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, points here: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, points here: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, points here: nothing is looked up before the button is pressed
+PASS  domains admin 390 IPv4 address recorded, points here: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, points here: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, points here: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, points here: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, points here: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, points here: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, points here: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they may not reach the website here."
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, partly here, an AAAA address: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, partly here, another IPv4 address: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: the addresses DNS gave
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A record that gives another address too, or change it to this server's address."
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com (DNS gave 198.51.100.7, 198.51.100.8, 203.0.113.10, 2001:db8::98, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: the addresses DNS gave
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: why: "It has this server's address and other IPv4 addresses, so some visitors still reach another server. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: next: "Remove the AAAA records for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com (DNS gave 198.51.100.7, 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: the addresses DNS gave
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: next: "Set the record shown above, and remove or change the A record that gives another address. Remove the AAAA record too."
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 198.51.100.7, 198.51.100.8, 2001:db8::98, 2001:db8::99) says "Points somewhere else"
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: the addresses DNS gave
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: next: "Set the record shown above, and remove or change the A records that give another address. Remove the AAAA records too."
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains admin 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: nothing is looked up before the button is pressed
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: one check request, GET, no query
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: the live region says the result
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: no green light in the card
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words after the check
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: no horizontal scroll
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: every request had a stand-in answer
+PASS  domains admin 390 IPv6 address recorded, both names on this server's IPv6 address: no request the route table refuses
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: one check request, GET, no query
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: the live region says the result
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: no green light in the card
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words after the check
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: no horizontal scroll
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: every request had a stand-in answer
+PASS  domains admin 390 IPv6 address recorded, an A address and this server's IPv6 address: no request the route table refuses
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: the values are "This server's public IPv4 address"
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: the IPv6 address is not offered as a value
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: one check request, GET, no query
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: example.com (DNS gave 203.0.113.7) says "Cannot be compared"
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: example.com: the light is neutral, not green
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: example.com: the addresses DNS gave
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: example.com: why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: www.example.com (DNS gave nothing) says "No record yet"
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: www.example.com: the light is warning, not green
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: www.example.com: no address line when DNS gave none
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: www.example.com: why: "DNS has no address for this name yet."
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: www.example.com: next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: the live region says the result
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: nothing in the card says "Points here"
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: no green light in the card
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: still no AAAA record and no IPv6 value offered after the check
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: none of the earlier words after the check
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: no horizontal scroll
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: nothing sticks out of the card sideways
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: every request had a stand-in answer
+PASS  domains admin 390 IPv6 address recorded, an A address only, and no record: no request the route table refuses
+PASS  domains admin 390 no address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  domains admin 390 no address recorded: the values are "This server's public IPv4 address"
+PASS  domains admin 390 no address recorded: the IPv6 address is not offered as a value
+PASS  domains admin 390 no address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains admin 390 no address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains admin 390 no address recorded: the note says why there is no value and what to do: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  domains admin 390 no address recorded: no "Check now", since there is no address to compare with
+PASS  domains admin 390 no address recorded: nothing is looked up
+PASS  domains admin 390 no address recorded: no horizontal scroll
+PASS  domains admin 390 no address recorded: nothing sticks out of the card sideways
+PASS  domains admin 390 no address recorded: every request had a stand-in answer
+PASS  domains admin 390 no address recorded: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, points here: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, points here: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, points here: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, points here: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, points here: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, points here: nothing is looked up before the button is pressed
+PASS  domains customer 1440 IPv4 address recorded, points here: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, points here: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, points here: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, points here: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, points here: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, points here: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, points here: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, points here: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they may not reach the website here."
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, partly here, an AAAA address: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, partly here, another IPv4 address: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A record that gives another address too, or change it to this server's address."
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com (DNS gave 198.51.100.7, 198.51.100.8, 203.0.113.10, 2001:db8::98, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: why: "It has this server's address and other IPv4 addresses, so some visitors still reach another server. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: next: "Remove the AAAA records for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com (DNS gave 198.51.100.7, 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: next: "Set the record shown above, and remove or change the A record that gives another address. Remove the AAAA record too."
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 198.51.100.7, 198.51.100.8, 2001:db8::98, 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: next: "Set the record shown above, and remove or change the A records that give another address. Remove the AAAA records too."
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains customer 1440 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: the note says why there is no value and what to do: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: nothing is looked up before the button is pressed
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: one check request, GET, no query
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: the live region says the result
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: no green light in the card
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words after the check
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: no horizontal scroll
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: every request had a stand-in answer
+PASS  domains customer 1440 IPv6 address recorded, both names on this server's IPv6 address: no request the route table refuses
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: the note says why there is no value and what to do: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: one check request, GET, no query
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: the live region says the result
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: no green light in the card
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words after the check
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: no horizontal scroll
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: every request had a stand-in answer
+PASS  domains customer 1440 IPv6 address recorded, an A address and this server's IPv6 address: no request the route table refuses
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: the values are "This server's public IPv4 address"
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: the IPv6 address is not offered as a value
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: the note says why there is no value and what to do: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: one check request, GET, no query
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: example.com (DNS gave 203.0.113.7) says "Cannot be compared"
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: example.com: the light is neutral, not green
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: example.com: the addresses DNS gave
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: www.example.com (DNS gave nothing) says "No record yet"
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: www.example.com: the light is warning, not green
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: www.example.com: no address line when DNS gave none
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: www.example.com: why: "DNS has no address for this name yet."
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: www.example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: the live region says the result
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: nothing in the card says "Points here"
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: no green light in the card
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: still no AAAA record and no IPv6 value offered after the check
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: none of the earlier words after the check
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: a customer is shown no server options after the check
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: no horizontal scroll
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: nothing sticks out of the card sideways
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: every request had a stand-in answer
+PASS  domains customer 1440 IPv6 address recorded, an A address only, and no record: no request the route table refuses
+PASS  domains customer 1440 no address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 1440 no address recorded: the values are "This server's public IPv4 address"
+PASS  domains customer 1440 no address recorded: the IPv6 address is not offered as a value
+PASS  domains customer 1440 no address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 1440 no address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 1440 no address recorded: the note says why there is no value and what to do: "The panel does not know this server's public IPv4 address, so it cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 1440 no address recorded: a customer is shown no server options, commands or installer
+PASS  domains customer 1440 no address recorded: no "Check now", since there is no address to compare with
+PASS  domains customer 1440 no address recorded: nothing is looked up
+PASS  domains customer 1440 no address recorded: no horizontal scroll
+PASS  domains customer 1440 no address recorded: nothing sticks out of the card sideways
+PASS  domains customer 1440 no address recorded: every request had a stand-in answer
+PASS  domains customer 1440 no address recorded: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, points here: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, points here: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, points here: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, points here: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, points here: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, points here: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, points here: nothing is looked up before the button is pressed
+PASS  domains customer 390 IPv4 address recorded, points here: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, points here: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, points here: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, points here: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, points here: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, points here: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, points here: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, points here: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, points here: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, points here: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, points here: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, points here: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: example.com (DNS gave 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: example.com: why: "Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only, so they may not reach the website here."
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: example.com: next: "Remove the AAAA record for this name where you manage the domain's DNS."
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, partly here, an AAAA address: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: example.com (DNS gave 198.51.100.7, 203.0.113.10) says "Points here and somewhere else"
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: example.com: the addresses DNS gave
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: example.com: why: "It has this server's address and another one, so some visitors still reach the other server."
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: example.com: next: "Remove the records that give another address, or change them to this server's address."
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, partly here, another IPv4 address: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com (DNS gave 198.51.100.7, 203.0.113.10, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: the addresses DNS gave
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: why: "It has this server's address and another IPv4 address, so some visitors still reach another server. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: example.com: next: "Remove the AAAA record for this name. Remove the A record that gives another address too, or change it to this server's address."
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, partly here, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com (DNS gave 198.51.100.7, 198.51.100.8, 203.0.113.10, 2001:db8::98, 2001:db8::99) says "Points here and somewhere else"
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: the addresses DNS gave
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: why: "It has this server's address and other IPv4 addresses, so some visitors still reach another server. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: example.com: next: "Remove the AAAA records for this name. Remove the A records that give another address too, or change them to this server's address."
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: www.example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, partly here, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com (DNS gave 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: the addresses DNS gave
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: why: "It has no A record, and visitors on IPv6 are sent to the address in its AAAA record. This server serves websites over IPv4 only."
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: www.example.com: next: "Add the A record shown above, and remove the AAAA record."
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, an AAAA address only: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com (DNS gave 198.51.100.7, 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: the addresses DNS gave
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the address in its AAAA record, but this server serves websites over IPv4 only."
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: www.example.com: next: "Set the record shown above, and remove or change the A record that gives another address. Remove the AAAA record too."
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, one other IPv4 and one AAAA address: no request the route table refuses
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the values are "203.0.113.10"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: with an IPv4 address, no note about the address
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: one check request, GET, no query
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com (DNS gave 203.0.113.10) says "Points here"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: example.com: points here is this server's address alone, and nothing more is said
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com (DNS gave 198.51.100.7, 198.51.100.8, 2001:db8::98, 2001:db8::99) says "Points somewhere else"
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: the addresses DNS gave
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: why: "Its address is not this server's. Visitors on IPv6 are sent to the addresses in its AAAA records, but this server serves websites over IPv4 only."
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: www.example.com: next: "Set the record shown above, and remove or change the A records that give another address. Remove the AAAA records too."
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: the live region says the result
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: none of the earlier words after the check
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: a customer is shown no server options after the check
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no horizontal scroll
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: every request had a stand-in answer
+PASS  domains customer 390 IPv4 address recorded, points elsewhere, two other IPv4 and two AAAA addresses: no request the route table refuses
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: the note says why there is no value and what to do: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: nothing is looked up before the button is pressed
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: one check request, GET, no query
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: www.example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: the live region says the result
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: no green light in the card
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: none of the earlier words after the check
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: a customer is shown no server options after the check
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: no horizontal scroll
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: every request had a stand-in answer
+PASS  domains customer 390 IPv6 address recorded, both names on this server's IPv6 address: no request the route table refuses
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: the values are "This server's public IPv4 address"
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: the IPv6 address is not offered as a value
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: the note says why there is no value and what to do: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: one check request, GET, no query
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com (DNS gave 203.0.113.7, 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the light is neutral, not green
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: the addresses DNS gave
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com (DNS gave 2001:db8::10) says "Cannot be compared"
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the light is neutral, not green
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: the addresses DNS gave
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: www.example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: the live region says the result
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: nothing in the card says "Points here"
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: no green light in the card
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: still no AAAA record and no IPv6 value offered after the check
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: none of the earlier words after the check
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: a customer is shown no server options after the check
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: no horizontal scroll
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: every request had a stand-in answer
+PASS  domains customer 390 IPv6 address recorded, an A address and this server's IPv6 address: no request the route table refuses
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: the values are "This server's public IPv4 address"
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: the IPv6 address is not offered as a value
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: the note says why there is no value and what to do: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: a customer is shown no server options, commands or installer
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: one check request, GET, no query
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: example.com (DNS gave 203.0.113.7) says "Cannot be compared"
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: example.com: the light is neutral, not green
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: example.com: the addresses DNS gave
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: example.com: why: "HostLelo (your host) has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here."
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: www.example.com (DNS gave nothing) says "No record yet"
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: www.example.com: the light is warning, not green
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: www.example.com: no address line when DNS gave none
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: www.example.com: why: "DNS has no address for this name yet."
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: www.example.com: next: "Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: the live region says the result
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: nothing in the card says "Points here"
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: no green light in the card
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: still no AAAA record and no IPv6 value offered after the check
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: none of the earlier words after the check
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: a customer is shown no server options after the check
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: no horizontal scroll
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: nothing sticks out of the card sideways
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: every request had a stand-in answer
+PASS  domains customer 390 IPv6 address recorded, an A address only, and no record: no request the route table refuses
+PASS  domains customer 390 no address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  domains customer 390 no address recorded: the values are "This server's public IPv4 address"
+PASS  domains customer 390 no address recorded: the IPv6 address is not offered as a value
+PASS  domains customer 390 no address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  domains customer 390 no address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  domains customer 390 no address recorded: the note says why there is no value and what to do: "The panel does not know this server's public IPv4 address, so it cannot show the value to enter. Ask HostLelo (your host) for the address to use."
+PASS  domains customer 390 no address recorded: a customer is shown no server options, commands or installer
+PASS  domains customer 390 no address recorded: no "Check now", since there is no address to compare with
+PASS  domains customer 390 no address recorded: nothing is looked up
+PASS  domains customer 390 no address recorded: no horizontal scroll
+PASS  domains customer 390 no address recorded: nothing sticks out of the card sideways
+PASS  domains customer 390 no address recorded: every request had a stand-in answer
+PASS  domains customer 390 no address recorded: no request the route table refuses
+PASS  new website admin 1440 IPv4 address recorded: the card is offered while the website is on http
+PASS  new website admin 1440 IPv4 address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  new website admin 1440 IPv4 address recorded: the values are "203.0.113.10"
+PASS  new website admin 1440 IPv4 address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 1440 IPv4 address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  new website admin 1440 IPv4 address recorded: with an IPv4 address, no note about the address
+PASS  new website admin 1440 IPv4 address recorded: no "Check now" at the end of New website
+PASS  new website admin 1440 IPv4 address recorded: no horizontal scroll
+PASS  new website admin 1440 IPv4 address recorded: nothing sticks out of the card sideways
+PASS  new website admin 1440 IPv4 address recorded: every request had a stand-in answer
+PASS  new website admin 1440 IPv6 address recorded: the card is offered while the website is on http
+PASS  new website admin 1440 IPv6 address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  new website admin 1440 IPv6 address recorded: the values are "This server's public IPv4 address"
+PASS  new website admin 1440 IPv6 address recorded: the IPv6 address is not offered as a value
+PASS  new website admin 1440 IPv6 address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 1440 IPv6 address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  new website admin 1440 IPv6 address recorded: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  new website admin 1440 IPv6 address recorded: no "Check now" at the end of New website
+PASS  new website admin 1440 IPv6 address recorded: no horizontal scroll
+PASS  new website admin 1440 IPv6 address recorded: nothing sticks out of the card sideways
+PASS  new website admin 1440 IPv6 address recorded: every request had a stand-in answer
+PASS  new website admin 1440 no address recorded: the card is offered while the website is on http
+PASS  new website admin 1440 no address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  new website admin 1440 no address recorded: the values are "This server's public IPv4 address"
+PASS  new website admin 1440 no address recorded: the IPv6 address is not offered as a value
+PASS  new website admin 1440 no address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 1440 no address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  new website admin 1440 no address recorded: the note says why there is no value and what to do: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  new website admin 1440 no address recorded: no "Check now" at the end of New website
+PASS  new website admin 1440 no address recorded: no horizontal scroll
+PASS  new website admin 1440 no address recorded: nothing sticks out of the card sideways
+PASS  new website admin 1440 no address recorded: every request had a stand-in answer
+PASS  new website admin 390 IPv4 address recorded: the card is offered while the website is on http
+PASS  new website admin 390 IPv4 address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  new website admin 390 IPv4 address recorded: the values are "203.0.113.10"
+PASS  new website admin 390 IPv4 address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 390 IPv4 address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  new website admin 390 IPv4 address recorded: with an IPv4 address, no note about the address
+PASS  new website admin 390 IPv4 address recorded: no "Check now" at the end of New website
+PASS  new website admin 390 IPv4 address recorded: no horizontal scroll
+PASS  new website admin 390 IPv4 address recorded: nothing sticks out of the card sideways
+PASS  new website admin 390 IPv4 address recorded: every request had a stand-in answer
+PASS  new website admin 390 IPv6 address recorded: the card is offered while the website is on http
+PASS  new website admin 390 IPv6 address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  new website admin 390 IPv6 address recorded: the values are "This server's public IPv4 address"
+PASS  new website admin 390 IPv6 address recorded: the IPv6 address is not offered as a value
+PASS  new website admin 390 IPv6 address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 390 IPv6 address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  new website admin 390 IPv6 address recorded: the note says why there is no value and what to do: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  new website admin 390 IPv6 address recorded: no "Check now" at the end of New website
+PASS  new website admin 390 IPv6 address recorded: no horizontal scroll
+PASS  new website admin 390 IPv6 address recorded: nothing sticks out of the card sideways
+PASS  new website admin 390 IPv6 address recorded: every request had a stand-in answer
+PASS  new website admin 390 no address recorded: the card is offered while the website is on http
+PASS  new website admin 390 no address recorded: one A record per name, for example.com and www, and no AAAA record
+PASS  new website admin 390 no address recorded: the values are "This server's public IPv4 address"
+PASS  new website admin 390 no address recorded: the IPv6 address is not offered as a value
+PASS  new website admin 390 no address recorded: the card says websites are served over IPv4 only, so the A records are all you need and an AAAA record must go
+PASS  new website admin 390 no address recorded: none of the earlier words (point an AAAA record here, AAAA for an IPv6 address, cannot connect)
+PASS  new website admin 390 no address recorded: the note says why there is no value and what to do: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter. On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+PASS  new website admin 390 no address recorded: no "Check now" at the end of New website
+PASS  new website admin 390 no address recorded: no horizontal scroll
+PASS  new website admin 390 no address recorded: nothing sticks out of the card sideways
+PASS  new website admin 390 no address recorded: every request had a stand-in answer
+PASS  email customer 1440: the card's link opens the Email page, customer view, at the DNS section
+PASS  email customer 1440: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only."
+PASS  email customer 1440: no "point here too"
+PASS  email customer 1440: no server options or installer words
+PASS  email customer 1440: no horizontal scroll
+PASS  email customer 1440: every request had a stand-in answer
+PASS  email admin 1440: the admin view, with no "point here too" and nothing asking for an AAAA record here
+PASS  email admin 1440: no horizontal scroll
+PASS  email admin 1440: every request had a stand-in answer
+PASS  email customer 390: the card's link opens the Email page, customer view, at the DNS section
+PASS  email customer 390: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only."
+PASS  email customer 390: no "point here too"
+PASS  email customer 390: no server options or installer words
+PASS  email customer 390: no horizontal scroll
+PASS  email customer 390: every request had a stand-in answer
+PASS  email admin 390: the admin view, with no "point here too" and nothing asking for an AAAA record here
+PASS  email admin 390: no horizontal scroll
+PASS  email admin 390: every request had a stand-in answer
+PASS  no page errors or unexpected console errors
+1065 PASS, 0 FAIL; 66 screenshots in /tmp/claude-0/s/454673829483/scratchpad/ag2/final/proof

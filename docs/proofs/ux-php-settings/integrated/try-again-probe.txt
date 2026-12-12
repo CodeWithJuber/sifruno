@@ -1,0 +1,2 @@
+Try again buttons before opening Limits: 2 in ["website-customers-retry","php-settings"]
+PHP settings section says: PHP settings PHP settings The limits PHP applies to each request to this website. PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this server. This website's PHP settings could not be loaded. That website was not found. Next step: Go back to Websit

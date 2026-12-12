@@ -1,0 +1,23 @@
+{
+  "body": {
+    "authenticated": false,
+    "detail": "That website was not found. It may have been removed, or it was not made with New website.",
+    "error": "website_not_found",
+    "status": 404,
+    "title": "Not Found",
+    "type": "about:blank"
+  },
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/problem+json",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "provenance": "real panel handler (api.New) in a throwaway go test; account service is the unit tests' fake phpSettingsBroker",
+  "request": {
+    "body": null,
+    "method": "GET",
+    "path": "/api/v1/websites/sites/dddddddddddddddddddddddddddddddd/php-settings",
+    "who": "customer alice (no such website)"
+  },
+  "status": 404
+}

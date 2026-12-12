@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FocusEvent, FormEvent } from "react";
-import { ArrowRight, Info, Plus, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -12,10 +13,11 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { alwaysHttps, certificateOrigin, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
+import { alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
-import { addressFrom, recordNames, startsOpen } from "@/lib/dns-help";
+import { addressFrom, recordNames, renewalMissed, renewalNotice, startsOpen } from "@/lib/dns-help";
 import { aliasFact, certificateFact } from "@/lib/website-view";
+import { dayLabel } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { useHostName } from "@/websites/state";
@@ -33,15 +35,64 @@ const disclosure = "w-fit max-w-full cursor-pointer wrap-anywhere text-muted-for
 
 // How to point the website's Main domain (and its www, when that is one of
 // its domains) at this server. It starts open while the API says one of
-// those names does not reach this server, or the website has no
-// certificate of its own yet; otherwise it is one click away.
-function PointDomain({ site, admin, hostName }: { site: Domains; admin: boolean; hostName?: string }) {
+// those names does not reach this server, the website has no certificate
+// of its own yet, or its certificate has missed its renewal while this
+// server can renew certificates (with certificates not set up, pointing
+// the domain does not renew it, so the card starts closed); otherwise it
+// is one click away. canCheck: the login may use "Check now", which the
+// card offers only with this server's address to compare with.
+const pointDomainCard = "point-domain-card";
+const offersCheck = (site: Domains, canCheck: boolean) => canCheck && Boolean(site.point_to);
+
+function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
   const names = recordNames(site.domain, site.aliases.map((alias) => alias.name));
-  const [open, setOpen] = useState(() => startsOpen(site, names));
-  return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm" data-testid="point-domain">
+  const [open, setOpen] = useState(() => startsOpen(site, names, new Date(), certificatesNotSetUp(site)));
+  return <details id={pointDomainCard} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm" data-testid="point-domain">
     <summary className={disclosure} data-testid="show-point-domain"><DnsWords words={dnsTitle(site.domain)} /></summary>
-    <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} />
+    <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} check={offersCheck(site, canCheck) ? { accountId: site.account_id } : undefined} />
   </details>;
+}
+
+// The Main domain's certificate has missed its renewal (renewalMissed, the
+// state Home lists as "certificate not renewed" and links here for): the
+// tab says so first, with when it ends, why and the next step
+// (renewalNotice). Where the step is on this tab, "Go to" opens the Main
+// domain's card below, under Domains (it starts open in this state), and
+// moves focus to the check, or to the card's title when the card offers
+// none. Where it is the website's folder, "Go to" opens an admin's
+// Settings; a customer's step there is its host, so there is no button.
+// With certificates not set up on this server, nothing on the panel does
+// it, so there is no button. The tab shows it only while the website runs
+// (live, below); its state goes in all the same, so the notice never gives
+// a running website's cause to one that is suspended or needs a check.
+const goClass = "w-fit pointer-coarse:min-h-11";
+function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
+  const missed = renewalMissed(site.https);
+  if (!missed) return null;
+  const check = offersCheck(site, canCheck);
+  const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: addressFrom(site.point_to), admin, hostName,
+    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state });
+  const toCard = () => {
+    const card = document.getElementById(pointDomainCard);
+    if (!(card instanceof HTMLDetailsElement)) return;
+    card.open = true;
+    const target = (check ? card.querySelector<HTMLElement>('[data-testid="dns-check-now"]') : null) ?? card.querySelector<HTMLElement>("summary");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+  };
+  const go = words.go;
+  return <Alert variant="warning" data-testid="certificate-not-renewed" data-days-left={missed.daysLeft} data-copied={String(site.https.source === "copied")} data-why={words.why}>
+    <TriangleAlert aria-hidden="true" />
+    <AlertTitle className="wrap-anywhere" data-testid="certificate-not-renewed-title"><DnsWords words={words.title} /></AlertTitle>
+    <AlertDescription className="flex flex-col gap-2 wrap-anywhere">
+      <div data-testid="certificate-not-renewed-when">{words.when}</div>
+      <div data-testid="certificate-not-renewed-cause"><DnsWords words={words.cause} /></div>
+      <div className="font-medium" data-testid="certificate-not-renewed-next"><DnsWords words={words.next} /></div>
+      {go?.to === "card" && <Button type="button" variant="outline" size="sm" className={goClass} onClick={toCard} data-testid="certificate-not-renewed-go">{go.label}</Button>}
+      {go?.to === "settings" && <Link to="/websites/sites/$accountId/settings" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
+      {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}{words.command && <> <code className="font-mono text-xs text-foreground" dir="ltr" translate="no" data-testid="certificate-not-renewed-command">{words.command}</code></>}</div>}
+    </AlertDescription>
+  </Alert>;
 }
 
 // ---- Field feedback -----------------------------------------------------------
@@ -213,6 +264,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const hostName = useHostName();
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
+  const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
   const d = useSiteDomains(accountId);
   const [adding, setAdding] = useState<"domain" | "redirect">();
   const [removing, setRemoving] = useState<string>();
@@ -263,6 +315,8 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
         : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
+    {/* Home lists certificates of live websites only, as here. */}
+    {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />}
 
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}
@@ -301,7 +355,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           </details>}
         </li>)}
       </ul>
-      <PointDomain site={site} admin={!viewer.restricted} hostName={hostName} />
+      <PointDomain site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />
       {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A certificate is still on its way. The server keeps asking; reload later to see it.</div>}
       {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
     </section>

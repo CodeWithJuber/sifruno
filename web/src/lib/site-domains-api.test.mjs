@@ -9,7 +9,9 @@ const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.ur
 const hostURL = moduleURL(readFileSync(new URL("./your-host.ts", import.meta.url), "utf8"));
 const host = await import(hostURL);
 const dnsURL = moduleURL(readFileSync(new URL("./dns-help.ts", import.meta.url), "utf8").replace('"./your-host"', JSON.stringify(hostURL)));
-const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./dns-help"', JSON.stringify(dnsURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL))));
+const websitesURL = moduleURL(readFileSync(new URL("./websites-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)));
+const websites = await import(websitesURL);
+const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./dns-help"', JSON.stringify(dnsURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL)).replace('"./websites-api"', JSON.stringify(websitesURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
 const detail = (change = {}) => ({
@@ -52,6 +54,62 @@ test("parsing keeps the domains contract and refuses anything else", () => {
   ]) assert.equal(api.parseSiteDomains(detail(bad)), undefined, JSON.stringify(bad));
   assert.equal(site.always_https, true);
   assert.equal(api.parseSiteDomains(detail({ always_https: false })).always_https, false);
+});
+
+// Finding 2: the tab says why a certificate is not renewed when the
+// website's folder was changed, so it keeps site_folder_changed, which the
+// server always sends (Website in internal/api/websites.go).
+test("parsing keeps whether the website's folder was changed", () => {
+  assert.equal(api.parseSiteDomains(detail()).site_folder_changed, false);
+  assert.equal(api.parseSiteDomains(detail({ site_folder_changed: true })).site_folder_changed, true);
+  for (const bad of [undefined, null, "true", 1]) {
+    assert.equal(api.parseSiteDomains(detail({ site_folder_changed: bad })), undefined, JSON.stringify(bad));
+  }
+});
+
+// Finding 1: with no certificate manager the server marks every alias its
+// certificate does not cover "off" (websiteAliases in
+// internal/api/websites_domains.go); that is the read's only sign of it.
+test("certificates are not set up on this server when an alias says off", () => {
+  const site = api.parseSiteDomains(detail());
+  assert.equal(api.certificatesNotSetUp(site), false);
+  assert.equal(api.certificatesNotSetUp({ ...site, aliases: [{ name: "www.example.com", https: "on" }, { name: "shop.example.com", https: "off" }] }), true);
+  for (const https of ["on", "pending", "waiting_for_dns"]) assert.equal(api.certificatesNotSetUp({ ...site, aliases: [{ name: "www.example.com", https }] }), false, https);
+  // Without aliases the read cannot tell.
+  assert.equal(api.certificatesNotSetUp({ ...site, aliases: [] }), false);
+});
+
+// The setting is the server's, so Home asks it of every website it lists
+// (certificatesOffOn in dns-help.ts): one website's "off" alias tells it for
+// a website without aliases too. The same rule as the Domains tab's.
+test("Home reads certificates not set up by the Domains tab's rule, over every website", async () => {
+  const dns = await import(dnsURL);
+  const site = api.parseSiteDomains(detail());
+  const states = ["on", "pending", "waiting_for_dns", "off"];
+  for (const a of states) for (const b of states) {
+    const one = { ...site, aliases: [{ name: "www.example.com", https: a }, { name: "shop.example.com", https: b }] };
+    assert.equal(dns.certificatesOffOn([one]), api.certificatesNotSetUp(one), `${a} ${b}`);
+    assert.equal(dns.certificatesOffOn([{ ...site, aliases: [] }, one]), api.certificatesNotSetUp(one), `with a website without aliases: ${a} ${b}`);
+  }
+  assert.equal(dns.certificatesOffOn([]), false);
+  assert.equal(dns.certificatesOffOn([{ aliases: [] }, { aliases: [] }]), false, "no website has an alias: it cannot be told");
+});
+
+test("the Domains tab's not-renewed notice is told when certificates are off and when the folder changed", () => {
+  const screen = readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8");
+  const notice = /function RenewalMissed[^]*?\n}\n/.exec(screen)?.[0] ?? "";
+  assert.ok(notice, "SiteDomains.tsx has RenewalMissed");
+  assert.match(notice, /renewalNotice\(\{[^}]*certificatesOff: certificatesNotSetUp\(site\)/);
+  assert.match(notice, /renewalNotice\(\{[^}]*folderChanged: site\.site_folder_changed/);
+  assert.match(notice, /renewalNotice\(\{[^}]*address: addressFrom\(site\.point_to\)/);
+  // A suspended website, or one that needs a check, is not renewed at all
+  // (Run in internal/acme/acme.go skips an account that is not active), so
+  // the notice is told the website's state.
+  assert.match(notice, /renewalNotice\(\{[^}]*state: site\.state/);
+  // The customer's step for a changed folder is its host: no Files button.
+  assert.doesNotMatch(notice, /\/files"/);
+  // Always use HTTPS reads certificates being off by the same rule.
+  assert.match(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8"), /function alwaysHttps[^]*?if \(certificatesNotSetUp\(site\)\)/);
 });
 
 test("point_to is kept when the server names this server's address, and is optional", () => {
@@ -286,17 +344,33 @@ test("the switch sends exactly always_https and the revision, with the session's
   });
 });
 
-test("a refused switch says what happened, why and what next; a 409 says the website changed meanwhile", async () => {
+test("a refused switch says what happened, why and what next; a 409 says the server's reason", async () => {
   const site = api.parseSiteDomains(detail());
   const stale = "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.";
-  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: stale }, 409), async () => {
+  const suspended = "This website is suspended, so Always use HTTPS cannot change. Whoever runs this server can resume it.";
+  // The server's reason is the why, for both readers: a suspended website
+  // says so, and a customer reads its host where the server hands the step
+  // to whoever runs it. Only the request and the revision are technical.
+  for (const [said, customer] of [[stale, stale], [suspended, "This website is suspended, so Always use HTTPS cannot change. HostLelo (your host) can resume it."]]) {
+    await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: said }, 409), async () => {
+      await assert.rejects(api.setAlwaysHttps(site, false), (error) => {
+        assert.equal(error.status, 409);
+        assert.equal(error.message, "Always use HTTPS did not change.");
+        assert.equal(error.why, said);
+        assert.equal(host.serverWordsForCustomer(error.why, "HostLelo"), customer);
+        assert.equal(error.next, "The page has read the website again and shows it as it is now.");
+        assert.equal(error.customerNext, undefined, "one next step for both readers");
+        assert.doesNotMatch(error.technical, /the server said/);
+        assert.match(error.technical, /always-https returned HTTP 409 \(Conflict\); expected revision 7$/);
+        return true;
+      });
+    });
+  }
+  // A 409 without the server's words: the panel's own reason.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409 }, 409), async () => {
     await assert.rejects(api.setAlwaysHttps(site, false), (error) => {
-      assert.equal(error.status, 409);
-      assert.equal(error.message, "Always use HTTPS did not change.");
       assert.match(error.why, /changed after the page read it, or another change to it was still running, so nothing changed/);
-      assert.match(error.next, /The page has read the website again/);
-      // The server's own words and the revision are technical details.
-      assert.match(error.technical, /always-https returned HTTP 409 \(Conflict\); the server said: This website changed after the page loaded it.*; expected revision 7$/);
+      assert.match(error.next, /^The page has read the website again and shows it as it is now\. Check the switch/);
       return true;
     });
   });
@@ -334,6 +408,26 @@ test("a certificate copied from the old server says so, with its date", () => {
   }
 });
 
+// Finding 6: the copied certificate's line and the not-renewed notice name
+// one certificate on one tab, so they say one day: the reader's, as
+// dayLabel (websites-api.ts) gives it. 03:00 UTC on 22 December is still 21
+// December in Los Angeles. Run this file with TZ=America/Los_Angeles too.
+test("a copied certificate's day is the reader's day, as the not-renewed notice says it", () => {
+  const before = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const copied = api.parseSiteDomains(detail({ https: { on: true, not_after: "2026-12-22T03:00:00Z", source: "copied" } }));
+    const day = websites.dayLabel(copied.https.not_after, "en-US");
+    assert.equal(day, "Dec 21, 2026", "the reader's day in Los Angeles");
+    const said = api.certificateOrigin(copied, "en-US");
+    assert.equal(said, `Copied from the old server when the website moved here, valid until ${day}. The panel replaces it with a Let's Encrypt certificate before then, once example.com points at this server.`);
+    // And the same day as the screen's notice, which formats with dayLabel.
+    assert.match(readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8"), /renewalNotice\(\{ domain: site\.domain, day: dayLabel\(missed\.until\)/);
+  } finally {
+    if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
+  }
+});
+
 // What only an admin can do: look at the server, its services and its logs.
 const adminSteps = /Sifruno|this server|server's load|service log|different versions/;
 
@@ -364,6 +458,31 @@ test("a failed server: the admin's step names the server, and a customer's own s
   });
   await withFetch(async () => json({ nothing: true }), async () => {
     await assert.rejects(api.getSiteDomains(accountId), (error) => /different versions/.test(error.next) && error.customerNext === "Reload the page.");
+  });
+});
+
+test("a switch that cannot reach the server gives the admin its step and a customer its own", async () => {
+  const site = api.parseSiteDomains(detail());
+  // The session read before the change fails: nothing was sent.
+  await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.setAlwaysHttps(site, true), (error) => {
+      assert.equal(error.status, 0);
+      assert.equal(error.message, "Always use HTTPS did not change.");
+      assert.equal(error.why, "The panel could not reach its server.");
+      assert.equal(error.next, "Check that Sifruno is running and this computer is online, then try again.");
+      assert.equal(error.customerNext, "Check that this computer is online, then try again.");
+      assert.match(error.technical, /GET \/api\/v1\/session: network error/);
+      return true;
+    });
+  });
+  // The change itself loses its answer: it may still finish, for both readers.
+  await withFetch(async (url) => { if (url === "/api/v1/session") return json(session); throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.setAlwaysHttps(site, true), (error) => {
+      assert.equal(error.message, "The panel could not confirm the change.");
+      assert.match(error.why, /lost its connection .* The change may still finish\./);
+      assert.doesNotMatch(`${error.next} ${error.customerNext}`, adminSteps);
+      return true;
+    });
   });
 });
 

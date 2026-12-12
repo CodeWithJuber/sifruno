@@ -142,6 +142,33 @@ test("answers are read strictly", () => {
   assert.equal(api.parseBackupStorageSaved({ ...storage(), initialized: true }).password, undefined);
 });
 
+// When the last nightly backup that ended began (last_nightly_started_at,
+// internal/api/backups.go) is the admin's Backup storage answer's alone: a
+// time in RFC 3339, or null before any has ended; a server older than it
+// sends nothing, and nothing is made up.
+test("backup storage reads when the last nightly backup began: a time, null, or nothing from an older server", () => {
+  const began = "2026-11-23T22:30:41Z";
+  assert.equal(api.parseBackupStorage(storage({ last_nightly_started_at: began })).last_nightly_started_at, began);
+  assert.equal(api.parseBackupStorage(storage({ last_nightly_started_at: null })).last_nightly_started_at, null);
+  assert.equal("last_nightly_started_at" in api.parseBackupStorage(storage()), false, "nothing made up for an older server");
+  for (const bad of ["", "last night", 7, false, {}, "x".repeat(65)]) assert.equal(api.parseBackupStorage(storage({ last_nightly_started_at: bad })), undefined, JSON.stringify(bad).slice(0, 20));
+  assert.equal(api.parseBackupStorageSaved({ ...storage({ last_nightly_started_at: null }), initialized: true }).last_nightly_started_at, null);
+});
+
+// A website's own backups answer says whether the website waits for its
+// first nightly backup (waits_first_nightly, internal/api/backups.go): the
+// server decides it, so the customer reads nothing about the server's
+// other websites or its nights. A server older than it sends nothing, and
+// the panel keeps the 48-hour rule (awaitsFirstNightly in site-page.ts).
+test("a website's backups answer reads whether it waits for its first nightly backup, and nothing about the server's nights", () => {
+  assert.equal(api.parseSiteBackups(site({ waits_first_nightly: true })).waits_first_nightly, true);
+  assert.equal(api.parseSiteBackups(site({ waits_first_nightly: false })).waits_first_nightly, false);
+  assert.equal("waits_first_nightly" in api.parseSiteBackups(site()), false, "nothing made up for an older server");
+  for (const bad of ["yes", "true", 1, 0, null, {}]) assert.equal(api.parseSiteBackups(site({ waits_first_nightly: bad })), undefined, JSON.stringify(bad));
+  // The website's answer carries no night of the server's; the panel keeps none from it.
+  assert.equal("last_nightly_started_at" in api.parseSiteBackups(site({ waits_first_nightly: true, last_nightly_started_at: "2026-11-23T22:30:41Z" })), false);
+});
+
 test("saving the target sends the CSRF token and the exact body, and returns the password once", async () => {
   const { calls, mock } = server(() => json({ ...storage(), initialized: true, password: "p".repeat(43) }));
   await withFetch(mock, async () => {
@@ -252,6 +279,8 @@ test("the cPanel backup file's state is read strictly", () => {
   assert.match(api.exportHolds({ has_certificate: true }, true)[3], /private key/);
   assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);
   assert.ok(api.exportLeaves.some((line) => /Email/.test(line) && /DNS/.test(line)));
+  // GLOSSARY: SSH key, not SFTP key.
+  assert.ok(api.exportLeaves.some((line) => /SSH keys/.test(line)) && !api.exportLeaves.some((line) => /SFTP keys?/i.test(line)));
   assert.equal(api.exportDownloadURL(accountId), `/api/v1/websites/sites/${accountId}/backups/export/download`);
 });
 
@@ -318,4 +347,81 @@ test("a step that suits both readers has no separate customer step, and the word
   await withFetch(server(() => problem(404, "")).mock, async () => {
     await assert.rejects(api.getSiteBackups(accountId), (error) => error.why === "The website or backup was not found.");
   });
+});
+
+test("why the backups could not be listed: the reason for both readers, the rest under Technical details", () => {
+  const reason = "The backup storage server could not be reached, so the backups cannot be listed.";
+  const technical = "step: connect\ncheck the storage server's address, user and host key under Backups\nssh: connect to host backup.example.test port 22: Connection refused";
+  // A server that sends the technical part.
+  const read = api.parseSiteBackups(site({ snapshots: [], snapshots_error: reason, snapshots_error_technical: technical }));
+  assert.equal(read.snapshots_error, reason);
+  assert.equal(read.snapshots_error_technical, technical);
+  assert.deepEqual(api.listFailure(read), { why: reason, technical, adminNext: "Open Technical details to see what to check, then try again." });
+  // An older server sends the reason alone; it reads as before, with nothing
+  // under Technical details and the admin's step as it was.
+  const old = api.parseSiteBackups(site({ snapshots: [], snapshots_error: "The storage did not answer." }));
+  assert.equal(old.snapshots_error, "The storage did not answer.");
+  assert.equal("snapshots_error_technical" in old, false);
+  assert.deepEqual(api.listFailure(old), { why: "The storage did not answer.", technical: "", adminNext: "Check that the backup storage answers, then try again." });
+  // With no reason there is nothing to explain: a stray technical part is dropped.
+  assert.equal("snapshots_error_technical" in api.parseSiteBackups(site({ snapshots_error_technical: "step: connect" })), false);
+  assert.equal("snapshots_error_technical" in api.parseSiteBackups(site({ snapshots_error: reason, snapshots_error_technical: "" })), false);
+  // Read strictly, as the other fields are.
+  for (const bad of [42, null, ["step: connect"], "x".repeat(2001)]) assert.equal(api.parseSiteBackups(site({ snapshots_error: reason, snapshots_error_technical: bad })), undefined, JSON.stringify(bad).slice(0, 40));
+  // The reason a person reads first names no internal part; those are in the technical part.
+  assert.doesNotMatch(api.listFailure(read).why, /restic|broker|account service|journalctl|installer/i);
+});
+
+// A failed backup or restore as the server now answers it (internal/api's
+// GET …/backups, words from sitebackups.JobFailure): the reason in plain
+// words for both readers, a next step for each, the rest under Technical
+// details.
+test("a failed backup or restore: the reason for both readers, a step for each, the rest under Technical details", () => {
+  const backup = { kind: "backup", status: "failed", started_at: "2026-12-11T21:15:06Z", finished_at: "2026-12-11T21:15:07Z", actor: "scheduler",
+    message: "The backup storage server could not be reached, so nothing was backed up.", step: "connect",
+    detail: "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user\nssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic" };
+  const restore = { kind: "restore", status: "failed", started_at: "2026-12-11T21:15:06Z", finished_at: "2026-12-11T21:15:07Z", actor: "local-operator", snapshot: snapshotId, what: "both",
+    message: "The database could not be loaded from the backup, so it may be partly restored.", step: "import", detail: "fix the cause, then restore the database again\nERROR 1064 (42000) at line 3" };
+  const read = api.parseSiteBackups(site({ last_backup: backup, last_restore: restore }));
+  assert.deepEqual(read.last_backup, { snapshot: undefined, what: undefined, ...backup });
+  assert.deepEqual(read.last_restore, restore);
+
+  const failed = api.jobFailure(read.last_backup, "HostLelo (your host)");
+  assert.equal(failed.why, backup.message);
+  assert.equal(failed.adminNext, "Open Technical details to see what to check, then back up again.");
+  assert.equal(failed.customerNext, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
+  assert.equal(failed.technical, `step: connect\n${backup.detail}`);
+  const restored = api.jobFailure(read.last_restore);
+  assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
+  assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
+  assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);
+  // What a person reads first names no internal part and no step only an
+  // admin can take; the admin's step and the server's words are technical.
+  for (const f of [failed, restored]) {
+    assert.doesNotMatch(`${f.why} ${f.customerNext}`, /restic|broker|account service|journalctl|installer|MariaDB|under Backups|Sifruno/i);
+  }
+  assert.match(failed.technical, /under Backups/);
+  // An older record with no step or detail: nothing to open, so the admin's
+  // step says where to look.
+  const bare = api.jobFailure({ kind: "backup", message: "The backup did not finish." });
+  assert.equal(bare.technical, "");
+  assert.equal(bare.adminNext, "Back up again. If it fails again, check the Sifruno service log.");
+});
+
+test("a cPanel backup file that could not be made: the server's reason and its next step, the rest under Technical details", () => {
+  const problem = {
+    message: "There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.",
+    next: "Try again later. If it keeps failing, ask whoever runs this server to free up disk space.",
+    step: "space",
+    detail: "The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
+  };
+  const read = api.parseSiteExport(siteExport({ state: "failed", problem }));
+  assert.deepEqual(read.problem, problem);
+  assert.deepEqual(api.exportFailure(read.problem), { why: problem.message, next: problem.next, technical: `step: space\n${problem.detail}` });
+  // An older server sends no next step: the panel's own.
+  const older = api.parseSiteExport(siteExport({ state: "failed", problem: { message: "The server did not finish the cPanel backup file, so there is no file." } }));
+  assert.deepEqual(api.exportFailure(older.problem), { why: "The server did not finish the cPanel backup file, so there is no file.", next: "Make the file again. If it fails again, look at Technical details.", technical: "" });
+  // next is read strictly, as the other fields are.
+  for (const bad of [42, null, "x".repeat(2001)]) assert.equal(api.parseSiteExport(siteExport({ state: "failed", problem: { ...problem, next: bad } })), undefined, JSON.stringify(bad).slice(0, 40));
+  assert.equal("next" in api.parseSiteExport(siteExport({ state: "failed", problem: { ...problem, next: "" } })).problem, false);
 });

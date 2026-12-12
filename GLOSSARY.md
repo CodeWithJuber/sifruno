@@ -114,6 +114,10 @@ _Avoid_: restore drill, drill
 The key on the **Server** that lets the first **Admin** set up their sign-in.
 _Avoid_: operator key, setup token
 
+**Setup link**:
+A link an **Admin** makes for a **Customer login**, where the **Customer** chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
+_Avoid_: invite link, reset link, setup token
+
 **Authenticator app**:
 The phone app that shows the six-digit code an **Admin** or **Customer** types when signing in.
 _Avoid_: TOTP, 2FA device, OTP

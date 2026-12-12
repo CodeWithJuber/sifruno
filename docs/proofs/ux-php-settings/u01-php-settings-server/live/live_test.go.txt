@@ -1,0 +1,85 @@
+package hostaccounts
+
+// Throwaway proof file, not committed: added to the hostaccounts package with
+// go test -overlay. It drives the real store (movedFixture, setPHPSettings),
+// takes the site list webSites builds from the records, and renders it with
+// olsweb.Render exactly as the broker's ApplySites would. PROOF_OUT names the
+// folder the files are written to.
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"sifruno/internal/olsweb"
+)
+
+func TestZZPHPSettingsLiveRender(t *testing.T) {
+	out := os.Getenv("PROOF_OUT")
+	if out == "" {
+		t.Skip("PROOF_OUT is not set")
+	}
+	s, f := webStore(t)
+	r := movedFixture(t, s) // moved: display_errors flag, max_execution_time 90 locked, max_input_vars 4000, memory_limit 2G locked; account memory 512 MiB
+	ctx := context.Background()
+	in := phpInput(r,
+		PHPSettingInput{Name: "max_execution_time", Value: "120"},  // over the move's locked 90: the lock stays
+		PHPSettingInput{Name: "max_input_vars", Value: "3000"},     // over the move's 4000
+		PHPSettingInput{Name: "upload_max_filesize", Value: "64m"}, // panel only; unit stored upper case
+		PHPSettingInput{Name: "post_max_size", Value: "128M"},      // panel only
+		PHPSettingInput{Name: "max_input_time", Value: "100"},      // panel only
+	)
+	account, err := s.setPHPSettings(ctx, r.Account.ID, in, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.phpSettings(ctx, r.Account.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites := webSites(items, "", s.access)
+	if !reflect.DeepEqual(sites, f.sites) {
+		t.Fatalf("the site list built from the records is not the one the store applied:\n%+v\n%+v", sites, f.sites)
+	}
+	// As the other tests do (renderUnderHome): the fixture's home is a
+	// temporary folder, and olsweb takes a document root under /home only.
+	files, err := renderUnderHome(sites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range files {
+		p := filepath.Join(out, "rendered", path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	site := siteOf(t, sites, r.Account.ID)
+	summary := map[string]any{
+		"account_id":        r.Account.ID,
+		"username":          r.Account.Username,
+		"site":              site.Name,
+		"revision_after":    account.Revision,
+		"memory_mib":        view.MemoryMiB,
+		"memory_limit_max":  MemoryLimitMax(view.MemoryMiB),
+		"moved":             view.Moved,
+		"panel":             view.Panel,
+		"in_effect":         view.InEffect(),
+		"vhost_php":         site.PHPSettings,
+		"vhost_config_path": olsweb.VhostConfigPath(site.Name),
+	}
+	b, _ := json.MarshalIndent(summary, "", "  ")
+	if err := os.WriteFile(filepath.Join(out, "render-summary.json"), append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("rendered %d files for site %s", len(files), site.Name)
+}

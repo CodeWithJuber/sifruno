@@ -1,0 +1,422 @@
+== B1. the Backups tab: a failed backup and a failed restore
+      as the job recorded them (manager.go, unchanged): backup "The panel could not reach the backup storage server, so nothing was backed up. Check its address, user and host key, and that this server's backup key is installed for that user, then try again." / restore "The database could not be loaded from the backup, so it may be partly restored. Open Technical details, fix the cause, then restore the database again."
+      as GET …/backups answers them: backup "The backup storage server could not be reached, so nothing was backed up." / restore "The database could not be loaded from the backup, so it may be partly restored."
+PASS  B1 admin 1440 px: last-backup: the light says "Backup failed"
+PASS  last-backup B1 admin 1440 px: the reason is the server's plain sentence
+PASS  last-backup B1 admin 1440 px: the next step is the admin's
+PASS  last-backup B1 admin 1440 px: nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-backup B1 admin 1440 px: the admin is not told about "your host"
+      last-backup: why: The backup storage server could not be reached, so nothing was backed up.
+      last-backup: next: Open Technical details to see what to check, then back up again.
+PASS  B1 admin 1440 px: last-restore: the light says "Restore (files and database) failed"
+PASS  last-restore B1 admin 1440 px: the reason is the server's plain sentence
+PASS  last-restore B1 admin 1440 px: the next step is the admin's
+PASS  last-restore B1 admin 1440 px: nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-restore B1 admin 1440 px: the admin is not told about "your host"
+      last-restore: why: The database could not be loaded from the backup, so it may be partly restored.
+      last-restore: next: Open Technical details to see what to check, then restore the backup again.
+PASS  B1 admin 1440 px: no horizontal scroll with Technical details closed
+PASS  last-backup B1 admin 1440 px: Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-backup: tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic
+PASS  last-restore B1 admin 1440 px: Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-restore: tech: step: import fix the cause, then restore the database again ERROR 1064 (42000) at line 3 backup id: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+PASS  B1 admin 1440 px: no horizontal scroll with Technical details open
+PASS  B1 admin 1440 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 73 ms after the sign-in check answered
+      unanswered: GET /api/v1/session/customers
+PASS  B1 admin 390 px: last-backup: the light says "Backup failed"
+PASS  last-backup B1 admin 390 px: the reason is the server's plain sentence
+PASS  last-backup B1 admin 390 px: the next step is the admin's
+PASS  last-backup B1 admin 390 px: nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-backup B1 admin 390 px: the admin is not told about "your host"
+      last-backup: why: The backup storage server could not be reached, so nothing was backed up.
+      last-backup: next: Open Technical details to see what to check, then back up again.
+PASS  B1 admin 390 px: last-restore: the light says "Restore (files and database) failed"
+PASS  last-restore B1 admin 390 px: the reason is the server's plain sentence
+PASS  last-restore B1 admin 390 px: the next step is the admin's
+PASS  last-restore B1 admin 390 px: nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-restore B1 admin 390 px: the admin is not told about "your host"
+      last-restore: why: The database could not be loaded from the backup, so it may be partly restored.
+      last-restore: next: Open Technical details to see what to check, then restore the backup again.
+PASS  B1 admin 390 px: no horizontal scroll with Technical details closed
+PASS  last-backup B1 admin 390 px: Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-backup: tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic
+PASS  last-restore B1 admin 390 px: Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-restore: tech: step: import fix the cause, then restore the database again ERROR 1064 (42000) at line 3 backup id: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+PASS  B1 admin 390 px: no horizontal scroll with Technical details open
+PASS  B1 admin 390 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 76 ms after the sign-in check answered
+      unanswered: GET /api/v1/session/customers
+PASS  B1 customer 1440 px (host named): last-backup: the light says "Backup failed"
+PASS  last-backup B1 customer 1440 px (host named): the reason is the server's plain sentence
+PASS  last-backup B1 customer 1440 px (host named): the next step is the customer's
+PASS  last-backup B1 customer 1440 px (host named): nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-backup B1 customer 1440 px (host named): the step names the host
+      last-backup: why: The backup storage server could not be reached, so nothing was backed up.
+      last-backup: next: The nightly backup tries again tonight. If it keeps failing, contact Example Hosting (your host).
+PASS  B1 customer 1440 px (host named): last-restore: the light says "Restore (files and database) failed"
+PASS  last-restore B1 customer 1440 px (host named): the reason is the server's plain sentence
+PASS  last-restore B1 customer 1440 px (host named): the next step is the customer's
+PASS  last-restore B1 customer 1440 px (host named): nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-restore B1 customer 1440 px (host named): the step names the host
+      last-restore: why: The database could not be loaded from the backup, so it may be partly restored.
+      last-restore: next: Ask Example Hosting (your host) to restore the backup again.
+PASS  B1 customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  last-backup B1 customer 1440 px (host named): Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-backup: tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic
+PASS  last-restore B1 customer 1440 px (host named): Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-restore: tech: step: import fix the cause, then restore the database again ERROR 1064 (42000) at line 3 backup id: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+PASS  B1 customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  B1 customer 1440 px (host named): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  B1 customer 1440 px (host named): the page made no request the route table refuses
+PASS  B1 customer 390 px (no host name): last-backup: the light says "Backup failed"
+PASS  last-backup B1 customer 390 px (no host name): the reason is the server's plain sentence
+PASS  last-backup B1 customer 390 px (no host name): the next step is the customer's
+PASS  last-backup B1 customer 390 px (no host name): nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-backup B1 customer 390 px (no host name): the step names the host
+      last-backup: why: The backup storage server could not be reached, so nothing was backed up.
+      last-backup: next: The nightly backup tries again tonight. If it keeps failing, contact your host.
+PASS  B1 customer 390 px (no host name): last-restore: the light says "Restore (files and database) failed"
+PASS  last-restore B1 customer 390 px (no host name): the reason is the server's plain sentence
+PASS  last-restore B1 customer 390 px (no host name): the next step is the customer's
+PASS  last-restore B1 customer 390 px (no host name): nothing above Technical details names an internal part or a step only an admin can take
+PASS  last-restore B1 customer 390 px (no host name): the step names the host
+      last-restore: why: The database could not be loaded from the backup, so it may be partly restored.
+      last-restore: next: Ask your host to restore the backup again.
+PASS  B1 customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  last-backup B1 customer 390 px (no host name): Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-backup: tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic
+PASS  last-restore B1 customer 390 px (no host name): Technical details open from the keyboard and hold the step, the admin's step and the server's words
+      last-restore: tech: step: import fix the cause, then restore the database again ERROR 1064 (42000) at line 3 backup id: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+PASS  B1 customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  B1 customer 390 px (no host name): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  B1 customer 390 px (no host name): the page made no request the route table refuses
+== E1. a cPanel backup file that could not be made (space)
+PASS  E1 admin 1440 px: the reason is the server's plain sentence
+PASS  E1 admin 1440 px: the next step is the server's step for this problem
+PASS  E1 admin 1440 px: the fixed "make it again; look at Technical details" line is gone
+PASS  E1 admin 1440 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E1 admin 1440 px: nothing above Technical details names an internal part
+PASS  E1 admin 1440 px: the admin is not told about "your host"
+PASS  E1 admin 1440 px: no horizontal scroll with Technical details closed
+PASS  E1 admin 1440 px: Technical details open from the keyboard and hold the step and the server's own words
+PASS  E1 admin 1440 px: no horizontal scroll with Technical details open
+PASS  E1 admin 1440 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 69 ms after the sign-in check answered
+      what: The cPanel backup file could not be made
+      why:  There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.
+      next: Try again later. If it keeps failing, ask whoever runs this server to free up disk space.
+      tech: step: space The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.
+      unanswered: GET /api/v1/session/customers
+PASS  E1 admin 390 px: the reason is the server's plain sentence
+PASS  E1 admin 390 px: the next step is the server's step for this problem
+PASS  E1 admin 390 px: the fixed "make it again; look at Technical details" line is gone
+PASS  E1 admin 390 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E1 admin 390 px: nothing above Technical details names an internal part
+PASS  E1 admin 390 px: the admin is not told about "your host"
+PASS  E1 admin 390 px: no horizontal scroll with Technical details closed
+PASS  E1 admin 390 px: Technical details open from the keyboard and hold the step and the server's own words
+PASS  E1 admin 390 px: no horizontal scroll with Technical details open
+PASS  E1 admin 390 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 55 ms after the sign-in check answered
+      what: The cPanel backup file could not be made
+      why:  There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.
+      next: Try again later. If it keeps failing, ask whoever runs this server to free up disk space.
+      tech: step: space The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.
+      unanswered: GET /api/v1/session/customers
+PASS  E1 customer 1440 px (host named): the reason is the server's plain sentence
+PASS  E1 customer 1440 px (host named): the next step is the server's step for this problem, with the host named
+PASS  E1 customer 1440 px (host named): the fixed "make it again; look at Technical details" line is gone
+PASS  E1 customer 1440 px (host named): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E1 customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  E1 customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  E1 customer 1440 px (host named): no step only an admin can take is the customer's
+PASS  E1 customer 1440 px (host named): the step names the host
+PASS  E1 customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  E1 customer 1440 px (host named): Technical details open from the keyboard and hold the step and the server's own words
+PASS  E1 customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  E1 customer 1440 px (host named): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  E1 customer 1440 px (host named): the page made no request the route table refuses
+      what: The cPanel backup file could not be made
+      why:  There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.
+      next: Try again later. If it keeps failing, ask Example Hosting (your host) to free up disk space.
+      tech: step: space The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.
+PASS  E1 customer 390 px (no host name): the reason is the server's plain sentence
+PASS  E1 customer 390 px (no host name): the next step is the server's step for this problem, with the host named
+PASS  E1 customer 390 px (no host name): the fixed "make it again; look at Technical details" line is gone
+PASS  E1 customer 390 px (no host name): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E1 customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  E1 customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  E1 customer 390 px (no host name): no step only an admin can take is the customer's
+PASS  E1 customer 390 px (no host name): the step names the host
+PASS  E1 customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  E1 customer 390 px (no host name): Technical details open from the keyboard and hold the step and the server's own words
+PASS  E1 customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  E1 customer 390 px (no host name): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  E1 customer 390 px (no host name): the page made no request the route table refuses
+      what: The cPanel backup file could not be made
+      why:  There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.
+      next: Try again later. If it keeps failing, ask your host to free up disk space.
+      tech: step: space The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.
+== E2. a cPanel backup file that could not be made (database)
+PASS  E2 admin 1440 px: the reason is the server's plain sentence
+PASS  E2 admin 1440 px: the next step is the server's step for this problem
+PASS  E2 admin 1440 px: the fixed "make it again; look at Technical details" line is gone
+PASS  E2 admin 1440 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E2 admin 1440 px: nothing above Technical details names an internal part
+PASS  E2 admin 1440 px: the admin is not told about "your host"
+PASS  E2 admin 1440 px: no horizontal scroll with Technical details closed
+PASS  E2 admin 1440 px: Technical details open from the keyboard and hold the step and the server's own words
+PASS  E2 admin 1440 px: no horizontal scroll with Technical details open
+PASS  E2 admin 1440 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 66 ms after the sign-in check answered
+      what: The cPanel backup file could not be made
+      why:  One of this website's databases could not be read, so the cPanel backup file was not made.
+      next: Technical details say which database and why. Put that right, then make the file again; if you cannot, ask whoever runs this server.
+      tech: step: database The database example_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported.
+      unanswered: GET /api/v1/session/customers
+PASS  E2 admin 390 px: the reason is the server's plain sentence
+PASS  E2 admin 390 px: the next step is the server's step for this problem
+PASS  E2 admin 390 px: the fixed "make it again; look at Technical details" line is gone
+PASS  E2 admin 390 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E2 admin 390 px: nothing above Technical details names an internal part
+PASS  E2 admin 390 px: the admin is not told about "your host"
+PASS  E2 admin 390 px: no horizontal scroll with Technical details closed
+PASS  E2 admin 390 px: Technical details open from the keyboard and hold the step and the server's own words
+PASS  E2 admin 390 px: no horizontal scroll with Technical details open
+PASS  E2 admin 390 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 60 ms after the sign-in check answered
+      what: The cPanel backup file could not be made
+      why:  One of this website's databases could not be read, so the cPanel backup file was not made.
+      next: Technical details say which database and why. Put that right, then make the file again; if you cannot, ask whoever runs this server.
+      tech: step: database The database example_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported.
+      unanswered: GET /api/v1/session/customers
+PASS  E2 customer 1440 px (host named): the reason is the server's plain sentence
+PASS  E2 customer 1440 px (host named): the next step is the server's step for this problem, with the host named
+PASS  E2 customer 1440 px (host named): the fixed "make it again; look at Technical details" line is gone
+PASS  E2 customer 1440 px (host named): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E2 customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  E2 customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  E2 customer 1440 px (host named): no step only an admin can take is the customer's
+PASS  E2 customer 1440 px (host named): the step names the host
+PASS  E2 customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  E2 customer 1440 px (host named): Technical details open from the keyboard and hold the step and the server's own words
+PASS  E2 customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  E2 customer 1440 px (host named): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  E2 customer 1440 px (host named): the page made no request the route table refuses
+      what: The cPanel backup file could not be made
+      why:  One of this website's databases could not be read, so the cPanel backup file was not made.
+      next: Technical details say which database and why. Put that right, then make the file again; if you cannot, ask Example Hosting (your host).
+      tech: step: database The database example_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported.
+PASS  E2 customer 390 px (no host name): the reason is the server's plain sentence
+PASS  E2 customer 390 px (no host name): the next step is the server's step for this problem, with the host named
+PASS  E2 customer 390 px (no host name): the fixed "make it again; look at Technical details" line is gone
+PASS  E2 customer 390 px (no host name): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  E2 customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  E2 customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  E2 customer 390 px (no host name): no step only an admin can take is the customer's
+PASS  E2 customer 390 px (no host name): the step names the host
+PASS  E2 customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  E2 customer 390 px (no host name): Technical details open from the keyboard and hold the step and the server's own words
+PASS  E2 customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  E2 customer 390 px (no host name): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  E2 customer 390 px (no host name): the page made no request the route table refuses
+      what: The cPanel backup file could not be made
+      why:  One of this website's databases could not be read, so the cPanel backup file was not made.
+      next: Technical details say which database and why. Put that right, then make the file again; if you cannot, ask your host.
+      tech: step: database The database example_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported.
+== H1. Always use HTTPS refused: the website was suspended meanwhile (409)
+PASS  H1 admin 1440 px: says what happened
+PASS  H1 admin 1440 px: the reason is the server's: the website is suspended
+PASS  H1 admin 1440 px: the next step suits both readers
+PASS  H1 admin 1440 px: the generic "the website changed" sentence does not hide the reason
+      after the page read the website again: This website is suspended, so its domains answer with an error page. Resume the website in its Settings tab to change this.
+PASS  H1 admin 1440 px: nothing above Technical details names an internal part
+PASS  H1 admin 1440 px: the admin is not told about "your host"
+PASS  H1 admin 1440 px: no horizontal scroll with Technical details closed
+PASS  H1 admin 1440 px: Technical details open from the keyboard and hold the request and the server's internal note
+PASS  H1 admin 1440 px: no horizontal scroll with Technical details open
+PASS  H1 admin 1440 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 58 ms after the sign-in check answered
+      what: Always use HTTPS did not change.
+      why:  This website is suspended, so Always use HTTPS cannot change. Whoever runs this server can resume it.
+      next: The page has read the website again and shows it as it is now.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+      unanswered: GET /api/v1/session/customers
+PASS  H1 admin 390 px: says what happened
+PASS  H1 admin 390 px: the reason is the server's: the website is suspended
+PASS  H1 admin 390 px: the next step suits both readers
+PASS  H1 admin 390 px: the generic "the website changed" sentence does not hide the reason
+      after the page read the website again: This website is suspended, so its domains answer with an error page. Resume the website in its Settings tab to change this.
+PASS  H1 admin 390 px: nothing above Technical details names an internal part
+PASS  H1 admin 390 px: the admin is not told about "your host"
+PASS  H1 admin 390 px: no horizontal scroll with Technical details closed
+PASS  H1 admin 390 px: Technical details open from the keyboard and hold the request and the server's internal note
+PASS  H1 admin 390 px: no horizontal scroll with Technical details open
+PASS  H1 admin 390 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 57 ms after the sign-in check answered
+      what: Always use HTTPS did not change.
+      why:  This website is suspended, so Always use HTTPS cannot change. Whoever runs this server can resume it.
+      next: The page has read the website again and shows it as it is now.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+      unanswered: GET /api/v1/session/customers
+PASS  H1 customer 1440 px (host named): says what happened
+PASS  H1 customer 1440 px (host named): the reason is the server's: the website is suspended, and the host can resume it
+PASS  H1 customer 1440 px (host named): the next step suits both readers
+PASS  H1 customer 1440 px (host named): the generic "the website changed" sentence does not hide the reason
+      after the page read the website again: This website was suspended by Example Hosting (your host), so its domains answer with an error page. Only Example Hosting (your host) can resume it.
+PASS  H1 customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  H1 customer 1440 px (host named): no step only an admin can take is the customer's
+PASS  H1 customer 1440 px (host named): the reason or the step names the host
+PASS  H1 customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  H1 customer 1440 px (host named): Technical details open from the keyboard and hold the request and the server's internal note
+PASS  H1 customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  H1 customer 1440 px (host named): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  H1 customer 1440 px (host named): the page made no request the route table refuses
+      what: Always use HTTPS did not change.
+      why:  This website is suspended, so Always use HTTPS cannot change. Example Hosting (your host) can resume it.
+      next: The page has read the website again and shows it as it is now.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+PASS  H1 customer 390 px (no host name): says what happened
+PASS  H1 customer 390 px (no host name): the reason is the server's: the website is suspended, and the host can resume it
+PASS  H1 customer 390 px (no host name): the next step suits both readers
+PASS  H1 customer 390 px (no host name): the generic "the website changed" sentence does not hide the reason
+      after the page read the website again: This website was suspended by your host, so its domains answer with an error page. Only your host can resume it.
+PASS  H1 customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  H1 customer 390 px (no host name): no step only an admin can take is the customer's
+PASS  H1 customer 390 px (no host name): the reason or the step names the host
+PASS  H1 customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  H1 customer 390 px (no host name): Technical details open from the keyboard and hold the request and the server's internal note
+PASS  H1 customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  H1 customer 390 px (no host name): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  H1 customer 390 px (no host name): the page made no request the route table refuses
+      what: Always use HTTPS did not change.
+      why:  This website is suspended, so Always use HTTPS cannot change. Your host can resume it.
+      next: The page has read the website again and shows it as it is now.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+== H2. Always use HTTPS with no connection to the server
+PASS  H2 admin 1440 px: says what happened
+PASS  H2 admin 1440 px: the reason says the panel could not reach its server
+PASS  H2 admin 1440 px: the next step is the admin's
+PASS  H2 admin 1440 px: nothing above Technical details names an internal part
+PASS  H2 admin 1440 px: the admin is not told about "your host"
+PASS  H2 admin 1440 px: no horizontal scroll with Technical details closed
+PASS  H2 admin 1440 px: Technical details open from the keyboard and hold the request
+PASS  H2 admin 1440 px: no horizontal scroll with Technical details open
+PASS  H2 admin 1440 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 76 ms after the sign-in check answered
+      what: Always use HTTPS did not change.
+      why:  The panel could not reach its server.
+      next: Check that Sifruno is running and this computer is online, then try again.
+      tech: GET /api/v1/session: network error
+      unanswered: GET /api/v1/session/customers
+PASS  H2 admin 390 px: says what happened
+PASS  H2 admin 390 px: the reason says the panel could not reach its server
+PASS  H2 admin 390 px: the next step is the admin's
+PASS  H2 admin 390 px: nothing above Technical details names an internal part
+PASS  H2 admin 390 px: the admin is not told about "your host"
+PASS  H2 admin 390 px: no horizontal scroll with Technical details closed
+PASS  H2 admin 390 px: Technical details open from the keyboard and hold the request
+PASS  H2 admin 390 px: no horizontal scroll with Technical details open
+PASS  H2 admin 390 px: the admin's readings ran, after the sign-in check answered
+      admin's first reading /api/v1/platform 93 ms after the sign-in check answered
+      what: Always use HTTPS did not change.
+      why:  The panel could not reach its server.
+      next: Check that Sifruno is running and this computer is online, then try again.
+      tech: GET /api/v1/session: network error
+      unanswered: GET /api/v1/session/customers
+PASS  H2 customer 1440 px (host named): says what happened
+PASS  H2 customer 1440 px (host named): the reason says the panel could not reach its server
+PASS  H2 customer 1440 px (host named): the next step is the customer's
+PASS  H2 customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  H2 customer 1440 px (host named): no step only an admin can take is the customer's
+PASS  H2 customer 1440 px (host named): the reason or the step names the host
+PASS  H2 customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  H2 customer 1440 px (host named): Technical details open from the keyboard and hold the request
+PASS  H2 customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  H2 customer 1440 px (host named): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  H2 customer 1440 px (host named): the page made no request the route table refuses
+      what: Always use HTTPS did not change.
+      why:  The panel could not reach its server.
+      next: Check that this computer is online, then try again. If it keeps failing, contact Example Hosting (your host).
+      tech: GET /api/v1/session: network error
+PASS  H2 customer 390 px (no host name): says what happened
+PASS  H2 customer 390 px (no host name): the reason says the panel could not reach its server
+PASS  H2 customer 390 px (no host name): the next step is the customer's
+PASS  H2 customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  H2 customer 390 px (no host name): no step only an admin can take is the customer's
+PASS  H2 customer 390 px (no host name): the reason or the step names the host
+PASS  H2 customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  H2 customer 390 px (no host name): Technical details open from the keyboard and hold the request
+PASS  H2 customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  H2 customer 390 px (no host name): the customer's page load sent no request to /api/v1/platform, /server or /services
+PASS  H2 customer 390 px (no host name): the page made no request the route table refuses
+      what: Always use HTTPS did not change.
+      why:  The panel could not reach its server.
+      next: Check that this computer is online, then try again. If it keeps failing, contact your host.
+      tech: GET /api/v1/session: network error
+== S1. the sign-in form with no connection (who signs in is not known yet)
+PASS  S1 admin-signing-in 1440 px: the reason says why in words for either reader
+PASS  S1 admin-signing-in 1440 px: the next step is one either reader can take
+PASS  S1 admin-signing-in 1440 px: no "Check that Sifruno is running", internal name or host step
+PASS  S1 admin-signing-in 1440 px: the reason is not empty and not doubled with the next step
+PASS  S1 admin-signing-in 1440 px: no horizontal scroll
+      what: You are not signed in
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this computer is online, then try again.
+PASS  S1 admin-signing-in 390 px: the reason says why in words for either reader
+PASS  S1 admin-signing-in 390 px: the next step is one either reader can take
+PASS  S1 admin-signing-in 390 px: no "Check that Sifruno is running", internal name or host step
+PASS  S1 admin-signing-in 390 px: the reason is not empty and not doubled with the next step
+PASS  S1 admin-signing-in 390 px: no horizontal scroll
+      what: You are not signed in
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this computer is online, then try again.
+PASS  S1 customer-signing-in 1440 px: the reason says why in words for either reader
+PASS  S1 customer-signing-in 1440 px: the next step is one either reader can take
+PASS  S1 customer-signing-in 1440 px: no "Check that Sifruno is running", internal name or host step
+PASS  S1 customer-signing-in 1440 px: the reason is not empty and not doubled with the next step
+PASS  S1 customer-signing-in 1440 px: no horizontal scroll
+      what: You are not signed in
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this computer is online, then try again.
+PASS  S1 customer-signing-in 390 px: the reason says why in words for either reader
+PASS  S1 customer-signing-in 390 px: the next step is one either reader can take
+PASS  S1 customer-signing-in 390 px: no "Check that Sifruno is running", internal name or host step
+PASS  S1 customer-signing-in 390 px: the reason is not empty and not doubled with the next step
+PASS  S1 customer-signing-in 390 px: no horizontal scroll
+      what: You are not signed in
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this computer is online, then try again.
+== S2. the page's sign-in check with no connection (nobody is known yet)
+PASS  S2 visitor 1440 px: the reason says why in words for either reader
+PASS  S2 visitor 1440 px: the next step is one either reader can take
+PASS  S2 visitor 1440 px: no "the panel is running", internal name or host step
+PASS  S2 visitor 1440 px: no horizontal scroll
+      what: The panel could not check your sign-in
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this device is online, then reload the page in a minute.
+PASS  S2 visitor 390 px: the reason says why in words for either reader
+PASS  S2 visitor 390 px: the next step is one either reader can take
+PASS  S2 visitor 390 px: no "the panel is running", internal name or host step
+PASS  S2 visitor 390 px: no horizontal scroll
+      what: The panel could not check your sign-in
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this device is online, then reload the page in a minute.
+== S3. a customer's setup link with no connection
+PASS  S3 customer-setup 1440 px: the reason says why in plain words
+PASS  S3 customer-setup 1440 px: the next step is the customer's own
+PASS  S3 customer-setup 1440 px: no "Check that Sifruno is running" or internal name
+PASS  S3 customer-setup 1440 px: no horizontal scroll
+      what: Setup stopped
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this device is online, then try again.
+PASS  S3 customer-setup 390 px: the reason says why in plain words
+PASS  S3 customer-setup 390 px: the next step is the customer's own
+PASS  S3 customer-setup 390 px: no "Check that Sifruno is running" or internal name
+PASS  S3 customer-setup 390 px: no horizontal scroll
+      what: Setup stopped
+      why:  The panel could not reach its server. This device may be offline, or the server may be down or restarting.
+      next: Check that this device is online, then try again.
+
+274/274 checks passed; PASS 274, FAIL 0

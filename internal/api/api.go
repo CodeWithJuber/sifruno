@@ -140,6 +140,8 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerActivity(api, o)
 	registerPanelAddress(api, o)
 	registerWebsiteDomains(api, o)
+	registerDNSCheck(api, o)
+	registerWebsitePHPSettings(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
 	registerSiteBackups(api, o)
@@ -350,7 +352,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -429,6 +431,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				if allowedCronMutation(r) {
 					prepare = prepareCronJSON
 				}
+				if allowedPHPSettingsMutation(r) {
+					prepare = preparePHPSettingsJSON
+				}
 				if allowedSFTPKeysMutation(r) {
 					prepare = prepareSFTPKeysJSON
 				}
@@ -449,7 +454,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			// site action waits for the broker, whose web change takes minutes
 			// on a busy host.
 			wait := 60 * time.Second
-			if mutation && (websiteAction(r.URL.Path) != "" || r.URL.Path == phpInstallPath) {
+			if mutation && (websiteAction(r.URL.Path) != "" || allowedPHPSettingsMutation(r) || r.URL.Path == phpInstallPath) {
 				wait = websiteActionWait
 			}
 			if mutation && allowedBackupMutation(r) {

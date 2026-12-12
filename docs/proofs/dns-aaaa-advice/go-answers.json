@@ -1,0 +1,892 @@
+{
+  "a_account_id": {
+    "status": 200,
+    "body": "acc00000000000000000000000000001"
+  },
+  "a_check_elsewhere_aaaa_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:09:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "2001:db8::99"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_elsewhere_aaaa_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:10:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "2001:db8::99"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_elsewhere_both_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:13:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "198.51.100.7",
+            "2001:db8::99"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_elsewhere_both_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:14:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "198.51.100.7",
+            "2001:db8::99"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_elsewhere_both_plural_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:15:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "198.51.100.7",
+            "198.51.100.8",
+            "2001:db8::98",
+            "2001:db8::99"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_elsewhere_both_plural_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:16:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "198.51.100.7",
+            "198.51.100.8",
+            "2001:db8::98",
+            "2001:db8::99"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_here_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:01:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_here_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:02:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_aaaa_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:03:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "203.0.113.10",
+            "2001:db8::99"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_aaaa_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:04:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "203.0.113.10",
+            "2001:db8::99"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_both_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:07:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "198.51.100.7",
+            "203.0.113.10",
+            "2001:db8::99"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_both_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:08:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "198.51.100.7",
+            "203.0.113.10",
+            "2001:db8::99"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_both_plural_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:11:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "198.51.100.7",
+            "198.51.100.8",
+            "203.0.113.10",
+            "2001:db8::98",
+            "2001:db8::99"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_both_plural_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:12:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "198.51.100.7",
+            "198.51.100.8",
+            "203.0.113.10",
+            "2001:db8::98",
+            "2001:db8::99"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_v4_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:05:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "198.51.100.7",
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_check_partly_v4_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:06:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "198.51.100.7",
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "a_read_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000001",
+      "username": "example",
+      "domain": "example.com",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://example.com/",
+      "admin_url": "http://example.com/wp-admin/",
+      "created_at": "2026-12-12T05:47:37Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "aliases": [
+        {
+          "name": "www.example.com",
+          "https": "off"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": [],
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      }
+    }
+  },
+  "a_read_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000001",
+      "username": "example",
+      "domain": "example.com",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://example.com/",
+      "admin_url": "http://example.com/wp-admin/",
+      "created_at": "2026-12-12T05:47:37Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "aliases": [
+        {
+          "name": "www.example.com",
+          "https": "off"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": [],
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      }
+    }
+  },
+  "aaaa_account_id": {
+    "status": 200,
+    "body": "acc00000000000000000000000000001"
+  },
+  "aaaa_check_elsewhere_none_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:05:00Z",
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "203.0.113.7"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "no_record",
+          "addresses": []
+        }
+      ]
+    }
+  },
+  "aaaa_check_elsewhere_none_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:06:00Z",
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "203.0.113.7"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "no_record",
+          "addresses": []
+        }
+      ]
+    }
+  },
+  "aaaa_check_here_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:01:00Z",
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "2001:db8::10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "2001:db8::10"
+          ]
+        }
+      ]
+    }
+  },
+  "aaaa_check_here_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:02:00Z",
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "2001:db8::10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "2001:db8::10"
+          ]
+        }
+      ]
+    }
+  },
+  "aaaa_check_partly_v4_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:03:00Z",
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "203.0.113.7",
+            "2001:db8::10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "2001:db8::10"
+          ]
+        }
+      ]
+    }
+  },
+  "aaaa_check_partly_v4_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:04:00Z",
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "203.0.113.7",
+            "2001:db8::10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "2001:db8::10"
+          ]
+        }
+      ]
+    }
+  },
+  "aaaa_read_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000001",
+      "username": "example",
+      "domain": "example.com",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://example.com/",
+      "admin_url": "http://example.com/wp-admin/",
+      "created_at": "2026-12-12T05:47:38Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "aliases": [
+        {
+          "name": "www.example.com",
+          "https": "off"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": [],
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      }
+    }
+  },
+  "aaaa_read_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000001",
+      "username": "example",
+      "domain": "example.com",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://example.com/",
+      "admin_url": "http://example.com/wp-admin/",
+      "created_at": "2026-12-12T05:47:38Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "aliases": [
+        {
+          "name": "www.example.com",
+          "https": "off"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": [],
+      "point_to": {
+        "type": "AAAA",
+        "address": "2001:db8::10"
+      }
+    }
+  },
+  "none_account_id": {
+    "status": 200,
+    "body": "acc00000000000000000000000000001"
+  },
+  "none_read_admin": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000001",
+      "username": "example",
+      "domain": "example.com",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://example.com/",
+      "admin_url": "http://example.com/wp-admin/",
+      "created_at": "2026-12-12T05:47:38Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "aliases": [
+        {
+          "name": "www.example.com",
+          "https": "off"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  },
+  "none_read_customer": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDetail.json",
+      "account_id": "acc00000000000000000000000000001",
+      "username": "example",
+      "domain": "example.com",
+      "kind": "wordpress",
+      "state": "active",
+      "https": {
+        "on": false,
+        "not_after": ""
+      },
+      "always_https": true,
+      "php_version": "8.3",
+      "wordpress_version": "7.1.5",
+      "url": "http://example.com/",
+      "admin_url": "http://example.com/wp-admin/",
+      "created_at": "2026-12-12T05:47:38Z",
+      "revision": 3,
+      "site_folder_changed": false,
+      "aliases": [
+        {
+          "name": "www.example.com",
+          "https": "off"
+        }
+      ],
+      "redirect_count": 0,
+      "php_versions": [
+        "8.2",
+        "8.3"
+      ],
+      "php_installable": [
+        "7.4",
+        "8.0",
+        "8.1",
+        "8.4"
+      ],
+      "redirects": []
+    }
+  }
+}

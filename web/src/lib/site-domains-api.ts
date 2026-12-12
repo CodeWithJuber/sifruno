@@ -1,6 +1,7 @@
 import { parsePointTo } from "./dns-help";
 import type { PointTo } from "./dns-help";
 import { validSession } from "./sites-api";
+import { dayLabel } from "./websites-api";
 import { hostLabel, onlyYourHostCan } from "./your-host";
 
 // Client for a website's Domains page: its other domains (aliases, which
@@ -26,6 +27,10 @@ export interface SiteDomains {
   state: string;
   // The hosting account's revision: a change sends it back.
   revision: number;
+  // The hosting account itself changed its public_html (renamed, replaced
+  // or removed it, or changed its permissions). Until that is fixed the
+  // account service takes no new certificate for the website.
+  site_folder_changed: boolean;
   // source "copied": the certificate in force is the one copied from the
   // old server when the website moved here.
   https: { on: boolean; not_after: string; source?: "copied" };
@@ -166,14 +171,21 @@ export function aliasHttps(https: AliasHttps): { label: string; detail: string; 
 
 // Where the certificate in force came from, when the page has more to say
 // than its date: one copied from the old server when the website moved
-// here, until the panel replaces it.
+// here, until the panel replaces it. The day is the reader's (dayLabel), as
+// the tab's other words about the same certificate say it.
 export function certificateOrigin(site: Pick<SiteDomains, "domain" | "https">, locale?: string): string | undefined {
   if (!site.https.on || site.https.source !== "copied" || !site.https.not_after) return undefined;
   const until = new Date(site.https.not_after);
   if (Number.isNaN(until.getTime())) return undefined;
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(until);
-  return `Copied from the old server when the website moved here, valid until ${date}. The panel replaces it with a Let's Encrypt certificate before then, once ${site.domain} points at this server.`;
+  return `Copied from the old server when the website moved here, valid until ${dayLabel(until, locale)}. The panel replaces it with a Let's Encrypt certificate before then, once ${site.domain} points at this server.`;
 }
+
+// Whether this server has no certificate manager (installed without
+// --acme-email): the server then marks every alias its certificate does
+// not cover "off" (websiteAliases in internal/api/websites_domains.go),
+// the read's only sign of it. A website without aliases, or whose
+// certificate covers them all, cannot tell.
+export const certificatesNotSetUp = (site: Pick<SiteDomains, "aliases">): boolean => site.aliases.some((alias) => alias.https === "off");
 
 export const statusLabel = (status: 301 | 302) => status === 301 ? "301, moved for good" : "302, moved for now";
 
@@ -203,7 +215,7 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   }
   if (!site.https.on) {
     // An alias says "off" only when this server has no certificate manager.
-    if (site.aliases.some((alias) => alias.https === "off")) {
+    if (certificatesNotSetUp(site)) {
       return { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: admin ? "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com. Websites then get certificates by themselves." : onlyYourHostCan("set up certificates on this server", hostName) };
     }
     // The panel asks for one by itself once the domain points here, but
@@ -256,7 +268,7 @@ export function parseRedirects(v: unknown): WebsiteRedirect[] | undefined {
 
 export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !validDomain(v.domain) || !text(v.username) || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state)) return undefined;
-  if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1) return undefined;
+  if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1 || typeof v.site_folder_changed !== "boolean") return undefined;
   const https = v.https;
   if (!object(https) || typeof https.on !== "boolean" || !text(https.not_after) || !(https.source === undefined || https.source === "copied")) return undefined;
   const aliases = parseAliases(v.aliases);
@@ -267,7 +279,7 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   const pointTo = v.point_to === undefined ? undefined : parsePointTo(v.point_to);
   if (v.point_to !== undefined && !pointTo) return undefined;
   return {
-    account_id: v.account_id, domain: v.domain, username: v.username, state: v.state, revision: v.revision as number,
+    account_id: v.account_id, domain: v.domain, username: v.username, state: v.state, revision: v.revision as number, site_folder_changed: v.site_folder_changed,
     https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}) }, always_https: v.always_https, aliases, redirect_count: count as number, redirects,
     ...(pointTo ? { point_to: pointTo } : {}),
   };
@@ -311,6 +323,7 @@ function serverText(v: unknown, limit = 600): string {
 }
 
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
+const reread = "The page has read the website again and shows it as it is now.";
 
 // internal: a name the words leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
@@ -320,10 +333,13 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 401: return { why: "Your sign-in has ended.", next: change ? "Sign in again, then try again." : "Sign in again to see this website." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
     case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
-    // The switch's page reads the website again by itself after a 409; the
-    // server's words go under Technical details.
+    // The switch's page reads the website again by itself after a 409. The
+    // server's sentence says why (the website is suspended, changed, busy or
+    // deleted) in words for both readers; without one, the panel's.
     case 409: return operation === "setAlwaysHttps"
-      ? { why: "The website changed after the page read it, or another change to it was still running, so nothing changed.", next: "The page has read the website again and shows it as it is now. Check the switch, then try again if you still want the change." }
+      ? detail
+        ? { why: detail, next: reread }
+        : { why: "The website changed after the page read it, or another change to it was still running, so nothing changed.", next: `${reread} Check the switch, then try again if you still want the change.` }
       : { why: detail || "The website changed or was busy.", next: seeItNow };
     case 422: return { why: detail || "The server did not accept the request.", next: "Change what you entered, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };

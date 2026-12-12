@@ -1,0 +1,44 @@
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed
+--- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost (0.09s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison (0.03s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed (0.02s)
+=== RUN   TestMarkReadyWaitsForARunningComparison
+--- PASS: TestMarkReadyWaitsForARunningComparison (0.02s)
+=== RUN   TestCompareAgainStartsOneComparisonAtATime
+--- PASS: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed
+--- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost (0.09s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed (0.02s)
+=== RUN   TestMarkReadyWaitsForARunningComparison
+--- PASS: TestMarkReadyWaitsForARunningComparison (0.02s)
+=== RUN   TestCompareAgainStartsOneComparisonAtATime
+--- PASS: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed
+--- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost (0.08s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed (0.02s)
+=== RUN   TestMarkReadyWaitsForARunningComparison
+--- PASS: TestMarkReadyWaitsForARunningComparison (0.02s)
+=== RUN   TestCompareAgainStartsOneComparisonAtATime
+--- PASS: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+PASS
+ok  	sifruno/internal/wizard	1.477s

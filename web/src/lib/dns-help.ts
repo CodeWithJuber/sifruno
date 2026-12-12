@@ -9,19 +9,37 @@
 // - the address: the website's read carries point_to only when the panel's
 //   --dns-ip is an address visitors can reach (websitePointTo in
 //   internal/api/websites_domains.go); A for IPv4, AAAA for IPv6, as a
-//   move's Cutover names them (dnsType in internal/wizard/migrate.go);
+//   move's Cutover names them (dnsType in internal/wizard/migrate.go). No
+//   website is served on an IPv6 address (IPv4 only, below), so an AAAA
+//   point_to (a server installed with an IPv6 --public-ip, before the
+//   installer refused one) is a problem the card names, not a record to
+//   set; the Go side, which a move's cutover also uses, is left as it is;
 // - www: a record for www.<domain> only when that name is one of the
 //   website's own domains (an alias), as Cutover names www only when the
 //   old site answered for it;
-// - how an admin sets the address: install.sh --public-ip, which the
-//   installer passes to the panel as --dns-ip and itself advises when it
-//   could not find a public address;
+// - how an admin sets the address: install.sh --public-ip, with the
+//   server's public IPv4 address, which the installer passes to the panel
+//   as --dns-ip and itself advises when it could not find a public
+//   address; it refuses an IPv6 one;
 // - email: the reviewed advice is on the Email page (email-page.ts,
 //   sections email-dns and email-dns-admin). This card says only that the
 //   MX record can carry email here and that this server receives none, and
-//   links there for the steps.
+//   links there for the steps;
+// - "Check now": what DNS says, from this server, about the names the
+//   card lists (dns-check-api.ts and internal/api/dns_check.go). The words
+//   for each answer are below, under "Check now";
+// - IPv4 only: this server serves websites over IPv4 only. OpenLiteSpeed's
+//   listeners on 80 and 443 are "*" (webServer in
+//   internal/hostaccounts/web.go), which binds IPv4 only, as an IPv6
+//   listener would see IPv4 visitors as ::ffff: addresses that a folder's
+//   deny list misses (checkFolderListeners in internal/olsweb/access.go);
+//   the Compat tier's Apache listens on one IPv4 address
+//   (internal/hostweb/compiler.go). So the record to set is always an A
+//   record, and an AAAA record for the name can send visitors on IPv6 to
+//   another server, or to a port here where nothing listens. Browsers fall
+//   back to IPv4, so the words say they "may".
 
-import { hostLabel } from "./your-host";
+import { hostLabel, hostLabelStart, onlyYourHostCan } from "./your-host";
 
 export type RecordType = "A" | "AAAA";
 export interface PointTo { type: RecordType; address: string }
@@ -44,9 +62,10 @@ export type Part = string | { name: string };
 export type Words = readonly Part[];
 export const plain = (words: Words): string => words.map((part) => typeof part === "string" ? part : part.name).join("");
 
-// One record to set. value is undefined when the panel does not know the
-// address; typeNote then says which type an IPv6 address takes.
-export interface DnsRecord { type: RecordType; typeNote?: string; name: string; value?: string }
+// One record to set: always an A record (IPv4 only, at the top of this
+// file). value is undefined when the panel has no IPv4 address for this
+// server: none given, not read yet, or an IPv6 one (addressProblem).
+export interface DnsRecord { type: "A"; name: string; value?: string }
 
 export interface AddressProblem { why: string; next: string }
 
@@ -54,7 +73,8 @@ export interface DnsHelpView {
   title: Words;
   where: string;
   records: DnsRecord[];
-  // The record of the other type with the same name.
+  // The record of the other type with the same name: this server serves
+  // websites over IPv4 only, so a name keeps no AAAA record.
   otherType: string;
   timing: string;
   // Set when the card cannot show the value.
@@ -69,8 +89,7 @@ export function recordNames(domain: string, ownNames: readonly string[] = []): s
   return !domain.startsWith("www.") && ownNames.includes(www) ? [domain, www] : [domain];
 }
 
-export const unknownValue = "This server's public address";
-export const unknownTypeNote = "AAAA for an IPv6 address";
+export const unknownValue = "This server's public IPv4 address";
 
 export const timing = "A change can take a few hours to reach everyone.";
 
@@ -80,23 +99,34 @@ function where(count: number): string {
     : "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
 }
 
-function otherType(type: RecordType): string {
-  const other = type === "AAAA" ? "an A record (IPv4)" : "an AAAA record (IPv6)";
-  return `If there is also ${other} with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.`;
+// IPv4 only (see the top of this file): no AAAA record can point here.
+// Customers read it too, so it names nothing of the server's own.
+const ipv4Only = (count: number): string => count > 1
+  ? "This server serves websites over IPv4 only, so the A records are all you need. If either name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect."
+  : "This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.";
+
+// This server's recorded address is IPv6 (an AAAA point_to): no website is
+// served on it, so no record with it sends visitors here, and the panel has
+// no IPv4 address to show. The admin sets one with the installer; a
+// customer, who is never sent to the server, asks its host.
+function ipv6Problem(admin: boolean, hostName?: string): AddressProblem {
+  return admin
+    ? { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." }
+    : { why: `${hostLabelStart(hostName)} has not set this server's IPv4 address, so the panel cannot show the value to enter.`, next: `Ask ${hostLabel(hostName)} for the address to use.` };
 }
 
 // Why the card shows no value, and what to do. admin: the reader runs this
 // server; anyone else is a customer, told to ask its host by name.
 export function addressProblem(address: Address, admin: boolean, hostName?: string): AddressProblem | undefined {
   switch (address.state) {
-    case "known": return undefined;
+    case "known": return address.pointTo.type === "A" ? undefined : ipv6Problem(admin, hostName);
     case "loading": return { why: "Reading this server's address…", next: "" };
     case "unread": return admin
       ? { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." }
       : { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." };
     case "unknown": return admin
-      ? { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and the address visitors reach this server at, such as --public-ip 203.0.113.10." }
-      : { why: "The panel does not know this server's public address, so it cannot show the value to enter.", next: `Ask ${hostLabel(hostName)} for the address to use.` };
+      ? { why: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." }
+      : { why: "The panel does not know this server's public IPv4 address, so it cannot show the value to enter.", next: `Ask ${hostLabel(hostName)} for the address to use.` };
   }
 }
 
@@ -108,16 +138,15 @@ export function emailCheck(admin: boolean): DnsHelpView["email"] {
 }
 
 export function dnsHelp({ domain, names, address, admin, hostName }: { domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string }): DnsHelpView {
-  const known = address.state === "known" ? address.pointTo : undefined;
-  const type: RecordType = known?.type ?? "A";
-  const records = recordNames(domain, names).map((name): DnsRecord => known
-    ? { type, name, value: known.address }
-    : { type, typeNote: unknownTypeNote, name });
+  // Only an IPv4 address is a value to enter; an IPv6 one is the problem
+  // the address note names.
+  const value = address.state === "known" && address.pointTo.type === "A" ? address.pointTo.address : undefined;
+  const records = recordNames(domain, names).map((name): DnsRecord => value ? { type: "A", name, value } : { type: "A", name });
   return {
     title: ["Point ", { name: domain }, " at this server"],
     where: where(records.length),
     records,
-    otherType: otherType(type),
+    otherType: ipv4Only(records.length),
     timing,
     address: addressProblem(address, admin, hostName),
     email: emailCheck(admin),
@@ -126,19 +155,339 @@ export function dnsHelp({ domain, names, address, admin, hostName }: { domain: s
 
 // Whether a website's card starts open on Domains and SSL: while the API
 // says a name of the card does not reach this server, or the website has
-// no certificate of its own yet (none, expired, or the one copied from its
-// old server). Otherwise it starts closed, one click away.
-export function startsOpen(site: { https: { on: boolean; not_after: string; source?: "copied" }; aliases: readonly { name: string; https: string }[] }, names: readonly string[], now: Date = new Date()): boolean {
+// no certificate of its own yet (none, or the one copied from its old
+// server), or its certificate has missed its renewal or ended
+// (renewalMissed). Otherwise it starts closed, one click away.
+// certificatesOff: this server cannot renew certificates at all
+// (certificatesNotSetUp in site-domains-api.ts), so pointing the domain
+// does not renew a missed or ended one; the tab's notice says what does,
+// and the card starts closed for that.
+export function startsOpen(site: { https: { on: boolean; not_after: string; source?: "copied" }; aliases: readonly { name: string; https: string }[] }, names: readonly string[], now: Date = new Date(), certificatesOff = false): boolean {
   if (!site.https.on || site.https.source === "copied") return true;
-  const until = site.https.not_after ? new Date(site.https.not_after) : undefined;
-  if (until && !Number.isNaN(until.getTime()) && until.getTime() <= now.getTime()) return true;
+  const left = msLeft(site.https, now);
+  if (!certificatesOff && left !== undefined && left <= renewalOverdueDays * dayMs) return true;
   return site.aliases.some((alias) => alias.https === "waiting_for_dns" && names.includes(alias.name));
 }
+
+// ---- A certificate that has not renewed ---------------------------------------
+
+// The panel renews a certificate 30 days before it ends, so one that ends
+// within this many days has missed its renewal. The same line as Home's
+// "<domain>: certificate not renewed" (renewalOverdueDays in
+// shell/home-model.ts), which links to this tab, as the server's alert
+// (internal/alerts/checks.go), and as the website's Overview
+// (renewalOverdue in site-page.ts, for its checklist and its header);
+// dns-help.test.mjs holds the numbers equal, website-view.test.mjs the
+// verdicts at the edges.
+export const renewalOverdueDays = 14;
+const dayMs = 24 * 60 * 60 * 1000;
+
+// Time left on the certificate, or undefined when it has none or its end
+// cannot be read.
+function msLeft(https: { on: boolean; not_after: string }, now: Date): number | undefined {
+  if (!https.on || !https.not_after) return undefined;
+  const until = new Date(https.not_after);
+  return Number.isNaN(until.getTime()) ? undefined : until.getTime() - now.getTime();
+}
+
+// The Main domain's certificate when it has missed its renewal: still in
+// force, and ending within renewalOverdueDays (Home's certificateOf, state
+// "ending"). daysLeft is rounded up, so the last day is 1. An expired one
+// is not here: the tab already says what to do about it, beside Always
+// use HTTPS.
+export function renewalMissed(https: { on: boolean; not_after: string }, now: Date = new Date()): { until: Date; daysLeft: number } | undefined {
+  const left = msLeft(https, now);
+  if (left === undefined || left <= 0 || left > renewalOverdueDays * dayMs) return undefined;
+  return { until: new Date(https.not_after), daysLeft: Math.ceil(left / dayMs) };
+}
+
+// What the tab says first about such a certificate: what happened, when it
+// ends, why, and the next step. The API does not say why a renewal failed
+// (the certificate manager keeps its errors to the server's log), so the
+// notice names a cause only where the read shows one, in this order:
+// - certificatesOff: this server has no certificate manager (installed
+//   without --acme-email), so the panel never renews; the read says so
+//   only through an alias's https "off" (certificatesNotSetUp in
+//   site-domains-api.ts). The admin sets them up with the installer; a
+//   customer is told only its host can.
+// - state: the renewal loop skips an account that is not active (Run in
+//   internal/acme/acme.go), and the account service installs a
+//   certificate only on an active one, so a suspended website, or one
+//   whose hosting account needs a check (recovery_required), is not
+//   renewed: no try was made, and the panel tries once it runs again. The
+//   admin resumes or checks it in Settings; a customer is told only its
+//   host can. The other states the server sends are active, and
+//   partly_deleted, which has no certificate.
+// - folderChanged: the website's folder was changed from inside the
+//   hosting account, so the account service refuses the new certificate
+//   and the panel tries again a week later (installRetryEvery in
+//   internal/acme/acme.go). The admin fixes the folder in Settings. Files
+//   does not rename, delete or change the permissions of public_html
+//   (lockedFile in internal/api/website_files.go), and only an admin can
+//   use the folder as it is now, so a customer is told to contact its
+//   host, and what to tell them.
+// - otherwise the most common cause, said as that: the domain does not
+//   point here. The step is the check on the Main domain's card below;
+//   the panel tries again 6 hours after a failed try (retryEvery in
+//   internal/acme/acme.go, "within 6 hours" as sslWhy in
+//   internal/wizard/runner.go), or a week after the account service
+//   refused the last certificate (retryWait): fixing the folder asks for
+//   none sooner, so renewalRetry says both. If the domain already points
+//   here, something else stops it: the admin reads the panel's own lines
+//   for the domain in the log, a customer contacts its host at once.
+// day: the end date in the reader's words (dayLabel). copied: the
+// certificate in force is the one copied from the old server, which the
+// panel replaces once the domain points here. canCheck: the card offers
+// "Check now". address: this server's address as the card knows it;
+// without it the record below has no value, so the step says why in the
+// address note's words (addressProblem). admin: the reader runs this
+// server; anyone else is a customer, told to contact its host by name.
+export type RenewalWhy = "certificates-off" | "suspended" | "needs-check" | "folder-changed" | "dns";
+
+export interface RenewalNotice {
+  why: RenewalWhy;
+  title: Words;
+  when: string;
+  cause: Words;
+  next: Words;
+  // Where the next step is taken: the check or the record on the Main
+  // domain's card below (card), or the website's Settings tab. None where
+  // nothing on the panel does it, or only the host can.
+  go?: { label: string; to: "card" | "settings" };
+  // What follows the step; for an admin, with the command it ends with.
+  after?: string;
+  command?: string;
+}
+
+// The most common cause of a failed renewal: the domain does not point
+// here, or, for the certificate copied from the old server, still points
+// there. here: "this server" on the tab; a customer's Home, which names no
+// server, says "your website".
+export const renewalCause = (domain: string, copied: boolean, here = "this server"): Words =>
+  ["The panel does not show why. The most common cause is that ", { name: domain }, copied ? " still points at the old server." : ` no longer points at ${here}.`];
+
+// When the panel tries again after a failed renewal, as the notice says
+// it: 6 hours after a failed try, a week after the account service refused
+// the last certificate (a changed folder; fixing it asks for none sooner).
+// Home's "certificate not renewed" and the website's Overview say the same
+// sentences (home-model.test.mjs and site-page.test.mjs hold them).
+export const renewalRetry = "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate.";
+export const folderRetry = "Then the panel tries again by itself, within a week.";
+
+// Certificates not set up: why, and a customer's step, as the notice says
+// them. here: "this server" on the tab; a customer's Home, which names no
+// server, says "your website's server".
+export const certificatesOffCause = (here = "this server") => `Certificates are not set up on ${here}, so the panel cannot renew it.`;
+export const certificatesOffContact = (hostName?: string, here = "this server") => `contact ${hostLabel(hostName)} before then. ${onlyYourHostCan(`set up certificates on ${here}`, hostName)}`;
+
+// Whether certificates are not set up on this server, by the websites the
+// panel read: the setting is the server's, and an alias's https "off" is
+// the read's only sign of it (certificatesNotSetUp in site-domains-api.ts,
+// the same rule), so one website's alias tells it for all. Where no
+// website has such an alias, it cannot be told.
+export const certificatesOffOn = (sites: readonly { aliases: readonly { https: string }[] }[]): boolean =>
+  sites.some((site) => site.aliases.some((alias) => alias.https === "off"));
+
+// A website the panel does not renew, as it is not running: why, the
+// admin's step on Settings, what only the host can do for a customer, and
+// what follows.
+const notRunning = {
+  suspended: {
+    cause: "The website is suspended, and the panel renews certificates only for websites that are running.",
+    step: "resume the website on its Settings tab before then.", hostCan: "resume it",
+    after: "Once it runs again, the panel tries to renew it by itself.",
+  },
+  "needs-check": {
+    cause: "The hosting account needs a check, and until then the panel does not renew the website's certificate.",
+    step: "check the hosting account before then; the website's Settings tab says what it needs.", hostCan: "run that check",
+    after: "Once it is checked, the panel tries to renew it by itself.",
+  },
+} as const;
+
+// The panel's own lines about this domain's certificate from the last two
+// days: each starts "acme: " and the website's domain (internal/acme).
+export const renewalLogCommand = (domain: string) => `journalctl -u sifruno --since -2d | grep 'acme: ${domain}'`;
+
+export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address, admin, hostName, certificatesOff = false, folderChanged = false, state = "active" }: { domain: string; day: string; daysLeft: number; copied: boolean; canCheck: boolean; address: Address; admin: boolean; hostName?: string; certificatesOff?: boolean; folderChanged?: boolean; state?: string }): RenewalNotice {
+  const left = daysLeft <= 1 ? "1 day" : `${daysLeft} days`;
+  const name = { name: domain };
+  const title: Words = ["The certificate for ", name, " has not renewed"];
+  const ends = `It ends on ${day}, ${left} from now.`;
+  if (certificatesOff) {
+    const cause: Words = [certificatesOffCause()];
+    return admin
+      ? { why: "certificates-off", title, when: ends, cause, next: ["Next step: set up certificates on this server before then. The panel then renews it by itself."],
+        after: "On the server, as root, run the installer again with your email address:", command: "./install.sh --acme-email you@example.com" }
+      : { why: "certificates-off", title, when: ends, cause, next: [`Next step: ${certificatesOffContact(hostName)}`] };
+  }
+  const idle = state === "suspended" ? "suspended" : state === "recovery_required" ? "needs-check" : undefined;
+  if (idle) {
+    const words = notRunning[idle];
+    return admin
+      ? { why: idle, title, when: ends, cause: [words.cause], next: [`Next step: ${words.step}`], go: { label: "Go to Settings", to: "settings" }, after: words.after }
+      : { why: idle, title, when: ends, cause: [words.cause], next: [`Next step: contact ${hostLabel(hostName)} before then. ${onlyYourHostCan(words.hostCan, hostName)}`], after: words.after };
+  }
+  const tries = `${ends} The panel tries to renew from 30 days before the end, so every try since then has failed.`;
+  if (folderChanged) {
+    return admin
+      ? { why: "folder-changed", title, when: tries, cause: ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."],
+        next: ["Next step: fix the folder on the website's Settings tab."], go: { label: "Go to Settings", to: "settings" }, after: folderRetry }
+      : { why: "folder-changed", title, when: tries, cause: ["The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."],
+        next: [`Next step: contact ${hostLabel(hostName)} before then, and tell them the website's folder, public_html, was changed.`], after: folderRetry };
+  }
+  const noValue = addressProblem(address, admin, hostName);
+  const next: Words = canCheck
+    ? ["Next step: press ", checkLabel, " below to see where ", name, " points."]
+    : noValue
+      ? ["Next step: check that ", name, ` points at this server. ${noValue.why} ${noValue.next}`.trimEnd()]
+      : ["Next step: check that ", name, " points at this server with the record below."];
+  return {
+    why: "dns",
+    title,
+    when: copied ? `${ends} It is the certificate copied from the old server, and the panel has not replaced it yet.` : tries,
+    cause: renewalCause(domain, copied),
+    next,
+    go: { label: canCheck ? `Go to ${checkLabel}` : "Go to the record", to: "card" },
+    ...(admin
+      ? { after: `${renewalRetry} If it already points here, something else stops the renewal; the panel's log on the server says what:`, command: renewalLogCommand(domain) }
+      : { after: `${renewalRetry} If it already points here, contact ${hostLabel(hostName)} now: only they can see why.` }),
+  };
+}
+
+// ---- Check now ----------------------------------------------------------------
+
+// What the server's check found for one name (WebsiteDNSName in
+// internal/api/dns_check.go): its addresses, compared with this server's.
+// points_here: this server's address only. partly_here: this server's and
+// others. points_elsewhere: others only. no_record: no address at all.
+// not_checked: a lookup did not answer (timeout) or failed; addresses are
+// those the other lookup found, and technical is the lookup's own words.
+export type CheckState = "points_here" | "partly_here" | "points_elsewhere" | "no_record" | "not_checked";
+export type CheckProblem = "timeout" | "failed";
+export interface CheckedName { name: string; state: CheckState; addresses: string[]; problem?: CheckProblem; technical?: string }
+
+// One name's answer as its record line shows it: a light with a label, the
+// addresses DNS gave when they are not just this server's (after
+// addressesLead), why, and what to do next.
+export interface CheckResult {
+  tone: "success" | "warning" | "neutral";
+  label: string;
+  addressesLead: string;
+  addresses: readonly string[];
+  why: string;
+  next: string;
+  technical?: string;
+}
+
+export const checkLabel = "Check now";
+export const checkingLabel = "Checking…";
+export const checkIntro = "See where these names point right now.";
+
+// A name with an AAAA record while the record to set is an A record
+// (pointTo): websites are served over IPv4 only (see the top of this file),
+// so its IPv6 addresses send visitors on IPv6 away, and an AAAA record
+// cannot hold this server's IPv4 address: the step is to remove it. Other
+// IPv4 addresses keep their own step, "A record" or "A records" by their
+// count. The server sorts the addresses, IPv4 first, before it cuts the
+// list at 16, so a list with no IPv4 address means the name has no A
+// record. Undefined when the name has no IPv6 address besides this
+// server's, or the record to set is not an A record: the general words fit
+// then.
+function aaaaWords(name: CheckedName, pointTo?: PointTo): { why: string; next: string } | undefined {
+  if (pointTo?.type !== "A") return undefined;
+  const other = name.addresses.filter((address) => address !== pointTo.address);
+  const v6 = other.filter((address) => address.includes(":")).length;
+  const v4 = other.length - v6;
+  if (v6 === 0) return undefined;
+  const records = v6 > 1 ? "AAAA records" : "AAAA record";
+  const sent = `on IPv6 are sent to the ${v6 > 1 ? "addresses" : "address"} in its ${records}`;
+  const otherA = v4 > 1 ? "the A records that give another address" : "the A record that gives another address";
+  if (name.state === "partly_here") return v4 === 0
+    ? { why: `Visitors ${sent}, but this server serves websites over IPv4 only, so they may not reach the website here.`, next: `Remove the ${records} for this name where you manage the domain's DNS.` }
+    : { why: `It has this server's address and ${v4 > 1 ? "other IPv4 addresses" : "another IPv4 address"}, so some visitors still reach another server. Visitors ${sent}, but this server serves websites over IPv4 only.`,
+      next: `Remove the ${records} for this name. Remove ${otherA} too, or change ${v4 > 1 ? "them" : "it"} to this server's address.` };
+  return v4 === 0
+    ? { why: `It has no A record, and visitors ${sent}. This server serves websites over IPv4 only.`, next: `Add the A record shown above, and remove the ${records}.` }
+    : { why: `Its address is not this server's. Visitors ${sent}, but this server serves websites over IPv4 only.`, next: `Set the record shown above, and remove or change ${otherA}. Remove the ${records} too.` };
+}
+
+// The check against an AAAA pointTo: this server's recorded address is
+// IPv6, where no website is served, and the panel has no IPv4 address, so
+// no answer can say a name points here. A name with addresses says the
+// panel cannot tell, one without has no record yet; both give the address
+// note's next step (ipv6Problem). Undefined for a lookup that failed,
+// which keeps its own words.
+function ipv6Check(name: CheckedName, admin: boolean, hostName?: string): CheckResult | undefined {
+  const { next } = ipv6Problem(admin, hostName);
+  switch (name.state) {
+    case "not_checked": return undefined;
+    case "no_record": return { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next };
+    default: return {
+      tone: "neutral", label: "Cannot be compared", addressesLead: "DNS gave:", addresses: name.addresses,
+      why: admin
+        ? "This server's recorded public address is IPv6, and websites are served over IPv4 only, so the panel cannot tell whether this name reaches the website here."
+        : `${hostLabelStart(hostName)} has not set this server's IPv4 address, so the panel cannot tell whether this name reaches the website here.`,
+      next,
+    };
+  }
+}
+
+// admin: the reader runs this server. Anyone else is a customer: a lookup
+// this server could not make is for its host, by name when the admin set
+// one. A record is the domain owner's to change, so that step is the same
+// for both. pointTo: the address the server compared with (the check's
+// point_to); with an A record, a name's AAAA record gets its own words
+// (aaaaWords); with an AAAA one, the panel cannot compare (ipv6Check).
+export function checkResult(name: CheckedName, admin: boolean, hostName?: string, pointTo?: PointTo): CheckResult {
+  const ipv6 = pointTo?.type === "AAAA" ? ipv6Check(name, admin, hostName) : undefined;
+  if (ipv6) return ipv6;
+  switch (name.state) {
+    case "points_here": return { tone: "success", label: "Points here", addressesLead: "", addresses: [], why: "", next: "" };
+    case "partly_here": return { tone: "warning", label: "Points here and somewhere else", addressesLead: "DNS gave:", addresses: name.addresses,
+      ...(aaaaWords(name, pointTo) ?? { why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." }) };
+    case "points_elsewhere": return { tone: "warning", label: "Points somewhere else", addressesLead: "DNS gave:", addresses: name.addresses,
+      ...(aaaaWords(name, pointTo) ?? { why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." }) };
+    case "no_record": return { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next: "Add the record shown above." };
+    case "not_checked": return {
+      tone: "neutral", label: "Could not be checked", addressesLead: "DNS gave:", addresses: name.addresses,
+      why: name.problem === "timeout" ? "DNS did not answer within a few seconds." : "This server could not look the name up.",
+      next: admin
+        ? "Check again in a minute. If it keeps failing, check that this server can look up names: its DNS servers are set in /etc/resolv.conf."
+        : `Check again in a minute. If it keeps failing, contact ${hostLabel(hostName)}.`,
+      technical: name.technical,
+    };
+  }
+}
+
+// What the screen reader hears when a check ends, in the card's order, by
+// the labels the record lines show (pointTo: the check's point_to).
+export function checkSummary(names: readonly CheckedName[], pointTo?: PointTo): string {
+  return `Checked just now from this server. ${names.map((name) => `${name.name}: ${checkResult(name, true, undefined, pointTo).label}.`).join(" ")}`;
+}
+
+// The line under the button: where and when the check was made. time is
+// already in the reader's words (formatDateTime).
+export const checkedWhen = (time: string) => `Checked from this server at ${time}.`;
+
+// What a check right after a change means: DNS can take hours to agree.
+export function checkTiming(names: readonly CheckedName[]): string {
+  return names.every((name) => name.state === "points_here")
+    ? "This is what DNS tells this server. Other places can see an older answer for a few hours after a change."
+    : "A change can take a few hours to be seen everywhere, so “not yet” right after a change is normal. Check again later.";
+}
+
+// Said when the answer leaves out a name the card lists: the website's
+// domains changed after the page read them.
+export const checkNamesChanged = "This website's domains changed after the page read them. Reload the page, then check again.";
 
 // ---- Reading the server's answer ----------------------------------------------
 
 const ipv4 = /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/;
 const ipv6 = /^[0-9a-f:]{2,39}$/;
+
+// An address as the server writes one (Go's netip): IPv4 in dotted
+// decimal, or IPv6 in lowercase hex with colons and no zone.
+export const validAddress = (address: string): boolean => ipv4.test(address) || (ipv6.test(address) && address.includes(":") && !address.includes(":::"));
 
 // point_to as the API sends it (WebsitePointTo), or undefined when it is
 // not in that form.
@@ -147,6 +496,6 @@ export function parsePointTo(v: unknown): PointTo | undefined {
   const { type, address } = v as Record<string, unknown>;
   if (typeof address !== "string" || Object.keys(v).length !== 2) return undefined;
   if (type === "A" && ipv4.test(address)) return { type, address };
-  if (type === "AAAA" && ipv6.test(address) && address.includes(":") && !address.includes(":::")) return { type, address };
+  if (type === "AAAA" && !ipv4.test(address) && validAddress(address)) return { type, address };
   return undefined;
 }

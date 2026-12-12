@@ -80,6 +80,10 @@ func size(n uint64) string {
 type Website struct {
 	ID     string
 	Domain string
+	// Suspended: its certificate is not renewed on purpose (the account
+	// service renews an active website's only), but the nightly backup
+	// still backs it up (sitebackups' liveSites).
+	Suspended bool
 	// CertificateEnds is when the certificate in force ends; zero when the
 	// website has none (no certificate is not this check's finding: the
 	// Domains tab says why one is missing).
@@ -102,8 +106,8 @@ type Jobs interface {
 }
 
 // AccountWebsites lists the websites as the Websites page does: a hosting
-// account a kept wizard job made, and only an active one: a suspended
-// website is not renewed or backed up on purpose.
+// account a kept wizard job made, active or suspended. A suspended website
+// is still backed up each night; only its certificate is left to end.
 type AccountWebsites struct {
 	Accounts Accounts
 	Jobs     Jobs
@@ -125,10 +129,10 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 	}
 	var out []Website
 	for _, a := range accounts {
-		if !made[a.ID] || a.State != "active" {
+		if !made[a.ID] || a.State != "active" && a.State != "suspended" {
 			continue
 		}
-		w := Website{ID: a.ID, Domain: a.Domain}
+		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended"}
 		if a.Certificate.NotAfter > 0 {
 			w.CertificateEnds = time.Unix(a.Certificate.NotAfter, 0).UTC()
 		}
@@ -156,7 +160,7 @@ func (c CertificateCheck) Run(ctx context.Context, now time.Time) ([]Finding, er
 	}
 	var out []Finding
 	for _, w := range sites {
-		if w.CertificateEnds.IsZero() || w.CertificateEnds.Sub(now) > CertificateDays*24*time.Hour {
+		if w.Suspended || w.CertificateEnds.IsZero() || w.CertificateEnds.Sub(now) > CertificateDays*24*time.Hour {
 			continue
 		}
 		day := w.CertificateEnds.Format("2 January 2006")
@@ -189,7 +193,8 @@ type Backups interface {
 	Site(id string) sitebackups.Site
 }
 
-// BackupCheck finds each website whose last backup failed.
+// BackupCheck finds each website whose last backup failed, a suspended one
+// too: the nightly backup backs it up.
 type BackupCheck struct {
 	Websites Websites
 	Backups  Backups

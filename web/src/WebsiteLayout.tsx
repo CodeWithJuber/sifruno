@@ -2,6 +2,7 @@ import { createContext, Suspense, useContext, useEffect, useId, useRef, useState
 import type { ReactNode, Ref } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, CircleAlert, Eye, LoaderCircle, Mail } from "lucide-react";
+import { CopyButton } from "@/BackupParts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,6 +49,7 @@ import "./website-tabs.css";
 
 interface Website {
   site: WebsiteDetail;
+  siteStale: boolean;
   usage?: WebsiteUsage;
   usageFailed: boolean;
   backups?: SiteBackups;
@@ -146,7 +148,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   const site = w.site;
   const shown = w.sections.some((t) => t.id === tab);
-  const website: Website = { site, usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
+  const website: Website = { site, siteStale: Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
@@ -411,8 +413,11 @@ export function WebsiteOverviewTab() {
 // folded away under Technical details. A WordPress website's facts end with
 // its own email, which may not arrive (WordPressEmail).
 function DetailsSection() {
-  const { site, usage } = useWebsiteContext();
+  const { site, siteStale, usage } = useWebsiteContext();
   const { viewer } = useShell();
+  // WHMCS links a service by account ID. A partly deleted website still has
+  // the old ID, as can the last successful read after a failed refresh.
+  const showAccountId = viewer.session?.role === "admin" && !viewer.restricted && !siteStale && site.state !== "partly_deleted";
   const ids = useId();
   const fact = "text-muted-foreground", value = "text-foreground";
   return <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-heading`}>
@@ -441,6 +446,13 @@ function DetailsSection() {
         </>}
         {viewer.restricted && <><dt className={fact}>Hosting account</dt><dd className={value}><code>{site.username}</code></dd></>}
         <dt className={fact}>Created</dt><dd className={value} data-testid="website-created">{dateLabel(site.created_at)}</dd>
+        {showAccountId && <>
+          <dt className={`${fact} max-sm:col-span-2 sm:self-center`}>Account ID</dt>
+          <dd className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 max-sm:col-span-2 ${value}`}>
+            <code dir="ltr" translate="no" className="select-all wrap-anywhere max-sm:text-xs" data-testid="website-account-id">{site.account_id}</code>
+            <CopyButton key={site.account_id} text={site.account_id} label="Copy account ID" testId="copy-account-id" />
+          </dd>
+        </>}
       </dl>
     </details>
   </section>;

@@ -140,9 +140,11 @@ func TestOtherSourcesNeverLock(t *testing.T) {
 			t.Errorf("%+v is locked", s)
 		}
 	}
-	c := classifier{root: true}
-	if _, why, s := c.convertPHP("php_admin_value", []string{"memory_limit", "256M"}, scope{}); s != nil || why == "" {
-		t.Fatalf("a .htaccess php_admin_value carried: %+v", s)
+	for _, root := range []bool{true, false} {
+		c := classifier{root: root, file: "wp-admin/.htaccess", urlPath: "/wp-admin/"}
+		if h, why, s, l := c.convertPHP("php_admin_value", []string{"memory_limit", "256M"}, scope{}); h != "" || s != nil || l != nil || why == "" {
+			t.Fatalf("a .htaccess php_admin_value carried (root %v): %q %+v %+v", root, h, s, l)
+		}
 	}
 }
 

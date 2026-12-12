@@ -723,3 +723,30 @@ func TestLiveRulesAreBounded(t *testing.T) {
 		t.Fatalf("%d refusals, %d rules", len(got.Refused), len(got.Rules))
 	}
 }
+
+// The root .htaccess's carried PHP lines stand in RootLines too, each with
+// its <IfModule> sections, so a move from another server can judge them
+// as its old Apache read them; the folders' stay in FolderLines, and
+// PHPSettings, which ConvertSite and a move from cPanel carry, is as
+// before: the later line wins. A site that is not Native carries none.
+func TestConvertSiteKeepsTheRootPHPLines(t *testing.T) {
+	root := "php_value max_input_vars 3001\n<IfModule mod_php7.c>\n  php_value max_input_vars 3002\n</IfModule>\nphp_flag display_errors on\nphp_value foo_bar 1\n"
+	got := ConvertSite(siteOf(map[string]string{".htaccess": strings.Replace(root, "php_value foo_bar 1\n", "", 1), "sub/.htaccess": "php_value memory_limit 64M\n"}))
+	want := []FolderPHPLine{
+		{Path: "/", File: ".htaccess", Line: 1, Directive: "php_value", Name: "max_input_vars", Value: "3001"},
+		{Path: "/", File: ".htaccess", Line: 3, Directive: "php_value", Name: "max_input_vars", Value: "3002", Modules: []string{"mod_php7.c"}},
+		{Path: "/", File: ".htaccess", Line: 5, Directive: "php_flag", Name: "display_errors", Value: "on"},
+	}
+	if !got.Native || !reflect.DeepEqual(got.RootLines, want) {
+		t.Fatalf("root lines\n%+v\nwant\n%+v", got.RootLines, want)
+	}
+	if len(got.FolderLines) != 1 || got.FolderLines[0].Path != "/sub/" {
+		t.Errorf("folder lines %+v", got.FolderLines)
+	}
+	if s := got.PHPSettings; len(s) != 2 || s[0].Value != "3002" || s[0].Line != 3 || s[1].Name != "display_errors" {
+		t.Errorf("settings %+v", s)
+	}
+	if got := ConvertSite(siteOf(map[string]string{".htaccess": root})); got.Native || got.RootLines != nil || got.PHPSettings != nil {
+		t.Errorf("not Native: %+v", got)
+	}
+}

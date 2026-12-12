@@ -175,10 +175,103 @@
 
 ### Fixed
 
+- On Move a website here, Mark ready, Accept and Compare again no longer
+  get lost when they are pressed while the move is still running its last
+  steps (comparing the copy, or removing its key from the old server).
+  The move saves "copied" before those steps end and used to write its
+  older record over the action: the page said ready or accepted, and on
+  the next read the cutover gate was back to open or closed and the DNS
+  records were gone. A website deleted during those steps came back in
+  Websites the same way. Now the panel refuses the three actions while
+  the move's steps still run, says that nothing was changed and to wait
+  until every step has ended, and keeps a delete's marks. Two actions
+  pressed together no longer drop each other's change, and pressing
+  Compare again twice starts one comparison. Mark ready waits for a
+  running comparison, whose result decides whether the gate stays open.
+
 - The SFTP guide on a website's Files tab no longer tells an admin to
   use "the port your host gave you". Its app steps now say, to every
   reader, to type another port only if this server's SSH uses one; the
   Port line above them still says who to ask.
+
+- Moves from Apache: a website whose folder or names use a
+  `${VARIABLE}` set by a `Define` in a file the move does not read now
+  moves with the value Apache itself prints in `httpd -S`, where nothing
+  Apache reads later can change it. Where that is not certain, the
+  plan's note says what Apache printed and why the move did not take it.
+  `Define NAME ""` now counts as no value, as it does in Apache.
+- Moves: a `php_value` or `php_flag` line in a folder's `.htaccess` no
+  longer keeps a website off OpenLiteSpeed. A move from
+  another Linux server carries it into that folder's own PHP settings
+  where the old server's PHP module applied it, merged with the virtual
+  host's lines in Apache's order. Where it did nothing on the old server
+  (PHP-FPM, another PHP version's `<IfModule>`), or gave Apache's
+  "Invalid command" error, the plan says so and carries nothing. A move
+  from cPanel names each such file in its plan, because the move does not
+  read which PHP handler ran the website.
+- Moves: a folder's `.htaccess` PHP lines carry only where the old
+  server's Apache read them. A move from another Linux server reads
+  Apache's `AllowOverride` and `AllowOverrideList` for each folder. Where
+  `AllowOverride None` held, Apache never read the file, so nothing from
+  it carries and the plan says why; if the file holds other rules, the
+  plan warns that the copy would apply them. Where the file was read but
+  `Options` was not allowed, Apache answered that folder with an error,
+  and the plan warns. Where Sifruno cannot tell, the lines carry as
+  before, with a note.
+
+- Moves: the root `.htaccess`'s `php_value` and `php_flag` lines are
+  judged as a folder's are. A move from another Linux server used to
+  carry them always. Now they carry only where the old server's Apache
+  read the file, let it hold them, and applied them through mod_php.
+  Under PHP-FPM, inside an `<IfModule>` for another PHP version's
+  module, or where `AllowOverride` kept Apache from reading them, they
+  carry nothing and the plan says why. Where Apache answered the website
+  with an error because of such a line, the plan warns. Where Sifruno
+  cannot tell (an unknown PHP handler, a module list it could not
+  read), they carry as before, with a note. A move from cPanel is
+  unchanged.
+
+- Moves from another Linux server: the plan now warns about a folder's
+  or the website's `.htaccess` whose other rules the old server's
+  Apache did not let it hold. Examples are a `RewriteRule` under
+  `AllowOverride AuthConfig`, and an `ExpiresActive` line where
+  mod_expires was not loaded. Apache answered that folder with 500,
+  and the copy applies the rules. A line that `Nonfatal` made Apache
+  skip did nothing there, and gets a warning too. Each warning names
+  the line and the `AllowOverride` line that held, and asks for a
+  check before cutover. What the move carries is unchanged.
+
+- Certificate renewal no longer orders a certificate for a website the
+  web server does not serve (its PHP is off or its folder was changed).
+  Such an order ended in a refused install and held the website back a
+  week; the panel now logs once why it waits, and renews at the first
+  check after the website is served again.
+
+- An alias the certificate authority refuses (a CAA record for another
+  authority, a name it will not issue for) no longer lets the website's
+  own certificate run out. When a renewal for the domain and its aliases
+  fails for any reason other than a rate limit, a refused install or no
+  answer from the authority, the panel asks for the main domain alone
+  and logs which alias stopped it.
+
+- Resuming a suspended website on its page asks for its certificate at
+  once, instead of waiting up to 12 hours for the next renewal check.
+
+- Resuming an account on the Hosting accounts screen now asks for its
+  website's certificate at once, as resuming the website on its own page
+  does. A suspend, an account that is already active and a change that
+  failed ask for nothing.
+
+- When a website's alias stops the certificate order for all of its
+  domains (a CAA record for another authority, a name the authority
+  refuses, a validation that fails), the panel leaves that alias out of
+  the certificate for a day instead of failing an order at every check.
+  After the day it asks for all of the domains again once, or at once if
+  the website's aliases change. The main domain keeps renewing, and an
+  alias the installed certificate still names keeps https until that
+  certificate is due. The log says which alias is left out, why and until
+  when. The list is kept in its own file, `certificates-left-out.json`,
+  so older panels still read `certificates.json` after a downgrade.
 
 ## [0.2.0] - 2026-12-12
 

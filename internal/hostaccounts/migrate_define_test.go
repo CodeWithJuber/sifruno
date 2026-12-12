@@ -86,3 +86,64 @@ func TestServerPlanCarriesPHPLinesInADirectoryNamedByAVariable(t *testing.T) {
 		}
 	}
 }
+
+// A site whose DocumentRoot is ${DOCROOT}, set in a file outside the
+// folders the move reads (/opt/site/defines.conf), which Apache reads
+// before the sites: the walk through the files Sifruno read does not know
+// the value, and httpd -S, whose answer the listing of the virtual hosts
+// already is, prints the table of Define variables Apache holds once it
+// has read its whole configuration. Nothing Apache read after the virtual
+// host changes DOCROOT, so the plan takes the table's value and moves the
+// site from /var/www/blog, carrying the PHP line of the <Directory> for it.
+// An answer without the table plans as before: the folder is not known.
+func TestServerPlanTakesADefineVariableFromHttpdS(t *testing.T) {
+	const defines = "/opt/site/defines.conf"
+	vhost := "<VirtualHost *:443>\n" +
+		"    ServerName blog.example.test\n" +
+		"    DocumentRoot ${DOCROOT}\n" +
+		"    <Directory ${DOCROOT}>\n" +
+		"        php_value memory_limit 512M\n" +
+		"    </Directory>\n" +
+		"</VirtualHost>\n"
+	plan := func(t *testing.T, table string) (MigrationPlan, error) {
+		t.Helper()
+		s, f, m := serverMigrate(t)
+		apacheOnly(t, f, debianBlogConf, vhost)
+		f.answers[sitesource.ApacheVhostsCommand] = "VirtualHost configuration:\n" + f.answers[sitesource.ApacheVhostsCommand] +
+			"ServerRoot: \"/etc/apache2\"\nMain DocumentRoot: \"/var/www/html\"\n" + table + "User: name=\"www-data\" id=33\nGroup: name=\"www-data\" id=33\n"
+		list := "Included configuration files:\n  (*) " + debianApacheConf + "\n    (1) /etc/apache2/mods-enabled/php8.3.load\n    (2) /etc/apache2/mods-enabled/php8.3.conf\n    (3) " + defines + "\n    (4) " + debianBlogConf + "\n"
+		inc, err := sitesource.ParseApacheIncludes([]byte(list))
+		if err != nil {
+			t.Fatal(err)
+		}
+		command, _ := inc.FilesCommand()
+		if strings.Contains(command, defines) {
+			t.Fatalf("the move reads %s: %s", defines, command)
+		}
+		f.answers[sitesource.ApacheIncludesCommand] = list
+		enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+		f.answers[command] = "== " + debianApacheConf + "\n" + enc("IncludeOptional mods-enabled/*.load\nIncludeOptional mods-enabled/*.conf\nInclude "+defines+"\nIncludeOptional sites-enabled/*.conf\n") + "\n" +
+			"== /etc/apache2/mods-enabled/php8.3.load\n" + enc("LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so\n") + "\n" +
+			"== /etc/apache2/mods-enabled/php8.3.conf\n" + enc("<FilesMatch \".+\\.ph(?:ar|p|tml)$\">\n    SetHandler application/x-httpd-php\n</FilesMatch>\n") + "\n" +
+			"== " + debianBlogConf + "\n" + enc(vhost) + "\n"
+		f.answers[sitesource.ApacheModulesCommand] = "Loaded Modules:\n core_module (static)\n so_module (static)\n mpm_prefork_module (shared)\n php_module (shared)\n"
+		f.site = scannedSite(t, map[string]string{"index.php": "<?php echo 1;\n"})
+		return s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	}
+
+	p, err := plan(t, "Define: DUMP_VHOSTS\nDefine: DUMP_RUN_CFG\nDefine: DOCROOT=/var/www/blog\n")
+	if err != nil || p.Site == nil || p.Site.Server != "apache" || p.Site.DocRoot != "/var/www/blog" || !p.Site.Movable || len(p.Site.Refused) != 0 {
+		t.Fatalf("plan = %+v %v", p.Site, err)
+	}
+	if len(p.Converted) != 1 || p.Converted[0].Path != "memory_limit" || p.Converted[0].Rule != "PHP setting 512M" {
+		t.Errorf("converted %+v", p.Converted)
+	}
+	if notes := notesText(p.NotCarried); strings.Contains(notes, "DOCROOT") {
+		t.Errorf("not carried:\n%s", notes)
+	}
+
+	p, err = plan(t, "")
+	if err != nil || p.Site == nil || p.Site.DocRoot != "${DOCROOT}" || p.Site.Movable {
+		t.Fatalf("without the table: plan = %+v %v", p.Site, err)
+	}
+}

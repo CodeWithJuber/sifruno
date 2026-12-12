@@ -155,6 +155,13 @@ func (b *filesBroker) ExtractArchive(_ context.Context, id string, in hostaccoun
 	}
 	return *a.Extract, nil
 }
+func (b *filesBroker) CompressFiles(_ context.Context, id string, in hostaccounts.FileCompressInput, actor string) (hostaccounts.FileCompress, error) {
+	a, _, err := b.serve(id, actor, sitefiles.Request{Op: sitefiles.OpCompress, Path: in.Path, To: in.To, Names: in.Names}, nil)
+	if err != nil {
+		return hostaccounts.FileCompress{}, err
+	}
+	return *a.Compress, nil
+}
 func (b *filesBroker) entry(id, actor string, req sitefiles.Request) (hostaccounts.FileEntry, error) {
 	a, _, err := b.serve(id, actor, req, nil)
 	if err != nil {

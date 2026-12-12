@@ -64,6 +64,11 @@ type FileList struct {
 // files and folders it put in place, and the entries it skipped.
 type FileExtract = sitefiles.ExtractResult
 
+// FileCompress says what a compress did (sitefiles.CompressResult): the
+// files and folders in the new .zip, their bytes, the .zip's size, and the
+// names it left out.
+type FileCompress = sitefiles.CompressResult
+
 // FileText is a text file the editor opened: at most sitefiles.MaxTextBytes
 // of UTF-8 with no NUL byte.
 type FileText struct {
@@ -97,6 +102,18 @@ type FileExtractInput struct {
 	Path      string `json:"path"`
 	To        string `json:"to"`
 	Overwrite bool   `json:"overwrite"`
+}
+
+// FileCompressInput packs into a new .zip at To, which must end in ".zip"
+// and must not be there yet: without Names, the folder at Path, with To in
+// the folder that holds it; with Names, those names in the folder at Path
+// (each one name, at most sitefiles.MaxCompressNames), with To in that
+// folder. Links, devices, pipes, sockets and the home's locked folder are
+// left out and counted.
+type FileCompressInput struct {
+	Path  string   `json:"path"`
+	Names []string `json:"names"`
+	To    string   `json:"to"`
 }
 
 // ErrFileFailed is a file operation the helper refused or could not do.
@@ -136,6 +153,10 @@ type FilesService interface {
 	// folders only, never a link or a special bit; a failure leaves
 	// nothing (sitefiles' extract).
 	ExtractArchive(ctx context.Context, id string, in FileExtractInput, actor string) (FileExtract, error)
+	// CompressFiles packs a folder, or names ticked in one, into a new .zip
+	// as the site's user: files and folders only, never a link's target;
+	// a failure leaves nothing (sitefiles' compress).
+	CompressFiles(ctx context.Context, id string, in FileCompressInput, actor string) (FileCompress, error)
 }
 
 // fileWrites are the operations that change the tenant's files: refused

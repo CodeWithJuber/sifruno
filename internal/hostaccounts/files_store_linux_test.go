@@ -944,3 +944,80 @@ func TestFilesCompressAsksNoWake(t *testing.T) {
 		t.Fatalf("a compress asked for %d wakes", wakes)
 	}
 }
+
+// TestFilesCompressClient: the client sends exactly compress's keys, names
+// as a list even when none are ticked, waits on its long limit, and passes
+// on only counts that check.
+func TestFilesCompressClient(t *testing.T) {
+	s, _ := webStore(t)
+	a := createFixture(t, s)
+	compressFixture(t, a.Home)
+	c := brokerClient(t, s)
+	ctx := context.Background()
+	got, err := c.CompressFiles(ctx, a.ID, FileCompressInput{Path: "public_html/blog", To: "public_html/blog.zip"}, "test operator")
+	if err != nil || got.Files != 2 || got.Folders != 1 || got.Bytes != 19 || got.Links != 1 {
+		t.Fatalf("compress %+v %v", got, err)
+	}
+	_, err = c.CompressFiles(ctx, a.ID, FileCompressInput{Path: "public_html/blog", To: "public_html/blog.zip"}, "test operator")
+	fileError(t, err, sitefiles.ErrExists)
+	got, err = c.CompressFiles(ctx, a.ID, FileCompressInput{Path: "public_html/blog", Names: []string{"css"}, To: "public_html/blog/css.zip"}, "test operator")
+	if err != nil || got != (FileCompress{Files: 1, Folders: 1, Bytes: 6, Size: got.Size}) || got.Size < sitefiles.EmptyZipBytes {
+		t.Fatalf("compress of ticked names %+v %v", got, err)
+	}
+	// The most names a compress takes, of the characters JSON makes
+	// longest, fit the client's bound and the broker's.
+	var names []string
+	for i := range sitefiles.MaxCompressNames {
+		names = append(names, strings.Repeat("<", sitefiles.MaxCompressNameBytes/sitefiles.MaxCompressNames-4)+strconv.Itoa(1000+i))
+	}
+	_, err = c.CompressFiles(ctx, a.ID, FileCompressInput{Path: "public_html", Names: names, To: "public_html/many.zip"}, strings.Repeat("<", 120))
+	fileError(t, err, sitefiles.ErrNotFound)
+
+	id := strings.Repeat("a", 32)
+	for name, in := range map[string]FileCompressInput{
+		"not a zip":          {Path: "public_html/blog", To: "public_html/blog.tar"},
+		"not beside it":      {Path: "public_html/blog", To: "blog.zip"},
+		"outside":            {Path: "public_html/blog", To: "../blog.zip"},
+		"a path as a name":   {Path: "public_html", Names: []string{"blog/css"}, To: "public_html/a.zip"},
+		"the zip's own name": {Path: "public_html", Names: []string{"a.zip"}, To: "public_html/a.zip"},
+		"the home":           {Path: "", To: "home.zip"},
+	} {
+		if _, err := c.CompressFiles(ctx, id, in, "operator"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var sent string
+	answer := func(body string) *client {
+		h := &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+			b, _ := io.ReadAll(r.Body)
+			sent = string(b)
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1, Request: r}, nil
+		})}
+		// Only the long client answers: a compress may run 15 minutes.
+		return &client{configured: true, long: h}
+	}
+	ok := `{"files":1,"folders":0,"bytes":1,"size":120,"links":0,"special":0,"locked":0,"unusable":0}`
+	if got, err := answer(ok).CompressFiles(ctx, id, FileCompressInput{Path: "a", To: "a.zip"}, "op"); err != nil || got.Files != 1 || got.Size != 120 {
+		t.Fatalf("a good answer: %+v %v", got, err)
+	}
+	if sent != `{"input":{"names":[],"path":"a","to":"a.zip"},"actor":"op"}` {
+		t.Fatalf("sent %s", sent)
+	}
+	if _, err := answer(ok).CompressFiles(ctx, id, FileCompressInput{Path: "a", Names: []string{"b", "c"}, To: "a/x.zip"}, "op"); err != nil {
+		t.Fatal(err)
+	}
+	if sent != `{"input":{"names":["b","c"],"path":"a","to":"a/x.zip"},"actor":"op"}` {
+		t.Fatalf("sent %s", sent)
+	}
+	for _, bad := range []string{
+		`{"files":-1,"folders":0,"bytes":1,"size":120,"links":0,"special":0,"locked":0,"unusable":0}`,
+		`{"files":1,"folders":0,"bytes":1,"size":12,"links":0,"special":0,"locked":0,"unusable":0}`,
+		`{"files":1,"folders":0,"bytes":1,"size":120,"links":0,"special":0,"locked":1,"unusable":0}`,
+		`{"files":1,"folders":0,"bytes":1,"size":120,"links":0,"special":0,"locked":0,"unusable":0,"extra":1}`,
+		`{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}`,
+	} {
+		if _, err := answer(bad).CompressFiles(ctx, id, FileCompressInput{Path: "a", To: "a.zip"}, "op"); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}

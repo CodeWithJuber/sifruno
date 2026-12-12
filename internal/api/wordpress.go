@@ -9,7 +9,6 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,8 +19,7 @@ import (
 	"sifruno/internal/wizard"
 )
 
-// WordPressCreateBody is the wizard's request. The middleware has already
-// checked that it holds exactly these keys, each once, each a string.
+// WordPressCreateBody is the wizard's request for a WordPress site.
 type WordPressCreateBody struct {
 	Domain        string `json:"domain" maxLength:"253" doc:"Lowercase domain name, such as example.com."`
 	Title         string `json:"title" maxLength:"200" doc:"Site title, 1 to 200 bytes."`
@@ -29,19 +27,19 @@ type WordPressCreateBody struct {
 	AdminEmail    string `json:"admin_email" maxLength:"100" doc:"WordPress admin email, a plain address."`
 	AdminPassword string `json:"admin_password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"WordPress admin password. Held only in memory, never stored or returned; the job drops its reference when it ends, after the install step or after undoing a failed job."`
 	PHPVersion    string `json:"php_version" enum:"8.1,8.2,8.3,8.4" doc:"PHP version for the site."`
+	QuotaMiB      int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB."`
 }
 
 type wordpressCreateInput struct{ Body WordPressCreateBody }
 
 // PHPSiteCreateBody is the wizard's request for a PHP site: an empty site
 // with its own PHP version, a placeholder page and, if asked, a database.
-// The middleware has already checked that it holds only these keys, each
-// once, each a string.
 type PHPSiteCreateBody struct {
 	Domain           string `json:"domain" maxLength:"253" doc:"Lowercase domain name, such as example.com."`
 	PHPVersion       string `json:"php_version" enum:"8.1,8.2,8.3,8.4" doc:"PHP version for the site."`
 	Database         string `json:"database" enum:"none,create" doc:"create also makes a database and its user, both named <username>_wp, with every privilege on that database."`
 	DatabasePassword string `json:"database_password" maxLength:"128" format:"password" writeOnly:"true" doc:"The database user's password when database is create: 12 to 128 bytes, no control characters, no space at the start or end. Empty or left out otherwise. Held only in memory, never stored or returned."`
+	QuotaMiB         int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB."`
 }
 
 type phpSiteCreateInput struct{ Body PHPSiteCreateBody }
@@ -63,14 +61,17 @@ const wizardUnavailable = "Website creation is not set up on this server"
 // contract spells them and in its order: the wizard's request, and the site
 // page's changes by action. A key is text unless it is whole or a flag.
 type wizardField struct {
-	name  string
-	whole bool // a whole number, as a revision is
-	flag  bool // true or false, as a switch is
+	name          string
+	whole         bool // a whole number, as a revision is
+	flag          bool // true or false, as a switch is
+	optionalLimit bool // a positive integer with a default only when omitted
 }
 
+var createQuota = wizardField{name: "quota_mib", whole: true, optionalLimit: true}
+
 var wizardFields = map[string][]wizardField{
-	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}},
-	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}},
+	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}, createQuota},
+	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}, createQuota},
 	"php":       {{name: "php_version"}, {name: "expected_revision", whole: true}},
 	"disk":      {{name: "quota_mib", whole: true}, {name: "expected_revision", whole: true}},
 	"state":     {{name: "state"}, {name: "expected_revision", whole: true}, {name: "reason"}},
@@ -153,7 +154,7 @@ func registerWizard(a huma.API, o Options) {
 		if panelHost(o.PanelHosts, b.Domain) {
 			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
 		}
-		job, err := runner.Start(ctx, wizard.Input{Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion}, siteActor(ctx))
+		job, err := runner.Start(ctx, wizard.Input{Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
 		b.AdminPassword = ""
 		if err != nil {
 			return nil, wizardError(err)
@@ -182,7 +183,7 @@ func registerWizard(a huma.API, o Options) {
 		default:
 			return nil, huma.Error422UnprocessableEntity("database must be none or create.")
 		}
-		job, err := runner.Start(ctx, wizard.Input{Kind: wizard.KindPHP, Domain: b.Domain, PHPVersion: b.PHPVersion, Database: database, DBPassword: b.DatabasePassword}, siteActor(ctx))
+		job, err := runner.Start(ctx, wizard.Input{Kind: wizard.KindPHP, Domain: b.Domain, PHPVersion: b.PHPVersion, Database: database, DBPassword: b.DatabasePassword, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
 		b.DatabasePassword = ""
 		if err != nil {
 			return nil, wizardError(err)
@@ -230,8 +231,7 @@ func prepareWizardJSON(w http.ResponseWriter, r *http.Request) bool {
 
 // prepareStrictJSON bounds and checks a POST body before Huma decodes it:
 // JSON content type, at most 4 KiB, one object holding only the request's
-// own fields, each once, each a string or, for a revision, a whole number,
-// or for a switch, true or false.
+// own fields, each once, each a string, a whole number or a boolean as declared.
 // Go's decoder would accept a key in another case, so keys are compared
 // exactly. Nothing from the body is echoed back.
 func prepareStrictJSON(w http.ResponseWriter, r *http.Request, fields []wizardField) bool {
@@ -241,11 +241,9 @@ func prepareStrictJSON(w http.ResponseWriter, r *http.Request, fields []wizardFi
 // prepareStrictJSONWithin is prepareStrictJSON with its own size bound,
 // for a body that carries a file's text.
 func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wizardField, limit int64) bool {
-	names := make([]string, len(fields))
-	whole, flag := map[string]bool{}, map[string]bool{}
-	for i, f := range fields {
-		names[i] = f.name
-		whole[f.name], flag[f.name] = f.whole, f.flag
+	allowed := make(map[string]wizardField, len(fields))
+	for _, field := range fields {
+		allowed[field.name] = field
 	}
 	ct, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || ct != "application/json" || (params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
@@ -286,12 +284,9 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 			operator.WriteError(w, 400, "invalid_request", "The request must be one JSON object.")
 			return false
 		}
-		if !slices.Contains(names, key) {
-			only := strings.Join(names, "")
-			if n := len(names); n > 1 {
-				only = strings.Join(names[:n-1], ", ") + " and " + names[n-1]
-			}
-			operator.WriteError(w, 422, "invalid_request", "The request has a field this form does not use. Send only "+only+".")
+		field, ok := allowed[key]
+		if !ok {
+			operator.WriteError(w, 422, "invalid_request", "The request has a field this form does not use. Send only "+wizardFieldNames(fields)+".")
 			return false
 		}
 		if seen[key] {
@@ -305,18 +300,26 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 			return false
 		}
 		v := bytes.TrimSpace(value)
-		if flag[key] {
+		if field.flag {
 			if string(v) != "true" && string(v) != "false" {
 				operator.WriteError(w, 422, "invalid_request", key+" must be true or false.")
 				return false
 			}
 			continue
 		}
-		if whole[key] && !wholeNumber.Match(v) {
+		if field.whole && !wholeNumber.Match(v) {
 			operator.WriteError(w, 422, "invalid_request", key+" must be a whole number.")
 			return false
 		}
-		if !whole[key] && (len(v) == 0 || v[0] != '"') {
+		if field.optionalLimit {
+			// Huma fills in a default for zero and can echo the request on
+			// integer overflow. Refuse both before it decodes the body.
+			if limit, err := strconv.Atoi(string(v)); err != nil || limit <= 0 {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a positive whole number.")
+				return false
+			}
+		}
+		if !field.whole && (len(v) == 0 || v[0] != '"') {
 			operator.WriteError(w, 422, "invalid_request", key+" must be text.")
 			return false
 		}
@@ -324,4 +327,23 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	r.ContentLength = int64(len(raw))
 	return true
+}
+
+func wizardFieldNames(fields []wizardField) string {
+	var names, optional []string
+	for _, field := range fields {
+		if field.optionalLimit {
+			optional = append(optional, field.name)
+		} else {
+			names = append(names, field.name)
+		}
+	}
+	only := strings.Join(names, "")
+	if n := len(names); n > 1 {
+		only = strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	if len(optional) > 0 {
+		only += ", optionally with " + strings.Join(optional, ", ")
+	}
+	return only
 }

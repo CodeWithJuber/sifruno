@@ -26,7 +26,7 @@ import { certificatesOffOn } from "@/lib/dns-help";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
-import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
+import type { Website, WebsiteSuspension } from "@/lib/websites-api";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
   websiteListFilter, websiteListSearch, websitesCountText, websiteStatusOptions,
@@ -42,9 +42,9 @@ import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
 import { useSiteActions } from "@/websites/use-site-actions";
-import type { SiteAction } from "@/websites/use-site-actions";
+import type { SiteAction, SiteActionsProps } from "@/websites/use-site-actions";
 import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
-import type { Announcer, Problem } from "@/websites/state";
+import type { Problem } from "@/websites/state";
 import { DiskMeter, trafficText } from "./SiteTools";
 // The busy ring a working button shows, as on the wizard's screens.
 import "./new-website.css";
@@ -698,10 +698,9 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
 // The Settings tab: PHP version, PHP settings, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
-export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
-  site: WebsiteDetail; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announcer: Announcer;
-}) {
-  const s = useSiteActions({ site, onChanged, onDeleted, onReload, announcer });
+export function SiteActions(props: SiteActionsProps) {
+  const { site, onPatch, onReload, announcer } = props;
+  const s = useSiteActions(props);
   const { viewer } = useShell();
   const hostName = useHostName();
   // Each part shows only when the viewer may use its route.
@@ -726,7 +725,9 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
   // The button that was pressed is gone once the folder is used.
   useEffect(() => { if (s.last === "folder" && !s.folder) folderRef.current?.focus(); }, [s.last, s.folder]);
   const busy = Boolean(s.busy);
-  const outcome = (name: SiteAction) => <Outcome text={s.said(name)} testId="site-action-outcome" />;
+  // A PHP install belongs to the server, so it still applies after the account is gone.
+  const notice = (name: SiteAction) => s.partly && name !== "install" ? "" : s.said(name);
+  const outcome = (name: SiteAction) => <Outcome text={notice(name)} testId="site-action-outcome" />;
   const failed = (name: SiteAction) => {
     const problem = s.failed(name);
     return problem ? <ProblemAlert problem={problem} testId="site-action-problem" retryLabel="Reload this website" onRetry={() => { s.reset(); onReload(); }} /> : null;
@@ -735,7 +736,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
   const canChangeState = site.state === "active" || s.suspended;
 
   return <>
-    {can.folder && (s.folder || s.last === "folder") && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
+    {can.folder && (s.folder || notice("folder")) && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
       <div ref={folderRef} tabIndex={-1} className="flex flex-col gap-3 outline-none" data-testid="site-action-folder" data-kind={s.folder?.kind ?? "done"}>
         {s.folder && <Alert variant="warning" role="region" aria-labelledby={`${ids}-folder-title`} data-testid="site-folder-notice">
           <TriangleAlert aria-hidden="true" />
@@ -786,9 +787,10 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       </details>}
     </section>}
 
-    {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
+    {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
 
-    {can.limits && <LimitsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
+    {/* Discard the account's open form and its outcome when only the database remains. */}
+    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">

@@ -58,7 +58,7 @@ export function ExportDialog({ exp, open, onOpenChange }: { exp: Export; open: b
 export function ExportStatus({ exp, accountId, timezone, restricted = false, hostName }: { exp: Export; accountId: string; timezone: string; restricted?: boolean; hostName?: string }) {
   const data = exp.data;
   const reader = (text: string) => restricted ? serverWordsForCustomer(text, hostName) : text;
-  if (exp.problem && !data) return <ProblemAlert problem={exp.problem} onRetry={exp.reload} testId="export-problem" />;
+  if (exp.problem) return <ProblemAlert problem={exp.problem} onRetry={exp.reload} testId="export-problem" />;
   if (!data) return null;
   const failed = data.state === "failed" && data.problem ? exportFailure(data.problem) : undefined;
   return <div className="flex flex-col gap-3 empty:hidden" data-testid="site-export" data-state={data.state} aria-busy={data.state === "running" || undefined}>

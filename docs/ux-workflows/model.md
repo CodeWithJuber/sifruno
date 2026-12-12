@@ -42,7 +42,7 @@
 | **Hosting account** | Broker record `hostaccounts.Account`: ID, Username, Domain, **Plan (string)**, Home, PublicHTML, State, UID, GID, Revision, Certificate, **Limits**, PlainHTTP, **Web {PHPVersion, QuotaMiB}**, SiteDomains. **There is no owner field.** | (a) The New website or Move wizard, as the step "Create the hosting account", with no plan given. (b) More > Hosting accounts > "New hosting account": username, domain and reason only. (c) WHM API `createacct` (frozen layer). (d) `panelctl accounts create`. | internal/hostaccounts/types.go:55-105, 106-112 ("Plan is reserved package metadata (WHM package name)"); wizard/runner.go:411; api/accounts.go:365-366 (a plan is refused at create); web/src/Accounts.tsx:385, 432-433; whmapi/handlers.go:121-134; cmd/panelctl/accounts.go:48-54 |
 | **Website** | **Not stored as its own record.** It is worked out from a hosting account plus a finished wizard or Move job that names it. API type: account_id, domain, state ("The hosting account's state"), PHP and so on. It has **no customer field and no plan field**. | Only through New website or Move. | api/websites.go:25-52, 30, 473-509 (listWebsites); wizard/job.go:49-51, 509-519; api/websites.go:164 ("...or it was not made with New website.") |
 | **Limits** | `AccountLimits{Processes, MemoryMiB, CPUPercent}` on the hosting account, written to a systemd user-slice drop-in. The default is {100, 1024 MiB, 100 %}. | Settings → Limits calls `POST /api/v1/accounts/{id}/plan` with `limits`. | hostaccounts/limits.go:10-28, 38, 43-50; api/accounts.go:146-155, 292-307; web/src/lib/site-limits.ts |
-| **Disk quota** | `Web.QuotaMiB`, 64 MiB to 1 TiB | Initially 1024 MiB from the wizard, or calculated by `migrationQuota` for a Move. Admins can increase it under Settings → Disk space (F4). Changing PHP preserves the quota. | hostaccounts/web.go:48-51, 63-66; wizard/runner.go:85; wizard/migrate.go:800-806; api/websites.go |
+| **Disk quota** | `Web.QuotaMiB`, 64 MiB to 1 TiB | New website accepts 1024 to 1048576 MiB (default 1024). A Move uses `migrationQuota`. Admins can increase it under Settings → Disk space (F4). Changing PHP preserves the quota. | hostaccounts/web.go; wizard/input.go; wizard/runner.go; wizard/migrate.go; api/websites.go |
 | **Plan / package** | (a) `Account.Plan`, a free string. (b) WHM `packages.json` through hostpkgs, which mirrors cPanel getpkginfo. They are **not linked to each other or to Limits**. | (a) The /plan API. (b) WHM API addpkg and changepackage. changepackage only sets the plan name. | types.go:118-124; hostpkgs/hostpkgs.go:1-5; whmapi/lifecycle.go:97-101, 323-350; whmapi/hostadapter.go:145-183 |
 | **Database** | dbhost `Database{Name, Owner (hosting account), Users}` | Made in the wizard ("Named after the hosting account") or on a website's Databases tab. | dbhost/types.go:25-29; web/src/NewWebsite.tsx:125 |
 | **Domains** | Main domain on the hosting account; Aliases and redirects in `SiteDomains` per website | The wizard, and the Domains tab | types.go:55-105; GLOSSARY.md:40, 44 |
@@ -332,7 +332,7 @@ Admin (1..16; more admins later)            [Reseller: later, from accesspolicy]
 | Website list and detail include `customer {id, name}` for admins | api/websites.go:25-52, 473-509 | 1 |
 | Wizard and Move input take an optional `customer` (existing ID, or new {name, email, sign-in name}). On success the website is added to that customer. | wizard/input.go:21-31; wizard/runner.go; wizard/migrate.go | 1 |
 | Disk increases use the website's `/disk` route; the panel calls `/plan` for processes, memory and CPU | api/websites.go; api/accounts.go; web/src/lib/websites-api.ts; web/src/lib/site-limits.ts | 1 |
-| `panelctl accounts plan` sends `--processes --memory --cpu --disk` | cmd/panelctl/accounts.go:26, 63-70 | 1 |
+| `panelctl accounts plan` accepts `--processes`, `--memory` and `--cpu` together. `panelctl accounts disk` accepts `--disk` separately. | cmd/panelctl/accounts.go | 1 |
 | Allow an **API token** on customer create, change and suspend, so WHMCS can make customers. The README says tokens already have full admin access (operator/README.md:121). | operator/sessions.go, customer_admin.go:13-17 | 1 (needs human review) or later |
 | One-time sign-in link for WHMCS "Log in to panel" | operator (new credential) | later |
 | Plans CRUD, apply plan | new | later |
@@ -357,7 +357,7 @@ Admin (1..16; more admins later)            [Reseller: later, from accesspolicy]
 |---|---|---|---|
 | Client | none | A Sifruno Customer, created on the first CreateAccount and kept by ID in a client custom field "Sifruno customer ID". Never matched by email guess. | Client details sync (name, email) |
 | Service | Website (account ID field) | The same, and the website is assigned to that customer | |
-| Product | ConfigOptions: PHP version only (sifruno.php:607-619) | Config options for disk, processes, memory and CPU (applied through the limits route) | Product maps to a Plan; `ChangePackage` |
+| Product | PHP version and initial disk limit in MiB on WordPress creation | Config options for processes, memory and CPU | Product maps to a Plan; `ChangePackage` |
 | Service login | The WordPress login (whmcs/README.md:41) | Keep the WordPress login, and add "Panel sign-in: setup link sent by your host" (the link handed over in the admin area, not emailed, until reviewed) | `ServiceSingleSignOn` through a one-time sign-in link |
 | Suspend / Unsuspend | Website only | Website only (no change). A customer-level suspend stays a panel action. | Option: suspend the customer when every service is suspended |
 | Terminate | Deletes the website | Same. When the customer's last website goes, mark the customer "No websites". | |
@@ -438,7 +438,7 @@ Leaving View as should return to the page it started from. The banner should use
 Today (evidence):
 
 - Phase 1 update: **Settings → Limits** uses `POST /api/v1/accounts/{id}/plan` with `plan` and `limits` (accounts.go:146-155, 292-307).
-- `panelctl accounts plan` sends no limits (cmd/panelctl/accounts.go:63-70), and docs/proofs/README.md notes an earlier empty-plan bug (102a70b).
+- `panelctl accounts plan` keeps the current limits unless you supply all three: `--processes` (tasks), `--memory` (MiB) and `--cpu` (percent). To increase disk space, use `panelctl accounts disk --id ID --revision N --disk MiB` with the new total. Read the current revision with `panelctl accounts list` before each change.
 - **Settings → Disk space** sends `quota_mib` (the new total in whole MiB) and `expected_revision` to `POST /api/v1/websites/sites/{account_id}/disk`. Only admins can increase an active website's existing quota, up to 1048576 MiB. The folder must be confirmed and PHP supported. A stale revision requires a fresh read. Older servers that omit `quota_mib` show no control.
 - WHM `changepackage` changes the name only (hostadapter.go:145-183).
 - The customer sees "Resource limits" under Technical details (WebsiteLayout.tsx:292-293).

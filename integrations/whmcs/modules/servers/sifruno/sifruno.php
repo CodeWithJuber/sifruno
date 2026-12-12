@@ -345,6 +345,20 @@ final class SifrunoSite
         return $domain;
     }
 
+    /** Older panels accept only the original six fields for the default quota. */
+    public static function diskLimit(array $params, string $what): array
+    {
+        $setting = $params['configoption2'] ?? '';
+        $value = is_string($setting) || is_int($setting) ? trim((string) $setting) : null;
+        if ($value === '' || $value === '1024') {
+            return [];
+        }
+        if ($value === null || preg_match('/^[1-9][0-9]{3,6}$/D', $value) !== 1 || (int) $value < 1024 || (int) $value > 1048576) {
+            throw new SifrunoError($what . '. The product\'s Disk limit (MiB) is invalid, so no new website was started. On the product\'s Module Settings tab, enter a whole number from 1024 to 1048576 or leave it blank.');
+        }
+        return ['quota_mib' => (int) $value];
+    }
+
     /**
      * The WordPress admin username: the service's username when WordPress
      * accepts it, otherwise the domain's first label.
@@ -613,6 +627,12 @@ function sifruno_ConfigOptions(): array
             'Default' => '8.3',
             'Description' => 'PHP version for the WordPress website',
         ],
+        'Disk limit (MiB)' => [
+            'Type' => 'text',
+            'Size' => '7',
+            'Default' => '',
+            'Description' => '1024 to 1048576 MiB for new websites. Leave blank for 1024 MiB.',
+        ],
     ];
 }
 
@@ -657,6 +677,7 @@ function sifruno_CreateAccount(array $params): string
         if ($found['site'] !== null || ($found['job']['state'] ?? '') === 'running') {
             return;
         }
+        $disk = SifrunoSite::diskLimit($params, $what);
         $user = SifrunoSite::adminUser($params, $domain);
         $password = SifrunoSite::newPassword();
         $panel->secret($password);
@@ -667,7 +688,7 @@ function sifruno_CreateAccount(array $params): string
             'admin_email' => $email,
             'admin_password' => $password,
             'php_version' => $php,
-        ], SifrunoPanel::START_TIMEOUT);
+        ] + $disk, SifrunoPanel::START_TIMEOUT);
         $job = $res['data']['job'] ?? null;
         if ($res['status'] !== 202 || !is_array($job) || !SifrunoSite::validId($job['id'] ?? null)) {
             throw $panel->fail($what, $res);

@@ -404,3 +404,113 @@ test("an extract's answer that does not add up leaves the outcome open", async (
     assert.equal((await api.extractArchive(accountId, "public_html/shop.zip", "public_html/shop", true)).replaced, 3);
   });
 });
+
+// Compress (internal/api/website_files.go compress-website-files): one POST
+// that packs a folder, or names ticked in one folder, into a new .zip beside
+// them, and nothing sent when the panel can already tell the request is wrong.
+const compressed = (change = {}) => ({ $schema: "http://localhost/schemas/WebsiteFileCompressed.json", path: "public_html/site.zip", files: 214, folders: 31, bytes: 40 << 20, size: 13002342, links: 2, special: 0, locked: 0, unusable: 0, ...change });
+
+test("a compress sends the folder, or the ticked names, and the .zip", async () => {
+  const sent = [];
+  await withFetch(async (url, init = {}) => {
+    if (url === "/api/v1/session") return json(session);
+    sent.push({ url, method: init.method, body: JSON.parse(init.body), csrf: init.headers["X-CSRF-Token"] });
+    return json(compressed({ path: JSON.parse(init.body).to }));
+  }, async () => {
+    const result = await api.compressFiles(accountId, "public_html/site", undefined, "public_html/site.zip");
+    assert.deepEqual(result, { path: "public_html/site.zip", files: 214, folders: 31, bytes: 40 << 20, size: 13002342, links: 2, special: 0, locked: 0, unusable: 0 });
+    const ticked = await api.compressFiles(accountId, "", ["public_html", "notes.txt"], "files.zip");
+    assert.equal(ticked.path, "files.zip");
+  });
+  assert.deepEqual(sent[0], { url: `/api/v1/websites/sites/${accountId}/files/compress`, method: "POST", body: { path: "public_html/site", to: "public_html/site.zip" }, csrf: "c".repeat(43) });
+  assert.deepEqual(sent[1].body, { path: "", names: ["public_html", "notes.txt"], to: "files.zip" });
+  // A compress may take as long as an extract: the server allows 16 minutes.
+  assert.ok(api.compressTimeoutMs > 16 * 60 * 1000);
+  assert.equal(api.whatFailed.compress, "Nothing was compressed.");
+  assert.equal(api.maxCompressNames, 1000);
+  assert.equal(api.maxCompressNameBytes, 32 << 10);
+});
+
+test("a compress the panel can already tell is wrong sends nothing", async () => {
+  let calls = 0;
+  const most = Array.from({ length: 1000 }, (_, i) => `n${i}`);
+  await withFetch(async () => { calls += 1; return json(session); }, async () => {
+    const cases = [
+      ["not a website", "x", "public_html/site", undefined, "public_html/site.zip"],
+      ["not a .zip", accountId, "public_html/site", undefined, "public_html/site.tar.gz"],
+      ["no name before .zip", accountId, "public_html/site", undefined, "public_html/site/.zip/x"],
+      ["not beside the folder", accountId, "public_html/site", undefined, "site.zip"],
+      ["inside the folder", accountId, "public_html/site", undefined, "public_html/site/site.zip"],
+      ["the folder itself", accountId, "public_html/site.zip", undefined, "public_html/site.zip"],
+      ["the home", accountId, "", undefined, "home.zip"],
+      ["not among the ticked", accountId, "public_html", ["a"], "a.zip"],
+      ["nothing ticked", accountId, "public_html", [], "public_html/a.zip"],
+      ["an empty name", accountId, "public_html", [""], "public_html/a.zip"],
+      ["a path as a name", accountId, "public_html", ["a/b"], "public_html/a.zip"],
+      ["a name twice", accountId, "public_html", ["a", "a"], "public_html/a.zip"],
+      ["the .zip ticked", accountId, "public_html", ["a.zip"], "public_html/a.zip"],
+      ["too many ticked", accountId, "public_html", [...most, "one more"], "public_html/a.zip"],
+      ["too many bytes", accountId, "public_html", Array.from({ length: 200 }, (_, i) => `${"x".repeat(200)}${i}`), "public_html/a.zip"],
+      ["the locked folder", accountId, ".lsns/tmp", undefined, ".lsns/tmp.zip"],
+      ["ticked in the locked folder", accountId, ".lsns", ["tmp"], ".lsns/tmp.zip"],
+      ["outside the home", accountId, "../x", undefined, "x.zip"],
+    ];
+    for (const [why, id, path, names, to] of cases) {
+      await assert.rejects(api.compressFiles(id, path, names, to), (e) => {
+        assert.equal(e.message, "Nothing was compressed.", why);
+        assert.ok(e.why.length > 20, why);
+        assert.match(e.technical, /nothing was sent$/, why);
+        return true;
+      });
+    }
+    await assert.rejects(api.compressFiles(accountId, "public_html/site", undefined, "public_html/site.tar"), (e) => /end in \.zip/.test(e.why));
+  });
+  assert.equal(calls, 0);
+  // The most names a compress takes are sent.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(compressed({ path: "public_html/a.zip" })), async () => {
+    assert.equal((await api.compressFiles(accountId, "public_html", most, "public_html/a.zip")).files, 214);
+  });
+});
+
+test("a compress's refusal is passed on in the server's words", async () => {
+  const detail = "A file or folder with the .zip's name is already there, or one was made with that name while the files were compressed, so no .zip was made and nothing was replaced. Choose another name for the .zip.";
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail, errors: [{ message: "account service: file operation failed: exists" }] }, 409), async () => {
+    await assert.rejects(api.compressFiles(accountId, "public_html/site", undefined, "public_html/site.zip"), (e) => {
+      assert.equal(e.message, "Nothing was compressed.");
+      assert.equal(e.status, 409);
+      assert.equal(e.why, detail);
+      assert.equal(e.next, "");
+      assert.match(e.technical, /^POST \/api\/v1\/websites\/sites\/[0-9a-f]{32}\/files\/compress returned HTTP 409 \(Conflict\); account service: file operation failed: exists$/);
+      return true;
+    });
+  });
+});
+
+test("a compress's answer that does not add up leaves the outcome open", async () => {
+  const bad = [
+    compressed({ path: "public_html/other.zip" }),
+    compressed({ files: -1 }),
+    compressed({ folders: 1.5 }),
+    compressed({ bytes: "1" }),
+    compressed({ size: 21 }),
+    compressed({ links: undefined }),
+    compressed({ unusable: undefined }),
+    compressed({ locked: 2 }),
+    compressed({ locked: 1 }),
+    "Compressed",
+    [],
+  ];
+  for (const value of bad) {
+    await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(value), async () => {
+      await assert.rejects(api.compressFiles(accountId, "public_html/site", undefined, "public_html/site.zip"), (e) => {
+        assert.equal(e.message, "The panel could not confirm the change.", JSON.stringify(value));
+        assert.equal(e.next, "Reload the folder to see it as it is now, then try again.");
+        return true;
+      });
+    });
+  }
+  // .lsns is counted only when it was ticked in the home.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(compressed({ path: "files.zip", locked: 1 })), async () => {
+    assert.equal((await api.compressFiles(accountId, "", ["public_html", ".lsns"], "files.zip")).locked, 1);
+  });
+});

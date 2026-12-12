@@ -17,7 +17,7 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dateLabel } from "@/lib/api";
 import { listCustomers } from "@/lib/customers-api";
-import { arrivingText, movesIntoWebsites, movesReadProblem, rowMoveText } from "@/lib/move-history";
+import { arrivingText, movesReadProblem, rowMoveText, websiteMoves } from "@/lib/move-history";
 import type { MoveLine } from "@/lib/move-history";
 import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonProblem, suspendedBy } from "@/lib/suspend-reason";
 import { SuspensionReason } from "@/websites/SuspensionReason";
@@ -241,22 +241,28 @@ export function WebsitesList() {
   const whose = useMemo(() => customers.data ? loginsByWebsite(customers.data.items) : undefined, [customers.data]);
   const column: CustomerColumn | undefined = !showCustomers ? undefined : whose ? { state: "ready", whose } : customers.problem ? { state: "failed" } : { state: "reading" };
   const rows = useRowActions(sites, replace, retry, showCustomers ? whose : undefined);
-  // The admin's own moves (lib/move-history.ts): a website being moved in
-  // is marked on its row, and a running move, which has no row until it is
-  // copied, is one line above the table. The server's list of jobs is the
-  // admin's only; a customer, and an admin viewing as one, never reads it.
+  // The admin's recent moves (lib/move-history.ts): a website being moved
+  // in is marked on its row, and a running move, which has no row until it
+  // is copied, is one line above the table. Only the server's newest 20
+  // jobs are read, so a website whose move is older has no mark. The
+  // server's list of jobs is the admin's only; a customer, and an admin
+  // viewing as one (this list may stay open across the switch), sees none
+  // of it, nor while the moves could not be read again.
   const readsMoves = !viewer.restricted && viewer.can("GET /api/v1/websites/jobs");
   const moves = useRecentMoves(readsMoves);
-  const into = useMemo(() => movesIntoWebsites(sites ?? [], moves.jobs ?? []), [sites, moves.jobs]);
+  const into = useMemo(() => websiteMoves(readsMoves, sites, moves.jobs, moves.problem), [readsMoves, sites, moves.jobs, moves.problem]);
   // A running move that has ended while the list is open: the websites are
-  // read again, so its row shows.
+  // read again, so its row shows. Only a fresh answer counts: a move that
+  // is hidden because the moves could not be read has not ended.
+  const fresh = readsMoves && !moves.problem && Boolean(moves.jobs);
   const arriving = into.arriving.map((line) => line.id).join(",");
   const wereArriving = useRef("");
   useEffect(() => {
+    if (!fresh) return;
     const now = arriving.split(",");
     if (wereArriving.current.split(",").some((id) => id && !now.includes(id))) retry();
     wereArriving.current = arriving;
-  }, [arriving, retry]);
+  }, [fresh, arriving, retry]);
 
   const [asked, setFilter] = useAddressFilter(websiteListFilter, websiteListSearch);
   // A filter the viewer has no control for, or that cannot be answered
@@ -290,7 +296,7 @@ export function WebsitesList() {
       what: "The customers of these websites could not be read.",
       next: `${customers.problem.next} ${whose ? "The Customer column is from the last successful read." : `Every website is still listed${asked.customer === "none" ? ", so the No customer filter is not applied" : ""}.`}`,
     }} />}
-    {sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} />}
+    {readsMoves && sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} />}
     {into.arriving.map((line) => <ArrivingMove key={line.id} line={line} />)}
     {(!sites && loading || sites && waiting) && <ListLoading />}
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} />}

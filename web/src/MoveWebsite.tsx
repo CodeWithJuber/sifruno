@@ -19,7 +19,7 @@ import type { SourceAccount, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp } from "@/lib/migration-php";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord, TableDifference } from "@/lib/migration-record";
-import { comparisonResult, failureTechnical, gateBadge, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, stepsInView } from "@/lib/move-page";
+import { comparisonResult, failureTechnical, gateBadge, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, stepsInView, undoing } from "@/lib/move-page";
 import type { RoutePoint } from "@/lib/move-page";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
@@ -101,7 +101,7 @@ export function MoveWebsite() {
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="move-website" data-stage="from">
     <StaleKeys />
     <PendingQueue onOpen={() => go({ from: "cpanel" })} />
-    {readsMoves && <MoveBusyNote jobs={recent.jobs} />}
+    {readsMoves && !recent.problem && <MoveBusyNote jobs={recent.jobs} />}
     <section className="flex flex-col gap-4" aria-labelledby="move-from-heading" data-testid="move-from">
       <div className="flex flex-col gap-1">
         <h2 id="move-from-heading" ref={headingRef} tabIndex={-1} className="outline-none">Where is the website now?</h2>
@@ -587,7 +587,7 @@ function StepsPanel({ job, ended }: { job: WebsiteJob; ended: boolean }) {
   const shown = all ? steps : focus >= 0 ? [steps[focus]] : [];
   return <section className="flex flex-col gap-3 text-sm" aria-labelledby="move-steps-heading" data-testid="move-steps-details">
     <h3 className="text-sm font-normal text-muted-foreground"><span id="move-steps-heading" className="font-medium text-foreground">Steps</span> <span className="tabular-nums">({line})</span></h3>
-    {shown.length > 0 && <div id="move-steps-list"><MoveSteps steps={shown} ended={ended} shownAbove={job.state === "failed" ? job.error?.why ?? "" : ""} /></div>}
+    {shown.length > 0 && <div id="move-steps-list"><MoveSteps steps={shown} ended={ended} shownAbove={job.state === "failed" || undoing(job) ? job.error?.why ?? "" : ""} /></div>}
     <div><Button type="button" variant="outline" size="sm" aria-expanded={all} aria-controls={shown.length > 0 ? "move-steps-list" : undefined} onClick={() => setAll((v) => !v)}>
       {all ? "Show fewer steps" : `Show all ${steps.length} steps`}
     </Button></div>
@@ -647,32 +647,35 @@ export function MoveJob({ jobId }: { jobId: string }) {
   // comparison started again on a copied move is not.
   const ended = job.state !== "running" && !m.verify?.running;
   const gate = gateBadge[m.gate];
-  const light: { tone: StatusTone; label: string } = job.state === "running" ? { tone: "info", label: "Copying" }
-    : job.state === "failed" ? { tone: "danger", label: "Stopped" }
+  // A move that failed still says "running" while the server removes what
+  // it made here (lib/move-page.ts undoing): it is told as stopped already.
+  const failed = job.state === "failed" || undoing(job);
+  const light: { tone: StatusTone; label: string } = failed ? { tone: "danger", label: "Stopped" }
+    : job.state === "running" ? { tone: "info", label: "Copying" }
     : { tone: gate.tone === "default" ? "info" : gate.tone, label: gate.label };
-  const title = job.state === "running" ? <>Moving <bdi translate="no">{name}</bdi></> : job.state === "succeeded" ? <><bdi translate="no">{name}</bdi> is copied</> : <>The move of <bdi translate="no">{name}</bdi> stopped</>;
+  const title = failed ? <>The move of <bdi translate="no">{name}</bdi> stopped</> : job.state === "running" ? <>Moving <bdi translate="no">{name}</bdi></> : <><bdi translate="no">{name}</bdi> is copied</>;
   const site = job.state === "succeeded" && job.result?.account_id
     ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={buttonVariants({ variant: "outline" })}>Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link> : null;
   return <div className="grid w-full max-w-6xl items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]" aria-busy={job.state === "running" || undefined} data-testid="move-job" data-state={job.state}>
     <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby="move-job-heading">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : job.state === "failed" ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
+          {job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : failed ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
           <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>
         </div>
-        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.state === "running" ? job.updated_at : undefined} lead="updated" /></span>
+        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.state === "running" && !failed ? job.updated_at : undefined} lead="updated" /></span>
         <p className="text-foreground" data-testid="move-status">{moveStatus(job, m.gate)}</p>
       </div>
       <MoveRoute points={moveRoute(job, m)} />
       {/* What went wrong is the panel's problem alert: what, why (said
           once), the next step, the step, job and the tool's words under
           Technical details, and the one thing to do, right under it. */}
-      {job.state === "failed" && <ProblemBox problem={{ what: job.error?.what || "The website was not moved.", why: job.error?.why ?? "", next: job.error?.next || "Start again from Move a website here.",
+      {failed && <ProblemBox problem={{ what: job.error?.what || "The website was not moved.", why: job.error?.why ?? "", next: job.error?.next || "Start again from Move a website here.",
         technical: failureTechnical(job.id, job.error), status: 0 }}>
         <Link to="/websites/move" className={buttonVariants({ size: "sm" })} data-testid="move-start-new">Start a new move</Link>
       </ProblemBox>}
       {problem && <ProblemBox problem={problem} onRetry={reload} />}
-      {job.state === "running" && <Progress value={done} max={total} getAriaValueText={() => stepsDone} data-testid="move-progress">
+      {job.state === "running" && !failed && <Progress value={done} max={total} getAriaValueText={() => stepsDone} data-testid="move-progress">
         <ProgressLabel>Copying the website</ProgressLabel>
         <ProgressValue>{() => stepsDone}</ProgressValue>
       </Progress>}

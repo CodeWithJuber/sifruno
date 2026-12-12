@@ -60,8 +60,8 @@ function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin
 // tab says so first, with when it ends, why and the next step
 // (renewalNotice). Where the step is on this tab, "Go to" opens the Main
 // domain's card below, under Domains (it starts open in this state), and
-// moves focus to the check, or to the card's title when the card offers
-// none. Where it is the website's folder, "Go to" opens an admin's
+// moves focus to the check, or to the card's title for the record.
+// Where it is the website's folder, "Go to" opens an admin's
 // Settings, and a customer's Files when its login may open it (canFiles:
 // the Files tab's needs, as Home links it); otherwise its step is its
 // host, with no button. With certificates not set up on this server,
@@ -77,15 +77,15 @@ function RenewalMissed({ site, admin, hostName, canCheck, canFiles }: { site: Do
   const check = offersCheck(site, canCheck);
   const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: addressFrom(site.point_to), admin, hostName,
     certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state, canFiles });
+  const go = words.go;
   const toCard = () => {
     const card = document.getElementById(pointDomainCard);
     if (!(card instanceof HTMLDetailsElement)) return;
     card.open = true;
-    const target = (check ? card.querySelector<HTMLElement>('[data-testid="dns-check-now"]') : null) ?? card.querySelector<HTMLElement>("summary");
+    const target = (go?.to === "check" ? card.querySelector<HTMLElement>('[data-testid="dns-check-now"]') : null) ?? card.querySelector<HTMLElement>("summary");
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "center" });
   };
-  const go = words.go;
   return <Alert variant="warning" data-testid="certificate-not-renewed" data-days-left={missed.daysLeft} data-copied={String(site.https.source === "copied")} data-why={words.why}>
     <TriangleAlert aria-hidden="true" />
     <AlertTitle className="wrap-anywhere" data-testid="certificate-not-renewed-title"><DnsWords words={words.title} /></AlertTitle>
@@ -93,7 +93,7 @@ function RenewalMissed({ site, admin, hostName, canCheck, canFiles }: { site: Do
       <div data-testid="certificate-not-renewed-when">{words.when}</div>
       <div data-testid="certificate-not-renewed-cause"><DnsWords words={words.cause} /></div>
       <div className="font-medium" data-testid="certificate-not-renewed-next"><DnsWords words={words.next} /></div>
-      {go?.to === "card" && <Button type="button" variant="outline" size="sm" className={goClass} onClick={toCard} data-testid="certificate-not-renewed-go">{go.label}</Button>}
+      {(go?.to === "check" || go?.to === "record") && <Button type="button" variant="outline" size="sm" className={goClass} onClick={toCard} data-testid="certificate-not-renewed-go">{go.label}</Button>}
       {go?.to === "settings" && <Link to="/websites/sites/$accountId/settings" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
       {go?.to === "files" && <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
       {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}</div>}

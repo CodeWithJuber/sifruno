@@ -265,13 +265,13 @@ test("renewal missed: what happened, when it ends, the most common cause and the
   assert.equal(admin.when, "It ends on 22 Dec 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed.");
   assert.equal(dns.plain(admin.cause), "The panel does not show why. The most common cause is that example.com no longer points at this server.");
   assert.equal(dns.plain(admin.next), "Next step: press Check now below to see where example.com points.");
-  assert.deepEqual(admin.go, { label: "Go to Check now", to: "card" });
+  assert.deepEqual(admin.go, { label: "Go to Check now", to: "check" });
   assert.equal(admin.after, "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, something else stops the renewal; the panel's log on the server says what:");
   assert.equal(notice({ daysLeft: 1 }).when, "It ends on 22 Dec 2026, 1 day from now. The panel tries to renew from 30 days before the end, so every try since then has failed.");
   // Without the check (a login that may not use it), but with the address: the record.
   const record = notice({ canCheck: false });
   assert.equal(dns.plain(record.next), "Next step: check that example.com points at this server with the record below.");
-  assert.deepEqual(record.go, { label: "Go to the record", to: "card" });
+  assert.deepEqual(record.go, { label: "Go to the record", to: "record" });
 });
 
 // The renewal loop tries a failed website again 6 hours after the try
@@ -314,7 +314,7 @@ test("renewal missed: a certificate copied from the old server is not replaced y
   assert.equal(copied.when, "It ends on 22 Dec 2026, 10 days from now. It is the certificate copied from the old server, and the panel has not replaced it yet.");
   assert.equal(dns.plain(copied.cause), "The panel does not show why. The most common cause is that example.com still points at the old server.");
   assert.equal(dns.plain(copied.title), "The certificate for example.com has not renewed");
-  assert.deepEqual(copied.go, { label: "Go to Check now", to: "card" });
+  assert.deepEqual(copied.go, { label: "Go to Check now", to: "check" });
 });
 
 // Finding 11: without this server's address the record below shows no
@@ -324,7 +324,7 @@ test("renewal missed: without this server's address, the step says why the recor
   const why = dns.addressProblem(unknown, true);
   assert.equal(dns.plain(admin.next), `Next step: check that example.com points at this server. ${why.why} ${why.next}`);
   assert.doesNotMatch(dns.plain(admin.next), /with the record below/);
-  assert.deepEqual(admin.go, { label: "Go to the record", to: "card" });
+  assert.deepEqual(admin.go, { label: "Go to the record", to: "record" });
   const customer = notice({ canCheck: false, address: unknown, admin: false, hostName: "HostLelo" });
   const customerWhy = dns.addressProblem(unknown, false, "HostLelo");
   assert.equal(dns.plain(customer.next), `Next step: check that example.com points at this server. ${customerWhy.why} ${customerWhy.next}`);
@@ -342,6 +342,17 @@ test("renewal missed: with an IPv6 address recorded, the step says why the recor
   assert.equal(dns.plain(customer.next), `Next step: check that example.com points at this server. ${words.why} ${words.next}`);
   assert.doesNotMatch(all(customer), /journalctl|on the server|as root|install\.sh|\blog\b/i);
 });
+
+for (const admin of [true, false]) {
+  test(`renewal missed: ${admin ? "admin" : "customer"} can run a lookup but cannot compare against IPv6`, () => {
+    const view = notice({ address: v6, admin, hostName: "HostLelo", canCheck: true });
+    assert.doesNotMatch(all(view), /Check now/);
+    assert.deepEqual(view.go, { label: "Go to the record", to: "record" });
+    assert.match(dns.plain(view.next), /IPv4/);
+    assert.ok(dns.plain(view.next).endsWith(admin ? ipv6Admin.next : ipv6Customer("HostLelo (your host)").next));
+    if (!admin) assert.doesNotMatch(all(view), /installer|journalctl|--public-ip/);
+  });
+}
 
 // Finding 1: with no certificate manager (installed without --acme-email)
 // the panel never renews; the read says so only through an alias's https

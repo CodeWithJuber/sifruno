@@ -30,6 +30,9 @@ type backupBroker struct {
 	backupErr  error // answered by BackupAccount when set
 	restores   []hostaccounts.RestoreInput
 	gate       chan struct{}
+	// restic counts the calls that run restic on the storage: list, back
+	// up, restore, drill and prune.
+	restic int
 }
 
 func (b *backupBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
@@ -85,6 +88,7 @@ func (b *backupBroker) BackupAccount(_ context.Context, _ string, in hostaccount
 	}
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	b.restic++
 	b.backups = append(b.backups, in)
 	if b.backupErr != nil {
 		return hostaccounts.Snapshot{}, b.backupErr
@@ -94,6 +98,7 @@ func (b *backupBroker) BackupAccount(_ context.Context, _ string, in hostaccount
 func (b *backupBroker) ListBackups(context.Context, string) ([]hostaccounts.Snapshot, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	b.restic++
 	if b.listErr != nil {
 		return nil, b.listErr
 	}
@@ -102,13 +107,20 @@ func (b *backupBroker) ListBackups(context.Context, string) ([]hostaccounts.Snap
 func (b *backupBroker) RestoreAccount(_ context.Context, _ string, in hostaccounts.RestoreInput, _ string) (hostaccounts.RestoreResult, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	b.restic++
 	b.restores = append(b.restores, in)
 	return hostaccounts.RestoreResult{}, &hostaccounts.BackupError{Step: "import", Detail: "ERROR 1064 (42000) at line 3"}
 }
 func (b *backupBroker) DrillAccount(_ context.Context, id string, _ hostaccounts.DrillInput, _ string) (hostaccounts.DrillResult, error) {
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
 	return hostaccounts.DrillResult{AccountID: id, Passed: true, CheckedAt: time.Now(), Files: 4}, nil
 }
 func (b *backupBroker) PruneBackups(context.Context, hostaccounts.PruneInput, string) (hostaccounts.PruneResult, error) {
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
 	return hostaccounts.PruneResult{}, nil
 }
 

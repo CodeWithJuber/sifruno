@@ -69,15 +69,21 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
   // After a delete the dialog is gone: say what went.
   useEffect(() => { if (deleted) announcer.say("status", deletedSummary(deleted) || `${deleted.domain} was deleted.`, 100); }, [deleted, announcer]);
 
-  // A partial answer can arrive after a refresh. Keep the current website
-  // and its read status, and never move its revision backwards.
-  const patch: PatchWebsite = (fields) => site.updateData((current) => {
-    if (!current || ("revision" in fields && fields.revision < current.revision)) return current;
-    return { ...current, ...fields };
-  });
+  // A late action must not roll back a newer website or clear its read error.
+  const replace = (next: WebsiteDetail) => {
+    const current = site.latest();
+    if (current && next.revision < current.revision) return false;
+    site.replace(next);
+    return true;
+  };
+  const patch: PatchWebsite = (fields) => {
+    const current = site.latest();
+    if (!current || ("revision" in fields && fields.revision < current.revision)) return;
+    site.updateData({ ...current, ...fields });
+  };
   const data = site.data;
   return {
-    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace: site.replace, patch,
+    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace, patch,
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],

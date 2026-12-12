@@ -56,7 +56,7 @@ interface Website {
   backupsFailed: boolean;
   backupsReading: boolean;
   navigated: boolean;
-  replace: (site: WebsiteDetail) => void;
+  replace: (site: WebsiteDetail) => boolean;
   patch: PatchWebsite;
   reload: () => void;
   reloadUsage: () => void;
@@ -489,7 +489,7 @@ export function WebsiteSettingsTab() {
     {increased === site && <p className="text-sm text-success">Disk limit increased to {site.quota_mib} MiB.</p>}
     {!viewer.restricted && viewer.can("POST /api/v1/websites/sites/{account_id}/disk") && canIncreaseDisk(site) &&
       <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
-        onChanged={next => { setIncreased(next); replace(next); reloadUsage(); }} onReload={() => { reload(); reloadUsage(); }} />}
+        onChanged={next => { if (replace(next)) { setIncreased(next); reloadUsage(); } }} onReload={() => { reload(); reloadUsage(); }} />}
     {siteActionsFor(viewer.can)
       ? <SiteActions site={site} onChanged={replace} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // A customer's login, or an admin viewing as one: the PHP settings to

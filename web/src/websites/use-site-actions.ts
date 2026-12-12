@@ -16,7 +16,7 @@ export type SiteAction = "folder" | "php" | "install" | "state" | "resuspend" | 
 
 export interface SiteActionsProps {
   site: WebsiteDetail;
-  onChanged: (site: WebsiteDetail) => void;
+  onChanged: (site: WebsiteDetail) => boolean;
   onPatch: PatchWebsite;
   onDeleted: (done: WebsiteDeleted) => void;
   onReload: () => void;
@@ -38,8 +38,10 @@ export function useSiteActions({ site, onChanged, onPatch, onDeleted, onReload, 
   const suspended = site.state === "suspended";
   const partly = site.state === "partly_deleted";
 
+  // Only announce a result that still describes the website.
+  const applied = (next: WebsiteDetail, message: string) => onChanged(next) ? message : "";
   const changePhp = () => void change.run("php", "The PHP version was not changed.", () => changePhpVersion(site, chosen),
-    (next) => { onChanged(next); return `${next.domain} now runs PHP ${next.php_version}.`; });
+    (next) => applied(next, `${next.domain} now runs PHP ${next.php_version}.`));
   // The answer says what is installed now; the website itself did not change.
   const installPhp = () => void change.run("install", "The PHP version was not installed.", () => installPhpVersion(toInstall),
     (done) => { onPatch({ php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed. Choose it under Change to.`; });
@@ -48,14 +50,14 @@ export function useSiteActions({ site, onChanged, onPatch, onDeleted, onReload, 
   // Settings row shows the answer's warning instead of the done mark.
   const toggleState = (body: { reason?: string } = {}) => void change.run("state", suspended ? "The website was not resumed." : "The website was not suspended.",
     () => setWebsiteState(site, suspended ? "active" : "suspended", suspended ? {} : body),
-    (next) => { onChanged(next); return next.suspension_warning ? "" : next.state === "suspended" ? `${next.domain} is suspended.` : `${next.domain} is live again.`; });
+    (next) => applied(next, next.suspension_warning ? "" : next.state === "suspended" ? `${next.domain} is suspended.` : `${next.domain} is live again.`));
   // Change the reason: the suspension applied again with the new reason ("" removes it).
   const changeReason = (body: { reason?: string }) => void change.run("reason", "The reason was not changed.", () => setWebsiteState(site, "suspended", body),
-    (next) => { onChanged(next); return next.suspension_warning ? "" : reasonSaved(next.domain, next.suspension?.reason ?? ""); });
+    (next) => applied(next, next.suspension_warning ? "" : reasonSaved(next.domain, next.suspension?.reason ?? "")));
   const reapplySuspension = () => void change.run("resuspend", "The suspension was not applied again.", () => setWebsiteState(site, "suspended"),
-    (next) => { onChanged(next); return `${next.domain} stays suspended. Its settings were written again.`; });
+    (next) => applied(next, `${next.domain} stays suspended. Its settings were written again.`));
   const adoptFolder = () => void change.run("folder", "The current public_html was not used.", () => adoptCurrentFolder(site),
-    (next) => { onChanged(next); return `${next.domain} now uses the public_html in its hosting account.`; });
+    (next) => applied(next, `${next.domain} now uses the public_html in its hosting account.`));
 
   const matches = typed === site.domain;
   const removeSite = (event: FormEvent) => {

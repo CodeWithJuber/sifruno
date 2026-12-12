@@ -75,7 +75,11 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   restricted.current = viewer.restricted;
   const hostName = useRef<string | undefined>(undefined);
   hostName.current = useHostName();
-  const [data, setData] = useState<T>();
+  // Two answers can arrive before React renders either. A change deciding
+  // whether to replace the first needs the last accepted value immediately.
+  const [data, renderData] = useState<T>();
+  const latest = useRef<T>(undefined);
+  const setData = useCallback((value: T) => { latest.current = value; renderData(value); }, []);
   const [problem, setProblem] = useState<Problem>();
   const [loading, setLoading] = useState(enabled);
   const [loadedAt, setLoadedAt] = useState<Date>();
@@ -111,16 +115,16 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
       },
     );
     return () => { live = false; controller.abort(); };
-  }, [revision, attempt, what, enabled]);
+  }, [revision, attempt, what, enabled, setData]);
   useEffect(() => {
     if (pageId) setPageResource(pageId, { data, loading, error: problem?.what, loadedAt });
   }, [pageId, data, loading, problem, loadedAt, setPageResource]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   // A local update supersedes an in-flight read but cannot confirm a failed
   // one. Only a full server answer replaces the read and clears its error.
-  const updateData = useCallback<typeof setData>((value) => { replaced.current += 1; setData(value); }, []);
+  const updateData = useCallback((value: T) => { replaced.current += 1; setData(value); }, [setData]);
   const replace = useCallback((value: T) => { updateData(value); setProblem(undefined); setLoadedAt(new Date()); }, [updateData]);
-  return { data, problem, loading, retry, replace, updateData };
+  return { data, problem, loading, retry, replace, updateData, latest: () => latest.current };
 }
 
 // One polite live region for a screen: a field's error a moment after the

@@ -8,20 +8,22 @@ session's scratch folder, so the work can go on from GitHub alone.
 This branch is a record. It is not meant to be merged into `main` as it
 is.
 
-## Open pull requests
+## Pull requests open when work stopped
+
+All three were merged into `main` the same day, after the stop.
 
 | PR | Branch | State |
 |---|---|---|
-| #117 | `claude/files-extract` | Draft. All checks pass. Release 0.3.0 merged in. |
-| #118 | `claude/panel-address` | Draft. All checks pass. Release 0.3.0 merged in. |
-| #120 | `claude/cert-off-followups` | Draft. All checks pass. Browser proof 776 PASS, 0 FAIL. |
+| #117 | `claude/files-extract` | Merged (2dd0c0b). |
+| #118 | `claude/panel-address` | Merged (4f6fd86). |
+| #120 | `claude/cert-off-followups` | Merged (32893de), after a test-file fix (589b42d) and a merge of `main` (721003f). |
 
 ## Work in progress, pushed but not finished
 
 ### `claude/files-compress`: Compress in Files (decision D-0020)
 
-- It is based on `claude/files-extract` (#117), so its pull request goes
-  to that branch, or to `main` once #117 is merged.
+- It is based on `claude/files-extract` (#117). #117 is merged, so its
+  pull request goes to `main`; merge `main` into it first.
 - The server side is complete, in six commits:
   - `sitefiles`: the compress itself;
   - the broker, marked "needs human review: root broker";

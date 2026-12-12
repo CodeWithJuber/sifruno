@@ -324,6 +324,10 @@ test("backups: not set up, not ready, failed, missing and old each say so", () =
   const failed = backup(backups({ snapshots: [{ id: "d".repeat(64), time: "2026-11-23T02:31:00Z", bytes: 1, files: 1, databases: [] }], last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") }));
   assert.equal(failed.state, "problem");
   assert.match(failed.detail, /^The last backup failed/);
+  // The backup storage could not list the backups: the line says why, and never "No backup yet".
+  const unlisted = backup(backups({ snapshots_error: "The backup storage server could not be reached, so the backups cannot be listed." }));
+  assert.deepEqual([unlisted.state, unlisted.detail], ["unknown", "The backup storage server could not be reached, so the backups cannot be listed."]);
+  assert.equal(backup(backups({ snapshots_error: "The server did not answer, so the backups cannot be listed.", last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") })).state, "problem");
   const recovered = backup(backups({ last_backup: job("backup", "succeeded", "2026-11-24T02:31:00Z") }));
   assert.equal(recovered.state, "ok");
   assert.equal(page.lastBackupAt(backups({ snapshots: [{ id: "d".repeat(64), time: "2026-11-24T05:00:00Z", bytes: 1, files: 1, databases: [] }], last_backup: job("backup", "succeeded", "2026-11-24T02:31:00Z") })), Date.parse("2026-11-24T05:00:00Z"));

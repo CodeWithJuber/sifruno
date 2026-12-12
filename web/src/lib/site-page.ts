@@ -236,6 +236,9 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
     return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { fix: "backups", host: "run a backup now" } : { fix: "backups" });
   }
   const nightly = `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  // The backup storage could not list the backups, so whether there are
+  // any is not known: the reason, in words for both readers.
+  if (last === undefined && data.snapshots_error) return line("unknown", data.snapshots_error);
   // needsAttention (website-view.ts) leaves this line out for a new website
   // by its first words, so they stay as they are.
   if (last === undefined) return line("attention", `No backup yet. ${nightly}`);

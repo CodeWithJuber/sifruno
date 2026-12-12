@@ -151,6 +151,11 @@ test("a failed backup never claims there is no backup when the backups were not 
   assert.equal(view.failedBackup({ last_backup: late }), late);
   assert.equal(view.backupNote({ last_backup: { ...late, status: "succeeded" } }).failed, undefined);
   assert.equal(view.backupNote({ last_backup: null }).failed, undefined);
+  // The website's page says the same: its light and its checklist line do not say "No backup yet".
+  const page = backups({ snapshots: [], snapshots_error: "The backup storage server could not be reached, so the backups cannot be listed." });
+  assert.deepEqual(view.backupFact(page, false, now), { id: "backup", tone: "neutral", text: "Backups not listed" });
+  assert.equal(view.backupFact(page, false, now, "2026-11-24T08:00:00Z").text, "Backups not listed");
+  assert.equal(view.backupFact({ ...page, last_backup: late }, false, now).text, "Last backup failed");
 });
 
 test("an alias's certificate light says on, on its way, waiting for DNS or http only", () => {

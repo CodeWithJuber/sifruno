@@ -100,6 +100,8 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
   const last = lastBackupAt(backups);
   const lastFailed = failedBackup(backups);
   if (lastFailed) return { id: "backup", tone: "problem", text: "Last backup failed", when: formatWhen(lastFailed.finished_at, backups.timezone) };
+  // The backups could not be listed: there may well be some.
+  if (last === undefined && backups.snapshots_error) return { id: "backup", tone: "neutral", text: "Backups not listed" };
   if (last === undefined) return isNew(createdAt, now) ? { id: "backup", tone: "neutral", text: `First backup tonight at ${backups.nightly_at || "02:30"}` } : { id: "backup", tone: "attention", text: "No backup yet" };
   const when = formatWhen(new Date(last).toISOString(), backups.timezone);
   return { id: "backup", tone: now.getTime() - last > recentBackupHours * 60 * 60 * 1000 ? "attention" : "ok", text: "Backed up", when };

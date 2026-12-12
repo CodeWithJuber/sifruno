@@ -16,9 +16,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { contactView, hasWayToReach } from "@/lib/host-contact";
 import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
-import { checkConfirmDomain, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
+import { checkConfirmDomain, formatWhen, jobFailure, listFailure, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
-import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
@@ -188,12 +188,23 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
 }
 
 // The outcome of the last job of a kind, as a status light with its time.
-function JobLight({ label, result, timezone, testId }: { label: string; result: JobResult | null; timezone: string; testId: string }) {
+// A failure says why in the server's plain words, then the next step for
+// who is reading (restricted: a customer, or an admin viewing as one), with
+// the step, the admin's step and the server's own words under Technical
+// details.
+function JobLight({ label, result, timezone, testId, restricted, hostName }: { label: string; result: JobResult | null; timezone: string; testId: string; restricted: boolean; hostName?: string }) {
   if (!result) return null;
   const ok = result.status === "succeeded";
+  const failure = ok ? undefined : jobFailure(result, hostLabel(hostName));
   return <div className="flex flex-col gap-1" data-testid={testId} data-status={result.status}>
     <StatusLight fact={{ tone: ok ? "ok" : "problem", text: `${label} ${ok ? "finished" : "failed"}`, when: formatWhen(result.finished_at, timezone) }} />
-    {!ok && result.message && <span className="ps-4 text-sm text-muted-foreground">{result.message}</span>}
+    {failure && <div className="flex flex-col gap-2 ps-4 text-sm" data-testid={`${testId}-problem`}>
+      <p className="text-muted-foreground">
+        {failure.why && <><span data-testid={`${testId}-why`}>{restricted ? serverWordsForCustomer(failure.why, hostName) : failure.why}</span>{" "}</>}
+        <span className="font-medium text-foreground">Next step:</span> <span data-testid={`${testId}-next`}>{nextStepFor(restricted, failure.adminNext, failure.customerNext)}</span>
+      </p>
+      {failure.technical && <TechnicalDetails>{failure.technical}</TechnicalDetails>}
+    </div>}
   </div>;
 }
 
@@ -235,6 +246,10 @@ export function SiteBackups({ accountId }: { accountId: string }) {
 
   const focusStatus = (ok: boolean) => { if (ok) window.requestAnimationFrame(() => statusRef.current?.focus()); };
   const drill = data.last_drill && data.last_drill.account_id === accountId ? data.last_drill : null;
+  // Why the backups could not be listed: the server's reason, the step for
+  // who is reading, and the admin's step and internal names under Technical
+  // details.
+  const listed = listFailure(data);
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
     <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
@@ -276,12 +291,12 @@ export function SiteBackups({ accountId }: { accountId: string }) {
               <LoaderCircle className="size-4 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />{runningLine(data.running, data.timezone)}
             </div>
             : b.notice && <Outcome text={b.notice} testId="backup-started" />}
-          <JobLight label="Backup" result={data.last_backup} timezone={data.timezone} testId="last-backup" />
-          <JobLight label={data.last_restore ? `Restore (${whatLabel[data.last_restore.what ?? "both"].toLowerCase()})` : "Restore"} result={data.last_restore} timezone={data.timezone} testId="last-restore" />
+          <JobLight label="Backup" result={data.last_backup} timezone={data.timezone} testId="last-backup" restricted={viewer.restricted} hostName={hostName} />
+          <JobLight label={data.last_restore ? `Restore (${whatLabel[data.last_restore.what ?? "both"].toLowerCase()})` : "Restore"} result={data.last_restore} timezone={data.timezone} testId="last-restore" restricted={viewer.restricted} hostName={hostName} />
           {drill
             ? <div data-testid="last-drill"><StatusLight fact={{ tone: drill.passed ? "ok" : "problem", text: drill.passed ? "Restore test passed" : "Restore test failed", when: formatWhen(drill.checked_at, data.timezone) }} /></div>
             : <div className="text-sm text-muted-foreground" data-testid="last-drill">No restore test of this website yet</div>}
-          {can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} />}
+          {can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />}
         </section>
 
         <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="backups-list-heading">
@@ -292,7 +307,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           {/* A customer sees its backups but cannot use them itself: say who can. */}
           {viewer.restricted && !can.restore && <div className="text-sm text-foreground wrap-anywhere" data-testid="backups-host-only">{onlyYourHostCan("restore a backup or run one now", hostName)}</div>}
           {data.snapshots_error
-            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: nextStepFor(viewer.restricted, "Check that the backup storage answers, then try again.", `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
+            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: viewer.restricted ? serverWordsForCustomer(listed.why, hostName) : listed.why, next: nextStepFor(viewer.restricted, listed.adminNext, `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: listed.technical, status: 0 }} onRetry={b.reload} testId="snapshots-error" />
             : data.snapshots.length === 0
               ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{can.backUp ? ", or choose Back up now" : ""}.</div>
               : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">

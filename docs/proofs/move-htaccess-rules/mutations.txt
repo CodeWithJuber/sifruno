@@ -1,0 +1,147 @@
+Hand mutations of the judgement code (u01, move-htaccess-rules), each applied alone with umask 022 and GOTOOLCHAIN=go1.27.1, then restored.
+Result: 12 of 12 caught.
+
+### 1. AllowOverrideList ignored
+mutated file: internal/sitesource/apacheoverride_directives.go
+- case r.groups&d.req != 0 || r.list[name]:
++ case r.groups&d.req != 0:
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/AllowOverrideList_names_the_directive (0.00s)
+  --- FAIL: TestRefusedHtaccess/AllowOverrideList_names_another_one (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 2. Nonfatal=Override taken for Nonfatal=Unknown on a line Apache does not know
+mutated file: internal/sitesource/apacheoverride_directives.go
+- skip = r.groups&nonfatalUnknown != 0
++ skip = r.groups&nonfatalOverride != 0
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/Nonfatal=Unknown_skips_it (0.00s)
+  --- FAIL: TestRefusedHtaccess/Nonfatal=Override_does_not_skip_a_line_Apache_does_not_know (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 3. an EXEC_ON_READ line no longer goes first
+mutated file: internal/sitesource/apacheoverride_directives.go
+- 		case d.readTime:
+- 			return &l, skipped
+-
++ (removed)
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/a_section_Apache_runs_as_it_reads_the_file_goes_first (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 4. lines in or after an <IfModule> judged
+mutated file: internal/sitesource/apacheoverride_directives.go
+- case d.section == sectionCond, d.section == sectionAuthz, d.section != sectionNone && d.req == 0:
++ case d.section == sectionAuthz, d.section != sectionNone && d.req == 0:
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/a_line_in_an_<IfModule>_is_not_judged (0.00s)
+  --- FAIL: TestRefusedHtaccess/nor_one_after_it (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 5. lines after a <RequireAll> judged
+mutated file: internal/sitesource/apacheoverride_directives.go
+- case d.section == sectionCond, d.section == sectionAuthz, d.section != sectionNone && d.req == 0:
++ case d.section == sectionCond, d.section != sectionNone && d.req == 0:
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/nor_a_line_after_a_<RequireAll> (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 6. judging goes on after a section Nonfatal skipped
+mutated file: internal/sitesource/apacheoverride_directives.go
+- 			if d.section != sectionNone {
+- 				return walked, skipped
+- 			}
+- 		case d.readTime:
++ 		case d.readTime:
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/a_section_Nonfatal_skipped_hides_what_follows (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 7. a skipped line named after one Sifruno cannot judge
+mutated file: internal/sitesource/apacheoverride_directives.go
+- 		case !ok || !judged:
+- 			unsure = true
+- 			continue
+-
++ 		case !ok || !judged:
++ 			continue
++
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/no_line_skipped_after_one_Sifruno_cannot_judge (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 8. a module's line judged where the list of loaded modules was not read
+mutated file: internal/sitesource/apacheoverride_directives.go
+- if m.modules == nil {
+- 		return false, false
+- 	}
++ if m.modules == nil {
++ 		return false, true
++ 	}
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.02s)
+  --- FAIL: TestRefusedHtaccess/the_list_of_loaded_modules_not_read (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 9. the groups a directive needs named wrongly
+mutated file: internal/sitesource/apacheoverride_directives.go
+- {{orLimit, "Limit"}, {orOptions, "Options"}, {orFileInfo, "FileInfo"}
++ {{orLimit, "Limit"}, {orOptions, "Options"}, {orIndexes, "FileInfo"}
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccess (0.01s)
+  --- FAIL: TestRefusedHtaccess/RewriteRule_under_AuthConfig (0.00s)
+  --- FAIL: TestRefusedHtaccess/Nonfatal=Override_skips_it (0.00s)
+  --- FAIL: TestRefusedHtaccess/the_list_not_read:_a_core_line_is_judged (0.00s)
+  --- FAIL: TestRefusedHtaccess/AllowOverrideList_names_another_one (0.00s)
+  --- FAIL: TestRefusedHtaccess/a_line_before_it_is (0.00s)
+  --- FAIL: TestRefusedHtaccess/<Files>_holds_lines_Apache_reads_with_the_file (0.00s)
+  --- FAIL: TestRefusedHtaccess/the_document_root's_.htaccess (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 10. a file the PHP code warns of warned of twice
+mutated file: internal/sitesource/apacheoverride.go
+- if f.Error != "" || len(f.Problems) > 0 || warned[f.Path] {
++ if f.Error != "" || len(f.Problems) > 0 {
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccessNotJudged (0.00s)
+  --- FAIL: TestServerMoveWarnsOfRulesAllowOverrideRefused (0.01s)
+restored from the copy taken before (content compared equal)
+
+### 11. virtual hosts compared by the PHP lines only
+mutated file: internal/sitesource/apacheoverride.go
+- 	r := site.rulesRead(f.URLPath)
+-
++ 	r := site.htaccessRead(f.URLPath)
++
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccessNotJudged (0.00s)
+restored from the copy taken before (content compared equal)
+
+### 12. the bound off by one
+mutated file: internal/sitesource/apacheoverride.go
+- 		case len(out) == maxFolderBrokenFiles:
+- 			left++
+- 		default:
+- 			out = append(out, w)
++ 		case len(out) > maxFolderBrokenFiles:
++ 			left++
++ 		default:
++ 			out = append(out, w)
+go test -count=1 ./internal/sitesource/ ./internal/hostaccounts/ -run TestRefusedHtaccess|TestHtaccessDirectiveTable|TestServerMoveWarnsOfRulesAllowOverrideRefused: exit 1 -> CAUGHT
+  --- FAIL: TestRefusedHtaccessNotJudged (0.00s)
+restored from the copy taken before (content compared equal)
+
+git status --short after all mutations:
+ M internal/hostaccounts/migrate_server.go
+ M internal/sitesource/apachefolderphp.go
+ M internal/sitesource/apacheoverride.go
+?? internal/hostaccounts/migrate_htaccessrules_test.go
+?? internal/sitesource/apacheoverride_directives.go
+?? internal/sitesource/apacheoverride_directives_test.go

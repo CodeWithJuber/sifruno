@@ -1,0 +1,43 @@
+# 2026-12-12T06:02:59Z worktree HEAD 61a2bcf + uncommitted fix to internal/hostaccounts/native_linux_test.go (sha256 a10fd94e99ae85ab)
+# umask 0022; GOTOOLCHAIN=go1.27.1
+# sfend users before: 82, groups: 82
+
+## Run 1
+$ go test ./internal/hostaccounts -run '^TestRootOnlyEndProcessesTakesOnlyTheAccount$' -count=1 -v
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:878: end the first user's processes: native account service unavailable
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (1.43s)
+FAIL
+FAIL	sifruno/internal/hostaccounts	1.442s
+FAIL
+# exit code: 1
+# sfend users after run 1: 82, groups: 82
+# names diff against users-before (passwd):
+(identical)
+# names diff against users-before (group):
+(identical)
+
+## Run 2 (three times)
+$ go test ./internal/hostaccounts -run '^TestRootOnlyEndProcessesTakesOnlyTheAccount$' -count=3 -v
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:878: end the first user's processes: native account service unavailable
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (1.40s)
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:878: end the first user's processes: native account service unavailable
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (2.00s)
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:878: end the first user's processes: native account service unavailable
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (2.00s)
+FAIL
+FAIL	sifruno/internal/hostaccounts	5.421s
+FAIL
+# exit code: 1
+# sfend users after run 2: 82, groups: 82
+# names diff against users-before (passwd):
+(identical)
+# names diff against users-before (group):
+(identical)
+# any process with uid 59000-60000 (ps -eo uid,user,pid,ppid,stat,cmd):
+  UID USER       PID  PPID STAT CMD
+# any 'sleep 300' process at all (ps -eo user,pid,cmd):
+USER       PID CMD

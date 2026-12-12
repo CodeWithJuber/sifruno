@@ -1,0 +1,604 @@
+## A root .htaccess's PHP lines: what Apache applied, and what the move makes of them
+date: 2026-12-12T02:00:00Z
+commit: cc21bf7 + working tree (0 changed files)
+  sha256 internal/sitesource/apachefolderphp.go b037dc0dcf7a2842
+  sha256 internal/sitesource/apacheoverride.go 2b653c0bed7adabd
+  sha256 internal/htaccess/phpsettings.go fc8e439a011ba19a
+  sha256 internal/htaccess/convert.go a0aaaaca12fd0256
+  sha256 internal/hostaccounts/migrate_server.go 41b3c7c9672a8509
+  Server version: Apache/2.4.58 (Ubuntu); libapache2-mod-php8.3 8.3.6-0ubuntu0.24.04.14; php8.3-fpm 8.3.6-0ubuntu0.24.04.14
+B = the run's folder below /tmp (removed by its literal path after the run); W = B/www
+
+--- W/all/.htaccess
+     1	php_value max_input_vars 3001
+--- W/both/.htaccess
+     1	php_value max_input_vars 3001
+     2	<IfModule mod_php7.c>
+     3	    php_value max_input_vars 3002
+     4	</IfModule>
+--- W/fileinfo/.htaccess
+     1	php_value max_input_vars 3003
+--- W/fpm/.htaccess
+     1	php_value max_input_vars 3020
+--- W/fpm7/.htaccess
+     1	<IfModule mod_php7.c>
+     2	    php_value max_input_vars 3031
+     3	</IfModule>
+--- W/fpmonly/.htaccess
+     1	php_value max_input_vars 3030
+--- W/ifdef/.htaccess
+     1	php_value max_input_vars 3008
+--- W/lock/.htaccess
+     1	php_value max_input_vars 3007
+     2	php_value max_execution_time 44
+--- W/mod7/.htaccess
+     1	<IfModule mod_php7.c>
+     2	    php_value max_input_vars 3005
+     3	</IfModule>
+--- W/none/.htaccess
+     1	php_value max_input_vars 3002
+--- W/nonfatal/.htaccess
+     1	php_value max_input_vars 3004
+--- W/unset/.htaccess
+     1	php_value max_input_vars 3010
+
+### 1. modphp: Apache with mod_php 8.3 on 127.0.0.1:4600
+--- B/run/modphp/conf/httpd.conf
+     1	ServerRoot B/run/modphp/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4600
+     4	PidFile B/run/modphp/run/httpd.pid
+     5	DefaultRuntimeDir B/run/modphp/run
+     6	Mutex file:B/run/modphp/run default
+     7	ErrorLog B/run/modphp/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    14	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    15	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    16	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    17	LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so
+    18	TypesConfig /etc/mime.types
+    19	DirectoryIndex index.php
+    20	IncludeOptional conf.d/*.conf
+    21	IncludeOptional sites/*.conf
+--- B/run/modphp/conf/conf.d/php.conf
+     1	# mod_php's handler, as Debian's mods-available/php8.3.conf sets it.
+     2	<FilesMatch ".+\.ph(?:ar|p|tml)$">
+     3	    SetHandler application/x-httpd-php
+     4	</FilesMatch>
+--- B/run/modphp/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    AllowOverride None
+     3	    Require all denied
+     4	</Directory>
+     5	<Directory B/www>
+     6	    AllowOverride None
+     7	    Require all granted
+     8	</Directory>
+--- B/run/modphp/conf/sites/sites.conf
+     1	<VirtualHost 127.0.0.1:4600>
+     2	    ServerName all.test
+     3	    DocumentRoot B/www/all
+     4	    <Directory B/www/all>
+     5	        AllowOverride All
+     6	    </Directory>
+     7	</VirtualHost>
+     8	<VirtualHost 127.0.0.1:4600>
+     9	    ServerName none.test
+    10	    DocumentRoot B/www/none
+    11	    # no AllowOverride here: the web root's None holds
+    12	</VirtualHost>
+    13	<VirtualHost 127.0.0.1:4600>
+    14	    ServerName fileinfo.test
+    15	    DocumentRoot B/www/fileinfo
+    16	    <Directory B/www/fileinfo>
+    17	        AllowOverride FileInfo
+    18	    </Directory>
+    19	</VirtualHost>
+    20	<VirtualHost 127.0.0.1:4600>
+    21	    ServerName nonfatal.test
+    22	    DocumentRoot B/www/nonfatal
+    23	    <Directory B/www/nonfatal>
+    24	        AllowOverride FileInfo Nonfatal=Override
+    25	    </Directory>
+    26	</VirtualHost>
+    27	<VirtualHost 127.0.0.1:4600>
+    28	    ServerName mod7.test
+    29	    DocumentRoot B/www/mod7
+    30	    <Directory B/www/mod7>
+    31	        AllowOverride All
+    32	    </Directory>
+    33	</VirtualHost>
+    34	<VirtualHost 127.0.0.1:4600>
+    35	    ServerName both.test
+    36	    DocumentRoot B/www/both
+    37	    <Directory B/www/both>
+    38	        AllowOverride All
+    39	    </Directory>
+    40	</VirtualHost>
+    41	<VirtualHost 127.0.0.1:4600>
+    42	    ServerName lock.test
+    43	    DocumentRoot B/www/lock
+    44	    php_value max_input_vars 1111
+    45	    php_admin_value max_execution_time 17
+    46	    <Directory B/www/lock>
+    47	        AllowOverride All
+    48	    </Directory>
+    49	</VirtualHost>
+    50	<VirtualHost 127.0.0.1:4600>
+    51	    ServerName ifdef.test
+    52	    DocumentRoot B/www/ifdef
+    53	    <IfDefine U01_NEVER>
+    54	    <Directory B/www/ifdef>
+    55	        AllowOverride All
+    56	    </Directory>
+    57	    </IfDefine>
+    58	</VirtualHost>
+--- apache2 -t (modphp)
+  AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+--- started apache2 (modphp): pid 19449 from B/run/modphp/run/httpd.pid
+--- apache2 -M (modphp):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) authz_core_module (shared) mime_module (shared) dir_module (shared) mpm_prefork_module (shared) php_module (shared)
+--- GET http://all.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3001'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://none.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://fileinfo.test/index.php (modphp): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- GET http://nonfatal.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://mod7.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://both.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3001'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://lock.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3007'
+  max_execution_time='17'
+  precision='14'
+  display_errors=''
+--- GET http://ifdef.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- stopped apache2 (modphp) pid 19449 (by its pid file)
+--- error.log (modphp)
+  [Sat Dec 12 02:00:01.080932 2026] [mpm_prefork:notice] [pid 19449] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 02:00:01.080955 2026] [core:notice] [pid 19449] AH00094: Command line: 'apache2 -f B/run/modphp/conf/httpd.conf'
+  [Sat Dec 12 02:00:01.190916 2026] [core:alert] [pid 19452] [client 127.0.0.1:43568] B/www/fileinfo/.htaccess: php_value not allowed here
+  [Sat Dec 12 02:00:01.198869 2026] [core:warn] [pid 19452] AH02295: php_value in .htaccess forbidden by AllowOverride
+  [Sat Dec 12 02:00:01.251343 2026] [mpm_prefork:notice] [pid 19449] AH00169: caught SIGTERM, shutting down
+
+### The move's code on the same files (modphp): go test -overlay, temporary zz_u01_rootproof_test.go
+
+=== site all.test (/etc/apache2/sites/sites.conf line 1), DocumentRoot W/all
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 root lines
+plan: carried: .htaccess max_input_vars: PHP setting 3001
+plan: not carried [info] /etc/apache2/sites/sites.conf line 1: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+PASS   all.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   all.test max_input_vars: live 3001, copy 3001
+PASS   all.test max_execution_time: live 30, copy (not set: php.ini's)
+
+=== site both.test (/etc/apache2/sites/sites.conf line 34), DocumentRoot W/both
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 2 root lines
+plan: carried: .htaccess max_input_vars: PHP setting 3001
+plan: not carried [info] /etc/apache2/sites/sites.conf line 34: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] .htaccess line 3: The PHP setting max_input_vars in the website's .htaccess (.htaccess line 3) is not carried: it is inside <IfModule mod_php7.c>, which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server.
+PASS   both.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   both.test max_input_vars: live 3001, copy 3001
+PASS   both.test max_execution_time: live 30, copy (not set: php.ini's)
+PASS   both.test: Apache applied 3001 (line 1); the copy carries 3001 from line 1
+PASS   both.test: the plan names line 3 (3002) as inside <IfModule mod_php7.c>, which did nothing
+
+=== site fileinfo.test (/etc/apache2/sites/sites.conf line 13), DocumentRoot W/fileinfo
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 root lines
+plan: warning: .htaccess line 1 (php_value max_input_vars): the old server's Apache answered every request for the website with 500 (php_value not allowed here): AllowOverride FileInfo (/etc/apache2/sites/sites.conf line 17) holds there and does not allow php_value (it needs Options). Its PHP settings are not carried: check the website on the copy before cutover.
+plan: not carried [info] /etc/apache2/sites/sites.conf line 13: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+PASS   fileinfo.test: live HTTP 500; the plan warns of the root .htaccess (the copy would serve the website)
+PASS   fileinfo.test: nothing of the root .htaccess carries
+
+=== site ifdef.test (/etc/apache2/sites/sites.conf line 50), DocumentRoot W/ifdef
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 root lines
+plan: carried: .htaccess max_input_vars: PHP setting 3008
+plan: not carried [info] /etc/apache2/sites/sites.conf line 50: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] .htaccess line 1: Whether the old server's Apache read the website's .htaccess (.htaccess) is not known: AllowOverride All (/etc/apache2/sites/sites.conf line 55) may hold for the folder, and Sifruno cannot tell what it set: it stands inside <IfDefine U01_NEVER> (/etc/apache2/sites/sites.conf line 53), which Apache reads only when its condition holds, and whether it held on the old server is not known. Sifruno carries its PHP settings as written: check the website's pages on the copy before cutover.
+PASS   ifdef.test memory_limit: live 128M, copy (not set: php.ini's)
+UNKNOWN ifdef.test max_input_vars: live 1000, copy 3008: the plan says whether Apache read the root .htaccess is not known, and carries its lines as read (not counted)
+PASS   ifdef.test max_execution_time: live 30, copy (not set: php.ini's)
+PASS   ifdef.test: not known: the root .htaccess carries as read, with a note that says so
+
+=== site lock.test (/etc/apache2/sites/sites.conf line 41), DocumentRoot W/lock
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 2 root lines
+plan: carried: .htaccess max_input_vars: PHP setting 3007
+plan: carried: /etc/apache2/sites/sites.conf max_execution_time: PHP setting 17, locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it
+plan: not carried [info] /etc/apache2/sites/sites.conf line 41: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (/etc/apache2/sites/sites.conf line 45), which a .htaccess line cannot change, so the line did nothing there.
+PASS   lock.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   lock.test max_input_vars: live 3007, copy 3007
+PASS   lock.test max_execution_time: live 17, copy 17
+
+=== site mod7.test (/etc/apache2/sites/sites.conf line 27), DocumentRoot W/mod7
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 root lines
+plan: not carried [info] /etc/apache2/sites/sites.conf line 27: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] .htaccess line 2: The PHP setting max_input_vars in the website's .htaccess (.htaccess line 2) is not carried: it is inside <IfModule mod_php7.c>, which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server.
+PASS   mod7.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   mod7.test max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   mod7.test max_execution_time: live 30, copy (not set: php.ini's)
+PASS   mod7.test: the root .htaccess carries nothing, and the plan names it
+
+=== site none.test (/etc/apache2/sites/sites.conf line 8), DocumentRoot W/none
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 root lines
+plan: not carried [info] /etc/apache2/sites/sites.conf line 8: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] .htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/conf.d/dirs.conf line 6) holds for the website's document root, with no AllowOverrideList, so they did nothing there.
+PASS   none.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   none.test max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   none.test max_execution_time: live 30, copy (not set: php.ini's)
+PASS   none.test: the root .htaccess carries nothing, and the plan names it
+
+=== site nonfatal.test (/etc/apache2/sites/sites.conf line 20), DocumentRoot W/nonfatal
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 root lines
+plan: not carried [info] /etc/apache2/sites/sites.conf line 20: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] .htaccess line 1: The PHP setting max_input_vars in the website's .htaccess (.htaccess line 1) is not carried: AllowOverride FileInfo Nonfatal=Override (/etc/apache2/sites/sites.conf line 24) holds there and does not allow php_value (it needs Options), and its Nonfatal option made Apache skip such a line, so the line did nothing on the old server.
+PASS   nonfatal.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   nonfatal.test max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   nonfatal.test max_execution_time: live 30, copy (not set: php.ini's)
+PASS   nonfatal.test: the root .htaccess carries nothing, and the plan names it
+
+| site | Apache 2.4.58 answered | the move's plan for the root .htaccess |
+|---|---|---|
+| all.test | HTTP 200 apache2handler max_input_vars=3001 | carries max_input_vars 3001 (line 1) |
+| both.test | HTTP 200 apache2handler max_input_vars=3001 | carries max_input_vars 3001 (line 1); note: inside <IfModule mod_php7.c>, did nothing |
+| fileinfo.test | HTTP 500 (php_value not allowed here) | warning: 500 not allowed here |
+| ifdef.test | HTTP 200 apache2handler max_input_vars=1000 | carries max_input_vars 3008 (line 1); note: not known, carried as read |
+| lock.test | HTTP 200 apache2handler max_input_vars=3007 max_execution_time=17 | carries max_input_vars 3007 (line 1); note: locked by the virtual host's php_admin line |
+| mod7.test | HTTP 200 apache2handler max_input_vars=1000 | note: inside <IfModule mod_php7.c>, did nothing |
+| none.test | HTTP 200 apache2handler max_input_vars=1000 | note: never read, not carried |
+| nonfatal.test | HTTP 200 apache2handler max_input_vars=1000 | note: Apache skipped the line (Nonfatal) |
+
+checks: 28 passed, 0 failed
+--- PASS: TestZZU01RootProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.014s
+go test exit (modphp): 0
+
+### 2. unset: Apache with mod_php 8.3 and no AllowOverride line, on 127.0.0.1:4601
+--- B/run/unset/conf/httpd.conf
+     1	ServerRoot B/run/unset/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4601
+     4	PidFile B/run/unset/run/httpd.pid
+     5	DefaultRuntimeDir B/run/unset/run
+     6	Mutex file:B/run/unset/run default
+     7	ErrorLog B/run/unset/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    14	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    15	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    16	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    17	LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so
+    18	TypesConfig /etc/mime.types
+    19	DirectoryIndex index.php
+    20	IncludeOptional conf.d/*.conf
+    21	IncludeOptional sites/*.conf
+--- B/run/unset/conf/conf.d/php.conf
+     1	# mod_php's handler, as Debian's mods-available/php8.3.conf sets it.
+     2	<FilesMatch ".+\.ph(?:ar|p|tml)$">
+     3	    SetHandler application/x-httpd-php
+     4	</FilesMatch>
+--- B/run/unset/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    Require all granted
+     3	</Directory>
+--- B/run/unset/conf/sites/unset.conf
+     1	<VirtualHost 127.0.0.1:4601>
+     2	    ServerName unset.test
+     3	    DocumentRoot B/www/unset
+     4
+     5	</VirtualHost>
+--- apache2 -t (unset)
+  AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+--- started apache2 (unset): pid 19911 from B/run/unset/run/httpd.pid
+--- apache2 -M (unset):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) authz_core_module (shared) mime_module (shared) dir_module (shared) mpm_prefork_module (shared) php_module (shared)
+--- GET http://unset.test/index.php (unset): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- stopped apache2 (unset) pid 19911 (by its pid file)
+--- error.log (unset)
+  [Sat Dec 12 02:00:10.689888 2026] [mpm_prefork:notice] [pid 19911] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 02:00:10.689904 2026] [core:notice] [pid 19911] AH00094: Command line: 'apache2 -f B/run/unset/conf/httpd.conf'
+  [Sat Dec 12 02:00:10.784399 2026] [core:alert] [pid 19914] [client 127.0.0.1:60350] B/www/unset/.htaccess: php_value not allowed here
+  [Sat Dec 12 02:00:10.806275 2026] [mpm_prefork:notice] [pid 19911] AH00169: caught SIGTERM, shutting down
+
+### The move's code on the same files (unset): go test -overlay, temporary zz_u01_rootproof_test.go
+
+=== site unset.test (/etc/apache2/sites/unset.conf line 1), DocumentRoot W/unset
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 root lines
+plan: warning: .htaccess line 1 (php_value max_input_vars): the old server's Apache answered every request for the website with 500 (php_value not allowed here): no AllowOverride line holds for the website's document root, and without one Apache 2.4 lets a .htaccess hold no directive. Its PHP settings are not carried: check the website on the copy before cutover.
+plan: not carried [info] /etc/apache2/sites/unset.conf line 1: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+PASS   unset.test: live HTTP 500; the plan warns of the root .htaccess (the copy would serve the website)
+PASS   unset.test: nothing of the root .htaccess carries
+
+| site | Apache 2.4.58 answered | the move's plan for the root .htaccess |
+|---|---|---|
+| unset.test | HTTP 500 (php_value not allowed here) | warning: 500 not allowed here |
+
+checks: 2 passed, 0 failed
+--- PASS: TestZZU01RootProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.014s
+go test exit (unset): 0
+
+### PHP-FPM 8.3 (private)
+--- started php-fpm8.3: pid 20016 from B/run/fpm/php-fpm.pid, socket B/run/fpm/php-fpm.sock
+
+### 3. fpmmodphp: Apache with mod_php loaded, the vhost handing PHP to PHP-FPM 8.3, on 127.0.0.1:4602
+--- B/run/fpmmodphp/conf/httpd.conf
+     1	ServerRoot B/run/fpmmodphp/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4602
+     4	PidFile B/run/fpmmodphp/run/httpd.pid
+     5	DefaultRuntimeDir B/run/fpmmodphp/run
+     6	Mutex file:B/run/fpmmodphp/run default
+     7	ErrorLog B/run/fpmmodphp/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    14	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    15	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    16	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    17	LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so
+    18	LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
+    19	LoadModule proxy_fcgi_module /usr/lib/apache2/modules/mod_proxy_fcgi.so
+    20	TypesConfig /etc/mime.types
+    21	DirectoryIndex index.php
+    22	IncludeOptional conf.d/*.conf
+    23	IncludeOptional sites/*.conf
+--- B/run/fpmmodphp/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    AllowOverride None
+     3	    Require all denied
+     4	</Directory>
+     5	<Directory B/www>
+     6	    AllowOverride None
+     7	    Require all granted
+     8	</Directory>
+--- B/run/fpmmodphp/conf/sites/fpm.conf
+     1	<VirtualHost 127.0.0.1:4602>
+     2	    ServerName fpm.test
+     3	    DocumentRoot B/www/fpm
+     4	    <FilesMatch "\.php$">
+     5	        SetHandler "proxy:unix:B/run/fpm/php-fpm.sock|fcgi://localhost"
+     6	    </FilesMatch>
+     7	    <Directory B/www/fpm>
+     8	        AllowOverride All
+     9	    </Directory>
+    10	</VirtualHost>
+--- apache2 -t (fpmmodphp)
+  AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+--- started apache2 (fpmmodphp): pid 20037 from B/run/fpmmodphp/run/httpd.pid
+--- apache2 -M (fpmmodphp):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) authz_core_module (shared) mime_module (shared) dir_module (shared) mpm_prefork_module (shared) php_module (shared) proxy_module (shared) proxy_fcgi_module (shared)
+--- GET http://fpm.test/index.php (fpmmodphp): HTTP 200
+  sapi=fpm-fcgi
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- stopped apache2 (fpmmodphp) pid 20037 (by its pid file)
+--- error.log (fpmmodphp)
+  [Sat Dec 12 02:00:13.402223 2026] [mpm_prefork:notice] [pid 20037] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 02:00:13.402239 2026] [core:notice] [pid 20037] AH00094: Command line: 'apache2 -f B/run/fpmmodphp/conf/httpd.conf'
+  [Sat Dec 12 02:00:13.517580 2026] [mpm_prefork:notice] [pid 20037] AH00169: caught SIGTERM, shutting down
+
+### The move's code on the same files (fpmmodphp): go test -overlay, temporary zz_u01_rootproof_test.go
+
+=== site fpm.test (/etc/apache2/sites/fpm.conf line 1), DocumentRoot W/fpm
+site: server apache, mod_php false, PHPPass "proxy:unix:R/fpm/php-fpm.sock|fcgi://localhost", refused 0
+scan: verdict native, native true, 1 root lines
+plan: not carried [php] .htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: the website's PHP ran in PHP-FPM on the old server (proxy:unix:R/fpm/php-fpm.sock|fcgi://localhost), and PHP-FPM reads no .htaccess file, so they did nothing for the website's PHP there. On the copy the website runs with the PHP settings PHP-FPM gave it, as it did there.
+PASS   fpm.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   fpm.test max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   fpm.test max_execution_time: live 30, copy (not set: php.ini's)
+PASS   fpm.test: the root .htaccess carries nothing, and the plan names it
+
+| site | Apache 2.4.58 answered | the move's plan for the root .htaccess |
+|---|---|---|
+| fpm.test | HTTP 200 fpm-fcgi max_input_vars=1000 | note: PHP-FPM read no .htaccess |
+
+checks: 4 passed, 0 failed
+--- PASS: TestZZU01RootProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.015s
+go test exit (fpmmodphp): 0
+
+### 4. fpmonly: Apache with no PHP module (event), the vhosts handing PHP to PHP-FPM 8.3, on 127.0.0.1:4602
+--- B/run/fpmonly/conf/httpd.conf
+     1	ServerRoot B/run/fpmonly/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4602
+     4	PidFile B/run/fpmonly/run/httpd.pid
+     5	DefaultRuntimeDir B/run/fpmonly/run
+     6	Mutex file:B/run/fpmonly/run default
+     7	ErrorLog B/run/fpmonly/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    14	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    15	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    16	LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+    17	LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
+    18	LoadModule proxy_fcgi_module /usr/lib/apache2/modules/mod_proxy_fcgi.so
+    19	TypesConfig /etc/mime.types
+    20	DirectoryIndex index.php
+    21	IncludeOptional conf.d/*.conf
+    22	IncludeOptional sites/*.conf
+--- B/run/fpmonly/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    AllowOverride None
+     3	    Require all denied
+     4	</Directory>
+     5	<Directory B/www>
+     6	    AllowOverride None
+     7	    Require all granted
+     8	</Directory>
+--- B/run/fpmonly/conf/sites/fpm.conf
+     1	<VirtualHost 127.0.0.1:4602>
+     2	    ServerName fpmonly.test
+     3	    DocumentRoot B/www/fpmonly
+     4	    <FilesMatch "\.php$">
+     5	        SetHandler "proxy:unix:B/run/fpm/php-fpm.sock|fcgi://localhost"
+     6	    </FilesMatch>
+     7	    <Directory B/www/fpmonly>
+     8	        AllowOverride All
+     9	    </Directory>
+    10	</VirtualHost>
+    11	<VirtualHost 127.0.0.1:4602>
+    12	    ServerName fpm7.test
+    13	    DocumentRoot B/www/fpm7
+    14	    <FilesMatch "\.php$">
+    15	        SetHandler "proxy:unix:B/run/fpm/php-fpm.sock|fcgi://localhost"
+    16	    </FilesMatch>
+    17	    <Directory B/www/fpm7>
+    18	        AllowOverride All
+    19	    </Directory>
+    20	</VirtualHost>
+--- apache2 -t (fpmonly)
+  AH00515: WARNING: MaxRequestWorkers of 400 would require 16 servers and would exceed ServerLimit of 2, decreasing to 50. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00515: WARNING: MaxRequestWorkers of 400 would require 16 servers and would exceed ServerLimit of 2, decreasing to 50. To increase, please see the ServerLimit directive.
+--- started apache2 (fpmonly): pid 20151 from B/run/fpmonly/run/httpd.pid
+--- apache2 -M (fpmonly):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) authz_core_module (shared) mime_module (shared) dir_module (shared) mpm_event_module (shared) proxy_module (shared) proxy_fcgi_module (shared)
+--- GET http://fpmonly.test/index.php (fpmonly): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- GET http://fpm7.test/index.php (fpmonly): HTTP 200
+  sapi=fpm-fcgi
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- stopped apache2 (fpmonly) pid 20151 (by its pid file)
+--- error.log (fpmonly)
+  [Sat Dec 12 02:00:15.330736 2026] [mpm_event:notice] [pid 20151:tid 139748229498752] AH00489: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 02:00:15.330749 2026] [core:notice] [pid 20151:tid 139748229498752] AH00094: Command line: 'apache2 -f B/run/fpmonly/conf/httpd.conf'
+  [Sat Dec 12 02:00:15.340380 2026] [core:alert] [pid 20153:tid 139748200924864] [client 127.0.0.1:42254] B/www/fpmonly/.htaccess: Invalid command 'php_value', perhaps misspelled or defined by a module not included in the server configuration
+  [Sat Dec 12 02:00:15.371192 2026] [mpm_event:notice] [pid 20151:tid 139748229498752] AH00491: caught SIGTERM, shutting down
+
+### The move's code on the same files (fpmonly): go test -overlay, temporary zz_u01_rootproof_test.go
+
+=== site fpm7.test (/etc/apache2/sites/fpm.conf line 11), DocumentRoot W/fpm7
+site: server apache, mod_php false, PHPPass "proxy:unix:R/fpm/php-fpm.sock|fcgi://localhost", refused 0
+scan: verdict native, native true, 1 root lines
+plan: not carried [php] .htaccess line 2: The PHP settings in the website's .htaccess (.htaccess line 2) are not carried: the website's PHP ran in PHP-FPM on the old server (proxy:unix:R/fpm/php-fpm.sock|fcgi://localhost), and PHP-FPM reads no .htaccess file, so they did nothing for the website's PHP there. On the copy the website runs with the PHP settings PHP-FPM gave it, as it did there.
+PASS   fpm7.test memory_limit: live 128M, copy (not set: php.ini's)
+PASS   fpm7.test max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   fpm7.test max_execution_time: live 30, copy (not set: php.ini's)
+PASS   fpm7.test: the root .htaccess carries nothing, and the plan names it
+
+=== site fpmonly.test (/etc/apache2/sites/fpm.conf line 1), DocumentRoot W/fpmonly
+site: server apache, mod_php false, PHPPass "proxy:unix:R/fpm/php-fpm.sock|fcgi://localhost", refused 0
+scan: verdict native, native true, 1 root lines
+plan: warning: .htaccess line 1 (php_value max_input_vars): the old server's Apache loads no module that reads PHP settings (its list of loaded modules, httpd -M, names no PHP module), so it could not read this line of the website's .htaccess and answered every request for the website with an error (500, Invalid command). No PHP read the line, so it is not carried, and the copy serves the website where the old server answered with that error. Check the website before cutover.
+PASS   fpmonly.test: live HTTP 500; the plan warns of the root .htaccess (the copy would serve the website)
+PASS   fpmonly.test: nothing of the root .htaccess carries
+
+| site | Apache 2.4.58 answered | the move's plan for the root .htaccess |
+|---|---|---|
+| fpm7.test | HTTP 200 fpm-fcgi max_input_vars=1000 | note: PHP-FPM read no .htaccess |
+| fpmonly.test | HTTP 500 (Invalid command 'php_value', perhaps misspelled or defined by a module not included in the server configuration) | warning: 500 Invalid command |
+
+checks: 6 passed, 0 failed
+--- PASS: TestZZU01RootProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.013s
+go test exit (fpmonly): 0
+
+--- stopped php-fpm8.3 pid 20016 (by its pid file)
+--- php-fpm.log
+  [12-Dec-2026 02:00:13] NOTICE: fpm is running, pid 20016
+  [12-Dec-2026 02:00:13] NOTICE: ready to handle connections
+  [12-Dec-2026 02:00:13] NOTICE: systemd monitor interval set to 10000ms
+  [12-Dec-2026 02:00:17] NOTICE: Terminating ...
+  [12-Dec-2026 02:00:17] NOTICE: exiting, bye-bye!
+
+### apache2 or php-fpm processes left that name the run's folder
+  (none)
+### git status of the worktree (the overlay test is not in it)
+   M CHANGELOG.md
+  ?? docs/proofs/move-root-htaccess-php/
+go test exits: modphp=0 unset=0 fpmmodphp=0 fpmonly=0

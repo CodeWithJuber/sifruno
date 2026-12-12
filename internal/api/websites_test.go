@@ -17,8 +17,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"sifruno/internal/acme"
 	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/sitebackups"
 	"sifruno/internal/wizard"
 )
 
@@ -469,7 +471,10 @@ func TestWebsiteShowsAccountLimits(t *testing.T) {
 // only an admin can take; such a step is handed to "whoever runs this
 // server", which the panel words as the customer's host, and never in the
 // first sentence. And the words are the glossary's: Website, Cron job, SSH
-// key.
+// key, cPanel backup file (not export), Backup and Backup storage (not
+// snapshot or repository). They include a website's domains, redirects and
+// Always use HTTPS, its cPanel backup file, and why its backups could not
+// be listed (snapshots_error, from sitebackups.Explain).
 func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 	detail := func(err error) string {
 		var m *huma.ErrorModel
@@ -492,6 +497,11 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		"phpMyAdminNotSetUp": phpMyAdminNotSetUp, "phpMyAdminNoData": phpMyAdminNoData, "phpMyAdminTooMany": phpMyAdminTooMany, "phpMyAdminRecord": phpMyAdminRecord,
 		"phpMyAdminTooManyForSite": phpMyAdminTooManyForSite, "phpMyAdminTooManyForActor": phpMyAdminTooManyForActor,
 		"backupsNotSetUp": backupsNotSetUp, "backupsNoAnswer": backupsNoAnswer,
+		"domainsNotSetUp": domainsNotSetUp, "domainsNotActive": domainsNotActive, "domainsUnreadable": domainsUnreadable, "mainDomainKept": mainDomainKept("example.com"),
+		"domainForm": domainForm, "redirectPathForm": redirectPathForm, "redirectTargetForm": redirectTargetForm, "redirectDomainTo": redirectDomainTo, "redirectLoop": redirectLoop,
+		"alwaysHTTPSNotSetUp": alwaysHTTPSNotSetUp, "alwaysHTTPSNotActive": alwaysHTTPSNotActive, "panelHostTaken": panelHostTaken,
+		"exportNotSetUp": exportNotSetUp, "exportNoAnswer": exportNoAnswer, "exportBusy": exportBusy, "exportRunning": exportRunning, "exportNoFile": exportNoFile,
+		"exportNoDBList": exportNoDBList, "exportUnread": exportUnread, "exportDatabase": exportDatabase, "exportRefused": exportRefused, "exportUnfinish": exportUnfinish,
 	}
 	for code, known := range fileErrorText {
 		sentences["fileErrorText "+code] = known.detail
@@ -504,14 +514,30 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		sentences["siteToolsReadError keys "+err.Error()] = detail(siteToolsReadError(err, sftpKeysDamaged))
 		sentences["siteToolsReadError cron "+err.Error()] = detail(siteToolsReadError(err, cronDamaged))
 		sentences["websitesListFailed "+err.Error()] = detail(websitesListFailed(err))
+		sentences["exportProblem "+err.Error()] = exportProblem(err).Message
+		sentences["exportStartError "+err.Error()] = detail(exportStartError(err))
+	}
+	// Why a website's backups could not be listed: the reason both readers
+	// see on its Backups tab, for each answer the broker can give.
+	listErrors := []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")}
+	for _, step := range []string{"target", "connect", "password", "repository", "space", "snapshot", "database", "backup", "check", ""} {
+		listErrors = append(listErrors, &hostaccounts.BackupError{Step: step, Detail: "restic: Fatal: unable to open repository at sftp:backup@backup.example.com:/srv/backups"})
+	}
+	for _, err := range listErrors {
+		reason, _ := sitebackups.ExplainList(err)
+		message, _, _ := sitebackups.Explain(err, "list")
+		if reason != message {
+			t.Errorf("list %v: ExplainList %q, Explain %q", err, reason, message)
+		}
+		sentences["sitebackups list "+err.Error()] = reason
 	}
 	sentences["databaseCreateFailure removed"] = detail(databaseCreateFailure("database", "shop_db", true, dbhost.ErrNotRegistered))
 	sentences["databaseCreateFailure kept"] = detail(databaseCreateFailure("database user", "shop_u", false, dbhost.ErrNotRegistered))
 	sentences["databaseFailure down"] = detail(databaseFailure(dbhost.ErrUnavailable))
 
-	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b`)
-	adminStep := regexp.MustCompile(`(?i)check its log|update and restart|resume the website|delete the website again|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that it is running`)
-	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?`)
+	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b|\bmariadb\b|\bregistry\b`)
+	adminStep := regexp.MustCompile(`(?i)check its log|update and restart|restart the|resume the website|resume it|delete the website|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that [a-z ]+ is running|settings tab|under backups|set it up|run the installer|free up disk space|check the storage server`)
+	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?|\bexports?\b|\brepositor(y|ies)\b|\bsnapshots?\b|\bdrills?\b`)
 	host := regexp.MustCompile(`(?i)whoever runs this server`)
 	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
 	for name, text := range sentences {
@@ -534,5 +560,75 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 				t.Errorf("%s tells every reader %q, a step only an admin can take: %q", name, m, text)
 			}
 		}
+	}
+}
+
+// Resuming a website asks for its certificate at once, in the background,
+// as a domain change does: the renewal check skips a suspended website and
+// may be 12 hours away, so one resumed with 10 days left would show "not
+// renewed" that long. A suspend asks for nothing, nor does a resume of a
+// website already active, nor one of a website the web server does not
+// serve (its PHP is off or its site folder changed): the account service
+// would refuse its certificate, and the renewal check asks once it is
+// served.
+func TestResumingAWebsiteAsksForItsCertificate(t *testing.T) {
+	f, runner, broker, _, site := actionsFixture(t)
+	certs := &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
+	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, Certificates: certs, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	notAfter := time.Now().Add(10 * 24 * time.Hour).Truncate(time.Second)
+	broker.change(site.AccountID, func(a *hostaccounts.Account) {
+		a.Certificate = hostaccounts.CertificateState{NotAfter: notAfter.Unix(), Fingerprint: strings.Repeat("ab", 32), Names: "example.com,www.example.com"}
+		a.SiteDomains = &hostaccounts.SiteDomainsSummary{Aliases: []string{"www.example.com"}}
+	})
+	cookie, csrf := websiteSignIn(t, f)
+	revision := site.Revision
+	state := func(to string) {
+		t.Helper()
+		got := decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "state"), map[string]any{"state": to, "expected_revision": revision}, cookie, csrf))
+		if got.State != to {
+			t.Fatalf("state %q after asking for %q", got.State, to)
+		}
+		revision = got.Revision
+	}
+	refreshes := func() []acme.Site {
+		certs.mu.Lock()
+		defer certs.mu.Unlock()
+		return slices.Clone(certs.refreshed)
+	}
+	none := func(what string) {
+		t.Helper()
+		select {
+		case <-certs.done:
+			t.Fatalf("%s asked for a certificate: %+v", what, refreshes())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+
+	state("suspended")
+	none("a suspend")
+	state("active")
+	s := certs.last(t)
+	if s.AccountID != site.AccountID || s.Domain != "example.com" || !s.Active || !s.Live || s.Revision != revision || !s.NotAfter.Equal(notAfter) || !slices.Equal(s.Aliases, []string{"www.example.com"}) || !slices.Equal(s.Covered, []string{"example.com", "www.example.com"}) {
+		t.Fatalf("refresh %+v", s)
+	}
+	none("the same resume a second time")
+	state("active")
+	none("a resume of an active website")
+
+	// Not served once resumed: nothing is asked for.
+	for name, edit := range map[string]func(*hostaccounts.Account){
+		"its site folder changed": func(a *hostaccounts.Account) { a.SiteFolderChanged = true },
+		"its PHP is off":          func(a *hostaccounts.Account) { a.Web = hostaccounts.WebState{} },
+	} {
+		broker.change(site.AccountID, edit)
+		state("suspended")
+		state("active")
+		none("a resume of a website whose " + name)
+		broker.change(site.AccountID, func(a *hostaccounts.Account) {
+			a.SiteFolderChanged, a.Web = false, hostaccounts.WebState{PHPVersion: "8.3"}
+		})
+	}
+	if got := refreshes(); len(got) != 1 {
+		t.Fatalf("refreshes %+v", got)
 	}
 }

@@ -133,3 +133,68 @@ test("the address rule is the API's: the panel shows only what the server sent",
   assert.match(install, /remote="\$remote --dns-ip \$PUBLIC_IP"/);
   assert.match(install, /run install\.sh again with --public-ip ADDR/);
 });
+
+// ---- Check now ----------------------------------------------------------------
+
+const here = { name: "example.com", state: "points_here", addresses: ["203.0.113.10"] };
+const partly = { name: "example.com", state: "partly_here", addresses: ["203.0.113.10", "2001:db8::99"] };
+const elsewhere = { name: "www.example.com", state: "points_elsewhere", addresses: ["198.51.100.7", "198.51.100.8"] };
+const none = { name: "www.example.com", state: "no_record", addresses: [] };
+const timedOut = { name: "example.com", state: "not_checked", addresses: ["203.0.113.10"], problem: "timeout", technical: "AAAA record: lookup example.com.: i/o timeout" };
+const failed = { name: "www.example.com", state: "not_checked", addresses: [], problem: "failed", technical: "A record: lookup www.example.com.: server misbehaving" };
+
+test("check now: each state, in words, beside its record", () => {
+  for (const admin of [false, true]) {
+    assert.deepEqual(dns.checkResult(here, admin), { tone: "success", label: "Points here", addressesLead: "", addresses: [], why: "", next: "" });
+    assert.deepEqual(dns.checkResult(partly, admin), { tone: "warning", label: "Points here and somewhere else", addressesLead: "DNS gave:", addresses: partly.addresses, why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." });
+    assert.deepEqual(dns.checkResult(elsewhere, admin), { tone: "warning", label: "Points somewhere else", addressesLead: "DNS gave:", addresses: elsewhere.addresses, why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." });
+    assert.deepEqual(dns.checkResult(none, admin), { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next: "Add the record shown above." });
+  }
+});
+
+test("check now: a name that could not be checked says why; the admin checks the server, a customer asks its host", () => {
+  const admin = dns.checkResult(timedOut, true);
+  assert.deepEqual(admin, { tone: "neutral", label: "Could not be checked", addressesLead: "DNS gave:", addresses: ["203.0.113.10"], why: "DNS did not answer within a few seconds.", next: "Check again in a minute. If it keeps failing, check that this server can look up names: its DNS servers are set in /etc/resolv.conf.", technical: timedOut.technical });
+  assert.equal(dns.checkResult(failed, true).why, "This server could not look the name up.");
+  assert.equal(dns.checkResult(failed, false).next, "Check again in a minute. If it keeps failing, contact your host.");
+  assert.equal(dns.checkResult(failed, false, "HostLelo").next, "Check again in a minute. If it keeps failing, contact HostLelo (your host).");
+  assert.equal(dns.checkResult(failed, false).technical, failed.technical);
+  // A customer is never sent to the server.
+  for (const name of [here, partly, elsewhere, none, timedOut, failed]) {
+    for (const hostName of [undefined, "HostLelo"]) {
+      const result = dns.checkResult(name, false, hostName);
+      assert.doesNotMatch(`${result.label} ${result.why} ${result.next}`, /resolv\.conf|install\.sh|--public-ip|--dns-ip|as root|whoever runs|on the server/i, name.state);
+    }
+  }
+});
+
+test("check now: what the live region says, when and from where, and why not yet is normal", () => {
+  assert.equal(dns.checkSummary([here, none]), "Checked just now from this server. example.com: Points here. www.example.com: No record yet.");
+  assert.equal(dns.checkedWhen("14:05"), "Checked from this server at 14:05.");
+  assert.equal(dns.checkTiming([here, { ...here, name: "www.example.com" }]), "This is what DNS tells this server. Other places can see an older answer for a few hours after a change.");
+  for (const other of [partly, elsewhere, none, timedOut]) {
+    assert.equal(dns.checkTiming([here, other]), "A change can take a few hours to be seen everywhere, so “not yet” right after a change is normal. Check again later.");
+  }
+  assert.equal(dns.checkLabel, "Check now");
+  assert.equal(dns.checkingLabel, "Checking…");
+  assert.equal(dns.checkIntro, "See where these names point right now.");
+  assert.equal(dns.checkNamesChanged, "This website's domains changed after the page read them. Reload the page, then check again.");
+});
+
+test("check now: the words follow the glossary and keep the server's parts under Technical details", () => {
+  const sentences = [dns.checkIntro, dns.checkNamesChanged, dns.checkedWhen("14:05"), dns.checkTiming([here]), dns.checkTiming([none]), dns.checkSummary([here, elsewhere, none, timedOut])];
+  for (const name of [here, partly, elsewhere, none, timedOut, failed]) {
+    const result = dns.checkResult(name, false, "HostLelo");
+    sentences.push(result.label, result.why, result.next);
+  }
+  for (const text of sentences.filter(Boolean)) {
+    // GLOSSARY: Website, not site; Your host, not whoever runs this server.
+    assert.doesNotMatch(text, /\bsites?\b|whoever runs this server|hosting provider/i, text);
+    assert.doesNotMatch(text, /nxdomain|servfail|resolver|\bbroker\b/i, text);
+  }
+});
+
+test("an address as the server writes one", () => {
+  for (const good of ["203.0.113.10", "198.51.100.7", "2001:db8::10", "2001:db8:0:1::99", "::1"]) assert.equal(dns.validAddress(good), true, good);
+  for (const bad of ["", "203.0.113", "203.0.113.256", "2001:DB8::10", "fe80::1%eth0", "2001:db8:::1", "example.com", "1234"]) assert.equal(dns.validAddress(bad), false, bad);
+});

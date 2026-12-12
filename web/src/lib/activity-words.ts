@@ -97,6 +97,7 @@ export const sentences: Readonly<Record<string, string>> = {
   // Customers and sign-in
   "operator-create-customer": "Created a customer login",
   "operator-customer-websites": "Changed which websites a customer login manages",
+  "operator-customer-profile": "Changed the name and email kept for a customer login",
   "operator-customer-state": "Turned a customer login on or off",
   "operator-customer-setup-link": "Made a new setup link for a customer login",
   "operator-delete-customer": "Deleted a customer login",

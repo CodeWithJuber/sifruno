@@ -1,0 +1,87 @@
+package api
+
+// Not part of the repository: copied into the scratch verify tree only, to
+// capture the dns-check handler's real answers (status, Retry-After, body)
+// for the browser proof's stand-in answers. Runs with the same fake
+// resolver as dns_check_test.go, so it makes no real DNS lookup.
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"sifruno/internal/operator"
+)
+
+func TestZZCaptureDNSCheckAnswers(t *testing.T) {
+	out := os.Getenv("DNS_CHECK_CAPTURE")
+	if out == "" {
+		t.Skip("DNS_CHECK_CAPTURE not set")
+	}
+	type captured struct {
+		Status     int             `json:"status"`
+		RetryAfter string          `json:"retry_after,omitempty"`
+		Body       json.RawMessage `json:"body"`
+	}
+	answers := map[string]captured{}
+	keep := func(name string, w *httptest.ResponseRecorder) {
+		answers[name] = captured{Status: w.Code, RetryAfter: w.Header().Get("Retry-After"), Body: json.RawMessage(strings.TrimSpace(w.Body.String()))}
+	}
+	f, broker, _, dns, clock, site, other := dnsCheckFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	addAlias(t, f, broker, site, "www.example.com", cookie, csrf)
+	get := func(c *http.Cookie, s Website) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "GET", dnsCheckPath(s), nil, c, "")
+	}
+	for name, set := range map[string]map[string]fakeAnswer{
+		"all_here": {"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}},
+		"one_elsewhere": {"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"198.51.100.7", "198.51.100.8"}},
+			"ip6 www.example.com.": {addrs: []string{"2001:db8::99"}}},
+		"partly_here":   {"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 example.com.": {addrs: []string{"2001:db8::99"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}},
+		"no_record":     {"ip4 example.com.": {addrs: []string{"203.0.113.10"}}},
+		"not_checked": {"ip4 example.com.": {addrs: []string{"203.0.113.10"}},
+			"ip6 example.com.":     {err: &net.DNSError{Err: "i/o timeout", Name: "example.com.", Server: testResolver, IsTimeout: true}},
+			"ip4 www.example.com.": {err: &net.DNSError{Err: "server misbehaving", Name: "www.example.com.", Server: testResolver, IsTemporary: true}}},
+	} {
+		dns.set(set)
+		clock.add(time.Minute)
+		keep("admin_"+name, get(cookie, site))
+	}
+	// Too soon: the same website again at once.
+	clock.add(time.Minute)
+	get(cookie, site)
+	clock.add(2 * time.Second)
+	keep("too_soon", get(cookie, site))
+
+	// A customer's own website, and another one.
+	remote := operator.Remote(f.handler, []string{"panel.example.test"})
+	request := func(method, path string, body any, c *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		return remoteRequest(remote, method, path, body, c, csrf)
+	}
+	customer, _ := customerSession(t, f, cookie, csrf, "bakery", request, site.AccountID)
+	dns.set(map[string]fakeAnswer{"ip4 example.com.": {addrs: []string{"203.0.113.10"}},
+		"ip6 example.com.":     {err: &net.DNSError{Err: "i/o timeout", Name: "example.com.", Server: testResolver, IsTimeout: true}},
+		"ip4 www.example.com.": {err: &net.DNSError{Err: "server misbehaving", Name: "www.example.com.", Server: testResolver, IsTemporary: true}}})
+	clock.add(time.Minute)
+	keep("customer_not_checked", request("GET", dnsCheckPath(site), nil, customer, ""))
+	keep("customer_other_website", request("GET", dnsCheckPath(other), nil, customer, ""))
+
+	// No public address.
+	g, _, _, _, _, gsite, _ := dnsCheckFixture(t, "")
+	gcookie, _ := websiteSignIn(t, g)
+	keep("no_public_address", websiteRequest(g.handler, "GET", dnsCheckPath(gsite), nil, gcookie, ""))
+	answers["_account_ids"] = captured{Body: json.RawMessage(`{"site":"` + site.AccountID + `","other":"` + other.AccountID + `"}`)}
+
+	data, err := json.MarshalIndent(answers, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

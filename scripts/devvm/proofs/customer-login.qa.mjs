@@ -196,9 +196,14 @@ try {
   let used = stepNow();
   await cust.locator("#customer-code").fill(totp(customerSecret, used));
   await cust.getByTestId("customer-setup-submit").click();
-  await cust.waitForURL((url) => url.pathname === "/websites", { timeout: 180_000 });
+  // Setup ends on a welcome that says where to sign in next time; its
+  // first button opens Websites.
+  await cust.getByTestId("customer-setup-welcome").waitFor({ timeout: 180_000 });
+  check("setup signs the customer in and ends on the welcome", path(cust) === "/setup");
+  await cust.getByTestId("setup-welcome-websites").click();
+  await cust.waitForURL((url) => url.pathname === "/websites", { timeout: 60_000 });
   await cust.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
-  check("setup signs the customer in and opens Websites", path(cust) === "/websites");
+  check("the welcome's first button opens Websites", path(cust) === "/websites");
   const again = await call(cust, "POST", "/api/v1/session/customer-setup/begin", { token: linkPath.split("#")[1] });
   check("the setup link works only once", again.status === 404, `HTTP ${again.status}`);
 

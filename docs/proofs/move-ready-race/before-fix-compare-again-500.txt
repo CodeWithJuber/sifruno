@@ -1,0 +1,30 @@
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.01s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.01s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.01s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.01s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.03s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+    migrate_test.go:1561: 2 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.01s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+--- FAIL: TestCompareAgainStartsOneComparisonAtATime (0.02s)
+    migrate_test.go:1561: 3 of 8 presses started a comparison
+FAIL
+FAIL	sifruno/internal/wizard	6.639s
+FAIL
+exit=1

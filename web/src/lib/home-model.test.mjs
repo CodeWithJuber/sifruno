@@ -560,3 +560,175 @@ test("a customer's Home names the host in every sentence when a name is set, and
   assert.deepEqual(home.customerNoWebsitesFor(), home.customerNoWebsites);
   assert.equal(home.customerProblem(unavailable, "HostLelo").next, "Check that this computer is online, then try again. If it keeps failing, contact HostLelo (your host).");
 });
+
+// ---- What runs out: a website's disk space, an API token, a setup link ---------------
+//
+// The admin's Home warns before each runs out, from readings it already
+// takes (the website list, the customer logins) and the API tokens, which
+// only a viewer that may read them asks for.
+
+const format = await import(formatURL);
+const tools = await import(toolsURL);
+const sitePage = await import(sitePageURL);
+const dayOf = (iso) => format.formatDateTime(iso, "date");
+const ids = (m) => m.attention.map((a) => a.id);
+const itemOf = (m, key) => m.attention.find((a) => a.id === key);
+const newIds = (m) => ids(m).filter((key) => key === "website-disk" || key === "setup-link" || key.startsWith("token-"));
+const filled = (n, share, change = {}) => site(n, { usage: usage(Math.round(share * 5 * gib), 5 * gib), ...change });
+const token = (n, expires, change = {}) => ({ id: id(500 + n), name: `Billing ${n}`, prefix: "sfr_abcdef", created_at: "2026-09-01T00:00:00Z", expires_at: expires, last_used_at: null, expired: false, ...change });
+const tokenList = (...items) => ok({ items, capacity: 32 });
+const login = (username, setup, expires, change = {}) => ({ username, websites: [id(1)], disabled: false, setup, setup_expires_at: setup === "done" ? null : expires, created_at: "2026-11-01T00:00:00Z", ...change });
+const logins = (...items) => ok({ items: [login("bakery", "done", null), ...items], capacity: 50 });
+
+test("a website near its own disk limit: from the website page's line, not rounded, linking to its page", () => {
+  assert.equal(tools.usageWarningPercent, 80);
+  // 79.6% shows as 80% in whole percents and is still below the line.
+  const below = home.homeModel({ ...ready, websites: ok([filled(1, 0.796), site(2)]) });
+  assert.equal(tools.diskUse(usage(Math.round(0.796 * 5 * gib), 5 * gib)).percent, 80);
+  assert.deepEqual(newIds(below), []);
+  // At the line: a warning that needs a look soon, with the website's own page.
+  const warn = home.homeModel({ ...ready, websites: ok([filled(1, 0.8), site(2)]) });
+  const item = itemOf(warn, "website-disk");
+  assert.deepEqual([item.tone, item.impact, item.source], ["warning", "soon", "home"]);
+  assert.equal(item.title, "site1.example.com has used 80% of its disk space");
+  assert.match(item.detail, /^4\sGiB of 5\sGiB\. When it is full, uploads and updates of the website can fail\.$/);
+  assert.deepEqual(item.action, { label: "Open the website", to: `/websites/sites/${id(1)}` });
+  assert.deepEqual(warn.primary, { label: "Open the website", to: `/websites/sites/${id(1)}`, source: "attention" });
+  // At or over its limit: a problem that stops data being kept.
+  const full = home.homeModel({ ...ready, websites: ok([filled(1, 1.02), site(2)]) });
+  const fullItem = itemOf(full, "website-disk");
+  assert.deepEqual([fullItem.tone, fullItem.impact, fullItem.title], ["danger", "data", "site1.example.com has used all of its disk space"]);
+  assert.match(fullItem.detail, /^5\.1\sGiB of 5\sGiB\. Uploads and updates of the website can fail until there is room\.$/);
+  assert.equal(home.homeModel({ ...ready, websites: ok([filled(1, 1)]) }).attention[0].title, "site1.example.com has used all of its disk space");
+  // No limit, not measured, or partly deleted: nothing to warn against.
+  const none = home.homeModel({ ...ready, websites: ok([site(1, { usage: usage(40 * gib, 0) }), site(2, { usage: undefined }), filled(3, 1.5, { state: "partly_deleted" })]) });
+  assert.deepEqual(newIds(none), []);
+  // A suspended website still fills its disk.
+  assert.deepEqual(newIds(home.homeModel({ ...ready, websites: ok([filled(4, 0.9, { state: "suspended" })]) })), ["website-disk"]);
+});
+
+test("Home and the website page never disagree about a website's disk space", () => {
+  const detail = (u) => ({ ...site(1), php_versions: ["8.3"], usage: u });
+  const tones = [];
+  for (const share of [0, 0.5, 0.79, 0.7999, 0.8, 0.8001, 0.85, 0.9, 0.95, 0.999, 1, 1.2]) {
+    const u = usage(Math.round(share * 5 * gib), 5 * gib);
+    const line = sitePage.healthChecklist(detail(u), { data: u, failed: false }, { failed: true }, now).find((l) => l.id === "disk");
+    const shown = itemOf(home.homeModel({ ...ready, websites: ok([site(1, { usage: u })]) }), "website-disk");
+    // The page's "attention" is Home's warning, its "problem" Home's danger.
+    assert.equal(shown?.tone, line.state === "problem" ? "danger" : line.state === "attention" ? "warning" : undefined, `${share * 100}%`);
+    tones.push(shown?.tone ?? "none");
+  }
+  assert.deepEqual(tones, ["none", "none", "none", "none", "warning", "warning", "warning", "warning", "warning", "warning", "danger", "danger"]);
+});
+
+test("several websites near their disk limit: one item, fullest first, the list's Disk column", () => {
+  const several = home.homeModel({ ...ready, websites: ok([filled(1, 0.85), filled(2, 1), filled(3, 0.81), filled(4, 0.5), site(5, { usage: usage(9 * gib, 0) })]) });
+  assert.deepEqual(newIds(several), ["website-disk"]);
+  const item = itemOf(several, "website-disk");
+  assert.deepEqual([item.tone, item.impact], ["danger", "data"]);
+  assert.equal(item.title, "3 websites are at or near their disk limit");
+  assert.equal(item.detail, "site2.example.com (full), site1.example.com (85%) and site3.example.com (81%). A website whose disk space is full cannot take uploads or updates.");
+  assert.deepEqual(item.action, { label: "Open Websites", to: "/websites" });
+  // None full: a warning; all full: said so.
+  const near = itemOf(home.homeModel({ ...ready, websites: ok([filled(1, 0.85), filled(2, 0.9)]) }), "website-disk");
+  assert.deepEqual([near.tone, near.impact, near.title], ["warning", "soon", "2 websites are near their disk limit"]);
+  assert.equal(itemOf(home.homeModel({ ...ready, websites: ok([filled(1, 1), filled(2, 1.1)]) }), "website-disk").title, "2 websites have used all of their disk space");
+  // Past namesShown, the rest are counted.
+  const many = itemOf(home.homeModel({ ...ready, websites: ok([1, 2, 3, 4, 5].map((n) => filled(n, 0.8 + n / 100))) }), "website-disk");
+  assert.match(many.detail, /^site5\.example\.com \(85%\), site4\.example\.com \(84%\), site3\.example\.com \(83%\) and 2 more\. /);
+  assert.equal(home.nameList(["a"]), "a");
+  assert.equal(home.nameList(["a", "b"]), "a and b");
+  assert.equal(home.nameList(["a", "b", "c", "d"]), "a, b, c and 1 more");
+});
+
+test("an API token about to end: its name and day, from 14 days before; one that ended and is still listed: said so", () => {
+  assert.equal(home.tokenWarnDays, 14);
+  const list = tokenList(
+    token(1, "2027-03-01T00:00:00Z"), // months away
+    token(2, "2026-12-10T08:00:00Z"), // in 9 days
+    token(3, "2026-12-15T12:00:00Z"), // exactly 14 days
+    token(4, "2026-12-15T12:01:00Z"), // 14 days and a minute
+    token(5, "2026-11-20T00:00:00Z", { expired: true, last_used_at: "2026-11-19T10:00:00Z" }),
+    token(6, "2026-12-01T11:00:00Z"), // ended an hour ago; the server's flag was set when it read the list
+  );
+  const m = home.homeModel({ ...ready, tokens: list });
+  assert.deepEqual(newIds(m), [`token-${id(505)}`, `token-${id(506)}`, `token-${id(502)}`, `token-${id(503)}`]);
+  const ended = itemOf(m, `token-${id(505)}`);
+  assert.deepEqual([ended.tone, ended.impact], ["warning", "soon"]);
+  assert.equal(ended.title, `The API token Billing 5 ended on ${dayOf("2026-11-20T00:00:00Z")}`);
+  assert.equal(ended.detail, "Programs that still use it are refused. Make a new token for them, then revoke this one.");
+  assert.equal(itemOf(m, `token-${id(506)}`).title, `The API token Billing 6 ended on ${dayOf("2026-12-01T11:00:00Z")}`);
+  const ending = itemOf(m, `token-${id(502)}`);
+  assert.equal(ending.title, `The API token Billing 2 ends on ${dayOf("2026-12-10T08:00:00Z")}`);
+  assert.equal(ending.detail, "Programs that use it stop working then. Make a new token and put it in them before that day.");
+  // Each opens the API tokens page, at the path the sidebar has for it.
+  for (const key of newIds(m)) assert.deepEqual(itemOf(m, key).action, { label: "Open API tokens", to: pages.pageById("api-tokens").path });
+  assert.equal(pages.pageById("api-tokens").path, "/security/api-tokens");
+  assert.equal(m.allClear, false);
+  // Nothing about to end: nothing to say, and Home is clear.
+  const quiet = home.homeModel({ ...ready, setupHidden: true, tokens: tokenList(token(1, "2027-03-01T00:00:00Z")) });
+  assert.deepEqual([newIds(quiet), quiet.allClear], [[], true]);
+});
+
+test("API tokens: never for a viewer that does not read them, and a read that fails leaves only their items out", () => {
+  const ending = tokenList(token(2, "2026-12-10T08:00:00Z"));
+  const others = { ...ready, server: report(disk(2, 88)) };
+  // Not this viewer's to read: no tokens reading at all, and Home is as before.
+  const none = home.homeModel({ ...ready, setupHidden: true });
+  assert.deepEqual([newIds(none), none.allClear], [[], true]);
+  // A restricted viewer gets none, whatever it is handed.
+  assert.deepEqual(newIds(home.homeModel({ ...ready, restricted: true, tokens: ending })), []);
+  // Refused or failed: Home keeps its other items, and does not say all is clear.
+  for (const tokens of [{ error: "Your login cannot use this part of the panel." }, { error: "The server did not answer within 10 seconds." }, { loading: true }]) {
+    const m = home.homeModel({ ...others, setupHidden: true, tokens });
+    assert.deepEqual(ids(m), ["disk-disk-2"]);
+    assert.equal(m.allClear, false);
+    assert.equal(home.homeModel({ ...ready, setupHidden: true, tokens }).allClear, false);
+  }
+});
+
+test("a setup link that ran out: which customer, and a new link on Customers; not for done, still valid or turned-off logins", () => {
+  const cases = [
+    ["done", [], []],
+    ["pending, still valid", [login("shop", "pending", "2026-12-02T09:00:00Z")], []],
+    ["expired", [login("shop", "expired", "2026-11-30T09:00:00Z")], ["setup-link"]],
+    // The server marks a link expired when it reads the list; one that ran out since is expired too.
+    ["pending, ran out since", [login("shop", "pending", "2026-12-01T11:59:00Z")], ["setup-link"]],
+    ["expired, sign-in turned off", [login("shop", "expired", "2026-11-30T09:00:00Z", { disabled: true })], []],
+  ];
+  for (const [name, items, expected] of cases) assert.deepEqual(newIds(home.homeModel({ ...ready, customers: logins(...items) })), expected, name);
+  const one = itemOf(home.homeModel({ ...ready, customers: logins(login("shop", "expired", "2026-11-30T09:00:00Z")) }), "setup-link");
+  assert.deepEqual([one.tone, one.impact, one.source], ["warning", "soon", "home"]);
+  assert.equal(one.title, "The setup link for shop has expired");
+  assert.equal(one.detail, `It ended ${dayOf("2026-11-30T09:00:00Z")}, so shop cannot sign in yet. Make a new setup link on Customers and send it to them.`);
+  assert.deepEqual(one.action, { label: "Open Customers", to: pages.pageById("customers").path });
+  assert.equal(pages.pageById("customers").path, "/customers");
+  // Several: one item that names each login.
+  const several = itemOf(home.homeModel({ ...ready, customers: logins(login("shop", "expired", "2026-11-30T09:00:00Z"), login("studio", "expired", "2026-11-29T09:00:00Z"), login("cafe", "pending", "2026-12-03T09:00:00Z")) }), "setup-link");
+  assert.equal(several.title, "2 setup links have expired");
+  assert.equal(several.detail, "shop and studio cannot sign in yet. Make each a new setup link on Customers and send it to them.");
+  // A customer list that could not be read: no item, and Home is not clear.
+  const unread = home.homeModel({ ...ready, setupHidden: true, customers: { error: "The customer logins could not be loaded." } });
+  assert.deepEqual(newIds(unread), []);
+  assert.equal(unread.allClear, false);
+  assert.deepEqual(newIds(home.homeModel({ ...ready, restricted: true, customers: logins(login("shop", "expired", "2026-11-30T09:00:00Z")) })), []);
+});
+
+test("what runs out takes its place in the order: a full website with what loses data, the rest with what needs a look soon", () => {
+  const m = home.homeModel({ ...ready,
+    websites: ok([site(1, { state: "recovery_required" }), filled(2, 1), site(3, { https: { on: true, not_after: "2026-12-10T00:00:00Z" } }), site(4, { https: { on: false, not_after: "" } })]),
+    jobs: ok([job(5, { state: "failed" })]),
+    server: report(disk(1, 88)),
+    customers: logins(login("shop", "expired", "2026-11-30T09:00:00Z")),
+    tokens: tokenList(token(2, "2026-12-10T08:00:00Z")) });
+  assert.deepEqual(ids(m), [`site-${id(1)}`, "website-disk", `job-${id(105)}`, `cert-${id(3)}`, "disk-disk-1", "no-certificate", `token-${id(502)}`, "setup-link"]);
+  // Getting full, not full: with the soon warnings, after the server's own disk.
+  const soon = home.homeModel({ ...ready, websites: ok([filled(2, 0.85)]), server: report(disk(1, 88)), tokens: tokenList(token(2, "2026-12-10T08:00:00Z")) });
+  assert.deepEqual(ids(soon), ["disk-disk-1", "website-disk", `token-${id(502)}`]);
+});
+
+test("a customer's Home has none of them: its own disk item, no API token or setup link", () => {
+  const m = customer([own(1, "bakery.example.com", { usage: usage(5 * gib, 5 * gib) }), own(2, "shop.example.com", { usage: usage(4.2 * gib, 5 * gib) })]);
+  assert.deepEqual(m.attention.map((a) => a.id), [`disk-${id(1)}`, `disk-${id(2)}`]);
+  assert.doesNotMatch(words(m), /API token|setup link|Customers|disk limit/);
+});

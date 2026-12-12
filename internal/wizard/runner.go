@@ -247,12 +247,27 @@ func (r *Runner) release(domain string) {
 	r.mu.Unlock()
 }
 
-// save records the job. Memory stays current when the write fails, and the
-// next save writes everything; the failure is reported on stderr, where the
-// panel's other start-up messages go.
+// live reports whether job id's run is still going. A run gives up its
+// running slot only after its last save, and a job ID never runs again, so
+// once this answers false the run writes the job no more.
+func (r *Runner) live(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, running := range r.running {
+		if running == id {
+			return true
+		}
+	}
+	return false
+}
+
+// save records a run's own copy of its job; Store.putRun keeps what a site
+// delete recorded in the meantime. Memory stays current when the write
+// fails, and the next save writes everything; the failure is reported on
+// stderr, where the panel's other start-up messages go.
 func (r *Runner) save(j Job) {
-	if err := r.store.put(j); err != nil {
-		fmt.Fprintf(logOutput, "website job %s: saving the job record failed: %v\n", j.ID, err)
+	if err := r.store.putRun(j); err != nil {
+		reportSaveFailure(j.ID, err)
 	}
 }
 

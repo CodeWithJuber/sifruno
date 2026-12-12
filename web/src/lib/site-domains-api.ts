@@ -311,6 +311,7 @@ function serverText(v: unknown, limit = 600): string {
 }
 
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
+const reread = "The page has read the website again and shows it as it is now.";
 
 // internal: a name the words leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
@@ -320,10 +321,13 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 401: return { why: "Your sign-in has ended.", next: change ? "Sign in again, then try again." : "Sign in again to see this website." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
     case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
-    // The switch's page reads the website again by itself after a 409; the
-    // server's words go under Technical details.
+    // The switch's page reads the website again by itself after a 409. The
+    // server's sentence says why (the website is suspended, changed, busy or
+    // deleted) in words for both readers; without one, the panel's.
     case 409: return operation === "setAlwaysHttps"
-      ? { why: "The website changed after the page read it, or another change to it was still running, so nothing changed.", next: "The page has read the website again and shows it as it is now. Check the switch, then try again if you still want the change." }
+      ? detail
+        ? { why: detail, next: reread }
+        : { why: "The website changed after the page read it, or another change to it was still running, so nothing changed.", next: `${reread} Check the switch, then try again if you still want the change.` }
       : { why: detail || "The website changed or was busy.", next: seeItNow };
     case 422: return { why: detail || "The server did not accept the request.", next: "Change what you entered, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };

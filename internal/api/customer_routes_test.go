@@ -433,3 +433,69 @@ func TestCustomerWebsitesMustExist(t *testing.T) {
 	}
 
 }
+
+// A customer reaches the session list and its sign-outs through the panel's
+// gate, over HTTPS, and sees and ends only its own login's sessions: an
+// admin's handle answers as one that does not exist, and its "sign out
+// everywhere else" leaves the admin signed in. An admin viewing as the
+// customer passes the table (the routes are customerOpen) and is refused by
+// the operator (admin_only), so the customer's sessions stay its own.
+func TestCustomerManagesOnlyItsOwnSessions(t *testing.T) {
+	for _, pattern := range []string{"GET /api/v1/session/sessions", "POST /api/v1/session/sessions/{id}/revoke", "POST /api/v1/session/revoke-others"} {
+		if customerRoutes[pattern] != customerOpen {
+			t.Fatalf("%s: want customerOpen, the operator decides whose sessions", pattern)
+		}
+	}
+	f, _, _, site, _ := domainsFixture(t)
+	remote := operator.Remote(f.handler, []string{"panel.example.test"})
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	request := func(method, path string, body any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		return remoteRequest(remote, method, path, body, cookie, csrf)
+	}
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", request, site.AccountID)
+	list := func(w *httptest.ResponseRecorder) operator.Inventory {
+		t.Helper()
+		var inventory operator.Inventory
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &inventory) != nil {
+			t.Fatalf("session list: %d %s", w.Code, w.Body.String())
+		}
+		return inventory
+	}
+	admin := list(websiteRequest(f.handler, "GET", "/api/v1/session/sessions", nil, adminCookie, ""))
+	if len(admin.Items) != 1 || !admin.Items[0].Current {
+		t.Fatalf("the admin's list: %+v", admin)
+	}
+	own := list(request("GET", "/api/v1/session/sessions", nil, cookie, ""))
+	if len(own.Items) != 1 || !own.Items[0].Current || own.Capacity != 4 || own.Items[0].ID == admin.Items[0].ID {
+		t.Fatalf("the customer's list: %+v", own)
+	}
+	unknown := request("POST", "/api/v1/session/sessions/"+strings.Repeat("0", 32)+"/revoke", map[string]any{}, cookie, csrf)
+	theirs := request("POST", "/api/v1/session/sessions/"+admin.Items[0].ID+"/revoke", map[string]any{}, cookie, csrf)
+	if theirs.Code != 404 || problem(theirs) != "session_not_found" || theirs.Body.String() != unknown.Body.String() {
+		t.Fatalf("an admin's session from a customer: %d %s", theirs.Code, theirs.Body.String())
+	}
+	if w := request("POST", "/api/v1/session/revoke-others", map[string]any{}, cookie, csrf); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked_count":0}` {
+		t.Fatalf("revoke-others from a customer: %d %s", w.Code, w.Body.String())
+	}
+	if len(list(websiteRequest(f.handler, "GET", "/api/v1/session/sessions", nil, adminCookie, "")).Items) != 1 {
+		t.Fatal("the admin was signed out by a customer")
+	}
+	if w := clientRequest(f.handler, false, "GET", "/api/v1/session/sessions", "sfr_"+strings.Repeat("A", 43), nil); w.Code != 403 {
+		t.Fatalf("the session list with an API token: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "alice"}, adminCookie, adminCSRF); w.Code != 200 {
+		t.Fatalf("view as: %d %s", w.Code, w.Body.String())
+	}
+	for _, call := range []struct{ method, path string }{{"GET", "/api/v1/session/sessions"}, {"POST", "/api/v1/session/sessions/" + own.Items[0].ID + "/revoke"}, {"POST", "/api/v1/session/revoke-others"}} {
+		body := any(nil)
+		if call.method == "POST" {
+			body = map[string]any{}
+		}
+		if w := websiteRequest(f.handler, call.method, call.path, body, adminCookie, adminCSRF); w.Code != 403 || problem(w) != "admin_only" {
+			t.Fatalf("%s %s viewing as the customer: %d %s", call.method, call.path, w.Code, w.Body.String())
+		}
+	}
+	if len(list(request("GET", "/api/v1/session/sessions", nil, cookie, "")).Items) != 1 {
+		t.Fatal("the customer's session ended while an admin viewed as it")
+	}
+}

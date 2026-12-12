@@ -1,0 +1,9 @@
+# 2026-12-12T06:03:39Z umask 0022 GOTOOLCHAIN=go1.27.1
+$ gofmt -l internal/hostaccounts
+# exit code: 0
+$ go vet ./internal/hostaccounts
+# exit code: 0
+$ go test ./internal/hostaccounts -skip 'TestRootOnly|TestNative' -count=1
+ok  	sifruno/internal/hostaccounts	12.442s
+# exit code: 0
+# sfend users after the suite: 82

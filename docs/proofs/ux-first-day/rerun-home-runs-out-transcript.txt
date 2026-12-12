@@ -1,0 +1,166 @@
+PASS  admin 390, one of each: the four items drew
+PASS  admin 390, one of each: four items, all Home's own, in order: website, ended token, ending token, setup link  [["attention-website-disk","attention-token-22222222222222222222222222222222","attention-token-11111111111111111111111111111111","attention-setup-link"]]
+PASS  admin 390, one of each: all four are warnings, also said to a screen reader  [warning Warning: ,warning Warning: ,warning Warning: ,warning Warning: ]
+PASS  admin 390, one of each: the website says its name and share of its disk space  [shop.example.com has used 88% of its disk space]
+PASS  admin 390, one of each: and how much, and what a full disk does  [4.4 GiB of 5 GiB. When it is full, uploads and updates of the website can fail.]
+PASS  admin 390, one of each: its action opens the website's page  [Open the website /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+PASS  admin 390, one of each: the ended token: its name, and that it ended, on which day  [The API token Old import ended on Dec 1, 2026]
+PASS  admin 390, one of each: and what to do  [Programs that still use it are refused. Make a new token for them, then revoke this one.]
+PASS  admin 390, one of each: the token about to end: its name and the day it ends  [The API token WHMCS ends on Dec 18, 2026]
+PASS  admin 390, one of each: and what to do before then  [Programs that use it stop working then. Make a new token and put it in them before that day.]
+PASS  admin 390, one of each: the token far from its end is not listed
+PASS  admin 390, one of each: both token actions open API tokens  [Open API tokens /security/api-tokens; Open API tokens /security/api-tokens]
+PASS  admin 390, one of each: the setup link: which customer  [The setup link for bakery has expired]
+PASS  admin 390, one of each: and what to do (a new setup link on Customers)  [It ended Dec 9, 2026, so bakery cannot sign in yet. Make a new setup link on Customers and send it to them.]
+PASS  admin 390, one of each: not the still-valid link (studio) or the login with sign-in turned off (garden)
+PASS  admin 390, one of each: its action opens Customers  [Open Customers /customers]
+PASS  admin 390, one of each: the heading says 4  [Needs attention 4]
+PASS  admin 390, one of each: the first item's action is the filled button
+PASS  admin 390, one of each: no all-clear
+PASS  admin 390, one of each: the rest of Home drew (strip, websites)
+PASS  admin 390, one of each: Home read the API tokens once and the logins once  [[1,1]]
+PASS  admin 390, one of each: Home sent no change  [[]]
+PASS  admin 390, one of each: no page overflow
+PASS  admin 390, one of each: nothing sticks out of the Needs attention list sideways
+PASS  admin 390, one of each: item 1's action opens /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, and the page draws  [/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "shop.example.com"]
+PASS  admin 390, one of each: the website page's Disk space line also needs a look (88%)  [attention 4.4 GiB of 5 GiB (88%). Getting full: when it is full, new files cannot be written. Delete files you do not need in Files.]
+PASS  admin 390, one of each: item 2's action opens /security/api-tokens, and the page draws  [/security/api-tokens "API tokens"]
+PASS  admin 390, one of each: item 3's action opens /security/api-tokens, and the page draws  [/security/api-tokens "API tokens"]
+PASS  admin 390, one of each: item 4's action opens /customers, and the page draws  [/customers "Customers"]
+PASS  admin 390, several: the two items drew
+PASS  admin 390, several: one website item and one setup-link item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 390, several: a full website makes the group a problem, and it leads  [danger Problem: ]
+PASS  admin 390, several: it counts the websites at or near their limit  [2 websites are at or near their disk limit]
+PASS  admin 390, several: and names each, fullest first; 79.6% (shown as 80% elsewhere) is not yet at the line  [blog.example.com (full) and shop.example.com (88%). A website whose disk space is full cannot take uploads or updates.]
+PASS  admin 390, several: its action opens Websites, whose Disk column shows each  [Open Websites /websites]
+PASS  admin 390, several: the setup links are one item that names both customers  [2 setup links have expired | bakery and florist cannot sign in yet. Make each a new setup link on Customers and send it to them.]
+PASS  admin 390, several: no page overflow
+PASS  admin 390, several: nothing sticks out of the Needs attention list sideways
+PASS  admin 390, several: the website group's action opens /websites  [/websites]
+PASS  admin 390, nothing qualifies: "Nothing needs attention" shows
+PASS  admin 390, nothing qualifies: no Needs attention list
+PASS  admin 390, nothing qualifies: Home read the API tokens (and found nothing near its end)  [1]
+PASS  admin 390, nothing qualifies: the rest of Home drew
+PASS  admin 390, nothing qualifies: no page overflow
+PASS  admin 390, tokens read 403: the other two items drew
+PASS  admin 390, tokens read 403: Home shows its other items and no token item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 390, tokens read 403: no problem box, no error banner on Home  [0]
+PASS  admin 390, tokens read 403: the rest of Home drew (strip, websites)
+PASS  admin 390, tokens read 403: Home asked for the tokens  [1]
+PASS  admin 390, tokens read 403: no page overflow
+PASS  admin 390, tokens read 503: the other two items drew
+PASS  admin 390, tokens read 503: Home shows its other items and no token item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 390, tokens read 503: no problem box, no error banner on Home  [0]
+PASS  admin 390, tokens read 503: the rest of Home drew (strip, websites)
+PASS  admin 390, tokens read 503: Home asked for the tokens  [1]
+PASS  admin 390, tokens read 503: no page overflow
+PASS  admin 390, tokens read lost: the other two items drew
+PASS  admin 390, tokens read lost: Home shows its other items and no token item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 390, tokens read lost: no problem box, no error banner on Home  [0]
+PASS  admin 390, tokens read lost: the rest of Home drew (strip, websites)
+PASS  admin 390, tokens read lost: Home asked for the tokens  [1]
+PASS  admin 390, tokens read lost: no page overflow
+PASS  admin 390, tokens refused, nothing else: no "Nothing needs attention", since the tokens could not be checked
+PASS  admin 390, tokens refused, nothing else: no Needs attention list, and Home drew
+PASS  admin 390, tokens refused, nothing else: no page overflow
+PASS  customer 390: Home is the customer's Home
+PASS  customer 390: no admin Needs attention list
+PASS  customer 390: the customer's own disk item, as before  [Needs attention 1Warning: shop.example.com has used 88% of its disk space4.4 GiB of 5 GiB. When it is full, uploads and updates of the website can fail.Delete f]
+PASS  customer 390: nothing about API tokens, setup links or Customers
+PASS  customer 390: no admin item's button ("Open the website", "Open API tokens", "Open Customers")
+PASS  customer 390: no request to /api/v1/session/tokens  [undefined]
+PASS  customer 390: no request to /api/v1/session/customers  [undefined]
+PASS  customer 390: no page overflow
+PASS  view-as 390: Home is the customer's Home
+PASS  view-as 390: no admin Needs attention list
+PASS  view-as 390: the customer's own disk item, as before  [Needs attention 1Warning: shop.example.com has used 88% of its disk space4.4 GiB of 5 GiB. When it is full, uploads and updates of the website can fail.Delete f]
+PASS  view-as 390: nothing about API tokens, setup links or Customers
+PASS  view-as 390: no admin item's button ("Open the website", "Open API tokens", "Open Customers")
+PASS  view-as 390: no request to /api/v1/session/tokens  [undefined]
+PASS  view-as 390: no request to /api/v1/session/customers  [undefined]
+PASS  view-as 390: no page overflow
+PASS  admin 1440, one of each: the four items drew
+PASS  admin 1440, one of each: four items, all Home's own, in order: website, ended token, ending token, setup link  [["attention-website-disk","attention-token-22222222222222222222222222222222","attention-token-11111111111111111111111111111111","attention-setup-link"]]
+PASS  admin 1440, one of each: all four are warnings, also said to a screen reader  [warning Warning: ,warning Warning: ,warning Warning: ,warning Warning: ]
+PASS  admin 1440, one of each: the website says its name and share of its disk space  [shop.example.com has used 88% of its disk space]
+PASS  admin 1440, one of each: and how much, and what a full disk does  [4.4 GiB of 5 GiB. When it is full, uploads and updates of the website can fail.]
+PASS  admin 1440, one of each: its action opens the website's page  [Open the website /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+PASS  admin 1440, one of each: the ended token: its name, and that it ended, on which day  [The API token Old import ended on Dec 1, 2026]
+PASS  admin 1440, one of each: and what to do  [Programs that still use it are refused. Make a new token for them, then revoke this one.]
+PASS  admin 1440, one of each: the token about to end: its name and the day it ends  [The API token WHMCS ends on Dec 18, 2026]
+PASS  admin 1440, one of each: and what to do before then  [Programs that use it stop working then. Make a new token and put it in them before that day.]
+PASS  admin 1440, one of each: the token far from its end is not listed
+PASS  admin 1440, one of each: both token actions open API tokens  [Open API tokens /security/api-tokens; Open API tokens /security/api-tokens]
+PASS  admin 1440, one of each: the setup link: which customer  [The setup link for bakery has expired]
+PASS  admin 1440, one of each: and what to do (a new setup link on Customers)  [It ended Dec 9, 2026, so bakery cannot sign in yet. Make a new setup link on Customers and send it to them.]
+PASS  admin 1440, one of each: not the still-valid link (studio) or the login with sign-in turned off (garden)
+PASS  admin 1440, one of each: its action opens Customers  [Open Customers /customers]
+PASS  admin 1440, one of each: the heading says 4  [Needs attention 4]
+PASS  admin 1440, one of each: the first item's action is the filled button
+PASS  admin 1440, one of each: no all-clear
+PASS  admin 1440, one of each: the rest of Home drew (strip, websites)
+PASS  admin 1440, one of each: Home read the API tokens once and the logins once  [[1,1]]
+PASS  admin 1440, one of each: Home sent no change  [[]]
+PASS  admin 1440, one of each: no page overflow
+PASS  admin 1440, one of each: nothing sticks out of the Needs attention list sideways
+PASS  admin 1440, one of each: item 1's action opens /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, and the page draws  [/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "shop.example.com"]
+PASS  admin 1440, one of each: the website page's Disk space line also needs a look (88%)  [attention 4.4 GiB of 5 GiB (88%). Getting full: when it is full, new files cannot be written. Delete files you do not need in Files.]
+PASS  admin 1440, one of each: item 2's action opens /security/api-tokens, and the page draws  [/security/api-tokens "API tokens"]
+PASS  admin 1440, one of each: API tokens lists both tokens there
+PASS  admin 1440, one of each: item 3's action opens /security/api-tokens, and the page draws  [/security/api-tokens "API tokens"]
+PASS  admin 1440, one of each: item 4's action opens /customers, and the page draws  [/customers "Customers"]
+PASS  admin 1440, one of each: Customers shows bakery's link as expired there
+PASS  admin 1440, several: the two items drew
+PASS  admin 1440, several: one website item and one setup-link item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 1440, several: a full website makes the group a problem, and it leads  [danger Problem: ]
+PASS  admin 1440, several: it counts the websites at or near their limit  [2 websites are at or near their disk limit]
+PASS  admin 1440, several: and names each, fullest first; 79.6% (shown as 80% elsewhere) is not yet at the line  [blog.example.com (full) and shop.example.com (88%). A website whose disk space is full cannot take uploads or updates.]
+PASS  admin 1440, several: its action opens Websites, whose Disk column shows each  [Open Websites /websites]
+PASS  admin 1440, several: the setup links are one item that names both customers  [2 setup links have expired | bakery and florist cannot sign in yet. Make each a new setup link on Customers and send it to them.]
+PASS  admin 1440, several: no page overflow
+PASS  admin 1440, several: nothing sticks out of the Needs attention list sideways
+PASS  admin 1440, several: the website group's action opens /websites  [/websites]
+PASS  admin 1440, nothing qualifies: "Nothing needs attention" shows
+PASS  admin 1440, nothing qualifies: no Needs attention list
+PASS  admin 1440, nothing qualifies: Home read the API tokens (and found nothing near its end)  [1]
+PASS  admin 1440, nothing qualifies: the rest of Home drew
+PASS  admin 1440, nothing qualifies: no page overflow
+PASS  admin 1440, tokens read 403: the other two items drew
+PASS  admin 1440, tokens read 403: Home shows its other items and no token item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 1440, tokens read 403: no problem box, no error banner on Home  [0]
+PASS  admin 1440, tokens read 403: the rest of Home drew (strip, websites)
+PASS  admin 1440, tokens read 403: Home asked for the tokens  [1]
+PASS  admin 1440, tokens read 403: no page overflow
+PASS  admin 1440, tokens read 503: the other two items drew
+PASS  admin 1440, tokens read 503: Home shows its other items and no token item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 1440, tokens read 503: no problem box, no error banner on Home  [0]
+PASS  admin 1440, tokens read 503: the rest of Home drew (strip, websites)
+PASS  admin 1440, tokens read 503: Home asked for the tokens  [1]
+PASS  admin 1440, tokens read 503: no page overflow
+PASS  admin 1440, tokens read lost: the other two items drew
+PASS  admin 1440, tokens read lost: Home shows its other items and no token item  [["attention-website-disk","attention-setup-link"]]
+PASS  admin 1440, tokens read lost: no problem box, no error banner on Home  [0]
+PASS  admin 1440, tokens read lost: the rest of Home drew (strip, websites)
+PASS  admin 1440, tokens read lost: Home asked for the tokens  [1]
+PASS  admin 1440, tokens read lost: no page overflow
+PASS  admin 1440, tokens refused, nothing else: no "Nothing needs attention", since the tokens could not be checked
+PASS  admin 1440, tokens refused, nothing else: no Needs attention list, and Home drew
+PASS  admin 1440, tokens refused, nothing else: no page overflow
+PASS  customer 1440: Home is the customer's Home
+PASS  customer 1440: no admin Needs attention list
+PASS  customer 1440: the customer's own disk item, as before  [Needs attention 1Warning: shop.example.com has used 88% of its disk space4.4 GiB of 5 GiB. When it is full, uploads and updates of the website can fail.Delete f]
+PASS  customer 1440: nothing about API tokens, setup links or Customers
+PASS  customer 1440: no admin item's button ("Open the website", "Open API tokens", "Open Customers")
+PASS  customer 1440: no request to /api/v1/session/tokens  [undefined]
+PASS  customer 1440: no request to /api/v1/session/customers  [undefined]
+PASS  customer 1440: no page overflow
+PASS  view-as 1440: Home is the customer's Home
+PASS  view-as 1440: no admin Needs attention list
+PASS  view-as 1440: the customer's own disk item, as before  [Needs attention 1Warning: shop.example.com has used 88% of its disk space4.4 GiB of 5 GiB. When it is full, uploads and updates of the website can fail.Delete f]
+PASS  view-as 1440: nothing about API tokens, setup links or Customers
+PASS  view-as 1440: no admin item's button ("Open the website", "Open API tokens", "Open Customers")
+PASS  view-as 1440: no request to /api/v1/session/tokens  [undefined]
+PASS  view-as 1440: no request to /api/v1/session/customers  [undefined]
+PASS  view-as 1440: no page overflow
+
+164 PASS, 0 FAIL

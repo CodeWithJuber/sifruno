@@ -1,0 +1,16 @@
+{
+  "$schema": "http://127.0.0.1:8080/SiteExport.json",
+  "bytes": 0,
+  "certificate": false,
+  "databases": [],
+  "has_certificate": false,
+  "name": "",
+  "problem": {
+    "detail": "The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
+    "message": "There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.",
+    "next": "Try again later. If it keeps failing, ask whoever runs this server to free up disk space.",
+    "step": "space"
+  },
+  "state": "failed",
+  "step": ""
+}

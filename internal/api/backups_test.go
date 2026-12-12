@@ -25,7 +25,9 @@ type backupBroker struct {
 	targetErr  error
 	targets    []hostaccounts.BackupTargetInput
 	snapshots  []hostaccounts.Snapshot
+	listErr    error
 	backups    []hostaccounts.BackupInput
+	backupErr  error // answered by BackupAccount when set
 	restores   []hostaccounts.RestoreInput
 	gate       chan struct{}
 }
@@ -84,11 +86,17 @@ func (b *backupBroker) BackupAccount(_ context.Context, _ string, in hostaccount
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
 	b.backups = append(b.backups, in)
+	if b.backupErr != nil {
+		return hostaccounts.Snapshot{}, b.backupErr
+	}
 	return hostaccounts.Snapshot{ID: strings.Repeat("e", 64)}, nil
 }
 func (b *backupBroker) ListBackups(context.Context, string) ([]hostaccounts.Snapshot, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	if b.listErr != nil {
+		return nil, b.listErr
+	}
 	return slices.Clone(b.snapshots), nil
 }
 func (b *backupBroker) RestoreAccount(_ context.Context, _ string, in hostaccounts.RestoreInput, _ string) (hostaccounts.RestoreResult, error) {
@@ -317,5 +325,85 @@ func TestBackupsNotSetUp(t *testing.T) {
 		if w := websiteRequest(f.handler, c.method, c.path, body, cookie, csrf); w.Code != 503 || problemDetail(t, w) != backupsNotSetUp {
 			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
 		}
+	}
+}
+
+// A list that fails gives the plain reason in snapshots_error, which both
+// readers see, and the step, the admin's step and the account service's
+// words in snapshots_error_technical, which the panel shows under Technical
+// details. A list that works sends no technical part.
+func TestSiteBackupsListFailureKeepsItsTechnicalPart(t *testing.T) {
+	f, b, _, site := backupsFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	path := "/api/v1/websites/sites/" + site.AccountID + "/backups"
+	b.configured = true
+	if w := websiteRequest(f.handler, "GET", path, nil, cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), "snapshots_error_technical") {
+		t.Fatalf("a working list %d: %s", w.Code, w.Body)
+	}
+	b.listErr = &hostaccounts.BackupError{Step: "connect", Detail: "ssh: connect to host backup.example.com port 22: Connection refused"}
+	var got SiteBackups
+	w := websiteRequest(f.handler, "GET", path, nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("a failed list %d: %s", w.Code, w.Body)
+	}
+	if got.SnapshotsError != "The backup storage server could not be reached, so the backups cannot be listed." {
+		t.Fatalf("reason %q", got.SnapshotsError)
+	}
+	for _, want := range []string{"step: connect", "host key under Backups", "Connection refused"} {
+		if !strings.Contains(got.SnapshotsErrorTechnical, want) {
+			t.Fatalf("technical part lacks %q: %q", want, got.SnapshotsErrorTechnical)
+		}
+	}
+}
+
+// A failed backup or restore on a website's Backups tab: its customer reads
+// the message as well as an admin, so it says what happened and why in
+// plain words; the step, the admin's step and the account service's own
+// words are under detail, which the panel shows as Technical details.
+func TestSiteBackupFailuresArePlainForBothReaders(t *testing.T) {
+	f, b, m, site := backupsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	path := "/api/v1/websites/sites/" + site.AccountID + "/backups"
+	b.configured = true
+	snap := strings.Repeat("d", 64)
+	b.snapshots = []hostaccounts.Snapshot{{ID: snap, Databases: []string{"example_wp"}}}
+	b.backupErr = &hostaccounts.BackupError{Step: "connect", Detail: "ssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic"}
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf); w.Code != 202 {
+		t.Fatalf("back up now %d: %s", w.Code, w.Body)
+	}
+	m.Wait()
+	if w := websiteRequest(f.handler, "POST", path+"/restore", map[string]any{"snapshot": snap, "what": "both", "confirm_domain": "example.com", "expected_revision": site.Revision}, cookie, csrf); w.Code != 202 {
+		t.Fatalf("restore %d: %s", w.Code, w.Body)
+	}
+	m.Wait()
+	var got SiteBackups
+	w := websiteRequest(f.handler, "GET", path, nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.LastBackup == nil || got.LastRestore == nil {
+		t.Fatalf("site backups %d: %s", w.Code, w.Body)
+	}
+	for _, c := range []struct {
+		name    string
+		got     *sitebackups.BackupResult
+		message string
+		step    string
+		details []string
+	}{
+		{"backup", got.LastBackup, "The backup storage server could not be reached, so nothing was backed up.", "connect", []string{"host key under Backups", "Connection refused", "unable to open repository"}},
+		{"restore", got.LastRestore, "The database could not be loaded from the backup, so it may be partly restored.", "import", []string{"restore the database again", "ERROR 1064 (42000) at line 3"}},
+	} {
+		if c.got.Status != "failed" || c.got.Message != c.message || c.got.Step != c.step {
+			t.Errorf("%s: %+v", c.name, c.got)
+		}
+		plainForBoth(t, c.name, c.got.Message)
+		for _, want := range c.details {
+			if !strings.Contains(c.got.Detail, want) {
+				t.Errorf("%s: Technical details lack %q: %q", c.name, want, c.got.Detail)
+			}
+		}
+	}
+	// What the job recorded is kept as it was: the panel words it as it
+	// answers.
+	if kept := m.Site(site.AccountID).LastBackup; kept == nil || !strings.Contains(kept.Message, "host key") {
+		t.Fatalf("the recorded backup changed: %+v", kept)
 	}
 }

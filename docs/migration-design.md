@@ -154,7 +154,9 @@ certificate. OpenLiteSpeed reads a site's `.htaccess` rewrite rules itself.
   and every `php_admin_*` line are refused, naming the line. A move from
   another Linux server also carries nginx's `fastcgi_param PHP_VALUE` and,
   for PHP-FPM, the document root's `.user.ini` (PHP settings, "From another
-  Linux server").
+  Linux server"), and a folder's `.htaccess` lines for that folder where
+  the old server's mod_php applied them; it carries the root `.htaccess`'s
+  lines only where that mod_php applied them too.
 
 ## PHP settings
 
@@ -222,10 +224,19 @@ refuses.
 `auto_append_file`, `include_path`, `sendmail_path`, `session.save_path`
 and any value that names a file or folder; `open_basedir` and
 `disable_functions`; every `php_admin_value` and `php_admin_flag`; any
-other setting or value; and a setting in a folder's `.htaccess` or a
-`<Files>` section, which applied to part of the site only. Wordfence's
+other setting or value; and a setting in a `<Files>` or `<If>` section,
+or in an `<IfModule>` that is negated or names LiteSpeed, which applied to
+part of the site only, or only when its condition held. Wordfence's
 mod_php block is refused at its `php_value auto_prepend_file` line, not as
-an access rule.
+an access rule. A folder's `.htaccess` lines where the root's would
+convert are the folder's (`Finding.FolderPHP`, gathered into
+`SiteConversion.FolderLines`): the site stays Native for them, and the
+move decides from the old server's PHP whether they carry for the folder
+("PHP settings for single folders" below). The root's lines that convert
+are kept as lines too, with their `<IfModule>` sections
+(`SiteConversion.RootLines`): a move from cPanel carries them all, as
+before, and a move from another Linux server only those its old server's
+PHP applied (below).
 
 **Limits the server keeps:** `memory_limit` is written no larger than
 the account's memory, the address space each of its lsphp processes gets
@@ -283,8 +294,9 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
 - PHP settings for single folders below the document root (2026-12-09),
   `htaccess.FolderPHP`, one set per folder path. There are three sources:
   - mod_php: the virtual host's literal `<Directory>` sections for a folder
-    (`sitesource.ModPHPFolders`), merged in Apache's order: shorter path
-    first, a folder's sections in configuration order;
+    and the folder's own `.htaccess` (2026-12-11), merged in Apache's
+    order (`sitesource.ModPHPFolders`): shorter path first, a folder's
+    sections in configuration order, then its `.htaccess`;
   - PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`: each folder's
     `.user.ini` (`htaccess.UserINIFolderPHP`, at most 64 files read);
   - OpenLiteSpeed: a context for a folder below the document root whose
@@ -300,6 +312,113 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   writes one OpenLiteSpeed context per folder, only while the folder
   exists (`olsweb` phpfolders.go; the broker's check in
   `hostaccounts/phpfolders_web*.go`).
+
+  A folder's `.htaccess` `php_value` and `php_flag` lines count only where
+  the old server's PHP applied them (`sitesource.HtaccessFolderPHP`).
+  Apache gives those two lines to a `.htaccess` only through PHP's module,
+  which declares them for it, and only mod_php applies them: PHP-FPM, CGI
+  and FastCGI PHP read no `.htaccess`. So:
+  - from a mod_php site, a line at the top of the file, or inside
+    `<IfModule>` sections that all held, carries for its folder. The
+    sections are decided from Apache's list of loaded modules
+    (`httpd -M`), which names every module loaded by the time Apache reads
+    a `.htaccess`: `<IfModule mod_php7.c>` on a PHP 8 server, or
+    `<IfModule lsapi_module>` where that module is not loaded, did nothing,
+    and the plan says so; a section the move cannot decide is a note that
+    whether the line applied is not known. A line that names a file PHP
+    ran before or after every script is a warning, as a `<Directory>`
+    line's is;
+  - from a PHP-FPM site, each file is one note: the lines did nothing for
+    the website's PHP. Where Apache loaded no module that reads
+    `php_value` (no PHP module, no CloudLinux `lsapi_module`), a line
+    outside such a section made Apache answer every request for the folder
+    with 500 ("Invalid command 'php_value'"); that file is a warning
+    instead, since the copy serves the folder;
+  - from a site whose handler does not show which PHP ran, each file is a
+    note that whether its lines applied is not known; OpenLiteSpeed and
+    nginx read no PHP settings from a `.htaccess`, and the plan says so;
+  - a move from cPanel, over its API or from a backup file, does not read
+    which handler ran the site: Apache's PHP module (DSO), mod_lsapi and
+    LiteSpeed apply the lines, and PHP-FPM, CGI, FastCGI and suPHP do not.
+    None carries, and the plan names each file;
+  - a `php_admin_value` or `php_admin_flag` line in a `.htaccess` is
+    refused: Apache answers the folder with 500 ("php_admin_value not
+    allowed here").
+
+  Before that, a move from another Linux server works out which folders'
+  `.htaccess` files Apache read, and which lines it let them hold, from
+  the `AllowOverride` and `AllowOverrideList` lines of the main server's
+  and the virtual host's `<Directory>` sections (`sitesource`
+  apacheoverride.go). Apache merges those sections by how deep their
+  folder is, the virtual host's after the main server's for the same
+  folder, and the last line for a folder sets anew. A `<DirectoryMatch>`
+  or `<Directory ~>` is merged after the `.htaccess` files are read, so
+  it decides nothing; a `<Directory>` path with `*` or `?` is matched
+  part by part. For each folder's file:
+  - `AllowOverride None` and no `AllowOverrideList`: Apache never read
+    the file. Its PHP lines did nothing, so none carries, and the plan
+    names the file and the line that kept Apache from reading it. Its
+    other rules still carry, and the plan warns of the file
+    (`sitesource.UnreadHtaccess`): the copy would apply rules the old
+    server ignored, so a person checks them before cutover;
+  - `Options` allowed (`All`, `Options` or `Options=...`), or the list
+    names the directive: the lines count as above;
+  - read, but neither allows the line (`FileInfo` alone, say, or no
+    `AllowOverride` line at all, which Apache 2.4 takes as allowing no
+    directive): Apache answered every request for the folder with 500
+    ("php_value not allowed here"). None of the file's PHP lines carries,
+    and the file is a warning, as for "Invalid command". With
+    `Nonfatal=Override` Apache skipped the line instead, and the plan
+    names it;
+  - not known: Apache's list of the files it reads was not had, a file it
+    read was not, a `<Directory>` path the move does not match (with `[`
+    or a variable it does not know), a condition it cannot decide (an
+    `<IfDefine>`), or the site's virtual hosts disagree. The lines count
+    as read, as the scan takes them, and the plan says once for each file
+    that whether Apache read it is not known.
+
+  The root `.htaccess`'s `php_value` and `php_flag` lines are judged by
+  the same code on a move from another Linux server
+  (`sitesource.HtaccessRootPHP`, 2026-12-12), for the website instead of
+  a folder: the `AllowOverride` lines that held for the document root
+  decide whether Apache read the file and let it hold the lines, the
+  `<IfModule>` sections and the PHP that ran the site decide whether they
+  applied, and `htaccess.RootPHPSettings` makes the site's settings from
+  the lines that applied, the later line winning. So under PHP-FPM, inside
+  an `<IfModule mod_php7.c>` on a PHP 8 server, or where `AllowOverride
+  None` held for the document root, the lines did nothing, carry nothing,
+  and the plan says why; where `AllowOverride` did not allow them
+  (`FileInfo` alone, or no `AllowOverride` line at all), or no loaded
+  module reads them, Apache answered every request for the website with
+  500, and the plan warns of it (with `Nonfatal`, Apache skipped the line,
+  and the plan says so). A top-level line and a later one for the same
+  setting inside `<IfModule mod_php7.c>` carry the top-level one on PHP 8,
+  as Apache applied it. Under mod_php the merge stays the virtual host's
+  lines, then the root `.htaccess`'s, then the folders'.
+
+  Two cases differ from a folder's on purpose. The root `.htaccess`'s
+  lines have always been carried, while a folder's were not before
+  2026-12-11, so where the move cannot tell whether a root line applied it
+  keeps carrying the line as written and says it cannot tell, rather than
+  drop a setting a mod_php site relied on: an Apache site whose PHP handler
+  it does not know (no `proxy:` handler, nothing that shows mod_php, as
+  when it did not read the main server's configuration) carries the lines
+  with one note per file; a line inside an `<IfModule>` it cannot decide
+  (Apache's list of loaded modules not read, or a module it cannot tell)
+  carries with a note. Where it cannot tell whether Apache read the file
+  (the main server's configuration not read, a `<Directory>` path with
+  `[`, an `<IfDefine>`, virtual hosts that disagree), the lines carry as
+  read with a note, as a folder's do. An OpenLiteSpeed site's root lines
+  carry nothing, each setting a note, as before, and nginx reads no
+  `.htaccess` (the move leaves the files out). A root `.htaccess` that
+  holds only PHP lines is no longer an `UnreadHtaccess` warning when
+  Apache never read it: the note on its lines says so.
+
+  Seen on Apache 2.4.58 with mod_php 8.3.6, and with PHP-FPM 8.3.6 behind
+  `proxy_fcgi` and no PHP module (2026-12-11); `AllowOverride` and
+  `AllowOverrideList` on Apache 2.4.58 with mod_php 8.3.6 (2026-12-12);
+  the root `.htaccess`'s lines on Apache 2.4.58 with mod_php 8.3.6 and
+  with PHP-FPM 8.3.6 (2026-12-12).
 
   Seen on:
   - Apache 2.4.58 with mod_php 8.3.6;
@@ -427,7 +546,12 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
 
 For one name, the later wins, in PHP-FPM's order:
 
-1. the root `.htaccess`;
+1. the root `.htaccess`, only where the move cannot tell which PHP ran the
+   site (an Apache site whose handler it does not know): PHP-FPM reads no
+   `.htaccess`, so where the old server's Apache handed PHP to PHP-FPM
+   its lines did nothing, carry nothing, and the plan names them, or warns
+   where Apache, with no PHP module loaded, answered the website with 500
+   ("Invalid command 'php_value'"; `sitesource.HtaccessRootPHP`);
 2. the pool, when a worker starts (`fpm_php_apply_defines`);
 3. `PHP_VALUE`, at the start of each request (`init_request_info`), which
    also goes over a `php_admin` line: it changes the value and leaves the
@@ -1035,10 +1159,12 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   `<FilesMatch>` sections, and the `php_*` lines. Apache puts the value in
   as it reads each line, before it cuts the line into words
   (`ap_build_config_sub` in `server/config.c`, `ap_resolve_env` in
-  `server/util.c`): one pass from the left, the name ends at the first
+  `server/core.c`): one pass from the left, the name ends at the first
   `}`, its case does not count, and `Define` and `UnDefine` run as they
   are read, so a `Define` counts only for the lines after it, wherever it
-  stands (`set_define` in `server/core.c`). The move follows the same
+  stands (`set_define` in `server/core.c`); `Define NAME ""` gives no value,
+  as `Define NAME` does (`invoke_cmd` in `server/config.c` passes an empty
+  second word as none). The move follows the same
   order through the files Apache read. Where it cannot know the value,
   the line is read as written, as before, and the note names the variable
   and the reason: used before its `Define`, taken away by `UnDefine`, set
@@ -1050,6 +1176,39 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   server. Seen on Apache 2.4.58 with mod_php 8.3.6 on Ubuntu 24.04 and on
   Apache 2.4.62 with mod_php 8.2.36 on AlmaLinux 9.9, 23 of 23 checks on
   each (`docs/proofs/server-move-modphp-define`).
+- **`Define` values from `httpd -S`** (2026-12-11). Where the move cannot
+  follow a `Define` (it stands in a file the move does not read, or a
+  macro's `Use` runs it), it takes the value from the table that `httpd -S`,
+  which the move already runs to list the virtual hosts, prints at its end:
+  `Define: NAME=VALUE` for a name with a value and `Define: NAME` for one
+  without (`core_dump_config` in `server/core.c`, the same in each of the 28
+  releases from 2.4.0 to 2.4.66 read for it). The table holds the values
+  Apache had once it read its whole configuration, so the move takes one
+  only at a line after which nothing can change it: no `Define` or
+  `UnDefine` the move read for that name, and no file or line the move could
+  not read, stands at or after the line. It takes none that a
+  `-D NAME=VALUE` on Apache's command line could have printed (those come
+  before `Define: DUMP_RUN_CFG`), none Apache warned it had no value for
+  (`AH00111`), none the table prints two values for (a name that holds `=`
+  prints like a name and a value), and none that holds a space, a quote, a
+  backslash Apache may read as an escape, or a `${` kept as written. A name
+  the table prints without a value had none at the line either. `httpd -S`
+  does not run as the service does: it adds the names `DUMP_VHOSTS` and
+  `DUMP_RUN_CFG`; on RHEL it runs without the `OPTIONS` and `-DFOREGROUND`
+  the systemd unit adds; and it runs with the move's SSH session's
+  environment (Debian's `apache2ctl` reads `/etc/apache2/envvars` and passes
+  `APACHE_ARGUMENTS` to `-S` as to `start`, so those are the same there). So
+  the move decides no `<IfDefine>` from the table, and takes no value for a
+  name whose `Define` stands in an `<IfDefine>` or takes in a variable the
+  move does not know, nor for any name once a file it could not read stands
+  in an `<IfDefine>`. Each note on a variable the table holds says what it
+  prints and why that was not taken. Out of reach still: a file the move
+  does not read whose lines run otherwise under the service than under
+  `httpd -S` (an `<IfDefine>` on a name only the service passes, or a
+  variable of the service's environment in a `Define` value), and a `Define`
+  there whose name holds `=` when Apache gave no warning for it. Seen on
+  Apache 2.4.58 on Ubuntu 24.04, with `apache2 -S` and `apache2ctl -S` from
+  test configurations; not yet run on AlmaLinux 9.
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
@@ -1061,13 +1220,16 @@ Linux server still leaves behind, each named in the plan:
   (`<DirectoryMatch>`, a wildcard, `<Location>`, a section inside a
   folder's `<Directory>`), or under a condition other than PHP's module;
   the main server's `<Directory>` for a folder below the document root;
-  and a folder's `.htaccess` PHP lines, which the scan still refuses;
+  and a folder's `.htaccess` PHP line in an `<IfModule>` for a module the
+  move cannot tell from Apache's list of loaded modules;
 - an Apache line whose variable the move cannot give a value: one set
   only in Apache's environment (Debian's `/etc/apache2/envvars`, RHEL's
-  `/etc/sysconfig/httpd`, or `-D` on the command line), or after an
-  `Include` of a file the move does not read, such as certbot's
-  `options-ssl-apache.conf`; `httpd -S`, which prints the values Apache
-  holds, is not asked yet;
+  `/etc/sysconfig/httpd`), or by a `Define` the table `httpd -S` prints
+  cannot vouch for at that line: one where a file the move does not read
+  comes later, such as certbot's `options-ssl-apache.conf`, which each
+  virtual host certbot set up includes, so every line before the last of
+  those keeps its note; one in an `<IfDefine>`; or one the move read
+  after the line;
 - a pool behind an include line the move does not follow (outside the
   folders only root writes, in a DirectAdmin user's own file, or a
   relative one in Plesk's per-domain `php-fpm.conf`), and the
@@ -1078,6 +1240,30 @@ Linux server still leaves behind, each named in the plan:
   names no PHP package for that file and the file holds no single
   version of the module's major version, on a server with several
   PHP-FPM versions of that major version.
+
+A move from cPanel carries no folder's `.htaccess` PHP lines: it does not
+read the site's PHP handler yet (whmapi1 `php_get_vhost_versions` gives
+`php_fpm` for each virtual host, and `php_get_handlers` the handler of
+each PHP version), and names each file in the plan; it takes every
+`.htaccess` as read, since it does not read Apache's `AllowOverride`
+either, and carries the root `.htaccess`'s PHP lines as written. A move
+from another Linux server reads `AllowOverride` for the `.htaccess` PHP
+lines only, a folder's and the root's. It still carries the other rules
+of a file Apache never read, with a warning. It also judges a file's
+other rules by `AllowOverride`, `AllowOverrideList` and the directives'
+declarations in httpd 2.4.58, and warns of three cases. A `RewriteRule`
+under `AllowOverride AuthConfig` made Apache answer the folder with 500.
+A line whose module Apache did not load did the same, unless
+`Nonfatal=Unknown` held. A line `Nonfatal` made Apache skip did nothing.
+The move still carries the rules in each case. It does not yet judge a
+line inside or after an `<IfModule>` or another conditional section, or
+after a `<RequireAll>`, `<RequireAny>` or `<RequireNone>`, because the
+scan does not record which section holds a line.
+Where it cannot tell whether a root `.htaccess` PHP line applied (the main
+server's configuration not read, a PHP handler it does not know, an
+`<IfModule>` it cannot decide), it carries the line as written with a
+note, as before, rather than drop a setting the site relied on; a folder's
+line is not carried then.
 
 ## Not in this design yet
 

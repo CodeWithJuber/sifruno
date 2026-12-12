@@ -1,0 +1,578 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"sifruno/internal/operator"
+)
+
+// No test in this package asks the network: a check made without a test's
+// own resolver is refused here, so it shows as not_checked.
+func init() {
+	dnsLookup = &fakeDNS{refuse: true}
+}
+
+// fakeDNS answers lookups from a table, keyed "ip4 example.com.", and
+// records each one asked. A name not in the table does not exist. While
+// block is set, every lookup waits for it to close, or gives up when the
+// check's time is up, as Go's resolver does.
+type fakeDNS struct {
+	mu      sync.Mutex
+	answers map[string]fakeAnswer
+	asked   []string
+	block   chan struct{}
+	started chan string
+	refuse  bool
+}
+
+type fakeAnswer struct {
+	addrs []string
+	err   error
+}
+
+const testResolver = "192.0.2.53:53"
+
+func (f *fakeDNS) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	f.mu.Lock()
+	f.asked = append(f.asked, network+" "+host)
+	answer, known := f.answers[network+" "+host]
+	block, started, refuse := f.block, f.started, f.refuse
+	f.mu.Unlock()
+	if refuse {
+		return nil, errors.New("tests do not ask the network")
+	}
+	if started != nil {
+		started <- network + " " + host
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return nil, &net.DNSError{Err: "i/o timeout", Name: host, Server: testResolver, IsTimeout: true}
+		}
+	}
+	if !known {
+		return nil, &net.DNSError{Err: "no such host", Name: host, Server: testResolver, IsNotFound: true}
+	}
+	if answer.err != nil {
+		return nil, answer.err
+	}
+	var out []netip.Addr
+	for _, a := range answer.addrs {
+		out = append(out, netip.MustParseAddr(a))
+	}
+	return out, nil
+}
+
+func (f *fakeDNS) set(answers map[string]fakeAnswer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers, f.asked = answers, nil
+}
+
+func (f *fakeDNS) lookups() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := slices.Clone(f.asked)
+	slices.Sort(out)
+	return out
+}
+
+// testClock is the limits' clock, moved by hand.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) read() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// dnsCheckFixture is domainsFixtureAt with the test's resolver and clock,
+// and the databases fake for a partly deleted website: example.com (the
+// first website) and other.example, with --dns-ip address.
+func dnsCheckFixture(t *testing.T, address string) (siteFixture, *domainsBroker, *sitesDatabases, *fakeDNS, *testClock, Website, Website) {
+	t.Helper()
+	dns := &fakeDNS{answers: map[string]fakeAnswer{}}
+	clock := &testClock{now: time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)}
+	oldLookup, oldNow, oldLimit, oldInterval, oldRunning := dnsLookup, dnsCheckNow, dnsCheckLimit, dnsCheckInterval, dnsCheckRunning
+	t.Cleanup(func() {
+		dnsLookup, dnsCheckNow, dnsCheckLimit, dnsCheckInterval, dnsCheckRunning = oldLookup, oldNow, oldLimit, oldInterval, oldRunning
+	})
+	dnsLookup, dnsCheckNow = dns, clock.read
+	f, runner, broker, databases, site := actionsFixture(t)
+	other := makeSite(t, runner, "other.example", "8.3")
+	d := &domainsBroker{sitesBroker: broker}
+	f.handler = New(Options{Operator: f.manager, Accounts: d, Wizard: runner, ServerAddress: address, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	broker.mu.Lock()
+	broker.changes = nil
+	otherAccount := broker.accounts[1]
+	broker.mu.Unlock()
+	return f, d, databases, dns, clock, site, website(otherAccount, other, nil)
+}
+
+func dnsCheckPath(site Website) string { return sitePath(site, "dns-check") }
+
+// decodeDNSCheck reads a check's answer and holds it to the contract:
+// exactly its keys, and each name's.
+func decodeDNSCheck(t *testing.T, w *httptest.ResponseRecorder) WebsiteDNSCheck {
+	t.Helper()
+	var raw map[string]json.RawMessage
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &raw) != nil {
+		t.Fatalf("dns check %d: %s", w.Code, w.Body.String())
+	}
+	if keys := slices.Sorted(maps.Keys(withoutSchema(raw))); !slices.Equal(keys, []string{"checked_at", "names", "point_to"}) {
+		t.Fatalf("dns check keys %v", keys)
+	}
+	var names []map[string]json.RawMessage
+	if err := json.Unmarshal(raw["names"], &names); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		keys := slices.Sorted(maps.Keys(n))
+		want := []string{"addresses", "name", "state"}
+		if string(n["state"]) == `"not_checked"` {
+			want = []string{"addresses", "name", "problem", "state", "technical"}
+		}
+		if !slices.Equal(keys, want) {
+			t.Fatalf("name keys %v, want %v: %s", keys, want, w.Body.String())
+		}
+	}
+	var got WebsiteDNSCheck
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// addAlias gives the website another domain through its page, as an admin.
+func addAlias(t *testing.T, f siteFixture, broker *domainsBroker, site Website, domain string, cookie *http.Cookie, csrf string) {
+	t.Helper()
+	accounts, _ := broker.List(t.Context())
+	revision := uint64(0)
+	for _, a := range accounts {
+		if a.ID == site.AccountID {
+			revision = a.Revision
+		}
+	}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": domain, "expected_revision": revision}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("add %s: %d %s", domain, w.Code, w.Body.String())
+	}
+}
+
+var notFound = &net.DNSError{Err: "no such host", Name: "x.", Server: testResolver, IsNotFound: true}
+
+// For each name the Main domain's card lists, the check says whether it
+// points here, partly here, somewhere else (with the addresses), has no
+// record, or could not be checked (why, with the resolver's words), and
+// when it was checked.
+func TestDNSCheckSaysWhereEachNamePoints(t *testing.T) {
+	f, broker, _, dns, clock, site, _ := dnsCheckFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	addAlias(t, f, broker, site, "www.example.com", cookie, csrf)
+	addAlias(t, f, broker, site, "shop.example.net", cookie, csrf)
+	v4 := WebsitePointTo{Type: "A", Address: "203.0.113.10"}
+	twenty := []string{}
+	for i := 20; i > 0; i-- {
+		twenty = append(twenty, fmt.Sprintf("198.51.100.%d", i), fmt.Sprintf("198.51.100.%d", i))
+	}
+	for _, c := range []struct {
+		name    string
+		answers map[string]fakeAnswer
+		want    []WebsiteDNSName
+	}{
+		{"both here", map[string]fakeAnswer{
+			"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"203.0.113.10"}},
+		}, []WebsiteDNSName{
+			{Name: "example.com", State: "points_here", Addresses: []string{"203.0.113.10"}},
+			{Name: "www.example.com", State: "points_here", Addresses: []string{"203.0.113.10"}},
+		}},
+		{"one elsewhere, with where", map[string]fakeAnswer{
+			"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"198.51.100.7", "198.51.100.8"}},
+		}, []WebsiteDNSName{
+			{Name: "example.com", State: "points_here", Addresses: []string{"203.0.113.10"}},
+			{Name: "www.example.com", State: "points_elsewhere", Addresses: []string{"198.51.100.7", "198.51.100.8"}},
+		}},
+		{"here and an AAAA elsewhere", map[string]fakeAnswer{
+			"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 example.com.": {addrs: []string{"2001:db8::99"}},
+			"ip4 www.example.com.": {addrs: []string{"198.51.100.7", "203.0.113.10"}},
+		}, []WebsiteDNSName{
+			{Name: "example.com", State: "partly_here", Addresses: []string{"203.0.113.10", "2001:db8::99"}},
+			{Name: "www.example.com", State: "partly_here", Addresses: []string{"198.51.100.7", "203.0.113.10"}},
+		}},
+		{"no record yet", map[string]fakeAnswer{
+			"ip4 www.example.com.": {err: notFound},
+		}, []WebsiteDNSName{
+			{Name: "example.com", State: "no_record", Addresses: []string{}},
+			{Name: "www.example.com", State: "no_record", Addresses: []string{}},
+		}},
+		{"an IPv4 address as the resolver may give it", map[string]fakeAnswer{
+			"ip4 example.com.": {addrs: []string{"::ffff:203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"::ffff:198.51.100.7"}},
+		}, []WebsiteDNSName{
+			{Name: "example.com", State: "points_here", Addresses: []string{"203.0.113.10"}},
+			{Name: "www.example.com", State: "points_elsewhere", Addresses: []string{"198.51.100.7"}},
+		}},
+		{"a timeout and a failure", map[string]fakeAnswer{
+			"ip4 example.com.":     {addrs: []string{"203.0.113.10"}},
+			"ip6 example.com.":     {err: &net.DNSError{Err: "i/o timeout", Name: "example.com.", Server: testResolver, IsTimeout: true}},
+			"ip4 www.example.com.": {err: &net.DNSError{Err: "server misbehaving", Name: "www.example.com.", Server: testResolver, IsTemporary: true}},
+		}, []WebsiteDNSName{
+			{Name: "example.com", State: "not_checked", Addresses: []string{"203.0.113.10"}, Problem: "timeout", Technical: "AAAA record: lookup example.com. on 192.0.2.53:53: i/o timeout"},
+			{Name: "www.example.com", State: "not_checked", Addresses: []string{}, Problem: "failed", Technical: "A record: lookup www.example.com. on 192.0.2.53:53: server misbehaving"},
+		}},
+		{"many addresses: sorted, once each, at most 16", map[string]fakeAnswer{
+			"ip4 example.com.": {addrs: twenty}, "ip6 example.com.": {addrs: []string{"2001:db8::1"}},
+		}, []WebsiteDNSName{
+			{Name: "example.com", State: "points_elsewhere", Addresses: []string{"198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5", "198.51.100.6", "198.51.100.7", "198.51.100.8", "198.51.100.9", "198.51.100.10", "198.51.100.11", "198.51.100.12", "198.51.100.13", "198.51.100.14", "198.51.100.15", "198.51.100.16"}},
+			{Name: "www.example.com", State: "no_record", Addresses: []string{}},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dns.set(c.answers)
+			clock.add(time.Minute)
+			got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
+			if got.CheckedAt != clock.read().Format(time.RFC3339) || got.PointTo != v4 {
+				t.Fatalf("checked_at %q point_to %+v", got.CheckedAt, got.PointTo)
+			}
+			if !reflect.DeepEqual(got.Names, c.want) {
+				t.Fatalf("names\n got %+v\nwant %+v", got.Names, c.want)
+			}
+			// Only the website's domain and its www, each for A and AAAA,
+			// asked as rooted names; never its other domain.
+			if asked := dns.lookups(); !slices.Equal(asked, []string{"ip4 example.com.", "ip4 www.example.com.", "ip6 example.com.", "ip6 www.example.com."}) {
+				t.Fatalf("asked %q", asked)
+			}
+		})
+	}
+
+	// With an IPv6 address, the AAAA record is the one that points here.
+	f6, _, _, dns6, _, site6, _ := dnsCheckFixture(t, "2001:db8::10")
+	cookie6, _ := websiteSignIn(t, f6)
+	dns6.set(map[string]fakeAnswer{"ip6 example.com.": {addrs: []string{"2001:DB8:0::10"}}})
+	got := decodeDNSCheck(t, websiteRequest(f6.handler, "GET", dnsCheckPath(site6), nil, cookie6, ""))
+	if want := []WebsiteDNSName{{Name: "example.com", State: "points_here", Addresses: []string{"2001:db8::10"}}}; !reflect.DeepEqual(got.Names, want) || got.PointTo != (WebsitePointTo{Type: "AAAA", Address: "2001:db8::10"}) {
+		t.Fatalf("IPv6: %+v", got)
+	}
+}
+
+// The check looks up the website's own names only: www only while it is
+// one of the website's domains, and nothing the request names.
+func TestDNSCheckLooksUpOnlyTheWebsitesOwnNames(t *testing.T) {
+	f, broker, _, dns, clock, site, _ := dnsCheckFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	addAlias(t, f, broker, site, "shop.example.net", cookie, csrf)
+	for _, path := range []string{dnsCheckPath(site), dnsCheckPath(site) + "?name=evil.example.net&domain=www.example.net&host=203.0.113.99"} {
+		dns.set(map[string]fakeAnswer{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}})
+		clock.add(time.Minute)
+		got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", path, nil, cookie, ""))
+		if len(got.Names) != 1 || got.Names[0].Name != "example.com" || got.Names[0].State != "points_here" {
+			t.Fatalf("%s: %+v", path, got.Names)
+		}
+		if asked := dns.lookups(); !slices.Equal(asked, []string{"ip4 example.com.", "ip6 example.com."}) {
+			t.Fatalf("%s asked %q", path, asked)
+		}
+	}
+	for _, c := range []struct {
+		domain  string
+		aliases []string
+		want    []string
+	}{
+		{"example.com", nil, []string{"example.com"}},
+		{"example.com", []string{"shop.example.net", "www.example.com"}, []string{"example.com", "www.example.com"}},
+		{"example.com", []string{"www.example.net"}, []string{"example.com"}},
+		{"www.example.com", []string{"example.com"}, []string{"www.example.com"}},
+	} {
+		s := Website{Domain: c.domain}
+		for _, a := range c.aliases {
+			s.Aliases = append(s.Aliases, WebsiteDomain{Name: a})
+		}
+		if got := dnsCheckNames(s); !slices.Equal(got, c.want) {
+			t.Errorf("%s %v: %v, want %v", c.domain, c.aliases, got, c.want)
+		}
+	}
+}
+
+// Without a public address there is nothing to compare with, and a partly
+// deleted website has no domain to check: both refused, nothing looked up.
+func TestDNSCheckNeedsAPublicAddressAndAWebsite(t *testing.T) {
+	for _, address := range []string{"", "127.0.0.1", "10.0.0.5", "0.0.0.0"} {
+		f, _, _, dns, _, site, _ := dnsCheckFixture(t, address)
+		cookie, _ := websiteSignIn(t, f)
+		w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, "")
+		if w.Code != 409 || problemDetail(t, w) != dnsCheckNoAddress || !strings.Contains(problemTechnical(t, w), "--dns-ip") {
+			t.Fatalf("address %q: %d %s", address, w.Code, w.Body.String())
+		}
+		if asked := dns.lookups(); len(asked) != 0 {
+			t.Fatalf("address %q asked %q", address, asked)
+		}
+	}
+
+	f, _, databases, dns, _, site, _ := dnsCheckFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	if w := websiteRequest(f.handler, "GET", dnsCheckPath(Website{AccountID: strings.Repeat("d", 32)}), nil, cookie, ""); w.Code != 404 || problemDetail(t, w) != websiteNotFound {
+		t.Fatalf("no such website: %d %s", w.Code, w.Body.String())
+	}
+	databases.dropErr = errors.New("ERROR 1010: database directory not empty")
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "delete"), map[string]any{"confirm_domain": "example.com", "expected_revision": site.Revision}, cookie, csrf); w.Code != 503 {
+		t.Fatalf("stopped delete: %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""); w.Code != 409 || problemDetail(t, w) != websitePartly {
+		t.Fatalf("partly deleted: %d %s", w.Code, w.Body.String())
+	}
+	if asked := dns.lookups(); len(asked) != 0 {
+		t.Fatalf("asked %q", asked)
+	}
+}
+
+func retryAfterOf(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	return w.Header().Get("Retry-After")
+}
+
+// A website has one check at a time and 5 seconds between them, and the
+// server a few checks at once: otherwise 429 with Retry-After, and nothing
+// is looked up.
+func TestDNSCheckIsLimited(t *testing.T) {
+	f, _, _, dns, clock, site, other := dnsCheckFixture(t, "203.0.113.10")
+	cookie, _ := websiteSignIn(t, f)
+	check := func(s Website) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "GET", dnsCheckPath(s), nil, cookie, "")
+	}
+	if w := check(site); w.Code != 200 {
+		t.Fatalf("first: %d %s", w.Code, w.Body.String())
+	}
+	dns.set(nil)
+	for _, c := range []struct {
+		after time.Duration
+		retry string
+	}{{0, "5"}, {4 * time.Second, "1"}, {900 * time.Millisecond, "1"}} {
+		clock.add(c.after)
+		w := check(site)
+		if w.Code != 429 || problemDetail(t, w) != dnsCheckTooSoon || retryAfterOf(t, w) != c.retry {
+			t.Fatalf("after %v: %d %q %s", c.after, w.Code, retryAfterOf(t, w), w.Body.String())
+		}
+	}
+	if asked := dns.lookups(); len(asked) != 0 {
+		t.Fatalf("a refused check asked %q", asked)
+	}
+	// Another website is not held back by this one.
+	if w := check(other); w.Code != 200 {
+		t.Fatalf("other website: %d %s", w.Code, w.Body.String())
+	}
+	clock.add(100 * time.Millisecond)
+	if w := check(site); w.Code != 200 {
+		t.Fatalf("5 seconds later: %d %s", w.Code, w.Body.String())
+	}
+
+	// While a check runs, the same website waits; with room for one check
+	// on the server, so does every other.
+	clock.add(time.Minute)
+	block, started := make(chan struct{}), make(chan string, 8)
+	dns.mu.Lock()
+	dns.block, dns.started = block, started
+	dns.mu.Unlock()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- check(site) }()
+	<-started
+	if w := check(site); w.Code != 429 || problemDetail(t, w) != dnsCheckStillOn || retryAfterOf(t, w) != "9" {
+		t.Fatalf("while running: %d %q %s", w.Code, retryAfterOf(t, w), w.Body.String())
+	}
+	dnsCheckRunning = 1
+	if w := check(other); w.Code != 429 || problemDetail(t, w) != dnsCheckServerBusy || retryAfterOf(t, w) != "5" {
+		t.Fatalf("server busy: %d %q %s", w.Code, retryAfterOf(t, w), w.Body.String())
+	}
+	close(block)
+	if w := <-done; w.Code != 200 {
+		t.Fatalf("the running check: %d %s", w.Code, w.Body.String())
+	}
+	dns.mu.Lock()
+	dns.block, dns.started = nil, nil
+	dns.mu.Unlock()
+	if w := check(other); w.Code != 200 {
+		t.Fatalf("after it ended: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A check takes a few seconds at most: a resolver that does not answer
+// gives not_checked, timeout, within the limit.
+func TestDNSCheckEndsInAFewSeconds(t *testing.T) {
+	f, broker, _, dns, _, site, _ := dnsCheckFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	addAlias(t, f, broker, site, "www.example.com", cookie, csrf)
+	dnsCheckLimit = 300 * time.Millisecond
+	dns.mu.Lock()
+	dns.block = make(chan struct{}) // never answers
+	dns.mu.Unlock()
+	start := time.Now()
+	got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("the check took %v", took)
+	}
+	for _, n := range got.Names {
+		if n.State != "not_checked" || n.Problem != "timeout" || len(n.Addresses) != 0 || n.Technical != "A record: lookup "+n.Name+". on 192.0.2.53:53: i/o timeout; AAAA record: lookup "+n.Name+". on 192.0.2.53:53: i/o timeout" {
+			t.Fatalf("%+v", n)
+		}
+	}
+	if len(got.Names) != 2 {
+		t.Fatalf("names %+v", got.Names)
+	}
+}
+
+// A customer checks its own website, on the server and over HTTPS, and is
+// not told which resolver the server asked; another website, real or not,
+// gets one answer, and nothing is looked up for it.
+func TestDNSCheckForACustomer(t *testing.T) {
+	f, _, _, dns, clock, site, other := dnsCheckFixture(t, "203.0.113.10")
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	remote := operator.Remote(f.handler, []string{"panel.example.test"})
+	request := func(method, path string, body any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		return remoteRequest(remote, method, path, body, cookie, csrf)
+	}
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "bakery", request, site.AccountID)
+	dns.set(map[string]fakeAnswer{
+		"ip4 example.com.": {addrs: []string{"203.0.113.10"}},
+		"ip6 example.com.": {err: &net.DNSError{Err: "server misbehaving", Name: "example.com.", Server: testResolver, IsTemporary: true}},
+	})
+	for _, send := range []func(string) *httptest.ResponseRecorder{
+		func(path string) *httptest.ResponseRecorder { return request("GET", path, nil, cookie, "") },
+		func(path string) *httptest.ResponseRecorder {
+			return websiteRequest(f.handler, "GET", path, nil, cookie, "")
+		},
+	} {
+		clock.add(time.Minute)
+		got := decodeDNSCheck(t, send(dnsCheckPath(site)))
+		want := []WebsiteDNSName{{Name: "example.com", State: "not_checked", Addresses: []string{"203.0.113.10"}, Problem: "failed", Technical: "AAAA record: lookup example.com.: server misbehaving"}}
+		if !reflect.DeepEqual(got.Names, want) {
+			t.Fatalf("customer: %+v", got.Names)
+		}
+		dns.set(dns.answers)
+		theirs, nobody := send(dnsCheckPath(other)), send(dnsCheckPath(Website{AccountID: strings.Repeat("d", 32)}))
+		if theirs.Code != 404 || problem(theirs) != "website_not_found" || theirs.Body.String() != nobody.Body.String() {
+			t.Fatalf("another website: %d %s", theirs.Code, theirs.Body.String())
+		}
+		if asked := dns.lookups(); len(asked) != 0 {
+			t.Fatalf("another website asked %q", asked)
+		}
+	}
+	// The admin is told which resolver.
+	clock.add(time.Minute)
+	got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, adminCookie, ""))
+	if got.Names[0].Technical != "AAAA record: lookup example.com. on 192.0.2.53:53: server misbehaving" {
+		t.Fatalf("admin technical %q", got.Names[0].Technical)
+	}
+	// No session, no check.
+	if w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, nil, ""); w.Code != 401 {
+		t.Fatalf("no session: %d", w.Code)
+	}
+}
+
+// The check only reads: a change method is refused before any handler,
+// and a check changes nothing in the account service.
+func TestDNSCheckOnlyReads(t *testing.T) {
+	f, broker, _, dns, _, site, _ := dnsCheckFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		if w := websiteRequest(f.handler, method, dnsCheckPath(site), map[string]any{}, cookie, csrf); w.Code != 405 {
+			t.Fatalf("%s: %d %s", method, w.Code, w.Body.String())
+		}
+	}
+	if asked := dns.lookups(); len(asked) != 0 {
+		t.Fatalf("asked %q", asked)
+	}
+	if w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""); w.Code != 200 {
+		t.Fatalf("check: %d", w.Code)
+	}
+	broker.mu.Lock()
+	defer broker.mu.Unlock()
+	if len(broker.changes) != 0 {
+		t.Fatalf("a check changed %q", broker.changes)
+	}
+}
+
+// The API description names the check, its answer and its refusals.
+func TestOpenAPIDescribesTheDNSCheck(t *testing.T) {
+	f, _, _, _, _, _, _ := dnsCheckFixture(t, "203.0.113.10")
+	cookie, _ := websiteSignIn(t, f)
+	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, cookie, "")
+	var spec struct {
+		Paths map[string]map[string]struct {
+			OperationID string `json:"operationId"`
+			Summary     string `json:"summary"`
+			Responses   map[string]struct {
+				Content map[string]struct{ Schema map[string]any }
+			}
+		} `json:"paths"`
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]map[string]any
+				Required   []string
+			}
+		}
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &spec) != nil {
+		t.Fatalf("openapi: %d", w.Code)
+	}
+	op, ok := spec.Paths["/api/v1/websites/sites/{account_id}/dns-check"]["get"]
+	if !ok || op.OperationID != "check-website-dns" || !strings.Contains(op.Summary, "What DNS says now") {
+		t.Fatalf("operation %+v", op)
+	}
+	if ref := op.Responses["200"].Content["application/json"].Schema["$ref"]; ref != "#/components/schemas/WebsiteDNSCheck" {
+		t.Fatalf("answer schema %v", ref)
+	}
+	name := spec.Components.Schemas["WebsiteDNSName"]
+	if fmt.Sprint(name.Properties["state"]["enum"]) != "[points_here partly_here points_elsewhere no_record not_checked]" || fmt.Sprint(name.Properties["problem"]["enum"]) != "[timeout failed]" {
+		t.Fatalf("name schema %+v", name.Properties)
+	}
+	if slices.Contains(name.Required, "problem") || slices.Contains(name.Required, "technical") || !slices.Contains(name.Required, "addresses") {
+		t.Fatalf("required %v", name.Required)
+	}
+}
+
+// The check's refusals are read by customers too: plain words, the
+// glossary's, no part of the server by name, and a step only an admin can
+// take handed to "whoever runs this server" (the panel says the host),
+// never in the first sentence. The rules of
+// TestCustomerProblemSentencesUsePlainWords.
+func TestDNSCheckSentencesUsePlainWords(t *testing.T) {
+	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b|\bmariadb\b|\bregistry\b|\bresolver\b|\bnxdomain\b|\bservfail\b`)
+	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?|\bexports?\b|\brepositor(y|ies)\b|\bsnapshots?\b|\bdrills?\b`)
+	host := regexp.MustCompile(`(?i)whoever runs this server`)
+	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
+	for name, text := range map[string]string{"dnsCheckNoAddress": dnsCheckNoAddress, "dnsCheckTooSoon": dnsCheckTooSoon, "dnsCheckStillOn": dnsCheckStillOn, "dnsCheckServerBusy": dnsCheckServerBusy} {
+		if m := internal.FindString(text); m != "" {
+			t.Errorf("%s names %q, which belongs under Technical details: %q", name, m, text)
+		}
+		if m := words.FindString(text); m != "" {
+			t.Errorf("%s says %q where the glossary has another word: %q", name, m, text)
+		}
+		if parts := sentenceEnd.Split(text, -1); host.MatchString(parts[0]) {
+			t.Errorf("%s hands over to the host in its first sentence: %q", name, text)
+		}
+		if !strings.HasSuffix(text, ".") {
+			t.Errorf("%s: %q", name, text)
+		}
+	}
+}

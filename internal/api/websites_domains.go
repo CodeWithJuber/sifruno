@@ -124,19 +124,35 @@ type websiteAlwaysHTTPSInput struct {
 const (
 	certificateRefreshLimit = 10 * time.Minute // issue (3 minutes) and install (up to 6)
 
-	domainsNotSetUp    = "This server's account service cannot change a website's domains. Update and restart the account service, then try again."
-	domainsNotActive   = "Only a live website can change its domains and redirects. Resume the website first."
-	domainsUnreadable  = "The account service did not answer with this website's domains and redirects, so nothing changed. Reload the page and try again."
+	domainsNotSetUp    = "This server does not offer changes to a website's domains and redirects, so nothing changed."
+	domainsNotActive   = "This website is suspended, so its domains and redirects cannot change. Whoever runs this server can resume it."
+	domainsUnreadable  = "The server did not answer with this website's domains and redirects, so nothing changed. Reload the page and try again."
 	domainForm         = "Enter a domain such as www.example.com or example.net: lowercase letters, digits and hyphens, in two or more parts separated by dots."
 	redirectPathForm   = "The path to redirect must start with / and use only letters, digits and - . _ ~ /, at most 128 characters, with no part that starts with a dot. For example /old-page."
 	redirectTargetForm = "The address must start with http:// or https://, then a domain name, and may go on with a path. It can use letters, digits and - . _ ~ / ? & = + , : ; @ only, at most 256 characters: no spaces, quotes, #, $ or %. For example https://example.com/new-page."
 	redirectDomainTo   = "A whole domain is redirected with each visitor's path kept, so give only the address of the other domain, such as https://example.com, with no path after it."
 	redirectLoop       = "This redirect would send visitors in a loop: to the same address, or to a domain that is redirected too. Choose another address."
 
-	alwaysHTTPSNotSetUp  = "This server's account service cannot change Always use HTTPS. Update and restart the account service, then try again."
-	alwaysHTTPSNotActive = "Only a live website can change Always use HTTPS. Resume the website first."
+	alwaysHTTPSNotSetUp  = "This server does not offer Always use HTTPS for websites, so nothing changed."
+	alwaysHTTPSNotActive = "This website is suspended, so Always use HTTPS cannot change. Whoever runs this server can resume it."
 	alwaysHTTPSForm      = "always_https must be true or false."
 )
+
+// The sentences above are read first by a website's customer as well as by
+// an admin, so they say what happened in plain words. What they leave out,
+// the part of the panel that answered and the admin's step, goes under
+// Technical details (errors[0] of the problem).
+var (
+	domainsNotSetUpNote     = errors.New("account service: no domain and redirect operations; update Sifruno, then restart the account service (sifruno-broker)")
+	alwaysHTTPSNotSetUpNote = errors.New("account service: no Always use HTTPS operation; update Sifruno, then restart the account service (sifruno-broker)")
+	websiteSuspendedNote    = errors.New("the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again")
+)
+
+// mainDomainKept refuses to remove a website's main domain: it goes only
+// with the website, and deleting a website is the admin's.
+func mainDomainKept(domain string) string {
+	return domain + " is the website's main domain, so it cannot be removed. The main domain goes only when the website is deleted, which whoever runs this server can do."
+}
 
 // websiteAliases is the list entry's view of an account's aliases, each with
 // what covers it, and how many redirects the site has.
@@ -235,7 +251,7 @@ func registerWebsiteDomains(a huma.API, o Options) {
 		}
 		domain := strings.ToLower(strings.TrimSpace(in.Body.Domain))
 		if domain == t.account.Domain {
-			return nil, huma.Error422UnprocessableEntity(domain + " is the website's main domain, so it cannot be removed. Delete the website to remove it.")
+			return nil, huma.Error422UnprocessableEntity(mainDomainKept(domain))
 		}
 		if !slices.Contains(t.domains.Aliases, domain) {
 			return nil, huma.Error409Conflict(domain+" is not a domain of this website. Reload the page to see its domains.", errors.New("domain not among the site's aliases"))
@@ -286,7 +302,7 @@ func registerWebsiteDomains(a huma.API, o Options) {
 		case site.State == partlyDeleted:
 			return nil, huma.Error409Conflict(websitePartly)
 		case !ok:
-			return nil, huma.Error503ServiceUnavailable(alwaysHTTPSNotSetUp)
+			return nil, huma.Error503ServiceUnavailable(alwaysHTTPSNotSetUp, alwaysHTTPSNotSetUpNote)
 		case in.Body.AlwaysHTTPS == nil:
 			return nil, huma.Error422UnprocessableEntity(alwaysHTTPSForm)
 		case in.Body.ExpectedRevision == 0:
@@ -294,9 +310,9 @@ func registerWebsiteDomains(a huma.API, o Options) {
 		case in.Body.ExpectedRevision != account.Revision:
 			return nil, huma.Error409Conflict(websiteStale)
 		case account.State == "recovery_required":
-			return nil, huma.Error503ServiceUnavailable(websiteRecovery)
+			return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 		case account.State != "active":
-			return nil, huma.Error409Conflict(alwaysHTTPSNotActive)
+			return nil, huma.Error409Conflict(alwaysHTTPSNotActive, websiteSuspendedNote)
 		}
 		reason := "Always use HTTPS: off, set on the website's page"
 		if *in.Body.AlwaysHTTPS {
@@ -333,15 +349,15 @@ func domainsTarget(ctx context.Context, o Options, id string, revision uint64) (
 	case site.State == partlyDeleted:
 		return domainsTargetSite{}, huma.Error409Conflict(websitePartly)
 	case !ok:
-		return domainsTargetSite{}, huma.Error503ServiceUnavailable(domainsNotSetUp)
+		return domainsTargetSite{}, huma.Error503ServiceUnavailable(domainsNotSetUp, domainsNotSetUpNote)
 	case revision == 0:
 		return domainsTargetSite{}, huma.Error422UnprocessableEntity(websiteNoRevision)
 	case revision != account.Revision:
 		return domainsTargetSite{}, huma.Error409Conflict(websiteStale)
 	case account.State == "recovery_required":
-		return domainsTargetSite{}, huma.Error503ServiceUnavailable(websiteRecovery)
+		return domainsTargetSite{}, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 	case account.State != "active":
-		return domainsTargetSite{}, huma.Error409Conflict(domainsNotActive)
+		return domainsTargetSite{}, huma.Error409Conflict(domainsNotActive, websiteSuspendedNote)
 	}
 	read, err := service.SiteDomains(ctx, id)
 	if err != nil {

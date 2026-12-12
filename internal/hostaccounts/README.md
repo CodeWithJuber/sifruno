@@ -2234,7 +2234,11 @@ root over the migration's SSH with every path checked first:
   chain or CA path is read below the last `ServerRoot`; the plan's notes
   name those lines. An Apache that lists no files, or files that cannot
   be read, leaves a note on each site with a certificate and no chain of
-  its own, and on each relative path, and the listing goes on.
+  its own, and on each relative path, and the listing goes on. The same
+  walk gives a `${VARIABLE}` that no file it read sets the value of the
+  Define table `httpd -S` printed (`ParseApacheDefineTable`,
+  `ParseApacheMainDefined`), only where no line Apache read at or after
+  that line can have changed it; it asks the old server nothing more.
 
 Not carried from such a server yet: a database of a site that is not
 WordPress unless the admin types it in (no file says which one it uses),

@@ -18,6 +18,7 @@ import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
 import type { HostContact } from "@/lib/host-contact";
 import { siteTab } from "@/lib/site-page";
+import { forgetWelcome } from "@/lib/setup-welcome";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { AuthGate } from "@/shell/AuthGate";
@@ -25,7 +26,7 @@ import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
 import type { Crumb, Shell, SiteHandoff } from "@/shell/context";
-import { customerPage, pageById, pagePlace, pages, visiblePages } from "@/shell/pages";
+import { customerPage, pageById, pagePlace, pageSubtitle, pages, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
 import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
@@ -127,7 +128,12 @@ export function AppShell() {
   const limited = restricted(auth.session);
   // Someone opening a setup link is about to be a customer: it sees that menu.
   const menuRole: MenuRole = limited || (!auth.session && page?.id === "setup") ? "customer" : "admin";
-  const readingsAllowed = !limited && (!remote || Boolean(auth.session && !auth.adminRequired));
+  // The readings wait for the sign-in check: until it answers, nobody knows
+  // whether a customer is reading, and a customer's page load would send
+  // the server requests it refuses. The page itself waits for the check
+  // (gated, below), so an admin's readings start no later than its page.
+  const authKnown = publicPreview || auth.checked;
+  const readingsAllowed = authKnown && !limited && (!remote || Boolean(auth.session && !auth.adminRequired));
   const platform = useResource(readingsAllowed ? "/api/v1/platform" : null, validPlatform, revision);
   const server = useResource(readingsAllowed ? `/api/v1/server?range_seconds=${range}` : null, validServer, revision, 5000);
   const services = useResource(readingsAllowed ? "/api/v1/services" : null, validServices, revision, 30000);
@@ -179,6 +185,9 @@ export function AppShell() {
   const endSession = useCallback(async () => {
     const csrf = auth.session?.csrf_token;
     try { if (csrf) await signOut(csrf); } catch { /* Already ended on the server; clear it here either way. */ }
+    // A finished setup's welcome is kept for this tab; it ends with the
+    // session, so /setup without a link no longer greets the login that left.
+    try { forgetWelcome(window.sessionStorage); } catch { /* Storage refused: nothing was kept. */ }
     setAuth((current) => ({ ...current, session: null }));
     setVisited(new Set());
     setPaletteSites([]);
@@ -343,7 +352,7 @@ export function AppShell() {
   }, [menuQuery]);
 
   const heading = page ? page.title : "Page not found";
-  const subtitle = page ? page.subtitle : "";
+  const subtitle = page ? pageSubtitle(page, menuRole) : "";
   const parent = page?.parent ? pageById(page.parent) : undefined;
 
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the
@@ -478,8 +487,10 @@ function Freshness({ resource, tour }: { resource?: Resource<unknown>; tour: boo
 
 // The panel could not ask the server who is signed in, so it cannot tell
 // whether to show the sign-in form or the page.
+// Shown before anyone is known to be signed in, to an admin or a customer:
+// a step either can take.
 function SignInCheckProblem({ error }: { error: string }) {
-  return <div className="mb-4"><ProblemAlert problem={{ what: "The panel could not check your sign-in", why: error, next: "Check that this computer is online and the panel is running, then reload the page.", technical: "", status: 0 }} testId="sign-in-check-problem" /></div>;
+  return <div className="mb-4"><ProblemAlert problem={{ what: "The panel could not check your sign-in", why: error, next: "Check that this device is online, then reload the page in a minute.", technical: "", status: 0 }} testId="sign-in-check-problem" /></div>;
 }
 
 // While an admin views the panel as a customer: whose account this is, that

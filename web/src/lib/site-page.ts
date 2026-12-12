@@ -161,6 +161,30 @@ const daysWord = (n: number) => n === 1 ? "1 day" : `${n} days`;
 export const lastBackupAge = (days: number, when: string) => `The last backup is ${daysWord(days)} old, ${when}.`;
 // What the Backups page and Home call such a website.
 export const notBackedUpFor = `not backed up for over ${recentBackupHours / 24} days`;
+
+// A website with no backup waits for its first nightly backup when no
+// nightly backup has ended yet (lastNightly null: backup storage was just
+// set up), or when it was made after the last one that ended began: that
+// night listed the websites as it began (RunDue in
+// internal/sitebackups/manager.go), so it could not have taken it.
+// Otherwise a night should have taken it and did not: never backed up.
+// lastNightly is the server's last_nightly_started_at; an older server
+// does not send it (undefined), and then a website made less than
+// recentBackupHours ago waits, as before. The one rule for the checklist
+// below, the header's light (backupFact in website-view.ts), the Backups
+// page (backup-status.ts) and Home (shell/home-model.ts).
+export function awaitsFirstNightly(createdAt: string | undefined, lastNightly: string | null | undefined, now: Date): boolean {
+  const made = createdAt ? Date.parse(createdAt) : NaN;
+  if (lastNightly === undefined) {
+    const age = now.getTime() - made;
+    return Number.isFinite(age) && age < recentBackupHours * 60 * 60 * 1000;
+  }
+  if (lastNightly === null) return true;
+  const began = Date.parse(lastNightly);
+  return Number.isFinite(made) && Number.isFinite(began) && made >= began;
+}
+// When the first backup of such a website comes, at the server's nightly time.
+export const firstNightly = (nightlyAt: string) => `First backup at the next nightly backup, ${nightlyAt || "02:30"} server time.`;
 // The panel renews a certificate once less than 30 days are left; with 14
 // days or fewer left, renewal has been failing for over two weeks.
 export const certificateWarningDays = 14;
@@ -324,7 +348,8 @@ export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_back
 // An admin acts on the Backups tab (Back up now, the link to Backup
 // storage). A customer's login can only read the backups there, so where
 // only a backup or a repair helps, the line names the host instead.
-function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean): HealthLine {
+// createdAt is when the website was made, for a website with no backup.
+function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean, createdAt?: string): HealthLine {
   const line = (state: HealthState, detail: string, act?: Act): HealthLine => ({ id: "backups", label: "Recent backup", state, detail, ...(act ?? (state === "attention" || state === "problem" ? (restricted ? { host: "run a backup now" } : { fix: "backups" as const }) : {})) });
   const data = backups.data;
   if (!data) return backups.failed ? line("unknown", "The backups could not be read.") : line("checking", "Checking…");
@@ -340,9 +365,9 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
   // The backup storage could not list the backups, so whether there are
   // any is not known: the reason, in words for both readers.
   if (last === undefined && data.snapshots_error) return line("unknown", data.snapshots_error);
-  // needsAttention (website-view.ts) leaves this line out for a new website
-  // by its first words, so they stay as they are.
-  if (last === undefined) return line("attention", `No backup yet. ${nightly}`);
+  // No backup: waiting for its first nightly backup needs no look, and the
+  // line says when it comes; otherwise a night should have taken it.
+  if (last === undefined) return awaitsFirstNightly(createdAt, data.last_nightly_started_at, now) ? line("ok", firstNightly(data.nightly_at)) : line("attention", `No backup yet. ${nightly}`);
   const when = formatWhen(new Date(last).toISOString(), data.timezone);
   const days = backupDaysOld(last, now);
   if (days !== undefined) return line("attention", `${lastBackupAge(days, when)} ${nightly}`);
@@ -355,7 +380,7 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
 // no line sends it to a screen or an action only an admin has.
 export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false): HealthLine[] {
   if (site.state === "partly_deleted") return [servingLine(site, restricted)];
-  return [servingLine(site, restricted), httpsLine(site, now, restricted), phpLine(site, restricted), backupLine(backups, now, restricted), diskLine(usage, restricted)];
+  return [servingLine(site, restricted), httpsLine(site, now, restricted), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at), diskLine(usage, restricted)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

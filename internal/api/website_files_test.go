@@ -723,3 +723,98 @@ func TestWebsiteFilesExtractForACustomer(t *testing.T) {
 		t.Fatalf("customer extract without CSRF: %d", w.Code)
 	}
 }
+
+// TestWebsiteFilesExtractKeepsOutOfTheLockedFolder: upload, save, new
+// folder and rename refuse a path in .lsns; so does an extract, whether
+// the folder to extract into is there or an entry of the archive would
+// land there through the home. Nothing is written, .lsns is not made, and
+// what PHP keeps there stays. The rule is the helper's own
+// (sitefiles.Locked), so the panel and the helper agree on it.
+func TestWebsiteFilesExtractKeepsOutOfTheLockedFolder(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	home := broker.home(site.AccountID)
+	os.MkdirAll(filepath.Join(home, "public_html"), 0o755)
+	os.WriteFile(filepath.Join(home, "public_html", "pack.zip"), archive(t, "index.php", "<?php echo 1;", ".lsns/tmp/x.php", "<?php echo 2;"), 0o644)
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	refused := func(name string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != 409 || problemDetail(t, w) != extractErrorText[sitefiles.ErrLocked].detail || problemTechnical(t, w) != "account service: file operation failed: locked" {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	nothing := func(name string) {
+		t.Helper()
+		if entries, _ := os.ReadDir(home); len(entries) != 1 || entries[0].Name() != "public_html" {
+			t.Fatalf("%s: the home holds %v", name, entries)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(home, "public_html")); len(entries) != 1 {
+			t.Fatalf("%s: public_html holds %v", name, entries)
+		}
+	}
+	for _, overwrite := range []bool{false, true} {
+		refused("admin", websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "", "overwrite": overwrite}, cookie, csrf))
+		nothing("admin")
+		refused("customer", websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "", "overwrite": overwrite}, customer, customerCSRF))
+		nothing("customer")
+	}
+	os.MkdirAll(filepath.Join(home, ".lsns", "tmp"), 0o755)
+	os.WriteFile(filepath.Join(home, ".lsns", "tmp", "x.php"), []byte("php's own"), 0o600)
+	refused("into a home with .lsns", websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "", "overwrite": true}, cookie, csrf))
+	if b, _ := os.ReadFile(filepath.Join(home, ".lsns", "tmp", "x.php")); string(b) != "php's own" {
+		t.Fatalf(".lsns/tmp/x.php now %q", b)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "index.php")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a refused extract wrote index.php")
+	}
+	// The destination check stays the panel's own, before the account
+	// service is asked, with the words every other change uses.
+	before := len(broker.calls)
+	w := websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": ".lsns", "overwrite": false}, cookie, csrf)
+	if w.Code != 409 || problemDetail(t, w) != filesLsns || len(broker.calls) != before {
+		t.Fatalf("into .lsns: %d %s", w.Code, w.Body.String())
+	}
+	// The panel's lock is the helper's.
+	for path, want := range map[string]bool{".lsns": true, ".lsns/tmp": true, ".lsns/tmp/x": true, ".lsnsx": false, "public_html/.lsns": false, "": false} {
+		if (lockedFile(path, false) == filesLsns) != want || sitefiles.Locked(path) != want {
+			t.Errorf("%q: locked %v, want %v", path, sitefiles.Locked(path), want)
+		}
+	}
+	// An archive whose .lsns is not the home's extracts as any other.
+	w = websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "public_html/pack", "overwrite": false}, cookie, csrf)
+	if x := decodeExtracted(t, w); x.Files != 2 || !strings.Contains(w.Body.String(), `"denied":0`) {
+		t.Fatalf("into public_html/pack: %s", w.Body.String())
+	}
+}
+
+// TestWebsiteFilesExtractWordsFitEveryCause: a refusal's words are true
+// for each cause the helper answers it for.
+func TestWebsiteFilesExtractWordsFitEveryCause(t *testing.T) {
+	for code, causes := range map[string][]string{
+		// Over the entries, or a zip's directory or a tar's names over 32 MiB.
+		sitefiles.ErrTooMany: {"100,000 files and folders", "32 MiB"},
+		// A file of the archive in the folder, or the new folder's name
+		// taken while it extracted.
+		sitefiles.ErrExists: {"files in the archive are already there", "the new folder's name"},
+		// Not enough room before it starts, or the disk filled while it ran.
+		sitefiles.ErrNoSpace: {"does not have room", "anything written before the disk filled was removed"},
+		// The archive, the folder, or a folder in it the archive adds to.
+		sitefiles.ErrPermission: {"reading the archive", "a folder in it"},
+		// An entry for .lsns, or a folder to extract into in it.
+		sitefiles.ErrLocked: {"the archive holds files or folders for it", "the folder to extract into is in it"},
+	} {
+		text, ok := extractErrorText[code]
+		if !ok {
+			t.Errorf("%s: no words", code)
+			continue
+		}
+		for _, cause := range causes {
+			if !strings.Contains(text.detail, cause) {
+				t.Errorf("%s: %q does not say %q", code, text.detail, cause)
+			}
+		}
+	}
+	if extractErrorText[sitefiles.ErrLocked].status != 409 || fileErrorText[sitefiles.ErrLocked].detail != filesLsns {
+		t.Error("locked is a conflict with the lock's own words")
+	}
+}

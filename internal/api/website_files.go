@@ -87,7 +87,8 @@ type WebsiteFileExtracted struct {
 	Links     int    `json:"links" doc:"Symbolic and hard links in the archive. They are never extracted."`
 	Special   int    `json:"special" doc:"Devices, pipes and sockets in the archive. They are never extracted."`
 	Unusable  int    `json:"unusable" doc:"Entries whose names the file manager cannot show (not UTF-8, a control character, or a path too long or too deep). They are not extracted."`
-	NotPlaced int    `json:"not_placed" doc:"Files and folders not put in place because the folder changed while the archive was extracted. They were removed, not left behind."`
+	NotPlaced int    `json:"not_placed" doc:"Files and folders not put in place because the folder changed while the archive was extracted (a name appeared, or a folder became a link). They were removed, not left behind."`
+	Denied    int    `json:"denied" doc:"Files and folders not put in place because the website's own permissions refused them: a folder made read-only while the archive was extracted. They were removed, not left behind. A folder that is read-only before the extract starts refuses it whole (403)."`
 }
 
 type WebsiteFileMode struct {
@@ -128,13 +129,10 @@ const (
 	filesBase = "/api/v1/websites/sites/{account_id}/files"
 	// The site's own folder: deleting, renaming or changing its mode here
 	// would take the site offline, so the file manager refuses it.
+	// OpenLiteSpeed's working folder, .lsns, is locked by the helper's own
+	// rule (sitefiles.LockedFolder), which an extract applies to every
+	// entry of an archive too.
 	siteFolder = "public_html"
-	// OpenLiteSpeed's working folder in each website's home: the PHP of a
-	// site in its own namespace has .lsns/tmp as its /tmp, and the web
-	// server makes the folder again whenever it is gone (seen on a real
-	// server on 2026-11-27, where nothing else was in a new site's home).
-	// None of it is the owner's, so the file manager does not change it.
-	lsnsFolder = ".lsns"
 	// A save carries up to 1 MiB of text, which JSON can grow to six times
 	// that (a control character becomes \u0001).
 	maxSaveBody = 6*sitefiles.MaxTextBytes + 16<<10
@@ -181,6 +179,7 @@ var fileErrorText = map[string]struct {
 	sitefiles.ErrUnsupported: {422, "The server's filesystem cannot do this here (for example a move between two disks). Copy the file instead: download it and upload it in the new place."},
 	sitefiles.ErrInvalid:     {422, filesBadPath},
 	sitefiles.ErrFailed:      {503, "The file manager could not finish this for a reason the server did not name. Reload the folder to see what changed, then try again."},
+	sitefiles.ErrLocked:      {409, filesLsns},
 }
 
 // What an extract says. The helper's codes mean more here than for one
@@ -195,18 +194,19 @@ var extractErrorText = map[string]struct {
 }{
 	sitefiles.ErrNotArchive: {422, "The archive could not be read, so nothing was extracted: it is damaged or empty, protected by a password, or packed with a compression the file manager does not read (zip with deflate or no compression, tar, and tar with gzip). Make the archive again in one of those forms, upload it, and try again."},
 	sitefiles.ErrUnsafe:     {422, "The archive holds a name that would land outside the folder (it starts with / or holds ..), an empty name, or the same name twice, so nothing was extracted. Archives like this can overwrite other files, so the file manager refuses them whole. Make the archive again from the folder itself, then try again."},
-	sitefiles.ErrTooMany:    {413, "The archive holds more than 100,000 files and folders, the most the file manager extracts at once, so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
+	sitefiles.ErrTooMany:    {413, "The archive lists more than the file manager extracts at once (over 100,000 files and folders, or a list of names over 32 MiB), so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
 	sitefiles.ErrTooLarge:   {413, "The archive unpacks to more than the file manager allows (1 GiB for one file, 4 GiB in all, or over 200 times its own size, the mark of an archive built to fill a disk), so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
-	sitefiles.ErrExists:     {409, "Some files in the archive are already in that folder, so nothing was extracted and nothing was replaced. Tick \"Replace files that are already there\" to replace them, or extract into a new folder."},
+	sitefiles.ErrExists:     {409, "A name the extract needs is already taken, so nothing was extracted and nothing was replaced: files in the archive are already there, or a file or folder with the new folder's name was made while the archive was being extracted. Tick \"Replace files that are already there\" to replace files of the same name, or extract into a new folder with another name."},
 	sitefiles.ErrIsLink:     {422, "The folder to extract into is a link, goes through one, or holds a link where the archive puts a file or folder. The file manager never writes through links, so nothing was extracted. Extract into a new folder, or delete the link first."},
 	sitefiles.ErrIsAFolder:  {409, "The archive has a file where that folder already has a folder of the same name, so nothing was extracted. Extract into a new folder, or rename that folder first."},
 	sitefiles.ErrNotAFolder: {409, "The archive has a folder where that folder already has a file of the same name, or the place to extract into is a file, so nothing was extracted. Extract into a new folder, or rename that file first."},
 	sitefiles.ErrNotAFile:   {409, "The archive has a file where that folder holds a device, socket or pipe of the same name, so nothing was extracted. Extract into a new folder."},
 	sitefiles.ErrNotFound:   {404, "The archive, or the folder that should hold the new folder, is not there: it may have been moved or deleted meanwhile. Reload the folder and try again."},
 	sitefiles.ErrChanged:    {409, "The archive changed while it was being extracted, so nothing was kept. Wait until it has finished uploading, then try again."},
-	sitefiles.ErrPermission: {403, "The website's own permissions do not allow reading the archive or writing into that folder, so nothing was extracted. Change their permissions in the file manager, then try again."},
+	sitefiles.ErrPermission: {403, "The website's own permissions do not allow reading the archive, or adding files to that folder or to a folder in it that the archive extracts into, so nothing was extracted. Change their permissions in the file manager, then try again."},
 	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while extracting, so nothing was kept: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
-	sitefiles.ErrNoSpace:    {507, "The server's disk filled up while extracting, so nothing was kept: what was written so far was removed. Ask whoever runs this server to free space, then try again."},
+	sitefiles.ErrNoSpace:    {507, "The server's disk does not have room for what the archive unpacks to, so nothing was extracted; anything written before the disk filled was removed. Ask whoever runs this server to free space, then try again."},
+	sitefiles.ErrLocked:     {409, "The extract would write into .lsns, OpenLiteSpeed's working folder for this website: the archive holds files or folders for it, or the folder to extract into is in it. The file manager does not add, change or remove anything there, so nothing was extracted. Extract into a new folder instead, or make the archive again without its .lsns folder."},
 }
 
 // websiteFileError explains an answer of the account service. write says
@@ -286,10 +286,11 @@ func checkFilePath(p string, target bool) error {
 // lockedFile answers why the file manager does not change path, or "" when
 // it may. whole: the change renames, moves, deletes or re-permissions path
 // itself, not only what is inside it. The site folder is locked as a whole;
-// OpenLiteSpeed's folder with everything in it, from and to.
+// OpenLiteSpeed's folder with everything in it, from and to, by the rule
+// the helper applies to an extract's entries (sitefiles.Locked).
 func lockedFile(path string, whole bool) string {
 	switch {
-	case path == lsnsFolder || strings.HasPrefix(path, lsnsFolder+"/"):
+	case sitefiles.Locked(path):
 		return filesLsns
 	case whole && path == siteFolder:
 		return filesSiteFolder
@@ -554,7 +555,7 @@ func registerWebsiteFiles(mux *routeMux, a huma.API, o Options) {
 		}
 		return &websiteFileExtractedOutput{Body: WebsiteFileExtracted{
 			Path: b.To, NewFolder: x.NewFolder, Files: x.Files, Folders: x.Folders, Replaced: x.Replaced, Bytes: x.Bytes,
-			Links: x.Links, Special: x.Special, Unusable: x.Unusable, NotPlaced: x.NotPlaced,
+			Links: x.Links, Special: x.Special, Unusable: x.Unusable, NotPlaced: x.NotPlaced, Denied: x.Denied,
 		}}, nil
 	})
 

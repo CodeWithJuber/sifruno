@@ -366,8 +366,8 @@ function phpLine(site: WebsiteDetail, restricted: boolean): HealthLine {
 }
 
 // The disk warns from usageWarningPercent (80%), the same line the gauge
-// turns at. Both readers can free space in Files; only an admin sets the
-// limit, on the server.
+// turns at. Both readers can free space in Files; only an admin can
+// increase an existing limit in Settings.
 function diskLine(usage: Reading<WebsiteUsage>, restricted: boolean): HealthLine {
   const line = (state: HealthState, detail: string): HealthLine => ({
     id: "disk", label: "Disk space", state, detail,

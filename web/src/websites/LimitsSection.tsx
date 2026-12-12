@@ -12,6 +12,7 @@ import {
 } from "@/lib/site-limits";
 import type { LimitField, LimitsDraft } from "@/lib/site-limits";
 import type { WebsiteDetail } from "@/lib/websites-api";
+import { diskProblem, increaseDisk, maxDiskMiB } from "@/lib/websites-api";
 import type { Announcer } from "./state";
 import { useChange, useRead } from "./state";
 
@@ -32,6 +33,44 @@ export interface LimitsSectionProps {
 
 // The same panel as the other Settings sections (WebsitesPage.tsx, panel).
 const sectionClass = "rounded-lg border border-border bg-card flex scroll-mt-20 flex-col gap-4 p-4 md:p-6";
+
+export function DiskSection({ site, onChanged, onReload, announcer }: LimitsSectionProps) {
+  const ids = useId();
+  const [value, setValue] = useState("");
+  const change = useChange<"disk">(announcer);
+  const failure = change.failed("disk");
+  const reloadable = failure && (failure.status === 409 || failure.status === 0 || failure.status >= 500);
+  const error = diskProblem(site, value);
+  const busy = change.busy === "disk";
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || error || reloadable) return;
+    await change.run("disk", "The disk limit was not increased.", () => increaseDisk(site, value), next => {
+      onChanged(next);
+      return `The disk limit for ${next.domain} increased to ${next.quota_mib} MiB.`;
+    });
+  };
+
+  return <section className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-disk">
+    <div className="flex flex-col gap-1">
+      <h3 id={`${ids}-heading`}>Disk space</h3>
+      <p className="text-sm text-muted-foreground">Current limit: {site.quota_mib} MiB. You can increase this limit, but you cannot lower it.</p>
+    </div>
+    <form onSubmit={save} className="flex flex-col gap-3">
+      <Field className="max-w-sm">
+        <FieldLabel htmlFor={ids}>New total limit (MiB)</FieldLabel>
+        <Input id={ids} inputMode="numeric" required value={value} disabled={busy || reloadable}
+          aria-invalid={Boolean(value && error)} aria-describedby={`${ids}-help`}
+          onChange={event => { setValue(event.target.value); change.reset(); }} />
+        {value && error ? <FieldError id={`${ids}-help`}>{error}</FieldError>
+          : <FieldDescription id={`${ids}-help`}>1024 MiB = 1 GiB. Maximum: {maxDiskMiB} MiB.</FieldDescription>}
+      </Field>
+      <Button type="submit" className="w-fit" disabled={busy || Boolean(error) || reloadable}>{busy ? "Increasing…" : "Increase disk limit"}</Button>
+    </form>
+    {failure && <ProblemAlert testId="disk-problem" problem={failure} {...(reloadable ? { retryLabel: "Reload this website", onRetry: () => { change.reset(); setValue(""); onReload(); } } : {})} />}
+  </section>;
+}
 
 const fields: { name: LimitField; label: string; hint?: string; mode: "numeric" | "decimal" }[] = [
   { name: "processes", label: "Processes", mode: "numeric" },

@@ -153,6 +153,7 @@ test("backups: without a successful record, show how to make a backup before tes
   const waiting = gs.backupsStep(ok(storage()), ok([site({ waits_first_nightly: true })]), day);
   assert.match(waiting.status, /every night at 02:30 \(UTC\)/);
   assert.match(waiting.status, /Back up now/);
+  assert.match(waiting.status, /listed.*Test a restore/i);
 });
 
 test("backups: distinguish no websites, blocked accounts and a missing backup program", () => {

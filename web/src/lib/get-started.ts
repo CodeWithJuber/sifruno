@@ -186,7 +186,7 @@ function restoreTestGuide(site: Website, last: LastBackupStatus | undefined, sto
   if (last === "succeeded") return `A backup of ${site.domain} succeeded. If a backup is listed, choose Test a restore. If the list is empty, choose Back up now first.`;
   const next = "If no backup is listed, choose Back up now. Once a backup is listed, choose Test a restore.";
   if (last === "failed") return `The last backup of ${site.domain} failed. Check why on its Backups tab. ${next}`;
-  if (site.waits_first_nightly && storage.nightly_at) return `Backups for ${site.domain} are scheduled every night at ${storage.nightly_at} (${storage.timezone || "server time"}). To start sooner, choose Back up now, then Test a restore when the backup finishes.`;
+  if (site.waits_first_nightly && storage.nightly_at) return `Backups for ${site.domain} are scheduled every night at ${storage.nightly_at} (${storage.timezone || "server time"}). To start sooner, choose Back up now. Once a backup is listed, choose Test a restore.`;
   return `Check the Backups tab for ${site.domain}. ${next}`;
 }
 

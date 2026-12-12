@@ -1,0 +1,334 @@
+
+== removed 1440: a copied move whose website was deleted since (removed_at) ==
+PASS removed 1440: the page says the website is gone (deleted since)
+PASS removed 1440: its heading is "oldshop.example.com was deleted after the move"
+PASS removed 1440: its light says "Website deleted"
+PASS removed 1440: its status line says "The website was deleted from this server after the move, so its last steps no longer apply."
+  notice: "The website was deleted from this server. Deleted Dec 10, 2026, 3:57 AM Compare again, Accept the differences and Mark ready for Cutover act on the website here, so the server refuses them for this move. The website on the old server is not changed by the delete. Next step: If you still want the website here, start a new move. Technical details Start a new move"
+PASS removed 1440: the notice says what happened, why the last steps are gone, and what to do next
+PASS removed 1440: it says when the website was deleted (Deleted Dec 10, 2026, 3:57 AM)
+PASS removed 1440: the job id and the server's 409 are under Technical details
+PASS removed 1440: Technical details start folded
+PASS removed 1440: no Mark ready, Compare again, Accept the differences or DNS records
+PASS removed 1440: no comparison block and no finishing note
+PASS removed 1440: the route's Cutover point says it does not apply
+PASS removed 1440: the route's Compare point, whose pages differed, is not "waiting for you" either
+PASS removed 1440: one way on: "Start a new move" to /websites/move
+PASS removed 1440: no link to the website's page, which is gone
+PASS removed 1440: the website is not read (removed_at says it all)
+PASS removed 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS removed 1440: no page errors
+PASS removed 1440: every request answered, none refused
+PASS removed 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/11111111111111111111111111111111 [GET /api/v1/websites/jobs/{id}]
+
+== copied-open 1440: a copied move that is fine, every step ended ==
+PASS copied-open 1440: its status line says "Next: mark it ready for Cutover."
+PASS copied-open 1440: its light says "Cutover allowed"
+PASS copied-open 1440: move-ready is offered
+PASS copied-open 1440: move-verify-again is offered
+PASS copied-open 1440: move-accept-open is not offered here (the gate decides)
+PASS copied-open 1440: no gone notice and no finishing note
+PASS copied-open 1440: "Open the website's page" is offered
+PASS copied-open 1440: the website is not read (no delete was asked)
+PASS copied-open 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS copied-open 1440: no page errors
+PASS copied-open 1440: every request answered, none refused
+PASS copied-open 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/22222222222222222222222222222222 [GET /api/v1/websites/jobs/{id}]
+
+== copied-differences 1440: a copied move that is fine, every step ended ==
+PASS copied-differences 1440: its status line says "Next: check the differences with the old website."
+PASS copied-differences 1440: its light says "Cutover locked"
+PASS copied-differences 1440: move-verify-again is offered
+PASS copied-differences 1440: move-accept-open is offered
+PASS copied-differences 1440: move-ready is not offered here (the gate decides)
+PASS copied-differences 1440: no gone notice and no finishing note
+PASS copied-differences 1440: "Open the website's page" is offered
+PASS copied-differences 1440: the website is not read (no delete was asked)
+PASS copied-differences 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS copied-differences 1440: no page errors
+PASS copied-differences 1440: every request answered, none refused
+PASS copied-differences 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/33333333333333333333333333333333 [GET /api/v1/websites/jobs/{id}]
+
+== partly 1440: a copied move whose website was partly deleted (account gone, delete_revision 9) ==
+PASS partly 1440: the page says the website was partly deleted
+PASS partly 1440: its heading is "partly.example.com was partly deleted after the move"
+PASS partly 1440: its light says "Partly deleted"
+PASS partly 1440: its status line says "The website was partly deleted from this server after the move, so its last steps no longer apply."
+  notice: "The website was partly deleted from this server. Its hosting account is gone, so it no longer serves visitors, and some of its databases or database users may still be on this server. Compare again, Accept the differences and Mark ready for Cutover would act on a website that is not here. Next step: Delete it again on the website's page to remove the rest. Then, if you still want the website here, start a new move. Technical details Open the website's page Start a new move"
+PASS partly 1440: the notice says what happened, why the last steps are gone, and what to do next
+PASS partly 1440: the job and account ids are under Technical details
+PASS partly 1440: "Open the website's page" leads to where it can be deleted again
+PASS partly 1440: "Start a new move" is offered after it
+PASS partly 1440: no Mark ready, Compare again, Accept the differences or DNS records
+PASS partly 1440: no comparison block
+PASS partly 1440: the route's Cutover point says it does not apply
+PASS partly 1440: the website was read once (GET /api/v1/websites/sites/{account_id}), as the job has a delete_revision
+PASS partly 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS partly 1440: no page errors
+PASS partly 1440: every request answered, none refused
+PASS partly 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/44444444444444444444444444444444 [GET /api/v1/websites/jobs/{id}], GET /api/v1/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb [GET /api/v1/websites/sites/{account_id}]
+
+== delete-asked 1440: a delete was asked (delete_revision 4) and refused; the website is active ==
+PASS delete-asked 1440: no gone notice: the website's read says it is active
+PASS delete-asked 1440: Mark ready and Compare again are offered
+PASS delete-asked 1440: the website was read once
+PASS delete-asked 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS delete-asked 1440: no page errors
+PASS delete-asked 1440: every request answered, none refused
+PASS delete-asked 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== finishing-compare 1440: state "succeeded", verify running, key pending ==
+PASS finishing-compare 1440: the page says "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself."
+PASS finishing-compare 1440: its light says "Comparing · updated 7:57 PM"
+PASS finishing-compare 1440: its status line says "Copied. Comparing the copy with the old website; then the move removes its key from the old server."
+PASS finishing-compare 1440: the comparison says "Comparing the copy with the old website…"
+PASS finishing-compare 1440: no Mark ready, Compare again, Accept the differences or DNS records
+PASS finishing-compare 1440: the route's Cutover point is "not yet"
+PASS finishing-compare 1440: Steps show "Compare the copy with the old site" as running, none as stopped
+PASS finishing-compare 1440: once every step has ended, the page reads again by itself (1 more read) and offers Mark ready, with no finishing note
+PASS finishing-compare 1440: then its status line says "Next: mark it ready for Cutover."
+PASS finishing-compare 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS finishing-compare 1440: no page errors
+PASS finishing-compare 1440: every request answered, none refused
+PASS finishing-compare 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== finishing-key 1440: state "succeeded", key running ==
+PASS finishing-key 1440: the page says "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself."
+PASS finishing-key 1440: its light says "Finishing · updated 7:57 PM"
+PASS finishing-key 1440: its status line says "Copied. Its last step removes the move's key from the old server."
+PASS finishing-key 1440: the comparison says "The copy matches the old website. · finished 7:54 PM"
+PASS finishing-key 1440: no Mark ready, Compare again, Accept the differences or DNS records
+PASS finishing-key 1440: the route's Cutover point is "not yet"
+PASS finishing-key 1440: Steps show "Remove the migration key from the old server" as running, none as stopped
+PASS finishing-key 1440: once every step has ended, the page reads again by itself (1 more read) and offers Mark ready, with no finishing note
+PASS finishing-key 1440: then its status line says "Next: mark it ready for Cutover."
+PASS finishing-key 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS finishing-key 1440: no page errors
+PASS finishing-key 1440: every request answered, none refused
+PASS finishing-key 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== finishing-between 1440: state "succeeded", key pending ==
+PASS finishing-between 1440: the page says "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself."
+PASS finishing-between 1440: its light says "Finishing · updated 7:57 PM"
+PASS finishing-between 1440: its status line says "Copied. Its last step removes the move's key from the old server."
+PASS finishing-between 1440: the comparison says "The copy matches the old website. · finished 7:54 PM"
+PASS finishing-between 1440: no Mark ready, Compare again, Accept the differences or DNS records
+PASS finishing-between 1440: the route's Cutover point is "not yet"
+PASS finishing-between 1440: Steps show no running step, none as stopped
+PASS finishing-between 1440: once every step has ended, the page reads again by itself (1 more read) and offers Mark ready, with no finishing note
+PASS finishing-between 1440: then its status line says "Next: mark it ready for Cutover."
+PASS finishing-between 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS finishing-between 1440: no page errors
+PASS finishing-between 1440: every request answered, none refused
+PASS finishing-between 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== failed-key 1440: state "failed", files failed, key step running ==
+PASS failed-key 1440: the key step reads in progress (data-state running), not stopped
+PASS failed-key 1440: no step reads "Stopped"
+PASS failed-key 1440: Steps are shown
+PASS failed-key 1440: the page reads again by itself (1 more reads) and the key step then reads done
+PASS failed-key 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS failed-key 1440: no page errors
+PASS failed-key 1440: every request answered, none refused
+PASS failed-key 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== queue-undoing 1440: the list of several moves, cafeuser's move failed and the server still undoes it (state running, a step failed) ==
+  line cafeuser: [failed] "cafe.example.com cafeuser The old server stopped sending files part way through. The server is removing what the move made here. Failed"
+PASS queue-undoing 1440: cafeuser's line reads "Failed" (state failed)
+PASS queue-undoing 1440: it says "The old server stopped sending files part way through. The server is removing what the move made here."
+PASS queue-undoing 1440: 0 lines read as copying
+PASS queue-undoing 1440: the list says "1 of 2 done. One website is copied at a time: this server ma…"
+PASS queue-undoing 1440: the other website waits ("shop.example.com shopuser Waiting")
+PASS queue-undoing 1440: the next website does not start while the server still works on this move (no WHM login asked)
+PASS queue-undoing 1440: once the server has undone it and removed its key, the line still reads Failed ("cafe.example.com cafeuser The old server stopped sending files part way through. Failed") and the list asks for the WHM login for the next website
+PASS queue-undoing 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS queue-undoing 1440: no page errors
+PASS queue-undoing 1440: every request answered, none refused
+PASS queue-undoing 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/migrations/stale-keys [GET /api/v1/websites/migrations/stale-keys], GET /api/v1/websites/jobs [GET /api/v1/websites/jobs], GET /api/v1/websites/jobs/88888888888888888888888888888888 [GET /api/v1/websites/jobs/{id}]
+
+== queue-running 1440: the list of several moves, shopuser's move copying ==
+  line shopuser: [copying] "shop.example.com shopuser Step 5 of 10: Copy the website's files Copying"
+PASS queue-running 1440: shopuser's line reads "Copying" (state copying)
+PASS queue-running 1440: it says "Step 5 of 10: Copy the website's files"
+PASS queue-running 1440: 1 line read as copying
+PASS queue-running 1440: the list says "0 of 2 done. One website is copied at a time: this server ma…"
+PASS queue-running 1440: the other website waits ("cafe.example.com cafeuser Waiting")
+PASS queue-running 1440: the next website does not start while the server still works on this move (no WHM login asked)
+PASS queue-running 1440: no sideways scroll (page 1440px, body 1440px, window 1440px)
+PASS queue-running 1440: no page errors
+PASS queue-running 1440: every request answered, none refused
+PASS queue-running 1440: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/migrations/stale-keys [GET /api/v1/websites/migrations/stale-keys], GET /api/v1/websites/jobs [GET /api/v1/websites/jobs], GET /api/v1/websites/jobs/0123456789abcdef0123456789abcdef [GET /api/v1/websites/jobs/{id}]
+
+== removed 390: a copied move whose website was deleted since (removed_at) ==
+PASS removed 390: the page says the website is gone (deleted since)
+PASS removed 390: its heading is "oldshop.example.com was deleted after the move"
+PASS removed 390: its light says "Website deleted"
+PASS removed 390: its status line says "The website was deleted from this server after the move, so its last steps no longer apply."
+  notice: "The website was deleted from this server. Deleted Dec 10, 2026, 3:57 AM Compare again, Accept the differences and Mark ready for Cutover act on the website here, so the server refuses them for this move. The website on the old server is not changed by the delete. Next step: If you still want the website here, start a new move. Technical details Start a new move"
+PASS removed 390: the notice says what happened, why the last steps are gone, and what to do next
+PASS removed 390: it says when the website was deleted (Deleted Dec 10, 2026, 3:57 AM)
+PASS removed 390: the job id and the server's 409 are under Technical details
+PASS removed 390: Technical details start folded
+PASS removed 390: no Mark ready, Compare again, Accept the differences or DNS records
+PASS removed 390: no comparison block and no finishing note
+PASS removed 390: the route's Cutover point says it does not apply
+PASS removed 390: the route's Compare point, whose pages differed, is not "waiting for you" either
+PASS removed 390: one way on: "Start a new move" to /websites/move
+PASS removed 390: no link to the website's page, which is gone
+PASS removed 390: the website is not read (removed_at says it all)
+PASS removed 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS removed 390: no page errors
+PASS removed 390: every request answered, none refused
+PASS removed 390: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/11111111111111111111111111111111 [GET /api/v1/websites/jobs/{id}]
+
+== copied-open 390: a copied move that is fine, every step ended ==
+PASS copied-open 390: its status line says "Next: mark it ready for Cutover."
+PASS copied-open 390: its light says "Cutover allowed"
+PASS copied-open 390: move-ready is offered
+PASS copied-open 390: move-verify-again is offered
+PASS copied-open 390: move-accept-open is not offered here (the gate decides)
+PASS copied-open 390: no gone notice and no finishing note
+PASS copied-open 390: "Open the website's page" is offered
+PASS copied-open 390: the website is not read (no delete was asked)
+PASS copied-open 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS copied-open 390: no page errors
+PASS copied-open 390: every request answered, none refused
+PASS copied-open 390: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/22222222222222222222222222222222 [GET /api/v1/websites/jobs/{id}]
+
+== copied-differences 390: a copied move that is fine, every step ended ==
+PASS copied-differences 390: its status line says "Next: check the differences with the old website."
+PASS copied-differences 390: its light says "Cutover locked"
+PASS copied-differences 390: move-verify-again is offered
+PASS copied-differences 390: move-accept-open is offered
+PASS copied-differences 390: move-ready is not offered here (the gate decides)
+PASS copied-differences 390: no gone notice and no finishing note
+PASS copied-differences 390: "Open the website's page" is offered
+PASS copied-differences 390: the website is not read (no delete was asked)
+PASS copied-differences 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS copied-differences 390: no page errors
+PASS copied-differences 390: every request answered, none refused
+PASS copied-differences 390: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/33333333333333333333333333333333 [GET /api/v1/websites/jobs/{id}]
+
+== partly 390: a copied move whose website was partly deleted (account gone, delete_revision 9) ==
+PASS partly 390: the page says the website was partly deleted
+PASS partly 390: its heading is "partly.example.com was partly deleted after the move"
+PASS partly 390: its light says "Partly deleted"
+PASS partly 390: its status line says "The website was partly deleted from this server after the move, so its last steps no longer apply."
+  notice: "The website was partly deleted from this server. Its hosting account is gone, so it no longer serves visitors, and some of its databases or database users may still be on this server. Compare again, Accept the differences and Mark ready for Cutover would act on a website that is not here. Next step: Delete it again on the website's page to remove the rest. Then, if you still want the website here, start a new move. Technical details Open the website's page Start a new move"
+PASS partly 390: the notice says what happened, why the last steps are gone, and what to do next
+PASS partly 390: the job and account ids are under Technical details
+PASS partly 390: "Open the website's page" leads to where it can be deleted again
+PASS partly 390: "Start a new move" is offered after it
+PASS partly 390: no Mark ready, Compare again, Accept the differences or DNS records
+PASS partly 390: no comparison block
+PASS partly 390: the route's Cutover point says it does not apply
+PASS partly 390: the website was read once (GET /api/v1/websites/sites/{account_id}), as the job has a delete_revision
+PASS partly 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS partly 390: no page errors
+PASS partly 390: every request answered, none refused
+PASS partly 390: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/jobs/44444444444444444444444444444444 [GET /api/v1/websites/jobs/{id}], GET /api/v1/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb [GET /api/v1/websites/sites/{account_id}]
+
+== delete-asked 390: a delete was asked (delete_revision 4) and refused; the website is active ==
+PASS delete-asked 390: no gone notice: the website's read says it is active
+PASS delete-asked 390: Mark ready and Compare again are offered
+PASS delete-asked 390: the website was read once
+PASS delete-asked 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS delete-asked 390: no page errors
+PASS delete-asked 390: every request answered, none refused
+PASS delete-asked 390: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== finishing-compare 390: state "succeeded", verify running, key pending ==
+PASS finishing-compare 390: the page says "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself."
+PASS finishing-compare 390: its light says "Comparing · updated 7:57 PM"
+PASS finishing-compare 390: its status line says "Copied. Comparing the copy with the old website; then the move removes its key from the old server."
+PASS finishing-compare 390: the comparison says "Comparing the copy with the old website…"
+PASS finishing-compare 390: no Mark ready, Compare again, Accept the differences or DNS records
+PASS finishing-compare 390: the route's Cutover point is "not yet"
+PASS finishing-compare 390: Steps show "Compare the copy with the old site" as running, none as stopped
+PASS finishing-compare 390: once every step has ended, the page reads again by itself (1 more read) and offers Mark ready, with no finishing note
+PASS finishing-compare 390: then its status line says "Next: mark it ready for Cutover."
+PASS finishing-compare 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS finishing-compare 390: no page errors
+PASS finishing-compare 390: every request answered, none refused
+PASS finishing-compare 390: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== finishing-key 390: state "succeeded", key running ==
+PASS finishing-key 390: the page says "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself."
+PASS finishing-key 390: its light says "Finishing · updated 7:57 PM"
+PASS finishing-key 390: its status line says "Copied. Its last step removes the move's key from the old server."
+PASS finishing-key 390: the comparison says "The copy matches the old website. · finished 7:54 PM"
+PASS finishing-key 390: no Mark ready, Compare again, Accept the differences or DNS records
+PASS finishing-key 390: the route's Cutover point is "not yet"
+PASS finishing-key 390: Steps show "Remove the migration key from the old server" as running, none as stopped
+PASS finishing-key 390: once every step has ended, the page reads again by itself (1 more read) and offers Mark ready, with no finishing note
+PASS finishing-key 390: then its status line says "Next: mark it ready for Cutover."
+PASS finishing-key 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS finishing-key 390: no page errors
+PASS finishing-key 390: every request answered, none refused
+PASS finishing-key 390: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== finishing-between 390: state "succeeded", key pending ==
+PASS finishing-between 390: the page says "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself."
+PASS finishing-between 390: its light says "Finishing · updated 7:57 PM"
+PASS finishing-between 390: its status line says "Copied. Its last step removes the move's key from the old server."
+PASS finishing-between 390: the comparison says "The copy matches the old website. · finished 7:54 PM"
+PASS finishing-between 390: no Mark ready, Compare again, Accept the differences or DNS records
+PASS finishing-between 390: the route's Cutover point is "not yet"
+PASS finishing-between 390: Steps show no running step, none as stopped
+PASS finishing-between 390: once every step has ended, the page reads again by itself (1 more read) and offers Mark ready, with no finishing note
+PASS finishing-between 390: then its status line says "Next: mark it ready for Cutover."
+PASS finishing-between 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS finishing-between 390: no page errors
+PASS finishing-between 390: every request answered, none refused
+PASS finishing-between 390: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== failed-key 390: state "failed", files failed, key step running ==
+PASS failed-key 390: the key step reads in progress (data-state running), not stopped
+PASS failed-key 390: no step reads "Stopped"
+PASS failed-key 390: Steps are shown
+PASS failed-key 390: the page reads again by itself (1 more reads) and the key step then reads done
+PASS failed-key 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS failed-key 390: no page errors
+PASS failed-key 390: every request answered, none refused
+PASS failed-key 390: the page changed nothing on the server (no POST, PUT or DELETE)
+
+== queue-undoing 390: the list of several moves, cafeuser's move failed and the server still undoes it (state running, a step failed) ==
+  line cafeuser: [failed] "cafe.example.com cafeuser The old server stopped sending files part way through. The server is removing what the move made here. Failed"
+PASS queue-undoing 390: cafeuser's line reads "Failed" (state failed)
+PASS queue-undoing 390: it says "The old server stopped sending files part way through. The server is removing what the move made here."
+PASS queue-undoing 390: 0 lines read as copying
+PASS queue-undoing 390: the list says "1 of 2 done. One website is copied at a time: this server ma…"
+PASS queue-undoing 390: the other website waits ("shop.example.com shopuser Waiting")
+PASS queue-undoing 390: the next website does not start while the server still works on this move (no WHM login asked)
+PASS queue-undoing 390: once the server has undone it and removed its key, the line still reads Failed ("cafe.example.com cafeuser The old server stopped sending files part way through. Failed") and the list asks for the WHM login for the next website
+PASS queue-undoing 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS queue-undoing 390: no page errors
+PASS queue-undoing 390: every request answered, none refused
+PASS queue-undoing 390: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/migrations/stale-keys [GET /api/v1/websites/migrations/stale-keys], GET /api/v1/websites/jobs [GET /api/v1/websites/jobs], GET /api/v1/websites/jobs/88888888888888888888888888888888 [GET /api/v1/websites/jobs/{id}]
+
+== queue-running 390: the list of several moves, shopuser's move copying ==
+  line shopuser: [copying] "shop.example.com shopuser Step 5 of 10: Copy the website's files Copying"
+PASS queue-running 390: shopuser's line reads "Copying" (state copying)
+PASS queue-running 390: it says "Step 5 of 10: Copy the website's files"
+PASS queue-running 390: 1 line read as copying
+PASS queue-running 390: the list says "0 of 2 done. One website is copied at a time: this server ma…"
+PASS queue-running 390: the other website waits ("cafe.example.com cafeuser Waiting")
+PASS queue-running 390: the next website does not start while the server still works on this move (no WHM login asked)
+PASS queue-running 390: no sideways scroll (page 390px, body 390px, window 390px)
+PASS queue-running 390: no page errors
+PASS queue-running 390: every request answered, none refused
+PASS queue-running 390: the page changed nothing on the server (no POST, PUT or DELETE)
+  requests: GET /api/v1/session/setup [GET /api/v1/session/setup], GET /api/v1/session [GET /api/v1/session], GET /api/v1/platform [GET /api/v1/platform], GET /api/v1/server [GET /api/v1/server], GET /api/v1/services [GET /api/v1/services], GET /api/v1/host-contact [GET /api/v1/host-contact], GET /api/v1/websites/migrations/stale-keys [GET /api/v1/websites/migrations/stale-keys], GET /api/v1/websites/jobs [GET /api/v1/websites/jobs], GET /api/v1/websites/jobs/0123456789abcdef0123456789abcdef [GET /api/v1/websites/jobs/{id}]
+
+268 PASS, 0 FAIL

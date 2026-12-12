@@ -6,6 +6,8 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const q = await import(moduleURL(readFileSync(new URL("./move-queue.ts", import.meta.url), "utf8")));
+// The move's page (move-page.ts) tells a failed move the server is still undoing; the list must agree with it.
+const page = await import(moduleURL(readFileSync(new URL("./move-page.ts", import.meta.url), "utf8")));
 
 const php = (change = {}) => ({ php: "8.1", php_exact: true, php_installed: true, php_nearest: "8.1", ...change });
 const account = (user, change = {}) => ({ user, domain: `${user}.example.com`, disk_used_mib: 10, disk_limit_mib: 0, suspended: false, problem: "", php_source: "ea-php81", php_plan: php(), ...change });
@@ -244,4 +246,47 @@ test("the browser keeps which tab drives the list; another tab follows it", () =
   assert.equal(q.drives(list, "tab0a1b2c3d"), true);
   assert.equal(q.drives(list, "tab9z9z9z9z"), false);
   assert.equal(q.drives({ ...list, driver: undefined }, "tab9z9z9z9z"), true, "a list kept before drivers: whoever has a connection");
+});
+
+// runner.go fail() saves the failed step, the later steps skipped and the
+// error while the move still says "running"; it says "failed" only once
+// undo() has removed what the move made here (up to 3 minutes). The recent
+// moves list says it as "Failed" with "The server is removing what the move
+// made here." (move-history.ts moveLine); the list's line says the same.
+test("a failed move the server is still undoing reads as failed in the list, not as copying", () => {
+  const error = { step: "files", what: "The website's files could not be copied.", why: "The old server stopped sending files part way through.", next: "Start again.", technical: "rsync: exit status 12" };
+  const undoing = job("2".repeat(32), "running", { error, steps: [step("source", "done"), step("files", "failed"), step("key", "skipped")] });
+  const list = queue([
+    { user: "alpha", domain: "alpha.example.com", state: "waiting", job: "1".repeat(32) },
+    { user: "beta", domain: "beta.example.com", state: "waiting", job: "2".repeat(32) },
+    { user: "gamma", domain: "gamma.example.com", state: "waiting" },
+  ]);
+  const jobs = { ["1".repeat(32)]: job("1".repeat(32), "succeeded"), ["2".repeat(32)]: undoing };
+  assert.deepEqual(q.queueLine(list.items[1], undoing), { state: "failed", label: "Failed", detail: "The old server stopped sending files part way through. The server is removing what the move made here.", tone: "danger" });
+  // The failed step alone tells it too: the same save carries both.
+  assert.equal(q.queueLine(list.items[1], { ...undoing, error: null }).state, "failed");
+  assert.equal(q.queueLine(list.items[1], { ...undoing, error: null }).detail, "The move stopped. The server is removing what the move made here.");
+  // It is counted as failed, not as the copy that runs.
+  assert.deepEqual(q.countLines(list, jobs), { waiting: 1, copying: 0, copied: 1, failed: 1, skipped: 0, stopped: 0, unknown: 0 });
+  // The server still holds its one slot while it undoes (runner.go: the slot
+  // is released after undo and the key step), so the list starts nothing yet
+  // and keeps reading the move until it says failed.
+  assert.equal(q.runningIndex(list, jobs), 1);
+  assert.equal(q.queueOver(list, jobs), false);
+  assert.deepEqual(q.idsToRead(list, jobs), ["2".repeat(32)]);
+  // A move that runs, and one that is finishing, are unchanged.
+  assert.equal(q.queueLine(list.items[1], job("2".repeat(32), "running")).label, "Copying");
+  assert.equal(q.queueLine(list.items[1], job("2".repeat(32), "succeeded", { steps: [step("source", "done"), step("verify", "running"), step("key", "pending")] })).label, "Finishing");
+});
+
+test("the list and the move's page agree on which moves the server is still undoing", () => {
+  const error = { step: "files", what: "x", why: "y", next: "", technical: "" };
+  const cases = [];
+  for (const state of ["running", "succeeded", "failed"]) for (const err of [null, error]) for (const steps of [
+    [step("source", "done"), step("files", "running"), step("key", "pending")],
+    [step("source", "done"), step("files", "failed"), step("key", "skipped")],
+    [step("source", "done"), step("files", "done"), step("key", "done")],
+    [step("source", "done"), step("verify", "failed"), step("key", "failed")],
+  ]) cases.push({ state, error: err, steps });
+  for (const c of cases) assert.equal(q.undoingMove(c), page.undoing(c), JSON.stringify(c));
 });

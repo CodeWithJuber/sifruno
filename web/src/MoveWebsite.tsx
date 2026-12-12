@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Circle, CircleCheck, CircleMinus, CircleX, Eye, EyeOff, FileArchive, KeyRound, LoaderCircle, Lock, RefreshCw, Server, ShieldAlert, ShieldCheck, Terminal, X } from "lucide-react";
+import { ArrowRight, Check, Circle, CircleCheck, CircleMinus, CircleSlash, CircleX, Eye, EyeOff, FileArchive, KeyRound, LoaderCircle, Lock, Minus, RefreshCw, Server, ShieldAlert, ShieldCheck, Terminal, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,12 +15,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { dateLabel } from "@/lib/api";
 import { checkAcceptReason, checkOptionalSSHPort, checkSourceHost, checkSourcePort, checkWHMAddress, checkWHMSecret, preferredHostKey } from "@/lib/migration-api";
-import type { SourceAccount, WHMLogin } from "@/lib/migration-api";
+import type { MoveExtras, SourceAccount, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp } from "@/lib/migration-php";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord, TableDifference } from "@/lib/migration-record";
-import { comparisonResult, failureTechnical, gateBadge, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, stepsInView, undoing } from "@/lib/move-page";
-import type { RoutePoint } from "@/lib/move-page";
+import { comparisonResult, failureTechnical, finishingNote, finishingStep, gateBadge, goneNotice, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, readsWebsite, rereadSoon, stepsEnded, stepsInView, undoing, websiteGone } from "@/lib/move-page";
+import type { LastStep, RoutePoint } from "@/lib/move-page";
+import { getWebsite } from "@/lib/websites-api";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
@@ -452,8 +453,9 @@ type Note = { text: string } | { table: TableDifference };
 
 // The comparison and Cutover. The gate decides the one main action: mark
 // ready when it is open, compare again while it is locked, and once ready
-// the DNS records to change, first.
-function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: WebsiteJob) => void }) {
+// the DNS records to change, first. While the move still runs its own last
+// steps (finishing), none is offered: the move's next save would undo it.
+function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: LastStep | undefined; onChanged: (job: WebsiteJob) => void }) {
   const m = job.migration!;
   const v = m.verify;
   const [reason, setReason] = useState("");
@@ -465,7 +467,8 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
     setTouched(true);
     if (!reasonProblem) void accept(reason);
   };
-  const result = comparisonResult(v, m.gate);
+  const comparing = Boolean(v?.running) || finishing === "compare";
+  const result = comparisonResult(v, m.gate, finishing === "compare");
   const allowed = m.gate === "open" || m.gate === "accepted";
   // The notes and the tables whose rows differ, by part: a table is a database's.
   const notes = groupNotes<Note>([...m.notes.map((text) => ({ text })), ...m.tables.map((table) => ({ table }))], (n) => "table" in n ? "database" : notePart(n.text));
@@ -502,16 +505,17 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
     <div className="flex flex-col gap-3" data-testid="move-verify">
       <h3 id="move-compare">Comparison with the old website</h3>
       <div className="flex flex-col gap-1">
-        <div role={v?.running ? "status" : undefined} data-testid={v?.running ? "move-verify-running" : "move-verdict"}>
-          <StatusLight tone={v?.running ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !v.running && v.finished_at ? v.finished_at : undefined} lead="finished" />
+        <div role={comparing ? "status" : undefined} data-testid={comparing ? "move-verify-running" : "move-verdict"}>
+          <StatusLight tone={comparing ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !comparing && v.finished_at ? v.finished_at : undefined} lead="finished" />
         </div>
         {result.counts && <div className="ps-4 text-sm text-muted-foreground">{result.counts}</div>}
       </div>
-      {v && !v.running && !v.cutover_allowed && (v.why || v.next) && <Explanation problem={v} />}
+      {v && !comparing && !v.cutover_allowed && (v.why || v.next) && <Explanation problem={v} />}
       {v && v.problems.length > 0 && <ul className="list-disc ps-6 text-sm" data-testid="move-verify-problems">{v.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
     </div>
     {problem && <ProblemBox problem={problem} />}
-    {m.gate !== "ready" && <div className="flex flex-wrap gap-2">
+    {finishing && <p className="text-sm text-foreground" data-testid="move-finishing" data-step={finishing}>{finishingNote}</p>}
+    {m.gate !== "ready" && !finishing && <div className="flex flex-wrap gap-2">
       {allowed && <Button disabled={Boolean(busy)} onClick={() => void markReady()} data-testid="move-ready">{busy === cutoverActs.ready.doing ? "Marking it ready…" : "Mark ready for Cutover"}</Button>}
       <Button variant={allowed ? "outline" : "default"} disabled={Boolean(busy) || v?.running} onClick={() => void compare()} data-testid="move-verify-again"><RefreshCw aria-hidden="true" data-icon="inline-start" />Compare again</Button>
     </div>}
@@ -522,7 +526,7 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
         : n.text} />
     </div>}
     {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
-    {m.gate === "closed" && v?.ran && !v.running && <details className="text-sm" data-testid="move-accept-open">
+    {m.gate === "closed" && v?.ran && !v.running && !finishing && <details className="text-sm" data-testid="move-accept-open">
       <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">The copy is right anyway? Accept the differences</summary>
       <form onSubmit={submitAccept} className="mt-3 flex flex-col gap-4 rounded-lg border border-border p-4" data-testid="move-accept">
         <Field data-invalid={touched && Boolean(reasonProblem)}>
@@ -602,14 +606,15 @@ const routeDot: Record<RoutePoint["state"], string> = {
   next: "border-border bg-card text-muted-foreground",
   failed: "border-destructive bg-destructive-surface text-destructive",
   locked: "border-warning bg-warning-surface text-warning",
+  none: "border-border bg-muted text-muted-foreground",
 };
-const routeWords: Record<RoutePoint["state"], string> = { done: "done", current: "now", next: "not yet", failed: "stopped", locked: "waiting for you" };
+const routeWords: Record<RoutePoint["state"], string> = { done: "done", current: "now", next: "not yet", failed: "stopped", locked: "waiting for you", none: "does not apply" };
 function MoveRoute({ points }: { points: RoutePoint[] }) {
   return <ol aria-label="The move's route" className="grid grid-cols-4 gap-2" data-testid="move-route">
     {points.map((p) => <li key={p.key} aria-current={p.state === "current" ? "step" : undefined} data-state={p.state}
       className={`relative flex min-w-0 flex-col items-center gap-1 text-center after:absolute after:start-1/2 after:top-3 after:w-full after:border-t-2 last:after:hidden ${p.state === "done" ? "after:border-primary" : "after:border-border"}`}>
       <span aria-hidden="true" className={`relative z-10 flex size-6 items-center justify-center rounded-full border-2 ${routeDot[p.state]}`}>
-        {p.state === "done" ? <Check className="size-4" /> : p.state === "failed" ? <X className="size-4" /> : p.state === "locked" ? <Lock className="size-3" /> : p.state === "current" ? <span className="size-2 rounded-full bg-primary-foreground" /> : null}
+        {p.state === "done" ? <Check className="size-4" /> : p.state === "failed" ? <X className="size-4" /> : p.state === "locked" ? <Lock className="size-3" /> : p.state === "none" ? <Minus className="size-3" /> : p.state === "current" ? <span className="size-2 rounded-full bg-primary-foreground" /> : null}
       </span>
       <span className="text-xs font-medium text-foreground">{p.label}<span className="sr-only">: {routeWords[p.state]}</span></span>
       {/* The old server's name stays on one line, cut with an ellipsis, whole in its title and in "From" beside Steps. */}
@@ -629,12 +634,73 @@ function Activity({ m }: { m: MigrationRecord }) {
   </details>;
 }
 
+// The job as useMoveJob keeps it: what getMigrationJob read, with when its
+// website was deleted and the revision a delete was asked at
+// (lib/migration-api.ts); move-state.ts types it as the plain job, so the
+// two are read as optional.
+type ReadMove = WebsiteJob & Partial<MoveExtras>;
+
+// A copied move a delete was asked for: the website's own read tells
+// whether it is partly deleted (lib/move-page.ts websiteGone). Read once
+// for each delete revision. A read that fails leaves the page as it was.
+function useMoveWebsite(job: ReadMove | undefined) {
+  const accountId = job && readsWebsite(job) ? job.result?.account_id ?? "" : "";
+  const revision = job?.delete_revision ?? 0;
+  const [site, setSite] = useState<{ key: string; state: string }>();
+  const key = `${accountId}@${revision}`;
+  useEffect(() => {
+    if (!accountId) return;
+    const controller = new AbortController();
+    getWebsite(accountId, { signal: controller.signal }).then(
+      (read) => setSite({ key, state: read.state }),
+      () => { if (!controller.signal.aborted) setSite({ key, state: "" }); });
+    return () => controller.abort();
+  }, [accountId, key]);
+  const read = accountId && site?.key === key ? site : undefined;
+  return { site: read, reading: Boolean(accountId) && !read };
+}
+
+// The website the move made, as a gone one is told on its page: deleted
+// since, or partly deleted. What happened, why its last steps are gone and
+// what to do next; the ids under Technical details.
+function GoneNote({ job, gone }: { job: ReadMove; gone: "removed" | "partly" }) {
+  const notice = goneNotice(gone, job);
+  const accountId = job.result?.account_id ?? "";
+  return <Alert variant={gone === "removed" ? "info" : "warning"} data-testid="move-gone" data-gone={gone}>
+    <CircleSlash aria-hidden="true" />
+    <AlertTitle>{notice.what}</AlertTitle>
+    <AlertDescription className="flex min-w-0 flex-col gap-3 wrap-anywhere">
+      <div className="flex flex-col gap-1">
+        {gone === "removed" && job.removed_at && <div className="text-xs text-muted-foreground" data-testid="move-gone-when">Deleted <time dateTime={job.removed_at}>{dateLabel(job.removed_at)}</time></div>}
+        <div>{notice.why}</div>
+        <div><span className="font-medium">Next step:</span> {notice.next}</div>
+      </div>
+      <TechnicalDetails>{notice.technical}</TechnicalDetails>
+      <div className="flex flex-wrap gap-2">
+        {gone === "partly" && accountId && <Link to="/websites/sites/$accountId" params={{ accountId }} className={buttonVariants({ size: "sm" })} data-testid="move-gone-site">Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link>}
+        <Link to="/websites/move" className={buttonVariants({ size: "sm", variant: gone === "partly" ? "outline" : "default" })} data-testid="move-start-new">Start a new move</Link>
+      </div>
+    </AlertDescription>
+  </Alert>;
+}
+
 export function MoveJob({ jobId }: { jobId: string }) {
   const badId = !validJobId(jobId);
-  const { job, problem, setJob, reload } = useMoveJob(jobId, !badId);
+  const { job: read, problem, setJob, reload } = useMoveJob(jobId, !badId);
+  const job: ReadMove | undefined = read;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const view = job ? job.state : "other";
   useEffect(() => { headingRef.current?.focus(); }, [view]);
+  const { site: website, reading } = useMoveWebsite(job);
+  // For a moment between its last two steps nothing runs; the page's own
+  // reads stop while nothing runs, so it reads again by itself.
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  useEffect(() => {
+    if (!job || !rereadSoon(job)) return;
+    const timer = window.setTimeout(() => reloadRef.current(), 2000);
+    return () => window.clearTimeout(timer);
+  }, [job]);
 
   if (badId) return <ProblemBox problem={{ what: "This move was not found.", why: "The address does not point to a move.", next: "Start again from Move a website here.", technical: "job id is not 32 lowercase hex characters", status: 404 }} />;
   if (!job) return problem ? <ProblemBox problem={problem} onRetry={reload} /> : <div className="w-full max-w-3xl" aria-busy="true"><span role="status" className="sr-only">Loading the move…</span><Skeleton className="h-52 w-full" /></div>;
@@ -644,29 +710,42 @@ export function MoveJob({ jobId }: { jobId: string }) {
   const name = job.domain || m.source_user;
   const stepsDone = `${done} of ${total} steps done`;
   // A step still marked running on a move that has ended was cut short; a
-  // comparison started again on a copied move is not.
-  const ended = job.state !== "running" && !m.verify?.running;
+  // copied move's own last steps, a failed move's key removal and a
+  // comparison started again are not (lib/move-page.ts stepsEnded).
+  const ended = stepsEnded(job);
   const gate = gateBadge[m.gate];
   // A move that failed still says "running" while the server removes what
   // it made here (lib/move-page.ts undoing): it is told as stopped already.
   const failed = job.state === "failed" || undoing(job);
-  const light: { tone: StatusTone; label: string } = failed ? { tone: "danger", label: "Stopped" }
+  // A copied move still comparing, or removing its key: no Cutover action yet.
+  const finishing = finishingStep(job);
+  // The website it made is gone: deleted since, or partly deleted. Its
+  // last steps no longer apply, so none is offered.
+  const gone = websiteGone(job, website);
+  const notice = gone ? goneNotice(gone, job) : undefined;
+  const archive = m.source_host === "a cPanel backup file";
+  const light: { tone: StatusTone; label: string } = notice ? { tone: notice.tone, label: notice.label }
+    : failed ? { tone: "danger", label: "Stopped" }
     : job.state === "running" ? { tone: "info", label: "Copying" }
+    : finishing ? { tone: "info", label: finishing === "compare" ? "Comparing" : "Finishing" }
     : { tone: gate.tone === "default" ? "info" : gate.tone, label: gate.label };
-  const title = failed ? <>The move of <bdi translate="no">{name}</bdi> stopped</> : job.state === "running" ? <>Moving <bdi translate="no">{name}</bdi></> : <><bdi translate="no">{name}</bdi> is copied</>;
-  const site = job.state === "succeeded" && job.result?.account_id
+  const title = failed ? <>The move of <bdi translate="no">{name}</bdi> stopped</> : job.state === "running" ? <>Moving <bdi translate="no">{name}</bdi></>
+    : gone === "removed" ? <><bdi translate="no">{name}</bdi> was deleted after the move</>
+    : gone === "partly" ? <><bdi translate="no">{name}</bdi> was partly deleted after the move</>
+    : <><bdi translate="no">{name}</bdi> is copied</>;
+  const site = job.state === "succeeded" && job.result?.account_id && !gone
     ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={buttonVariants({ variant: "outline" })}>Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link> : null;
-  return <div className="grid w-full max-w-6xl items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]" aria-busy={job.state === "running" || undefined} data-testid="move-job" data-state={job.state}>
+  return <div className="grid w-full max-w-6xl items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]" aria-busy={job.state === "running" || Boolean(finishing) || undefined} data-testid="move-job" data-state={job.state} data-gone={gone}>
     <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby="move-job-heading">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : failed ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
+          {gone ? <CircleSlash className={`size-6 shrink-0 ${gone === "partly" ? "text-destructive" : "text-muted-foreground"}`} aria-hidden="true" /> : job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : failed ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
           <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>
         </div>
-        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.state === "running" && !failed ? job.updated_at : undefined} lead="updated" /></span>
-        <p className="text-foreground" data-testid="move-status">{moveStatus(job, m.gate)}</p>
+        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={(job.state === "running" && !failed) || (finishing && !gone) ? job.updated_at : undefined} lead="updated" /></span>
+        <p className="text-foreground" data-testid="move-status">{notice ? notice.status : moveStatus(job, m.gate, archive)}</p>
       </div>
-      <MoveRoute points={moveRoute(job, m)} />
+      <MoveRoute points={moveRoute(job, m, gone)} />
       {/* What went wrong is the panel's problem alert: what, why (said
           once), the next step, the step, job and the tool's words under
           Technical details, and the one thing to do, right under it. */}
@@ -679,7 +758,10 @@ export function MoveJob({ jobId }: { jobId: string }) {
         <ProgressLabel>Copying the website</ProgressLabel>
         <ProgressValue>{() => stepsDone}</ProgressValue>
       </Progress>}
-      {job.state === "succeeded" && <Cutover job={job} onChanged={setJob} />}
+      {gone && <GoneNote job={job} gone={gone} />}
+      {/* While the website's own read says whether it is partly deleted, no Cutover action shows. */}
+      {job.state === "succeeded" && !gone && reading && <div aria-busy="true" data-testid="move-website-reading"><span role="status" className="sr-only">Checking the website…</span><Skeleton className="h-24 w-full" /></div>}
+      {job.state === "succeeded" && !gone && !reading && <Cutover job={job} finishing={finishing} onChanged={setJob} />}
       {site && <div>{site}</div>}
     </section>
     <aside className={`${movePanel} flex flex-col gap-4`} aria-label="Steps and Activity">

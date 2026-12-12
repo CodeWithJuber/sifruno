@@ -90,7 +90,7 @@ type PanelHTTPSReport struct {
 	Listen            string                  `json:"listen" doc:"--https-listen, such as 0.0.0.0:8443."`
 	Names             []string                `json:"names" doc:"The panel's names (--panel-host): DNS names and IP addresses."`
 	Addresses         []string                `json:"addresses" doc:"The https:// address at each name."`
-	Serves            string                  `json:"serves" enum:"lets_encrypt,operator,self_signed" doc:"The certificate the panel shows at its names now: Let's Encrypt's once it is in place and unexpired (for the names it covers; an IP address still gets the self-signed one), the admin's own file, or the self-signed one."`
+	Serves            string                  `json:"serves" enum:"lets_encrypt,operator,self_signed" doc:"The certificate the panel shows at its first name now: Let's Encrypt's once it is in place, that is, for that name and unexpired (at the names it covers; an IP address still gets the self-signed one), the admin's own file, or the self-signed one."`
 	Certificate       PanelCertificateReport  `json:"certificate" doc:"The listener's own certificate: the admin's file, or the self-signed one, which also answers IP addresses and every name until Let's Encrypt's is in place."`
 	WhyNotLetsEncrypt string                  `json:"why_not_lets_encrypt,omitempty" enum:"no_public_name,no_contact_email,no_website_certificates" doc:"Why the panel asks Let's Encrypt for none, when it serves its self-signed certificate and asks for none."`
 	LetsEncrypt       *PanelLetsEncryptReport `json:"lets_encrypt" doc:"The panel's own Let's Encrypt certificate; null when the panel asks for none."`
@@ -106,11 +106,11 @@ type PanelCertificateReport struct {
 
 // PanelLetsEncryptReport is the panel's Let's Encrypt certificate.
 type PanelLetsEncryptReport struct {
-	State       string                   `json:"state" enum:"in_place,pending,expired" doc:"in_place: the panel has one and serves it; pending: none yet; expired: the one it has ended, so the self-signed one answers."`
+	State       string                   `json:"state" enum:"in_place,pending,expired,other_names" doc:"in_place: the panel has one for its first name and serves it; pending: none yet; expired: the one it has ended, so the self-signed one answers; other_names: the one it has does not name its first name (it was saved before the installer renamed the panel), so the self-signed one answers there, the one it has only at a name it still covers, and the panel asks for one for its names now."`
 	Names       []string                 `json:"names" doc:"The names it is asked for: the panel's public DNS names."`
 	Covered     []string                 `json:"covered" doc:"The names the certificate the panel has covers; empty when it has none."`
 	NotAfter    time.Time                `json:"not_after,omitzero"`
-	RenewFrom   time.Time                `json:"renew_from,omitzero" doc:"The renewal check (2 minutes after start, then every 12 hours) renews it from this time, 30 days before not_after."`
+	RenewFrom   time.Time                `json:"renew_from,omitzero" doc:"The renewal check (2 minutes after start, then every 12 hours) renews it from this time, 30 days before not_after. Absent for other_names: the panel asks for one for its names now instead."`
 	Fingerprint string                   `json:"fingerprint_sha256,omitempty"`
 	LastFailure *PanelCertificateFailure `json:"last_failure" doc:"Why the panel's request at start got no certificate; null when it got one, has not finished, or a certificate was installed since."`
 }
@@ -162,6 +162,12 @@ func panelAddressReport(p PanelAddress, now time.Time) PanelAddressReport {
 		switch {
 		case s.NotAfter.IsZero():
 			le.State = "pending"
+		case !s.ForFirstName:
+			// Saved for the names the panel had before the installer
+			// renamed it: the listener serves it only at a name it still
+			// covers, and it is not renewed.
+			le.State = "other_names"
+			le.RenewFrom = time.Time{}
 		case !now.Before(s.NotAfter):
 			le.State = "expired"
 		default:

@@ -5,6 +5,7 @@ import type { WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
 import { reasonSaved } from "@/lib/suspend-reason";
 import { useChange } from "./state";
 import type { Announcer } from "./state";
+import type { PatchWebsite } from "./use-website";
 
 // A website's Settings: its PHP version, the folder notice, suspend (with
 // the reason its customer reads) or resume, change the reason, and delete
@@ -13,9 +14,16 @@ import type { Announcer } from "./state";
 
 export type SiteAction = "folder" | "php" | "install" | "state" | "resuspend" | "reason" | "delete";
 
-export function useSiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
-  site: WebsiteDetail; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announcer: Announcer;
-}) {
+export interface SiteActionsProps {
+  site: WebsiteDetail;
+  onChanged: (site: WebsiteDetail) => void;
+  onPatch: PatchWebsite;
+  onDeleted: (done: WebsiteDeleted) => void;
+  onReload: () => void;
+  announcer: Announcer;
+}
+
+export function useSiteActions({ site, onChanged, onPatch, onDeleted, onReload, announcer }: SiteActionsProps) {
   const change = useChange<SiteAction>(announcer);
   const [version, setVersion] = useState("");
   const [installVersion, setInstallVersion] = useState("");
@@ -34,7 +42,7 @@ export function useSiteActions({ site, onChanged, onDeleted, onReload, announcer
     (next) => { onChanged(next); return `${next.domain} now runs PHP ${next.php_version}.`; });
   // The answer says what is installed now; the website itself did not change.
   const installPhp = () => void change.run("install", "The PHP version was not installed.", () => installPhpVersion(toInstall),
-    (done) => { onChanged({ ...site, php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed. Choose it under Change to.`; });
+    (done) => { onPatch({ php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed. Choose it under Change to.`; });
   // A suspend carries the reason from the dialog (reasonBody); a resume none.
   // When the reason could not be kept, the website is still suspended: the
   // Settings row shows the answer's warning instead of the done mark.

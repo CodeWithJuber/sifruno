@@ -118,7 +118,7 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   // A local update supersedes an in-flight read but cannot confirm a failed
   // one. Only a full server answer replaces the read and clears its error.
-  const updateData = useCallback((value: T) => { replaced.current += 1; setData(value); }, []);
+  const updateData = useCallback<typeof setData>((value) => { replaced.current += 1; setData(value); }, []);
   const replace = useCallback((value: T) => { updateData(value); setProblem(undefined); setLoadedAt(new Date()); }, [updateData]);
   return { data, problem, loading, retry, replace, updateData };
 }

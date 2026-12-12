@@ -29,7 +29,7 @@ import { LoadingState } from "@/shell/views";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { DiskSection } from "@/websites/LimitsSection";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
-import type { WebsiteCustomers } from "@/websites/use-website";
+import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
@@ -57,6 +57,7 @@ interface Website {
   backupsReading: boolean;
   navigated: boolean;
   replace: (site: WebsiteDetail) => void;
+  patch: PatchWebsite;
   reload: () => void;
   reloadUsage: () => void;
   announcer: Announcer;
@@ -148,7 +149,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   const site = w.site;
   const shown = w.sections.some((t) => t.id === tab);
-  const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
+  const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
@@ -478,7 +479,7 @@ function WordPressEmail({ restricted }: { restricted: boolean }) {
 // ---- Settings, Cron jobs and Logs ---------------------------------------------
 
 export function WebsiteSettingsTab() {
-  const { site, replace, reload, reloadUsage, announcer, onDeleted } = useWebsiteContext();
+  const { site, replace, patch, reload, reloadUsage, announcer, onDeleted } = useWebsiteContext();
   const [increased, setIncreased] = useState<WebsiteDetail>();
   const { viewer } = useShell();
   const hostName = useHostName();
@@ -490,19 +491,19 @@ export function WebsiteSettingsTab() {
       <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
         onChanged={next => { setIncreased(next); replace(next); reloadUsage(); }} onReload={() => { reload(); reloadUsage(); }} />}
     {siteActionsFor(viewer.can)
-      ? <SiteActions site={site} onChanged={replace} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
+      ? <SiteActions site={site} onChanged={replace} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // A customer's login, or an admin viewing as one: the PHP settings to
       // read, and who can change what this tab changes.
       : <>
-        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={replace} onReload={reload} announcer={announcer} />}
+        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={({ revision }) => patch({ revision })} onReload={reload} announcer={announcer} />}
         <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>
       </>}
   </TabBody>;
 }
 
 export function WebsiteCronTab() {
-  const { site, replace } = useWebsiteContext();
-  return <TabBody testId="site-cron-tab"><SiteCronSection site={site} onRevision={(revision) => replace({ ...site, revision })} /></TabBody>;
+  const { site, patch } = useWebsiteContext();
+  return <TabBody testId="site-cron-tab"><SiteCronSection site={site} onRevision={(revision) => patch({ revision })} /></TabBody>;
 }
 
 export function WebsiteLogsTab() {

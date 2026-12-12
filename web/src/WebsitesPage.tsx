@@ -26,7 +26,7 @@ import { certificatesOffOn } from "@/lib/dns-help";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
-import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
+import type { Website, WebsiteSuspension } from "@/lib/websites-api";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
   websiteListFilter, websiteListSearch, websitesCountText, websiteStatusOptions,
@@ -42,9 +42,9 @@ import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
 import { useSiteActions } from "@/websites/use-site-actions";
-import type { SiteAction } from "@/websites/use-site-actions";
+import type { SiteAction, SiteActionsProps } from "@/websites/use-site-actions";
 import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
-import type { Announcer, Problem } from "@/websites/state";
+import type { Problem } from "@/websites/state";
 import { DiskMeter, trafficText } from "./SiteTools";
 // The busy ring a working button shows, as on the wizard's screens.
 import "./new-website.css";
@@ -698,10 +698,9 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
 // The Settings tab: PHP version, PHP settings, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
-export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
-  site: WebsiteDetail; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announcer: Announcer;
-}) {
-  const s = useSiteActions({ site, onChanged, onDeleted, onReload, announcer });
+export function SiteActions(props: SiteActionsProps) {
+  const { site, onPatch, onReload, announcer } = props;
+  const s = useSiteActions(props);
   const { viewer } = useShell();
   const hostName = useHostName();
   // Each part shows only when the viewer may use its route.
@@ -786,9 +785,9 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       </details>}
     </section>}
 
-    {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
+    {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
 
-    {can.limits && <LimitsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
+    {can.limits && <LimitsSection site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">

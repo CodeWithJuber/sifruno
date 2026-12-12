@@ -35,6 +35,8 @@ export interface WebsiteCustomer { username: string; off: boolean }
 // of the page is not affected.
 export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => void }
 
+export type PatchWebsite = (fields: Pick<WebsiteDetail, "php_versions" | "php_installable"> | Pick<WebsiteDetail, "revision" | "limits">) => void;
+
 // siteActions: whether the viewer may use the Settings tab's own actions.
 // A viewer without them that may read the website's PHP settings (a
 // customer's login) still has the Settings tab, to read them there.
@@ -67,10 +69,15 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
   // After a delete the dialog is gone: say what went.
   useEffect(() => { if (deleted) announcer.say("status", deletedSummary(deleted) || `${deleted.domain} was deleted.`, 100); }, [deleted, announcer]);
 
+  // A partial answer can arrive after a refresh. Keep the current website
+  // and its read status, and never move its revision backwards.
+  const patch: PatchWebsite = (fields) => site.updateData((current) => {
+    if (!current || ("revision" in fields && fields.revision < current.revision)) return current;
+    return { ...current, ...fields };
+  });
   const data = site.data;
   return {
-    // Settings can patch cached data (e.g. installing server PHP) without reading the website.
-    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace: site.updateData,
+    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace: site.replace, patch,
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],

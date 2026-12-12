@@ -259,3 +259,13 @@ test("the tools' names keep the glossary's words", () => {
     }
   }
 });
+
+test("the panel's own address is found by its words, and ssl or certificate still opens a website's Domains and SSL", () => {
+  for (const query of ["panel address", "8443", "lets encrypt", "panel https"]) {
+    const found = first(query);
+    assert.deepEqual([found?.group, found?.label, place(found)], ["Settings", "Settings › Panel address", "/settings#panel-address"], query);
+  }
+  for (const query of ["ssl", "certificate", "tls"]) {
+    assert.ok(!shown(adminGroups(query), query).some((c) => c.id === "settings-panel-address"), query);
+  }
+});

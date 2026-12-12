@@ -37,7 +37,7 @@ const oldWords = /point it here too|AAAA for an IPv6 address|an A record \(IPv4\
 // --public-ip before the installer refused one; websitePointTo still sends
 // it as AAAA): no record with it reaches a website here, so the card shows
 // no value and says why, and how to set the IPv4 address.
-const ipv6Admin = { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." };
+const ipv6Admin = { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "Give the panel this server's public IPv4 address with the installer, on the server.", install: dns.publicIpSetUp };
 const ipv6Customer = (host = "your host", start = "Your host") => ({ why: `${start} has not set this server's IPv4 address, so the panel cannot show the value to enter.`, next: `Ask ${host} for the address to use.` });
 // Words a customer, who also sees the card, must not be given: the
 // server's own options, commands or installer.
@@ -137,9 +137,15 @@ test("the address not known: an A record with no value, IPv4 words, and who can 
   // The installer again, as the guide runs it (installerSteps below): the
   // admin gives the address with --public-ip.
   assert.deepEqual(admin.address, { why: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter.", next: "Give the panel the address with the installer, on the server.", install: dns.publicIpSetUp });
-  assert.equal(dns.publicIpSetUp.after, "On the server, run the installer again with the options it was installed with, adding this server's public address:");
+  assert.equal(dns.publicIpSetUp.after, "On the server, run the installer again with the options it was installed with, adding this server's public IPv4 address:");
   assert.equal(dns.publicIpSetUp.command, "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP");
-  assert.ok(dns.publicIpSetUp.fill.endsWith("PUBLIC-IP: the address visitors reach this server at, such as 203.0.113.10."));
+  assert.ok(dns.publicIpSetUp.fill.endsWith("PUBLIC-IP: this server's public IPv4 address, such as 203.0.113.10. The installer refuses an IPv6 address, as websites are served over IPv4 only."));
+  // The last --public-ip wins and is checked after every option is read,
+  // so the step's own --public-ip, after OPTIONS, replaces an IPv6 one an
+  // older installer recorded.
+  const installSh = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
+  assert.match(installSh, /--public-ip\)\n(?:.*\n){0,2}\s+PUBLIC_IP="\$2"/);
+  assert.ok(installSh.indexOf('PUBLIC_IP="$2"') < installSh.indexOf('die "--public-ip is an IPv6 address'));
   for (const view of [customer, named, admin]) assert.doesNotMatch(JSON.stringify(view), oldWords);
   // A customer is never sent to the server or to the installer.
   for (const hostName of [undefined, "HostLelo"]) {

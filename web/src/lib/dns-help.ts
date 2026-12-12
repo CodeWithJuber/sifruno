@@ -113,7 +113,7 @@ const ipv4Only = (count: number): string => count > 1
 // customer, who is never sent to the server, asks its host.
 function ipv6Problem(admin: boolean, hostName?: string): AddressProblem {
   return admin
-    ? { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." }
+    ? { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "Give the panel this server's public IPv4 address with the installer, on the server.", install: publicIpSetUp }
     : { why: `${hostLabelStart(hostName)} has not set this server's IPv4 address, so the panel cannot show the value to enter.`, next: `Ask ${hostLabel(hostName)} for the address to use.` };
 }
 
@@ -333,11 +333,15 @@ export const certificatesSetUp: InstallerStep = {
   fill: `${rerunFill} ${yourAddress}`,
 };
 
-// The address visitors reach this server at, for the DNS card's record.
+// The address visitors reach this server at, for the DNS card's record:
+// its public IPv4 address (IPv4 only, at the top of this file). Given
+// again after OPTIONS, it wins over an IPv6 public_ip an older installer
+// recorded (install.sh keeps the last --public-ip and checks it after
+// reading every option), which is how the IPv6 note's step works.
 export const publicIpSetUp: InstallerStep = {
-  after: "On the server, run the installer again with the options it was installed with, adding this server's public address:",
+  after: "On the server, run the installer again with the options it was installed with, adding this server's public IPv4 address:",
   command: rerun("--public-ip PUBLIC-IP"),
-  fill: `${rerunFill} PUBLIC-IP: the address visitors reach this server at, such as 203.0.113.10.`,
+  fill: `${rerunFill} PUBLIC-IP: this server's public IPv4 address, such as 203.0.113.10. The installer refuses an IPv6 address, as websites are served over IPv4 only.`,
 };
 
 // The panel's own name, with the address its certificate needs (Get

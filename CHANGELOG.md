@@ -109,6 +109,11 @@ website moves need testing on HostLelo's own cPanel servers.
 
 ### Fixed
 
+- After the first admin finishes setup, the confirmation includes the admin
+  role immediately, so role-dependent controls stay available instead of
+  appearing only after the next session refresh. (Needs human review:
+  `internal/operator/setup.go`.)
+
 - The Backups tab only gives a first nightly backup time when the server
   confirms the website is waiting for that run. After a failed backup,
   customers are told to contact their host without a promise of a retry.

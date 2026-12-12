@@ -257,20 +257,21 @@ export const certificatesOff = (site: Pick<WebsiteDetail, "aliases" | "certifica
 // step loses the notice's "Next step: ", as the checklist's other lines
 // say theirs; a customer's step that names its host is the screen's
 // "Only <host> can …" (host), or, for the folder, the notice itself on
-// Domains and SSL, which the line opens.
+// Domains and SSL, which the line opens. A customer's words name "your
+// website's server" (customerServer in dns-help.ts), as its Home does.
 const renewal = {
   tries: "The panel tries to renew from 30 days before the end, so every try since then has failed.",
   copied: "It is the certificate copied from the old server, and the panel has not replaced it yet.",
   dnsCause: (domain: string, copied: boolean) => `The panel does not show why. The most common cause is that ${domain} ${copied ? "still points at the old server." : "no longer points at this server."}`,
   retry: "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate.",
-  offCause: "Certificates are not set up on this server, so the panel cannot renew it.",
+  offCause: (restricted: boolean) => `Certificates are not set up on ${restricted ? "your website's server" : "this server"}, so the panel cannot renew it.`,
   offStep: "Set up certificates on this server before then. The panel then renews it by itself.",
-  offHost: "set up certificates on this server",
+  offHost: "set up certificates on your website's server",
   // No certificate, or an expired one, while certificates are not set up:
   // none comes, so the line says why (certificatesOffNone and
   // certificatesOffCause in dns-help.ts) and who sets them up. The admin's
   // Domains and SSL tab shows the installer's command (alwaysHttps).
-  offNone: "Certificates are not set up on this server, so the panel cannot get one.",
+  offNone: (restricted: boolean) => `Certificates are not set up on ${restricted ? "your website's server" : "this server"}, so the panel cannot get one.`,
   offNoneStep: "Set up certificates on this server; websites then get certificates by themselves.",
   offExpiredStep: "Set up certificates on this server; the panel then gets a new one by itself.",
   // The renewal loop skips an account that is not active (Run in
@@ -302,15 +303,15 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthL
   const https = httpsState(site.https, now);
   if (https.kind === "off") {
     if (!certificatesOff(site)) return line("problem", "No certificate yet: visitors reach the website over http.");
-    const none = `No certificate: visitors reach the website over http. ${renewal.offNone}`;
+    const none = `No certificate: visitors reach the website over http. ${renewal.offNone(restricted)}`;
     return restricted ? line("problem", none, { host: renewal.offHost }) : line("problem", `${none} ${renewal.offNoneStep}`);
   }
   if (https.kind === "expired") {
     const ended = `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`;
     if (!certificatesOff(site)) return line("problem", ended);
     return restricted
-      ? line("problem", `${ended} ${renewal.offCause}`, { host: renewal.offHost })
-      : line("problem", `${ended} ${renewal.offCause} ${renewal.offExpiredStep}`);
+      ? line("problem", `${ended} ${renewal.offCause(true)}`, { host: renewal.offHost })
+      : line("problem", `${ended} ${renewal.offCause(false)} ${renewal.offExpiredStep}`);
   }
   if (!https.until) return line("ok", "On.");
   // Rounded up, as Domains and SSL counts them: the last day is 1.
@@ -321,8 +322,8 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthL
     // that does not run, its folder, then the most common cause.
     if (certificatesOff(site)) {
       return restricted
-        ? line("attention", `${valid} ${renewal.offCause}`, { host: renewal.offHost })
-        : line("attention", `${valid} ${renewal.offCause} ${renewal.offStep}`);
+        ? line("attention", `${valid} ${renewal.offCause(true)}`, { host: renewal.offHost })
+        : line("attention", `${valid} ${renewal.offCause(false)} ${renewal.offStep}`);
     }
     const idle = site.state === "suspended" ? renewal.suspended : site.state === "recovery_required" ? renewal.needsCheck : undefined;
     if (idle) {

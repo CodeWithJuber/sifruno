@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Circle, CircleCheck, CircleHelp, Clock3, ExternalLink } from "lucide-react";
+import { InstallerSteps } from "@/components/command-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress, ProgressLabel } from "@/components/ui/progress";
@@ -60,7 +61,9 @@ export function GetStarted({ setup, primaryFromSetup, onHide }: { setup: HomeMod
             <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">{step.title}{step.optional && <Badge variant="outline" className="text-muted-foreground">Optional</Badge>}</h3>
             <div className="mt-1 text-sm text-muted-foreground wrap-anywhere" data-testid={`get-started-${step.id}-status`}><span className="sr-only">{stateWords[step.state]}: </span>{step.status}</div>
             {step.action?.kind === "how" && <ol id={howId} hidden={!howOpen} className="mt-2 flex list-decimal flex-col gap-2 ps-6 text-sm text-foreground marker:text-muted-foreground">
-              {step.action.lines.map((line) => <li key={line} className="wrap-anywhere">{line}</li>)}
+              {step.action.lines.map((line, index) => typeof line === "string"
+                ? <li key={line} className="wrap-anywhere">{line}</li>
+                : <li key={line.command}><InstallerSteps step={line} testId={`get-started-${step.id}-how-${index}`} className="wrap-anywhere" /></li>)}
             </ol>}
           </div>
           <StepAction step={step} primary={primaryFromSetup && step.id === next} howId={howId} howOpen={howOpen} onHow={() => setOpenHow((current) => current === step.id ? undefined : step.id)} />

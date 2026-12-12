@@ -1,6 +1,7 @@
 import { lazy, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { BellRing, ChevronRight, CircleAlert, CircleCheck, Globe, LogIn, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { InstallerSteps } from "@/components/command-line";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -47,6 +48,7 @@ function AttentionList({ items, primary, alerts, unread, retryAlerts }: { items:
         <div className="min-w-0 flex-1 basis-56">
           <h3 className="text-sm font-medium wrap-anywhere text-foreground"><span className="sr-only">{item.tone === "danger" ? "Problem: " : "Warning: "}</span>{item.title}</h3>
           {item.detail && <div className="text-sm text-muted-foreground wrap-anywhere">{item.detail}</div>}
+          {item.install && <InstallerSteps step={item.install} testId={`attention-${item.id}-install`} className="mt-2 text-sm text-foreground wrap-anywhere" />}
         </div>
         <Link to={item.action.to} hash={item.action.hash} className={buttonVariants({ variant: primary && index === 0 ? "default" : "secondary", size: "sm" })} data-testid="attention-action">{item.action.label}</Link>
       </li>)}

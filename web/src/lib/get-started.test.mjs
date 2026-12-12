@@ -7,8 +7,13 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-// get-started.ts takes the words for a customer's host from your-host.ts.
-const gs = await import(moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(moduleURL(read("./your-host.ts"))))));
+// get-started.ts takes the words for a customer's host from your-host.ts,
+// and the installer's step and whether certificates are set up from
+// dns-help.ts, as the Domains tab and Home say them.
+const hostURL = moduleURL(read("./your-host.ts"));
+const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(hostURL)));
+const dns = await import(dnsURL);
+const gs = await import(moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(hostURL)).replaceAll('"./dns-help"', JSON.stringify(dnsURL))));
 
 const id = (n) => n.toString(16).padStart(32, "0");
 const site = (change = {}) => ({
@@ -41,7 +46,14 @@ test("the panel's address: trusted, no name, wrong place, name without a certifi
   const none = gs.panelAddressStep(ok({ available: false, detail: "no name" }), "http://127.0.0.1:8080");
   assert.equal(none.state, "todo");
   assert.equal(none.action.kind, "how");
-  assert.ok(none.action.lines.some((line) => line.includes("--panel-host panel.example.com --acme-email")));
+  // The installer again, as the guide runs it (dns-help.ts): the get.sh on
+  // the server, with the options it was installed with, the name and an
+  // address the admin reads; never ./install.sh, which a server installed
+  // the main way does not have, nor an address Let's Encrypt refuses.
+  const install = none.action.lines.filter((line) => typeof line !== "string");
+  assert.deepEqual(install, [dns.panelNameSetUp]);
+  assert.match(install[0].command, /^sudo bash \/usr\/local\/lib\/sifruno\/bin\/get\.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS$/);
+  assert.doesNotMatch(JSON.stringify(none.action.lines), /\.\/install\.sh|you@example\.com|as root/);
 
   const elsewhere = gs.panelAddressStep(ok({ available: false, address: origin }), "http://127.0.0.1:8080");
   assert.equal(elsewhere.state, "todo");

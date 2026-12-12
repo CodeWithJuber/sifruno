@@ -257,7 +257,9 @@ test("HTTPS: certificates not set up, as the server says it, for any website; an
   assert.deepEqual([admin.state, admin.fix, admin.host], ["attention", "domains", undefined]);
   assert.equal(admin.detail, `${validFor} ${dns.plain(notice.cause)} ${stepOf(notice.next)}`);
   const customer = httpsOf(off, true);
-  assert.deepEqual([customer.state, customer.fix, customer.host], ["attention", undefined, "set up certificates on this server"]);
+  // A customer's words name "your website's server", as the notice and its Home do.
+  assert.deepEqual([customer.state, customer.fix, customer.host], ["attention", undefined, "set up certificates on your website's server"]);
+  assert.equal(customer.detail, `${validFor} Certificates are not set up on your website's server, so the panel cannot renew it.`);
   assert.equal(customer.detail, `${validFor} ${dns.plain(renewalNotice({ certificatesOff: true, admin: false }).cause)}`);
   // The server's word wins over the aliases: set up, an alias that says off is not the cause.
   assert.match(httpsOf({ https: ending, aliases: offAlias, certificates_set_up: true }).detail, /The most common cause is that example\.com no longer points at this server\./);
@@ -281,10 +283,11 @@ test("HTTPS: no certificate while certificates are not set up says why, and who 
   assert.deepEqual([admin.state, admin.fix, admin.host], ["problem", "domains", undefined]);
   assert.equal(admin.detail, "No certificate: visitors reach the website over http. Certificates are not set up on this server, so the panel cannot get one. Set up certificates on this server; websites then get certificates by themselves.");
   const customer = httpsOf({ https: none, certificates_set_up: false }, true);
-  assert.deepEqual([customer.state, customer.fix, customer.host], ["problem", undefined, "set up certificates on this server"]);
-  assert.equal(customer.detail, "No certificate: visitors reach the website over http. Certificates are not set up on this server, so the panel cannot get one.");
+  assert.deepEqual([customer.state, customer.fix, customer.host], ["problem", undefined, "set up certificates on your website's server"]);
+  assert.equal(customer.detail, "No certificate: visitors reach the website over http. Certificates are not set up on your website's server, so the panel cannot get one.");
   // The cause in the words Home and the Domains tab use (dns-help.ts).
-  for (const l of [admin, customer]) assert.ok(l.detail.includes(dns.certificatesOffNone()), l.detail);
+  assert.ok(admin.detail.includes(dns.certificatesOffNone()), admin.detail);
+  assert.ok(customer.detail.includes(dns.certificatesOffNone(dns.customerServer)), customer.detail);
   assert.equal(dns.certificatesOffNone(), "Certificates are not set up on this server, so the panel cannot get one.");
   // An older server: an alias that says off tells it as well.
   assert.equal(httpsOf({ https: none, aliases: offAlias }).detail, admin.detail);
@@ -297,7 +300,7 @@ test("HTTPS: no certificate while certificates are not set up says why, and who 
   const ended = `The certificate expired on ${websites.dayLabel(new Date(expired.not_after))}. Visitors see a security warning.`;
   assert.equal(httpsOf({ https: expired, certificates_set_up: false }).detail, `${ended} ${dns.certificatesOffCause()} Set up certificates on this server; the panel then gets a new one by itself.`);
   const expiredCustomer = httpsOf({ https: expired, certificates_set_up: false }, true);
-  assert.deepEqual([expiredCustomer.detail, expiredCustomer.fix, expiredCustomer.host], [`${ended} ${dns.certificatesOffCause()}`, undefined, "set up certificates on this server"]);
+  assert.deepEqual([expiredCustomer.detail, expiredCustomer.fix, expiredCustomer.host], [`${ended} ${dns.certificatesOffCause(dns.customerServer)}`, undefined, "set up certificates on your website's server"]);
   assert.equal(httpsOf({ https: expired, certificates_set_up: true }).detail, ended);
 });
 

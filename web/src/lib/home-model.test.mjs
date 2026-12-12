@@ -12,7 +12,9 @@ import test from "node:test";
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const yourHostURL = moduleURL(read("./your-host.ts"));
-const getStartedURL = moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
+// get-started.ts takes the installer's step and whether certificates are set up from dns-help.ts.
+const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
+const getStartedURL = moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(yourHostURL)).replaceAll('"./dns-help"', JSON.stringify(dnsURL)));
 const formatURL = moduleURL(read("./format.ts"));
 // The customer's Home takes each tab's label, address and routes from
 // site-page.ts, and the words for disk space and limits from the API modules.
@@ -30,7 +32,6 @@ const alertsURL = moduleURL(read("./alerts-api.ts"));
 // A certificate not renewed is said in Domains and SSL's words (dns-help.ts
 // renewalNotice), and a website's old or missing backup in the Backups
 // page's (backup-status.ts).
-const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
 const backupStatusURL = moduleURL(read("./backup-status.ts").replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(sitePageURL)));
 const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))
   .replace('"../lib/site-page"', JSON.stringify(sitePageURL)).replace('"../lib/site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"../lib/websites-api"', JSON.stringify(websitesURL))
@@ -799,12 +800,12 @@ test("a customer's certificate not renewed: certificates not set up, said of its
   const m = customer([own(8, "forge.example.com", ending), own(9, "deli.example.com", { aliases: offAlias })]);
   const item = m.attention.find((a) => a.id === `cert-${id(8)}`);
   assert.equal(item.title, "forge.example.com: certificate not renewed");
-  // The notice's words; Home names no server, so "this server" is "your website's server".
+  // The notice's words: a customer's name "your website's server", on its Home as on the tab.
   assert.equal(item.detail, `It ends ${dateOf("2026-12-10T00:00:00Z")}. Certificates are not set up on your website's server, so the panel cannot renew it.`);
-  assert.equal(dns.certificatesOffCause(), dns.plain(renewal({ certificatesOff: true }).cause));
+  assert.equal(dns.certificatesOffCause(dns.customerServer), dns.plain(renewal({ certificatesOff: true }).cause));
   assert.ok(item.detail.endsWith(dns.certificatesOffCause("your website's server")));
   assert.equal(item.next, "Contact your host before then. Only your host can set up certificates on your website's server.");
-  assert.equal(`Next step: ${dns.certificatesOffContact()}`, dns.plain(renewal({ certificatesOff: true }).next), "the notice's step");
+  assert.equal(`Next step: ${dns.certificatesOffContact(undefined, dns.customerServer)}`, dns.plain(renewal({ certificatesOff: true }).next), "the notice's step");
   assert.equal(item.action, undefined, "only its host can act: no link");
   assert.doesNotMatch(words(m), adminScreens);
   assert.doesNotMatch(`${item.detail} ${item.next}`, /6 hours|most common cause|points at|install/);
@@ -827,21 +828,26 @@ test("the admin's website with no certificate while certificates are not set up 
   const m = home.homeModel({ ...ready, websites: ok([site(1, { certificates_set_up: false, aliases: coveredAlias("site1.example.com") }), site(2, { ...noCertificate, certificates_set_up: false })]) });
   const item = m.attention.find((a) => a.id === "no-certificate");
   assert.equal(item.title, "site2.example.com has no certificate");
-  assert.equal(item.detail, "Certificates are not set up on this server, so the panel cannot get one. On the server, as root, run the installer again with the options it was installed with (/etc/sifruno/install-options lists them) and an email address you read: ./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS");
-  assert.equal(item.detail, `${dns.certificatesOffNone()} ${dns.certificatesSetUp.after} ${dns.certificatesSetUp.command}`);
+  // Why, then the installer's step as the Domains tab's notice shows it,
+  // its command in a block of its own (Home.tsx).
+  assert.equal(item.detail, "Certificates are not set up on this server, so the panel cannot get one.");
+  assert.equal(item.detail, dns.certificatesOffNone());
+  assert.deepEqual(item.install, dns.certificatesSetUp);
   assert.deepEqual(item.action, { label: "Open Domains and SSL", to: `/websites/sites/${id(2)}/domains` });
   assert.doesNotMatch(item.detail, /comes once|points here/);
-  // Several websites: the same words, and the list.
+  // Several websites: "any", not "one", and the list.
   const many = home.homeModel({ ...ready, websites: ok([site(1, { ...noCertificate, certificates_set_up: false }), site(2, { ...noCertificate, certificates_set_up: false })]) }).attention.find((a) => a.id === "no-certificate");
-  assert.deepEqual([many.title, many.detail, many.action], ["2 websites have no certificate", item.detail, { label: "Open Websites", to: "/websites" }]);
+  assert.deepEqual([many.title, many.detail, many.install, many.action], ["2 websites have no certificate", "Certificates are not set up on this server, so the panel cannot get any.", dns.certificatesSetUp, { label: "Open Websites", to: "/websites" }]);
+  assert.equal(many.detail, dns.certificatesOffNone("this server", 2));
   // Certificates set up, or an older server that cannot tell: it comes once the domain points here.
   for (const change of [{ certificates_set_up: true }, {}]) {
     const set = home.homeModel({ ...ready, websites: ok([site(2, { ...noCertificate, ...change })]) }).attention.find((a) => a.id === "no-certificate");
     assert.equal(set.detail, "It comes once the domain points here.", JSON.stringify(change));
+    assert.equal(set.install, undefined, JSON.stringify(change));
   }
   // An older server: another website's alias that says off tells it.
   const older = home.homeModel({ ...ready, websites: ok([site(1, { aliases: offAlias }), site(2, noCertificate)]) }).attention.find((a) => a.id === "no-certificate");
-  assert.equal(older.detail, item.detail);
+  assert.deepEqual([older.detail, older.install], [item.detail, item.install]);
   // A certificate not renewed, on a website with no alias: the server's word is enough.
   const ending = home.homeModel({ ...ready, websites: ok([site(3, { https: { on: true, not_after: "2026-12-10T00:00:00Z" }, certificates_set_up: false })]) }).attention.find((a) => a.id === `cert-${id(3)}`);
   assert.match(ending.detail, /Certificates are not set up on this server, so the panel cannot renew it\./);

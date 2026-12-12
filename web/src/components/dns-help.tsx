@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, Mail, RefreshCw } from "lucide-react";
+import { InstallerSteps } from "@/components/command-line";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
@@ -157,6 +158,7 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
     {view.address && <p className="text-foreground" role={address.state === "loading" ? "status" : undefined} data-testid="dns-help-address">
       {view.address.why}{view.address.next && <> <span className="text-muted-foreground">{view.address.next}</span></>}
     </p>}
+    {view.address?.install && <InstallerSteps step={view.address.install} testId={`${id}-address-install`} className="text-foreground" />}
     <p className="text-muted-foreground" data-testid="dns-help-other-type">{view.otherType}</p>
     {/* A check's answer says the same, beside what it found. */}
     {!dns.check && <p className="text-muted-foreground" data-testid="dns-help-timing">{view.timing}</p>}

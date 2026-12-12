@@ -1,5 +1,5 @@
-import { certificatesOffFor, certificatesSetUp, parsePointTo } from "./dns-help";
-import type { PointTo } from "./dns-help";
+import { certificatesOffFor, certificatesSetUp, customerServer, parsePointTo } from "./dns-help";
+import type { InstallerStep, PointTo } from "./dns-help";
 import { validSession } from "./sites-api";
 import { dayLabel } from "./websites-api";
 import { hostLabel, onlyYourHostCan } from "./your-host";
@@ -196,10 +196,12 @@ export const statusLabel = (status: 301 | 302) => status === 301 ? "301, moved f
 
 // What "Always use HTTPS" can do now. ready: the switch works, and while it
 // is on it is in force. Otherwise the switch shows the setting but cannot
-// change, with why and what to do next.
+// change, with why and what to do next. install: for the admin while
+// certificates are not set up, the installer's step that sets them up,
+// shown after next with its command in a block (SiteDomains.tsx).
 export type AlwaysHttps =
   | { kind: "ready" }
-  | { kind: "not-live" | "no-certificates-here" | "no-certificate" | "expired"; why: string; next: string };
+  | { kind: "not-live" | "no-certificates-here" | "no-certificate" | "expired"; why: string; next: string; install?: InstallerStep };
 
 // admin: the reader runs this server and gets what to check on it, and
 // where. Anyone else is a customer (the default, as before): it gets a step
@@ -221,7 +223,9 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   if (!site.https.on) {
     // This server has no certificate manager: none comes until it is set up.
     if (certificatesNotSetUp(site)) {
-      return { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: admin ? `${certificatesSetUp.after} ${certificatesSetUp.command}. Websites then get certificates by themselves.` : onlyYourHostCan("set up certificates on this server", hostName) };
+      return admin
+        ? { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: "Set up certificates on this server; websites then get certificates by themselves.", install: certificatesSetUp }
+        : { kind: "no-certificates-here", why: `Certificates are not set up on ${customerServer}, so the website has none and stays on http://.`, next: onlyYourHostCan(`set up certificates on ${customerServer}`, hostName) };
     }
     // The panel asks for one by itself once the domain points here, but
     // one may still not come (the certificate authority refuses or limits
@@ -235,7 +239,9 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
     const why = "This website's certificate has expired, so visitors stay on http:// until a new one is in force.";
     // Without a certificate manager no new one comes: say who sets it up.
     if (certificatesNotSetUp(site)) {
-      return { kind: "expired", why: `${why} Certificates are not set up on this server, so the panel cannot renew it.`, next: admin ? `${certificatesSetUp.after} ${certificatesSetUp.command}. The panel then gets a new certificate by itself.` : onlyYourHostCan("set up certificates on this server", hostName) };
+      return admin
+        ? { kind: "expired", why: `${why} Certificates are not set up on this server, so the panel cannot renew it.`, next: "Set up certificates on this server; the panel then gets a new certificate by itself.", install: certificatesSetUp }
+        : { kind: "expired", why: `${why} Certificates are not set up on ${customerServer}, so the panel cannot renew it.`, next: onlyYourHostCan(`set up certificates on ${customerServer}`, hostName) };
     }
     return { kind: "expired", why, next: `Check on this tab that ${site.domain} still points at this server as shown below. The panel asks for a new certificate every few hours.` };
   }

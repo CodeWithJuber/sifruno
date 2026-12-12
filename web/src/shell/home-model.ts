@@ -5,7 +5,8 @@ import type { CustomerLogin } from "../lib/customers-api";
 import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-started";
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
 import { backUpStep, daysNote } from "../lib/backup-status";
-import { certificatesOffCause, certificatesOffContact, certificatesOffNone, certificatesOffOn, certificatesSetUp, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
+import { certificatesOffCause, certificatesOffContact, certificatesOffNone, certificatesOffOn, certificatesSetUp, customerServer, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
+import type { InstallerStep } from "../lib/dns-help";
 import { formatWhen } from "../lib/site-backups-api";
 import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
@@ -51,6 +52,9 @@ export interface Attention {
   detail: string;
   // hash: a part of the page to land on ("alerts" on Settings).
   action: { label: string; to: string; hash?: string };
+  // The installer's step, shown under detail with its command in a block
+  // (Home.tsx): certificates not set up on this server.
+  install?: InstallerStep;
   // What it puts at risk, which orders the list (attentionOrder).
   impact: Impact;
   // Where it came from: Home's own readings, or the server's checks
@@ -404,11 +408,13 @@ export function homeModel(input: HomeInput): HomeModel {
       action: never.length === 1 ? one(never[0]) : { label: "Open Backups", to: "/server/backups" } });
   }
   // No certificate: it comes once the domain points here, unless
-  // certificates are not set up on this server; then the installer's step,
-  // in the words of the Domains and SSL tab's notice (certificatesSetUp).
+  // certificates are not set up on this server; then why, and the
+  // installer's step as the Domains and SSL tab shows it (certificatesSetUp),
+  // its command in a block of its own.
   const none = certs.filter((c) => c.state === "none").map((c) => c.site);
   if (none.length) add({ id: "no-certificate", tone: "warning", impact: "soon", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
-    detail: certificatesOff ? `${certificatesOffNone()} ${certificatesSetUp.after} ${certificatesSetUp.command}` : "It comes once the domain points here.",
+    detail: certificatesOff ? certificatesOffNone("this server", none.length) : "It comes once the domain points here.",
+    ...(certificatesOff ? { install: certificatesSetUp } : {}),
     action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
   // An API token about to end, or ended and still listed: one item each,
   // with its name and day. Only for a viewer that reads the tokens.
@@ -704,8 +710,9 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       const renews = `The panel asks for a new certificate every few hours. If none comes within a day, contact ${yourHost}.`;
       const check = link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${renews}` : contactYourHost;
       // Certificates not set up: none comes, and only its host can set them
-      // up, so there is no link. Said of "your website's server", as below.
-      const here = "your website's server";
+      // up, so there is no link. Said of "your website's server", as the
+      // website's tabs say it to a customer (customerServer).
+      const here = customerServer;
       const hostSetsUp = `${contactYourHost} ${onlyYourHostCan(`set up certificates on ${here}`, host)}`;
       if (certificate.state === "expired") {
         const ended = `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`;

@@ -13,9 +13,9 @@
 // - www: a record for www.<domain> only when that name is one of the
 //   website's own domains (an alias), as Cutover names www only when the
 //   old site answered for it;
-// - how an admin sets the address: install.sh --public-ip, which the
-//   installer passes to the panel as --dns-ip and itself advises when it
-//   could not find a public address;
+// - how an admin sets the address: the installer again with --public-ip
+//   (publicIpSetUp), which it passes to the panel as --dns-ip and itself
+//   advises when it could not find a public address;
 // - email: the reviewed advice is on the Email page (email-page.ts,
 //   sections email-dns and email-dns-admin). This card says only that the
 //   MX record can carry email here and that this server receives none, and
@@ -51,7 +51,9 @@ export const plain = (words: Words): string => words.map((part) => typeof part =
 // address; typeNote then says which type an IPv6 address takes.
 export interface DnsRecord { type: RecordType; typeNote?: string; name: string; value?: string }
 
-export interface AddressProblem { why: string; next: string }
+// install: the installer's step that gives the panel the address, for
+// the admin (publicIpSetUp), shown after next with its command apart.
+export interface AddressProblem { why: string; next: string; install?: InstallerStep }
 
 export interface DnsHelpView {
   title: Words;
@@ -98,7 +100,7 @@ export function addressProblem(address: Address, admin: boolean, hostName?: stri
       ? { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." }
       : { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." };
     case "unknown": return admin
-      ? { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and the address visitors reach this server at, such as --public-ip 203.0.113.10." }
+      ? { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "Give the panel the address with the installer, on the server.", install: publicIpSetUp }
       : { why: "The panel does not know this server's public address, so it cannot show the value to enter.", next: `Ask ${hostLabel(hostName)} for the address to use.` };
   }
 }
@@ -231,9 +233,11 @@ export interface RenewalNotice {
   // domain's card below (card), or the website's Settings tab. None where
   // nothing on the panel does it, or only the host can.
   go?: { label: string; to: "card" | "settings" };
-  // What follows the step; for an admin, with the command it ends with.
+  // What follows the step; for an admin, with the command it ends with,
+  // and what to put in place of its capitalised words (fill).
   after?: string;
   command?: string;
+  fill?: string;
 }
 
 // The most common cause of a failed renewal: the domain does not point
@@ -252,27 +256,70 @@ export const renewalRetry = "If it points elsewhere, point it here; the panel tr
 export const folderRetry = "Then the panel tries again by itself, within a week.";
 
 // Certificates not set up: why, and a customer's step, as the notice says
-// them. here: "this server" on the tab; a customer's Home, which names no
-// server, says "your website's server". certificatesOffNone is why a
-// website with no certificate gets none: the website's Overview and Home
-// say it.
+// them. here: "this server" for the admin; a customer's words name
+// "your website's server" (customerServer), on its Home as on the
+// website's tabs. certificatesOffNone is why a website with no
+// certificate gets none: the website's Overview, Home and Get started say
+// it, "any" for more than one.
+export const customerServer = "your website's server";
 export const certificatesOffCause = (here = "this server") => `Certificates are not set up on ${here}, so the panel cannot renew it.`;
-export const certificatesOffNone = (here = "this server") => `Certificates are not set up on ${here}, so the panel cannot get one.`;
+export const certificatesOffNone = (here = "this server", count = 1) => `Certificates are not set up on ${here}, so the panel cannot get ${count > 1 ? "any" : "one"}.`;
 export const certificatesOffContact = (hostName?: string, here = "this server") => `contact ${hostLabel(hostName)} before then. ${onlyYourHostCan(`set up certificates on ${here}`, hostName)}`;
 
-// How an admin sets up certificates: the installer again, with
-// --acme-email, which turns on website certificates (install.sh). A run
-// without the options the server was installed with turns them off, the
-// panel's host name and port 8443 among them, and the last run's options
-// are kept in /etc/sifruno/install-options (docs/installation.md, Update
-// Sifruno). Let's Encrypt refuses an address at example.com and the
-// installer stops on one, so the address is a placeholder, as the guide's.
-// The tab's notice shows them as its after and command; Always use HTTPS
-// and Home in one line.
-export const certificatesSetUp = {
-  after: "On the server, as root, run the installer again with the options it was installed with (/etc/sifruno/install-options lists them) and an email address you read:",
-  command: "./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS",
-} as const;
+// ---- Running the installer again -----------------------------------------------
+
+// How an admin changes what the server was installed with: the installer
+// again, as the guide updates from the command line (docs/installation.md,
+// Update Sifruno): the get.sh the installer leaves on the server, with the
+// release it runs and install.sh's options after "--". A server installed
+// the main way has no install.sh to run: the one-line installer runs it
+// from a folder it then removes (get.sh), and installs get.sh, not
+// install.sh (PROGRAMS in install.sh); sifruno-update runs the same get.sh
+// the same way. A run without the options the server was installed with
+// turns them off, the panel's name and port 8443 among them, so OPTIONS
+// stands for them: /etc/sifruno/install-options keeps them as key=value
+// lines (write_install_options in install.sh, read_options in
+// sifruno-update), on a server installed since that file. The step adds
+// only the option that changes, so a copy as shown changes nothing else;
+// the last of an option given twice wins. Each capitalised word is said in
+// fill, and copied as shown the command stops before it changes anything:
+// get.sh finds no release named RELEASE, and install.sh refuses
+// YOUR-ADDRESS and PUBLIC-IP. Let's Encrypt refuses an address at
+// example.com, and the installer stops on one, so there is no example
+// address. The guide runs it with sudo.
+//
+// Shown as after, then command in a block of its own, then fill
+// (InstallerSteps in components/command-line.tsx): on the Domains tab's
+// notice, under Always use HTTPS, in the address note, on Home and in Get
+// started.
+export interface InstallerStep { after: string; command: string; fill: string }
+
+const installer = "/usr/local/lib/sifruno/bin/get.sh";
+const rerun = (option: string) => `sudo bash ${installer} --version RELEASE -- OPTIONS ${option}`;
+const rerunFill = "RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with.";
+const yourAddress = "YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com.";
+
+// Website certificates: --acme-email turns them on (install.sh).
+export const certificatesSetUp: InstallerStep = {
+  after: "On the server, run the installer again with the options it was installed with, adding an email address for certificates:",
+  command: rerun("--acme-email YOUR-ADDRESS"),
+  fill: `${rerunFill} ${yourAddress}`,
+};
+
+// The address visitors reach this server at, for the DNS card's record.
+export const publicIpSetUp: InstallerStep = {
+  after: "On the server, run the installer again with the options it was installed with, adding this server's public address:",
+  command: rerun("--public-ip PUBLIC-IP"),
+  fill: `${rerunFill} PUBLIC-IP: the address visitors reach this server at, such as 203.0.113.10.`,
+};
+
+// The panel's own name, with the address its certificate needs (Get
+// started's "Give the panel its own address").
+export const panelNameSetUp: InstallerStep = {
+  after: "On the server, run the installer again with the options it was installed with, adding the panel's name and an email address for its certificate:",
+  command: rerun("--panel-host PANEL-NAME --acme-email YOUR-ADDRESS"),
+  fill: `${rerunFill} PANEL-NAME: the name you chose. ${yourAddress}`,
+};
 
 // Whether certificates are not set up on this server, by a website's read
 // or its entry in the list: the server says it (certificates_set_up, the
@@ -317,11 +364,9 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
   const title: Words = ["The certificate for ", name, " has not renewed"];
   const ends = `It ends on ${day}, ${left} from now.`;
   if (certificatesOff) {
-    const cause: Words = [certificatesOffCause()];
     return admin
-      ? { why: "certificates-off", title, when: ends, cause, next: ["Next step: set up certificates on this server before then. The panel then renews it by itself."],
-        after: certificatesSetUp.after, command: certificatesSetUp.command }
-      : { why: "certificates-off", title, when: ends, cause, next: [`Next step: ${certificatesOffContact(hostName)}`] };
+      ? { why: "certificates-off", title, when: ends, cause: [certificatesOffCause()], next: ["Next step: set up certificates on this server before then. The panel then renews it by itself."], ...certificatesSetUp }
+      : { why: "certificates-off", title, when: ends, cause: [certificatesOffCause(customerServer)], next: [`Next step: ${certificatesOffContact(hostName, customerServer)}`] };
   }
   const idle = state === "suspended" ? "suspended" : state === "recovery_required" ? "needs-check" : undefined;
   if (idle) {

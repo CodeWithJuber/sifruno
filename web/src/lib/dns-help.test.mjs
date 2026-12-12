@@ -69,11 +69,16 @@ test("the address not known: no value, the type says what IPv6 takes, and who ca
   assert.equal(named.address.next, "Ask HostLelo (your host) for the address to use.");
   const admin = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address: unknown, admin: true, hostName: "HostLelo" });
   assert.equal(admin.records.length, 2);
-  assert.deepEqual(admin.address, { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and the address visitors reach this server at, such as --public-ip 203.0.113.10." });
-  // A customer is never sent to the server or to install.sh.
+  // The installer again, as the guide runs it (installerSteps below): the
+  // admin gives the address with --public-ip.
+  assert.deepEqual(admin.address, { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "Give the panel the address with the installer, on the server.", install: dns.publicIpSetUp });
+  assert.equal(dns.publicIpSetUp.after, "On the server, run the installer again with the options it was installed with, adding this server's public address:");
+  assert.equal(dns.publicIpSetUp.command, "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP");
+  assert.ok(dns.publicIpSetUp.fill.endsWith("PUBLIC-IP: the address visitors reach this server at, such as 203.0.113.10."));
+  // A customer is never sent to the server or to the installer.
   for (const hostName of [undefined, "HostLelo"]) {
     const text = JSON.stringify(dns.dnsHelp({ domain: "example.com", address: unknown, admin: false, hostName }));
-    assert.doesNotMatch(text, /install\.sh|--public-ip|--dns-ip|as root|whoever runs/);
+    assert.doesNotMatch(text, /install\.sh|get\.sh|installer|--public-ip|--dns-ip|as root|whoever runs/);
   }
 });
 
@@ -170,7 +175,7 @@ test("renewal missed: the threshold is Home's and the website Overview's", () =>
 });
 
 const notice = (change = {}) => dns.renewalNotice({ domain: "example.com", day: "22 Dec 2026", daysLeft: 10, copied: false, canCheck: true, address: v4, admin: true, ...change });
-const all = (view) => [dns.plain(view.title), view.when, dns.plain(view.cause), dns.plain(view.next), view.go?.label ?? "", view.after ?? "", view.command ?? ""].join("\n");
+const all = (view) => [dns.plain(view.title), view.when, dns.plain(view.cause), dns.plain(view.next), view.go?.label ?? "", view.after ?? "", view.command ?? "", view.fill ?? ""].join("\n");
 const narrowed = "journalctl -u sifruno --since -2d | grep 'acme: example.com'";
 
 test("renewal missed: what happened, when it ends, the most common cause and the next step, the check below", () => {
@@ -260,9 +265,12 @@ test("renewal missed: with certificates not set up on this server, the admin is 
   assert.equal(dns.plain(admin.next), "Next step: set up certificates on this server before then. The panel then renews it by itself.");
   assert.equal(admin.go, undefined, "nothing on this tab sets them up");
   // The installer again, with the options the server was installed with:
-  // a run without them turns them off (docs/installation.md).
-  assert.equal(admin.after, "On the server, as root, run the installer again with the options it was installed with (/etc/sifruno/install-options lists them) and an email address you read:");
-  assert.equal(admin.command, "./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS");
+  // a run without them turns them off (docs/installation.md). The
+  // one-line installer leaves no ./install.sh behind: the get.sh it
+  // installs runs it (installerSteps below).
+  assert.equal(admin.after, "On the server, run the installer again with the options it was installed with, adding an email address for certificates:");
+  assert.equal(admin.command, "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS");
+  assert.equal(admin.fill, dns.certificatesSetUp.fill);
   assert.equal(admin.after, dns.certificatesSetUp.after);
   assert.equal(admin.command, dns.certificatesSetUp.command);
   assert.match(all(admin), /--acme-email/);
@@ -274,11 +282,15 @@ test("renewal missed: with certificates not set up on this server, the admin is 
   }
 });
 
+// A customer's words name "your website's server", as its Home does.
 test("renewal missed: with certificates not set up on this server, a customer is told only its host can set them up", () => {
   const customer = notice({ certificatesOff: true, admin: false, hostName: "HostLelo" });
-  assert.equal(dns.plain(customer.cause), "Certificates are not set up on this server, so the panel cannot renew it.");
-  assert.equal(dns.plain(customer.next), "Next step: contact HostLelo (your host) before then. Only HostLelo (your host) can set up certificates on this server.");
-  assert.equal(dns.plain(notice({ certificatesOff: true, admin: false }).next), "Next step: contact your host before then. Only your host can set up certificates on this server.");
+  assert.equal(dns.plain(customer.cause), "Certificates are not set up on your website's server, so the panel cannot renew it.");
+  assert.equal(dns.plain(customer.next), "Next step: contact HostLelo (your host) before then. Only HostLelo (your host) can set up certificates on your website's server.");
+  assert.equal(dns.plain(notice({ certificatesOff: true, admin: false }).next), "Next step: contact your host before then. Only your host can set up certificates on your website's server.");
+  assert.equal(dns.plain(customer.cause), dns.certificatesOffCause(dns.customerServer));
+  assert.equal(customer.fill, undefined);
+  assert.doesNotMatch(all(customer), /this server/);
   assert.equal(customer.go, undefined);
   assert.equal(customer.after, undefined);
   assert.equal(customer.command, undefined);
@@ -429,10 +441,63 @@ test("setting up certificates: the installer again, with the options it was inst
   assert.match(install, /--acme-email ADDR {3}contact address for Let's Encrypt\. It turns on website\n\s+certificates/);
   assert.match(guide, /A run without them installs the release as if they had never been given: the panel answers on loopback only instead of on its host name and port 8443, Let's Encrypt is off/);
   assert.match(guide, /Let's Encrypt refuses addresses at example\.com/);
-  assert.ok(dns.certificatesSetUp.after.includes("/etc/sifruno/install-options"));
   assert.ok(dns.certificatesSetUp.after.includes("the options it was installed with"));
-  assert.match(dns.certificatesSetUp.command, /^\.\/install\.sh --panel-host panel\.example\.com --acme-email YOUR-ADDRESS$/);
-  assert.doesNotMatch(dns.certificatesSetUp.command, /@example\.(com|org|net)/);
+  assert.equal(dns.certificatesSetUp.command, "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS");
+  // Only --acme-email turns website certificates on (panel_unit in
+  // install.sh): the step adds nothing else, so nothing that changes who
+  // can reach the panel, such as a --panel-host of an example name.
+  assert.doesNotMatch(dns.certificatesSetUp.command, /--panel-host|--public-ip|--no-firewall|example\.com/);
+  assert.match(install, /if \[ -n "\$ACME_EMAIL" \]; then\n\s+remote="\$remote --acme-email \$ACME_EMAIL"/);
+  // The address: one the admin reads, at a domain it owns, as the installer and the guide say.
+  assert.ok(dns.certificatesSetUp.fill.endsWith("YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com."));
+  assert.match(install, /Type an address you read, at a domain you own/);
+});
+
+// Running the installer again: the one-line installer, the guide's main
+// way, runs install.sh from a folder it removes (get.sh), and installs
+// get.sh, not install.sh (PROGRAMS); the guide updates from the command
+// line with that get.sh, --version and install.sh's options after "--".
+// install-options holds key=value lines, as sifruno-update reads them, on
+// a server installed since that file.
+test("the installer again: the get.sh on the server, with the release, the options it was installed with and the one that changes", () => {
+  const install = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
+  const get = readFileSync(new URL("../../../scripts/install/get.sh", import.meta.url), "utf8");
+  const update = readFileSync(new URL("../../../scripts/install/sifruno-update", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../../../docs/installation.md", import.meta.url), "utf8");
+  // No ./install.sh on a server installed the main way.
+  assert.match(get, /WORK="\$\(mktemp -d /);
+  assert.match(get, /rm -rf -- "\$WORK"/);
+  const programs = /^readonly PROGRAMS=\(([^)]*)\)$/m.exec(install)?.[1].split(/\s+/) ?? [];
+  assert.ok(programs.includes("get.sh") && !programs.includes("install.sh"), programs.join(" "));
+  assert.match(install, /readonly PREFIX=\/usr\/local\/lib\/sifruno\nreadonly BIN_DIR="\$PREFIX\/bin"/);
+  assert.match(update, /^readonly GET=\/usr\/local\/lib\/sifruno\/bin\/get\.sh$/m);
+  assert.match(update, /"\$GET" --version "\$TAG" -- /);
+  // The guide's command line, and its sudo.
+  assert.match(guide, /sudo bash get\.sh --version v1\.3\.0 -- --panel-host panel\.example\.com --acme-email YOUR-ADDRESS/);
+  assert.match(guide, /`\/usr\/local\/lib\/sifruno\/bin\/sifruno --version` prints the release this server runs/);
+  // What install-options holds, and how each line becomes an option.
+  for (const [key, option] of [["panel_host", "--panel-host"], ["acme_email", "--acme-email"], ["public_ip", "--public-ip"]]) {
+    assert.match(install, new RegExp(`printf '${key}=%s\\\\n'`), key);
+    assert.match(update, new RegExp(`${key}\\) INSTALL_OPTIONS\\+=\\(${option} "\\$value"\\)`), key);
+  }
+  assert.match(install, /echo "firewall=no"/);
+  assert.match(update, /INSTALL_OPTIONS\+=\(--no-firewall\)/);
+  assert.match(guide, /A server installed before that file existed has none/);
+  const steps = { certificates: dns.certificatesSetUp, address: dns.publicIpSetUp, panel: dns.panelNameSetUp };
+  for (const [name, step] of Object.entries(steps)) {
+    assert.match(step.command, /^sudo bash \/usr\/local\/lib\/sifruno\/bin\/get\.sh --version RELEASE -- OPTIONS --[a-z]/, name);
+    assert.ok(step.after.startsWith("On the server, run the installer again with the options it was installed with"), name);
+    assert.ok(step.after.endsWith(":"), name);
+    assert.doesNotMatch(`${step.after} ${step.command} ${step.fill}`, /\.\/install\.sh|as root|you@example|\(\/etc\/sifruno\/install-options lists them\)/, name);
+    // Every capitalised word of the command is said in fill.
+    for (const word of step.command.match(/\b[A-Z][A-Z-]+[A-Z]\b/g)) assert.ok(step.fill.includes(`${word}: `), `${name}: ${word}`);
+    assert.ok(step.fill.startsWith("RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with."), name);
+  }
+  // Copied as shown, it stops before it changes anything: install.sh refuses each placeholder value.
+  const email = new RegExp(/\[\[ "\$ACME_EMAIL" =~ (\^.*?\$) \]\]/.exec(install)[1]);
+  assert.ok(email.test("admin@example.net") && !email.test("YOUR-ADDRESS"));
+  assert.match(install, /if \[ -n "\$PUBLIC_IP" \] && ! public_ip_literal "\$PUBLIC_IP"; then/);
+  assert.equal(dns.panelNameSetUp.command, "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS");
 });
 
 // Whether certificates are not set up on this server: the server says it

@@ -1,5 +1,7 @@
 import type { PasskeyStatus } from "./auth-api";
 import type { CustomerList } from "./customers-api";
+import { panelNameSetUp } from "./dns-help";
+import type { InstallerStep } from "./dns-help";
 import type { BackupStorage } from "./site-backups-api";
 import type { Website } from "./websites-api";
 import type { WebsiteJob } from "./wordpress-api";
@@ -18,11 +20,12 @@ export type StepId = "panel-address" | "first-website" | "move-website" | "backu
 // unknown: the panel could not read it.
 export type StepState = "done" | "todo" | "waiting" | "unknown";
 // page: a screen in the panel. address: the panel at its own name, in a new
-// tab. how: instructions for the server, shown in place.
+// tab. how: instructions for the server, shown in place: a sentence, or
+// the installer's step (dns-help.ts), shown with its command in a block.
 export type StepAction =
   | { kind: "page"; label: string; to: string }
   | { kind: "address"; label: string; href: string }
-  | { kind: "how"; label: string; lines: string[] };
+  | { kind: "how"; label: string; lines: (string | InstallerStep)[] };
 
 export interface Step {
   id: StepId;
@@ -70,9 +73,12 @@ function hostOf(address: string): string {
   try { return new URL(address).host; } catch { return address; }
 }
 
-const nameHow = [
+// The installer again, as the Domains tab's step says it (panelNameSetUp
+// in dns-help.ts): the get.sh on the server, not an install.sh it does not
+// keep, with an address the admin reads.
+const nameHow: (string | InstallerStep)[] = [
   "Choose a name for the panel, such as panel.example.com, and point it at this server's IP address at your DNS provider.",
-  "On the server, as root, run the installer again with that name and your email address: ./install.sh --panel-host panel.example.com --acme-email you@example.com",
+  panelNameSetUp,
   "Open ports 80 and 8443 in the server's firewall. The panel then gets a free Let's Encrypt certificate for the name by itself.",
 ];
 

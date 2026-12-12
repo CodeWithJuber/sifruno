@@ -100,18 +100,30 @@ test("certificates not set up, as the server says it, with the aliases of an old
   assert.equal(admin.kind, "no-certificates-here");
   assert.equal(admin.why, "Certificates are not set up on this server, so the website has none and stays on http://.");
   const dns = await import(dnsURL);
-  assert.equal(admin.next, `${dns.certificatesSetUp.after} ${dns.certificatesSetUp.command}. Websites then get certificates by themselves.`);
-  assert.equal(api.alwaysHttps(none, now, false, "HostLelo").next, "Only HostLelo (your host) can set up certificates on this server.");
+  // The step in a sentence, then the installer's own step as the tab's
+  // notice shows it: its command in a block of its own (SiteDomains.tsx).
+  assert.equal(admin.next, "Set up certificates on this server; websites then get certificates by themselves.");
+  assert.deepEqual(admin.install, dns.certificatesSetUp);
+  // A customer's words name "your website's server", as its Home does.
+  const customer = api.alwaysHttps(none, now, false, "HostLelo");
+  assert.equal(customer.why, "Certificates are not set up on your website's server, so the website has none and stays on http://.");
+  assert.equal(customer.next, "Only HostLelo (your host) can set up certificates on your website's server.");
+  assert.equal(customer.install, undefined);
   // An expired certificate is not renewed either: no promise of a new one.
   const expired = { ...off, https: { on: true, not_after: "2026-11-20T00:00:00Z" } };
   const ended = api.alwaysHttps(expired, now, true);
   assert.equal(ended.kind, "expired");
   assert.equal(ended.why, "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Certificates are not set up on this server, so the panel cannot renew it.");
-  assert.equal(ended.next, `${dns.certificatesSetUp.after} ${dns.certificatesSetUp.command}. The panel then gets a new certificate by itself.`);
+  assert.equal(ended.next, "Set up certificates on this server; the panel then gets a new certificate by itself.");
+  assert.deepEqual(ended.install, dns.certificatesSetUp);
   const endedCustomer = api.alwaysHttps(expired, now, false);
-  assert.equal(endedCustomer.next, host.onlyYourHostCan("set up certificates on this server"));
+  assert.equal(endedCustomer.why, "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Certificates are not set up on your website's server, so the panel cannot renew it.");
+  assert.equal(endedCustomer.next, host.onlyYourHostCan("set up certificates on your website's server"));
+  assert.equal(endedCustomer.install, undefined);
   for (const words of [ended, endedCustomer]) assert.doesNotMatch(`${words.why} ${words.next}`, /every few hours|points at/);
+  for (const words of [customer, endedCustomer]) assert.doesNotMatch(`${words.why} ${words.next}`, /this server/);
   assert.match(api.alwaysHttps({ ...expired, certificates_set_up: true }, now, true).next, /every few hours/);
+  assert.equal(api.alwaysHttps({ ...expired, certificates_set_up: true }, now, true).install, undefined);
 });
 
 // The setting is the server's, so Home asks it of every website it lists
@@ -307,7 +319,7 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
 
   const noManager = api.alwaysHttps({ ...site, https: { on: false, not_after: "" }, aliases: [{ name: "www.example.com", https: "off" }] }, now);
   assert.equal(noManager.kind, "no-certificates-here");
-  assert.equal(noManager.next, "Only your host can set up certificates on this server.");
+  assert.equal(noManager.next, "Only your host can set up certificates on your website's server.");
 
   // A customer's suspended website: its host suspended it, and only its
   // host can resume it. Nothing sends the customer to Settings.
@@ -338,7 +350,9 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   const forAdmin = states(true);
   for (const state of forAdmin) assert.doesNotMatch(`${state.why} ${state.next}`, /your host|whoever runs this server/i, state.kind);
   assert.match(forAdmin[0].next, /keep port 80 open.*journalctl -u sifruno \| grep acme$/);
-  assert.match(forAdmin[1].next, /\.\/install\.sh --panel-host panel\.example\.com --acme-email YOUR-ADDRESS\. Websites then get certificates by themselves\.$/);
+  assert.equal(forAdmin[1].next, "Set up certificates on this server; websites then get certificates by themselves.");
+  assert.match(forAdmin[1].install.command, /^sudo bash \/usr\/local\/lib\/sifruno\/bin\/get\.sh .* --acme-email YOUR-ADDRESS$/);
+  for (const state of states(false)) assert.equal(state.install, undefined, state.kind);
   assert.match(forAdmin[2].next, /Hosting accounts, under Advanced/);
   assert.equal(forAdmin[3].why, "This website is suspended, so its domains answer with an error page.");
   assert.equal(forAdmin[3].next, "Resume the website in its Settings tab to change this.");

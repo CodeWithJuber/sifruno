@@ -1,0 +1,319 @@
+=== RUN   TestStartRefusesAnotherWebsitesAlias
+--- PASS: TestStartRefusesAnotherWebsitesAlias (0.00s)
+=== RUN   TestNearestPHPPrefersTheNextNewerInstalledVersion
+--- PASS: TestNearestPHPPrefersTheNextNewerInstalledVersion (0.00s)
+=== RUN   TestMigrationInstallsTheSitesPHPBeforeAnythingIsMade
+--- PASS: TestMigrationInstallsTheSitesPHPBeforeAnythingIsMade (0.07s)
+=== RUN   TestMigrationRunsTheNearestInstalledPHPWhenAskedAndWarns
+--- PASS: TestMigrationRunsTheNearestInstalledPHPWhenAskedAndWarns (0.02s)
+=== RUN   TestTheSourceStepNamesBothPHPVersions
+--- PASS: TestTheSourceStepNamesBothPHPVersions (0.02s)
+=== RUN   TestMigrationWithNoPHPInstalledAtAllStopsBeforeAnything
+--- PASS: TestMigrationWithNoPHPInstalledAtAllStopsBeforeAnything (0.01s)
+=== RUN   TestAFailedPHPInstallMakesNothingAndSaysWhy
+--- PASS: TestAFailedPHPInstallMakesNothingAndSaysWhy (0.01s)
+=== RUN   TestTheWebStepChecksThePHPVersionAgain
+--- PASS: TestTheWebStepChecksThePHPVersionAgain (0.04s)
+=== RUN   TestStartMigrationTakesOnlyTheTwoPHPChoices
+--- PASS: TestStartMigrationTakesOnlyTheTwoPHPChoices (0.00s)
+=== RUN   TestServerMoveCopiesUnderTheNewNames
+--- PASS: TestServerMoveCopiesUnderTheNewNames (0.03s)
+=== RUN   TestServerMoveWithRefusedRulesMakesNothing
+--- PASS: TestServerMoveWithRefusedRulesMakesNothing (0.01s)
+=== RUN   TestServerMoveNeedsTheSiteAndOnlyThere
+--- PASS: TestServerMoveNeedsTheSiteAndOnlyThere (0.01s)
+=== RUN   TestMovedCommandNamesTheNewFolder
+--- PASS: TestMovedCommandNamesTheNewFolder (0.00s)
+=== RUN   TestServerMoveCarriesATypedDatabase
+--- PASS: TestServerMoveCarriesATypedDatabase (0.03s)
+=== RUN   TestTypedDatabaseOnlyForAnotherLinuxServer
+--- PASS: TestTypedDatabaseOnlyForAnotherLinuxServer (0.00s)
+=== RUN   TestMigrationCopiesInOrderAndOpensTheGate
+--- PASS: TestMigrationCopiesInOrderAndOpensTheGate (0.03s)
+=== RUN   TestReadyNamesWWWOnlyWhenTheOldSiteHadIt
+--- PASS: TestReadyNamesWWWOnlyWhenTheOldSiteHadIt (0.08s)
+=== RUN   TestConvertedSiteMigratesWithItsProbes
+--- PASS: TestConvertedSiteMigratesWithItsProbes (0.03s)
+=== RUN   TestAddressListFoldersGoToVerifyWithBothAddresses
+--- PASS: TestAddressListFoldersGoToVerifyWithBothAddresses (0.03s)
+=== RUN   TestCompatSiteIsRefusedBeforeAnythingIsMade
+--- PASS: TestCompatSiteIsRefusedBeforeAnythingIsMade (0.01s)
+=== RUN   TestNotConvertedLinesNameWhatToChange
+--- PASS: TestNotConvertedLinesNameWhatToChange (0.01s)
+=== RUN   TestTierWarningsKeepTheGateClosed
+--- PASS: TestTierWarningsKeepTheGateClosed (0.03s)
+=== RUN   TestFailedMigrationUndoesWhatItMade
+--- PASS: TestFailedMigrationUndoesWhatItMade (0.02s)
+=== RUN   TestFailedReloadSaysTheFilesAreInPlace
+--- PASS: TestFailedReloadSaysTheFilesAreInPlace (0.02s)
+=== RUN   TestRedLinesKeepTheGateClosedUntilAccepted
+--- PASS: TestRedLinesKeepTheGateClosedUntilAccepted (0.03s)
+=== RUN   TestStartMigrationNeedsAConfirmedSource
+--- PASS: TestStartMigrationNeedsAConfirmedSource (0.00s)
+=== RUN   TestMigrationJobsReadBack
+--- PASS: TestMigrationJobsReadBack (0.03s)
+=== RUN   TestDeletingAMovedSiteTakesItsDatabases
+--- PASS: TestDeletingAMovedSiteTakesItsDatabases (0.03s)
+=== RUN   TestKeyStepNeverClaimsARemovalItDidNotSee
+=== RUN   TestKeyStepNeverClaimsARemovalItDidNotSee/not_found
+=== RUN   TestKeyStepNeverClaimsARemovalItDidNotSee/no_answer
+=== RUN   TestKeyStepNeverClaimsARemovalItDidNotSee/refused
+--- PASS: TestKeyStepNeverClaimsARemovalItDidNotSee (0.07s)
+    --- PASS: TestKeyStepNeverClaimsARemovalItDidNotSee/not_found (0.02s)
+    --- PASS: TestKeyStepNeverClaimsARemovalItDidNotSee/no_answer (0.02s)
+    --- PASS: TestKeyStepNeverClaimsARemovalItDidNotSee/refused (0.02s)
+=== RUN   TestKeyStepSaysWhatTheOldServerShowed
+--- PASS: TestKeyStepSaysWhatTheOldServerShowed (0.02s)
+=== RUN   TestMigrationQuota
+--- PASS: TestMigrationQuota (0.00s)
+=== RUN   TestMigrationFailuresSayWhatToDo
+=== RUN   TestMigrationFailuresSayWhatToDo/unreachable
+=== RUN   TestMigrationFailuresSayWhatToDo/key_refused
+=== RUN   TestMigrationFailuresSayWhatToDo/host_key_changed
+=== RUN   TestMigrationFailuresSayWhatToDo/cPanel_tool
+=== RUN   TestMigrationFailuresSayWhatToDo/cPanel_output
+=== RUN   TestMigrationFailuresSayWhatToDo/account_missing
+=== RUN   TestMigrationFailuresSayWhatToDo/no_room_here
+=== RUN   TestMigrationFailuresSayWhatToDo/database
+=== RUN   TestMigrationFailuresSayWhatToDo/database_objects
+=== RUN   TestMigrationFailuresSayWhatToDo/rules
+--- PASS: TestMigrationFailuresSayWhatToDo (0.12s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/unreachable (0.01s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/key_refused (0.01s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/host_key_changed (0.01s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/cPanel_tool (0.01s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/cPanel_output (0.01s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/account_missing (0.01s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/no_room_here (0.02s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/database (0.02s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/database_objects (0.02s)
+    --- PASS: TestMigrationFailuresSayWhatToDo/rules (0.02s)
+=== RUN   TestMoveFailuresSayToMoveAgain
+--- PASS: TestMoveFailuresSayToMoveAgain (0.04s)
+=== RUN   TestVerifyDifferencesSayWhatToDo
+--- PASS: TestVerifyDifferencesSayWhatToDo (0.09s)
+=== RUN   TestVerifyLinesKeepTheSiteWords
+--- PASS: TestVerifyLinesKeepTheSiteWords (0.02s)
+=== RUN   TestScrubLineClipsBetweenCharacters
+--- PASS: TestScrubLineClipsBetweenCharacters (0.00s)
+=== RUN   TestWHMMoveAsksCPanelThroughWHM
+--- PASS: TestWHMMoveAsksCPanelThroughWHM (0.11s)
+=== RUN   TestWHMRemovesTheKeyWhenSSHCannot
+--- PASS: TestWHMRemovesTheKeyWhenSSHCannot (0.11s)
+=== RUN   TestWHMMoveWithABrokenWHM
+--- PASS: TestWHMMoveWithABrokenWHM (0.05s)
+=== RUN   TestWHMMoveNeedsTheLoginInMemory
+--- PASS: TestWHMMoveNeedsTheLoginInMemory (0.02s)
+=== RUN   TestMigrationCopiesTheOldSitesCertificate
+acme: shop.example.test (account 00000000000000000000000000000001): certificate copied from the old server, valid until 2027-03-01; the panel replaces it before then, once the domain points here
+--- PASS: TestMigrationCopiesTheOldSitesCertificate (0.03s)
+=== RUN   TestMigrationGoesOnWithoutTheCertificate
+--- PASS: TestMigrationGoesOnWithoutTheCertificate (0.08s)
+=== RUN   TestMovedWebsiteKeepsItsWWWForm
+--- PASS: TestMovedWebsiteKeepsItsWWWForm (0.23s)
+=== RUN   TestPHPGoneNamesTheMoveFormsInstallChoice
+--- PASS: TestPHPGoneNamesTheMoveFormsInstallChoice (0.00s)
+=== RUN   TestRestartClosesAMoveStoppedInItsLastSteps
+--- PASS: TestRestartClosesAMoveStoppedInItsLastSteps (0.02s)
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed
+--- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost (0.10s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison (0.02s)
+    --- PASS: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed (0.03s)
+=== RUN   TestMarkReadyWaitsForARunningComparison
+--- PASS: TestMarkReadyWaitsForARunningComparison (0.03s)
+=== RUN   TestCompareAgainStartsOneComparisonAtATime
+--- PASS: TestCompareAgainStartsOneComparisonAtATime (0.03s)
+=== RUN   TestNewWebsiteInstallsAMissingPHPVersionFirst
+=== RUN   TestNewWebsiteInstallsAMissingPHPVersionFirst/wordpress
+=== RUN   TestNewWebsiteInstallsAMissingPHPVersionFirst/php_site
+--- PASS: TestNewWebsiteInstallsAMissingPHPVersionFirst (0.02s)
+    --- PASS: TestNewWebsiteInstallsAMissingPHPVersionFirst/wordpress (0.01s)
+    --- PASS: TestNewWebsiteInstallsAMissingPHPVersionFirst/php_site (0.01s)
+=== RUN   TestNewWebsiteWithAnInstalledPHPVersionInstallsNothing
+--- PASS: TestNewWebsiteWithAnInstalledPHPVersionInstallsNothing (0.01s)
+=== RUN   TestNewWebsiteWaitsForAPHPInstallThatIsRunning
+--- PASS: TestNewWebsiteWaitsForAPHPInstallThatIsRunning (0.03s)
+=== RUN   TestNewWebsitePHPInstallFailureSaysWhatToDo
+--- PASS: TestNewWebsitePHPInstallFailureSaysWhatToDo (0.01s)
+=== RUN   TestPHPMissingNextNamesAPageThatExists
+--- PASS: TestPHPMissingNextNamesAPageThatExists (0.01s)
+=== RUN   TestNewWebsiteSlowPHPInstallKeepsItsOwnReason
+--- PASS: TestNewWebsiteSlowPHPInstallKeepsItsOwnReason (0.26s)
+=== RUN   TestNewWebsiteStopsWaitingForAPHPInstallAtItsLimit
+--- PASS: TestNewWebsiteStopsWaitingForAPHPInstallAtItsLimit (0.06s)
+=== RUN   TestPHPSiteJobSucceeds
+--- PASS: TestPHPSiteJobSucceeds (0.01s)
+=== RUN   TestPHPSiteWithDatabase
+--- PASS: TestPHPSiteWithDatabase (0.01s)
+=== RUN   TestPHPSitePlaceholderLeavesFilesAlone
+--- PASS: TestPHPSitePlaceholderLeavesFilesAlone (0.01s)
+=== RUN   TestPHPSiteFailureUndoes
+=== RUN   TestPHPSiteFailureUndoes/placeholder_fails
+=== RUN   TestPHPSiteFailureUndoes/placeholder_fails_without_a_database
+=== RUN   TestPHPSiteFailureUndoes/database_user
+=== RUN   TestPHPSiteFailureUndoes/web
+--- PASS: TestPHPSiteFailureUndoes (0.05s)
+    --- PASS: TestPHPSiteFailureUndoes/placeholder_fails (0.01s)
+    --- PASS: TestPHPSiteFailureUndoes/placeholder_fails_without_a_database (0.01s)
+    --- PASS: TestPHPSiteFailureUndoes/database_user (0.02s)
+    --- PASS: TestPHPSiteFailureUndoes/web (0.01s)
+=== RUN   TestPHPSiteUndoReason
+--- PASS: TestPHPSiteUndoReason (0.01s)
+=== RUN   TestPHPSiteInputRules
+--- PASS: TestPHPSiteInputRules (0.00s)
+=== RUN   TestStoreRefusesAnUnknownKind
+--- PASS: TestStoreRefusesAnUnknownKind (0.00s)
+=== RUN   TestRemoveSiteDeletesTheAccountThenTheDatabase
+--- PASS: TestRemoveSiteDeletesTheAccountThenTheDatabase (0.01s)
+=== RUN   TestRemoveSiteChecksBeforeItRemovesAnything
+--- PASS: TestRemoveSiteChecksBeforeItRemovesAnything (0.01s)
+=== RUN   TestRemoveSiteSaysWhenTheAccountWasBusy
+--- PASS: TestRemoveSiteSaysWhenTheAccountWasBusy (0.01s)
+=== RUN   TestRemoveSiteSaysWhenTheDeleteStoppedBeforeRemoving
+--- PASS: TestRemoveSiteSaysWhenTheDeleteStoppedBeforeRemoving (0.01s)
+=== RUN   TestRemoveSiteSuspendsABusySiteAndAsksAgain
+--- PASS: TestRemoveSiteSuspendsABusySiteAndAsksAgain (0.02s)
+=== RUN   TestRemoveSiteAfterTheSuspendSaysWhatHappened
+--- PASS: TestRemoveSiteAfterTheSuspendSaysWhatHappened (0.03s)
+=== RUN   TestRemoveSiteSaysWhatIsLeftAndCarriesOn
+--- PASS: TestRemoveSiteSaysWhatIsLeftAndCarriesOn (0.01s)
+=== RUN   TestRemoveSiteAfterTheAccountWentElsewhere
+--- PASS: TestRemoveSiteAfterTheAccountWentElsewhere (0.02s)
+=== RUN   TestRemoveSiteNeedsItsRecordSaved
+    remove_test.go:341: root writes into a read-only directory
+--- SKIP: TestRemoveSiteNeedsItsRecordSaved (0.00s)
+=== RUN   TestRemoveSiteLeavesWhatIsNotRegisteredToIt
+--- PASS: TestRemoveSiteLeavesWhatIsNotRegisteredToIt (0.01s)
+=== RUN   TestRemovedSitesDoNotUseUpTheSiteLimit
+--- PASS: TestRemovedSitesDoNotUseUpTheSiteLimit (0.21s)
+=== RUN   TestCPanelPlanIsAWebsiteModel
+--- PASS: TestCPanelPlanIsAWebsiteModel (0.00s)
+=== RUN   TestBackupFileMoveIsTheSameJob
+--- PASS: TestBackupFileMoveIsTheSameJob (0.02s)
+=== RUN   TestPHPVersionIsKeptWithTheJob
+--- PASS: TestPHPVersionIsKeptWithTheJob (0.01s)
+=== RUN   TestJobFileWithoutPHPVersionLoads
+--- PASS: TestJobFileWithoutPHPVersionLoads (0.00s)
+=== RUN   TestSucceededListsEveryKeptSiteNewestFirst
+--- PASS: TestSucceededListsEveryKeptSiteNewestFirst (0.08s)
+=== RUN   TestSucceededListsSitesPastTheNewestFiftyJobs
+--- PASS: TestSucceededListsSitesPastTheNewestFiftyJobs (0.51s)
+=== RUN   TestStoreKeepsSucceededJobs
+--- PASS: TestStoreKeepsSucceededJobs (0.00s)
+=== RUN   TestSSLStepInstallsTheCertificateAndWordPressUsesHTTPS
+acme: example.com (account 00000000000000000000000000000001): certificate installed, valid until 2027-02-21
+--- PASS: TestSSLStepInstallsTheCertificateAndWordPressUsesHTTPS (0.01s)
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/contact_address_refused
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority did not issue a certificate: acme: error: 400 :: urn:ietf:params:acme:error:invalidContact :: Error validating contact(s) :: contact email has forbidden domain "example.com"
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/domain_not_pointing_here
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority could not validate the domain: acme: error: 400 :: urn:ietf:params:acme:error:connection :: 203.0.113.7: Fetching http://example.com/.well-known/acme-challenge/x: Connection refused
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/another_server_answers
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority could not validate the domain: acme: error: 400 :: urn:ietf:params:acme:error:unauthorized :: 203.0.113.7: Invalid response from http://example.com/.well-known/acme-challenge/x: 404
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/no_DNS_record
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority could not validate the domain: acme: error: 400 :: urn:ietf:params:acme:error:dns :: DNS problem: NXDOMAIN looking up A for example.com
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/CAA_forbids
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority did not issue a certificate: acme: error: 400 :: urn:ietf:params:acme:error:caa :: CAA record for example.com prevents issuance
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/name_refused
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority did not issue a certificate: acme: error: 400 :: urn:ietf:params:acme:error:rejectedIdentifier :: Cannot issue for "example.com": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/rate_limited
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority's rate limit was reached: acme: error: 400 :: urn:ietf:params:acme:error:rateLimited :: too many certificates (5) already issued for this exact set of identifiers
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/certificate_authority_unreachable
+acme: example.com (account 00000000000000000000000000000001): no certificate: acme: the certificate authority did not issue a certificate: get directory: Get "https://acme-v02.api.letsencrypt.org/directory": dial tcp: connection refused
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/web_server_refused_the_certificate
+acme: example.com (account 00000000000000000000000000000001): certificate issued but not installed: acme: the certificate could not be installed: web configuration rejected
+=== RUN   TestSSLFailureIsSkippedAndTheSiteUsesHTTP/broker_answered_late
+acme: example.com (account 00000000000000000000000000000001): certificate issued but not installed: acme: the certificate could not be installed: native account service unavailable
+--- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP (0.12s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/contact_address_refused (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/domain_not_pointing_here (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/another_server_answers (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/no_DNS_record (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/CAA_forbids (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/name_refused (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/rate_limited (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/certificate_authority_unreachable (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/web_server_refused_the_certificate (0.01s)
+    --- PASS: TestSSLFailureIsSkippedAndTheSiteUsesHTTP/broker_answered_late (0.01s)
+=== RUN   TestSSLNotConfiguredIsSkipped
+--- PASS: TestSSLNotConfiguredIsSkipped (0.01s)
+=== RUN   TestSSLStepIsUndoneWithTheAccount
+acme: example.com (account 00000000000000000000000000000001): certificate installed, valid until 2027-02-21
+--- PASS: TestSSLStepIsUndoneWithTheAccount (0.01s)
+=== RUN   TestFourStepJobsFromAnOlderPanelStillLoad
+--- PASS: TestFourStepJobsFromAnOlderPanelStillLoad (0.00s)
+=== RUN   TestWordPressJobSucceeds
+--- PASS: TestWordPressJobSucceeds (0.01s)
+=== RUN   TestUsernameFromDomain
+--- PASS: TestUsernameFromDomain (0.00s)
+=== RUN   TestDerivedNamesPassTheBroker
+--- PASS: TestDerivedNamesPassTheBroker (0.00s)
+=== RUN   TestUsernameConflictRetry
+--- PASS: TestUsernameConflictRetry (0.03s)
+=== RUN   TestFailureAtEachStepUndoesInReverse
+=== RUN   TestFailureAtEachStepUndoesInReverse/account
+=== RUN   TestFailureAtEachStepUndoesInReverse/web
+=== RUN   TestFailureAtEachStepUndoesInReverse/database_user
+=== RUN   TestFailureAtEachStepUndoesInReverse/database_grant
+=== RUN   TestFailureAtEachStepUndoesInReverse/wordpress
+=== RUN   TestFailureAtEachStepUndoesInReverse/wordpress_cache_setting
+--- PASS: TestFailureAtEachStepUndoesInReverse (0.11s)
+    --- PASS: TestFailureAtEachStepUndoesInReverse/account (0.00s)
+    --- PASS: TestFailureAtEachStepUndoesInReverse/web (0.02s)
+    --- PASS: TestFailureAtEachStepUndoesInReverse/database_user (0.02s)
+    --- PASS: TestFailureAtEachStepUndoesInReverse/database_grant (0.02s)
+    --- PASS: TestFailureAtEachStepUndoesInReverse/wordpress (0.03s)
+    --- PASS: TestFailureAtEachStepUndoesInReverse/wordpress_cache_setting (0.01s)
+=== RUN   TestUndoFailureIsRecorded
+--- PASS: TestUndoFailureIsRecorded (0.02s)
+=== RUN   TestTimeLimitStopsTheJobAndStillUndoes
+--- PASS: TestTimeLimitStopsTheJobAndStillUndoes (0.06s)
+=== RUN   TestTimeLimitAtTheAccountStepSaysToCheckAccounts
+--- PASS: TestTimeLimitAtTheAccountStepSaysToCheckAccounts (0.12s)
+=== RUN   TestSlowBrokerStepsGetTheirMinimumWait
+--- PASS: TestSlowBrokerStepsGetTheirMinimumWait (0.23s)
+=== RUN   TestUndoUsesTheAccountsCurrentRevision
+--- PASS: TestUndoUsesTheAccountsCurrentRevision (0.02s)
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord/account
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord/web
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord/web_rejected
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord/install_broker_error
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord/install_step_name
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord/undo_account
+=== RUN   TestEchoedPasswordsNeverReachTheJobRecord/undo_database
+--- PASS: TestEchoedPasswordsNeverReachTheJobRecord (0.06s)
+    --- PASS: TestEchoedPasswordsNeverReachTheJobRecord/account (0.00s)
+    --- PASS: TestEchoedPasswordsNeverReachTheJobRecord/web (0.00s)
+    --- PASS: TestEchoedPasswordsNeverReachTheJobRecord/web_rejected (0.01s)
+    --- PASS: TestEchoedPasswordsNeverReachTheJobRecord/install_broker_error (0.01s)
+    --- PASS: TestEchoedPasswordsNeverReachTheJobRecord/install_step_name (0.01s)
+    --- PASS: TestEchoedPasswordsNeverReachTheJobRecord/undo_account (0.01s)
+    --- PASS: TestEchoedPasswordsNeverReachTheJobRecord/undo_database (0.01s)
+=== RUN   TestUnusableJobFileIsSetAside
+--- PASS: TestUnusableJobFileIsSetAside (0.01s)
+=== RUN   TestExistingDatabaseIsNeitherReusedNorRemoved
+--- PASS: TestExistingDatabaseIsNeitherReusedNorRemoved (0.02s)
+=== RUN   TestUnregisteredDatabaseOrUserIsNeverDropped
+--- PASS: TestUnregisteredDatabaseOrUserIsNeverDropped (0.05s)
+=== RUN   TestUnrecordedDatabaseOrUserIsUndone
+--- PASS: TestUnrecordedDatabaseOrUserIsUndone (0.02s)
+=== RUN   TestRestartTurnsRunningJobsIntoFailed
+--- PASS: TestRestartTurnsRunningJobsIntoFailed (0.01s)
+=== RUN   TestOneRunningJobAtATime
+--- PASS: TestOneRunningJobAtATime (0.01s)
+=== RUN   TestStartRefusals
+--- PASS: TestStartRefusals (0.01s)
+=== RUN   TestStoredJobsHoldNoSecrets
+--- PASS: TestStoredJobsHoldNoSecrets (0.04s)
+=== RUN   TestStoreKeepsTheNewest50
+--- PASS: TestStoreKeepsTheNewest50 (0.12s)
+PASS
+ok  	sifruno/internal/wizard	5.405s
+exit=0

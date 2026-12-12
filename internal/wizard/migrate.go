@@ -1375,33 +1375,38 @@ func (j *run) undoMigration(ctx context.Context) (left, notes []string) {
 
 // VerifyMigration runs the comparison again, in the background.
 func (r *Runner) VerifyMigration(ctx context.Context, id, actor string) (Job, error) {
-	job, err := r.migrationJob(id, actor)
+	job, err := r.changeMigration(id, actor, func(job *Job) error {
+		m := job.Migration
+		if m.Verify != nil && m.Verify.Running {
+			return refuse(ErrConflict, "The comparison is running already. Wait for it to finish.")
+		}
+		if m.Gate == GateReady {
+			return refuse(ErrConflict, "This website is marked ready; DNS may point here already, so the old site cannot be compared any more.")
+		}
+		m.Verify = &VerifySummary{Running: true, Problems: []string{}, Lines: []string{}}
+		addActivity(m, actor, "Asked to compare the copy with the old site again.")
+		return nil
+	})
 	if err != nil {
 		return Job{}, err
 	}
-	m := job.Migration
-	if m.Verify != nil && m.Verify.Running {
-		return Job{}, refuse(ErrConflict, "The comparison is running already. Wait for it to finish.")
-	}
-	if m.Gate == GateReady {
-		return Job{}, refuse(ErrConflict, "This website is marked ready; DNS may point here already, so the old site cannot be compared any more.")
-	}
-	m.Verify = &VerifySummary{Running: true, Problems: []string{}, Lines: []string{}}
-	addActivity(m, actor, "Asked to compare the copy with the old site again.")
-	r.save(job)
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
 		summary := r.runVerify(context.WithoutCancel(ctx), job)
-		latest, ok := r.store.Get(id)
-		if !ok || latest.Migration == nil {
-			return
-		}
-		latest.Migration.Verify = &summary
-		latest.Migration.Gate = gateFor(latest.Migration)
-		addActivity(latest.Migration, actor, "The comparison finished: "+summary.Verdict)
-		latest.UpdatedAt = timestamp(time.Now())
-		r.save(latest)
+		// The move's run had ended before this comparison was asked for,
+		// so the record is changed in one step (see changeMigration). A
+		// job the store no longer holds is left alone.
+		_, _ = r.store.update(id, func(latest *Job) error {
+			if latest.Migration == nil {
+				return errNoJob
+			}
+			latest.Migration.Verify = &summary
+			latest.Migration.Gate = gateFor(latest.Migration)
+			addActivity(latest.Migration, actor, "The comparison finished: "+summary.Verdict)
+			latest.UpdatedAt = timestamp(time.Now())
+			return nil
+		})
 	}()
 	return job, nil
 }
@@ -1409,58 +1414,57 @@ func (r *Runner) VerifyMigration(ctx context.Context, id, actor string) (Job, er
 // AcceptMigration records that a person accepts the red lines and opens
 // the gate, with the reason in the activity log.
 func (r *Runner) AcceptMigration(ctx context.Context, id, reason, actor string) (Job, error) {
-	job, err := r.migrationJob(id, actor)
-	if err != nil {
-		return Job{}, err
-	}
-	m := job.Migration
 	reason = strings.TrimSpace(reason)
-	switch {
-	case !validText(reason, 500):
-		return Job{}, refuse(ErrInvalid, "Write why you accept the red lines, in 1 to 500 characters.")
-	case m.Verify == nil || m.Verify.Running:
-		return Job{}, refuse(ErrConflict, "Wait for the comparison to finish first.")
-	case !m.Verify.Ran:
-		return Job{}, refuse(ErrConflict, "The comparison did not run, so there is nothing to accept yet. Compare again.")
-	case m.Gate != GateClosed:
-		return Job{}, refuse(ErrConflict, "Nothing is waiting for acceptance: the gate is %s.", m.Gate)
-	}
-	now := timestamp(time.Now())
-	m.Accepted = &Acceptance{Actor: actor, At: now, Reason: clip(reason)}
-	m.Gate = GateAccepted
-	addActivity(m, actor, "Accepted the red lines and opened the cutover gate: "+reason)
-	job.UpdatedAt = now
-	r.save(job)
-	return job, nil
+	return r.changeMigration(id, actor, func(job *Job) error {
+		m := job.Migration
+		switch {
+		case !validText(reason, 500):
+			return refuse(ErrInvalid, "Write why you accept the red lines, in 1 to 500 characters.")
+		case m.Verify == nil || m.Verify.Running:
+			return refuse(ErrConflict, "Wait for the comparison to finish first.")
+		case !m.Verify.Ran:
+			return refuse(ErrConflict, "The comparison did not run, so there is nothing to accept yet. Compare again.")
+		case m.Gate != GateClosed:
+			return refuse(ErrConflict, "Nothing is waiting for acceptance: the gate is %s.", m.Gate)
+		}
+		now := timestamp(time.Now())
+		m.Accepted = &Acceptance{Actor: actor, At: now, Reason: clip(reason)}
+		m.Gate = GateAccepted
+		addActivity(m, actor, "Accepted the red lines and opened the cutover gate: "+reason)
+		job.UpdatedAt = now
+		return nil
+	})
 }
 
 // ReadyMigration is v1's cutover: the site is marked ready and the job
 // names the DNS records to point here. Nothing changes in DNS or mail.
 func (r *Runner) ReadyMigration(ctx context.Context, id, actor string) (Job, error) {
-	job, err := r.migrationJob(id, actor)
-	if err != nil {
-		return Job{}, err
-	}
-	m := job.Migration
-	if m.Gate != GateOpen && m.Gate != GateAccepted {
-		return Job{}, refuse(ErrConflict, "The cutover gate is %s. Fix what the comparison found and compare again, or accept the red lines with a reason.", m.Gate)
-	}
-	if ip := net.ParseIP(m.Address); ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
-		return Job{}, refuse(ErrUnavailable, "This server's public address is not set, so the panel cannot name the DNS records. Start the panel with --dns-ip set to it, then mark the website ready again.")
-	}
-	m.Gate = GateReady
-	// www.<domain> only when the old site answered for it, and never
-	// www.www.<domain>.
-	m.DNS = []DNSRecord{{Name: job.Domain, Type: dnsType(m.Address), Value: m.Address}}
-	names := job.Domain
-	if m.WWW && !strings.HasPrefix(job.Domain, "www.") {
-		m.DNS = append(m.DNS, DNSRecord{Name: "www." + job.Domain, Type: dnsType(m.Address), Value: m.Address})
-		names += " and www." + job.Domain
-	}
-	addActivity(m, actor, "Marked the website ready for cutover. Point "+names+" at "+m.Address+" after checking where the domain's MX record points, so that email keeps arriving.")
-	job.UpdatedAt = timestamp(time.Now())
-	r.save(job)
-	return job, nil
+	return r.changeMigration(id, actor, func(job *Job) error {
+		m := job.Migration
+		// A comparison that is running decides the gate when it ends, and
+		// a gate marked ready stays ready whatever that comparison finds.
+		if m.Verify != nil && m.Verify.Running {
+			return refuse(ErrConflict, "The comparison is running, so the website was not marked ready: what it finds decides whether the cutover gate stays open. Wait for it to finish, then mark the website ready.")
+		}
+		if m.Gate != GateOpen && m.Gate != GateAccepted {
+			return refuse(ErrConflict, "The cutover gate is %s. Fix what the comparison found and compare again, or accept the red lines with a reason.", m.Gate)
+		}
+		if ip := net.ParseIP(m.Address); ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+			return refuse(ErrUnavailable, "This server's public address is not set, so the panel cannot name the DNS records. Start the panel with --dns-ip set to it, then mark the website ready again.")
+		}
+		m.Gate = GateReady
+		// www.<domain> only when the old site answered for it, and never
+		// www.www.<domain>.
+		m.DNS = []DNSRecord{{Name: job.Domain, Type: dnsType(m.Address), Value: m.Address}}
+		names := job.Domain
+		if m.WWW && !strings.HasPrefix(job.Domain, "www.") {
+			m.DNS = append(m.DNS, DNSRecord{Name: "www." + job.Domain, Type: dnsType(m.Address), Value: m.Address})
+			names += " and www." + job.Domain
+		}
+		addActivity(m, actor, "Marked the website ready for cutover. Point "+names+" at "+m.Address+" after checking where the domain's MX record points, so that email keeps arriving.")
+		job.UpdatedAt = timestamp(time.Now())
+		return nil
+	})
 }
 
 func dnsType(address string) string {
@@ -1470,19 +1474,57 @@ func dnsType(address string) string {
 	return "A"
 }
 
-func (r *Runner) migrationJob(id, actor string) (Job, error) {
+// Who writes a move's record, and when.
+//
+// The move's run (executeMigration) keeps its own copy of the job and
+// saves the whole copy at every step (run.touch, Runner.save), from
+// StartMigration until it ends. It owns the steps, State, Error, Result,
+// Domain and Username, and in Migration what it learns and decides: the
+// plan's facts, Databases, DatabaseUsers, Tables, Notes, Converted,
+// Probes, Certificate, ClientAddress, KeyRemoved, its own comparison in
+// Verify, the Gate that comparison opens or keeps closed (gateFor), and
+// its rows in Activity. It saves "succeeded" before its last two steps,
+// the comparison and the key's removal, so a record that reads succeeded
+// can still have a live run behind it.
+//
+// A person's actions (Compare again, Accept, Mark ready) own, but only
+// once the run has ended: Verify while Compare again runs and when it
+// ends, Gate when they accept or mark ready, Accepted, DNS, their rows in
+// Activity, and UpdatedAt. While the run is live they are refused, since
+// its next save would write its older copy over them. After it has ended,
+// each reads, checks and changes the stored record in one step under the
+// store's lock (Store.update), so two of them, or one of them and a site
+// delete, never drop each other's change.
+//
+// A site delete (remove.go) owns RemovedAt and DeleteRevision at any time;
+// the run's save keeps them (Store.putRun).
+
+// changeMigration applies change to the stored record of the move id once
+// the move has copied the website and its run has ended, in one step under
+// the store's lock. change's error is the answer, and nothing is changed.
+func (r *Runner) changeMigration(id, actor string, change func(*Job) error) (Job, error) {
 	if r.migrationOptions() == nil {
 		return Job{}, refuse(ErrUnavailable, "Moving websites is not set up on this server.")
 	}
 	if !ValidID(id) || !validText(actor, 120) {
 		return Job{}, refuse(ErrInvalid, "That migration was not found.")
 	}
-	job, ok := r.store.Get(id)
-	if !ok || job.Kind != KindMigration || job.Migration == nil {
+	// Asked before the record is read: once the run has ended it writes
+	// the record no more, so the read below sees its last save.
+	if r.live(id) {
+		return Job{}, refuse(ErrConflict, "The move is still running its own steps, so nothing was changed: it compares the copy itself, and it writes this record until its last step has ended. Wait until every step has ended, then try again.")
+	}
+	job, err := r.store.update(id, func(job *Job) error {
+		if job.Kind != KindMigration || job.Migration == nil {
+			return errNoJob
+		}
+		if job.State != StateSucceeded || job.RemovedAt != "" {
+			return refuse(ErrConflict, "This migration did not finish its copy, or its website was removed.")
+		}
+		return change(job)
+	})
+	if errors.Is(err, errNoJob) {
 		return Job{}, refuse(ErrNotFound, "That migration was not found. The panel keeps the newest 50 jobs.")
 	}
-	if job.State != StateSucceeded || job.RemovedAt != "" {
-		return Job{}, refuse(ErrConflict, "This migration did not finish its copy, or its website was removed.")
-	}
-	return job, nil
+	return job, err
 }

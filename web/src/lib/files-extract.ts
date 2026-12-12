@@ -47,6 +47,10 @@ export const extractTo = (folder: string, choice: ExtractChoice, name: string) =
 
 export const extractButton = (choice: ExtractChoice) => choice === "new" ? "Extract into the new folder" : "Extract here";
 
+// The dialog's option to replace files of the same name, by the label the
+// line after a partial extract names it with.
+export const extractReplaceLabel = "Replace files that are already there";
+
 // What the dialog says before anything is sent.
 export const extractRules = "Links and devices in the archive are never extracted, and an archive with a name that would land outside the folder is refused whole. If the extract is refused or fails, nothing is kept: the files are unpacked out of sight first and put in place at the end.";
 
@@ -75,6 +79,8 @@ export function extractSummary(r: ExtractResult, format: (n: number) => string =
   if (r.special > 0) parts.push(`${plural(r.special, "device or pipe", "devices or pipes", format)} ${were(r.special)} not extracted.`);
   if (r.unusable > 0) parts.push(`${plural(r.unusable, "name", "names", format)} the file manager cannot show ${were(r.unusable)} not extracted; use SFTP for ${r.unusable === 1 ? "it" : "them"}.`);
   if (r.not_placed > 0) parts.push(`${plural(r.not_placed, "file or folder", "files or folders", format)} ${were(r.not_placed)} not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now.`);
-  if (r.denied > 0) parts.push(`${plural(r.denied, "file or folder", "files or folders", format)} ${were(r.denied)} not put in place because the website's own permissions no longer allow adding files to the folder ${r.denied === 1 ? "it goes" : "they go"} in. Change that folder's permissions in the file manager, then extract again.`);
+  // What this extract did put in place is there now: extracting again
+  // without replacing would stop at it.
+  if (r.denied > 0) parts.push(`${plural(r.denied, "file or folder", "files or folders", format)} ${were(r.denied)} not put in place because the website's own permissions no longer allow adding files to the folder ${r.denied === 1 ? "it goes" : "they go"} in. Change that folder's permissions in the file manager, then extract into the same folder again with “${extractReplaceLabel}” ticked.`);
   return parts.join(" ");
 }

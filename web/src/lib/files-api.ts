@@ -303,7 +303,8 @@ export function parseFileText(v: unknown, path: string): FileText | undefined {
 // entries of the archive that were not extracted; not_placed are files and
 // folders the extract wrote but did not put in place because the folder
 // changed meanwhile, and denied those the website's own permissions kept out
-// of their folder (both were removed).
+// of their folder (both were removed; an empty hidden .sifruno-<random>.tmp
+// folder can stay in a folder to extract into made read-only meanwhile).
 export interface ExtractResult {
   path: string; new_folder: boolean; files: number; folders: number; replaced: number; bytes: number;
   links: number; special: number; unusable: number; not_placed: number; denied: number;

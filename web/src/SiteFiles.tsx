@@ -21,7 +21,7 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { actionsFor, checkMove, checkName, checkText, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
-import { canExtract, extractButton, extractRoute, extractRules, extractSummary, extractTo, newFolderName, newFolderTaken } from "@/lib/files-extract";
+import { canExtract, extractButton, extractReplaceLabel, extractRoute, extractRules, extractSummary, extractTo, newFolderName, newFolderTaken } from "@/lib/files-extract";
 import type { ExtractChoice } from "@/lib/files-extract";
 import { filterEntries, findActive, findAnnouncement, findCountText, findHint } from "@/lib/files-find";
 import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
@@ -952,7 +952,7 @@ function ExtractForm({ accountId, entry, folder, taken, onBusy, onDone, onCancel
       : <Field orientation="horizontal">
         <Checkbox id={`${id}-overwrite`} checked={overwrite} disabled={busy} onCheckedChange={(checked) => setOverwrite(checked)} data-testid="extract-overwrite" />
         <FieldContent>
-          <FieldLabel htmlFor={`${id}-overwrite`}>Replace files that are already there</FieldLabel>
+          <FieldLabel htmlFor={`${id}-overwrite`}>{extractReplaceLabel}</FieldLabel>
           <FieldDescription className="text-start">Without it, a file of the same name stops the extract before anything is written. A replaced file keeps its permissions.</FieldDescription>
         </FieldContent>
       </Field>}

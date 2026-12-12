@@ -1136,7 +1136,8 @@ type SiteConversion struct {
 	ErrorPages []ErrorPage `json:"error_pages,omitempty"`
 	// PHPSettings are the root .htaccess's converted php_value and
 	// php_flag lines, each setting once, its last line winning
-	// (phpsettings.go).
+	// (phpsettings.go). A move from another server keeps only those its
+	// old server applied (RootLines).
 	PHPSettings []PHPSetting `json:"php_settings,omitempty"`
 	// PHPFolders are the PHP settings the old server gave single folders
 	// below the document root (FolderPHP), sorted by path. A move from
@@ -1149,6 +1150,13 @@ type SiteConversion struct {
 	// PHPFolders (sitesource HtaccessFolderPHP), and every move names the
 	// others in its plan; ConvertSite carries none.
 	FolderLines []FolderPHPLine `json:"-"`
+	// RootLines are the root .htaccess's php_value and php_flag lines
+	// that PHPSettings carries, in file order, each with its <IfModule>
+	// sections (Path "/"). A move from another server judges them as the
+	// old server's Apache read them and rebuilds PHPSettings from those
+	// its PHP applied (sitesource HtaccessRootPHP, RootPHPSettings);
+	// ConvertSite and a move from cPanel carry PHPSettings as they are.
+	RootLines []FolderPHPLine `json:"-"`
 }
 
 // MaxSiteRedirects bounds the redirects a site's root .htaccess converts;
@@ -1265,6 +1273,8 @@ func ConvertSite(site SiteResult) SiteConversion {
 				}
 			case g.ErrorPage != nil:
 				pages[g.ErrorPage.Status] = *g.ErrorPage
+			case g.FolderPHP != nil && g.FolderPHP.Path == "/":
+				out.RootLines = append(out.RootLines, *g.FolderPHP)
 			case g.FolderPHP != nil:
 				out.FolderLines = append(out.FolderLines, *g.FolderPHP)
 			}
@@ -1286,7 +1296,7 @@ func ConvertSite(site SiteResult) SiteConversion {
 	sort.Slice(out.Rules, func(i, j int) bool { return out.Rules[i].Path < out.Rules[j].Path })
 	out.Native = len(out.Refused) == 0
 	if !out.Native {
-		out.Rules, out.Redirects, out.ErrorPages, out.PHPSettings, out.FolderLines = []FolderRule{}, nil, nil, nil, nil
+		out.Rules, out.Redirects, out.ErrorPages, out.PHPSettings, out.FolderLines, out.RootLines = []FolderRule{}, nil, nil, nil, nil, nil
 	}
 	return out
 }

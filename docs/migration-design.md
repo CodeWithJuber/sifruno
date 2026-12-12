@@ -155,7 +155,8 @@ certificate. OpenLiteSpeed reads a site's `.htaccess` rewrite rules itself.
   another Linux server also carries nginx's `fastcgi_param PHP_VALUE` and,
   for PHP-FPM, the document root's `.user.ini` (PHP settings, "From another
   Linux server"), and a folder's `.htaccess` lines for that folder where
-  the old server's mod_php applied them.
+  the old server's mod_php applied them; it carries the root `.htaccess`'s
+  lines only where that mod_php applied them too.
 
 ## PHP settings
 
@@ -231,7 +232,11 @@ an access rule. A folder's `.htaccess` lines where the root's would
 convert are the folder's (`Finding.FolderPHP`, gathered into
 `SiteConversion.FolderLines`): the site stays Native for them, and the
 move decides from the old server's PHP whether they carry for the folder
-("PHP settings for single folders" below).
+("PHP settings for single folders" below). The root's lines that convert
+are kept as lines too, with their `<IfModule>` sections
+(`SiteConversion.RootLines`): a move from cPanel carries them all, as
+before, and a move from another Linux server only those its old server's
+PHP applied (below).
 
 **Limits the server keeps:** `memory_limit` is written no larger than
 the account's memory, the address space each of its lsphp processes gets
@@ -372,9 +377,48 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
     as read, as the scan takes them, and the plan says once for each file
     that whether Apache read it is not known.
 
+  The root `.htaccess`'s `php_value` and `php_flag` lines are judged by
+  the same code on a move from another Linux server
+  (`sitesource.HtaccessRootPHP`, 2026-12-12), for the website instead of
+  a folder: the `AllowOverride` lines that held for the document root
+  decide whether Apache read the file and let it hold the lines, the
+  `<IfModule>` sections and the PHP that ran the site decide whether they
+  applied, and `htaccess.RootPHPSettings` makes the site's settings from
+  the lines that applied, the later line winning. So under PHP-FPM, inside
+  an `<IfModule mod_php7.c>` on a PHP 8 server, or where `AllowOverride
+  None` held for the document root, the lines did nothing, carry nothing,
+  and the plan says why; where `AllowOverride` did not allow them
+  (`FileInfo` alone, or no `AllowOverride` line at all), or no loaded
+  module reads them, Apache answered every request for the website with
+  500, and the plan warns of it (with `Nonfatal`, Apache skipped the line,
+  and the plan says so). A top-level line and a later one for the same
+  setting inside `<IfModule mod_php7.c>` carry the top-level one on PHP 8,
+  as Apache applied it. Under mod_php the merge stays the virtual host's
+  lines, then the root `.htaccess`'s, then the folders'.
+
+  Two cases differ from a folder's on purpose. The root `.htaccess`'s
+  lines have always been carried, while a folder's were not before
+  2026-12-11, so where the move cannot tell whether a root line applied it
+  keeps carrying the line as written and says it cannot tell, rather than
+  drop a setting a mod_php site relied on: an Apache site whose PHP handler
+  it does not know (no `proxy:` handler, nothing that shows mod_php, as
+  when it did not read the main server's configuration) carries the lines
+  with one note per file; a line inside an `<IfModule>` it cannot decide
+  (Apache's list of loaded modules not read, or a module it cannot tell)
+  carries with a note. Where it cannot tell whether Apache read the file
+  (the main server's configuration not read, a `<Directory>` path with
+  `[`, an `<IfDefine>`, virtual hosts that disagree), the lines carry as
+  read with a note, as a folder's do. An OpenLiteSpeed site's root lines
+  carry nothing, each setting a note, as before, and nginx reads no
+  `.htaccess` (the move leaves the files out). A root `.htaccess` that
+  holds only PHP lines is no longer an `UnreadHtaccess` warning when
+  Apache never read it: the note on its lines says so.
+
   Seen on Apache 2.4.58 with mod_php 8.3.6, and with PHP-FPM 8.3.6 behind
   `proxy_fcgi` and no PHP module (2026-12-11); `AllowOverride` and
-  `AllowOverrideList` on Apache 2.4.58 with mod_php 8.3.6 (2026-12-12).
+  `AllowOverrideList` on Apache 2.4.58 with mod_php 8.3.6 (2026-12-12);
+  the root `.htaccess`'s lines on Apache 2.4.58 with mod_php 8.3.6 and
+  with PHP-FPM 8.3.6 (2026-12-12).
 
   Seen on:
   - Apache 2.4.58 with mod_php 8.3.6;
@@ -502,7 +546,12 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
 
 For one name, the later wins, in PHP-FPM's order:
 
-1. the root `.htaccess`;
+1. the root `.htaccess`, only where the move cannot tell which PHP ran the
+   site (an Apache site whose handler it does not know): PHP-FPM reads no
+   `.htaccess`, so where the old server's Apache handed PHP to PHP-FPM
+   its lines did nothing, carry nothing, and the plan names them, or warns
+   where Apache, with no PHP module loaded, answered the website with 500
+   ("Invalid command 'php_value'"; `sitesource.HtaccessRootPHP`);
 2. the pool, when a worker starts (`fpm_php_apply_defines`);
 3. `PHP_VALUE`, at the start of each request (`init_request_info`), which
    also goes over a `php_admin` line: it changes the value and leaves the
@@ -1197,13 +1246,17 @@ read the site's PHP handler yet (whmapi1 `php_get_vhost_versions` gives
 `php_fpm` for each virtual host, and `php_get_handlers` the handler of
 each PHP version), and names each file in the plan; it takes every
 `.htaccess` as read, since it does not read Apache's `AllowOverride`
-either. A move from another Linux server reads `AllowOverride` for a
-folder's `.htaccess` PHP lines only. It still carries the other rules of a
-file Apache never read, with a warning, and the PHP lines of a root
-`.htaccess` Apache never read, with the same warning, and it does not yet
-judge whether `AllowOverride` let a file hold its other rules: a
-`RewriteRule` under `AllowOverride AuthConfig` made Apache answer the
-folder with 500.
+either, and carries the root `.htaccess`'s PHP lines as written. A move
+from another Linux server reads `AllowOverride` for the `.htaccess` PHP
+lines only, a folder's and the root's. It still carries the other rules
+of a file Apache never read, with a warning, and it does not yet judge
+whether `AllowOverride` let a file hold its other rules: a `RewriteRule`
+under `AllowOverride AuthConfig` made Apache answer the folder with 500.
+Where it cannot tell whether a root `.htaccess` PHP line applied (the main
+server's configuration not read, a PHP handler it does not know, an
+`<IfModule>` it cannot decide), it carries the line as written with a
+note, as before, rather than drop a setting the site relied on; a folder's
+line is not carried then.
 
 ## Not in this design yet
 

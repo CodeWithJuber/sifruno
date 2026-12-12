@@ -695,6 +695,17 @@ Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. Three private Ap
 
 96 checks passed, none failed, and the tests caught 21 of 21 mutations. Not run: AlmaLinux 9, a website moved end to end, and lines other than PHP's that `AllowOverride` did not allow. The script, the test and the transcript: [move-htaccess-allowoverride/](move-htaccess-allowoverride/).
 
+## A move from another Linux server: the root `.htaccess`'s PHP lines
+
+Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. Four private Apache 2.4.58 configurations ran on loopback: mod_php 8.3 with one virtual host per case; mod_php with no `AllowOverride` line at all; mod_php loaded while PHP-FPM ran the website's PHP; and PHP-FPM with no PHP module. A page in each website printed the PHP handler and what PHP applied, and the move's code read the same files.
+
+- A root `php_value` that mod_php applied carries, as before.
+- One that did nothing (under PHP-FPM, inside `<IfModule mod_php7.c>` on PHP 8, under `AllowOverride None`, or skipped with `Nonfatal=Override`) no longer carries, and the plan says why.
+- Where Apache answered 500 because of the line ("not allowed here", or "Invalid command" with no PHP module), the plan warns.
+- Where Sifruno cannot tell, the line carries as read, with a note: the one case where the copy can differ from what the website ran with.
+
+40 checks passed, none failed, and the tests caught 17 of 17 mutations. Not run: AlmaLinux 9, RHEL's httpd, and a website moved end to end. The script, the test and the transcript: [move-root-htaccess-php/](move-root-htaccess-php/).
+
 ## A database dump is loaded as utf8mb4
 
 A throwaway MariaDB 10.11.14 on a private socket, 2026-12-11, no broker and no dev VM: three small dumps loaded with the broker's import arguments before and after `--default-character-set=utf8mb4` was added. A dump with no `SET NAMES` line and an emoji stopped with `ERROR 1366 Incorrect string value` before and loads after; a dump that names utf8mb4 or latin1 stores the same bytes both times. 6 PASS, 0 FAIL. Not run: AlmaLinux 9's MariaDB, and a restore or a move through the broker. The script, its transcript and the notes: [import-charset/](import-charset/).

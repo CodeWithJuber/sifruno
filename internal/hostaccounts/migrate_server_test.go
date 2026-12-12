@@ -467,13 +467,26 @@ func TestServerPHPSettingsLayAsPHPFPMAppliesThem(t *testing.T) {
 	}) {
 		t.Fatalf("PHP_VALUE's firewall is not a warning: %+v", conv.Warnings)
 	}
-	// An Apache site whose handler names PHP-FPM: the root .htaccess first.
+	// An Apache site whose PHP package is PHP-FPM's but whose handler
+	// Sifruno did not read: the root .htaccess first, carried as written
+	// as it always was, and one note says whether PHP applied it is not
+	// known (sitesource.HtaccessRootPHP).
 	both := scannedSite(t, map[string]string{".htaccess": "php_value max_input_vars 2000\nphp_value memory_limit 128M\n", ".user.ini": "memory_limit = 512M\n"})
 	conv = htaccess.ConvertSite(both)
-	if items := serverPHPSettings(&conv, both, sitesource.ServerSite{Server: "apache", PHPSource: "php8.2-fpm"}); len(items) != 0 ||
-		!reflect.DeepEqual(conv.PHPSettings, []htaccess.PHPSetting{{File: ".htaccess", Line: 1, Name: "max_input_vars", Value: "2000"}, {File: ".user.ini", Line: 1, Name: "memory_limit", Value: "512M"}}) {
+	items = serverPHPSettings(&conv, both, sitesource.ServerSite{Server: "apache", PHPSource: "php8.2-fpm"})
+	if !reflect.DeepEqual(conv.PHPSettings, []htaccess.PHPSetting{{File: ".htaccess", Line: 1, Name: "max_input_vars", Value: "2000"}, {File: ".user.ini", Line: 1, Name: "memory_limit", Value: "512M"}}) {
 		t.Fatalf("apache with PHP-FPM: %+v %+v", conv.PHPSettings, items)
 	}
+	if len(items) != 1 || items[0].Where != ".htaccess line 1" || items[0].Text != handlerNotKnown(", and 1 more line") {
+		t.Fatalf("apache with PHP-FPM: not carried = %+v", items)
+	}
+}
+
+// handlerNotKnown is the note on a root .htaccess whose PHP lines carry
+// although which PHP ran the website is not known, from a configuration
+// with no AllowOverride line read; more counts its other lines.
+func handlerNotKnown(more string) string {
+	return "The PHP settings in the website's .htaccess (.htaccess line 1" + more + ") are carried as written, but whether the old server's PHP applied them is not known: nothing in the old server's configuration shows whether the website's PHP ran in Apache's mod_php, the one PHP that applies such lines, or in PHP-FPM, which reads no .htaccess file, nor whether its Apache read the file: Sifruno did not read Apache's configuration outside the virtual host. Check the website's PHP settings on the copy before cutover."
 }
 
 // A .user.ini PHP never read does not carry, and the plan says so; a
@@ -485,7 +498,7 @@ func TestServerPHPSettingsOnlyWherePHPFPMReadThem(t *testing.T) {
 	if !reflect.DeepEqual(conv.PHPSettings, []htaccess.PHPSetting{{File: ".htaccess", Line: 1, Name: "memory_limit", Value: "128M"}}) {
 		t.Fatalf("settings = %+v", conv.PHPSettings)
 	}
-	if len(items) != 1 || items[0].Where != ".user.ini" || !strings.Contains(items[0].Text, "names no PHP-FPM for the site, and only PHP-FPM reads that file") {
+	if len(items) != 2 || items[0].Text != handlerNotKnown("") || items[1].Where != ".user.ini" || !strings.Contains(items[1].Text, "names no PHP-FPM for the site, and only PHP-FPM reads that file") {
 		t.Fatalf("not carried = %+v", items)
 	}
 	refused := htaccess.SiteConversion{PHPSettings: []htaccess.PHPSetting{{Name: "memory_limit", Value: "128M"}}}

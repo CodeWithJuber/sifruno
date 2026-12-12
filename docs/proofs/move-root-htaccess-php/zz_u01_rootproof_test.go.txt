@@ -1,0 +1,265 @@
+package hostaccounts
+
+// Temporary proof test for the batch move-root-htaccess-php (u01), laid
+// over the package with `go test -overlay` (run.sh); it is never written
+// into the worktree. It reads what a private Apache 2.4.58 listed (apache2
+// -t -D DUMP_INCLUDES, apache2 -M) and the files it read, with the run's
+// conf folder named /etc/apache2 and its pages below /var/www/u01rhproof,
+// parses them as a move from another server does (sitesource), scans each
+// site's DocumentRoot as the preflight does (htaccess.Scan), runs the
+// move's own serverPHPSettings on the result, and sets what the move made
+// of each site's root .htaccess beside what Apache answered for the site.
+
+import (
+	"encoding/base64"
+	"fmt"
+	"os"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+	"sifruno/internal/sitemodel"
+	"sifruno/internal/sitesource"
+)
+
+func zzRHLive(file string) (status string, values map[string]string) {
+	b, _ := os.ReadFile(file + ".status")
+	status = strings.TrimSpace(string(b))
+	values = map[string]string{}
+	b, err := os.ReadFile(file + ".txt")
+	if err != nil {
+		return status, values
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if name, rest, ok := strings.Cut(l, "="); ok && !strings.ContainsAny(name, " <") {
+			values[name] = strings.Trim(rest, "'")
+		}
+	}
+	return status, values
+}
+
+func TestZZU01RootProof(t *testing.T) {
+	run, www, kase := os.Getenv("PROOF_RUN"), os.Getenv("PROOF_WWW"), os.Getenv("PROOF_CASE")
+	if run == "" || www == "" || kase == "" {
+		t.Skip("PROOF_RUN, PROOF_WWW and PROOF_CASE not set")
+	}
+	conf := run + "/" + kase + "/conf"
+	const vw = "/var/www/u01rhproof"
+	etc := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, conf, "/etc/apache2"), www, vw)
+	}
+	real := func(s string) string { return strings.Replace(s, vw, www, 1) }
+	w := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, www, "W"), vw, "W"), run, "R")
+	}
+	list, err := os.ReadFile(run + "/" + kase + "/includes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modsOut, err := os.ReadFile(run + "/" + kase + "/modules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer strings.Builder
+	texts := map[string]string{}
+	for _, l := range strings.Split(string(list), "\n") {
+		i := strings.Index(l, conf+"/")
+		if i < 0 {
+			continue
+		}
+		file := strings.TrimSpace(l[i:])
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[etc(file)] = etc(string(b))
+		answer.WriteString("== " + etc(file) + "\n" + base64.StdEncoding.EncodeToString([]byte(etc(string(b)))) + "\n")
+	}
+	inc, err := sitesource.ParseApacheIncludes([]byte(etc(string(list))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods := sitesource.ParseApacheModules(modsOut)
+	m, err := sitesource.ParseApacheMainLoaded(inc, []byte(answer.String()), mods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vhostFiles []string
+	for f := range texts {
+		if strings.HasPrefix(f, "/etc/apache2/sites/") {
+			vhostFiles = append(vhostFiles, f)
+		}
+	}
+	sort.Strings(vhostFiles)
+	var apache []sitesource.ApacheSite
+	for _, f := range vhostFiles {
+		sites, err := sitesource.ParseApacheLoaded(f, []byte(texts[f]), mods)
+		if err != nil {
+			t.Fatal(err)
+		}
+		apache = append(apache, sites...)
+	}
+	m.Inherit(apache)
+	servers := sitesource.ServerSites(nil, apache, nil)
+
+	pass, fail := 0, 0
+	check := func(ok bool, what string) {
+		if ok {
+			t.Logf("PASS   %s", w(what))
+			pass++
+			return
+		}
+		t.Logf("FAIL   %s", w(what))
+		fail++
+	}
+	var table []string
+	for _, site := range servers {
+		t.Logf("")
+		t.Logf("=== site %s (%s), DocumentRoot %s", site.Domain, w(site.Where), w(site.DocRoot))
+		t.Logf("site: server %s, mod_php %v, PHPPass %q, refused %d", site.Server, site.PHPValue.ModPHP, w(site.PHPPass), len(site.Refused))
+		report, err := htaccess.Scan(real(site.DocRoot), htaccess.LayoutSingle, htaccess.DefaultLimits())
+		if err != nil || len(report.Sites) != 1 {
+			t.Fatalf("scan: %v %+v", err, report)
+		}
+		scanned := report.Sites[0]
+		conv := htaccess.ConvertSite(scanned)
+		t.Logf("scan: verdict %s, native %v, %d root lines", scanned.Verdict, conv.Native, len(conv.RootLines))
+		items := serverPHPSettings(&conv, scanned, site)
+		for _, c := range migrationMoved(conv) {
+			t.Logf("plan: carried: %s %s: %s", w(c.File), c.Path, c.Rule)
+		}
+		for _, x := range tierWarnings(conv, site.PHPSource) {
+			t.Logf("plan: warning: %s", w(x))
+		}
+		for _, n := range items {
+			t.Logf("plan: not carried [%s] %s: %s", n.Part, w(n.Where), w(n.Text))
+		}
+		host := strings.TrimSuffix(site.Domain, ".test")
+		status, live := zzRHLive(run + "/" + kase + "/live/" + host + "_root")
+		text, _ := os.ReadFile(real(site.DocRoot) + "/.htaccess")
+		const file = ".htaccess"
+		carried := func(name string) (htaccess.PHPSetting, bool) {
+			i := slices.IndexFunc(conv.PHPSettings, func(p htaccess.PHPSetting) bool { return p.File == file && p.Name == name })
+			if i < 0 {
+				return htaccess.PHPSetting{}, false
+			}
+			return conv.PHPSettings[i], true
+		}
+		anyCarried := slices.ContainsFunc(conv.PHPSettings, func(p htaccess.PHPSetting) bool { return p.File == file })
+		warning := func(kind string) bool {
+			return slices.ContainsFunc(conv.Warnings, func(x htaccess.FileWarning) bool {
+				return x.File == file && strings.Contains(x.Directive+" "+x.Reason, kind)
+			})
+		}
+		note := func(kind string) bool {
+			return slices.ContainsFunc(items, func(n sitemodel.Item) bool {
+				return strings.HasPrefix(n.Where, file+" ") && strings.Contains(n.Text, kind)
+			})
+		}
+		var parts []string
+		if anyCarried {
+			var s []string
+			for _, p := range conv.PHPSettings {
+				if p.File == file {
+					s = append(s, fmt.Sprintf("%s %s (line %d)", p.Name, p.Value, p.Line))
+				}
+			}
+			parts = append(parts, "carries "+strings.Join(s, ", "))
+		}
+		for _, k := range [][2]string{
+			{"not allowed here", "warning: 500 not allowed here"},
+			{"Invalid command", "warning: 500 Invalid command"},
+		} {
+			if warning(k[0]) {
+				parts = append(parts, k[1])
+			}
+		}
+		for _, k := range [][2]string{
+			{"never read that file", "note: never read, not carried"},
+			{"is not known", "note: not known, carried as read"},
+			{"Nonfatal option", "note: Apache skipped the line (Nonfatal)"},
+			{"PHP-FPM reads no .htaccess", "note: PHP-FPM read no .htaccess"},
+			{"<IfModule mod_php7.c>", "note: inside <IfModule mod_php7.c>, did nothing"},
+			{"php_admin line", "note: locked by the virtual host's php_admin line"},
+		} {
+			if note(k[0]) {
+				parts = append(parts, k[1])
+			}
+		}
+		judge := strings.Join(parts, "; ")
+		if judge == "" {
+			judge = "nothing"
+		}
+		ans := "HTTP " + status
+		if status == "200" {
+			ans += " " + live["sapi"] + " max_input_vars=" + live["max_input_vars"]
+			if live["max_execution_time"] != "30" && live["max_execution_time"] != "0" {
+				ans += " max_execution_time=" + live["max_execution_time"]
+			}
+		} else if b, err := os.ReadFile(run + "/" + kase + "/logs/error.log"); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if strings.Contains(l, real(site.DocRoot)+"/.htaccess") {
+					if i := strings.Index(l, ".htaccess: "); i >= 0 {
+						ans += " (" + l[i+len(".htaccess: "):] + ")"
+					}
+					break
+				}
+			}
+		}
+		table = append(table, fmt.Sprintf("| %s | %s | %s |", site.Domain, ans, judge))
+		unknown := note("is not known")
+		switch {
+		case status == "500":
+			check(warning("not allowed here") || warning("Invalid command"), site.Domain+": live HTTP 500; the plan warns of the root .htaccess (the copy would serve the website)")
+			check(!anyCarried, site.Domain+": nothing of the root .htaccess carries")
+		case status != "200":
+			check(false, site.Domain+": live HTTP "+status)
+		default:
+			eff := map[string]string{}
+			for _, p := range conv.PHPSettings {
+				eff[p.Name] = p.Value
+			}
+			for _, name := range []string{"memory_limit", "max_input_vars", "max_execution_time"} {
+				want := live[name]
+				got, ok := eff[name]
+				if !ok {
+					got = "(not set: php.ini's)"
+				}
+				ini := live[name+"@ini"]
+				builtin := map[string]string{"memory_limit": "128M", "max_input_vars": "1000", "max_execution_time": "30"}[name]
+				same := got == want || !ok && (ini == want || ini == "false" && want == builtin)
+				if unknown && !same {
+					t.Logf("UNKNOWN %s %s: live %s, copy %s: the plan says whether Apache read the root .htaccess is not known, and carries its lines as read (not counted)", site.Domain, name, want, got)
+					continue
+				}
+				check(same, site.Domain+" "+name+": live "+want+", copy "+got)
+			}
+			if strings.Contains(string(text), "php_") && !anyCarried {
+				check(note("") || warning(""), site.Domain+": the root .htaccess carries nothing, and the plan names it")
+			}
+			if unknown {
+				check(anyCarried, site.Domain+": not known: the root .htaccess carries as read, with a note that says so")
+			}
+		}
+		// The case the batch names: a top-level 3001, then 3002 inside
+		// <IfModule mod_php7.c> on PHP 8, where Apache applied 3001.
+		if site.Domain == "both.test" {
+			p, ok := carried("max_input_vars")
+			check(ok && p.Value == "3001" && p.Line == 1 && live["max_input_vars"] == "3001", "both.test: Apache applied 3001 (line 1); the copy carries "+p.Value+" from line "+fmt.Sprint(p.Line))
+			check(note("<IfModule mod_php7.c>"), "both.test: the plan names line 3 (3002) as inside <IfModule mod_php7.c>, which did nothing")
+		}
+	}
+	t.Logf("")
+	t.Logf("| site | Apache 2.4.58 answered | the move's plan for the root .htaccess |")
+	t.Logf("|---|---|---|")
+	for _, r := range table {
+		t.Logf("%s", r)
+	}
+	t.Logf("")
+	t.Logf("checks: %d passed, %d failed", pass, fail)
+	if fail > 0 {
+		t.Fail()
+	}
+}

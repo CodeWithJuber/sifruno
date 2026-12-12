@@ -2,8 +2,10 @@ package hostaccounts
 
 import (
 	"context"
+	"encoding/base64"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,6 +32,12 @@ func modPHPSite(t *testing.T, lines ...string) sitesource.ServerSite {
 	}
 	return site
 }
+
+// rootNotKnown is the note on a root .htaccess whose PHP lines carry
+// although whether Apache read the file is not known: modPHPSite and
+// loadedSite read no configuration outside the virtual host, so no
+// AllowOverride line (sitesource.HtaccessRootPHP).
+const rootNotKnown = "php .htaccess line 1: Whether the old server's Apache read the website's .htaccess (.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host. Sifruno carries its PHP settings as written: check the website's pages on the copy before cutover."
 
 func notesText(list []sitemodel.Item) string {
 	var lines []string
@@ -64,6 +72,7 @@ func TestModPHPSettingsLieUnderTheRootHtaccess(t *testing.T) {
 	notes := notesText(items)
 	for _, line := range []string{
 		"info " + modPHPConf + " line 1: The website's PHP ran in Apache's mod_php on the old server",
+		rootNotKnown,
 		"php .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (" + modPHPConf + " line 5), which a .htaccess line cannot change, so the line did nothing there.",
 		"php /etc/php-fpm.d/www.conf [www]: The PHP-FPM pool /etc/php-fpm.d/www.conf [www] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.",
 		"php .user.ini: The website's .user.ini sets PHP settings, but the old server ran the website's PHP in Apache's mod_php, which does not read that file, so they did nothing there and are not carried.",
@@ -72,7 +81,7 @@ func TestModPHPSettingsLieUnderTheRootHtaccess(t *testing.T) {
 			t.Errorf("not carried lacks %q:\n%s", line, notes)
 		}
 	}
-	if len(items) != 4 {
+	if len(items) != 5 {
 		t.Errorf("%d items:\n%s", len(items), notes)
 	}
 	for _, s := range conv.PHPSettings {
@@ -118,7 +127,7 @@ func TestModPHPLocksFollowTheLineThatWon(t *testing.T) {
 	if want := []htaccess.PHPSetting{{File: ".htaccess", Line: 2, Name: "upload_max_filesize", Value: "99M"}}; !reflect.DeepEqual(conv.PHPSettings, want) {
 		t.Fatalf("settings\n%+v\nwant\n%+v", conv.PHPSettings, want)
 	}
-	if notes := notesText(items); len(items) != 2 || !strings.Contains(notes, "php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line ("+modPHPConf+" line 4)") {
+	if notes := notesText(items); len(items) != 3 || !strings.Contains(notes, rootNotKnown) || !strings.Contains(notes, "php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line ("+modPHPConf+" line 4)") {
 		t.Fatalf("not carried:\n%s", notes)
 	}
 	// The site's own notes name both virtual host lines that do not carry.
@@ -256,9 +265,9 @@ func TestModPHPFolderHtaccessCarries(t *testing.T) {
 		}
 	}
 	// loadedSite reads no configuration outside the virtual host, so
-	// whether Apache read the file (AllowOverride) is not known, and one
-	// note says so.
-	if len(items) != 4 || !strings.Contains(notes, "php sub/.htaccess line 1: Whether the old server's Apache read the .htaccess of the folder /sub/ (sub/.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host.") {
+	// whether Apache read each file (AllowOverride) is not known, and one
+	// note says so for each, the root's first.
+	if len(items) != 5 || !strings.Contains(notes, rootNotKnown) || !strings.Contains(notes, "php sub/.htaccess line 1: Whether the old server's Apache read the .htaccess of the folder /sub/ (sub/.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host.") {
 		t.Errorf("%d items:\n%s", len(items), notes)
 	}
 	// The same folder on a server whose module was PHP 7's: its section
@@ -304,5 +313,176 @@ func TestServerPlanCarriesAFoldersHtaccessSettings(t *testing.T) {
 	}
 	if !slices.Contains(plan.Converted, MigrationFolder{File: "wp-admin/.htaccess", Path: "memory_limit", Rule: "PHP setting 256M for the folder /wp-admin/ and the folders below it"}) {
 		t.Errorf("converted %+v", plan.Converted)
+	}
+}
+
+// rootVhostConf and rootPHPConf are the virtual host and mod_php's
+// handler of the Debian server debianRootSite reads.
+const (
+	rootVhostConf = "/etc/apache2/sites/blog.conf"
+	rootPHPConf   = "/etc/apache2/mods-enabled/php8.3.conf"
+)
+
+// debianRootSite is the blog site of a Debian server as a move reads it:
+// apache2.conf with Debian's AllowOverride None for / and /var/www,
+// mod_php's handler when handler, and the virtual host holding body, with
+// Apache's list of loaded modules naming modules.
+func debianRootSite(t *testing.T, body string, handler bool, modules ...string) sitesource.ServerSite {
+	t.Helper()
+	top := "<Directory />\n    AllowOverride None\n    Require all denied\n</Directory>\n<Directory /var/www>\n    AllowOverride None\n    Require all granted\n</Directory>\nIncludeOptional mods-enabled/*.conf\nIncludeOptional sites/*.conf\n"
+	vhost := "<VirtualHost *:80>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n" + body + "</VirtualHost>\n"
+	texts := map[string]string{debianApacheConf: top, rootVhostConf: vhost}
+	list := "Included configuration files:\n  (*) " + debianApacheConf + "\n"
+	if handler {
+		texts[rootPHPConf] = "<FilesMatch \".+\\.ph(?:ar|p|tml)$\">\n    SetHandler application/x-httpd-php\n</FilesMatch>\n"
+		list += "    (9) " + rootPHPConf + "\n"
+	}
+	list += "    (10) " + rootVhostConf + "\n"
+	inc, err := sitesource.ParseApacheIncludes([]byte(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer strings.Builder
+	for _, f := range []string{debianApacheConf, rootPHPConf, rootVhostConf} {
+		if text, ok := texts[f]; ok {
+			answer.WriteString("== " + f + "\n" + base64.StdEncoding.EncodeToString([]byte(text)) + "\n")
+		}
+	}
+	mods := sitesource.ParseApacheModules([]byte("Loaded Modules:\n core_module (static)\n " + strings.Join(modules, " (shared)\n ") + " (shared)\n"))
+	m, err := sitesource.ParseApacheMainLoaded(inc, []byte(answer.String()), mods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites, err := sitesource.ParseApacheLoaded(rootVhostConf, []byte(vhost), mods)
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("%v %+v", err, sites)
+	}
+	m.Inherit(sites)
+	return sitesource.ServerSites(nil, sites, nil)[0]
+}
+
+// A move from another Linux server carries the root .htaccess's php_value
+// line only where the old server's mod_php applied it and its
+// AllowOverride let Apache read it, as Apache 2.4.58 with mod_php 8.3 and
+// PHP-FPM 8.3 did on a running server; otherwise the plan says the line
+// did nothing, or warns that Apache answered the website with 500, and
+// carries nothing from it.
+func TestServerRootHtaccessPHPAsTheOldServerAppliedIt(t *testing.T) {
+	const (
+		all      = "    <Directory /var/www/blog>\n        AllowOverride All\n    </Directory>\n"
+		fileInfo = "    <Directory /var/www/blog>\n        AllowOverride FileInfo\n    </Directory>\n"
+		fpm      = "    <FilesMatch \\.php$>\n        SetHandler \"proxy:unix:/run/php/php8.3-fpm.sock|fcgi://localhost\"\n    </FilesMatch>\n"
+		top      = "php_value max_input_vars 3001\n"
+		inMod7   = "<IfModule mod_php7.c>\n    php_value max_input_vars 3002\n</IfModule>\n"
+	)
+	modPHP := []string{"mpm_prefork_module", "php_module"}
+	for _, tc := range []struct {
+		name, body, htaccess string
+		handler              bool
+		modules              []string
+		// value is what carries for max_input_vars ("" for nothing);
+		// warning and note are a part of the plan's warning and note.
+		value, warning, note string
+	}{
+		{"mod_php, AllowOverride All", all, top, true, modPHP, "3001", "", ""},
+		{"mod_php, 3001 then 3002 in <IfModule mod_php7.c>", all, top + inMod7, true, modPHP, "3001", "", "php .htaccess line 3: The PHP setting max_input_vars in the website's .htaccess (.htaccess line 3) is not carried: it is inside <IfModule mod_php7.c>, which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server."},
+		{"mod_php, the line in <IfModule mod_php7.c>", all, inMod7, true, modPHP, "", "", "is inside <IfModule mod_php7.c>"},
+		{"mod_php, AllowOverride None at the document root", "", top, true, modPHP, "", "", "php .htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (" + debianApacheConf + " line 6) holds for the website's document root, with no AllowOverrideList, so they did nothing there."},
+		{"mod_php, AllowOverride FileInfo", fileInfo, top, true, modPHP, "", "the old server's Apache answered every request for the website with 500 (php_value not allowed here): AllowOverride FileInfo (" + rootVhostConf + " line 5) holds there and does not allow php_value (it needs Options). Its PHP settings are not carried: check the website on the copy before cutover.", ""},
+		{"mod_php, FileInfo Nonfatal=Override", strings.Replace(fileInfo, "FileInfo", "FileInfo Nonfatal=Override", 1), top, true, modPHP, "", "", "and its Nonfatal option made Apache skip such a line, so the line did nothing on the old server."},
+		{"PHP-FPM with mod_php loaded", all + fpm, top, false, []string{"mpm_prefork_module", "php_module", "proxy_module", "proxy_fcgi_module"}, "", "", "php .htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: the website's PHP ran in PHP-FPM on the old server (proxy:unix:/run/php/php8.3-fpm.sock|fcgi://localhost), and PHP-FPM reads no .htaccess file, so they did nothing for the website's PHP there. On the copy the website runs with the PHP settings PHP-FPM gave it, as it did there."},
+		{"PHP-FPM, no PHP module", all + fpm, top, false, []string{"mpm_event_module", "proxy_module", "proxy_fcgi_module"}, "", "answered every request for the website with an error (500, Invalid command)", ""},
+		{"PHP-FPM, no PHP module, the line in <IfModule mod_php7.c>", all + fpm, inMod7, false, []string{"mpm_event_module", "proxy_module", "proxy_fcgi_module"}, "", "", "PHP-FPM reads no .htaccess file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			site := debianRootSite(t, tc.body, tc.handler, tc.modules...)
+			scanned := scannedSite(t, map[string]string{".htaccess": tc.htaccess})
+			conv := htaccess.ConvertSite(scanned)
+			if !conv.Native {
+				t.Fatalf("conversion %+v", conv)
+			}
+			items := serverPHPSettings(&conv, scanned, site)
+			notes := notesText(items)
+			var value string
+			for _, s := range conv.PHPSettings {
+				if s.Name == "max_input_vars" {
+					value = s.Value
+					if s.File != ".htaccess" || s.Line != 1 {
+						t.Errorf("carried from %s line %d", s.File, s.Line)
+					}
+				}
+			}
+			if value != tc.value {
+				t.Errorf("max_input_vars carried %q, want %q\nnotes:\n%s", value, tc.value, notes)
+			}
+			var warnings []string
+			for _, w := range conv.Warnings {
+				warnings = append(warnings, w.File+" line "+strconv.Itoa(w.Line)+": "+w.Reason)
+			}
+			switch got := strings.Join(warnings, "\n"); {
+			case tc.warning == "" && got != "":
+				t.Errorf("warnings:\n%s", got)
+			case tc.warning != "" && (len(warnings) != 1 || !strings.HasPrefix(got, ".htaccess line 1: ") || !strings.Contains(got, tc.warning)):
+				t.Errorf("warnings:\n%s\nwant one with %q", got, tc.warning)
+			}
+			if tc.note != "" && !strings.Contains(notes, tc.note) {
+				t.Errorf("notes lack %q:\n%s", tc.note, notes)
+			}
+			if tc.value != "" && strings.Contains(notes, ".htaccess line 1") {
+				t.Errorf("a note on the carried line:\n%s", notes)
+			}
+		})
+	}
+
+	// nginx reads no .htaccess (a move leaves the files out at the fetch);
+	// an OpenLiteSpeed site's root lines keep their own notes, one for each
+	// setting, as before.
+	scanned := scannedSite(t, map[string]string{".htaccess": top})
+	conv := htaccess.ConvertSite(scanned)
+	items := serverPHPSettings(&conv, scanned, sitesource.ServerSite{Server: "nginx", PHPPass: "unix:/run/php/php8.3-fpm.sock"})
+	if conv.PHPSettings != nil || len(items) != 1 || items[0].Text != "The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: the old server's web server, nginx, does not read .htaccess files, so they did nothing there." {
+		t.Errorf("nginx: %+v %s", conv.PHPSettings, notesText(items))
+	}
+	conv = htaccess.ConvertSite(scanned)
+	items = serverPHPSettings(&conv, scanned, sitesource.ServerSite{Server: "openlitespeed", PHPSource: "lsphp83"})
+	if conv.PHPSettings != nil || len(items) != 1 || items[0].Where != ".htaccess line 1" || items[0].Text != "The PHP setting max_input_vars in the website's .htaccess is not carried: OpenLiteSpeed does not read PHP settings from .htaccess files, so the line did nothing on the old server." {
+		t.Errorf("openlitespeed: %+v %s", conv.PHPSettings, notesText(items))
+	}
+}
+
+// Under mod_php the root .htaccess's lines that applied still lie over the
+// virtual host's and under a php_admin line's lock, and the folders'
+// .htaccess lines over those: virtual host, root .htaccess, folders.
+func TestServerRootHtaccessPHPKeepsModPHPsOrder(t *testing.T) {
+	body := "    php_value memory_limit 111M\n    php_admin_value max_execution_time 17\n    php_value max_input_vars 1000\n    <Directory /var/www/blog>\n        AllowOverride All\n    </Directory>\n"
+	site := debianRootSite(t, body, true, "mpm_prefork_module", "php_module")
+	scanned := scannedSite(t, map[string]string{
+		".htaccess":     "php_value memory_limit 99M\nphp_value max_execution_time 44\n<IfModule mod_php7.c>\n    php_value max_input_vars 7777\n</IfModule>\n",
+		"sub/.htaccess": "php_value memory_limit 64M\n",
+	})
+	conv := htaccess.ConvertSite(scanned)
+	items := serverPHPSettings(&conv, scanned, site)
+	want := []htaccess.PHPSetting{
+		{File: ".htaccess", Line: 1, Name: "memory_limit", Value: "99M"},
+		{File: rootVhostConf, Line: 5, Name: "max_execution_time", Value: "17", Admin: true},
+		{File: rootVhostConf, Line: 6, Name: "max_input_vars", Value: "1000"},
+	}
+	if !reflect.DeepEqual(conv.PHPSettings, want) {
+		t.Fatalf("settings\n%+v\nwant\n%+v\nnotes\n%s", conv.PHPSettings, want, notesText(items))
+	}
+	if f := conv.PHPFolders; len(f) != 1 || f[0].Path != "/sub/" || len(f[0].Settings) != 1 || f[0].Settings[0].Value != "64M" {
+		t.Errorf("folders %+v", f)
+	}
+	notes := notesText(items)
+	for _, line := range []string{
+		"php .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (" + rootVhostConf + " line 5)",
+		"php .htaccess line 4: The PHP setting max_input_vars in the website's .htaccess (.htaccess line 4) is not carried: it is inside <IfModule mod_php7.c>",
+	} {
+		if !strings.Contains(notes, line) {
+			t.Errorf("notes lack %q:\n%s", line, notes)
+		}
+	}
+	if len(items) != 3 || items[0].Part != "info" || !strings.HasPrefix(items[1].Text, "The PHP setting max_input_vars") {
+		t.Errorf("%d items:\n%s", len(items), notes)
 	}
 }

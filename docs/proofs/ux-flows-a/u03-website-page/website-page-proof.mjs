@@ -64,7 +64,7 @@ const website = (digit, username, domain, change = {}) => ({
 // The running website: disk at 88% of its limit. The suspended one: a PHP website.
 const bakery = website("a", "bakery", "bakery.example.com");
 const shop = website("b", "shop", "shop.example.com", { kind: "php", state: "suspended", wordpress_version: "", admin_url: "", usage: { ...usageAt(15, 2 * gib), traffic_bytes: 12 * mib } });
-const detail = (site) => ({ ...site, php_versions: ["8.2", "8.3"], php_installable: ["8.4"], redirects: [{ from: "/old-page", to: `https://${site.domain}/new-page`, status: 301 }] });
+const detail = (site) => ({ ...site, quota_mib: site.usage.disk_limit_bytes / mib, php_versions: ["8.2", "8.3"], php_installable: ["8.4"], redirects: [{ from: "/old-page", to: `https://${site.domain}/new-page`, status: 301 }] });
 
 const csrf = "c".repeat(43);
 const session = (change = {}) => ({ authenticated: true, csrf_token: csrf, expires_at: at(12), ...change });
@@ -228,6 +228,7 @@ function customerCanOpen(href, w) {
   if (p.startsWith("/api/")) return customerAllows(w.who, routeOf("GET", p));
   const settings = /^\/websites\/sites\/([0-9a-f]{32})\/settings$/.exec(p);
   if (settings) {
+    if (url.hash && url.hash !== "#php-settings") return false;
     const site = w.sites[settings[1]];
     return Boolean(site && site.state !== "partly_deleted" && customerAllows(w.who, phpRead));
   }
@@ -235,8 +236,15 @@ function customerCanOpen(href, w) {
   if (p === "/" || p === "/websites" || p === "/websites/files" || p === "/account" || p === "/email") return true;
   return /^\/websites\/sites\/[0-9a-f]{32}(\/(domains|files|databases|backups|cron|logs))?$/.test(p);
 }
-const anchors = (page) => page.evaluate(() => Array.from(document.querySelectorAll("a[href]"), (a) => a.getAttribute("href")));
+// Resolve fragment-only links against the current tab, except the shell's skip link.
+const anchors = (page) => page.evaluate(() => Array.from(document.querySelectorAll('a[href]:not(.skip-link[href="#panel-main"])'), (a) => a.href));
 const forbiddenLinks = async (page, w) => (await anchors(page)).filter((href) => !customerCanOpen(href, w));
+
+function checkCustomerRequests(w, label) {
+  // AppShell waits for the session, even on loopback. No restricted view reads server metrics.
+  const refused = [...new Set(w.refused.map((r) => `${r.method} ${r.path}`))];
+  check(`${label}: no request the customer table refuses`, refused.length === 0, refused.join(", "));
+}
 
 async function checkCustomerSettings(page, requests, site, label, canRead) {
   const host = await textOf(page, tid("site-settings-none"));
@@ -252,8 +260,16 @@ async function checkCustomerSettings(page, requests, site, label, canRead) {
   }
   const memory = `${tid("php-setting-row")}[data-name="memory_limit"] ${tid("php-setting-value")}`;
   check(`${label}: reads only this website's PHP settings`, reads.length > 0 && reads.every((r) => r.path === `/api/v1/websites/sites/${site.account_id}/php-settings`));
-  check(`${label}: shows the saved PHP memory limit read-only`, (await count(page, `${tid("php-settings")}[data-mode="read"]`)) === 1 && (await textOf(page, memory)) === "256M");
+  check(`${label}: shows the saved PHP memory limit read-only`, (await count(page, `#php-settings${tid("php-settings")}[data-mode="read"]`)) === 1 && (await textOf(page, memory)) === "256M");
   check(`${label}: says who can change the PHP settings`, (await textOf(page, tid("php-settings-host"))) === "Only your host can change these.");
+}
+
+async function checkCustomerBackups(page, label) {
+  const host = await textOf(page, tid("backups-host-only"));
+  check(`${label}: says only the host can restore or run a backup`, host === "Only your host can restore a backup or run one now.", host);
+  check(`${label}: the customer can ask the host to restore the snapshot`, await page.getByTestId("ask-restore").isVisible());
+  const actions = ["back-up-now", "restore-snapshot", "drill-now", "go-backup-storage"].map(tid).join(", ");
+  check(`${label}: no admin controls to back up, restore, test a restore or set up storage`, (await count(page, actions)) === 0);
 }
 
 const tabs = [
@@ -327,7 +343,12 @@ for (const role of roles) {
           if (tab.id === "settings") await checkCustomerSettings(page, w.requests.slice(before), site, label, true);
         } else {
           check(`${label}: the admin is not told about "your host"`, !/your host/i.test(text));
-          if (tab.id === "settings" && site.state === "active") check(`${label}: the admin can change PHP settings`, await page.getByTestId("change-php-settings").isVisible());
+          if (tab.id === "settings" && site.state === "active") {
+            check(`${label}: the admin can change PHP settings`, await page.getByTestId("change-php-settings").isVisible());
+            const disk = page.getByTestId("site-disk");
+            const limit = disk.getByLabel("New total limit (MiB)");
+            check(`${label}: the admin can increase the disk limit`, await limit.isVisible() && await limit.isEditable() && await disk.getByRole("button", { name: "Increase disk limit" }).isVisible());
+          }
         }
         await shot(page, `${role.id}-${state}-${tab.id}-${width}`);
       }
@@ -335,14 +356,7 @@ for (const role of roles) {
     if (role.restricted) {
       const asked = w.requests.filter((r) => r.path.startsWith("/api/v1/session/customers") || r.path === "/api/v1/session/view-as");
       check(`customer, ${width} px: no request for the customer logins or view-as on any tab`, asked.length === 0, asked.map((r) => `${r.method} ${r.path}`).join(", "));
-      // The shell (web/src/shell/AppShell.tsx, not this unit's) reads the server's state before it
-      // knows who is signed in when the panel is opened on the server itself, as it is here
-      // (127.0.0.1). Those three are told apart from what the website's page asks for.
-      const shellReadings = ["/api/v1/platform", "/api/v1/server", "/api/v1/services"];
-      const fromPage = w.refused.filter((r) => !shellReadings.includes(r.path));
-      check(`customer, ${width} px: the website's page makes no request that the server's customer table refuses`, fromPage.length === 0, [...new Set(fromPage.map((r) => `${r.method} ${r.path}`))].join(", "));
-      const fromShell = [...new Set(w.refused.filter((r) => shellReadings.includes(r.path)).map((r) => `${r.method} ${r.path}`))];
-      if (fromShell.length) say(`OBSERVED  customer, ${width} px: the shell's own first readings, made before the session is known on 127.0.0.1, are refused: ${fromShell.join(", ")}`);
+      checkCustomerRequests(w, `customer, all tabs, ${width} px`);
     } else {
       check(`admin, ${width} px: the customer logins are read with the website's page`, w.requests.some((r) => r.method === "GET" && r.path === "/api/v1/session/customers"));
     }
@@ -378,9 +392,7 @@ say("== 2. A suspended website: what each role is told");
   const cron = await textOf(page, tid("cron-suspended"));
   check("customer, suspended, Cron jobs: says only the host can resume it", /Suspended: its cron jobs do not run until it is resumed\. Only your host can resume it\./.test(cron), cron);
   await open(page, shop, "backups");
-  const backups = await textOf(page, tid("backups-host-only"));
-  check("customer, Backups: says only the host can restore or run a backup", backups === "Only your host can restore a backup or run one now.", backups);
-  check("customer, Backups: no Back up now or Restore button", (await count(page, tid("back-up-now"))) === 0 && (await count(page, tid("restore-snapshot"))) === 0);
+  await checkCustomerBackups(page, "customer, Backups");
   await open(page, shop, "settings");
   await checkCustomerSettings(page, w.requests, shop, "customer, suspended, Settings by address", true);
   await shot(page, "customer-suspended-settings-by-address-1440");
@@ -395,6 +407,7 @@ for (const width of widths) {
   check(`${label}: Backups has no Settings or server links`, bad.length === 0 && (await count(page, `${tid("site-tab-settings")}, ${tid("site-section-settings")}`)) === 0, bad.join(", "));
   await open(page, bakery, "settings", tid("site-settings-none"));
   await checkCustomerSettings(page, w.requests, bakery, `${label}, Settings by address`, false);
+  checkCustomerRequests(w, `${label}, Backups and Settings`);
   await context.close();
 }
 {
@@ -502,8 +515,21 @@ for (const width of widths) {
   check(`viewing as a customer, ${width} px: no link to a page a customer cannot open`, bad.length === 0, bad.join(", "));
   check(`viewing as a customer, ${width} px: no horizontal overflow`, await noOverflow(page));
   await shot(page, `view-as-running-overview-${width}`);
-  const refusedNow = [...new Set(w.refused.map((r) => `${r.method} ${r.path}`))];
-  if (refusedNow.length) say(`OBSERVED  viewing as a customer, ${width} px: requests the customer table refuses: ${refusedNow.join(", ")}`);
+  for (const tabId of ["settings", "backups"]) {
+    const label = `viewing as a customer, ${tabId}, ${width} px`;
+    const start = w.requests.length;
+    if (width < 600) await page.getByTestId("site-sections-button").click();
+    await page.getByTestId(`${width < 600 ? "site-section" : "site-tab"}-${tabId}`).click();
+    await page.locator(tabById(tabId).ready).first().waitFor({ state: "visible", timeout: 20000 });
+    check(`${label}: still viewing bakery's website as the customer`, new URL(page.url()).pathname === `/websites/sites/${bakery.account_id}/${tabId}` && /bakery/.test(await textOf(page, tid("view-as-banner"))));
+    const forbidden = await forbiddenLinks(page, w);
+    check(`${label}: no links to admin pages or the Customer line`, forbidden.length === 0 && (await count(page, line)) === 0, forbidden.join(", "));
+    if (tabId === "settings") await checkCustomerSettings(page, w.requests.slice(start), bakery, label, true);
+    else await checkCustomerBackups(page, label);
+    await shot(page, `view-as-running-${tabId}-${width}`);
+  }
+  check(`viewing as a customer, ${width} px: no writes on the website's tabs`, w.requests.slice(switched).every((r) => r.method === "GET" || r.method === "HEAD"));
+  checkCustomerRequests(w, `viewing as a customer, ${width} px`);
   await context.close();
 }
 
@@ -578,6 +604,7 @@ for (const role of roles) {
     const text = await textOf(page, line);
     if (role.restricted) check(`customer, backups not set up, Overview, ${width} px: says who can set them up, with no button`, /Backup storage is not set up, so this website is not backed up\. Only your host can set up backup storage\./.test(text) && (await count(page, `${line} ${tid("health-fix")}`)) === 0, text);
     else check(`admin, backups not set up, Overview, ${width} px: a button opens the Backups tab`, (await page.locator(`${line} ${tid("health-fix")}`).getAttribute("href")) === `/websites/sites/${bakery.account_id}/backups`, text);
+    if (role.restricted) checkCustomerRequests(w, `customer, backups not set up, Backups and Overview, ${width} px`);
 
     w.backups = "not-ready";
     await open(page, bakery, "backups");

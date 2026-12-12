@@ -1,0 +1,62 @@
+# head: 12ee14e
+# panel build rc=0
+# go build rc=0
+# sifruno --state (temp) --listen 127.0.0.1:50727 --https-listen 127.0.0.1:59651 --panel-host panel.test (no --acme-email, no --accounts-socket)
+## the startup lines
+Sifruno local workbench http://127.0.0.1:50727 — compatibility unverified
+Local static website listener http://127.0.0.1:8082
+Panel over HTTPS on 127.0.0.1:59651 for panel.test — password or passkey sign-in (admins and customers)
+## signed in with the temp state's access key: authenticated True
+## GET /api/v1/settings/panel-address as the admin
+{
+ "loopback": "http://127.0.0.1:50727",
+ "release": "",
+ "https": {
+  "listen": "127.0.0.1:59651",
+  "names": [
+   "panel.test"
+  ],
+  "addresses": [
+   "https://panel.test:59651"
+  ],
+  "serves": "self_signed",
+  "certificate": {
+   "kind": "self_signed",
+   "not_after": "2028-01-13T07:20:18.890759936Z",
+   "renew_from": "2027-12-14T07:20:18.890759936Z",
+   "fingerprint_sha256": "8C:11:A7:C2:EA:53:46:E2:DE:68:00:4B:5F:DE:D4:41:08:A4:A3:15:72:6A:38:B7:50:64:1F:34:C3:67:EA:8F"
+  },
+  "why_not_lets_encrypt": "no_public_name",
+  "lets_encrypt": null
+ }
+}
+HTTP 200
+## no session
+HTTP 401
+## POST with the admin session (it only reads)
+HTTP 405
+## another origin
+{"type":"about:blank","title":"Forbidden","status":403,"detail":"Origin not allowed","error":"origin_not_allowed","authenticated":false}
+
+HTTP 403
+## an API token
+{"type":"about:blank","title":"Forbidden","status":403,"detail":"An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.","error":"token_not_allowed","authenticated":false}
+
+HTTP 403
+## over the HTTPS listener without a session
+{"type":"about:blank","title":"Unauthorized","status":401,"detail":"Operator session required","error":"unauthorized","authenticated":false}
+
+HTTP 401
+## the certificate the HTTPS listener serves (openssl)
+sha256 Fingerprint=8C:11:A7:C2:EA:53:46:E2:DE:68:00:4B:5F:DE:D4:41:08:A4:A3:15:72:6A:38:B7:50:64:1F:34:C3:67:EA:8F
+notAfter=Jan 13 07:20:18 2028 GMT
+subject=O = Sifruno self-signed, CN = Sifruno panel
+## first-run setup on the temp state (a fresh state opens it first): an admin with a random password and the authenticator code
+HTTP 200
+authenticated True username liveadmin
+## the section in a browser (real panel, this session)
+Panel addressWhere people open this panel, and the certificate it shows them there.Where it answersPeople open the panel over HTTPS at this address:https://panel.test:59651On the server itself it also answers at http://127.0.0.1:50727.CertificateSelf-signed certificateBrowsers warnBrowsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.Change the names or the certificateThe panel's names and its certificate are set when Sifruno is installed, and this page cannot change them. To change them, run install.sh again as root on the server, over SSH, in the folder of the Sifruno build you installed, with the names you want after --panel-host, separated by commas:sudo --preserve-env=SSH_CONNECTION ./install.sh --panel-host panel.test --acme-email YOUR-ADDRESSCopy the commandPut an email address you read, at a domain you own, in place of YOUR-ADDRESS: Let's Encrypt refuses addresses at example.com and other names kept for examples. With it the panel asks Let's Encrypt for certificates, for itself and for websites.Give every other option you installed with again too: a run without one installs as if it had never been given. sudo cat /etc/sifruno/install-options shows the options the last run recorded.The command keeps the SSH connection's details under sudo (--preserve-env=SSH_CONNECTION) for the installer's check that you can still sign in. Add --dry-run to see what the installer would do first.The panel restarts, so it may not answer for a minute or two; websites keep running.The installer's panel answers over HTTPS on port 8443; this one was started on 127.0.0.1:59651.Technical detailsHTTPS listener: 127.0.0.1:59651 On this server: http://127.0.0.1:50727 Self-signed certificate: SHA-256 8C:11:A7:C2:EA:53:46:E2:DE:68:00:4B:5F:DE:D4:41:08:A4:A3:15:72:6A:38:B7:50:64:1F:34:C3:67:EA:8F, ends 2028-01-13T07:20:18.890759936Z
+shot rc=0
+## stop
+after stop: HTTP 000
+after stop: no answer

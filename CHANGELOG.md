@@ -137,6 +137,25 @@
 
 ### Added
 
+- Settings › Panel address, for admins: where people open the panel and
+  the certificate it shows them there, without SSH. It lists the
+  panel's HTTPS address at each `--panel-host` name, or says that the
+  panel answers on this server only, and its loopback address. It names
+  the certificate the panel serves (Let's Encrypt's, a file given with
+  `--tls-cert`, or the self-signed one), when it ends and when it is
+  renewed, and, for the self-signed one, why Let's Encrypt gave none
+  (no public name, no `--acme-email`, or website certificates off) and
+  what to do. A Let's Encrypt certificate shows how its last renewal
+  went, and says so when it is not for the panel's first name or has
+  ended. Changing the names still means running `install.sh` again; the
+  page shows that command, with a button to copy it. The section is in
+  Settings' "On this page" list and in Ctrl+K ("panel address", "8443",
+  "lets encrypt"); "ssl" and "certificate" still open a website's
+  Domains and SSL. `GET /api/v1/settings/panel-address` only reads; a
+  customer, an admin viewing as a customer and an API token are refused.
+  It never answers key material or where a key is kept. (Needs human
+  review: permissions, in the customer route table.)
+
 - Move a website here lists the moves in progress and the recent ones,
   newest first. It shows the moves among the server's 20 newest attempts
   to create or move a website, failed ones included, and says that an

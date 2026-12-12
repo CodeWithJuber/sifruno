@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,8 +167,8 @@ func TestBackupStorageListsEachWebsitesLastBackup(t *testing.T) {
 	if job := newestJob(runner, fresh.AccountID); job.CreatedAt == "" || never.CreatedAt != job.CreatedAt {
 		t.Fatalf("created_at %q is not the New website job's", never.CreatedAt)
 	}
-	if !strings.Contains(w.Body.String(), `"account_id":"`+fresh.AccountID+`","domain":"new.example.com","state":"active","nightly":true,"created_at":"`+never.CreatedAt+`","status":"never","finished_at":null`) {
-		t.Fatalf("a website never backed up is not sent with its state, whether the nightly backup takes it, when it was made and a null time: %s", w.Body)
+	if !strings.Contains(w.Body.String(), `"account_id":"`+fresh.AccountID+`","domain":"new.example.com","state":"active","nightly":true,"waits_first_nightly":true,"created_at":"`+never.CreatedAt+`","status":"never","finished_at":null`) {
+		t.Fatalf("a website never backed up is not sent with its state, whether the nightly backup takes it, whether it waits for its first, when it was made and a null time: %s", w.Body)
 	}
 	if succeeded.FinishedAt == nil || succeeded.Reason != "" || succeeded.Next != "" || succeeded.Technical != "" {
 		t.Fatalf("succeeded %+v", succeeded)
@@ -314,16 +315,23 @@ func TestBackupStorageListSaysWhichWebsitesTheNightlyTakes(t *testing.T) {
 	}
 }
 
-// Both backup answers, the Backups page's and a website's own, say when
-// the last nightly backup that ended began, so the panel can tell a website
-// waiting for its first nightly backup from one the nightly backup did not
-// take: null before any nightly backup has ended with backup storage set
-// up (a night without storage backs up nothing), then that night's nightly
-// time in the server's timezone, RFC 3339 like created_at.
-func TestBackupAnswersSayWhenTheLastNightlyBegan(t *testing.T) {
-	f, b, m, runner, shop, _ := backupWebsitesFixture(t)
+// nightAgo is a night some days ago on the server's clock (the manager's
+// zone is the server's): 03:00, when the panel runs it.
+func nightAgo(days int) time.Time {
+	d := time.Now().In(time.Local).AddDate(0, 0, -days)
+	return time.Date(d.Year(), d.Month(), d.Day(), 3, 0, 0, 0, time.Local)
+}
+
+// The Backup storage page says when the last nightly backup that ended
+// began, RFC 3339: null before any nightly backup has ended with backup
+// storage set up (a night without it backs up nothing), then the instant
+// the panel listed the websites that night. A website's own backups answer
+// does not carry it: it is a fact about every website on the server, and a
+// customer reads that answer too.
+func TestBackupStorageSaysWhenTheLastNightlyBegan(t *testing.T) {
+	f, b, m, _, shop, _ := backupWebsitesFixture(t)
 	cookie, _ := websiteSignIn(t, f)
-	read := func() (BackupStorage, SiteBackups, string) {
+	read := func() (*time.Time, string) {
 		t.Helper()
 		w := websiteRequest(f.handler, "GET", "/api/v1/websites/backup-storage", nil, cookie, "")
 		var storage BackupStorage
@@ -332,57 +340,195 @@ func TestBackupAnswersSayWhenTheLastNightlyBegan(t *testing.T) {
 		}
 		raw := w.Body.String()
 		w = websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+shop.AccountID+"/backups", nil, cookie, "")
-		var site SiteBackups
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &site) != nil {
+		if w.Code != 200 {
 			t.Fatalf("website backups %d: %s", w.Code, w.Body)
 		}
-		return storage, site, raw + "\n" + w.Body.String()
+		if strings.Contains(w.Body.String(), "last_nightly_started_at") {
+			t.Errorf("a website's backups answer says when the server's last nightly backup began: %s", w.Body)
+		}
+		return storage.LastNightlyStartedAt, raw
 	}
-	// night is a night some days ago: when the panel runs it, and when it
-	// began, on the server's clock (the manager's zone is the server's).
-	night := func(daysAgo int) (run, began time.Time) {
-		d := time.Now().In(time.Local).AddDate(0, 0, -daysAgo)
-		return time.Date(d.Year(), d.Month(), d.Day(), 3, 0, 0, 0, time.Local), time.Date(d.Year(), d.Month(), d.Day(), sitebackups.NightlyHour, sitebackups.NightlyMinute, 0, 0, time.Local)
-	}
-	if storage, site, raw := read(); storage.LastNightlyStartedAt != nil || site.LastNightlyStartedAt != nil || strings.Count(raw, `"last_nightly_started_at":null`) != 2 {
+	if started, raw := read(); started != nil || !strings.Contains(raw, `"last_nightly_started_at":null`) {
 		t.Fatalf("before any nightly backup: %s", raw)
 	}
 	// A night without backup storage: nothing is backed up, and it does not
 	// count.
-	run, _ := night(2)
-	m.RunDue(context.Background(), run)
-	if storage, site, raw := read(); storage.LastNightlyStartedAt != nil || site.LastNightlyStartedAt != nil || len(b.backups) != 0 {
+	m.RunDue(context.Background(), nightAgo(2))
+	if started, raw := read(); started != nil || len(b.backups) != 0 {
 		t.Fatalf("after a night without backup storage: %s", raw)
 	}
 	// Backup storage set up: the next night backs up the websites and ends.
+	// It began when the panel listed the websites (03:00 here), not at the
+	// nightly time on its date (02:30).
 	b.configured = true
-	run, began := night(1)
+	run := nightAgo(1)
 	m.RunDue(context.Background(), run)
-	storage, site, raw := read()
-	want := began.UTC().Format(time.RFC3339)
-	if storage.LastNightlyStartedAt == nil || !storage.LastNightlyStartedAt.Equal(began) || site.LastNightlyStartedAt == nil || !site.LastNightlyStartedAt.Equal(began) || strings.Count(raw, `"last_nightly_started_at":"`+want+`"`) != 2 {
-		t.Fatalf("after a nightly backup that began %s: %s", want, raw)
+	started, raw := read()
+	if started == nil || !started.Equal(run) || !strings.Contains(raw, `"last_nightly_started_at":"`+run.UTC().Format(time.RFC3339)+`"`) {
+		t.Fatalf("after a nightly backup that began %s: %s", run.UTC().Format(time.RFC3339), raw)
 	}
-	if site.LastBackup == nil || site.LastBackup.Actor != "scheduler" {
-		t.Fatalf("the night did not back up the website: %+v", site.LastBackup)
+	if last := m.Site(shop.AccountID).LastBackup; last == nil || last.Actor != "scheduler" {
+		t.Fatalf("the night did not back up the website: %+v", last)
 	}
-	// A website made since has no backup yet, and the nightly backup takes
-	// it: it was made after the last nightly began, so the panel counts it as
-	// waiting for its first nightly backup.
+}
+
+// firstNightlyFlags is one website's waits_first_nightly in the three
+// answers that carry it, in order: the Backups list's entry, the website's
+// own backups answer and the Websites list's entry. "missing" when the
+// answer leaves it out; any value that is not a boolean is shown as it is.
+func firstNightlyFlags(t *testing.T, f siteFixture, cookie *http.Cookie, id string) string {
+	t.Helper()
+	flag := func(item map[string]any) string {
+		v, ok := item["waits_first_nightly"]
+		if !ok {
+			return "missing"
+		}
+		if b, ok := v.(bool); ok {
+			return strconv.FormatBool(b)
+		}
+		return fmt.Sprintf("%v (not a boolean)", v)
+	}
+	find := func(items []map[string]any) string {
+		for _, item := range items {
+			if item["account_id"] == id {
+				return flag(item)
+			}
+		}
+		return "not listed"
+	}
+	var storage struct {
+		Websites []map[string]any `json:"websites"`
+	}
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/backup-storage", nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &storage) != nil {
+		t.Fatalf("storage %d: %s", w.Code, w.Body)
+	}
+	var backups map[string]any
+	w = websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+id+"/backups", nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &backups) != nil {
+		t.Fatalf("website backups %d: %s", w.Code, w.Body)
+	}
+	var list struct {
+		Sites []map[string]any `json:"sites"`
+	}
+	w = websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil {
+		t.Fatalf("websites %d: %s", w.Code, w.Body)
+	}
+	return find(storage.Websites) + " " + flag(backups) + " " + find(list.Sites)
+}
+
+// Each website says whether it waits for its first nightly backup, in the
+// three answers the panel reads: the Backups list, the website's own
+// backups answer and the Websites list, so the Backups page, the website's
+// Overview and header, and both Homes (an admin's and a customer's) say the
+// same. The server knows: a night ends only once every website it listed
+// has a backup that ended, so a website the nightly backup takes with no
+// backup that ended was not listed by the last night that ended, and the
+// next one takes it. While the nights have stopped ending, none waits, so
+// the panel says the website has no backup yet. One that needs a check
+// never waits: the nightly backup skips it.
+func TestBackupAnswersSayWhichWebsitesWaitForTheirFirstNightly(t *testing.T) {
+	f, b, m, runner, shop, _ := backupWebsitesFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	b.configured = true
+	ctx := context.Background()
+	all := func(v bool) string { s := strconv.FormatBool(v); return s + " " + s + " " + s }
+	expect := func(when, domain, id string, want bool) {
+		t.Helper()
+		if got := firstNightlyFlags(t, f, cookie, id); got != all(want) {
+			t.Errorf("%s: %s waits_first_nightly (Backups list, its backups, Websites list) %q, want %q", when, domain, got, all(want))
+		}
+	}
+	repair := makeSite(t, runner, "repair.example.com", "8.3").Result.AccountID
+	setAccountState(b, repair, "recovery_required")
+	// No night has ended yet: the website waits for the first.
+	expect("before any night", shop.Domain, shop.AccountID, true)
+	expect("before any night", "repair.example.com", repair, false)
+	// A night five days ago backs it up and ends; none has ended since.
+	m.RunDue(ctx, nightAgo(5))
+	expect("backed up five nights ago", shop.Domain, shop.AccountID, false)
+	late := makeSite(t, runner, "late.example.com", "8.3").Result.AccountID
+	expect("made since, while the nights have stopped", "late.example.com", late, false)
+	// Last night ends again and backs up the website made since; one made
+	// after it waits for tonight's.
+	m.RunDue(ctx, nightAgo(1))
+	if last := m.Site(late).LastBackup; last == nil || last.Actor != "scheduler" {
+		t.Fatalf("last night did not back up late.example.com: %+v", last)
+	}
+	expect("backed up last night", "late.example.com", late, false)
 	fresh := makeSite(t, runner, "fresh.example.com", "8.3").Result.AccountID
-	found := false
-	for _, item := range backupStorageWebsites(t, f, cookie) {
-		if item.AccountID != fresh {
-			continue
-		}
-		found = true
-		made, err := time.Parse(time.RFC3339, item.CreatedAt)
-		if item.Status != "never" || !item.Nightly || err != nil || !made.After(began) {
-			t.Fatalf("the website made after the night: %+v (made %v, the night began %v)", item, made, began)
+	expect("made after last night", "fresh.example.com", fresh, true)
+	expect("needs a check", "repair.example.com", repair, false)
+}
+
+// A night that finds no backup storage set up backs up nothing, so until
+// it is set up no website waits for a nightly backup: the website's page
+// says backup storage is not set up, and a customer's Home that it has no
+// backup, as they said before. Setting it up on the Backups page puts each
+// website back to waiting for tonight's.
+func TestNoWebsiteWaitsForANightlyBackupWithoutBackupStorage(t *testing.T) {
+	f, _, m, _, shop, _ := backupWebsitesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	all := func(v bool) string { s := strconv.FormatBool(v); return s + " " + s + " " + s }
+	if got := firstNightlyFlags(t, f, cookie, shop.AccountID); got != all(true) {
+		t.Errorf("before any night: %q", got)
+	}
+	m.RunDue(context.Background(), nightAgo(1))
+	if got := firstNightlyFlags(t, f, cookie, shop.AccountID); got != all(false) {
+		t.Errorf("after a night without backup storage: %q, want %q", got, all(false))
+	}
+	if w := websiteRequest(f.handler, "POST", "/api/v1/websites/backup-storage", storageBody(), cookie, csrf); w.Code != 200 {
+		t.Fatalf("set up backup storage %d: %s", w.Code, w.Body)
+	}
+	if got := firstNightlyFlags(t, f, cookie, shop.AccountID); got != all(true) {
+		t.Errorf("backup storage set up: %q, want %q", got, all(true))
+	}
+}
+
+// The Websites list leaves waits_first_nightly out where it leaves out
+// last_backup: for a partly deleted website, which has no hosting account
+// to back up, and when the panel runs without backups.
+func TestWebsitesListLeavesOutWaitsFirstNightlyWithoutBackups(t *testing.T) {
+	f, b, _, runner, shop, databases := backupWebsitesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	b.configured = true
+	gone := makeSite(t, runner, "gone.example.com", "8.3").Result.AccountID
+	databases.mu.Lock()
+	databases.dropErr = errors.New("ERROR 1010: database directory not empty")
+	databases.mu.Unlock()
+	revision := listedWebsites(t, f, cookie)[gone].Revision
+	if w := websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+gone+"/delete", map[string]any{"confirm_domain": "gone.example.com", "expected_revision": revision}, cookie, csrf); w.Code != 503 {
+		t.Fatalf("delete %d: %s", w.Code, w.Body)
+	}
+	if listed := listedWebsites(t, f, cookie); listed[gone].State != "partly_deleted" {
+		t.Fatalf("not partly deleted: %+v", listed[gone])
+	}
+	var list struct {
+		Sites []map[string]any `json:"sites"`
+	}
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil {
+		t.Fatalf("websites %d: %s", w.Code, w.Body)
+	}
+	for _, item := range list.Sites {
+		v, ok := item["waits_first_nightly"]
+		switch item["account_id"] {
+		case shop.AccountID:
+			if v != true {
+				t.Errorf("the live website: waits_first_nightly %v (sent %v)", v, ok)
+			}
+		case gone:
+			if ok {
+				t.Errorf("the partly deleted website: waits_first_nightly %v", v)
+			}
 		}
 	}
-	if !found {
-		t.Fatal("the website made after the night is not listed")
+	// Without backups the list says nothing of them.
+	plain, _, _, _, _ := actionsFixture(t)
+	admin, _ := websiteSignIn(t, plain)
+	if w := websiteRequest(plain.handler, "GET", "/api/v1/websites/sites", nil, admin, ""); w.Code != 200 || strings.Contains(w.Body.String(), "waits_first_nightly") || strings.Contains(w.Body.String(), "last_backup") {
+		t.Fatalf("the list without backups %d: %s", w.Code, w.Body)
 	}
 }
 
@@ -515,7 +661,7 @@ func TestBackupStorageSpecDescribesTheWebsites(t *testing.T) {
 		t.Error("websites_error_technical is optional")
 	}
 	item := spec.Components.Schemas["WebsiteLastBackup"]
-	fields := []string{"account_id", "domain", "state", "nightly", "created_at", "status", "finished_at", "actor", "reason", "next", "technical"}
+	fields := []string{"account_id", "domain", "state", "nightly", "waits_first_nightly", "created_at", "status", "finished_at", "actor", "reason", "next", "technical"}
 	keys := []string{}
 	for key := range item.Properties {
 		keys = append(keys, key)
@@ -526,7 +672,7 @@ func TestBackupStorageSpecDescribesTheWebsites(t *testing.T) {
 	if item.AdditionalProperties == nil || *item.AdditionalProperties || !slices.Equal(keys, want) || !slices.Equal(required, want) {
 		t.Fatalf("WebsiteLastBackup is not exact: %v %v", keys, item.Required)
 	}
-	for _, field := range []string{"account_id", "state", "nightly", "created_at", "status", "finished_at", "actor", "reason", "next", "technical"} {
+	for _, field := range []string{"account_id", "state", "nightly", "waits_first_nightly", "created_at", "status", "finished_at", "actor", "reason", "next", "technical"} {
 		if item.Properties[field]["description"] == nil {
 			t.Errorf("WebsiteLastBackup.%s has no doc", field)
 		}
@@ -549,13 +695,31 @@ func TestBackupStorageSpecDescribesTheWebsites(t *testing.T) {
 	if nightly := item.Properties["nightly"]; nightly["type"] != "boolean" || !strings.Contains(fmt.Sprint(nightly["description"]), "PHP version") {
 		t.Errorf("nightly %v", nightly)
 	}
-	// Both backup answers say when the last nightly backup that ended began:
-	// a time, or null before any.
-	for _, name := range []string{"BackupStorage", "SiteBackups"} {
-		schema := spec.Components.Schemas[name]
-		started := schema.Properties["last_nightly_started_at"]
-		if !slices.Contains(schema.Required, "last_nightly_started_at") || started["format"] != "date-time" || !slices.Equal(anyStrings(started["type"]), []string{"string", "null"}) || !strings.Contains(fmt.Sprint(started["description"]), "Null") {
-			t.Errorf("%s.last_nightly_started_at %v (required %v)", name, started, schema.Required)
+	// The Backup storage page says when the last nightly backup that ended
+	// began: a time, or null before any. A website's backups answer does
+	// not: it says whether that website waits for its first nightly backup,
+	// as the Backups list and the Websites list do (the list only where it
+	// carries last_backup).
+	storageStarted := storage.Properties["last_nightly_started_at"]
+	if !slices.Contains(storage.Required, "last_nightly_started_at") || storageStarted["format"] != "date-time" || !slices.Equal(anyStrings(storageStarted["type"]), []string{"string", "null"}) || !strings.Contains(fmt.Sprint(storageStarted["description"]), "Null") {
+		t.Errorf("BackupStorage.last_nightly_started_at %v (required %v)", storageStarted, storage.Required)
+	}
+	siteBackups := spec.Components.Schemas["SiteBackups"]
+	if _, ok := siteBackups.Properties["last_nightly_started_at"]; ok {
+		t.Errorf("SiteBackups.last_nightly_started_at %v", siteBackups.Properties["last_nightly_started_at"])
+	}
+	website := spec.Components.Schemas["Website"]
+	for _, c := range []struct {
+		name     string
+		field    map[string]any
+		required bool
+	}{
+		{"WebsiteLastBackup", item.Properties["waits_first_nightly"], true},
+		{"SiteBackups", siteBackups.Properties["waits_first_nightly"], slices.Contains(siteBackups.Required, "waits_first_nightly")},
+		{"Website", website.Properties["waits_first_nightly"], !slices.Contains(website.Required, "waits_first_nightly")},
+	} {
+		if doc := fmt.Sprint(c.field["description"]); c.field["type"] != "boolean" || !c.required || !strings.Contains(doc, "nightly backup takes") || !strings.Contains(doc, "no backup") {
+			t.Errorf("%s.waits_first_nightly %v (required as it should be: %v)", c.name, c.field, c.required)
 		}
 	}
 }

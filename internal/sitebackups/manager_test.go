@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+	// Europe/Berlin for the nights the clocks change, wherever the tests run.
+	_ "time/tzdata"
 
 	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
@@ -392,13 +394,13 @@ func TestExplainList(t *testing.T) {
 	}
 }
 
-// The panel tells a website waiting for its first nightly backup from one
-// the nightly backup skipped by when the last nightly backup that ended
-// began: the night's date at the nightly time in the server's timezone, as
-// an instant. Only a night that ran with backup storage set up counts: a
-// night without storage backs up nothing, though it counts as done
-// (LastNightly), so the broker is asked once a day. A night that has not
-// ended leaves the last one that did.
+// The Backup storage page says when the last nightly backup that ended
+// began: the instant RunDue first listed the websites that night with
+// backup storage set up, kept in the state file. Only a night that ran with
+// backup storage set up counts: a night without storage backs up nothing,
+// though it counts as done (LastNightly), so the broker is asked once a
+// day. A night that has not ended leaves the last one that did, and a night
+// that goes on after a restart began when it was first listed.
 func TestServerSaysWhenTheLastEndedNightlyBegan(t *testing.T) {
 	b := &fakeBroker{accounts: []hostaccounts.Account{site("a", "alpha", true), site("b", "beta", true)}, drill: hostaccounts.DrillResult{Passed: true}}
 	m, now := testManager(t, b)
@@ -415,19 +417,22 @@ func TestServerSaysWhenTheLastEndedNightlyBegan(t *testing.T) {
 	if len(b.calls) != 0 || m.st.LastNightly != "2026-11-23" || m.Server().LastNightlyStartedAt != nil {
 		t.Fatalf("a night without storage: calls %q, last night %q, started %v", b.calls, m.st.LastNightly, m.Server().LastNightlyStartedAt)
 	}
-	// Storage set up; the next night backs up every website and ends.
+	// Storage set up; the next night backs up every website and ends. It
+	// began when RunDue listed the websites, 06:00 there, not at the
+	// nightly time on its date (02:30 there, 22:30 UTC the day before).
 	b.configured = true
 	*now = now.Add(24 * time.Hour)
 	m.RunDue(ctx, *now)
-	want := time.Date(2026, 11, 23, 22, 30, 0, 0, time.UTC) // 24 Nov 02:30 at UTC+4
+	want := time.Date(2026, 11, 24, 2, 0, 0, 0, time.UTC)
 	if got := m.Server().LastNightlyStartedAt; got == nil || !got.Equal(want) || got.Location() != time.UTC {
 		t.Fatalf("after the first night with storage: %v, want %v", got, want)
 	}
-	if raw, _ := json.Marshal(m.Server()); !strings.Contains(string(raw), `"last_nightly_started_at":"2026-11-23T22:30:00Z"`) {
+	if raw, _ := json.Marshal(m.Server()); !strings.Contains(string(raw), `"last_nightly_started_at":"2026-11-24T02:00:00Z"`) {
 		t.Fatalf("the answer: %s", raw)
 	}
 	// The next night stops before it ends: the last ended night stays.
 	*now = now.Add(24 * time.Hour)
+	began := *now
 	stopping, stop := context.WithCancel(ctx)
 	b.during = func(id string) {
 		if id[:1] == "b" {
@@ -438,30 +443,75 @@ func TestServerSaysWhenTheLastEndedNightlyBegan(t *testing.T) {
 	if got := m.Server().LastNightlyStartedAt; got == nil || !got.Equal(want) {
 		t.Fatalf("a night that did not end: %v", got)
 	}
-	// After a restart the night goes on and ends; the state file keeps it.
+	// After a restart 25 minutes later the night goes on and ends. It began
+	// when it was first listed, before the restart; the state file keeps it.
 	again, err := Open(m.path, b, fakeRegistry{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	*now = now.Add(25 * time.Minute)
 	again.loc, again.now, b.during = m.loc, m.now, nil
 	again.RunDue(ctx, *now)
-	if got := again.Server().LastNightlyStartedAt; got == nil || !got.Equal(want.Add(24*time.Hour)) {
-		t.Fatalf("after the night ended: %v", got)
+	if again.st.LastNightly != "2026-11-25" {
+		t.Fatalf("the night did not end: %+v", again.st)
+	}
+	if got := again.Server().LastNightlyStartedAt; got == nil || !got.Equal(began) {
+		t.Fatalf("after the night ended: %v, want %v", got, began)
 	}
 	reopened, err := Open(m.path, b, fakeRegistry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	reopened.loc = m.loc
-	if got := reopened.Server().LastNightlyStartedAt; got == nil || !got.Equal(want.Add(24*time.Hour)) {
-		t.Fatalf("read back: %v", got)
+	if got := reopened.Server().LastNightlyStartedAt; got == nil || !got.Equal(began) {
+		t.Fatalf("read back: %v, want %v", got, began)
+	}
+}
+
+// On the nights the clocks change, the nightly time on the night's date is
+// not when the night began. In Europe/Berlin 02:30 comes twice on 25
+// October 2026: RunDue lists the websites at the first (CEST, 00:30 UTC),
+// where that date's 02:30 reads as the second (CET, 01:30 UTC). On 29 March
+// 2026 there is no 02:30: RunDue lists them at 03:00 CEST (01:00 UTC). A
+// website made between the two was not listed that night, so the page must
+// say the night began when RunDue listed the websites.
+func TestTheNightBeganWhenItWasListedOnTheNightsTheClocksChange(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		first time.Time // the first minute the night is due
+	}{
+		{"25 Oct 2026, the clocks go back", time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC)},
+		{"29 Mar 2026, the clocks go forward", time.Date(2026, 3, 29, 1, 0, 0, 0, time.UTC)},
+	} {
+		b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("a", "alpha", true)}, drill: hostaccounts.DrillResult{Passed: true}}
+		m, now := testManager(t, b)
+		m.loc = berlin
+		*now = c.first.Add(-time.Minute)
+		m.RunDue(context.Background(), *now)
+		if len(b.calls) != 0 {
+			t.Fatalf("%s: ran a minute early, at %s: %q", c.name, now.In(berlin).Format("15:04 MST"), b.calls)
+		}
+		*now = c.first
+		m.RunDue(context.Background(), *now)
+		if !slices.Contains(b.calls, "backup a [alpha_wp] scheduler") || m.st.LastNightly != c.first.In(berlin).Format("2006-01-02") {
+			t.Fatalf("%s: the night did not run and end at %s: %q", c.name, now.In(berlin).Format("15:04 MST"), b.calls)
+		}
+		if got := m.Server().LastNightlyStartedAt; got == nil || !got.Equal(c.first) {
+			t.Errorf("%s: last_nightly_started_at %v, want %s (%s), when the websites were listed", c.name, got, c.first.Format(time.RFC3339), c.first.In(berlin).Format("15:04 MST"))
+		}
 	}
 }
 
 // A state file from a panel older than last_nightly_run has only
 // last_nightly, which a night without storage sets too. A website whose
 // nightly backup ended that night shows it ran with storage; without one
-// the panel does not know, and says no nightly backup has ended yet.
+// the panel does not know, and says no nightly backup has ended yet. A
+// state file that kept no start for its last night (older than
+// last_nightly_run_started_at) says the nightly time on its date.
 func TestAnOlderStateFileKeepsItsLastNightlyWhenAWebsiteHadIt(t *testing.T) {
 	for _, c := range []struct {
 		name, state string
@@ -470,6 +520,11 @@ func TestAnOlderStateFileKeepsItsLastNightlyWhenAWebsiteHadIt(t *testing.T) {
 		{"a website was backed up that night", `{"version":1,"last_nightly":"2026-11-23","sites":{"` + strings.Repeat("a", 32) + `":{"nightly":"2026-11-23"}}}`, new(time.Date(2026, 11, 23, 2, 30, 0, 0, time.UTC))},
 		{"no website was backed up that night", `{"version":1,"last_nightly":"2026-11-23","sites":{"` + strings.Repeat("a", 32) + `":{"nightly":"2026-11-20"}}}`, nil},
 		{"no night yet", `{"version":1,"last_nightly":"","sites":{}}`, nil},
+		// One that ran with storage but kept no start: the nightly time on
+		// its date.
+		{"a night ran with storage, with no start kept", `{"version":1,"last_nightly":"2026-11-23","last_nightly_run":"2026-11-23","sites":{}}`, new(time.Date(2026, 11, 23, 2, 30, 0, 0, time.UTC))},
+		// A state file that kept when the night began: that instant.
+		{"a night ran with storage and its start was kept", `{"version":1,"last_nightly":"2026-11-23","last_nightly_run":"2026-11-23","last_nightly_run_started_at":"2026-11-23T02:41:07Z","sites":{}}`, new(time.Date(2026, 11, 23, 2, 41, 7, 0, time.UTC))},
 	} {
 		path := filepath.Join(t.TempDir(), "site-backups.json")
 		if err := os.WriteFile(path, []byte(c.state), 0600); err != nil {
@@ -489,9 +544,11 @@ func TestAnOlderStateFileKeepsItsLastNightlyWhenAWebsiteHadIt(t *testing.T) {
 
 // TakesNightly is the nightly run's own rule (liveSites): an active or
 // suspended hosting account whose PHP version the account service reports.
+// Each case is its own account, listed out of ID order, so liveSites must
+// both pick and sort them.
 func TestTakesNightlyIsTheNightlyRunsRule(t *testing.T) {
-	withState := func(state string, live bool) hostaccounts.Account {
-		a := site("a", "alpha", live)
+	account := func(id, state string, live bool) hostaccounts.Account {
+		a := site(id, "user"+id, live)
 		a.State = state
 		return a
 	}
@@ -499,11 +556,11 @@ func TestTakesNightlyIsTheNightlyRunsRule(t *testing.T) {
 		account hostaccounts.Account
 		want    bool
 	}{
-		{withState("active", true), true},
-		{withState("suspended", true), true},
-		{withState("active", false), false},
-		{withState("recovery_required", true), false},
-		{withState("something_new", true), false},
+		{account("e", "active", true), true},
+		{account("b", "suspended", true), true},
+		{account("a", "active", false), false},
+		{account("d", "recovery_required", true), false},
+		{account("c", "something_new", true), false},
 	}
 	all := []hostaccounts.Account{}
 	for _, c := range cases {
@@ -512,7 +569,161 @@ func TestTakesNightlyIsTheNightlyRunsRule(t *testing.T) {
 		}
 		all = append(all, c.account)
 	}
-	if got := liveSites(all); len(got) != 2 || got[0].State != "active" || got[1].State != "suspended" {
-		t.Fatalf("liveSites %+v", got)
+	got := liveSites(all)
+	ids := []string{}
+	for _, a := range got {
+		ids = append(ids, a.ID[:1]+":"+a.State)
+	}
+	if want := []string{"b:suspended", "e:active"}; !slices.Equal(ids, want) {
+		t.Fatalf("liveSites %v, want %v", ids, want)
+	}
+}
+
+// A website waits for its first nightly backup while the nightly backup
+// takes it, no backup of it has ended (nightly or Back up now, succeeded
+// or failed), and the nights are not late. A night ends only once every
+// website in its last listing has a backup that ended (RunDue), so such a
+// website was not listed by the last night that ended: the next night
+// takes it. The nights are late when neither the night due last (the most
+// recent 02:30 that has passed) nor the one before it has ended: then the
+// panel cannot say a night will take it, and it no longer waits.
+func TestWaitsFirstNightly(t *testing.T) {
+	b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("a", "alpha", true), site("b", "beta", true)}, drill: hostaccounts.DrillResult{Passed: true}}
+	m, now := testManager(t, b)
+	ctx := context.Background()
+	fresh := site("c", "gamma", true)
+	repair := site("d", "delta", true)
+	repair.State = "recovery_required"
+	paused := site("e", "epsilon", true)
+	paused.State = "suspended"
+	nophp := site("f", "phi", false)
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 11, day, hour, minute, 0, 0, time.UTC) }
+	check := func(when string, a hostaccounts.Account, at time.Time, want bool) {
+		t.Helper()
+		if got := m.WaitsFirstNightly(a, at); got != want {
+			t.Errorf("%s: %s (%s) waits %v, want %v", when, a.ID[:1], a.State, got, want)
+		}
+	}
+	// A fresh panel: no night has ended, however long it has run, so a
+	// website the nightly backup takes waits for it.
+	for _, when := range []time.Time{*now, at(23, 3, 0), at(30, 12, 0)} {
+		check("no night yet", fresh, when, true)
+		check("no night yet", paused, when, true)
+	}
+	// Only a website the nightly backup takes waits for it.
+	check("no night yet", repair, *now, false)
+	check("no night yet", nophp, *now, false)
+	// The first night (23 Nov, 02:31) backs up a and b and ends.
+	*now = at(23, 2, 31)
+	m.RunDue(ctx, *now)
+	if m.st.LastNightly != "2026-11-23" {
+		t.Fatalf("the night did not end: %+v", m.st)
+	}
+	for _, id := range []string{"a", "b"} {
+		check("backed up by the night", site(id, "x", true), at(23, 9, 0), false)
+	}
+	// One made since was not listed: it waits for the next night.
+	b.accounts = append(b.accounts, fresh)
+	check("made after the night", fresh, at(23, 9, 0), true)
+	// A backup that ended, even a failed Back up now, is a record: the
+	// panel says how it ended, not that one is to come.
+	b.backupErr = errors.New("connection refused")
+	if _, err := m.BackUpNow(paused, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	b.backupErr = nil
+	check("its Back up now failed", paused, at(23, 9, 0), false)
+	// The nights are on time while the night due last or the one before it
+	// has ended. The 23rd's has.
+	for _, c := range []struct {
+		name string
+		at   time.Time
+		want bool
+	}{
+		{"the evening after the night", at(23, 23, 0), true},
+		{"before the next night is due", at(24, 2, 29), true},
+		{"the next night is due and still running", at(24, 2, 30), true},
+		{"the 24th's night has not ended by the evening", at(24, 23, 0), true},
+		{"before the 25th's night is due, the 24th's may still run", at(25, 2, 29), true},
+		// Neither the 25th's night, due now, nor the 24th's has ended.
+		{"two nights have not ended", at(25, 2, 30), false},
+		{"nights stopped a week ago", at(30, 12, 0), false},
+	} {
+		check(c.name, fresh, c.at, c.want)
+	}
+	// A night that ends again takes the website; one made after that
+	// waits again.
+	*now = at(30, 3, 0)
+	m.RunDue(ctx, *now)
+	check("backed up when the nights went on", fresh, at(30, 9, 0), false)
+	check("made after the nights went on", site("g", "gamma2", true), at(30, 9, 0), true)
+}
+
+// The nights are counted on the server's clock: at 01:00 UTC on 25 Nov it
+// is 05:00 at UTC+4, past that day's 02:30, so the night of the 25th is due
+// there, while at UTC it is not.
+func TestNightsAreLateOnTheServersClock(t *testing.T) {
+	m, _ := testManager(t, &fakeBroker{})
+	m.st.LastNightly = "2026-11-23"
+	fresh := site("c", "gamma", true)
+	at := time.Date(2026, 11, 25, 1, 0, 0, 0, time.UTC)
+	if !m.WaitsFirstNightly(fresh, at) {
+		t.Error("at UTC the 24th's night is the one due last; the 23rd's ended")
+	}
+	m.loc = time.FixedZone("UTC+4", 4*60*60)
+	if m.WaitsFirstNightly(fresh, at) {
+		t.Error("at UTC+4 the 25th's night is due, and neither it nor the 24th's has ended")
+	}
+}
+
+// A night that finds no backup storage set up ends without backing up
+// anything, so it says nothing of when a website is backed up: until
+// backup storage is set up, no website waits for its first nightly backup
+// (the panel says backup storage is not set up, and a customer's Home that
+// the website has no backup). Setting it up, or a night that finds it set
+// up, ends that.
+func TestNoWebsiteWaitsWhileThereIsNoBackupStorage(t *testing.T) {
+	b := &fakeBroker{accounts: []hostaccounts.Account{site("a", "alpha", true)}, drill: hostaccounts.DrillResult{Passed: true}}
+	m, now := testManager(t, b)
+	a := site("a", "alpha", true)
+	*now = time.Date(2026, 11, 23, 2, 31, 0, 0, time.UTC)
+	m.RunDue(context.Background(), *now)
+	if len(b.calls) != 0 || m.st.LastNightly != "2026-11-23" {
+		t.Fatalf("a night without storage: %q %+v", b.calls, m.st)
+	}
+	if m.WaitsFirstNightly(a, now.Add(time.Hour)) {
+		t.Error("waits for a nightly backup with no backup storage to back it up to")
+	}
+	// The state file keeps it.
+	again, err := Open(m.path, b, fakeRegistry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.loc, again.now = m.loc, m.now
+	if again.WaitsFirstNightly(a, now.Add(time.Hour)) {
+		t.Error("after a restart: waits with no backup storage")
+	}
+	// Backup storage is set up: tonight's nightly backup takes it.
+	if _, err := again.SetTarget(context.Background(), hostaccounts.BackupTargetInput{}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	b.configured = true
+	if !again.WaitsFirstNightly(a, now.Add(time.Hour)) {
+		t.Error("backup storage set up: does not wait for tonight's nightly backup")
+	}
+	// Set up some other way (the broker says so at night): the same.
+	b.configured = false
+	*now = time.Date(2026, 11, 24, 2, 31, 0, 0, time.UTC)
+	again.RunDue(context.Background(), *now)
+	fresh := site("c", "gamma", true)
+	if again.WaitsFirstNightly(fresh, now.Add(time.Hour)) {
+		t.Error("another night without storage: waits")
+	}
+	b.configured = true
+	*now = time.Date(2026, 11, 25, 2, 31, 0, 0, time.UTC)
+	again.RunDue(context.Background(), *now)
+	if again.st.LastNightlyRun != "2026-11-25" || !again.WaitsFirstNightly(fresh, now.Add(time.Hour)) {
+		t.Errorf("after a night that found backup storage set up: waits %v (%+v)", again.WaitsFirstNightly(fresh, now.Add(time.Hour)), again.st)
 	}
 }

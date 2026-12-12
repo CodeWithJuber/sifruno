@@ -5,12 +5,14 @@ import type { SiteTabId } from "../lib/site-page";
 
 // Search, in two places: Ctrl+K's lists (the actions people come to do,
 // each website by its domain, for the admin each customer login by its
-// username and its websites' domains, a customer's tools, every page under
-// its sidebar heading, for the admin each part of Settings, the server's services) and the filter at the top of
-// the sidebar. Pure, so the lists and their search words are tested without
-// a browser (home-model.test.mjs, admin-nav.test.mjs, website-rows.test.mjs).
-// Both match what is
-// typed against `search` with paletteMatch.
+// username, name, email and its websites' domains, a customer's tools,
+// every page under its sidebar heading, for the admin each part of
+// Settings, the server's services) and the filter at the top of the
+// sidebar. Pure, so the lists and their search words are tested without a
+// browser (home-model.test.mjs, admin-nav.test.mjs, website-rows.test.mjs,
+// customer-search.test.mjs). Both match what is typed against `search` with
+// paletteMatch. Customers' own filter shares the customer rule here
+// (filterCustomers).
 
 export interface PaletteCommand {
   id: string;
@@ -41,10 +43,14 @@ export interface PaletteWebsite {
   admin_url?: string;
 }
 
-// A customer login as the admin's search knows it: its username and the
-// websites it can open, by account ID (their domains come from websites).
+// A customer login as the admin's search knows it: its username, the
+// admin's record of who it is for (name and email, "" or left out when not
+// set), and the websites it can open, by account ID (their domains come from
+// websites).
 export interface PaletteCustomer {
   username: string;
+  name?: string;
+  email?: string;
   websites: readonly string[];
 }
 
@@ -82,19 +88,46 @@ export const customerLimit = 8;
 // finds alice.
 const customerWords = new Set(["customer", "customers", "login", "logins"]);
 
-// The entry's name: the username and the websites it can open, so the admin
-// sees why it matched ("alice · bakery.example.com and 2 more").
-export function customerCommandLabel(username: string, domains: readonly string[]): string {
-  if (domains.length === 0) return username;
-  if (domains.length === 1) return `${username} · ${domains[0]}`;
-  return `${username} · ${domains[0]} and ${domains.length - 1} more`;
+// A name the panel did not write, isolated for plain text as <bdi> isolates
+// it on a page (U+2068 FIRST STRONG ISOLATE ... U+2069 POP DIRECTIONAL
+// ISOLATE), so a right-to-left name keeps the label's order.
+export const isolate = (text: string) => `\u2068${text}\u2069`;
+
+// The entry's name: the username, the customer's name when the admin keeps
+// one, and the websites it can open, so the admin sees who it is and why it
+// matched ("alice (Alice Baker) · bakery.example.com and 2 more").
+export function customerCommandLabel(username: string, domains: readonly string[], name = ""): string {
+  const who = name ? `${username} (${isolate(name)})` : username;
+  if (domains.length === 0) return who;
+  if (domains.length === 1) return `${who} · ${domains[0]}`;
+  return `${who} · ${domains[0]} and ${domains.length - 1} more`;
 }
 
-// The admin's search finds a customer login by its username and by the
-// domains (and aliases) of the websites it can open, as Customers' own
-// search does, once something is typed: every typed word is in the
-// username or in one of those names. At most customerLimit, by username.
-// Choosing one opens Customers filtered on that login.
+// The texts a customer login is found by, in lower case: its username, the
+// admin's name and email for it, and the names of its websites (domains,
+// and in Ctrl+K their aliases). Customers' own filter and Ctrl+K share it.
+export function customerSearchFields(login: PaletteCustomer, websiteNames: readonly string[]): string[] {
+  return [login.username, login.name ?? "", login.email ?? "", ...websiteNames].filter(Boolean).map((value) => value.toLowerCase());
+}
+
+// The rule both use: every typed word is in one of those texts.
+export function customerMatches(fields: readonly string[], words: readonly string[]): boolean {
+  return words.every((word) => fields.some((field) => field.includes(word)));
+}
+
+// Customers' own filter: the logins whose username, name, email or website
+// domains hold every word typed; all of them with nothing typed.
+export function filterCustomers<T extends PaletteCustomer>(logins: readonly T[], query: string, domainOf: (id: string) => string | undefined): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...logins];
+  return logins.filter((login) => customerMatches(customerSearchFields(login, login.websites.map((id) => domainOf(id) ?? "")), words));
+}
+
+// The admin's search finds a customer login by its username, by the name
+// and email the admin keeps for it, and by the domains (and aliases) of the
+// websites it can open, as Customers' own search does, once something is
+// typed: every typed word is in one of those. At most customerLimit, by
+// username. Choosing one opens Customers filtered on that login.
 export function customerCommands(customers: readonly PaletteCustomer[], websites: readonly PaletteWebsite[], query: string): PaletteCommand[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word && !customerWords.has(word));
   if (words.length === 0) return [];
@@ -102,17 +135,16 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
   const sitesOf = (login: PaletteCustomer) => login.websites.flatMap((id) => byId.get(id) ?? []).sort((a, b) => a.domain.localeCompare(b.domain));
   const namesOf = (login: PaletteCustomer) => sitesOf(login).flatMap((site) => [site.domain, ...(site.aliases ?? []).map((a) => a.name)]);
   return customers
-    .filter((login) => {
-      const fields = [login.username, ...namesOf(login)].map((value) => value.toLowerCase());
-      return words.every((word) => fields.some((field) => field.includes(word)));
-    })
+    .filter((login) => customerMatches(customerSearchFields(login, namesOf(login)), words))
     .sort((a, b) => a.username.localeCompare(b.username))
     .slice(0, customerLimit)
     .map((login) => ({
       id: `customer-${login.username}`,
-      label: customerCommandLabel(login.username, sitesOf(login).map((site) => site.domain)),
+      label: customerCommandLabel(login.username, sitesOf(login).map((site) => site.domain), login.name ?? ""),
       hint: "Customer",
-      search: `${login.username} ${namesOf(login).join(" ")} customer login`,
+      // The list filters again on these words (paletteMatch), so they hold
+      // everything the login was found by.
+      search: [login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
       to: "/customers",
       toSearch: { q: login.username },
     }));

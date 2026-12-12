@@ -316,3 +316,48 @@ func TestExplain(t *testing.T) {
 		}
 	}
 }
+
+// Why a website's backups could not be listed is read by its customer as
+// well as by an admin: the reason says what happened in plain words and
+// names no step, and Technical details hold the step, the admin's step,
+// the internal names and the broker's own words.
+func TestExplainList(t *testing.T) {
+	for _, c := range []struct {
+		err       error
+		reason    string
+		technical []string
+	}{
+		{&hostaccounts.BackupError{Step: "target", Detail: "no backup storage is set up"}, "Backup storage is not set up, so the backups cannot be listed.", []string{"step: target", "set up backup storage under Backups", "no backup storage is set up"}},
+		{&hostaccounts.BackupError{Step: "connect", Detail: "ssh: connect to host backup.example.com port 22: Connection refused"}, "The backup storage server could not be reached, so the backups cannot be listed.", []string{"step: connect", "host key under Backups", "Connection refused"}},
+		{&hostaccounts.BackupError{Step: "password", Detail: "The storage path already holds a backup repository that this server's password does not open."}, "The backups in the backup storage were made with another password, so this server cannot read them.", []string{"step: password", "choose an empty folder"}},
+		{&hostaccounts.BackupError{Step: "repository", Detail: "Fatal: unable to open config file"}, "The backup storage server answered, but the backups there could not be opened, so the backups cannot be listed.", []string{"step: repository", "restic", "Fatal: unable to open config file"}},
+		{&hostaccounts.BackupError{Step: "snapshot", Detail: "restic's snapshot list could not be read"}, "The list of backups could not be read from the backup storage server.", []string{"step: snapshot", "check the storage server", "restic's snapshot list"}},
+		{&hostaccounts.BackupError{Step: "space"}, "There is not enough free disk space on this server, so the backups cannot be listed.", []string{"step: space", "free up disk space on the server"}},
+		{&hostaccounts.BackupError{Step: "prune", Detail: "lock held"}, "A backup step failed, so the backups cannot be listed.", []string{"step: prune", "lock held"}},
+		{hostaccounts.ErrRecovery, "This website's hosting account has an unfinished change that must be checked first, so the backups cannot be listed.", []string{"account service: ", "journalctl -u sifruno-broker"}},
+		{hostaccounts.ErrUnavailable, "The server's backup tools could not run, so the backups cannot be listed.", []string{"account service: ", "restic", "run the installer again"}},
+		{hostaccounts.ErrNotFound, "This website's hosting account was not found, so its backups cannot be listed. It may have been deleted.", []string{"account service: "}},
+		{hostaccounts.ErrConflict, "This website was busy with another change, so the backups cannot be listed.", []string{"account service: "}},
+		{hostaccounts.ErrInvalid, "The server refused the request as invalid, so the backups cannot be listed.", []string{"account service: ", "different versions"}},
+		{errors.New("context deadline exceeded"), "The server did not answer, so the backups cannot be listed.", []string{"context deadline exceeded"}},
+	} {
+		reason, technical := ExplainList(c.err)
+		if reason != c.reason {
+			t.Errorf("%v: reason %q", c.err, reason)
+		}
+		for _, want := range c.technical {
+			if !strings.Contains(technical, want) {
+				t.Errorf("%v: technical %q lacks %q", c.err, technical, want)
+			}
+		}
+		// Explain answers the same reason for a list, so snapshots_error
+		// says it before the panel reads the technical part as well.
+		if message, step, detail := Explain(c.err, "list"); message != reason || !strings.Contains(technical, detail) || (step != "" && !strings.HasPrefix(technical, "step: "+step+"\n")) {
+			t.Errorf("%v: Explain %q %q %q", c.err, message, step, detail)
+		}
+	}
+	// The other kinds keep the admin's sentences.
+	if got, _, _ := Explain(&hostaccounts.BackupError{Step: "target"}, "backup"); !strings.Contains(got, "Set it up under Backups") {
+		t.Errorf("a backup's own message changed: %q", got)
+	}
+}

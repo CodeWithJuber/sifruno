@@ -1,0 +1,392 @@
+== A. Add domain refused: domains not set up (503)
+PASS  A admin 1440 px: the request reached the server once
+PASS  A admin 1440 px: what happened reads "The domain was not added."
+PASS  A admin 1440 px: the reason is the server's sentence
+PASS  A admin 1440 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  A admin 1440 px: nothing above Technical details names an internal part
+PASS  A admin 1440 px: the admin's next step is the admin's
+PASS  A admin 1440 px: the admin is not told about "your host"
+PASS  A admin 1440 px: no horizontal scroll with Technical details closed
+PASS  A admin 1440 px: Technical details open from the keyboard and hold the internal part
+PASS  A admin 1440 px: no horizontal scroll with Technical details open
+      what: The domain was not added.
+      why:  This server does not offer changes to a website's domains and redirects, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, check the Sifruno services on this server.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 503 (Service Unavailable); account service: no domain and redirect operations; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  A admin 390 px: the request reached the server once
+PASS  A admin 390 px: what happened reads "The domain was not added."
+PASS  A admin 390 px: the reason is the server's sentence
+PASS  A admin 390 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  A admin 390 px: nothing above Technical details names an internal part
+PASS  A admin 390 px: the admin's next step is the admin's
+PASS  A admin 390 px: the admin is not told about "your host"
+PASS  A admin 390 px: no horizontal scroll with Technical details closed
+PASS  A admin 390 px: Technical details open from the keyboard and hold the internal part
+PASS  A admin 390 px: no horizontal scroll with Technical details open
+      what: The domain was not added.
+      why:  This server does not offer changes to a website's domains and redirects, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, check the Sifruno services on this server.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 503 (Service Unavailable); account service: no domain and redirect operations; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  A customer 1440 px (host named): the request reached the server once
+PASS  A customer 1440 px (host named): what happened reads "The domain was not added."
+PASS  A customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  A customer 1440 px (host named): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  A customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  A customer 1440 px (host named): the customer's next step is the customer's
+PASS  A customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  A customer 1440 px (host named): no step only an admin can take above Technical details
+PASS  A customer 1440 px (host named): the step or the reason names the host
+PASS  A customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  A customer 1440 px (host named): Technical details open from the keyboard and hold the internal part
+PASS  A customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  A customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The domain was not added.
+      why:  This server does not offer changes to a website's domains and redirects, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, contact Example Hosting (your host).
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 503 (Service Unavailable); account service: no domain and redirect operations; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+PASS  A customer 390 px (no host name): the request reached the server once
+PASS  A customer 390 px (no host name): what happened reads "The domain was not added."
+PASS  A customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  A customer 390 px (no host name): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  A customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  A customer 390 px (no host name): the customer's next step is the customer's
+PASS  A customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  A customer 390 px (no host name): no step only an admin can take above Technical details
+PASS  A customer 390 px (no host name): the step or the reason names the host
+PASS  A customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  A customer 390 px (no host name): Technical details open from the keyboard and hold the internal part
+PASS  A customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  A customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The domain was not added.
+      why:  This server does not offer changes to a website's domains and redirects, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, contact your host.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 503 (Service Unavailable); account service: no domain and redirect operations; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+== B. Always use HTTPS refused: not set up (503)
+PASS  B admin 1440 px: the request reached the server once
+PASS  B admin 1440 px: what happened reads "Always use HTTPS did not change."
+PASS  B admin 1440 px: the reason is the server's sentence
+PASS  B admin 1440 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  B admin 1440 px: nothing above Technical details names an internal part
+PASS  B admin 1440 px: the admin's next step is the admin's
+PASS  B admin 1440 px: the admin is not told about "your host"
+PASS  B admin 1440 px: no horizontal scroll with Technical details closed
+PASS  B admin 1440 px: Technical details open from the keyboard and hold the internal part
+PASS  B admin 1440 px: no horizontal scroll with Technical details open
+      what: Always use HTTPS did not change.
+      why:  This server does not offer Always use HTTPS for websites, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, check the Sifruno services on this server.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 503 (Service Unavailable); account service: no Always use HTTPS operation; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  B admin 390 px: the request reached the server once
+PASS  B admin 390 px: what happened reads "Always use HTTPS did not change."
+PASS  B admin 390 px: the reason is the server's sentence
+PASS  B admin 390 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  B admin 390 px: nothing above Technical details names an internal part
+PASS  B admin 390 px: the admin's next step is the admin's
+PASS  B admin 390 px: the admin is not told about "your host"
+PASS  B admin 390 px: no horizontal scroll with Technical details closed
+PASS  B admin 390 px: Technical details open from the keyboard and hold the internal part
+PASS  B admin 390 px: no horizontal scroll with Technical details open
+      what: Always use HTTPS did not change.
+      why:  This server does not offer Always use HTTPS for websites, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, check the Sifruno services on this server.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 503 (Service Unavailable); account service: no Always use HTTPS operation; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  B customer 1440 px (host named): the request reached the server once
+PASS  B customer 1440 px (host named): what happened reads "Always use HTTPS did not change."
+PASS  B customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  B customer 1440 px (host named): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  B customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  B customer 1440 px (host named): the customer's next step is the customer's
+PASS  B customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  B customer 1440 px (host named): no step only an admin can take above Technical details
+PASS  B customer 1440 px (host named): the step or the reason names the host
+PASS  B customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  B customer 1440 px (host named): Technical details open from the keyboard and hold the internal part
+PASS  B customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  B customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: Always use HTTPS did not change.
+      why:  This server does not offer Always use HTTPS for websites, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, contact Example Hosting (your host).
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 503 (Service Unavailable); account service: no Always use HTTPS operation; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+PASS  B customer 390 px (no host name): the request reached the server once
+PASS  B customer 390 px (no host name): what happened reads "Always use HTTPS did not change."
+PASS  B customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  B customer 390 px (no host name): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  B customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  B customer 390 px (no host name): the customer's next step is the customer's
+PASS  B customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  B customer 390 px (no host name): no step only an admin can take above Technical details
+PASS  B customer 390 px (no host name): the step or the reason names the host
+PASS  B customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  B customer 390 px (no host name): Technical details open from the keyboard and hold the internal part
+PASS  B customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  B customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: Always use HTTPS did not change.
+      why:  This server does not offer Always use HTTPS for websites, so nothing changed.
+      next: Reload the page to see the website as it is now before you try again. If it keeps failing, contact your host.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/always-https returned HTTP 503 (Service Unavailable); account service: no Always use HTTPS operation; update Sifruno, then restart the account service (sifruno-broker); expected revision 3
+== C. Add domain on a website that was suspended meanwhile (409)
+PASS  C admin 1440 px: the request reached the server once
+PASS  C admin 1440 px: what happened reads "The domain was not added."
+PASS  C admin 1440 px: the reason is the server's sentence
+PASS  C admin 1440 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  C admin 1440 px: nothing above Technical details names an internal part
+PASS  C admin 1440 px: the admin's next step is the admin's
+PASS  C admin 1440 px: the admin is not told about "your host"
+PASS  C admin 1440 px: no horizontal scroll with Technical details closed
+PASS  C admin 1440 px: Technical details open from the keyboard and hold the internal part
+PASS  C admin 1440 px: no horizontal scroll with Technical details open
+      what: The domain was not added.
+      why:  This website is suspended, so its domains and redirects cannot change. Whoever runs this server can resume it.
+      next: Reload the page to see the website as it is now before you try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  C admin 390 px: the request reached the server once
+PASS  C admin 390 px: what happened reads "The domain was not added."
+PASS  C admin 390 px: the reason is the server's sentence
+PASS  C admin 390 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  C admin 390 px: nothing above Technical details names an internal part
+PASS  C admin 390 px: the admin's next step is the admin's
+PASS  C admin 390 px: the admin is not told about "your host"
+PASS  C admin 390 px: no horizontal scroll with Technical details closed
+PASS  C admin 390 px: Technical details open from the keyboard and hold the internal part
+PASS  C admin 390 px: no horizontal scroll with Technical details open
+      what: The domain was not added.
+      why:  This website is suspended, so its domains and redirects cannot change. Whoever runs this server can resume it.
+      next: Reload the page to see the website as it is now before you try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  C customer 1440 px (host named): the request reached the server once
+PASS  C customer 1440 px (host named): what happened reads "The domain was not added."
+PASS  C customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  C customer 1440 px (host named): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  C customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  C customer 1440 px (host named): the customer's next step is the customer's
+PASS  C customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  C customer 1440 px (host named): no step only an admin can take above Technical details
+PASS  C customer 1440 px (host named): the step or the reason names the host
+PASS  C customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  C customer 1440 px (host named): Technical details open from the keyboard and hold the internal part
+PASS  C customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  C customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The domain was not added.
+      why:  This website is suspended, so its domains and redirects cannot change. Example Hosting (your host) can resume it.
+      next: Reload the page to see the website as it is now before you try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+PASS  C customer 390 px (no host name): the request reached the server once
+PASS  C customer 390 px (no host name): what happened reads "The domain was not added."
+PASS  C customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  C customer 390 px (no host name): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  C customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  C customer 390 px (no host name): the customer's next step is the customer's
+PASS  C customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  C customer 390 px (no host name): no step only an admin can take above Technical details
+PASS  C customer 390 px (no host name): the step or the reason names the host
+PASS  C customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  C customer 390 px (no host name): Technical details open from the keyboard and hold the internal part
+PASS  C customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  C customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The domain was not added.
+      why:  This website is suspended, so its domains and redirects cannot change. Your host can resume it.
+      next: Reload the page to see the website as it is now before you try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 409 (Conflict); the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again; expected revision 3
+== D. cPanel backup file refused: the databases could not be listed (503)
+PASS  D admin 1440 px: the request reached the server once
+PASS  D admin 1440 px: what happened reads "The cPanel backup file was not started."
+PASS  D admin 1440 px: the reason is the server's sentence
+PASS  D admin 1440 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  D admin 1440 px: nothing above Technical details names an internal part
+PASS  D admin 1440 px: the admin's next step is the admin's
+PASS  D admin 1440 px: the admin is not told about "your host"
+PASS  D admin 1440 px: no horizontal scroll with Technical details closed
+PASS  D admin 1440 px: Technical details open from the keyboard and hold the internal part
+PASS  D admin 1440 px: no horizontal scroll with Technical details open
+      what: The cPanel backup file was not started.
+      why:  The panel could not read this website's list of databases, so the cPanel backup file was not started. Try again in a minute; if it keeps failing, ask whoever runs this server to check that the database server is running.
+      next: Try again in a minute. If it keeps failing, check the Sifruno services on this server.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups/export returned HTTP 503 (Service Unavailable): database registry: read databases.json: permission denied
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  D admin 390 px: the request reached the server once
+PASS  D admin 390 px: what happened reads "The cPanel backup file was not started."
+PASS  D admin 390 px: the reason is the server's sentence
+PASS  D admin 390 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  D admin 390 px: nothing above Technical details names an internal part
+PASS  D admin 390 px: the admin's next step is the admin's
+PASS  D admin 390 px: the admin is not told about "your host"
+PASS  D admin 390 px: no horizontal scroll with Technical details closed
+PASS  D admin 390 px: Technical details open from the keyboard and hold the internal part
+PASS  D admin 390 px: no horizontal scroll with Technical details open
+      what: The cPanel backup file was not started.
+      why:  The panel could not read this website's list of databases, so the cPanel backup file was not started. Try again in a minute; if it keeps failing, ask whoever runs this server to check that the database server is running.
+      next: Try again in a minute. If it keeps failing, check the Sifruno services on this server.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups/export returned HTTP 503 (Service Unavailable): database registry: read databases.json: permission denied
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  D customer 1440 px (host named): the request reached the server once
+PASS  D customer 1440 px (host named): what happened reads "The cPanel backup file was not started."
+PASS  D customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  D customer 1440 px (host named): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  D customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  D customer 1440 px (host named): the customer's next step is the customer's
+PASS  D customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  D customer 1440 px (host named): no step only an admin can take above Technical details
+PASS  D customer 1440 px (host named): the step or the reason names the host
+PASS  D customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  D customer 1440 px (host named): Technical details open from the keyboard and hold the internal part
+PASS  D customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  D customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The cPanel backup file was not started.
+      why:  The panel could not read this website's list of databases, so the cPanel backup file was not started. Try again in a minute; if it keeps failing, ask Example Hosting (your host) to check that the database server is running.
+      next: Try again in a minute. If it keeps failing, contact Example Hosting (your host).
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups/export returned HTTP 503 (Service Unavailable): database registry: read databases.json: permission denied
+PASS  D customer 390 px (no host name): the request reached the server once
+PASS  D customer 390 px (no host name): what happened reads "The cPanel backup file was not started."
+PASS  D customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  D customer 390 px (no host name): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  D customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  D customer 390 px (no host name): the customer's next step is the customer's
+PASS  D customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  D customer 390 px (no host name): no step only an admin can take above Technical details
+PASS  D customer 390 px (no host name): the step or the reason names the host
+PASS  D customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  D customer 390 px (no host name): Technical details open from the keyboard and hold the internal part
+PASS  D customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  D customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The cPanel backup file was not started.
+      why:  The panel could not read this website's list of databases, so the cPanel backup file was not started. Try again in a minute; if it keeps failing, ask your host to check that the database server is running.
+      next: Try again in a minute. If it keeps failing, contact your host.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups/export returned HTTP 503 (Service Unavailable): database registry: read databases.json: permission denied
+== E. Backups tab: the backups could not be listed (with the technical part, after root's backups.go change)
+PASS  E admin 1440 px: what happened reads "The backups could not be listed"
+PASS  E admin 1440 px: the reason is the server's sentence
+PASS  E admin 1440 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  E admin 1440 px: nothing above Technical details names an internal part
+PASS  E admin 1440 px: the admin's next step is the admin's
+PASS  E admin 1440 px: the admin is not told about "your host"
+PASS  E admin 1440 px: no horizontal scroll with Technical details closed
+PASS  E admin 1440 px: Technical details open from the keyboard and hold the internal part
+PASS  E admin 1440 px: no horizontal scroll with Technical details open
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Open Technical details to see what to check, then try again.
+      tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection timed out
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  E admin 390 px: what happened reads "The backups could not be listed"
+PASS  E admin 390 px: the reason is the server's sentence
+PASS  E admin 390 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  E admin 390 px: nothing above Technical details names an internal part
+PASS  E admin 390 px: the admin's next step is the admin's
+PASS  E admin 390 px: the admin is not told about "your host"
+PASS  E admin 390 px: no horizontal scroll with Technical details closed
+PASS  E admin 390 px: Technical details open from the keyboard and hold the internal part
+PASS  E admin 390 px: no horizontal scroll with Technical details open
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Open Technical details to see what to check, then try again.
+      tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection timed out
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  E customer 1440 px (host named): what happened reads "The backups could not be listed"
+PASS  E customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  E customer 1440 px (host named): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  E customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  E customer 1440 px (host named): the customer's next step is the customer's
+PASS  E customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  E customer 1440 px (host named): no step only an admin can take above Technical details
+PASS  E customer 1440 px (host named): the step or the reason names the host
+PASS  E customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  E customer 1440 px (host named): Technical details open from the keyboard and hold the internal part
+PASS  E customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  E customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Try again. If it keeps failing, contact Example Hosting (your host).
+      tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection timed out
+PASS  E customer 390 px (no host name): what happened reads "The backups could not be listed"
+PASS  E customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  E customer 390 px (no host name): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  E customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  E customer 390 px (no host name): the customer's next step is the customer's
+PASS  E customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  E customer 390 px (no host name): no step only an admin can take above Technical details
+PASS  E customer 390 px (no host name): the step or the reason names the host
+PASS  E customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  E customer 390 px (no host name): Technical details open from the keyboard and hold the internal part
+PASS  E customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  E customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Try again. If it keeps failing, contact your host.
+      tech: step: connect check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user ssh: connect to host backup.example.com port 22: Connection timed out
+== F. Backups tab: the backups could not be listed (as this branch's server answers: no technical part)
+PASS  F admin 1440 px: what happened reads "The backups could not be listed"
+PASS  F admin 1440 px: the reason is the server's sentence
+PASS  F admin 1440 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  F admin 1440 px: nothing above Technical details names an internal part
+PASS  F admin 1440 px: the admin's next step is the admin's
+PASS  F admin 1440 px: the admin is not told about "your host"
+PASS  F admin 1440 px: no horizontal scroll with Technical details closed
+PASS  F admin 1440 px: an answer without the technical part shows no empty Technical details
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Check that the backup storage answers, then try again.
+      tech: (none)
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  F admin 390 px: what happened reads "The backups could not be listed"
+PASS  F admin 390 px: the reason is the server's sentence
+PASS  F admin 390 px: the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  F admin 390 px: nothing above Technical details names an internal part
+PASS  F admin 390 px: the admin's next step is the admin's
+PASS  F admin 390 px: the admin is not told about "your host"
+PASS  F admin 390 px: no horizontal scroll with Technical details closed
+PASS  F admin 390 px: an answer without the technical part shows no empty Technical details
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Check that the backup storage answers, then try again.
+      tech: (none)
+      unanswered: GET /api/v1/server, GET /api/v1/services
+PASS  F customer 1440 px (host named): what happened reads "The backups could not be listed"
+PASS  F customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  F customer 1440 px (host named): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  F customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  F customer 1440 px (host named): the customer's next step is the customer's
+PASS  F customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  F customer 1440 px (host named): no step only an admin can take above Technical details
+PASS  F customer 1440 px (host named): the step or the reason names the host
+PASS  F customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  F customer 1440 px (host named): an answer without the technical part shows no empty Technical details
+PASS  F customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Try again. If it keeps failing, contact Example Hosting (your host).
+      tech: (none)
+PASS  F customer 390 px (no host name): what happened reads "The backups could not be listed"
+PASS  F customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  F customer 390 px (no host name): the first sentence holds no internal name, no admin-only step and no "whoever runs this server"
+PASS  F customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  F customer 390 px (no host name): the customer's next step is the customer's
+PASS  F customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  F customer 390 px (no host name): no step only an admin can take above Technical details
+PASS  F customer 390 px (no host name): the step or the reason names the host
+PASS  F customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  F customer 390 px (no host name): an answer without the technical part shows no empty Technical details
+PASS  F customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The backups could not be listed
+      why:  The backup storage server could not be reached, so the backups cannot be listed.
+      next: Try again. If it keeps failing, contact your host.
+      tech: (none)
+
+264/264 checks passed

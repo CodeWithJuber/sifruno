@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,8 @@ type exportBroker struct {
 	file      []byte
 	deleted   []string
 	exportErr error
+	statusErr error // answered by ExportStatus when set
+	fileErr   error // answered by ExportFile when set
 }
 
 func (b *exportBroker) ExportAccount(_ context.Context, id string, in hostaccounts.ExportInput, _ string) (hostaccounts.ExportStatus, error) {
@@ -46,6 +49,9 @@ func (b *exportBroker) ExportAccount(_ context.Context, id string, in hostaccoun
 func (b *exportBroker) ExportStatus(_ context.Context, id string) (hostaccounts.ExportStatus, error) {
 	b.emu.Lock()
 	defer b.emu.Unlock()
+	if b.statusErr != nil {
+		return hostaccounts.ExportStatus{}, b.statusErr
+	}
 	if s, ok := b.status[id]; ok {
 		return s, nil
 	}
@@ -53,6 +59,12 @@ func (b *exportBroker) ExportStatus(_ context.Context, id string) (hostaccounts.
 }
 
 func (b *exportBroker) ExportFile(ctx context.Context, id string) (hostaccounts.ExportStatus, io.ReadCloser, error) {
+	b.emu.Lock()
+	failed := b.fileErr
+	b.emu.Unlock()
+	if failed != nil {
+		return hostaccounts.ExportStatus{}, nil, failed
+	}
 	s, _ := b.ExportStatus(ctx, id)
 	if s.State != hostaccounts.ExportReady {
 		return hostaccounts.ExportStatus{}, nil, hostaccounts.ErrNotFound
@@ -78,6 +90,14 @@ func (b *exportBroker) deletedOnes() []string {
 
 func exportFixture(t *testing.T) (siteFixture, *exportBroker, Website) {
 	t.Helper()
+	f, broker, _, _, site := exportFixtureWith(t)
+	return f, broker, site
+}
+
+// exportFixtureWith is exportFixture with the databases fake and the
+// handler's options, for a test that changes them.
+func exportFixtureWith(t *testing.T) (siteFixture, *exportBroker, *fakeDatabases, Options, Website) {
+	t.Helper()
 	f := websiteFixture(t)
 	store, err := wizard.OpenStore(filepath.Join(realTempDir(t), "wizard"))
 	if err != nil {
@@ -93,8 +113,9 @@ func exportFixture(t *testing.T) (siteFixture, *exportBroker, Website) {
 	dbs := newFakeDatabases()
 	dbs.databases[account.Username+"_wp"] = dbhost.Database{Name: account.Username + "_wp", Owner: account.Username}
 	dbs.databases["otheracct_wp"] = dbhost.Database{Name: "otheracct_wp", Owner: "otheracct"}
-	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, Databases: dbs, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
-	return f, broker, website(account, job, nil)
+	o := Options{Operator: f.manager, Accounts: broker, Wizard: runner, Databases: dbs, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	f.handler = New(o)
+	return f, broker, dbs, o, website(account, job, nil)
 }
 
 func exportURL(site Website, rest string) string {
@@ -204,5 +225,81 @@ func TestWebsiteExportIsNotForTokens(t *testing.T) {
 	}
 	if len(broker.inputs) != 0 {
 		t.Fatal("a token's export reached the account service")
+	}
+}
+
+// The export routes are a customer's too (ownWebsite): each refusal says
+// what happened in plain words that are true for both readers, and the part
+// of the panel that answered, with the admin's step, is under Technical
+// details. Nothing refused reaches the account service.
+func TestWebsiteExportRefusalsUsePlainWords(t *testing.T) {
+	f, broker, dbs, o, site := exportFixtureWith(t)
+	cookie, csrf := websiteSignIn(t, f)
+	start := func() *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", exportURL(site, ""), map[string]any{"include_key": false}, cookie, csrf)
+	}
+	check := func(name string, w *httptest.ResponseRecorder, code int, detail, technical string) {
+		t.Helper()
+		if w.Code != code || problemDetail(t, w) != detail || !strings.Contains(problemTechnical(t, w), technical) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+
+	// The website's databases cannot be listed: nothing starts.
+	dbs.mu.Lock()
+	dbs.fail["list"] = func(string) error {
+		return errors.New("dial unix /run/mysqld/mysqld.sock: connect: no such file or directory")
+	}
+	dbs.mu.Unlock()
+	check("no list of databases", start(), 503, exportNoDBList, "database registry: dial unix")
+	dbs.mu.Lock()
+	delete(dbs.fail, "list")
+	dbs.mu.Unlock()
+
+	// A hosting account that waits for a check.
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "recovery_required" })
+	check("recovery required", start(), 503, websiteRecovery, "journalctl -u sifruno-broker")
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
+
+	// The account service does not answer for the state, or for the file.
+	broker.emu.Lock()
+	broker.statusErr = hostaccounts.ErrUnavailable
+	broker.emu.Unlock()
+	check("no state", websiteRequest(f.handler, "GET", exportURL(site, ""), nil, cookie, ""), 503, exportNoAnswer, "account service: ")
+	check("no state to start from", start(), 503, exportNoAnswer, "account service: ")
+	broker.emu.Lock()
+	broker.statusErr, broker.fileErr = nil, hostaccounts.ErrUnavailable
+	broker.emu.Unlock()
+	check("no file", websiteRequest(f.handler, "GET", exportURL(site, "/download"), nil, cookie, ""), 503, exportUnread, "account service: ")
+	broker.emu.Lock()
+	broker.fileErr = nil
+	broker.emu.Unlock()
+	if len(broker.inputs) != 0 {
+		t.Fatalf("a refusal reached the account service: %+v", broker.inputs)
+	}
+
+	// Without the export operation the routes say so; what the panel runs
+	// without is under Technical details.
+	o.Accounts = broker.sitesBroker
+	f.handler = New(o)
+	check("not set up", websiteRequest(f.handler, "GET", exportURL(site, ""), nil, cookie, ""), 503, exportNotSetUp, "account service")
+	check("not set up, start", start(), 503, exportNotSetUp, "account service")
+
+	// A failure the background job records: the reason in plain words, the
+	// account service's own words under Technical details.
+	for _, c := range []struct {
+		err     error
+		message string
+		detail  string
+	}{
+		{hostaccounts.ErrInvalid, exportRefused, "account service: "},
+		{hostaccounts.ErrUnavailable, exportUnfinish, "account service: "},
+		{errors.New("context deadline exceeded"), exportUnfinish, "account service: context deadline exceeded"},
+		{hostaccounts.ErrRecovery, websiteRecovery, "journalctl -u sifruno-broker"},
+		{&hostaccounts.BackupError{Step: "dump", Detail: "mariadb-dump: Got error: 1045"}, exportDatabase, "mariadb-dump: Got error: 1045"},
+	} {
+		if p := exportProblem(c.err); p.Message != c.message || !strings.Contains(p.Detail, c.detail) {
+			t.Errorf("%v: %+v", c.err, p)
+		}
 	}
 }

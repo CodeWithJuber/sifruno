@@ -71,8 +71,9 @@ type SiteBackups struct {
 	NightlyAt  string `json:"nightly_at"`
 	Timezone   string `json:"timezone"`
 	sitebackups.Site
-	Snapshots      []hostaccounts.Snapshot `json:"snapshots" doc:"The site's backups, newest first."`
-	SnapshotsError string                  `json:"snapshots_error" doc:"Why the list could not be read, or empty."`
+	Snapshots               []hostaccounts.Snapshot `json:"snapshots" doc:"The site's backups, newest first."`
+	SnapshotsError          string                  `json:"snapshots_error" doc:"Why the list could not be read, or empty."`
+	SnapshotsErrorTechnical string                  `json:"snapshots_error_technical,omitempty" doc:"What snapshots_error leaves out, for Technical details: the step, the admin's step and the account service's words."`
 }
 
 // SiteBackupRestoreBody restores a site from one of its backups.
@@ -273,7 +274,7 @@ func registerSiteBackups(a huma.API, o Options) {
 			defer cancel()
 			items, err := o.Backups.Snapshots(list, account.ID)
 			if err != nil {
-				out.SnapshotsError, _, _ = sitebackups.Explain(err, "list")
+				out.SnapshotsError, out.SnapshotsErrorTechnical = sitebackups.ExplainList(err)
 			} else {
 				out.Snapshots = items
 			}

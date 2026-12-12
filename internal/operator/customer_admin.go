@@ -11,13 +11,15 @@ import (
 )
 
 // An admin's routes for customer logins, under /api/v1/session/customers:
-// list, create (with a setup link), change websites, turn off and on, make a
-// new setup link (which also resets the password and authenticator), and
-// remove. Each needs an admin's own session (managementAuthorization), not
-// a token, a customer, or an admin viewing as a customer.
+// list, create (with a setup link), change websites, change the name and
+// email, turn off and on, make a new setup link (which also resets the
+// password and authenticator), and remove. Each needs an admin's own session
+// (managementAuthorization), not a token, a customer, or an admin viewing as
+// a customer.
 
-// customerBodyBytes bounds a request that lists websites: 64 IDs of 32
-// characters, quoted, fit with room to spare.
+// customerBodyBytes bounds a request that lists websites or carries a name
+// and an email: 64 IDs of 32 characters, quoted, with a 100-character name
+// and a 254-character email sent as UTF-8, fit with room to spare.
 const customerBodyBytes = 4096
 
 // WebsiteCheck answers which of the given hosting account IDs do not exist.
@@ -36,10 +38,14 @@ func (m *Manager) CheckWebsitesWith(check WebsiteCheck) { m.websiteCheck.Store(&
 // link is a path, and the panel puts the admin's own address in front.
 func (m *Manager) SetPublicAddress(address string) { m.publicAddress.Store(&address) }
 
-// CustomerLogin is what the panel shows about a customer's login: never its
-// password hash, authenticator secret or setup link.
+// CustomerLogin is what the panel shows an admin about a customer's login:
+// never its password hash, authenticator secret or setup link. Name and
+// Email are the admin's record of who the customer is; each is "" when not
+// set.
 type CustomerLogin struct {
 	Username string   `json:"username"`
+	Name     string   `json:"name"`
+	Email    string   `json:"email"`
 	Websites []string `json:"websites"`
 	Disabled bool     `json:"disabled"`
 	// Setup is "done", "pending" (the link works) or "expired".
@@ -61,7 +67,7 @@ type CustomerSetupLink struct {
 }
 
 func (c customerRecord) public(now time.Time) CustomerLogin {
-	out := CustomerLogin{Username: c.Username, Websites: slices.Clone(c.Websites), Disabled: c.Disabled, Setup: "done", CreatedAt: c.CreatedAt}
+	out := CustomerLogin{Username: c.Username, Name: c.Name, Email: c.Email, Websites: slices.Clone(c.Websites), Disabled: c.Disabled, Setup: "done", CreatedAt: c.CreatedAt}
 	if c.Setup != nil {
 		expires := c.Setup.ExpiresAt
 		out.SetupExpiresAt, out.Setup = &expires, "pending"
@@ -123,6 +129,23 @@ func (m *Manager) checkWebsites(w http.ResponseWriter, r *http.Request, ids []st
 	return websites, true
 }
 
+// checkProfile answers the request and returns false when the name or the
+// email cannot be kept; otherwise it returns both trimmed. Its answers never
+// repeat what was sent.
+func checkProfile(w http.ResponseWriter, name, email string) (string, string, bool) {
+	name, ok := normalName(name)
+	if !ok {
+		WriteError(w, 422, "invalid_name", "Use at most 100 characters for the name, on one line, without tabs or other control characters.")
+		return "", "", false
+	}
+	email, ok = normalEmail(email)
+	if !ok {
+		WriteError(w, 422, "invalid_email", "Enter one email address, such as name@example.com: at most 254 characters, with no spaces. Or leave it empty.")
+		return "", "", false
+	}
+	return name, email, true
+}
+
 // customerTarget is the customer a route's {username} names. Called with
 // adminMu held; an unknown or malformed name answers 404.
 func (m *Manager) customerTargetLocked(w http.ResponseWriter, r *http.Request) (customerFile, int, bool) {
@@ -181,8 +204,11 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Name and Email are optional: left out, or empty, they are not set.
 	var input struct {
 		Username string   `json:"username"`
+		Name     string   `json:"name"`
+		Email    string   `json:"email"`
 		Websites []string `json:"websites"`
 	}
 	if !decodeJSONWithin(w, r, &input, false, customerBodyBytes) {
@@ -190,6 +216,10 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validUsername(input.Username) {
 		WriteError(w, 422, "invalid_username", "Choose a username of 3 to 32 lowercase letters, digits, dots, dashes or underscores, starting with a letter.")
+		return
+	}
+	name, email, ok := checkProfile(w, input.Name, input.Email)
+	if !ok {
 		return
 	}
 	websites, ok := m.checkWebsites(w, r, input.Websites)
@@ -214,7 +244,7 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 409, "customer_limit", "This panel already has 500 customer logins, the most it keeps. Remove one that is no longer used, then try again.")
 		return
 	}
-	record := customerRecord{Username: input.Username, Websites: websites, Setup: &link, CreatedAt: m.now().UTC().Truncate(time.Second)}
+	record := customerRecord{Username: input.Username, Name: name, Email: email, Websites: websites, Setup: &link, CreatedAt: m.now().UTC().Truncate(time.Second)}
 	next.Customers = append(next.Customers, record)
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
@@ -244,6 +274,43 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next.Customers[i].Websites = websites
+	if !m.commitCustomersLocked(w, id, a, next) {
+		return
+	}
+	writeJSON(w, next.Customers[i].public(m.now()))
+}
+
+// setCustomerProfile changes the admin's record of who a customer is: its
+// name and contact email. Both are sent, and the pair replaces the old one;
+// an empty value clears it. The login, its websites and its sessions are
+// not touched.
+func (m *Manager) setCustomerProfile(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := m.managementAuthorization(w, r, true)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name  *string `json:"name"`
+		Email *string `json:"email"`
+	}
+	if !decodeJSONWithin(w, r, &input, false, customerBodyBytes) {
+		return
+	}
+	if input.Name == nil || input.Email == nil {
+		WriteError(w, 422, "invalid_request", "Send both name and email. An empty one clears it.")
+		return
+	}
+	name, email, ok := checkProfile(w, *input.Name, *input.Email)
+	if !ok {
+		return
+	}
+	m.adminMu.Lock()
+	defer m.adminMu.Unlock()
+	next, i, ok := m.customerTargetLocked(w, r)
+	if !ok {
+		return
+	}
+	next.Customers[i].Name, next.Customers[i].Email = name, email
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
 	}

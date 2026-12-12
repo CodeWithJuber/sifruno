@@ -23,11 +23,11 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf
 const sources = [
   "Access.tsx", "Accounts.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx",
   "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx",
-  "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx",
-  "lib/access-api.ts", "lib/accounts-api.ts", "lib/accounts-web-preview.ts", "lib/backupCopy.ts", "lib/customer-websites.ts",
+  "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx", "account/own-sessions.tsx", "CustomerLogin.tsx",
+  "lib/access-api.ts", "lib/accounts-api.ts", "lib/accounts-web-preview.ts", "lib/archiveRestore.ts", "lib/backupCopy.ts", "lib/backupSchedule.ts", "lib/customer-websites.ts",
   "lib/customers-api.ts", "lib/databases-api.ts", "lib/delete-website.ts", "lib/files-api.ts", "lib/move-queue.ts",
-  "lib/new-customer.ts", "lib/restoreHandoff.ts", "lib/site-backups-api.ts", "lib/site-limits.ts", "lib/site-page.ts",
-  "lib/site-tools-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
+  "lib/new-customer.ts", "lib/own-sessions.ts", "lib/restoreHandoff.ts", "lib/site-backups-api.ts", "lib/site-limits.ts", "lib/site-page.ts",
+  "lib/site-tools-api.ts", "lib/sites-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
 ];
 
 // The retired words, each with the glossary's word.
@@ -51,7 +51,6 @@ const allowed = [
   { file: "WebsiteLayout.tsx", text: "(login turned off)", why: "names Customers.tsx's menu item 'Turn off sign-in', which this list does not own; both change together" },
   { file: "lib/customers-api.ts", text: "Sign-in turned off", why: "the state of Customers.tsx's 'Turn off sign-in'; both change together" },
   { file: "lib/customer-websites.ts", text: "Turn off sign-in, in this row's menu", why: "names the menu item in Customers.tsx by its label" },
-  { file: "lib/access-api.ts", text: "Your local operator session expired or was revoked.", why: "accessError is called nowhere; a candidate for removal, not a sentence anyone reads" },
 ];
 
 const readable = /^(aria-label|aria-description|title|placeholder|alt|label|summary|description|what|why|next|note|hint|busyLabel|retryLabel)$/;

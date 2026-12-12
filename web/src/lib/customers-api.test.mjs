@@ -48,8 +48,9 @@ test("a setup link's secret is read from the address's fragment only", () => {
 });
 
 test("answers are read strictly", () => {
-  assert.deepEqual(api.parseCustomer(login()), login());
-  assert.deepEqual(api.parseCustomer(login({ setup: "done", setup_expires_at: null })), login({ setup: "done", setup_expires_at: null }));
+  // A server from before names and emails answers without them: both read "".
+  assert.deepEqual(api.parseCustomer(login()), { ...login(), name: "", email: "" });
+  assert.deepEqual(api.parseCustomer(login({ setup: "done", setup_expires_at: null })), { ...login({ setup: "done", setup_expires_at: null }), name: "", email: "" });
   for (const bad of [login({ username: "Alice" }), login({ websites: ["x"] }), login({ websites: [siteA, siteA] }), login({ setup: "maybe" }), login({ setup: "done" }), login({ setup_expires_at: null }), { ...login(), extra: 1 }, null, []]) {
     assert.equal(api.parseCustomer(bad), undefined, JSON.stringify(bad));
   }
@@ -120,4 +121,114 @@ test("a refused change says what, why and what next, without the link", async ()
   await withFetch(odd.mock, async () => {
     await assert.rejects(api.newSetupLink("alice"), (error) => /not in the form/.test(error.why));
   });
+});
+
+// ---- The name and contact email an admin keeps for a login -----------------------
+
+test("a name is optional, on one line and at most 100 characters", () => {
+  for (const ok of ["", "   ", "Alice Baker", "  Bäckerei Müller  ", "مخبز الأمل", "é".repeat(100), "😀".repeat(100)]) assert.equal(api.checkName(ok), undefined, ok);
+  assert.match(api.checkName("é".repeat(101)), /at most 100 characters\. This name has 101/);
+  // Characters, not UTF-16 units: 101 emoji are 101 characters.
+  assert.match(api.checkName("😀".repeat(101)), /This name has 101/);
+  for (const bad of ["Alice\tBaker", "Alice\nBaker", "Alice\u0000", "Alice\u007f"]) assert.match(api.checkName(bad), /one line/, JSON.stringify(bad));
+});
+
+test("a contact email is optional: one address with no spaces, at most 254 characters", () => {
+  const long = `${"a".repeat(64)}@${"b".repeat(185)}.com`;
+  assert.equal([...long].length, 254);
+  for (const ok of ["", "  ", "owner@example.com", "  owner@example.com  ", "o.w+n-er@sub.example.com", "kontakt@bäckerei.example", long]) assert.equal(api.checkEmail(ok), undefined, ok);
+  for (const bad of ["owner", "@example.com", "owner@", "a@b@example.com", "owner@@example.com"]) assert.match(api.checkEmail(bad), /one email address, such as name@example\.com/, bad);
+  for (const bad of ["owner @example.com", "owner@example.com, other@example.com", "owner@exa\u00a0mple.com", "owner@example.com\nother", "owner\t@example.com"]) assert.match(api.checkEmail(bad), /Remove the spaces/, JSON.stringify(bad));
+  assert.match(api.checkEmail(`a${long}`), /at most 254 characters/);
+  assert.deepEqual(api.profileOf("  Alice  ", " owner@example.com "), { name: "Alice", email: "owner@example.com" });
+});
+
+test("a login with a name and email is read; a bad one is not trusted", () => {
+  const named = login({ name: "Alice Baker", email: "owner@example.com" });
+  assert.deepEqual(api.parseCustomer(named), named);
+  assert.deepEqual(api.parseCustomer(login({ name: "", email: "" })), login({ name: "", email: "" }));
+  assert.deepEqual(api.parseSetupLink({ ...named, setup_link: `/setup#${secret}` }), { ...named, setup_link: `/setup#${secret}` });
+  assert.equal(api.parseCustomerList({ items: [named], capacity: 500 }).items[0].name, "Alice Baker");
+  // Both or neither: one without the other is not a shape either server sends.
+  for (const bad of [login({ name: "Alice" }), login({ email: "owner@example.com" }), login({ name: 1, email: "" }), login({ name: "", email: null }),
+    login({ name: "x".repeat(101), email: "" }), login({ name: "", email: `${"a".repeat(250)}@b.co` }), login({ name: "Alice\nBaker", email: "" }), { ...named, extra: 1 }]) {
+    assert.equal(api.parseCustomer(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+test("a new login is sent its name and email only when they are given", async () => {
+  const { calls, mock } = server(() => json({ ...login({ name: "Alice Baker", email: "owner@example.com" }), setup_link: `/setup#${secret}` }));
+  await withFetch(mock, async () => {
+    const made = await api.createCustomer("alice", [siteA], { name: "  Alice Baker ", email: " owner@example.com " });
+    assert.equal(made.name, "Alice Baker");
+    assert.equal(made.email, "owner@example.com");
+    await api.createCustomer("alice", [siteA], { name: "Alice Baker" });
+    await api.createCustomer("alice", [siteA], { name: "   ", email: "" });
+    await api.createCustomer("alice", [siteA], {});
+  });
+  assert.deepEqual(calls.map((c) => c.body), [
+    { username: "alice", name: "Alice Baker", email: "owner@example.com", websites: [siteA] },
+    { username: "alice", name: "Alice Baker", websites: [siteA] },
+    { username: "alice", websites: [siteA] },
+    { username: "alice", websites: [siteA] },
+  ]);
+});
+
+test("Edit name and email sends both, trimmed, to the login's profile", async () => {
+  const { calls, mock } = server(() => json(login({ name: "Alice Baker", email: "" })));
+  await withFetch(mock, async () => {
+    const saved = await api.setCustomerProfile("alice", " Alice Baker ", "  ");
+    assert.equal(saved.name, "Alice Baker");
+    assert.equal(saved.email, "");
+    await api.setCustomerProfile("alice", "", "");
+  });
+  assert.deepEqual(calls.map((c) => [c.method, c.url, c.body]), [
+    ["POST", "/api/v1/session/customers/alice/profile", { name: "Alice Baker", email: "" }],
+    ["POST", "/api/v1/session/customers/alice/profile", { name: "", email: "" }],
+  ]);
+  for (const call of calls) assert.equal(call.headers["X-CSRF-Token"], session.csrf_token);
+});
+
+test("a bad name or email is not sent, and names its field", async () => {
+  const quiet = server(() => { throw new Error("must not be called"); });
+  await withFetch(quiet.mock, async () => {
+    await assert.rejects(api.setCustomerProfile("alice", "Alice\tBaker", ""), (error) => error.status === 422 && error.message === "The name and email were not saved." && api.profileFieldFor(error.status, error.technical) === "name");
+    await assert.rejects(api.setCustomerProfile("alice", "", "owner"), (error) => error.status === 422 && api.profileFieldFor(error.status, error.technical) === "email");
+    await assert.rejects(api.createCustomer("alice", [siteA], { email: "owner @example.com" }), (error) => error.status === 422 && error.message === "The login was not made." && api.profileFieldFor(error.status, error.technical) === "email");
+    await assert.rejects(api.createCustomer("alice", [siteA], { name: "x".repeat(101) }), (error) => api.profileFieldFor(error.status, error.technical) === "name");
+    // A bad username is still said first, and names no profile field.
+    await assert.rejects(api.createCustomer("Alice", [siteA], { name: "x".repeat(101) }), (error) => /lowercase/.test(error.why) && api.profileFieldFor(error.status, error.technical) === undefined);
+  });
+  assert.equal(quiet.calls.length, 0);
+});
+
+test("the server's refusal of a name or email names its field; others say what, why and what next", async () => {
+  const refuse = (status, error, detail) => server(() => json({ type: "about:blank", title: "Error", status, error, detail }, status));
+  for (const [error, field] of [["invalid_name", "name"], ["invalid_email", "email"]]) {
+    const { mock } = refuse(422, error, "The server did not accept it.");
+    await withFetch(mock, async () => {
+      await assert.rejects(api.setCustomerProfile("alice", "Alice", "owner@example.com"), (e) => {
+        assert.equal(e.message, "The name and email were not saved.");
+        assert.equal(e.why, "The server did not accept it.");
+        assert.match(e.technical, new RegExp(`POST /api/v1/session/customers/alice/profile returned HTTP 422 \\(${error}\\)`));
+        assert.equal(api.profileFieldFor(e.status, e.technical), field);
+        return true;
+      });
+    });
+  }
+  for (const [status, error] of [[403, "admin_only"], [404, "customer_not_found"], [503, "operator_customers_unavailable"], [422, "invalid_request"]]) {
+    const { mock } = refuse(status, error, "");
+    await withFetch(mock, async () => {
+      await assert.rejects(api.setCustomerProfile("alice", "Alice", ""), (e) => {
+        assert.equal(e.message, "The name and email were not saved.");
+        assert.ok(e.why && e.next, `${status}: why and next`);
+        assert.match(e.technical, new RegExp(`HTTP ${status} \\(${error}\\)`));
+        assert.equal(api.profileFieldFor(e.status, e.technical), undefined);
+        // The values are not repeated in what the admin reads.
+        assert.ok(!`${e.message} ${e.why} ${e.next} ${e.technical}`.includes("Alice"));
+        return true;
+      });
+    });
+  }
+  assert.equal(api.profileFieldFor(409, "HTTP 409 (invalid_name)"), undefined);
 });

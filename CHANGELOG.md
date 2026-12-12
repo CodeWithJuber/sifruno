@@ -4,6 +4,22 @@
 
 ### Changed
 
+- A customer's setup ends on a welcome instead of jumping to Websites.
+  "Your login is ready" shows the panel's address in full with Copy
+  address and a line to bookmark it, what each sign-in needs (the
+  username, the password and the authenticator app's code; a passkey can
+  be added on Account), who to ask when the phone or password is lost
+  (the host, by name when set), and buttons to Websites and Account. A
+  reload or Back in that tab shows it again; a new setup link, another
+  login or signing out ends it. Setup refusals name the host. (Needs
+  human review: the setup page, `web/src/CustomerLogin.tsx`, and the
+  sign-out in `web/src/shell/AppShell.tsx`.)
+
+- A customer whose login was turned off or removed while signed in is
+  told to ask its host to turn it on again or to send a new setup link.
+  It used to say "whoever gave you the login". (Needs human review:
+  `internal/operator/principal.go`.)
+
 - An admin's Home warns before something runs out. "Needs attention"
   lists a website at or past 80% of its own disk limit (a problem once
   it is full), an API token that ends within 14 days or has ended, with
@@ -68,6 +84,24 @@
   passkeys and where you are signed in." on Account.
 
 ### Added
+
+- "Check now" on a website's Main domain card, for an admin and the
+  website's customer: the panel asks DNS, from this server, where the
+  website's domain and its www point right now and says, under each
+  record, Points here, Points here and somewhere else, Points somewhere
+  else (with the addresses), No record yet, or Could not be checked
+  (why under Technical details), with the time. Only the website's own
+  names are looked up, never one from the request; a website may check
+  once every 5 seconds and the server runs at most 8 at once (429 with
+  Retry-After). `GET /api/v1/websites/sites/{account_id}/dns-check`.
+  (Needs human review: the customer route table.)
+
+- "Copy message" on the setup link step of New customer, New setup link
+  and Reset sign-in: a message ready to send to the customer, with a
+  greeting by name, the setup link on its own line, that it works once
+  and for 24 hours, to have an authenticator app ready, the username,
+  and where to sign in afterwards. The link's own Copy still copies the
+  link alone.
 
 - A name and a contact email on a customer login, for the admin's
   records. New customer asks for both, optional, beside the username (its

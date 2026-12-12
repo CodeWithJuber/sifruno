@@ -318,7 +318,10 @@ try {
   await cust.locator("#customer-password").fill(customerPassword);
   await cust.locator("#customer-code").fill(totp(customerSecret, stepNow()));
   await cust.getByTestId("customer-setup-submit").click();
-  await cust.waitForURL((url) => url.pathname === "/websites", { timeout: 180_000 });
+  // Setup ends on a welcome; its first button opens Websites.
+  await cust.getByTestId("customer-setup-welcome").waitFor({ timeout: 180_000 });
+  await cust.getByTestId("setup-welcome-websites").click();
+  await cust.waitForURL((url) => url.pathname === "/websites", { timeout: 60_000 });
   check("the customer is signed in", (await cust.getByTestId("signed-in-as").innerText()).includes(customer));
   await cust.goto(filesURL(site.account_id, "") + "#sftp-access");
   await cust.getByTestId("sftp-status").waitFor();

@@ -18,6 +18,7 @@ import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
 import type { HostContact } from "@/lib/host-contact";
 import { siteTab } from "@/lib/site-page";
+import { forgetWelcome } from "@/lib/setup-welcome";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { AuthGate } from "@/shell/AuthGate";
@@ -184,6 +185,9 @@ export function AppShell() {
   const endSession = useCallback(async () => {
     const csrf = auth.session?.csrf_token;
     try { if (csrf) await signOut(csrf); } catch { /* Already ended on the server; clear it here either way. */ }
+    // A finished setup's welcome is kept for this tab; it ends with the
+    // session, so /setup without a link no longer greets the login that left.
+    try { forgetWelcome(window.sessionStorage); } catch { /* Storage refused: nothing was kept. */ }
     setAuth((current) => ({ ...current, session: null }));
     setVisited(new Set());
     setPaletteSites([]);

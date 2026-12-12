@@ -135,6 +135,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerAlerts(api, o)
 	registerActivity(api, o)
 	registerWebsiteDomains(api, o)
+	registerDNSCheck(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
 	registerSiteBackups(api, o)

@@ -30,6 +30,7 @@ const sources = [
   "lib/new-customer.ts", "lib/own-sessions.ts", "lib/restoreHandoff.ts", "lib/site-backups-api.ts", "lib/site-limits.ts", "lib/site-page.ts",
   "lib/site-tools-api.ts", "lib/sites-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
   "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx", "shell/home-model.ts",
+  "SiteDomains.tsx", "components/dns-help.tsx", "lib/dns-help.ts", "lib/dns-check-api.ts", "lib/setup-welcome.ts",
 ];
 
 // The retired words, each with the glossary's word.

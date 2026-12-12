@@ -50,6 +50,7 @@
   "GET /api/v1/websites/sites/{account_id}/backups/export/download": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/cron": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/databases": "ownWebsite",
+  "GET /api/v1/websites/sites/{account_id}/dns-check": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/files": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/files/content": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/files/download": "ownWebsite",

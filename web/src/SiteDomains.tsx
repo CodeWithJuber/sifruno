@@ -34,13 +34,15 @@ const disclosure = "w-fit max-w-full cursor-pointer wrap-anywhere text-muted-for
 // How to point the website's Main domain (and its www, when that is one of
 // its domains) at this server. It starts open while the API says one of
 // those names does not reach this server, or the website has no
-// certificate of its own yet; otherwise it is one click away.
-function PointDomain({ site, admin, hostName }: { site: Domains; admin: boolean; hostName?: string }) {
+// certificate of its own yet; otherwise it is one click away. canCheck: the
+// login may use "Check now", which the card offers only with this server's
+// address to compare with.
+function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
   const names = recordNames(site.domain, site.aliases.map((alias) => alias.name));
   const [open, setOpen] = useState(() => startsOpen(site, names));
   return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm" data-testid="point-domain">
     <summary className={disclosure} data-testid="show-point-domain"><DnsWords words={dnsTitle(site.domain)} /></summary>
-    <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} />
+    <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} check={canCheck && site.point_to ? { accountId: site.account_id } : undefined} />
   </details>;
 }
 
@@ -213,6 +215,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const hostName = useHostName();
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
+  const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
   const d = useSiteDomains(accountId);
   const [adding, setAdding] = useState<"domain" | "redirect">();
   const [removing, setRemoving] = useState<string>();
@@ -301,7 +304,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           </details>}
         </li>)}
       </ul>
-      <PointDomain site={site} admin={!viewer.restricted} hostName={hostName} />
+      <PointDomain site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />
       {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A certificate is still on its way. The server keeps asking; reload later to see it.</div>}
       {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
     </section>

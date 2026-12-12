@@ -13,6 +13,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
@@ -21,6 +22,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkEmail, checkName, checkUsername, checkWebsites, createCustomer, CustomersApiError, listCustomers, loginState, newSetupLink, profileFieldFor, profileOf, removeCustomer, setCustomerDisabled, setCustomerProfile, setCustomerWebsites, setupLinkURL } from "@/lib/customers-api";
 import { choiceNote, createFailure, deadEndWords, givenMeanwhile, madeByThisRequest, newCustomerFromAddress, noFreeWebsite, setupLinkWords, websiteChoices, withoutNewCustomer } from "@/lib/new-customer";
 import type { WebsiteChoice } from "@/lib/new-customer";
+import { copyOutcome, setupMessage } from "@/lib/setup-welcome";
 import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
 import { customerFieldFor, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary } from "@/lib/people";
 import type { LoginWebsites } from "@/lib/people";
@@ -285,28 +287,50 @@ function ProfileFields({ id, profile, errors, onChange, onErrors, nameRef, email
   </>;
 }
 
-// The link, shown once, inside the dialog that made it. The copy result goes
-// to one role="status" region beside the button, which stays enabled so a
-// failed copy can be retried; if the clipboard is refused, the link is
-// selected for the keyboard. Copy is the only way it leaves the panel: it is
-// never put in a mailto: or any other address, since it is a credential
-// until used. job: the last step of New customer.
-function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink; onDone: () => void; job?: boolean }) {
-  const url = setupLinkURL(link.setup_link, window.location.origin);
+// One copy button's result, for the role="status" region beside it. The
+// button stays enabled so a failed copy can be retried; refused() makes the
+// text ready for the keyboard and says where it is. The same words twice
+// in a row are announced again.
+function useCopy() {
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
   const last = useRef("");
-  const words = setupLinkWords(link.username, link.setup_expires_at, formatDateTime);
-  const copy = async () => {
+  const copy = async (text: string, refused: () => string) => {
     let next: string;
-    try { await navigator.clipboard.writeText(url); next = "Copied"; setFailed(false); }
-    catch { field.current?.focus(); field.current?.select(); next = "Copy failed. The link is selected: press Ctrl+C or ⌘C."; setFailed(true); }
+    try { await navigator.clipboard.writeText(text); next = copyOutcome(true, ""); setFailed(false); }
+    catch { next = refused(); setFailed(true); }
     if (next === last.current) next += " ";
     last.current = next;
     setMessage("");
     requestAnimationFrame(() => setMessage(next));
   };
+  return { message, failed, copy };
+}
+
+// The link, shown once, inside the dialog that made it, with a ready-to-send
+// message around it (setupMessage). Each copy result goes to its own
+// role="status" region; if the clipboard is refused, the link (or the
+// message, shown for it) is selected for the keyboard. Copy is the only way
+// either leaves the panel: the link is never put in a mailto: or any other
+// address, since it is a credential until used. job: the last step of New
+// customer.
+function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink; onDone: () => void; job?: boolean }) {
+  const url = setupLinkURL(link.setup_link, window.location.origin);
+  const linkCopy = useCopy();
+  const messageCopy = useCopy();
+  const message = linkCopy.message;
+  const failed = linkCopy.failed;
+  const field = useRef<HTMLInputElement>(null);
+  const messageBox = useRef<HTMLDetailsElement>(null);
+  const messageField = useRef<HTMLTextAreaElement>(null);
+  const words = setupLinkWords(link.username, link.setup_expires_at, formatDateTime);
+  const text = setupMessage({ username: link.username, name: link.name, link: url });
+  const copy = () => linkCopy.copy(url, () => { field.current?.focus(); field.current?.select(); return copyOutcome(false, "The link"); });
+  const copyMessage = () => messageCopy.copy(text, () => {
+    if (messageBox.current) messageBox.current.open = true;
+    messageField.current?.focus(); messageField.current?.select();
+    return copyOutcome(false, "The message", "is selected below");
+  });
   return <div className="grid gap-4" data-testid="setup-link-panel">
     <DialogHeader>
       {job && <JobSteps at="link" />}
@@ -327,6 +351,16 @@ function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink;
       <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-muted-foreground">
         {words.tell.map((line) => <li key={line}>{line}</li>)}
       </ul>
+      <div className="mt-2 flex flex-col items-start gap-2" data-testid="setup-message">
+        <Button type="button" variant="outline" onClick={() => void copyMessage()} aria-describedby="setup-message-about" data-testid="copy-setup-message">{messageCopy.message.startsWith("Copied") ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}Copy message</Button>
+        <span id="setup-message-about" className="text-muted-foreground">A message to send them, with the link, what they need and where they sign in afterwards.</span>
+        <span role="status" className={`min-h-5 ${messageCopy.failed ? "text-destructive" : "text-muted-foreground"}`} data-testid="copy-setup-message-status">{messageCopy.message}</span>
+        <details ref={messageBox} className="w-full min-w-0" data-testid="setup-message-details">
+          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Show the message</summary>
+          <Textarea ref={messageField} readOnly value={text} aria-label={`Message for ${link.username}`} spellCheck={false} autoComplete="off" rows={12} className="mt-2 max-h-72 min-w-0 field-sizing-fixed text-sm [overflow-wrap:anywhere]"
+            onFocus={(event) => event.currentTarget.select()} data-testid="setup-message-text" />
+        </details>
+      </div>
     </div>
     <PanelTrustNote place="setup-link" admin testId="setup-link-trust" />
     <DialogFooter>

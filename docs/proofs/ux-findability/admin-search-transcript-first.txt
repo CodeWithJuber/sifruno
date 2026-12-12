@@ -1,0 +1,218 @@
+== admin 1440px: header search
+  "ssl": first="bakery.example.com › Domains and SSL Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-domains) groups=[Tools] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains h1="bakery.example.com"
+PASS admin 1440 "ssl": first result is "bakery.example.com › Domains and SSL"
+PASS admin 1440 "ssl": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains
+PASS admin 1440 "ssl": no page errors
+  "dns": first="bakery.example.com › Domains and SSL Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-domains) groups=[Tools] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains h1="bakery.example.com"
+PASS admin 1440 "dns": first result is "bakery.example.com › Domains and SSL"
+PASS admin 1440 "dns": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains
+PASS admin 1440 "dns": no page errors
+  "limits": first="bakery.example.com › Limits Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-limits) groups=[Tools, Settings, Pages] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#limits h1="bakery.example.com" part={"exists":true,"inView":false,"top":1061,"focusInside":true}
+PASS admin 1440 "limits": first result is "bakery.example.com › Limits"
+PASS admin 1440 "limits": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#limits
+FAIL admin 1440 "limits": the #limits part is on screen
+PASS admin 1440 "limits": no page errors
+  "php": first="bakery.example.com › PHP version Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-php-version) groups=[Tools, Actions, Pages] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings h1="bakery.example.com"
+PASS admin 1440 "php": first result is "bakery.example.com › PHP version"
+PASS admin 1440 "php": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings
+PASS admin 1440 "php": no page errors
+  "php settings": first="bakery.example.com › PHP settings Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-php-settings) groups=[Tools] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":true,"top":573,"focusInside":false}
+PASS admin 1440 "php settings": first result is "bakery.example.com › PHP settings"
+PASS admin 1440 "php settings": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+PASS admin 1440 "php settings": the #php-settings part is on screen
+PASS admin 1440 "php settings": no page errors
+  "cron": first="bakery.example.com › Cron jobs Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-cron) groups=[Tools, Services] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cron h1="bakery.example.com"
+PASS admin 1440 "cron": first result is "bakery.example.com › Cron jobs"
+PASS admin 1440 "cron": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cron
+PASS admin 1440 "cron": no page errors
+  "database": first="bakery.example.com › Databases Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-databases) groups=[Tools, Services] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/databases h1="bakery.example.com"
+PASS admin 1440 "database": first result is "bakery.example.com › Databases"
+PASS admin 1440 "database": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/databases
+PASS admin 1440 "database": no page errors
+  "shop ssl": first="shop.example.com › Domains and SSL Tool" (command-tool-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-domains) groups=[Tools] Enter -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains h1="shop.example.com"
+PASS admin 1440 "shop ssl": first result is "shop.example.com › Domains and SSL"
+PASS admin 1440 "shop ssl": Enter opens /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains
+PASS admin 1440 "shop ssl": no page errors
+  "api token": first="Create an API token Action" (command-api-token) groups=[Actions, Pages] Enter -> /security/api-tokens h1="API tokens"
+PASS admin 1440 "api token": first result is "Create an API token"
+PASS admin 1440 "api token": Enter opens /security/api-tokens
+PASS admin 1440 "api token": no page errors
+  "backup": first="Set up or check backups Action" (command-backups) groups=[Actions, Pages, Tools] Enter -> /server/backups h1="Backups"
+PASS admin 1440 "backup": first result is "Set up or check backups"
+PASS admin 1440 "backup": Enter opens /server/backups
+PASS admin 1440 "backup": no page errors
+  "plan": first=(none) groups=[] empty="Nothing matches “plan”. Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits. Type the website’s domain and “limits” to open them."
+PASS admin 1440 "plan": nothing is found, and the empty list says where limits are set
+PASS admin 1440 "plan": no page errors
+  "package": first=(none) groups=[] empty="Nothing matches “package”. Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits. Type the website’s domain and “limits” to open them."
+PASS admin 1440 "package": nothing is found, and the empty list says where limits are set
+PASS admin 1440 "package": no page errors
+== admin 390px: header search
+  "ssl": first="bakery.example.com › Domains and SSL Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-domains) groups=[Tools] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains h1="bakery.example.com"
+PASS admin 390 "ssl": first result is "bakery.example.com › Domains and SSL"
+PASS admin 390 "ssl": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains
+PASS admin 390 "ssl": no page errors
+  "dns": first="bakery.example.com › Domains and SSL Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-domains) groups=[Tools] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains h1="bakery.example.com"
+PASS admin 390 "dns": first result is "bakery.example.com › Domains and SSL"
+PASS admin 390 "dns": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains
+PASS admin 390 "dns": no page errors
+  "limits": first="bakery.example.com › Limits Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-limits) groups=[Tools, Settings, Pages] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#limits h1="bakery.example.com" part={"exists":true,"inView":false,"top":1367,"focusInside":true}
+PASS admin 390 "limits": first result is "bakery.example.com › Limits"
+PASS admin 390 "limits": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#limits
+FAIL admin 390 "limits": the #limits part is on screen
+PASS admin 390 "limits": no page errors
+  "php": first="bakery.example.com › PHP version Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-php-version) groups=[Tools, Actions, Pages] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings h1="bakery.example.com"
+PASS admin 390 "php": first result is "bakery.example.com › PHP version"
+PASS admin 390 "php": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings
+PASS admin 390 "php": no page errors
+  "php settings": first="bakery.example.com › PHP settings Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-php-settings) groups=[Tools] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":false,"top":886,"focusInside":false}
+PASS admin 390 "php settings": first result is "bakery.example.com › PHP settings"
+PASS admin 390 "php settings": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+FAIL admin 390 "php settings": the #php-settings part is on screen
+PASS admin 390 "php settings": no page errors
+  "cron": first="bakery.example.com › Cron jobs Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-cron) groups=[Tools, Services] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cron h1="bakery.example.com"
+PASS admin 390 "cron": first result is "bakery.example.com › Cron jobs"
+PASS admin 390 "cron": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cron
+PASS admin 390 "cron": no page errors
+  "database": first="bakery.example.com › Databases Tool" (command-tool-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-databases) groups=[Tools, Services] Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/databases h1="bakery.example.com"
+PASS admin 390 "database": first result is "bakery.example.com › Databases"
+PASS admin 390 "database": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/databases
+PASS admin 390 "database": no page errors
+  "shop ssl": first="shop.example.com › Domains and SSL Tool" (command-tool-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-domains) groups=[Tools] Enter -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains h1="shop.example.com"
+PASS admin 390 "shop ssl": first result is "shop.example.com › Domains and SSL"
+PASS admin 390 "shop ssl": Enter opens /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains
+PASS admin 390 "shop ssl": no page errors
+  "api token": first="Create an API token Action" (command-api-token) groups=[Actions, Pages] Enter -> /security/api-tokens h1="API tokens"
+PASS admin 390 "api token": first result is "Create an API token"
+PASS admin 390 "api token": Enter opens /security/api-tokens
+PASS admin 390 "api token": no page errors
+  "backup": first="Set up or check backups Action" (command-backups) groups=[Actions, Pages, Tools] Enter -> /server/backups h1="Backups"
+PASS admin 390 "backup": first result is "Set up or check backups"
+PASS admin 390 "backup": Enter opens /server/backups
+PASS admin 390 "backup": no page errors
+  "plan": first=(none) groups=[] empty="Nothing matches “plan”. Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits. Type the website’s domain and “limits” to open them."
+PASS admin 390 "plan": nothing is found, and the empty list says where limits are set
+PASS admin 390 "plan": no page errors
+  "package": first=(none) groups=[] empty="Nothing matches “package”. Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits. Type the website’s domain and “limits” to open them."
+PASS admin 390 "package": nothing is found, and the empty list says where limits are set
+PASS admin 390 "package": no page errors
+== admin 1440px: sidebar
+  sidebar: Home | Websites and customers | Websites | New website | Move a website here | Files | Customers | Server | Backups | Health | This panel | Security | API tokens | Settings | Updates | More
+PASS admin 1440 sidebar: Server holds Backups and Health; This panel holds Security › API tokens, Settings, Updates
+PASS admin 1440 sidebar: no entry is labelled "Server" under the Server heading
+  API tokens link -> /security/api-tokens h1="API tokens"
+PASS admin 1440 sidebar: API tokens under Security opens /security/api-tokens
+  lit on API tokens: API tokens
+PASS admin 1440 sidebar: API tokens is lit on its page
+  /server: title="Health · Sifruno" h1="Server"
+PASS admin 1440 sidebar: no page errors
+== admin 390px: sidebar
+  sidebar: Home | Websites and customers | Websites | New website | Move a website here | Files | Customers | Server | Backups | Health | This panel | Security | API tokens | Settings | Updates | More
+PASS admin 390 sidebar: Server holds Backups and Health; This panel holds Security › API tokens, Settings, Updates
+PASS admin 390 sidebar: no entry is labelled "Server" under the Server heading
+  API tokens link -> /security/api-tokens h1="API tokens"
+PASS admin 390 sidebar: API tokens under Security opens /security/api-tokens
+  lit on API tokens: API tokens
+PASS admin 390 sidebar: API tokens is lit on its page
+  /server: title="Health · Sifruno" h1="Server"
+PASS admin 390 sidebar: no page errors
+  sidebar filter "token": This panel | Security | API tokens
+PASS admin 1440 sidebar filter "token": Security › API tokens
+== customer 1440px: header search
+  "ftp": first="File manager Tool" (command-tool-files) Enter -> /websites/files h1="Files"
+PASS customer 1440 "ftp": first result is "File manager"
+PASS customer 1440 "ftp": Enter opens /websites/files
+PASS customer 1440 "ftp": the panel asked for nothing a customer may not read
+PASS customer 1440 "ftp": no page errors
+  "ssl": first="bakery.example.com › Domains and SSL Tool" (command-tool-domains) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains h1="bakery.example.com"
+PASS customer 1440 "ssl": first result is "bakery.example.com › Domains and SSL"
+PASS customer 1440 "ssl": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains
+PASS customer 1440 "ssl": the panel asked for nothing a customer may not read
+PASS customer 1440 "ssl": no page errors
+  "back": first="bakery.example.com › Backups Tool" (command-tool-backups) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups h1="bakery.example.com"
+PASS customer 1440 "back": first result is "bakery.example.com › Backups"
+PASS customer 1440 "back": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups
+PASS customer 1440 "back": the panel asked for nothing a customer may not read
+PASS customer 1440 "back": no page errors
+  "password": first="Password and security Tool" (command-tool-account) Enter -> /account h1="Account"
+PASS customer 1440 "password": first result is "Password and security"
+PASS customer 1440 "password": Enter opens /account
+PASS customer 1440 "password": the panel asked for nothing a customer may not read
+PASS customer 1440 "password": no page errors
+  "php settings": first="bakery.example.com › PHP settings Tool" (command-tool-php-settings) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":true,"top":332,"focusInside":false}
+PASS customer 1440 "php settings": first result is "bakery.example.com › PHP settings"
+PASS customer 1440 "php settings": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+PASS customer 1440 "php settings": the PHP settings part is on screen
+    PHP settings part: PHP settings PHP settings The limits PHP applies to each request to this website. Only Example Hosting (your host) can change these. PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this se
+PASS customer 1440 "php settings": the panel asked for nothing a customer may not read
+PASS customer 1440 "php settings": no page errors
+  "upload size": first="bakery.example.com › PHP settings Tool" (command-tool-php-settings) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":true,"top":332,"focusInside":false}
+PASS customer 1440 "upload size": first result is "bakery.example.com › PHP settings"
+PASS customer 1440 "upload size": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+PASS customer 1440 "upload size": the PHP settings part is on screen
+    PHP settings part: PHP settings PHP settings The limits PHP applies to each request to this website. Only Example Hosting (your host) can change these. PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this se
+PASS customer 1440 "upload size": the panel asked for nothing a customer may not read
+PASS customer 1440 "upload size": no page errors
+  "memory_limit": first="bakery.example.com › PHP settings Tool" (command-tool-php-settings) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":true,"top":332,"focusInside":false}
+PASS customer 1440 "memory_limit": first result is "bakery.example.com › PHP settings"
+PASS customer 1440 "memory_limit": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+PASS customer 1440 "memory_limit": the PHP settings part is on screen
+    PHP settings part: PHP settings PHP settings The limits PHP applies to each request to this website. Only Example Hosting (your host) can change these. PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this se
+PASS customer 1440 "memory_limit": the panel asked for nothing a customer may not read
+PASS customer 1440 "memory_limit": no page errors
+  "limits": first="bakery.example.com › Overview Tool" (command-tool-overview)
+PASS customer 1440 "limits": no Limits or PHP version tool is offered (first: "bakery.example.com › Overview Tool")
+PASS customer 1440 "limits": no page errors
+  "package": first=(none) empty="Nothing matches “package”. There are no hosting plans or packages here. Your website’s limits are on its Overview. Only Example Hosting (your host) can change them."
+PASS customer 1440 "package": nothing is found, and the empty list says the limits are on the website's Overview and who can change them
+PASS customer 1440 "package": no page errors
+== customer 390px: header search
+  "ftp": first="File manager Tool" (command-tool-files) Enter -> /websites/files h1="Files"
+PASS customer 390 "ftp": first result is "File manager"
+PASS customer 390 "ftp": Enter opens /websites/files
+PASS customer 390 "ftp": the panel asked for nothing a customer may not read
+PASS customer 390 "ftp": no page errors
+  "ssl": first="bakery.example.com › Domains and SSL Tool" (command-tool-domains) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains h1="bakery.example.com"
+PASS customer 390 "ssl": first result is "bakery.example.com › Domains and SSL"
+PASS customer 390 "ssl": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains
+PASS customer 390 "ssl": the panel asked for nothing a customer may not read
+PASS customer 390 "ssl": no page errors
+  "back": first="bakery.example.com › Backups Tool" (command-tool-backups) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups h1="bakery.example.com"
+PASS customer 390 "back": first result is "bakery.example.com › Backups"
+PASS customer 390 "back": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups
+PASS customer 390 "back": the panel asked for nothing a customer may not read
+PASS customer 390 "back": no page errors
+  "password": first="Password and security Tool" (command-tool-account) Enter -> /account h1="Account"
+PASS customer 390 "password": first result is "Password and security"
+PASS customer 390 "password": Enter opens /account
+PASS customer 390 "password": the panel asked for nothing a customer may not read
+PASS customer 390 "password": no page errors
+  "php settings": first="bakery.example.com › PHP settings Tool" (command-tool-php-settings) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":true,"top":585,"focusInside":false}
+PASS customer 390 "php settings": first result is "bakery.example.com › PHP settings"
+PASS customer 390 "php settings": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+PASS customer 390 "php settings": the PHP settings part is on screen
+    PHP settings part: PHP settings PHP settings The limits PHP applies to each request to this website. Only Example Hosting (your host) can change these. PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this se
+PASS customer 390 "php settings": the panel asked for nothing a customer may not read
+PASS customer 390 "php settings": no page errors
+  "upload size": first="bakery.example.com › PHP settings Tool" (command-tool-php-settings) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":true,"top":585,"focusInside":false}
+PASS customer 390 "upload size": first result is "bakery.example.com › PHP settings"
+PASS customer 390 "upload size": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+PASS customer 390 "upload size": the PHP settings part is on screen
+    PHP settings part: PHP settings PHP settings The limits PHP applies to each request to this website. Only Example Hosting (your host) can change these. PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this se
+PASS customer 390 "upload size": the panel asked for nothing a customer may not read
+PASS customer 390 "upload size": no page errors
+  "memory_limit": first="bakery.example.com › PHP settings Tool" (command-tool-php-settings) Enter -> /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings h1="bakery.example.com" part={"exists":true,"inView":true,"top":585,"focusInside":false}
+PASS customer 390 "memory_limit": first result is "bakery.example.com › PHP settings"
+PASS customer 390 "memory_limit": Enter opens /websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/settings#php-settings
+PASS customer 390 "memory_limit": the PHP settings part is on screen
+    PHP settings part: PHP settings PHP settings The limits PHP applies to each request to this website. Only Example Hosting (your host) can change these. PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this se
+PASS customer 390 "memory_limit": the panel asked for nothing a customer may not read
+PASS customer 390 "memory_limit": no page errors
+  "limits": first="bakery.example.com › Overview Tool" (command-tool-overview)
+PASS customer 390 "limits": no Limits or PHP version tool is offered (first: "bakery.example.com › Overview Tool")
+PASS customer 390 "limits": no page errors
+  "package": first=(none) empty="Nothing matches “package”. There are no hosting plans or packages here. Your website’s limits are on its Overview. Only Example Hosting (your host) can change them."
+PASS customer 390 "package": nothing is found, and the empty list says the limits are on the website's Overview and who can change them
+PASS customer 390 "package": no page errors
+
+150 PASS, 3 FAIL

@@ -17,12 +17,13 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dateLabel } from "@/lib/api";
 import { listCustomers } from "@/lib/customers-api";
-import { arrivingText, movesReadProblem, recentMovesPollMs, rowMoveText, rowsUnderWay, websiteMoves } from "@/lib/move-history";
+import { arrivingText, busyRowMoves, moveStillChanging, movesReadProblem, recentMovesPollMs, rereadDelay, rowMoveText, websiteMoves } from "@/lib/move-history";
 import type { MoveLine, RowMark } from "@/lib/move-history";
 import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonProblem, suspendedBy } from "@/lib/suspend-reason";
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
+import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
 import {
@@ -251,16 +252,44 @@ export function WebsitesList() {
   const readsMoves = !viewer.restricted && viewer.can("GET /api/v1/websites/jobs");
   const moves = useRecentMoves(readsMoves);
   const into = useMemo(() => websiteMoves(readsMoves, sites, moves.jobs, moves.problem), [readsMoves, sites, moves.jobs, moves.problem]);
-  // A row whose move still compares or ends its last step changes soon:
-  // the websites are read again after each answer, as the Move page reads
-  // its moves, until none does. A read that fails stops it; its problem
-  // offers Try again.
-  const rowsBusy = rowsUnderWay(into.rows);
+  // A row whose move still compares or ends its last step changes soon.
+  // Each such move is read again on its own after each answer, as the Move
+  // page reads its moves (a cheap read; the whole list costs the server a
+  // disk-use reading per website), and the websites once a move would give
+  // its row a new mark. A read that failed is tried again later, less often
+  // each time (rereadDelay); a move that is gone, or a sign-in that ended,
+  // reads the websites again, whose answer or problem says what is true.
+  // A login that cannot read a move on its own reads the websites instead.
+  const readsMove = readsMoves && viewer.can("GET /api/v1/websites/jobs/{id}");
+  const busyMoves = busyRowMoves(into.rows).join(",");
   useEffect(() => {
-    if (!rowsBusy) return;
-    const timer = window.setTimeout(retry, recentMovesPollMs);
-    return () => window.clearTimeout(timer);
-  }, [rowsBusy, sites, retry]);
+    if (!busyMoves) return;
+    if (!readsMove) {
+      const timer = window.setTimeout(retry, recentMovesPollMs);
+      return () => window.clearTimeout(timer);
+    }
+    const ids = busyMoves.split(",");
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let failures = 0;
+    const read = async () => {
+      try {
+        const jobs = await Promise.all(ids.map((id) => getWebsiteJob(id, { signal: controller.signal })));
+        if (controller.signal.aborted) return;
+        failures = 0;
+        if (jobs.every(moveStillChanging)) { timer = window.setTimeout(() => void read(), recentMovesPollMs); return; }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const status = error instanceof WordPressApiError ? error.status : 0;
+        failures += 1;
+        const wait = status === 404 ? 0 : rereadDelay(status, failures);
+        if (wait > 0) { timer = window.setTimeout(() => void read(), wait); return; }
+      }
+      retry();
+    };
+    timer = window.setTimeout(() => void read(), recentMovesPollMs);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [busyMoves, readsMove, sites, retry]);
   // A running move that has ended while the list is open: the websites are
   // read again, so its row shows. Only a fresh answer counts: a move that
   // is hidden because the moves could not be read has not ended.

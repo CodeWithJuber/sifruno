@@ -195,7 +195,9 @@ test("a read that failed says what, why and what next, in the panel's words", ()
   assert.equal(other.next, "Press Try again; the page also tries again by itself. A move that is running goes on on the server.");
   for (const q of [p, lost, other]) assert.doesNotMatch(q.next, /start a move below/);
   const websites = h.movesReadProblem({ what: "x", why: "The panel could not reach its server.", next: "x", technical: "GET /api/v1/websites/jobs: network error", status: 0 });
-  assert.deepEqual([websites.what, websites.why, websites.next], ["Moves in progress could not be read.", "The panel could not reach its server.", "If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed."]);
+  // The rows keep the marks their websites came with: only a move still
+  // being copied, which has no row yet, is missing.
+  assert.deepEqual([websites.what, websites.why, websites.next], ["Moves still being copied could not be read.", "The panel could not reach its server.", "If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed."]);
   assert.equal(h.movesReadProblem({ ...websites, status: 503 }).next, "Moves cannot start on this server until website creation is set up. Every website is still listed.");
   // Each website's mark comes with the website itself; what the failed read
   // leaves out is a move still copying, which has no row yet.
@@ -291,13 +293,35 @@ test("a move the websites answer already lists is not said above the table as we
   assert.equal(into.arriving.length, 0);
 });
 
-test("while a row's move still compares or ends its last step, the list is read again", () => {
-  const rows = (state) => h.websiteMoves(true, [{ account_id: "a".repeat(32), move: siteMove(hex(61), state, "open") }], [], undefined).rows;
-  assert.equal(h.rowsUnderWay(rows("comparing")), true);
-  assert.equal(h.rowsUnderWay(rows("finishing")), true);
-  assert.equal(h.rowsUnderWay(rows("copied")), false);
-  assert.equal(h.rowsUnderWay(rows("ready")), false);
-  assert.equal(h.rowsUnderWay(new Map()), false);
+test("while a row's move still compares or ends its last step, that move is read again", () => {
+  const rows = (...states) => h.websiteMoves(true, states.map((state, i) => ({ account_id: hex(500 + i), move: siteMove(hex(70 - i), state, "open") })), [], undefined).rows;
+  assert.deepEqual(h.busyRowMoves(rows("comparing")), [hex(70)]);
+  assert.deepEqual(h.busyRowMoves(rows("finishing")), [hex(70)]);
+  assert.deepEqual(h.busyRowMoves(rows("copied")), []);
+  assert.deepEqual(h.busyRowMoves(rows("ready")), []);
+  assert.deepEqual(h.busyRowMoves(new Map()), []);
+  // Only the busy rows' moves, each once, in one order however the rows came.
+  assert.deepEqual(h.busyRowMoves(rows("copied", "comparing", "finishing")), [hex(68), hex(69)]);
+});
+
+test("a row's move read on its own says whether its mark still changes, by the server's rule", () => {
+  // websites.go websiteMove: comparing while the comparison runs, finishing
+  // while any step runs or the key step has not ended.
+  const copied = move(80, "succeeded");
+  assert.equal(h.moveStillChanging(copied), false);
+  assert.equal(h.moveStillChanging({ ...copied, migration: record({ gate: "ready" }) }), false);
+  assert.equal(h.moveStillChanging({ ...copied, migration: record({ verify: { running: true } }) }), true);
+  assert.equal(h.moveStillChanging({ ...copied, migration: record({ verify: { running: false } }) }), false);
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(8) }), true);
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(9) }), true);
+  for (const state of ["pending", "skipped", "running"]) assert.equal(h.moveStillChanging({ ...copied, steps: steps(9, state) }), true, state);
+  // A key step that failed has ended: the server removed what it could.
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(9, "failed") }), false);
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(6, "running", "done") }), true);
+  // Not a move, or a move without its record: no mark to change.
+  assert.equal(h.moveStillChanging(create(81)), false);
+  assert.equal(h.moveStillChanging({ ...copied, migration: null }), false);
+  assert.equal(h.moveStillChanging({ ...copied, kind: "php", steps: steps(8) }), false);
 });
 
 test("the list's answer carries each website's move; one the page cannot read leaves the website listed, unmarked", () => {

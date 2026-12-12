@@ -260,7 +260,9 @@ export function movesReadProblem(p: ReadProblem): ReadProblem {
     : p.status === 0 ? `${lostConnection} Press Try again to see where it is; ${byItself}. Every website is still listed.`
     : p.status === 503 ? `${notSetUp} Every website is still listed.`
     : `Press Try again; ${byItself}. Every website is still listed; only a move that is still copying is not shown.`;
-  return { what: "Moves in progress could not be read.", why: p.why, technical: p.technical, status: p.status, next };
+  // Each row keeps the mark its website came with: only a move still being
+  // copied, which has no row yet, is missing.
+  return { what: "Moves still being copied could not be read.", why: p.why, technical: p.technical, status: p.status, next };
 }
 
 // ---- The Websites list ------------------------------------------------------------
@@ -314,10 +316,22 @@ export function websiteMoves(readsMoves: boolean, sites: readonly ListedWebsite[
   return movesIntoWebsites(sites, problem || !jobs ? [] : jobs);
 }
 
-// Whether a row's move still compares the copy or ends its last step: its
-// mark changes soon, so the list is read again.
-export function rowsUnderWay(rows: ReadonlyMap<string, RowMark>): boolean {
-  return [...rows.values()].some(underWay);
+// The moves of the rows that still compare the copy or end their last
+// step: their marks change soon, so each of these moves is read again on
+// its own (moveStillChanging), not the whole list, which costs the server
+// far more to answer. Each move once, in one order.
+export function busyRowMoves(rows: ReadonlyMap<string, RowMark>): string[] {
+  return [...new Set([...rows.values()].filter(underWay).map((mark) => mark.id))].sort();
+}
+
+// Whether a move read on its own would still give its website's row a
+// comparing or finishing mark, by the server's rule (websites.go
+// websiteMove): its comparison runs, a step runs, or its key step has not
+// ended. Once it would not, the list is read again for the row's new mark.
+export function moveStillChanging(job: Pick<WebsiteJob, "kind" | "steps" | "migration">): boolean {
+  if (job.kind !== "migration" || !job.migration) return false;
+  if (job.migration.verify?.running) return true;
+  return job.steps.some((s) => s.state === "running" || (s.name === "key" && s.state !== "done" && s.state !== "failed"));
 }
 
 // The one line above the table for a move with no row yet.

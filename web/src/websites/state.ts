@@ -82,13 +82,23 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   const [attempt, setAttempt] = useState(0);
   const loader = useRef(load);
   loader.current = load;
+  // How many changes' answers (replace) this screen has taken. A read that
+  // was already on its way when one came may hold what the change replaced
+  // (a website's state before its Suspend): its answer is dropped and the
+  // read starts again, so the screen never goes back to it.
+  const replaced = useRef(0);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     const controller = new AbortController();
+    const asOf = replaced.current;
     setLoading(true);
     loader.current(controller.signal).then(
-      (value) => { if (live) { setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false); } },
+      (value) => {
+        if (!live) return;
+        if (replaced.current !== asOf) { setAttempt((n) => n + 1); return; }
+        setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false);
+      },
       (error: unknown) => { if (live) { setProblem(problemFrom(error, what, restricted.current, hostName.current)); setLoading(false); } },
     );
     return () => { live = false; controller.abort(); };
@@ -98,7 +108,7 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   }, [pageId, data, loading, problem, loadedAt, setPageResource]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   // replace takes the server's answer to a change as the newest read.
-  const replace = useCallback((value: T) => { setData(value); setProblem(undefined); setLoadedAt(new Date()); }, []);
+  const replace = useCallback((value: T) => { replaced.current += 1; setData(value); setProblem(undefined); setLoadedAt(new Date()); }, []);
   return { data, problem, loading, retry, replace };
 }
 

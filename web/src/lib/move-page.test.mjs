@@ -364,7 +364,10 @@ test("a move whose website is gone says what happened, why its last steps are go
   assert.equal(partly.status, "The website was partly deleted from this server after the move, so its last steps no longer apply.");
   assert.equal(partly.what, "The website was partly deleted from this server.");
   assert.match(partly.why, /hosting account is gone/);
-  assert.match(partly.why, /some of its databases or database users are still on this server/);
+  // A partly deleted website may have nothing left: a delete whose removal
+  // record was not saved, or whose account step was unsure, lists it the
+  // same way (remove.go), so the words do not say something is left.
+  assert.match(partly.why, /some of its databases or database users may still be on this server/);
   assert.match(partly.next, /^Delete it again on the website's page to remove the rest\./);
   assert.match(partly.next, /start a new move/);
   assert.equal(partly.technical, `Job: ${"3".repeat(32)}\nHosting account ${"a".repeat(32)}: partly_deleted, delete asked at revision 9`);
@@ -435,9 +438,25 @@ test("a copied move whose comparison or key step still runs is finishing, and sa
   assert.equal(page.stepsEnded(job("done", "done", { migration: { verify: verify({ running: true }) } })), false, "a comparison asked for with Compare again");
   assert.equal(page.stepsEnded(job("running", "pending", { state: "running" })), false);
   assert.equal(page.stepsEnded(job("failed", "skipped", { state: "failed" })), true);
+  // A failed move is saved as failed, then removes its key (migrate.go
+  // executeMigration: fail, then removeKey, up to 3 minutes): that step is
+  // live, not cut short. A restart closes every open step of a move that is
+  // not running (closedAfterRestart), so an open step is always live.
+  assert.equal(page.stepsEnded(job("failed", "running", { state: "failed" })), false);
+  assert.equal(page.stepsEnded(job("skipped", "running", { state: "failed" })), false);
+  assert.equal(page.stepsEnded(job("skipped", "done", { state: "failed" })), true);
   // Nothing runs between the two steps for a moment: the page reads again by itself.
   assert.equal(page.rereadSoon(job("done", "pending")), true);
   assert.equal(page.rereadSoon(job("pending", "pending")), true);
   assert.equal(page.rereadSoon(job("done", "running")), false, "a running step keeps the page reading already");
+
+  // While the move finishes, its comparison waits for nothing from the
+  // person yet: not begun, or red with the key step still running, it is
+  // not "waiting for you" (locked), since no action is offered.
+  const finishingRoute = (j, v) => page.moveRoute(j, { source_host: "old.example.com", gate: "closed", verify: v }).map((p) => `${p.key}:${p.state}:${p.detail}`).slice(2);
+  assert.deepEqual(finishingRoute(job("pending", "pending"), null), ["compare:next:Not yet", "cutover:next:"]);
+  const red = verify({ cutover_allowed: false, pages_pass: 10, pages_fail: 2 });
+  assert.deepEqual(finishingRoute(job("done", "running"), red), ["compare:next:10/12 pages · 2/2 closed URLs", "cutover:next:"]);
+  assert.deepEqual(finishingRoute(job("done", "done"), red), ["compare:locked:10/12 pages · 2/2 closed URLs", "cutover:locked:Locked"], "once every step ended, it waits for the person");
   assert.equal(page.rereadSoon(job("done", "done")), false);
 });

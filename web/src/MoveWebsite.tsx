@@ -710,7 +710,8 @@ export function MoveJob({ jobId }: { jobId: string }) {
   const name = job.domain || m.source_user;
   const stepsDone = `${done} of ${total} steps done`;
   // A step still marked running on a move that has ended was cut short; a
-  // copied move's own last steps, and a comparison started again, are not.
+  // copied move's own last steps, a failed move's key removal and a
+  // comparison started again are not (lib/move-page.ts stepsEnded).
   const ended = stepsEnded(job);
   const gate = gateBadge[m.gate];
   // A move that failed still says "running" while the server removes what

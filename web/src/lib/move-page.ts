@@ -148,8 +148,10 @@ export function moveRoute(job: Pick<WebsiteJob, "state" | "steps"> & { error?: u
   const closed = v ? v.probes_pass + v.probes_fail : 0;
   const numbers = v?.ran ? [`${v.pages_pass}/${v.pages_compared} pages`, closed ? `${v.probes_pass}/${closed} closed URLs` : ""].filter(Boolean).join(" · ") : "";
   // Once the website is gone, a comparison that waited for a person waits
-  // for nothing: its numbers stay, the point no longer applies.
-  const waiting: RouteState = gone ? "none" : "locked";
+  // for nothing: its numbers stay, the point no longer applies. While the
+  // move still finishes its last steps it waits for nothing from the person
+  // yet either: no action is offered until they end.
+  const waiting: RouteState = gone ? "none" : finishingStep(job) ? "next" : "locked";
   const compare: RoutePoint = comparing ? { key: "compare", label: "Compare", detail: "Comparing…", state: "current" }
     : copyFailed || job.state === "running" ? { key: "compare", label: "Compare", detail: "", state: "next" }
     : job.state === "failed" ? { key: "compare", label: "Compare", detail: "Did not run", state: "failed" }
@@ -186,9 +188,12 @@ export const finishingNote = "The move is still finishing its last steps. Compar
 
 // Whether every step has ended, so a step still marked running was cut
 // short (a panel restart): not while a move copies, while a copied one
-// finishes its last steps, or while a comparison asked for runs.
+// finishes its last steps, while a failed one removes its key (saved as
+// failed first, then removeKey), or while a comparison asked for runs. A
+// restart closes every open step of a move that is not running
+// (migrate.go closedAfterRestart), so an open step is the run's own.
 export function stepsEnded(job: Pick<WebsiteJob, "state" | "steps"> & { migration?: { verify?: { running: boolean } | null } | null }): boolean {
-  return job.state !== "running" && !job.migration?.verify?.running && !finishingStep(job);
+  return job.state !== "running" && !job.migration?.verify?.running && !job.steps.some((s) => s.state === "running" || s.state === "pending");
 }
 
 // The page reads a move again while a step runs. For a moment between the
@@ -248,7 +253,7 @@ export function goneNotice(gone: WebsiteGone, job: Pick<WebsiteJob, "id" | "resu
     label: "Partly deleted", tone: "danger",
     status: "The website was partly deleted from this server after the move, so its last steps no longer apply.",
     what: "The website was partly deleted from this server.",
-    why: `Its hosting account is gone, so it no longer serves visitors, and some of its databases or database users are still on this server. ${steps} would act on a website that is not here.`,
+    why: `Its hosting account is gone, so it no longer serves visitors, and some of its databases or database users may still be on this server. ${steps} would act on a website that is not here.`,
     next: "Delete it again on the website's page to remove the rest. Then, if you still want the website here, start a new move.",
     technical: [`Job: ${job.id}`, `Hosting account ${job.result?.account_id ?? ""}: partly_deleted, delete asked at revision ${job.delete_revision ?? 0}`].join("\n"),
   };

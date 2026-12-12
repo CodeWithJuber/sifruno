@@ -51,6 +51,11 @@ export interface Website {
   // changed the permissions of its home or public_html. It concerns this
   // site only.
   site_folder_changed: boolean;
+  // Whether this server gets and renews websites' certificates by itself:
+  // false when it was installed without --acme-email. The server's, the
+  // same for every website; left out by a server from before it, whose
+  // aliases tell it instead (certificatesOffFor in dns-help.ts).
+  certificates_set_up?: boolean;
   // Left out when the server reports none (a partly deleted site).
   limits?: WebsiteLimits;
   // In the list only, and only when the account service answered in time.
@@ -188,12 +193,14 @@ export function parseWebsite(v: unknown): Website | undefined {
   const lastBackup = v.last_backup === undefined || v.last_backup === null ? undefined : parseBackupResult(v.last_backup);
   if (v.last_backup !== undefined && v.last_backup !== null && !lastBackup) return undefined;
   if (v.waits_first_nightly !== undefined && typeof v.waits_first_nightly !== "boolean") return undefined;
+  if (v.certificates_set_up !== undefined && typeof v.certificates_set_up !== "boolean") return undefined;
   return {
     account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, state: v.state,
     https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}) },
     ...(typeof v.always_https === "boolean" ? { always_https: v.always_https } : {}),
     php_version: v.php_version, wordpress_version: v.wordpress_version, url: v.url, admin_url: v.admin_url as string, created_at: v.created_at,
     revision: v.revision as number, site_folder_changed: v.site_folder_changed,
+    ...(typeof v.certificates_set_up === "boolean" ? { certificates_set_up: v.certificates_set_up } : {}),
     ...(limits ? { limits } : {}),
     ...(usage ? { usage } : {}),
     aliases, redirect_count: redirectCount as number,

@@ -259,8 +259,12 @@ test("renewal missed: with certificates not set up on this server, the admin is 
   assert.equal(dns.plain(admin.cause), "Certificates are not set up on this server, so the panel cannot renew it.");
   assert.equal(dns.plain(admin.next), "Next step: set up certificates on this server before then. The panel then renews it by itself.");
   assert.equal(admin.go, undefined, "nothing on this tab sets them up");
-  assert.equal(admin.after, "On the server, as root, run the installer again with your email address:");
-  assert.equal(admin.command, "./install.sh --acme-email you@example.com");
+  // The installer again, with the options the server was installed with:
+  // a run without them turns them off (docs/installation.md).
+  assert.equal(admin.after, "On the server, as root, run the installer again with the options it was installed with (/etc/sifruno/install-options lists them) and an email address you read:");
+  assert.equal(admin.command, "./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS");
+  assert.equal(admin.after, dns.certificatesSetUp.after);
+  assert.equal(admin.command, dns.certificatesSetUp.command);
   assert.match(all(admin), /--acme-email/);
   // Whatever else is true, certificates being off is the cause.
   for (const change of [{}, { copied: true }, { canCheck: false }, { canCheck: false, address: unknown }, { folderChanged: true }]) {
@@ -411,6 +415,39 @@ test("the address rule is the API's: the panel shows only what the server sent",
   const install = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
   assert.match(install, /remote="\$remote --dns-ip \$PUBLIC_IP"/);
   assert.match(install, /run install\.sh again with --public-ip ADDR/);
+});
+
+// How an admin sets up certificates, in the installer's and the guide's
+// words: --acme-email turns on website certificates; the options of the
+// last run are kept in /etc/sifruno/install-options; a run without them
+// turns them off; and Let's Encrypt refuses an address at example.com, on
+// which the installer stops, so the address is a placeholder.
+test("setting up certificates: the installer again, with the options it was installed with and --acme-email", () => {
+  const install = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../../../docs/installation.md", import.meta.url), "utf8");
+  assert.match(install, /readonly INSTALL_OPTIONS=\/etc\/sifruno\/install-options/);
+  assert.match(install, /--acme-email ADDR {3}contact address for Let's Encrypt\. It turns on website\n\s+certificates/);
+  assert.match(guide, /A run without them installs the release as if they had never been given: the panel answers on loopback only instead of on its host name and port 8443, Let's Encrypt is off/);
+  assert.match(guide, /Let's Encrypt refuses addresses at example\.com/);
+  assert.ok(dns.certificatesSetUp.after.includes("/etc/sifruno/install-options"));
+  assert.ok(dns.certificatesSetUp.after.includes("the options it was installed with"));
+  assert.match(dns.certificatesSetUp.command, /^\.\/install\.sh --panel-host panel\.example\.com --acme-email YOUR-ADDRESS$/);
+  assert.doesNotMatch(dns.certificatesSetUp.command, /@example\.(com|org|net)/);
+});
+
+// Whether certificates are not set up on this server: the server says it
+// (certificates_set_up, the same for every website); a server before the
+// field marks an alias a certificate does not cover "off" only then.
+test("certificates not set up: the server's word, else an alias that says off; over a list, any website tells it for all", () => {
+  assert.equal(dns.certificatesOffFor({ certificates_set_up: false, aliases: [] }), true);
+  assert.equal(dns.certificatesOffFor({ certificates_set_up: true, aliases: [{ https: "off" }] }), false, "the server's word wins");
+  assert.equal(dns.certificatesOffFor({ aliases: [{ https: "off" }] }), true, "an older server: its aliases");
+  assert.equal(dns.certificatesOffFor({ aliases: [{ https: "on" }, { https: "pending" }] }), false);
+  assert.equal(dns.certificatesOffFor({ aliases: [] }), false, "an older server with no alias cannot tell");
+  assert.equal(dns.certificatesOffOn([{ certificates_set_up: true, aliases: [] }, { certificates_set_up: false, aliases: [] }]), true);
+  assert.equal(dns.certificatesOffOn([{ certificates_set_up: true, aliases: [] }]), false);
+  assert.equal(dns.certificatesOffOn([{ aliases: [] }, { aliases: [{ https: "off" }] }]), true);
+  assert.equal(dns.certificatesOffOn([]), false);
 });
 
 // ---- Check now ----------------------------------------------------------------

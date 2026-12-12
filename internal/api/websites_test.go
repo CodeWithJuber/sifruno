@@ -395,6 +395,26 @@ func TestWebsitesListJoinsBrokerAndJobs(t *testing.T) {
 	}
 }
 
+func TestIncreaseWebsiteDiskDoesNotOverwriteConcurrentPHPChange(t *testing.T) {
+	_, _, broker, _, site := actionsFixture(t)
+	accounts, err := broker.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker.change(site.AccountID, func(account *hostaccounts.Account) {
+		account.Web.PHPVersion = "8.2"
+		account.Revision++
+	})
+	body := WebsiteDiskBody{QuotaMiB: 2048, ExpectedRevision: site.Revision}
+	if _, err := increaseWebsiteDisk(t.Context(), Options{Accounts: broker}, accounts[0], body); err == nil {
+		t.Fatal("accepted a revision that changed before SetWeb")
+	}
+	after, err := broker.List(t.Context())
+	if err != nil || after[0].Web.PHPVersion != "8.2" || after[0].Web.QuotaMiB != 1024 || after[0].Revision != site.Revision+1 {
+		t.Fatalf("after concurrent change: %+v, %v", after, err)
+	}
+}
+
 func TestWebsitesListIsEmptyWithoutSites(t *testing.T) {
 	f, _, _ := sitesFixture(t)
 	cookie, _ := websiteSignIn(t, f)

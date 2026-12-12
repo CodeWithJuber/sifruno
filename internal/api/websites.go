@@ -148,6 +148,10 @@ type WebsitePHPBody struct {
 	PHPVersion       string `json:"php_version" enum:"7.4,8.0,8.1,8.2,8.3,8.4" doc:"The PHP version to run the site with; it must be installed on this server. The disk quota is kept."`
 	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
 }
+type WebsiteDiskBody struct {
+	QuotaMiB         int    `json:"quota_mib" minimum:"64" maximum:"1048576" doc:"New disk quota in MiB, greater than the website's current quota."`
+	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
+}
 type WebsiteStateBody struct {
 	State            string `json:"state" enum:"active,suspended" doc:"suspended stops the site from serving; active serves it again."`
 	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
@@ -504,7 +508,51 @@ func registerWebsites(a huma.API, o Options) {
 	})
 }
 
-// websiteChangeError explains the broker's answer to a PHP or state change.
+func increaseWebsiteDisk(ctx context.Context, o Options, account hostaccounts.Account, body WebsiteDiskBody) (hostaccounts.WebResult, error) {
+	web, ok := o.Accounts.(hostaccounts.WebService)
+	if !ok {
+		return hostaccounts.WebResult{}, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
+	}
+	if err := validateDiskIncrease(account, body); err != nil {
+		return hostaccounts.WebResult{}, err
+	}
+	res, err := web.SetWeb(ctx, account.ID, hostaccounts.WebInput{
+		PHPVersion: account.Web.PHPVersion, QuotaMiB: body.QuotaMiB,
+		ExpectedRevision: body.ExpectedRevision, Reason: "Disk quota increased on the website's page",
+	}, siteActor(ctx))
+	if errors.Is(err, hostaccounts.ErrPHPMissing) {
+		return res, huma.Error409Conflict("The website's PHP version is not installed, so the disk quota did not change. Install PHP " + account.Web.PHPVersion + " and try again.")
+	}
+	if err != nil {
+		return res, websiteChangeError(err, "The server rejected the change. Check the web server configuration and disk quota support, then try again.")
+	}
+	return res, nil
+}
+
+func validateDiskIncrease(account hostaccounts.Account, body WebsiteDiskBody) error {
+	const minQuota, maxQuota = 64, 1 << 20
+	switch {
+	case body.QuotaMiB < minQuota || body.QuotaMiB > maxQuota:
+		return huma.Error422UnprocessableEntity("Enter a disk quota between 64 and 1048576 MiB.")
+	case body.ExpectedRevision == 0:
+		return huma.Error422UnprocessableEntity(websiteNoRevision)
+	case body.ExpectedRevision != account.Revision:
+		return huma.Error409Conflict(websiteStale)
+	case account.State == "recovery_required":
+		return huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
+	case account.State != "active":
+		return huma.Error409Conflict("Only active websites can receive more disk space. Resume the website first.")
+	case account.SiteFolderChanged:
+		return huma.Error409Conflict("The website folder changed. Restore or confirm the folder before increasing disk space.")
+	case !slices.Contains(websitePHP, account.Web.PHPVersion) || account.Web.QuotaMiB < minQuota || account.Web.QuotaMiB > maxQuota:
+		return huma.Error503ServiceUnavailable("The server did not report a valid PHP version and disk quota. Check the website's settings before trying again.")
+	case body.QuotaMiB <= account.Web.QuotaMiB:
+		return huma.Error422UnprocessableEntity("Enter a disk quota greater than the current quota.")
+	}
+	return nil
+}
+
+// websiteChangeError explains the broker's answer to a website change.
 // The detail says why in plain words; the broker's own word for it rides
 // along for "Technical details".
 func websiteChangeError(err error, rejected string) error {

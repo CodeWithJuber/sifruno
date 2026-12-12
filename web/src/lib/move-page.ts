@@ -4,6 +4,7 @@
 // server and no React, and only type imports, so the node tests load it
 // alone and the pages and tests share one set of words (GLOSSARY.md: Move,
 // the old server, Cutover, cPanel backup file, Hosting account).
+import type { MoveExtras } from "./migration-api";
 import type { Gate, VerifySummary } from "./migration-record";
 import type { JobStep, WebsiteJob } from "./wordpress-api";
 
@@ -57,9 +58,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // and a tone for its badge.
 export interface ComparisonResult { tone: "success" | "warning" | "muted"; title: string; counts: string }
 
-export function comparisonResult(v: VerifySummary | null, gate: Gate): ComparisonResult {
+// comparing: the move's own comparison step runs (the server saves Verify
+// only when it ends).
+export function comparisonResult(v: VerifySummary | null, gate: Gate, comparing = false): ComparisonResult {
+  if (comparing || v?.running) return { tone: "muted", title: "Comparing the copy with the old website…", counts: "" };
   if (!v) return { tone: "muted", title: "The copy has not been compared yet.", counts: "" };
-  if (v.running) return { tone: "muted", title: "Comparing the copy with the old website…", counts: "" };
   if (!v.ran) return { tone: "warning", title: "The comparison could not run.", counts: "" };
   const closed = v.probes_pass + v.probes_fail;
   const counts = [`${plural(v.pages_compared, "page")} compared`, closed ? `${plural(closed, "closed URL")} checked` : ""].filter(Boolean).join(", ");
@@ -102,9 +105,16 @@ export function undoing(job: Pick<WebsiteJob, "state" | "steps"> & { error?: unk
 }
 
 // The line under a move's title: where a running move is, what a stopped
-// one needs, or what a copied one waits for.
-export function moveStatus(job: Pick<WebsiteJob, "state" | "steps" | "error">, gate: Gate | undefined): string {
+// one needs, what a copied one still finishes, or what it waits for.
+// archive: the move is from a cPanel backup file, whose last step deletes
+// the uploaded file instead of a key.
+export function moveStatus(job: Pick<WebsiteJob, "state" | "steps" | "error">, gate: Gate | undefined, archive = false): string {
   if (undoing(job)) return "The move failed. The server is removing what it made here; the old website still runs as before.";
+  const last = finishingStep(job);
+  if (last) {
+    if (last === "compare") return `Copied. Comparing the copy with the old website; then the move ${archive ? "deletes the uploaded backup file" : "removes its key from the old server"}.`;
+    return `Copied. Its last step ${archive ? "deletes the uploaded backup file" : "removes the move's key from the old server"}.`;
+  }
   if (job.state === "running") {
     const at = job.steps.findIndex((s) => s.state === "running" || s.state === "pending");
     const step = job.steps[at];
@@ -119,10 +129,11 @@ export function moveStatus(job: Pick<WebsiteJob, "state" | "steps" | "error">, g
 // The Move's route, the one picture on its page: the old server, the copy,
 // the comparison with its numbers, and Cutover, with the point the move is
 // at lit. "locked" is the comparison or Cutover waiting on a person.
-export type RouteState = "done" | "current" | "next" | "failed" | "locked";
+// "none": the point no longer applies (Cutover of a website deleted since).
+export type RouteState = "done" | "current" | "next" | "failed" | "locked" | "none";
 export interface RoutePoint { key: "source" | "copy" | "compare" | "cutover"; label: string; detail: string; state: RouteState }
 
-export function moveRoute(job: Pick<WebsiteJob, "state" | "steps"> & { error?: unknown }, m: { source_host: string; gate: Gate; verify: VerifySummary | null }): RoutePoint[] {
+export function moveRoute(job: Pick<WebsiteJob, "state" | "steps"> & { error?: unknown }, m: { source_host: string; gate: Gate; verify: VerifySummary | null }, gone?: WebsiteGone): RoutePoint[] {
   const verifyStep = job.steps.find((s) => s.name === "verify");
   const v = m.verify;
   const comparing = Boolean(v?.running || verifyStep?.state === "running");
@@ -136,18 +147,112 @@ export function moveRoute(job: Pick<WebsiteJob, "state" | "steps"> & { error?: u
     : { key: "copy", label: "Copy", detail: "Done", state: "done" };
   const closed = v ? v.probes_pass + v.probes_fail : 0;
   const numbers = v?.ran ? [`${v.pages_pass}/${v.pages_compared} pages`, closed ? `${v.probes_pass}/${closed} closed URLs` : ""].filter(Boolean).join(" · ") : "";
+  // Once the website is gone, a comparison that waited for a person waits
+  // for nothing: its numbers stay, the point no longer applies.
+  const waiting: RouteState = gone ? "none" : "locked";
   const compare: RoutePoint = comparing ? { key: "compare", label: "Compare", detail: "Comparing…", state: "current" }
     : copyFailed || job.state === "running" ? { key: "compare", label: "Compare", detail: "", state: "next" }
     : job.state === "failed" ? { key: "compare", label: "Compare", detail: "Did not run", state: "failed" }
-    : !v?.ran ? { key: "compare", label: "Compare", detail: v ? "Did not run" : "Not yet", state: "locked" }
-    : { key: "compare", label: "Compare", detail: numbers, state: v.cutover_allowed ? "done" : "locked" };
-  const cutover: RoutePoint = job.state !== "succeeded" ? { key: "cutover", label: "Cutover", detail: "", state: "next" }
+    : !v?.ran ? { key: "compare", label: "Compare", detail: v ? "Did not run" : "Not yet", state: waiting }
+    : { key: "compare", label: "Compare", detail: numbers, state: v.cutover_allowed ? "done" : waiting };
+  const cutover: RoutePoint = gone ? { key: "cutover", label: "Cutover", detail: gone === "removed" ? "Website deleted" : "Partly deleted", state: "none" }
+    : job.state !== "succeeded" || finishingStep(job) ? { key: "cutover", label: "Cutover", detail: "", state: "next" }
     : m.gate === "ready" ? { key: "cutover", label: "Cutover", detail: "Point DNS here", state: "current" }
     : m.gate === "closed" ? { key: "cutover", label: "Cutover", detail: "Locked", state: "locked" }
     : { key: "cutover", label: "Cutover", detail: "Mark it ready", state: "current" };
   return [{ key: "source", label: "Old server", detail: m.source_host, state: "done" }, copy, compare, cutover];
 }
 
+// ---- A copied move still running its own last steps -----------------------------
+
+// The server saves a move as "succeeded" once the website is copied, then
+// runs its last two steps: the comparison (up to 30 minutes) and removing
+// the move's key from the old server, or deleting the uploaded backup file
+// (migrate.go executeMigration: verifyStep, then removeKey). A panel
+// restart ends a step left pending or running (migrate.go
+// closedAfterRestart), so on a copied move such a step is the move's own
+// run, still live. Until it ends, the page offers no Compare again, Accept
+// or Mark ready: the move's next save would undo them.
+export type LastStep = "compare" | "key";
+export function finishingStep(job: Pick<WebsiteJob, "state" | "steps">): LastStep | undefined {
+  if (job.state !== "succeeded") return undefined;
+  const open = (s: { state: string }) => s.state === "running" || s.state === "pending";
+  if (!job.steps.some(open)) return undefined;
+  return job.steps.some((s) => s.name === "verify" && open(s)) ? "compare" : "key";
+}
+
+// What the page says where the buttons would be.
+export const finishingNote = "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself.";
+
+// Whether every step has ended, so a step still marked running was cut
+// short (a panel restart): not while a move copies, while a copied one
+// finishes its last steps, or while a comparison asked for runs.
+export function stepsEnded(job: Pick<WebsiteJob, "state" | "steps"> & { migration?: { verify?: { running: boolean } | null } | null }): boolean {
+  return job.state !== "running" && !job.migration?.verify?.running && !finishingStep(job);
+}
+
+// The page reads a move again while a step runs. For a moment between the
+// comparison and the key step (and before the comparison begins) nothing
+// runs and a step is still pending: the page then reads again by itself.
+export function rereadSoon(job: Pick<WebsiteJob, "state" | "steps">): boolean {
+  return Boolean(finishingStep(job)) && !job.steps.some((s) => s.state === "running");
+}
+
+// ---- A copied move whose website is not here any more --------------------------
+
+// The move's job keeps when its website was deleted (removed_at) and the
+// revision a delete was asked at (delete_revision), which the panel's job
+// reader leaves out (migration-api.ts withMoveExtras). A copied move's
+// website that is gone:
+// - "removed": deleted from its page since. The job keeps removed_at, and
+//   the server refuses the move's last steps (compare again, accept, mark
+//   ready) with 409 (migrate.go migrationJob);
+// - "partly": partly deleted. A delete removed its hosting account but not
+//   yet all its databases and database users (remove.go removes the
+//   account first; websites.go partlyDeletedWebsite lists it
+//   as partly_deleted). The job has no removed_at, so the server would
+//   still take the last steps, which would compare, and point DNS at, a
+//   website that no longer serves visitors. Only the website's own read
+//   (GET /api/v1/websites/sites/{account_id}) says so, and only a job a
+//   delete was asked for can be one (websites.go listWebsites, findWebsite:
+//   DeleteRevision > 0).
+export type WebsiteGone = "removed" | "partly";
+type ReadJob = Pick<WebsiteJob, "state"> & Partial<MoveExtras>;
+export function websiteGone(job: ReadJob, site?: { state: string }): WebsiteGone | undefined {
+  if (job.state !== "succeeded") return undefined;
+  if (job.removed_at) return "removed";
+  if (job.delete_revision && site?.state === "partly_deleted") return "partly";
+  return undefined;
+}
+
+// Whether the page reads the move's website to tell a partly deleted one.
+export function readsWebsite(job: ReadJob & Pick<WebsiteJob, "result">): boolean {
+  return job.state === "succeeded" && !job.removed_at && Boolean(job.delete_revision) && Boolean(job.result?.account_id);
+}
+
+// What the page says of it: the recent moves list's label and line
+// (move-history.ts moveLine), then what happened, why the last steps are
+// gone, and what to do next, with the ids under Technical details.
+export interface GoneNotice { label: string; tone: "neutral" | "danger"; status: string; what: string; why: string; next: string; technical: string }
+export function goneNotice(gone: WebsiteGone, job: Pick<WebsiteJob, "id" | "result"> & Partial<MoveExtras>): GoneNotice {
+  const steps = "Compare again, Accept the differences and Mark ready for Cutover";
+  if (gone === "removed") return {
+    label: "Website deleted", tone: "neutral",
+    status: "The website was deleted from this server after the move, so its last steps no longer apply.",
+    what: "The website was deleted from this server.",
+    why: `${steps} act on the website here, so the server refuses them for this move. The website on the old server is not changed by the delete.`,
+    next: "If you still want the website here, start a new move.",
+    technical: [`Job: ${job.id}`, `Website deleted at ${job.removed_at ?? ""}`, `POST /api/v1/websites/migrations/${job.id}/verify, accept and ready answer 409 for this move`].join("\n"),
+  };
+  return {
+    label: "Partly deleted", tone: "danger",
+    status: "The website was partly deleted from this server after the move, so its last steps no longer apply.",
+    what: "The website was partly deleted from this server.",
+    why: `Its hosting account is gone, so it no longer serves visitors, and some of its databases or database users are still on this server. ${steps} would act on a website that is not here.`,
+    next: "Delete it again on the website's page to remove the rest. Then, if you still want the website here, start a new move.",
+    technical: [`Job: ${job.id}`, `Hosting account ${job.result?.account_id ?? ""}: partly_deleted, delete asked at revision ${job.delete_revision ?? 0}`].join("\n"),
+  };
+}
 
 // What stopping a move did with its key: removed from the old server and
 // here, or here only, with the server's own words on why.

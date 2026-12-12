@@ -6,6 +6,16 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const page = await import(moduleURL(readFileSync(new URL("./move-page.ts", import.meta.url), "utf8")));
+// migration-api.ts, its imports from data URLs as wordpress-api.test.mjs loads it: the move's own read.
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const sitesURL = moduleURL(read("./sites-api.ts"));
+const recordURL = moduleURL(read("./migration-record.ts"));
+const wordpressURL = moduleURL(read("./wordpress-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./migration-record"', JSON.stringify(recordURL)));
+const phpURL = moduleURL(read("./migration-php.ts"));
+const withPhp = (source) => source.replaceAll('"./migration-php"', JSON.stringify(phpURL));
+const archiveURL = moduleURL(withPhp(read("./migration-archive.ts")).replaceAll('"./format"', JSON.stringify(moduleURL(read("./format.ts")))));
+const serverURL = moduleURL(withPhp(read("./migration-server.ts")));
+const api = await import(moduleURL(withPhp(read("./migration-api.ts")).replace('"./wordpress-api"', JSON.stringify(wordpressURL)).replaceAll('"./migration-archive"', JSON.stringify(archiveURL)).replaceAll('"./migration-server"', JSON.stringify(serverURL))));
 
 const verify = (change = {}) => ({
   running: false, ran: true, cutover_allowed: true, verdict: "CUTOVER ALLOWED: every compared page and closed URL matches the old site",
@@ -63,10 +73,12 @@ test("a move's status line says where it is and what comes next", () => {
   assert.equal(page.moveStatus(running, "closed"), "Step 2 of 3: Copy the files. You can leave this page; the move goes on.");
   assert.equal(page.moveStatus({ ...running, steps: [step("source", "done")] }, "closed"), "Finishing…");
   assert.equal(page.moveStatus({ ...running, state: "failed" }, "closed"), "The old website still runs as before.");
-  assert.equal(page.moveStatus({ ...running, state: "succeeded" }, "ready"), "Next: change the domain's DNS records.");
-  assert.equal(page.moveStatus({ ...running, state: "succeeded" }, "open"), "Next: mark it ready for Cutover.");
-  assert.equal(page.moveStatus({ ...running, state: "succeeded" }, "accepted"), "Next: mark it ready for Cutover.");
-  assert.equal(page.moveStatus({ ...running, state: "succeeded" }, "closed"), "Next: check the differences with the old website.");
+  // A copied move whose steps have all ended (one still running its last steps is below).
+  const copied = { ...running, state: "succeeded", steps: [step("source", "done"), step("files", "done"), step("verify", "done")] };
+  assert.equal(page.moveStatus(copied, "ready"), "Next: change the domain's DNS records.");
+  assert.equal(page.moveStatus(copied, "open"), "Next: mark it ready for Cutover.");
+  assert.equal(page.moveStatus(copied, "accepted"), "Next: mark it ready for Cutover.");
+  assert.equal(page.moveStatus(copied, "closed"), "Next: check the differences with the old website.");
 });
 
 // runner.go fail() saves the failed step, the later steps skipped and the
@@ -235,4 +247,197 @@ test("a move's notes are grouped by part, databases first and open, the rest fol
   assert.deepEqual(groups[0].items, [...notes.database].reverse());
   assert.deepEqual(page.groupNotes([], () => "other"), []);
   assert.deepEqual(page.groupNotes(["x"], () => "cron").map((g) => g.part), ["cron"]);
+});
+
+// ---- A copied move whose website is not here any more --------------------------
+
+// GET /api/v1/websites/jobs/{id} answers { job } with the whole wizard.Job
+// (internal/api wordpress.go get-website-job): removed_at and
+// delete_revision ride along (job.go, both omitempty), and the panel's job
+// reader drops them. getMigrationJob keeps them with withMoveExtras.
+const copiedJob = (change = {}) => ({
+  id: "3".repeat(32), kind: "migration", domain: "shop.example.com", username: "shopuser", state: "succeeded", error: null,
+  result: { url: "http://shop.example.com/", admin_url: "", wordpress_version: "", account_id: "a".repeat(32) },
+  steps: [step("files", "done"), step("verify", "done"), step("key", "done")], ...change,
+});
+
+test("a move's page keeps when its website was deleted, and the revision a delete was asked at", () => {
+  const job = copiedJob();
+  const raw = (change) => ({ job: { ...job, ...change } });
+  assert.deepEqual(api.withMoveExtras(raw({ removed_at: "2026-12-10T15:04:00Z", delete_revision: 9 }), job), { ...job, removed_at: "2026-12-10T15:04:00Z", delete_revision: 9 });
+  // Left out (omitempty), they read as not deleted and no delete asked.
+  assert.deepEqual(api.withMoveExtras(raw({}), job), { ...job, removed_at: "", delete_revision: 0 });
+  // A value that is not a date or a revision, or another job's, reads as none.
+  for (const bad of [{ removed_at: "yesterday", delete_revision: -1 }, { removed_at: 7, delete_revision: "9" }, { removed_at: "x".repeat(80), delete_revision: 1.5 }]) {
+    assert.deepEqual(api.withMoveExtras(raw(bad), job), { ...job, removed_at: "", delete_revision: 0 }, JSON.stringify(bad));
+  }
+  assert.deepEqual(api.withMoveExtras({ job: { ...job, id: "4".repeat(32), removed_at: "2026-12-10T15:04:00Z" } }, job), { ...job, removed_at: "", delete_revision: 0 });
+  assert.deepEqual(api.withMoveExtras(undefined, job), { ...job, removed_at: "", delete_revision: 0 });
+});
+
+// The whole job as the Go handlers send it (job.go Job, migrate.go Migration), for the reads below.
+const wholeJob = (change = {}) => ({
+  ...copiedJob(), php_version: "8.2", actor: "admin", created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:30:00Z",
+  migration: { source: "e".repeat(32), source_host: "old.example.com", source_user: "shopuser", tier: "standard", php_source: "ea-php82", wordpress: true, databases: [], database_users: [], tables: [], notes: [],
+    verify: verify(), gate: "open", accepted: null, address: "203.0.113.10", dns: [], key_removed: true, activity: [], certificate: null },
+  ...change,
+});
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+async function withFetch(mock, operation) {
+  const original = globalThis.fetch; globalThis.fetch = mock;
+  try { await operation(); } finally { globalThis.fetch = original; }
+}
+
+test("the move's own read and each Cutover answer keep removed_at and delete_revision", async () => {
+  const id = "3".repeat(32);
+  const asked = [];
+  await withFetch(async (url, options = {}) => {
+    asked.push(`${options.method ?? "GET"} ${url}`);
+    if (url === "/api/v1/session") return json({ authenticated: true, csrf_token: "c".repeat(43), expires_at: "2026-12-12T00:00:00Z" });
+    if (url === `/api/v1/websites/jobs/${id}`) return json({ job: wholeJob({ removed_at: "2026-12-10T15:04:00Z", delete_revision: 9 }) });
+    if (url === `/api/v1/websites/migrations/${id}/verify`) return json({ job: wholeJob({ delete_revision: 4 }) });
+    return json({ title: "Not Found", status: 404, detail: "no" }, 404);
+  }, async () => {
+    const job = await api.getMigrationJob(id);
+    assert.equal(job.removed_at, "2026-12-10T15:04:00Z");
+    assert.equal(job.delete_revision, 9);
+    assert.equal(job.migration.gate, "open");
+    const compared = await api.verifyMigration(id);
+    assert.equal(compared.removed_at, "");
+    assert.equal(compared.delete_revision, 4);
+  });
+  assert.deepEqual(asked, [`GET /api/v1/websites/jobs/${id}`, "GET /api/v1/session", `POST /api/v1/websites/migrations/${id}/verify`]);
+  // A website's setup is not a move; a bad id sends nothing; a read that fails says it is the move's.
+  await withFetch(async () => json({ job: { ...wholeJob(), kind: "php", migration: undefined } }), async () => {
+    await assert.rejects(api.getMigrationJob(id), (e) => e.status === 404 && e.message === "This move was not found.");
+  });
+  await withFetch(async () => { throw new Error("must not be called"); }, async () => {
+    await assert.rejects(api.getMigrationJob("not-an-id"), (e) => e.status === 404 && e.technical.includes("nothing was sent"));
+  });
+  await withFetch(async () => json({ title: "Service Unavailable", status: 503, detail: "Website creation is not set up on this server" }, 503), async () => {
+    await assert.rejects(api.getMigrationJob(id), (e) => e.status === 503 && e.message === "The move's progress could not be loaded." && e.detail === "Website creation is not set up on this server");
+  });
+  await withFetch(async () => json({ job: { id } }), async () => {
+    await assert.rejects(api.getMigrationJob(id), (e) => e.status === 0 && e.message === "The move's progress could not be loaded." && /did not match/.test(e.technical));
+  });
+});
+
+// migrate.go migrationJob refuses compare again, accept and ready (409) for
+// a job with removed_at. A partly deleted website (websites.go
+// partlyDeletedWebsite: its hosting account is gone, some of its databases
+// or database users are still here) keeps no removed_at, so the server would take them; the website's
+// own read says it, and only a job a delete was asked for can be one.
+test("a copied move whose website was deleted, or partly deleted, is told apart", () => {
+  const removed = copiedJob({ removed_at: "2026-12-10T15:04:00Z", delete_revision: 9 });
+  const asked = copiedJob({ removed_at: "", delete_revision: 9 });
+  assert.equal(page.websiteGone(removed), "removed");
+  assert.equal(page.websiteGone(removed, { state: "active" }), "removed", "removed_at is the server's own record");
+  assert.equal(page.websiteGone(asked, { state: "partly_deleted" }), "partly");
+  assert.equal(page.websiteGone(asked, { state: "active" }), undefined, "a delete was refused or is still under way: the website is here");
+  assert.equal(page.websiteGone(asked), undefined, "not read (yet, or the read failed)");
+  assert.equal(page.websiteGone(copiedJob({ removed_at: "", delete_revision: 0 }), { state: "partly_deleted" }), undefined, "partly deleted needs a delete asked for");
+  assert.equal(page.websiteGone(copiedJob()), undefined, "a job read without its extras");
+  assert.equal(page.websiteGone({ ...removed, state: "failed" }), undefined);
+  // The page reads the website only for a copied move a delete was asked for.
+  assert.equal(page.readsWebsite(asked), true);
+  assert.equal(page.readsWebsite(removed), false);
+  assert.equal(page.readsWebsite(copiedJob({ removed_at: "", delete_revision: 0 })), false);
+  assert.equal(page.readsWebsite(copiedJob()), false);
+  assert.equal(page.readsWebsite({ ...asked, result: null }), false);
+  assert.equal(page.readsWebsite({ ...asked, state: "running" }), false);
+});
+
+test("a move whose website is gone says what happened, why its last steps are gone, and what to do next", () => {
+  const removed = page.goneNotice("removed", copiedJob({ removed_at: "2026-12-10T15:04:00Z", delete_revision: 9 }));
+  // The recent moves list's own words (move-history.ts moveLine) for the label and the line.
+  assert.equal(removed.label, "Website deleted");
+  assert.equal(removed.tone, "neutral");
+  assert.equal(removed.status, "The website was deleted from this server after the move, so its last steps no longer apply.");
+  assert.equal(removed.what, "The website was deleted from this server.");
+  assert.match(removed.why, /Compare again, Accept the differences and Mark ready for Cutover/);
+  assert.match(removed.why, /refuses them/);
+  assert.equal(removed.next, "If you still want the website here, start a new move.");
+  assert.equal(removed.technical, `Job: ${"3".repeat(32)}\nWebsite deleted at 2026-12-10T15:04:00Z\nPOST /api/v1/websites/migrations/${"3".repeat(32)}/verify, accept and ready answer 409 for this move`);
+  const partly = page.goneNotice("partly", copiedJob({ removed_at: "", delete_revision: 9 }));
+  assert.equal(partly.label, "Partly deleted");
+  assert.equal(partly.tone, "danger");
+  assert.equal(partly.status, "The website was partly deleted from this server after the move, so its last steps no longer apply.");
+  assert.equal(partly.what, "The website was partly deleted from this server.");
+  assert.match(partly.why, /hosting account is gone/);
+  assert.match(partly.why, /some of its databases or database users are still on this server/);
+  assert.match(partly.next, /^Delete it again on the website's page to remove the rest\./);
+  assert.match(partly.next, /start a new move/);
+  assert.equal(partly.technical, `Job: ${"3".repeat(32)}\nHosting account ${"a".repeat(32)}: partly_deleted, delete asked at revision 9`);
+  for (const n of [removed, partly]) for (const words of [n.status, n.what, n.why, n.next]) assert.doesNotMatch(words, /\bmigration\b|\bjob\b|\bsite\b|\bbroker\b|\baccount service\b/i, words);
+});
+
+test("the route of a move whose website is gone says Cutover no longer applies", () => {
+  const route = (job, gone) => page.moveRoute(job, { source_host: "old.example.com", gate: "open", verify: verify() }, gone).map((p) => `${p.key}:${p.state}:${p.detail}`);
+  const job = copiedJob();
+  assert.deepEqual(route(job, "removed").slice(1), ["copy:done:Done", "compare:done:12/12 pages · 2/2 closed URLs", "cutover:none:Website deleted"]);
+  assert.deepEqual(route(job, "partly").at(-1), "cutover:none:Partly deleted");
+  assert.deepEqual(route(job).at(-1), "cutover:current:Mark it ready");
+  // A comparison that found differences is not "waiting for you" once the
+  // website is gone: nothing on it can be done any more. Its numbers stay.
+  const differed = (gone, v = verify({ cutover_allowed: false, pages_pass: 10, pages_fail: 2 })) =>
+    page.moveRoute(job, { source_host: "old.example.com", gate: "closed", verify: v }, gone).map((p) => `${p.key}:${p.state}:${p.detail}`).slice(2);
+  assert.deepEqual(differed("removed"), ["compare:none:10/12 pages · 2/2 closed URLs", "cutover:none:Website deleted"]);
+  assert.deepEqual(differed("partly"), ["compare:none:10/12 pages · 2/2 closed URLs", "cutover:none:Partly deleted"]);
+  assert.deepEqual(differed("removed", null), ["compare:none:Not yet", "cutover:none:Website deleted"]);
+  assert.deepEqual(differed(), ["compare:locked:10/12 pages · 2/2 closed URLs", "cutover:locked:Locked"]);
+});
+
+// ---- A copied move still running its own last steps -------------------------------
+
+// migrate.go executeMigration saves "succeeded" once the website is copied,
+// then runs verifyStep (the comparison, up to 30 minutes) and removeKey (the
+// key, or the uploaded backup file). A restart ends a step left pending or
+// running (migrate.go closedAfterRestart), so on a copied move such a step
+// is the move's own run, still live.
+test("a copied move whose comparison or key step still runs is finishing, and says which", () => {
+  const job = (verifyState, keyState, change = {}) => copiedJob({ steps: [step("files", "done"), step("verify", verifyState), step("key", keyState)], ...change });
+  assert.equal(page.finishingStep(job("running", "pending")), "compare");
+  assert.equal(page.finishingStep(job("pending", "pending")), "compare", "saved as succeeded, the comparison not begun yet");
+  assert.equal(page.finishingStep(job("done", "pending")), "key", "between the two steps");
+  assert.equal(page.finishingStep(job("failed", "running")), "key", "a comparison that could not run, then the key");
+  assert.equal(page.finishingStep(job("done", "running")), "key");
+  assert.equal(page.finishingStep(job("done", "done")), undefined);
+  assert.equal(page.finishingStep(job("done", "failed")), undefined);
+  assert.equal(page.finishingStep(job("running", "pending", { state: "running" })), undefined, "a move still copying is not copied yet");
+  assert.equal(page.finishingStep(job("failed", "skipped", { state: "failed" })), undefined);
+
+  const compare = "Copied. Comparing the copy with the old website; then the move removes its key from the old server.";
+  assert.equal(page.moveStatus(job("running", "pending"), "closed"), compare);
+  assert.equal(page.moveStatus(job("done", "running"), "open"), "Copied. Its last step removes the move's key from the old server.");
+  // A cPanel backup file has no key: its last step deletes the uploaded file (migrate.go removeKey, ViaArchive).
+  assert.equal(page.moveStatus(job("done", "running"), "open", true), "Copied. Its last step deletes the uploaded backup file.");
+  assert.equal(page.moveStatus(job("running", "pending"), "closed", true), "Copied. Comparing the copy with the old website; then the move deletes the uploaded backup file.");
+  // In place of the buttons: why they are not there, and when they come.
+  assert.equal(page.finishingNote, "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself.");
+  // Once every step has ended, the next step is the person's again.
+  assert.equal(page.moveStatus(job("done", "done"), "open"), "Next: mark it ready for Cutover.");
+
+  // The comparison says it runs while the move's own comparison step runs (Verify is saved only when it ends).
+  assert.equal(page.comparisonResult(null, "closed", true).title, "Comparing the copy with the old website…");
+  assert.equal(page.comparisonResult(verify(), "open", true).title, "Comparing the copy with the old website…");
+  assert.equal(page.comparisonResult(verify(), "open", false).title, "The copy matches the old website.");
+
+  // Cutover is not lit as the next thing to do while the move finishes.
+  const route = (j, m) => page.moveRoute(j, { source_host: "old.example.com", gate: "closed", verify: null, ...m }).map((p) => `${p.key}:${p.state}:${p.detail}`);
+  assert.deepEqual(route(job("running", "pending")).slice(2), ["compare:current:Comparing…", "cutover:next:"]);
+  assert.deepEqual(route(job("done", "running"), { gate: "open", verify: verify() }).slice(2), ["compare:done:12/12 pages · 2/2 closed URLs", "cutover:next:"]);
+  assert.deepEqual(route(job("done", "done"), { gate: "open", verify: verify() }).at(-1), "cutover:current:Mark it ready");
+
+  // Its live step is not "cut short": Steps show it as running, at its place.
+  assert.equal(page.stepsEnded(job("running", "pending")), false);
+  assert.equal(page.stepsEnded(job("done", "running")), false);
+  assert.equal(page.stepsEnded(job("done", "done")), true);
+  assert.equal(page.stepsEnded(job("done", "done", { migration: { verify: verify({ running: true }) } })), false, "a comparison asked for with Compare again");
+  assert.equal(page.stepsEnded(job("running", "pending", { state: "running" })), false);
+  assert.equal(page.stepsEnded(job("failed", "skipped", { state: "failed" })), true);
+  // Nothing runs between the two steps for a moment: the page reads again by itself.
+  assert.equal(page.rereadSoon(job("done", "pending")), true);
+  assert.equal(page.rereadSoon(job("pending", "pending")), true);
+  assert.equal(page.rereadSoon(job("done", "running")), false, "a running step keeps the page reading already");
+  assert.equal(page.rereadSoon(job("done", "done")), false);
 });

@@ -148,7 +148,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   const site = w.site;
   const shown = w.sections.some((t) => t.id === tab);
-  const website: Website = { site, siteStale: Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
+  const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
@@ -416,7 +416,7 @@ function DetailsSection() {
   const { site, siteStale, usage } = useWebsiteContext();
   const { viewer } = useShell();
   // WHMCS links a service by account ID. A partly deleted website still has
-  // the old ID, as can the last successful read after a failed refresh.
+  // the old ID, as can the last successful read during or after a failed refresh.
   const showAccountId = viewer.session?.role === "admin" && !viewer.restricted && !siteStale && site.state !== "partly_deleted";
   const ids = useId();
   const fact = "text-muted-foreground", value = "text-foreground";

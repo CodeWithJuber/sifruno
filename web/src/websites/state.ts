@@ -82,7 +82,7 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   const [attempt, setAttempt] = useState(0);
   const loader = useRef(load);
   loader.current = load;
-  // How many changes' answers (replace) this screen has taken. A read that
+  // How many changes' answers this screen has taken. A read that
   // was already on its way when one came may hold what the change replaced
   // (a website's state before its Suspend): its answer is dropped and the
   // read starts again, so the screen never goes back to it.
@@ -107,9 +107,11 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
     if (pageId) setPageResource(pageId, { data, loading, error: problem?.what, loadedAt });
   }, [pageId, data, loading, problem, loadedAt, setPageResource]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  // replace takes the server's answer to a change as the newest read.
-  const replace = useCallback((value: T) => { replaced.current += 1; setData(value); setProblem(undefined); setLoadedAt(new Date()); }, []);
-  return { data, problem, loading, retry, replace };
+  // A local update supersedes an in-flight read but cannot confirm a failed
+  // one. Only a full server answer replaces the read and clears its error.
+  const updateData = useCallback((value: T) => { replaced.current += 1; setData(value); }, []);
+  const replace = useCallback((value: T) => { updateData(value); setProblem(undefined); setLoadedAt(new Date()); }, [updateData]);
+  return { data, problem, loading, retry, replace, updateData };
 }
 
 // One polite live region for a screen: a field's error a moment after the

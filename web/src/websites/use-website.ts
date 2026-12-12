@@ -69,7 +69,8 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
 
   const data = site.data;
   return {
-    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace: site.replace,
+    // Settings can patch cached data (e.g. installing server PHP) without reading the website.
+    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace: site.updateData,
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],

@@ -302,6 +302,8 @@ const pageOf = async (browser, width, w) => {
 
 const browser = await chromium.launch();
 const widths = [1440, 390];
+const technicalDetails = `details:has(${tid("website-disk-raw")}) > summary`;
+const accountIdControls = `${tid("website-account-id")}, ${tid("copy-account-id")}`;
 const roles = [
   { id: "admin", who: adminSession, restricted: false },
   { id: "customer", who: customerSession, restricted: true },
@@ -351,6 +353,16 @@ for (const role of roles) {
           }
         }
         await shot(page, `${role.id}-${state}-${tab.id}-${width}`);
+        if (tab.id === "overview") {
+          await page.locator(technicalDetails).click();
+          if (role.restricted) {
+            check(`${label}: no account ID or copy button`, (await count(page, accountIdControls)) === 0);
+          } else {
+            const accountId = page.getByTestId("website-account-id");
+            check(`${label}: Technical details shows this website's account ID`, await accountId.isVisible() && (await accountId.innerText()) === site.account_id);
+            check(`${label}: the Copy account ID button is visible`, await page.locator(`button${tid("copy-account-id")}`).isVisible());
+          }
+        }
       }
     }
     if (role.restricted) {
@@ -515,6 +527,8 @@ for (const width of widths) {
   check(`viewing as a customer, ${width} px: no link to a page a customer cannot open`, bad.length === 0, bad.join(", "));
   check(`viewing as a customer, ${width} px: no horizontal overflow`, await noOverflow(page));
   await shot(page, `view-as-running-overview-${width}`);
+  await page.locator(technicalDetails).click();
+  check(`viewing as a customer, Overview, ${width} px: no account ID or copy button`, (await count(page, accountIdControls)) === 0);
   for (const tabId of ["settings", "backups"]) {
     const label = `viewing as a customer, ${tabId}, ${width} px`;
     const start = w.requests.length;
@@ -553,7 +567,7 @@ for (const role of roles) {
   check(`${role.id}: the limits are in plain words`, (await textOf(page, tid("usage-limits"))) === "Up to 100 processes, 1 GB of memory and 1 CPU at one time, shared by its PHP, SFTP sessions and cron jobs", await textOf(page, tid("usage-limits")));
   const raw = page.locator(tid("website-disk-raw"));
   check(`${role.id}: the raw values are folded under Technical details`, (await raw.count()) === 1 && !(await raw.isVisible()) && !(await page.locator(tid("website-limits")).isVisible()));
-  await page.locator(`details:has(${tid("website-disk-raw")}) > summary`).click();
+  await page.locator(technicalDetails).click();
   check(`${role.id}: Technical details shows the values as the server reports them`, (await raw.isVisible()) && /bytes used of/.test(await textOf(page, tid("website-disk-raw"))) && /100 processes, 1,024 MiB of memory, 100% CPU/.test(await textOf(page, tid("website-limits"))), `${await textOf(page, tid("website-disk-raw"))} | ${await textOf(page, tid("website-limits"))}`);
   check(`${role.id}: the hosting account's name is ${role.restricted ? "the customer's SFTP username, with the internal name under Technical details" : "shown as Hosting account"}`, new RegExp(role.restricted ? "SFTP username bakery" : "Hosting account bakery").test(await textOf(page, tid("website-facts-details"))), await textOf(page, tid("website-facts-details")));
   await shot(page, `${role.id}-usage-88-technical-open-1440`);

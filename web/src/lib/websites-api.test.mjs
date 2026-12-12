@@ -238,6 +238,39 @@ test("a delete that suspended the website first says so before what it removed",
   }
 });
 
+test("disk increases require an active website with a positive existing quota and a larger whole MiB total", async () => {
+  assert.equal(api.parseWebsiteDetail(detail({ quota_mib: 0 })).quota_mib, 0);
+  const current = api.parseWebsiteDetail(detail({ quota_mib: 1024 }));
+  assert.equal(current.quota_mib, 1024);
+  for (const quota_mib of [-1, null, 1.5, "10", 2 ** 60]) assert.equal(api.parseWebsiteDetail(detail({ quota_mib })), undefined);
+  let requests = 0;
+  await withFetch(async () => { requests++; }, async () => {
+    for (const quota_mib of [undefined, 0, 1048576, 1048577]) assert.equal(api.canIncreaseDisk(detail({ quota_mib })), false);
+    for (const state of ["suspended", "recovery_required", "partly_deleted"]) await assert.rejects(api.increaseDisk({ ...current, state }, "2048"));
+    for (const value of ["", "1023", "1024", "1024.5", "1e4", "0x1000", "1048577"]) await assert.rejects(api.increaseDisk(current, value));
+  });
+  assert.equal(requests, 0);
+});
+
+test("disk posts the new total and revision, checks the response and offers reload on conflict", async () => {
+  const current = detail({ quota_mib: 1024 });
+  const updated = detail({ quota_mib: 1048576, revision: 8 });
+  await withFetch(async (url, init) => {
+    if (url === "/api/v1/session") return json(session);
+    assert.equal(url, `/api/v1/websites/sites/${accountId}/disk`);
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers["X-CSRF-Token"], session.csrf_token);
+    assert.deepEqual(JSON.parse(init.body), { quota_mib: 1048576, expected_revision: 7 });
+    return json(updated);
+  }, async () => assert.deepEqual(await api.increaseDisk(current, "1048576"), updated));
+  for (const bad of [current, detail(), { ...updated, account_id: "a".repeat(32) }]) {
+    await withFetch(async url => json(url === "/api/v1/session" ? session : bad),
+      async () => assert.rejects(api.increaseDisk(current, "1025"), error => error.status === 0));
+  }
+  await withFetch(async url => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409 }, 409),
+    async () => assert.rejects(api.increaseDisk(current, "1025"), error => error.status === 409 && /Reload/.test(error.next)));
+});
+
 test("a change reads the session token, then posts its own field and the page's revision with CSRF", async () => {
   const calls = [];
   await withFetch(async (url, init) => {

@@ -2,133 +2,127 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+This is a Phase 1 test release. Before hosting paying customers, the
+root broker, sign-in and permissions changes need human review, and
+website moves need testing on HostLelo's own cPanel servers.
+
 ### Added
 
 - Admins can set the disk limit when creating a WordPress or PHP website.
   The panel, creation API (`quota_mib`) and WHMCS WordPress module accept
   1024 to 1048576 MiB. Leaving it out keeps the 1 GiB default.
 
+- To give a running website more room, open **Settings › Disk space** and
+  enter the new total in MiB. Only an admin can raise the limit. The
+  website keeps its PHP settings. If someone changed the website in the
+  meantime, reload it before trying again.
+
 - `panelctl accounts plan` can set process, memory and CPU limits together.
   Omit all three to keep the current limits. `panelctl accounts disk` takes
   the new total in MiB for a disk increase. Each change needs the current
   revision from `panelctl accounts list`.
 
-- Home, Settings › Alerts and the configured webhook report when systemd
-  shows OpenLiteSpeed, MariaDB or the Sifruno broker has stopped. Missing
-  readings keep the last alert until the service is seen running again.
+- On the Databases tab, **Connect an app** copies the host, database name
+  and username for a user who has access to that database. The password
+  is not included.
 
-- Home, Settings › Alerts and the alert webhook now report websites at
-  80% of their disk limit, hosting accounts that need a check and a failed
-  restore test. A website that fills its disk space triggers a new alert.
+- When creating a MariaDB user, admins can set **Connection limit** to
+  any whole number from 1 to 1000. It limits simultaneous connections
+  for that user. Leave it blank to use the server default. Existing users
+  keep their limits.
+
+- **Files › Compress** makes a ZIP beside a folder or a selection of
+  files and folders. Compressing a folder from its menu puts its contents
+  at the top of the ZIP. Ticking the folder includes the folder itself.
+  The ZIP never replaces an existing file. The panel reports skipped
+  entries, including links.
+
+- **Files › Extract** unpacks `.zip`, `.tar`, `.tar.gz` and `.tgz` files
+  for admins and the website's customers. Choose a new folder or extract
+  here. In an existing folder, replacing files is optional. Replaced
+  files keep their permissions.
+
+  The website's own user unpacks the archive in a hidden folder. Links
+  and devices are skipped. The panel refuses paths outside the destination,
+  files over 1 GiB and archives over 4 GiB unpacked. It checks available
+  space before unpacking.
+
+  A new folder goes into place all at once. In an existing folder, a
+  change to a name or permissions during extraction can leave only some
+  files in place. The panel reports how many files and folders it could
+  not place and why. A timeout or a change to permissions can leave a
+  temporary folder behind.
+
+  On a live site, extractions that may have put files in place queue a
+  web server restart for `.htaccess` changes. Several requests can share
+  one restart.
+
+- **Settings › Panel address** shows admins where the panel answers,
+  which certificate it serves and when it expires. For Let's Encrypt,
+  it shows when renewal is due and whether it is overdue. For a
+  self-signed certificate, it explains why the panel uses one. To change
+  the panel names over SSH, the page gives the `get.sh` command for a
+  published release or `./install.sh` for an untagged development build.
+
+- **Settings › Alerts** and the webhook, when enabled, now report active
+  websites using 80% or more of their disk limit, hosting accounts that
+  need a check and failed restore tests. Reaching the disk limit triggers
+  a separate alert.
+
+- Home, Settings › Alerts and the webhook, when enabled, report when
+  systemd shows OpenLiteSpeed, MariaDB or the Sifruno broker has stopped.
+  A missing reading keeps the last alert until the service is seen
+  running again.
 
 - Admins can copy a website's account ID from Overview › Details ›
   Technical details to reconnect a WHMCS service to its website.
 
+- Before replacing an installation, the installer briefly stops the panel
+  and broker to save a recovery copy. It keeps the last three complete
+  copies. As root, run `/usr/local/lib/sifruno/bin/sifruno-rollback` to
+  list them. Add `--dry-run NAME` to preview or `NAME` to restore a
+  release. Rollback keeps current panel and broker state by default.
+  It does not restore websites or databases or undo package upgrades.
+
 ### Changed
 
-- Home › Get started opens an eligible website's Backups tab for a restore
-  test. If no backup is listed, it explains how to make one first. A failed
+- Home › Get started opens an eligible website's Backups tab. If no backup
+  is listed, choose **Back up now** before **Test a restore**. A failed
   test links to its result on Server › Backups, even for a deleted website.
 
 - A website's Backups tab offers **Download as a cPanel backup** even
   before nightly backup storage is set up. If the panel loses track of
   the file, **Try again** checks its status without starting a new export.
 
-- When a changed `public_html` blocks certificate renewal, Home, Overview
-  and Domains and SSL explain how to restore the folder or contact the
-  host. HTTP-only aliases now explain when certificates are not set up.
+- When certificates are not set up on the server, Home, Get started,
+  Websites, Overview and Domains and SSL explain what is missing. The
+  website list and detail API responses include `certificates_set_up`.
+  Admins get a command to run the installer again and a reminder to keep
+  the options in `/etc/sifruno/install-options`. Customers are directed
+  to their host.
 
-- When certificates are not set up on the server (it was installed
-  without `--acme-email`), the panel says so wherever a website has no
-  certificate or misses a renewal, instead of promising one "once the
-  domain points here". The Websites list and a website's read carry
-  `certificates_set_up` from the server, so a website with no other
-  domain can tell too; until now only an alias marked "off" told it.
-  Home, Get started's Always use HTTPS, the website's Overview, Domains
-  and SSL, and the Websites list's Certificate column ("No certificate",
-  not "No certificate yet") follow one rule. An admin is given the
-  command that sets certificates up, with the installer the server
-  keeps: `sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE
-  -- OPTIONS --acme-email YOUR-ADDRESS`, in a left-to-right block with a
-  Copy command button, followed by what each capitalised word stands for
-  and how `/etc/sifruno/install-options` shows the options the server
-  was installed with. Commands of the same form give the panel this
-  server's public IPv4 address (the DNS help) and the panel's own name
-  (Get started). A customer is told that only their host can set
-  certificates up on "your website's server".
-  Why: a run of the installer without the options it was installed with
-  turns them off, the panel's host name and port 8443 among them, and
-  the old step named `./install.sh`, which is not on the server, and
-  `you@example.com`, which Let's Encrypt refuses.
+- When a changed `public_html` blocks certificate renewal, the panel
+  explains when to move or rename the folder back in Files and when to
+  contact the host. HTTP-only aliases explain when certificates are off.
 
-- A customer whose website's folder changed is given one step: if
-  `public_html` was only renamed or moved, move it back to the home
-  folder and rename it to `public_html` in Files, with an Open Files
-  button when they can open Files; otherwise contact their host, the
-  only one who can make the website use the folder as it is now. "Put
-  the old public_html back in Files" promised what Files cannot do for a
-  replaced folder or changed permissions.
-### Added
+### Fixed
 
-- Settings › Panel address, for admins: where people open the panel and
-  the certificate it shows them there, without SSH. It lists the
-  panel's HTTPS address at each `--panel-host` name, or says that the
-  panel answers on this server only, and its loopback address. It names
-  the certificate the panel serves (Let's Encrypt's, a file given with
-  `--tls-cert`, or the self-signed one), when it ends and when it is
-  renewed, and, for the self-signed one, why Let's Encrypt gave none
-  (no public name, no `--acme-email`, or website certificates off) and
-  what to do. A Let's Encrypt certificate shows how its last renewal
-  went, and says so when it is not for the panel's first name or has
-  ended. Changing the names still means running `install.sh` again; the
-  page shows that command, with a button to copy it. The section is in
-  Settings' "On this page" list and in Ctrl+K ("panel address", "8443",
-  "lets encrypt"); "ssl" and "certificate" still open a website's
-  Domains and SSL. `GET /api/v1/settings/panel-address` only reads; a
-  customer, an admin viewing as a customer and an API token are refused.
-  It never answers key material or where a key is kept. (Needs human
-  review: permissions, in the customer route table.)
-- Extract on a website's Files page, for an admin and the website's
-  customer. A `.zip`, `.tar`, `.tar.gz` or `.tgz` row offers
-  "Extract…". The dialog asks where to put the files:
-  - a new folder next to the archive, named after it (`shop.zip`
-    becomes `shop`, or `shop-2` when `shop` is taken);
-  - or the folder the archive is in, where "Replace files that are
-    already there" can be ticked.
+- The Backups tab only gives a first nightly backup time when the server
+  confirms the website is waiting for that run. After a failed backup,
+  customers are told to contact their host without a promise of a retry.
 
-  While it works, the dialog says so and cannot be closed. Then one line
-  says what happened, for example "Extracted 214 files and 31 folders
-  into /public_html/shop. 2 links were not extracted." A refusal says
-  what happened, why and what to do, with the code under Technical
-  details.
+- Panel certificate warnings use the time of the server's response when
+  available. When the recorded IPv6 address cannot be compared, renewal
+  guidance points to the IPv4 record.
 
-  The website's own user does the work, through the per-site file
-  helper (`internal/sitefiles`).
-  - **What it writes.** Only files (0644, or 0755 when marked
-    executable) and folders (0755). It never writes a link, device,
-    pipe, setuid, setgid or sticky bit; those entries are skipped and
-    counted.
-  - **What it refuses before writing anything.**
-    - An entry that would leave the folder, and a link in the way.
-    - Files or folders for the web server's working folder, which Files
-      already shows as locked.
-    - More than 100,000 entries, or names over 32 MiB in all.
-    - A file over 1 GiB, more than 4 GiB in all, or a packing ratio
-      over 200 past 16 MiB.
-    - A damaged or encrypted archive.
-    - Too little free space.
-    - A folder that gets new files but that the website's user cannot
-      write.
-  - **No half-written extract.** It unpacks into a hidden folder and
-    moves it into place, so a failure part-way leaves nothing.
-  - **New `.htaccess` files take effect.** On a live website an extract
-    asks for one restart of the web server, so a `.htaccess` inside an
-    extracted folder is applied at once. A refusal asks for none.
-  - **The route.** `POST /api/v1/websites/sites/{account_id}/files/extract`,
-    which an API token may not use, runs on the 15-minute transfer
-    limit. (Needs human review: the root broker, in
-    `internal/hostaccounts/store_files.go` and `htaccess_watch.go`, and
-    permissions, in the customer route table.)
+- The Databases tab shows phpMyAdmin setup instructions only when it is
+  not set up.
+
+- A late reply to a website change no longer overwrites newer settings
+  or makes a partly deleted website look active again. **Copy account ID**
+  stays hidden while the website is refreshing and after a failed refresh.
 
 ## [0.3.0] - 2026-12-12
 

@@ -1,0 +1,404 @@
+== Websites admin 1440 a-older-than-20: (a) the move is not among the 20 jobs
+  rows: shop.example.com, bakery.example.com, news.example.com
+PASS Websites admin 1440 a-older-than-20: the table lists the server's websites and no made-up row (bakery.example.com, news.example.com, shop.example.com)
+PASS Websites admin 1440 a-older-than-20: the jobs answer holds 20 jobs, none of them this move (3333...)
+PASS Websites admin 1440 a-older-than-20: no line above the table
+PASS Websites admin 1440 a-older-than-20: 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 a-older-than-20: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 a-older-than-20: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 a-older-than-20: no "job" or "migration" on the page
+PASS Websites admin 1440 a-older-than-20: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 a-older-than-20: the row's link opens the move's own page (/websites/move/33333333333333333333333333333333), read from its own record
+PASS Websites admin 1440 a-older-than-20: no page errors
+PASS Websites admin 1440 a-older-than-20: every request answered, none refused
+== Websites admin 1440 b-gates: (b)/(c) gates open, accepted and ready; a website made with New website
+  rows: shop.example.com, store.example.com, blog.example.com, news.example.com, bakery.example.com
+PASS Websites admin 1440 b-gates: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, news.example.com, shop.example.com, store.example.com)
+PASS Websites admin 1440 b-gates: no line above the table
+PASS Websites admin 1440 b-gates: 2 rows marked as being moved here (2 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/44444444444444444444444444444444
+PASS Websites admin 1440 b-gates: shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 1440 b-gates: shop.example.com's row links to its move (/websites/move/44444444444444444444444444444444)
+  store.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/55555555555555555555555555555555
+PASS Websites admin 1440 b-gates: store.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 1440 b-gates: store.example.com's row links to its move (/websites/move/55555555555555555555555555555555)
+  blog.example.com: no mark
+PASS Websites admin 1440 b-gates: blog.example.com is listed with no mark
+  news.example.com: no mark
+PASS Websites admin 1440 b-gates: news.example.com is listed with no mark
+  bakery.example.com: no mark
+PASS Websites admin 1440 b-gates: bakery.example.com is listed with no mark
+PASS Websites admin 1440 b-gates: no "job" or "migration" on the page
+PASS Websites admin 1440 b-gates: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 b-gates: no page errors
+PASS Websites admin 1440 b-gates: every request answered, none refused
+== Websites admin 1440 d-arriving: (d) a running move with no row yet
+  rows: bakery.example.com
+PASS Websites admin 1440 d-arriving: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 1440 d-arriving: one line above the table for the running move
+  arriving: "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 1440 d-arriving: it says "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." and links to /websites/move/22222222222222222222222222222222
+PASS Websites admin 1440 d-arriving: the running move's line is above the table
+PASS Websites admin 1440 d-arriving: no row marked as being moved here (0 seen)
+PASS Websites admin 1440 d-arriving: no "job" or "migration" on the page
+PASS Websites admin 1440 d-arriving: no horizontal overflow (1440/1440 <= 1440)
+  after the move is copied: websites read 1 more time(s)
+PASS Websites admin 1440 d-arriving (copied): no line above the table
+PASS Websites admin 1440 d-arriving (copied): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 1440 d-arriving (copied): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 d-arriving (copied): shop.example.com's row links to its move (/websites/move/22222222222222222222222222222222)
+PASS Websites admin 1440 d-arriving: the copied website's row shows without a reload
+PASS Websites admin 1440 d-arriving: no page errors
+PASS Websites admin 1440 d-arriving: every request answered, none refused
+== Websites admin 1440 d-no-double: (d) the websites were read after the move was copied, the jobs before: one mark, no line
+  rows: shop.example.com, bakery.example.com
+PASS Websites admin 1440 d-no-double: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com)
+PASS Websites admin 1440 d-no-double: no line above the table
+PASS Websites admin 1440 d-no-double: 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 1440 d-no-double: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 d-no-double: shop.example.com's row links to its move (/websites/move/22222222222222222222222222222222)
+PASS Websites admin 1440 d-no-double: no "job" or "migration" on the page
+PASS Websites admin 1440 d-no-double: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 d-no-double: no page errors
+PASS Websites admin 1440 d-no-double: every request answered, none refused
+== Websites admin 1440 e-503: (e) the jobs read fails with 503
+  rows: shop.example.com, blog.example.com, bakery.example.com
+PASS Websites admin 1440 e-503: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+  read problem: "Moves still being copied could not be read. Website creation is not set up on this server Next step: Moves cannot start on this server until website creation is set up. Every website is still listed. Technical details Try again"
+PASS Websites admin 1440 e-503: it says the moves could not be read, and "Moves cannot start on this server until website creation is set up. Every website is still listed."
+PASS Websites admin 1440 e-503 (jobs unread): no line above the table
+PASS Websites admin 1440 e-503 (jobs unread): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 e-503 (jobs unread): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 e-503 (jobs unread): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 e-503: no horizontal overflow while the jobs cannot be read (1440/1440 <= 1440)
+PASS Websites admin 1440 e-503: Try again reads the moves again and the problem goes
+PASS Websites admin 1440 e-503 (after Try again): one line above the table for the running move
+  arriving: "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/11111111111111111111111111111111
+PASS Websites admin 1440 e-503 (after Try again): it says "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." and links to /websites/move/11111111111111111111111111111111
+PASS Websites admin 1440 e-503 (after Try again): the running move's line is above the table
+PASS Websites admin 1440 e-503 (after Try again): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 e-503 (after Try again): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 e-503 (after Try again): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 e-503: no "job" or "migration" on the page
+PASS Websites admin 1440 e-503: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 e-503: no page errors
+PASS Websites admin 1440 e-503: every request answered, none refused
+== Websites admin 1440 e-500: (e) the jobs read fails with 500
+  rows: shop.example.com, bakery.example.com
+PASS Websites admin 1440 e-500: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com)
+  read problem: "Moves still being copied could not be read. The panel hit an unexpected error. Next step: Press Try again; the page also tries again by itself. Every website is still listed; only a move that is still copying is not shown. Technical details Try again"
+PASS Websites admin 1440 e-500: it says the moves could not be read, and "Press Try again; the page also tries again by itself. Every website is still listed; only a move that is still copying is not shown."
+PASS Websites admin 1440 e-500 (jobs unread): no line above the table
+PASS Websites admin 1440 e-500 (jobs unread): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/44444444444444444444444444444444
+PASS Websites admin 1440 e-500 (jobs unread): shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 1440 e-500 (jobs unread): shop.example.com's row links to its move (/websites/move/44444444444444444444444444444444)
+PASS Websites admin 1440 e-500: no horizontal overflow while the jobs cannot be read (1440/1440 <= 1440)
+PASS Websites admin 1440 e-500: Try again reads the moves again and the problem goes
+PASS Websites admin 1440 e-500 (after Try again): no line above the table
+PASS Websites admin 1440 e-500 (after Try again): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/44444444444444444444444444444444
+PASS Websites admin 1440 e-500 (after Try again): shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 1440 e-500 (after Try again): shop.example.com's row links to its move (/websites/move/44444444444444444444444444444444)
+PASS Websites admin 1440 e-500: no "job" or "migration" on the page
+PASS Websites admin 1440 e-500: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 e-500: no page errors
+PASS Websites admin 1440 e-500: every request answered, none refused
+== Websites admin 1440 e-lost: (e) the jobs read loses the connection
+  rows: shop.example.com, bakery.example.com
+PASS Websites admin 1440 e-lost: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com)
+  read problem: "Moves still being copied could not be read. The panel could not reach its server. Next step: If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed. Technical details Try again"
+PASS Websites admin 1440 e-lost: it says the moves could not be read, and "If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed."
+PASS Websites admin 1440 e-lost (jobs unread): no line above the table
+PASS Websites admin 1440 e-lost (jobs unread): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 e-lost (jobs unread): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 e-lost (jobs unread): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 e-lost: no horizontal overflow while the jobs cannot be read (1440/1440 <= 1440)
+PASS Websites admin 1440 e-lost: Try again reads the moves again and the problem goes
+PASS Websites admin 1440 e-lost (after Try again): one line above the table for the running move
+  arriving: "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/11111111111111111111111111111111
+PASS Websites admin 1440 e-lost (after Try again): it says "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." and links to /websites/move/11111111111111111111111111111111
+PASS Websites admin 1440 e-lost (after Try again): the running move's line is above the table
+PASS Websites admin 1440 e-lost (after Try again): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 e-lost (after Try again): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 e-lost (after Try again): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 e-lost: no "job" or "migration" on the page
+PASS Websites admin 1440 e-lost: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 e-lost: no page errors
+PASS Websites admin 1440 e-lost: every request answered, none refused
+== Websites admin 1440 under-way: rows still comparing or finishing
+  rows: shop.example.com, store.example.com, bakery.example.com
+PASS Websites admin 1440 under-way: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com, store.example.com)
+PASS Websites admin 1440 under-way: no line above the table
+PASS Websites admin 1440 under-way: 2 rows marked as being moved here (2 seen)
+  shop.example.com: [comparing] "Being moved here. Comparing the copy with the old website." -> /websites/move/77777777777777777777777777777777
+PASS Websites admin 1440 under-way: shop.example.com's row says "Being moved here. Comparing the copy with the old website."
+PASS Websites admin 1440 under-way: shop.example.com's row links to its move (/websites/move/77777777777777777777777777777777)
+  store.example.com: [finishing] "Being moved here. Copied; its last step is running." -> /websites/move/88888888888888888888888888888888
+PASS Websites admin 1440 under-way: store.example.com's row says "Being moved here. Copied; its last step is running."
+PASS Websites admin 1440 under-way: store.example.com's row links to its move (/websites/move/88888888888888888888888888888888)
+PASS Websites admin 1440 under-way: no "job" or "migration" on the page
+PASS Websites admin 1440 under-way: no horizontal overflow (1440/1440 <= 1440)
+  while comparing/finishing: websites read 0 more time(s), the two moves 4 time(s) in 11 s
+PASS Websites admin 1440 under-way: each busy row's own move is read again by itself every 5 s
+PASS Websites admin 1440 under-way: the whole websites list is not read again while its rows' moves are still busy
+PASS Websites admin 1440 under-way (compared and finished): 2 rows marked as being moved here (2 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/77777777777777777777777777777777
+PASS Websites admin 1440 under-way (compared and finished): shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 1440 under-way (compared and finished): shop.example.com's row links to its move (/websites/move/77777777777777777777777777777777)
+  store.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/88888888888888888888888888888888
+PASS Websites admin 1440 under-way (compared and finished): store.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 1440 under-way (compared and finished): store.example.com's row links to its move (/websites/move/88888888888888888888888888888888)
+  once both moves ended: websites read 1 time(s)
+PASS Websites admin 1440 under-way: once the moves have ended, the websites are read once for the new marks
+  once copied: websites read 0 more time(s), moves 0 time(s) in 6 s
+PASS Websites admin 1440 under-way: once no row compares or finishes, nothing is read again by itself
+PASS Websites admin 1440 under-way: no page errors
+PASS Websites admin 1440 under-way: every request answered, none refused
+== Websites admin 390 a-older-than-20: (a) the move is not among the 20 jobs
+  rows: shop.example.com, bakery.example.com, news.example.com
+PASS Websites admin 390 a-older-than-20: the table lists the server's websites and no made-up row (bakery.example.com, news.example.com, shop.example.com)
+PASS Websites admin 390 a-older-than-20: the jobs answer holds 20 jobs, none of them this move (3333...)
+PASS Websites admin 390 a-older-than-20: no line above the table
+PASS Websites admin 390 a-older-than-20: 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 a-older-than-20: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 a-older-than-20: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 a-older-than-20: no "job" or "migration" on the page
+PASS Websites admin 390 a-older-than-20: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 a-older-than-20: no page errors
+PASS Websites admin 390 a-older-than-20: every request answered, none refused
+== Websites admin 390 b-gates: (b)/(c) gates open, accepted and ready; a website made with New website
+  rows: shop.example.com, store.example.com, blog.example.com, news.example.com, bakery.example.com
+PASS Websites admin 390 b-gates: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, news.example.com, shop.example.com, store.example.com)
+PASS Websites admin 390 b-gates: no line above the table
+PASS Websites admin 390 b-gates: 2 rows marked as being moved here (2 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/44444444444444444444444444444444
+PASS Websites admin 390 b-gates: shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 390 b-gates: shop.example.com's row links to its move (/websites/move/44444444444444444444444444444444)
+  store.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/55555555555555555555555555555555
+PASS Websites admin 390 b-gates: store.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 390 b-gates: store.example.com's row links to its move (/websites/move/55555555555555555555555555555555)
+  blog.example.com: no mark
+PASS Websites admin 390 b-gates: blog.example.com is listed with no mark
+  news.example.com: no mark
+PASS Websites admin 390 b-gates: news.example.com is listed with no mark
+  bakery.example.com: no mark
+PASS Websites admin 390 b-gates: bakery.example.com is listed with no mark
+PASS Websites admin 390 b-gates: no "job" or "migration" on the page
+PASS Websites admin 390 b-gates: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 b-gates: no page errors
+PASS Websites admin 390 b-gates: every request answered, none refused
+== Websites admin 390 d-arriving: (d) a running move with no row yet
+  rows: bakery.example.com
+PASS Websites admin 390 d-arriving: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 390 d-arriving: one line above the table for the running move
+  arriving: "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 390 d-arriving: it says "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." and links to /websites/move/22222222222222222222222222222222
+PASS Websites admin 390 d-arriving: the running move's line is above the table
+PASS Websites admin 390 d-arriving: no row marked as being moved here (0 seen)
+PASS Websites admin 390 d-arriving: no "job" or "migration" on the page
+PASS Websites admin 390 d-arriving: no horizontal overflow (390/390 <= 390)
+  after the move is copied: websites read 1 more time(s)
+PASS Websites admin 390 d-arriving (copied): no line above the table
+PASS Websites admin 390 d-arriving (copied): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 390 d-arriving (copied): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 d-arriving (copied): shop.example.com's row links to its move (/websites/move/22222222222222222222222222222222)
+PASS Websites admin 390 d-arriving: the copied website's row shows without a reload
+PASS Websites admin 390 d-arriving: no page errors
+PASS Websites admin 390 d-arriving: every request answered, none refused
+== Websites admin 390 d-no-double: (d) the websites were read after the move was copied, the jobs before: one mark, no line
+  rows: shop.example.com, bakery.example.com
+PASS Websites admin 390 d-no-double: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com)
+PASS Websites admin 390 d-no-double: no line above the table
+PASS Websites admin 390 d-no-double: 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 390 d-no-double: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 d-no-double: shop.example.com's row links to its move (/websites/move/22222222222222222222222222222222)
+PASS Websites admin 390 d-no-double: no "job" or "migration" on the page
+PASS Websites admin 390 d-no-double: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 d-no-double: no page errors
+PASS Websites admin 390 d-no-double: every request answered, none refused
+== Websites admin 390 e-503: (e) the jobs read fails with 503
+  rows: shop.example.com, blog.example.com, bakery.example.com
+PASS Websites admin 390 e-503: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+  read problem: "Moves still being copied could not be read. Website creation is not set up on this server Next step: Moves cannot start on this server until website creation is set up. Every website is still listed. Technical details Try again"
+PASS Websites admin 390 e-503: it says the moves could not be read, and "Moves cannot start on this server until website creation is set up. Every website is still listed."
+PASS Websites admin 390 e-503 (jobs unread): no line above the table
+PASS Websites admin 390 e-503 (jobs unread): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 e-503 (jobs unread): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 e-503 (jobs unread): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 e-503: no horizontal overflow while the jobs cannot be read (390/390 <= 390)
+PASS Websites admin 390 e-503: Try again reads the moves again and the problem goes
+PASS Websites admin 390 e-503 (after Try again): one line above the table for the running move
+  arriving: "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/11111111111111111111111111111111
+PASS Websites admin 390 e-503 (after Try again): it says "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." and links to /websites/move/11111111111111111111111111111111
+PASS Websites admin 390 e-503 (after Try again): the running move's line is above the table
+PASS Websites admin 390 e-503 (after Try again): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 e-503 (after Try again): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 e-503 (after Try again): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 e-503: no "job" or "migration" on the page
+PASS Websites admin 390 e-503: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 e-503: no page errors
+PASS Websites admin 390 e-503: every request answered, none refused
+== Websites admin 390 e-500: (e) the jobs read fails with 500
+  rows: shop.example.com, bakery.example.com
+PASS Websites admin 390 e-500: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com)
+  read problem: "Moves still being copied could not be read. The panel hit an unexpected error. Next step: Press Try again; the page also tries again by itself. Every website is still listed; only a move that is still copying is not shown. Technical details Try again"
+PASS Websites admin 390 e-500: it says the moves could not be read, and "Press Try again; the page also tries again by itself. Every website is still listed; only a move that is still copying is not shown."
+PASS Websites admin 390 e-500 (jobs unread): no line above the table
+PASS Websites admin 390 e-500 (jobs unread): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/44444444444444444444444444444444
+PASS Websites admin 390 e-500 (jobs unread): shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 390 e-500 (jobs unread): shop.example.com's row links to its move (/websites/move/44444444444444444444444444444444)
+PASS Websites admin 390 e-500: no horizontal overflow while the jobs cannot be read (390/390 <= 390)
+PASS Websites admin 390 e-500: Try again reads the moves again and the problem goes
+PASS Websites admin 390 e-500 (after Try again): no line above the table
+PASS Websites admin 390 e-500 (after Try again): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/44444444444444444444444444444444
+PASS Websites admin 390 e-500 (after Try again): shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 390 e-500 (after Try again): shop.example.com's row links to its move (/websites/move/44444444444444444444444444444444)
+PASS Websites admin 390 e-500: no "job" or "migration" on the page
+PASS Websites admin 390 e-500: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 e-500: no page errors
+PASS Websites admin 390 e-500: every request answered, none refused
+== Websites admin 390 e-lost: (e) the jobs read loses the connection
+  rows: shop.example.com, bakery.example.com
+PASS Websites admin 390 e-lost: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com)
+  read problem: "Moves still being copied could not be read. The panel could not reach its server. Next step: If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed. Technical details Try again"
+PASS Websites admin 390 e-lost: it says the moves could not be read, and "If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed."
+PASS Websites admin 390 e-lost (jobs unread): no line above the table
+PASS Websites admin 390 e-lost (jobs unread): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 e-lost (jobs unread): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 e-lost (jobs unread): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 e-lost: no horizontal overflow while the jobs cannot be read (390/390 <= 390)
+PASS Websites admin 390 e-lost: Try again reads the moves again and the problem goes
+PASS Websites admin 390 e-lost (after Try again): one line above the table for the running move
+  arriving: "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/11111111111111111111111111111111
+PASS Websites admin 390 e-lost (after Try again): it says "Moving cafe.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." and links to /websites/move/11111111111111111111111111111111
+PASS Websites admin 390 e-lost (after Try again): the running move's line is above the table
+PASS Websites admin 390 e-lost (after Try again): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 e-lost (after Try again): shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 e-lost (after Try again): shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 e-lost: no "job" or "migration" on the page
+PASS Websites admin 390 e-lost: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 e-lost: no page errors
+PASS Websites admin 390 e-lost: every request answered, none refused
+== Websites admin 390 under-way: rows still comparing or finishing
+  rows: shop.example.com, store.example.com, bakery.example.com
+PASS Websites admin 390 under-way: the table lists the server's websites and no made-up row (bakery.example.com, shop.example.com, store.example.com)
+PASS Websites admin 390 under-way: no line above the table
+PASS Websites admin 390 under-way: 2 rows marked as being moved here (2 seen)
+  shop.example.com: [comparing] "Being moved here. Comparing the copy with the old website." -> /websites/move/77777777777777777777777777777777
+PASS Websites admin 390 under-way: shop.example.com's row says "Being moved here. Comparing the copy with the old website."
+PASS Websites admin 390 under-way: shop.example.com's row links to its move (/websites/move/77777777777777777777777777777777)
+  store.example.com: [finishing] "Being moved here. Copied; its last step is running." -> /websites/move/88888888888888888888888888888888
+PASS Websites admin 390 under-way: store.example.com's row says "Being moved here. Copied; its last step is running."
+PASS Websites admin 390 under-way: store.example.com's row links to its move (/websites/move/88888888888888888888888888888888)
+PASS Websites admin 390 under-way: no "job" or "migration" on the page
+PASS Websites admin 390 under-way: no horizontal overflow (390/390 <= 390)
+  while comparing/finishing: websites read 0 more time(s), the two moves 4 time(s) in 11 s
+PASS Websites admin 390 under-way: each busy row's own move is read again by itself every 5 s
+PASS Websites admin 390 under-way: the whole websites list is not read again while its rows' moves are still busy
+PASS Websites admin 390 under-way (compared and finished): 2 rows marked as being moved here (2 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/77777777777777777777777777777777
+PASS Websites admin 390 under-way (compared and finished): shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 390 under-way (compared and finished): shop.example.com's row links to its move (/websites/move/77777777777777777777777777777777)
+  store.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/88888888888888888888888888888888
+PASS Websites admin 390 under-way (compared and finished): store.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 390 under-way (compared and finished): store.example.com's row links to its move (/websites/move/88888888888888888888888888888888)
+  once both moves ended: websites read 1 time(s)
+PASS Websites admin 390 under-way: once the moves have ended, the websites are read once for the new marks
+  once copied: websites read 0 more time(s), moves 0 time(s) in 6 s
+PASS Websites admin 390 under-way: once no row compares or finishes, nothing is read again by itself
+PASS Websites admin 390 under-way: no page errors
+PASS Websites admin 390 under-way: every request answered, none refused
+== Websites admin 1440 (a list answer overtaken by a Suspend)
+PASS Websites admin 1440 (a list answer overtaken by a Suspend): the list is read again once the move has ended, and that read is held
+PASS Websites admin 1440 (a list answer overtaken by a Suspend): Suspend answers and the row says Suspended
+  after the held answer landed: websites read 2 time(s); posts ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb suspended"]; bakery suspended: 1
+PASS Websites admin 1440 (a list answer overtaken by a Suspend): the older list answer does not put the row back to Active
+PASS Websites admin 1440 (a list answer overtaken by a Suspend) (after): 1 row marked as being moved here (1 seen)
+  shop.example.com: [copied] "Being moved here. Next: mark it ready for Cutover." -> /websites/move/77777777777777777777777777777777
+PASS Websites admin 1440 (a list answer overtaken by a Suspend) (after): shop.example.com's row says "Being moved here. Next: mark it ready for Cutover."
+PASS Websites admin 1440 (a list answer overtaken by a Suspend) (after): shop.example.com's row links to its move (/websites/move/77777777777777777777777777777777)
+PASS Websites admin 1440 (a list answer overtaken by a Suspend): no page errors
+PASS Websites admin 1440 (a list answer overtaken by a Suspend): every request answered, none refused
+== Websites customer 1440 (the server's answer, no move)
+PASS Websites customer 1440 (the server's answer, no move): alice's one website is listed
+PASS Websites customer 1440 (the server's answer, no move): the list does not ask for the server's moves
+PASS Websites customer 1440 (the server's answer, no move): no move mark, no move line and no problem about moves
+PASS Websites customer 1440 (the server's answer, no move): no horizontal overflow (1440/1440 <= 1440)
+PASS Websites customer 1440 (the server's answer, no move): no page errors
+PASS Websites customer 1440 (the server's answer, no move): every request answered, none refused
+== Websites customer 1440 (a move left in the answer)
+PASS Websites customer 1440 (a move left in the answer): alice's one website is listed
+PASS Websites customer 1440 (a move left in the answer): the list does not ask for the server's moves
+PASS Websites customer 1440 (a move left in the answer): no move mark, no move line and no problem about moves
+PASS Websites customer 1440 (a move left in the answer): no horizontal overflow (1440/1440 <= 1440)
+PASS Websites customer 1440 (a move left in the answer): no page errors
+PASS Websites customer 1440 (a move left in the answer): every request answered, none refused
+== Websites customer 390 (the server's answer, no move)
+PASS Websites customer 390 (the server's answer, no move): alice's one website is listed
+PASS Websites customer 390 (the server's answer, no move): the list does not ask for the server's moves
+PASS Websites customer 390 (the server's answer, no move): no move mark, no move line and no problem about moves
+PASS Websites customer 390 (the server's answer, no move): no horizontal overflow (390/390 <= 390)
+PASS Websites customer 390 (the server's answer, no move): no page errors
+PASS Websites customer 390 (the server's answer, no move): every request answered, none refused
+== Websites customer 390 (a move left in the answer)
+PASS Websites customer 390 (a move left in the answer): alice's one website is listed
+PASS Websites customer 390 (a move left in the answer): the list does not ask for the server's moves
+PASS Websites customer 390 (a move left in the answer): no move mark, no move line and no problem about moves
+PASS Websites customer 390 (a move left in the answer): no horizontal overflow (390/390 <= 390)
+PASS Websites customer 390 (a move left in the answer): no page errors
+PASS Websites customer 390 (a move left in the answer): every request answered, none refused
+== Websites view as customer 1440 (the server's answer, no move)
+PASS Websites view as customer 1440 (the server's answer, no move): as the admin, bakery.example.com's row is marked and the running move's line shows
+  after the switch: /websites; rows 1, marks 0, arriving 0, moves problem 0; reads of the moves since: 0
+PASS Websites view as customer 1440 (the server's answer, no move): the panel views as alice, on Websites
+PASS Websites view as customer 1440 (the server's answer, no move): no move mark, no move line and no problem about moves in the customer's view
+PASS Websites view as customer 1440 (the server's answer, no move): the customer's view does not read the server's moves
+PASS Websites view as customer 1440 (the server's answer, no move): no horizontal overflow (1440/1440 <= 1440)
+PASS Websites view as customer 1440 (the server's answer, no move): no page errors
+PASS Websites view as customer 1440 (the server's answer, no move): every request answered, none refused
+== Websites view as customer 1440 (a move left in the answer)
+PASS Websites view as customer 1440 (a move left in the answer): as the admin, bakery.example.com's row is marked and the running move's line shows
+  after the switch: /websites; rows 1, marks 0, arriving 0, moves problem 0; reads of the moves since: 0
+PASS Websites view as customer 1440 (a move left in the answer): the panel views as alice, on Websites
+PASS Websites view as customer 1440 (a move left in the answer): no move mark, no move line and no problem about moves in the customer's view
+PASS Websites view as customer 1440 (a move left in the answer): the customer's view does not read the server's moves
+PASS Websites view as customer 1440 (a move left in the answer): no horizontal overflow (1440/1440 <= 1440)
+PASS Websites view as customer 1440 (a move left in the answer): no page errors
+PASS Websites view as customer 1440 (a move left in the answer): every request answered, none refused
+== Websites view as customer 390 (the server's answer, no move)
+PASS Websites view as customer 390 (the server's answer, no move): as the admin, bakery.example.com's row is marked and the running move's line shows
+  after the switch: /websites; rows 1, marks 0, arriving 0, moves problem 0; reads of the moves since: 0
+PASS Websites view as customer 390 (the server's answer, no move): the panel views as alice, on Websites
+PASS Websites view as customer 390 (the server's answer, no move): no move mark, no move line and no problem about moves in the customer's view
+PASS Websites view as customer 390 (the server's answer, no move): the customer's view does not read the server's moves
+PASS Websites view as customer 390 (the server's answer, no move): no horizontal overflow (390/390 <= 390)
+PASS Websites view as customer 390 (the server's answer, no move): no page errors
+PASS Websites view as customer 390 (the server's answer, no move): every request answered, none refused
+== Websites view as customer 390 (a move left in the answer)
+PASS Websites view as customer 390 (a move left in the answer): as the admin, bakery.example.com's row is marked and the running move's line shows
+  after the switch: /websites; rows 1, marks 0, arriving 0, moves problem 0; reads of the moves since: 0
+PASS Websites view as customer 390 (a move left in the answer): the panel views as alice, on Websites
+PASS Websites view as customer 390 (a move left in the answer): no move mark, no move line and no problem about moves in the customer's view
+PASS Websites view as customer 390 (a move left in the answer): the customer's view does not read the server's moves
+PASS Websites view as customer 390 (a move left in the answer): no horizontal overflow (390/390 <= 390)
+PASS Websites view as customer 390 (a move left in the answer): no page errors
+PASS Websites view as customer 390 (a move left in the answer): every request answered, none refused
+
+299 PASS, 0 FAIL

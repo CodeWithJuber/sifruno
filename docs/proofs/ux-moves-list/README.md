@@ -89,7 +89,7 @@ container on main too); `npm run panel:build`; and the Python suites.
 - The list reads the server's 20 newest website jobs, so a website still
   being moved in is marked only while its move is among them. A field on
   the Websites list for the newest move would fix that; it needs a server
-  change.
+  change. (Built since: websites-move-field, `docs/proofs/websites-move-field/`.)
 - The move's own page reads the job through `getWebsiteJob`, which does
   not carry `removed_at`, so a deleted website's move page still offers
   the Cutover actions (the server answers 409). A partly deleted

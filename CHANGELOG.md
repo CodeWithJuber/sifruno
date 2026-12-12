@@ -133,6 +133,17 @@
   follow as "Not known now". Both pages read again by themselves, every
   5 seconds at first and then less often.
 
+- A moved website keeps its mark on the Websites list however old its
+  move is. Each website in the list's answer carries the move that made
+  it, with where that move is (comparing, finishing, copied or ready for
+  Cutover), read from the move's own record, so a website is still
+  marked once its move is older than the server's 20 newest jobs. A
+  website marked ready for Cutover gets no mark. While a row's move
+  compares the copy or ends its last step, the page reads that move again
+  every 5 seconds, and the list once the move has ended, instead of
+  reading the whole list each time. Customers, and admins viewing as a
+  customer, are not sent the move.
+
 - A website's Settings tab has PHP settings. An admin sets
   `memory_limit` (up to the website's memory), `upload_max_filesize` and
   `post_max_size` (1 MB to 2 GB), `max_execution_time` and
@@ -245,6 +256,11 @@
   use "the port your host gave you". Its app steps now say, to every
   reader, to type another port only if this server's SSH uses one; the
   Port line above them still says who to ask.
+
+- A list that was being read when a change answered no longer puts back
+  what the change replaced: suspending or resuming a website on the
+  Websites list, saving PHP settings, alerts or the host's contact
+  details. The read starts again instead.
 
 ## [0.2.0] - 2026-12-12
 

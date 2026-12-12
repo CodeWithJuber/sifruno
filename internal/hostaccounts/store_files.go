@@ -92,10 +92,15 @@ var errFileStream = errors.New("file helper stream stopped")
 // them, and the watcher does not see a .htaccess that comes in inside a
 // folder (htaccess_watch_linux.go), so the restart checks the site's access
 // rules again, as after the site starts using another public_html. That is
-// an extract that succeeded, one that failed for a reason the helper did
-// not name (a new folder can be in place by then), and one whose helper
-// ended badly after its answer. A refusal comes before anything is put in
-// place and asks for none.
+// every extract whose helper ran, however it ended, except a refusal the
+// broker read whole: one that succeeded, one that failed for a reason the
+// helper did not name (a new folder can be in place by then), one whose
+// helper ended badly after its answer, and one whose helper gave no answer
+// the broker could read (ended by its time limit or the memory limit while
+// it put folders in place, or after that and before its answer). A refusal
+// comes before anything is put in place and asks for none. The wakes are
+// coalesced: the watcher restarts at most once per window, however many
+// extracts ask.
 func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	if ctx == nil {
 		return sitefiles.Answer{}, ErrInvalid
@@ -119,6 +124,14 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 	if body != nil {
 		input = io.MultiReader(input, io.LimitReader(body, req.Size))
 	}
+	// Set before the helper starts; cleared by a refusal read whole. Every
+	// return below has waited for the helper, so the wake comes after it.
+	wake := req.Op == sitefiles.OpExtract && r.Web.enabled() && s.htaccessWake != nil
+	defer func() {
+		if wake {
+			s.htaccessWake()
+		}
+	}()
 	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileLimit(req.Op))
 	defer cancel()
 	pr, pw := io.Pipe()
@@ -145,8 +158,8 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 		stop()
 		return sitefiles.Answer{}, ErrUnavailable
 	}
-	if req.Op == sitefiles.OpExtract && (a.Error == "" || a.Error == sitefiles.ErrFailed) && r.Web.enabled() && s.htaccessWake != nil {
-		defer s.htaccessWake()
+	if a.Error != "" && a.Error != sitefiles.ErrFailed {
+		wake = false
 	}
 	if a.Error != "" {
 		// A refusal stands even if the helper then ended badly: an upload it

@@ -722,3 +722,53 @@ func TestFilesExtractWakesTheHtaccessWatcher(t *testing.T) {
 		t.Fatalf("an extract on a site that is not live: %v, %d wakes", err, wakes)
 	}
 }
+
+// TestFilesExtractWakesTheWatcherWhenTheHelperDies: a helper ended by its
+// time limit or by the memory limit while it puts folders in place, or
+// after that and before its answer, gives the broker no answer it can
+// read, yet folders may be in place. So an extract on a live site that
+// does not end in a refusal the broker read asks for a restart, however
+// else it ends. A refusal read whole, and a request the broker refuses
+// before any helper runs, ask for none.
+func TestFilesExtractWakesTheWatcherWhenTheHelperDies(t *testing.T) {
+	s, f := webStore(t)
+	r := liveFixture(t, s)
+	wakes := 0
+	s.htaccessWake = func() { wakes++ }
+	extractFixture(t, r.Account.Home)
+	ctx := context.Background()
+	run := func(req sitefiles.Request) error {
+		_, err := s.runFile(ctx, r.Account.ID, "test operator", req, nil, nil)
+		return err
+	}
+	extract := func(to string) sitefiles.Request {
+		return sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: to}
+	}
+	f.files.mute = true
+	if err := run(extract("public_html/shop")); !errors.Is(err, ErrUnavailable) || wakes != 1 {
+		t.Fatalf("a helper that died after its work, before its answer: %v, %d wakes", err, wakes)
+	}
+	f.files.mute = false
+	if _, err := os.Stat(filepath.Join(r.Account.Home, "public_html", "shop", "index.php")); err != nil {
+		t.Fatalf("the helper that died put nothing in place: %v", err)
+	}
+	for i, reply := range []string{
+		`{"extract":{"new_folder":tr`,    // cut off
+		"{\"extract\":7}\n",              // not an answer
+		"{\"error\":\"no_such_code\"}\n", // not a code
+	} {
+		f.files.reply = reply
+		if err := run(extract("public_html/shop-2")); !errors.Is(err, ErrUnavailable) || wakes != 2+i {
+			t.Fatalf("an answer the broker cannot read (%q): %v, %d wakes", reply, err, wakes)
+		}
+	}
+	f.files.reply = `{"error":"exists"}` + "\n"
+	fileError(t, run(extract("public_html/shop")), sitefiles.ErrExists)
+	f.files.reply = ""
+	if wakes != 4 {
+		t.Fatalf("a refusal: %d wakes", wakes)
+	}
+	if err := run(sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/../shop.zip", To: "x"}); !errors.Is(err, ErrInvalid) || wakes != 4 {
+		t.Fatalf("a request refused before the helper ran: %v, %d wakes", err, wakes)
+	}
+}

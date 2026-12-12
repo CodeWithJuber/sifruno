@@ -94,6 +94,27 @@ func TestStrictCreatesRefuseWhatExists(t *testing.T) {
 	}
 }
 
+func TestStrictUserConnectionLimit(t *testing.T) {
+	ctx := context.Background()
+	svc, runner := newTestService(t)
+	for _, limit := range []int{-1, 0, 1001} {
+		if err := svc.CreateUserStrictWithLimit(ctx, "acct", "acct_app", "pw", limit); err == nil || len(runner.stmts) != 0 {
+			t.Fatalf("invalid limit %d reached service: %v", limit, err)
+		}
+	}
+	if err := svc.CreateUserStrictWithLimit(ctx, "acct", "acct_app", "p'w", 1000); err != nil {
+		t.Fatal(err)
+	}
+	want := `CREATE USER 'acct_app'@'localhost' IDENTIFIED BY 'p\'w' WITH MAX_USER_CONNECTIONS 1000`
+	if !slices.Contains(runner.stmts, want) || strings.Contains(strings.Join(runner.stmts, "\n"), "ALTER USER") {
+		t.Fatal("expected a single capped CREATE USER with a quoted password")
+	}
+	before := len(runner.stmts)
+	if err := svc.CreateUserStrictWithLimit(ctx, "acct", "acct_app", "pw", 1); !errors.Is(err, ErrExists) || len(runner.stmts) != before {
+		t.Fatalf("existing user was not refused before SQL: %v", err)
+	}
+}
+
 func TestStrictCreatesRunExactSQLAndRegister(t *testing.T) {
 	ctx := context.Background()
 	svc, f := newTestService(t)

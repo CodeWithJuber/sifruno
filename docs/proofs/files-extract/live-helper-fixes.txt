@@ -1,0 +1,176 @@
+=== setup
+uid=1001(sfrv2a) gid=1001(sfrv2a) groups=1001(sfrv2a)
+helper:          c60961aa68ccf9e9   build vcs.revision=5f6d1333fe4ca19036db9e71c94e6f4cd8b3f544  build vcs.modified=true
+previous helper: 7d2b9108bf830972   build vcs.revision=55d240060cfd119b881674ac2285dc9db5e795b6  build vcs.modified=true
+drwx--x--x sfrv2a 4096 .
+drwxr-xr-x root 4096 ./.lsns
+drwxr-xr-x sfrv2a 4096 ./dest
+dr-xr-xr-x sfrv2a 4096 ./dest/sub
+drwxr-xr-x sfrv2a 4096 ./pass
+drwxr-xr-x sfrv2a 4096 ./pass/sub
+drwxr-xr-x sfrv2a 4096 ./pass/sub/b
+-rw-r--r-- sfrv2a 4 ./pass/sub/b/old.txt
+drwxr-xr-x sfrv2a 4096 ./uploads
+-rw-r--r-- sfrv2a 283 ./uploads/lsns.zip
+-rw-r--r-- sfrv2a 52413614 ./uploads/many.zip
+-rw-r--r-- sfrv2a 659557 ./uploads/mem.tgz
+-rw-r--r-- sfrv2a 206 ./uploads/pass.zip
+-rw-r--r-- sfrv2a 128 ./uploads/repl.zip
+-rw-r--r-- sfrv2a 146 ./uploads/ro.zip
+-rw-r--r-- sfrv2a 1366 ./uploads/site.zip
+
+=== A. a folder of the destination the user may not write, that gets a new name (dest/sub 0555, archive sub/new.txt)
+REQUEST: {"op":"extract","path":"uploads/ro.zip","to":"dest"}
+ANSWER:  {"error":"permission"}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    12.9 MiB resident (ru_maxrss 13192 KiB)
+drwxr-xr-x sfrv2a 4096 dest
+dr-xr-xr-x sfrv2a 4096 dest/sub
+hidden folders left: 0
+
+=== A2 (L-a). a folder the archive only passes through: pass/sub 0555 holds pass/sub/b 0755; archive sub/ and sub/b/c.txt
+drwxr-xr-x sfrv2a 4096 pass
+dr-xr-xr-x sfrv2a 4096 pass/sub
+drwxr-xr-x sfrv2a 4096 pass/sub/b
+-rw-r--r-- sfrv2a 4 pass/sub/b/old.txt
+REQUEST: {"op":"extract","path":"uploads/pass.zip","to":"pass"} (helper: previous round)
+ANSWER:  {"error":"permission"}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    12.9 MiB resident (ru_maxrss 13220 KiB)
+drwxr-xr-x sfrv2a 4096 pass
+dr-xr-xr-x sfrv2a 4096 pass/sub
+drwxr-xr-x sfrv2a 4096 pass/sub/b
+-rw-r--r-- sfrv2a 4 pass/sub/b/old.txt
+hidden folders left: 0
+REQUEST: {"op":"extract","path":"uploads/pass.zip","to":"pass"}
+ANSWER:  {"extract":{"new_folder":false,"files":1,"folders":0,"replaced":0,"bytes":2,"links":0,"special":0,"unusable":0,"not_placed":0,"denied":0}}
+EXIT:    0
+TIME:    0.03 s
+PEAK:    13.0 MiB resident (ru_maxrss 13284 KiB)
+drwxr-xr-x sfrv2a 4096 pass
+dr-xr-xr-x sfrv2a 4096 pass/sub
+drwxr-xr-x sfrv2a 4096 pass/sub/b
+-rw-r--r-- sfrv2a 2 pass/sub/b/c.txt
+-rw-r--r-- sfrv2a 4 pass/sub/b/old.txt
+hidden folders left: 0
+c.txt holds: c
+
+=== A3. a file there already, in a folder the user may not write (pass/sub/b 0555, archive sub/b/old.txt)
+REQUEST: {"op":"extract","path":"uploads/repl.zip","to":"pass"}
+ANSWER:  {"error":"exists"}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    12.9 MiB resident (ru_maxrss 13220 KiB)
+REQUEST: {"op":"extract","path":"uploads/repl.zip","to":"pass","overwrite":true}
+ANSWER:  {"error":"permission"}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    12.9 MiB resident (ru_maxrss 13248 KiB)
+old.txt holds: old
+hidden folders left: 0
+
+=== A4. the destination itself read-only, the archive adding nothing at its top (pass 0555, pass/sub and pass/sub/b 0755, c.txt removed)
+REQUEST: {"op":"extract","path":"uploads/pass.zip","to":"pass"}
+ANSWER:  {"error":"permission"}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    12.9 MiB resident (ru_maxrss 13252 KiB)
+drwxr-xr-x sfrv2a 4096 pass
+drwxr-xr-x sfrv2a 4096 pass/sub
+drwxr-xr-x sfrv2a 4096 pass/sub/b
+-rw-r--r-- sfrv2a 4 pass/sub/b/old.txt
+hidden folders left: 0
+
+=== B. (summarised in this copy) an archive with files for the web server's working folder, extracted into the home
+ANSWER:  {"error":"locked"}
+nothing written; hidden folders left: 0 (the full section is kept with the run's evidence, outside Git)
+
+=== C. memory: tar.gz of 659557 bytes, 600 entries with ~1 MiB PAX names
+REQUEST: {"op":"extract","path":"uploads/mem.tgz","to":"mem"}
+ANSWER:  {"error":"too_many"}
+EXIT:    0
+TIME:    0.08 s
+PEAK:    55.2 MiB resident (ru_maxrss 56560 KiB)
+hidden folders left: 0
+
+=== C2 (L-d). memory: zip of 52413614 bytes, 625,113 empty stored entries, a central directory just under 31 MiB
+REQUEST: {"op":"extract","path":"uploads/many.zip","to":"many"}
+ANSWER:  {"error":"too_many"}
+EXIT:    0
+TIME:    0.16 s
+PEAK:    140.4 MiB resident (ru_maxrss 143792 KiB)
+hidden folders left: 0
+
+=== L-c. a tmpfs mounted without a size (size=0), owned by sfrv2a, as a folder of the home
+mount exit 0
+statfs of t0: type=tmpfs blocks=0 free=0 avail=0 block-size=4096
+REQUEST: {"op":"extract","path":"uploads/site.zip","to":"t0/site"} (helper: previous round)
+ANSWER:  {"error":"no_space"}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    12.9 MiB resident (ru_maxrss 13232 KiB)
+drwxr-xr-x sfrv2a 40 t0
+hidden folders left: 0
+REQUEST: {"op":"extract","path":"uploads/site.zip","to":"t0/site"}
+ANSWER:  {"extract":{"new_folder":true,"files":4,"folders":6,"replaced":0,"bytes":131127,"links":0,"special":0,"unusable":0,"not_placed":0,"denied":0}}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    12.9 MiB resident (ru_maxrss 13204 KiB)
+drwxr-xr-x sfrv2a 60 t0
+drwxr-xr-x sfrv2a 120 t0/site
+drwxr-xr-x sfrv2a 60 t0/site/about
+-rw-r--r-- sfrv2a 15 t0/site/about/index.html
+drwxr-xr-x sfrv2a 60 t0/site/css
+-rw-r--r-- sfrv2a 20 t0/site/css/style.css
+-rw-r--r-- sfrv2a 20 t0/site/index.php
+drwxr-xr-x sfrv2a 60 t0/site/wp-content
+drwxr-xr-x sfrv2a 60 t0/site/wp-content/uploads
+drwxr-xr-x sfrv2a 60 t0/site/wp-content/uploads/2026
+drwxr-xr-x sfrv2a 60 t0/site/wp-content/uploads/2026/12
+-rw-r--r-- sfrv2a 131072 t0/site/wp-content/uploads/2026/12/photo.bin
+hidden folders left: 0
+umount exit 0
+t0 removed: yes
+
+=== D. an ordinary site archive into a new folder
+REQUEST: {"op":"extract","path":"uploads/site.zip","to":"site"}
+ANSWER:  {"extract":{"new_folder":true,"files":4,"folders":6,"replaced":0,"bytes":131127,"links":0,"special":0,"unusable":0,"not_placed":0,"denied":0}}
+EXIT:    0
+TIME:    0.01 s
+PEAK:    13.0 MiB resident (ru_maxrss 13284 KiB)
+drwxr-xr-x sfrv2a 4096 site
+drwxr-xr-x sfrv2a 4096 site/about
+-rw-r--r-- sfrv2a 15 site/about/index.html
+drwxr-xr-x sfrv2a 4096 site/css
+-rw-r--r-- sfrv2a 20 site/css/style.css
+-rw-r--r-- sfrv2a 20 site/index.php
+drwxr-xr-x sfrv2a 4096 site/wp-content
+drwxr-xr-x sfrv2a 4096 site/wp-content/uploads
+drwxr-xr-x sfrv2a 4096 site/wp-content/uploads/2026
+drwxr-xr-x sfrv2a 4096 site/wp-content/uploads/2026/12
+-rw-r--r-- sfrv2a 131072 site/wp-content/uploads/2026/12/photo.bin
+hidden folders left: 0
+
+=== final home tree
+drwx--x--x sfrv2a 4096 .
+drwxr-xr-x root 4096 ./.lsns
+drwxr-xr-x sfrv2a 4096 ./dest
+dr-xr-xr-x sfrv2a 4096 ./dest/sub
+drwxr-xr-x sfrv2a 4096 ./pass
+drwxr-xr-x sfrv2a 4096 ./pass/sub
+drwxr-xr-x sfrv2a 4096 ./pass/sub/b
+-rw-r--r-- sfrv2a 4 ./pass/sub/b/old.txt
+drwxr-xr-x sfrv2a 4096 ./site
+drwxr-xr-x sfrv2a 4096 ./site/about
+-rw-r--r-- sfrv2a 15 ./site/about/index.html
+drwxr-xr-x sfrv2a 4096 ./site/css
+-rw-r--r-- sfrv2a 20 ./site/css/style.css
+-rw-r--r-- sfrv2a 20 ./site/index.php
+drwxr-xr-x sfrv2a 4096 ./site/wp-content
+drwxr-xr-x sfrv2a 4096 ./site/wp-content/uploads
+drwxr-xr-x sfrv2a 4096 ./site/wp-content/uploads/2026
+drwxr-xr-x sfrv2a 4096 ./site/wp-content/uploads/2026/12
+-rw-r--r-- sfrv2a 131072 ./site/wp-content/uploads/2026/12/photo.bin
+drwxr-xr-x sfrv2a 4096 ./uploads

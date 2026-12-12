@@ -1,0 +1,234 @@
+PASS  admin 1440: shop.zip's menu offers Extract… first  [Extract…, Rename, Move…, Permissions, Delete]
+PASS  admin 1440: backup.tgz and theme.tar offer Extract…
+PASS  admin 1440: index.php, dump.sql.gz and a folder do not
+PASS  admin 1440: the dialog is titled "Extract shop.zip"
+PASS  admin 1440: it says links and devices are never extracted and a failure keeps nothing
+PASS  admin 1440: a new folder is chosen, named after the archive
+PASS  admin 1440: it says where the files go
+PASS  admin 1440: no Replace box for a new folder
+PASS  admin 1440: the button says what it does
+PASS  admin 1440: nothing sticks out of the dialog
+PASS  admin 1440: no sideways scroll with the dialog
+PASS  admin 1440: a taken name is refused in place, nothing sent  [A file or folder named images is already here. Choose another name, or extract into this folder instead.]
+PASS  admin 1440: a name with a slash is refused in place, nothing sent
+PASS  admin 1440: while it works the line says so and the button is busy
+PASS  admin 1440: Escape does not close it while it works  [visible true, progress 1, sent 1]
+PASS  admin 1440: one request, as the extract handler takes it  [{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":false}]
+PASS  admin 1440: the result line says what was written and what was not  [Extracted 214 files and 31 folders into /public_html/shop. 2 links were not extracted.]
+PASS  admin 1440: the new folder is in the list
+PASS  admin 1440: no sideways scroll after
+PASS  admin 1440: backup.tgz's new folder is backup-2 (backup is taken)
+PASS  admin 1440: choosing this folder offers Replace, unticked
+PASS  admin 1440: replacing sends overwrite true into the archive's folder
+PASS  admin 1440: the line counts the replaced files  [Extracted 5 files into /public_html. 3 of them replaced files that were already there.]
+PASS  admin 1440: the dialog's Replace option has the label the line names  [1 labels]
+PASS  admin 1440: denied and not placed are told apart, each with what to do  [Extracted 4 files into /public_html. 1 file or folder was not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now. 3 files or folders were not put in place because the website's own permissions no longer allow adding files to the folder they go in. Change that folder's permissions in the file manager, then extract into the same folder again with “Replace files that are already there” ticked.]
+PASS  admin 1440: a partial extract shows as attention
+PASS  admin 1440: no sideways scroll with the long line
+PASS  admin 1440: not_archive (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: not_archive]
+PASS  admin 1440: not_archive: the dialog stays open and fits
+PASS  admin 1440: unsafe_entry (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: unsafe_entry]
+PASS  admin 1440: unsafe_entry: the dialog stays open and fits
+PASS  admin 1440: too_many (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_many]
+PASS  admin 1440: too_many: the dialog stays open and fits
+PASS  admin 1440: too_large (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_large]
+PASS  admin 1440: too_large: the dialog stays open and fits
+PASS  admin 1440: exists (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: exists]
+PASS  admin 1440: exists: the dialog stays open and fits
+PASS  admin 1440: is_link (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: is_link]
+PASS  admin 1440: is_link: the dialog stays open and fits
+PASS  admin 1440: is_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: is_a_folder]
+PASS  admin 1440: is_a_folder: the dialog stays open and fits
+PASS  admin 1440: not_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_folder]
+PASS  admin 1440: not_a_folder: the dialog stays open and fits
+PASS  admin 1440: not_a_file (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_file]
+PASS  admin 1440: not_a_file: the dialog stays open and fits
+PASS  admin 1440: not_found (404): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 404 (Not Found); account service: file operation failed: not_found]
+PASS  admin 1440: not_found: the dialog stays open and fits
+PASS  admin 1440: changed (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: changed]
+PASS  admin 1440: changed: the dialog stays open and fits
+PASS  admin 1440: permission (403): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 403 (Forbidden); account service: file operation failed: permission]
+PASS  admin 1440: permission: the dialog stays open and fits
+PASS  admin 1440: quota (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: quota]
+PASS  admin 1440: quota: the dialog stays open and fits
+PASS  admin 1440: no_space (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space]
+PASS  admin 1440: no_space: the dialog stays open and fits
+PASS  admin 1440: locked (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: locked]
+PASS  admin 1440: locked: the dialog stays open and fits
+PASS  customer 1440: shop.zip's menu offers Extract… first  [Extract…, Rename, Move…, Permissions, Delete]
+PASS  customer 1440: backup.tgz and theme.tar offer Extract…
+PASS  customer 1440: index.php, dump.sql.gz and a folder do not
+PASS  customer 1440: the dialog is titled "Extract shop.zip"
+PASS  customer 1440: it says links and devices are never extracted and a failure keeps nothing
+PASS  customer 1440: a new folder is chosen, named after the archive
+PASS  customer 1440: it says where the files go
+PASS  customer 1440: no Replace box for a new folder
+PASS  customer 1440: the button says what it does
+PASS  customer 1440: nothing sticks out of the dialog
+PASS  customer 1440: no sideways scroll with the dialog
+PASS  customer 1440: a taken name is refused in place, nothing sent  [A file or folder named images is already here. Choose another name, or extract into this folder instead.]
+PASS  customer 1440: a name with a slash is refused in place, nothing sent
+PASS  customer 1440: while it works the line says so and the button is busy
+PASS  customer 1440: Escape does not close it while it works  [visible true, progress 1, sent 1]
+PASS  customer 1440: one request, as the extract handler takes it  [{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":false}]
+PASS  customer 1440: the result line says what was written and what was not  [Extracted 214 files and 31 folders into /public_html/shop. 2 links were not extracted.]
+PASS  customer 1440: the new folder is in the list
+PASS  customer 1440: no sideways scroll after
+PASS  customer 1440: backup.tgz's new folder is backup-2 (backup is taken)
+PASS  customer 1440: choosing this folder offers Replace, unticked
+PASS  customer 1440: replacing sends overwrite true into the archive's folder
+PASS  customer 1440: the line counts the replaced files  [Extracted 5 files into /public_html. 3 of them replaced files that were already there.]
+PASS  customer 1440: the dialog's Replace option has the label the line names  [1 labels]
+PASS  customer 1440: denied and not placed are told apart, each with what to do  [Extracted 4 files into /public_html. 1 file or folder was not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now. 3 files or folders were not put in place because the website's own permissions no longer allow adding files to the folder they go in. Change that folder's permissions in the file manager, then extract into the same folder again with “Replace files that are already there” ticked.]
+PASS  customer 1440: a partial extract shows as attention
+PASS  customer 1440: no sideways scroll with the long line
+PASS  customer 1440: not_archive (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: not_archive]
+PASS  customer 1440: not_archive: the dialog stays open and fits
+PASS  customer 1440: unsafe_entry (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: unsafe_entry]
+PASS  customer 1440: unsafe_entry: the dialog stays open and fits
+PASS  customer 1440: too_many (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_many]
+PASS  customer 1440: too_many: the dialog stays open and fits
+PASS  customer 1440: too_large (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_large]
+PASS  customer 1440: too_large: the dialog stays open and fits
+PASS  customer 1440: exists (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: exists]
+PASS  customer 1440: exists: the dialog stays open and fits
+PASS  customer 1440: is_link (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: is_link]
+PASS  customer 1440: is_link: the dialog stays open and fits
+PASS  customer 1440: is_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: is_a_folder]
+PASS  customer 1440: is_a_folder: the dialog stays open and fits
+PASS  customer 1440: not_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_folder]
+PASS  customer 1440: not_a_folder: the dialog stays open and fits
+PASS  customer 1440: not_a_file (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_file]
+PASS  customer 1440: not_a_file: the dialog stays open and fits
+PASS  customer 1440: not_found (404): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 404 (Not Found); account service: file operation failed: not_found]
+PASS  customer 1440: not_found: the dialog stays open and fits
+PASS  customer 1440: changed (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: changed]
+PASS  customer 1440: changed: the dialog stays open and fits
+PASS  customer 1440: permission (403): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 403 (Forbidden); account service: file operation failed: permission]
+PASS  customer 1440: permission: the dialog stays open and fits
+PASS  customer 1440: quota (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: quota]
+PASS  customer 1440: quota: the dialog stays open and fits
+PASS  customer 1440: no_space (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space]
+PASS  customer 1440: no_space: the dialog stays open and fits
+PASS  customer 1440: locked (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: locked]
+PASS  customer 1440: locked: the dialog stays open and fits
+PASS  admin 390: shop.zip's menu offers Extract… first  [Extract…, Rename, Move…, Permissions, Delete]
+PASS  admin 390: backup.tgz and theme.tar offer Extract…
+PASS  admin 390: index.php, dump.sql.gz and a folder do not
+PASS  admin 390: the dialog is titled "Extract shop.zip"
+PASS  admin 390: it says links and devices are never extracted and a failure keeps nothing
+PASS  admin 390: a new folder is chosen, named after the archive
+PASS  admin 390: it says where the files go
+PASS  admin 390: no Replace box for a new folder
+PASS  admin 390: the button says what it does
+PASS  admin 390: nothing sticks out of the dialog
+PASS  admin 390: no sideways scroll with the dialog
+PASS  admin 390: a taken name is refused in place, nothing sent  [A file or folder named images is already here. Choose another name, or extract into this folder instead.]
+PASS  admin 390: a name with a slash is refused in place, nothing sent
+PASS  admin 390: while it works the line says so and the button is busy
+PASS  admin 390: Escape does not close it while it works  [visible true, progress 1, sent 1]
+PASS  admin 390: one request, as the extract handler takes it  [{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":false}]
+PASS  admin 390: the result line says what was written and what was not  [Extracted 214 files and 31 folders into /public_html/shop. 2 links were not extracted.]
+PASS  admin 390: the new folder is in the list
+PASS  admin 390: no sideways scroll after
+PASS  admin 390: backup.tgz's new folder is backup-2 (backup is taken)
+PASS  admin 390: choosing this folder offers Replace, unticked
+PASS  admin 390: replacing sends overwrite true into the archive's folder
+PASS  admin 390: the line counts the replaced files  [Extracted 5 files into /public_html. 3 of them replaced files that were already there.]
+PASS  admin 390: the dialog's Replace option has the label the line names  [1 labels]
+PASS  admin 390: denied and not placed are told apart, each with what to do  [Extracted 4 files into /public_html. 1 file or folder was not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now. 3 files or folders were not put in place because the website's own permissions no longer allow adding files to the folder they go in. Change that folder's permissions in the file manager, then extract into the same folder again with “Replace files that are already there” ticked.]
+PASS  admin 390: a partial extract shows as attention
+PASS  admin 390: no sideways scroll with the long line
+PASS  admin 390: not_archive (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: not_archive]
+PASS  admin 390: not_archive: the dialog stays open and fits
+PASS  admin 390: unsafe_entry (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: unsafe_entry]
+PASS  admin 390: unsafe_entry: the dialog stays open and fits
+PASS  admin 390: too_many (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_many]
+PASS  admin 390: too_many: the dialog stays open and fits
+PASS  admin 390: too_large (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_large]
+PASS  admin 390: too_large: the dialog stays open and fits
+PASS  admin 390: exists (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: exists]
+PASS  admin 390: exists: the dialog stays open and fits
+PASS  admin 390: is_link (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: is_link]
+PASS  admin 390: is_link: the dialog stays open and fits
+PASS  admin 390: is_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: is_a_folder]
+PASS  admin 390: is_a_folder: the dialog stays open and fits
+PASS  admin 390: not_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_folder]
+PASS  admin 390: not_a_folder: the dialog stays open and fits
+PASS  admin 390: not_a_file (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_file]
+PASS  admin 390: not_a_file: the dialog stays open and fits
+PASS  admin 390: not_found (404): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 404 (Not Found); account service: file operation failed: not_found]
+PASS  admin 390: not_found: the dialog stays open and fits
+PASS  admin 390: changed (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: changed]
+PASS  admin 390: changed: the dialog stays open and fits
+PASS  admin 390: permission (403): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 403 (Forbidden); account service: file operation failed: permission]
+PASS  admin 390: permission: the dialog stays open and fits
+PASS  admin 390: quota (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: quota]
+PASS  admin 390: quota: the dialog stays open and fits
+PASS  admin 390: no_space (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space]
+PASS  admin 390: no_space: the dialog stays open and fits
+PASS  admin 390: locked (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: locked]
+PASS  admin 390: locked: the dialog stays open and fits
+PASS  customer 390: shop.zip's menu offers Extract… first  [Extract…, Rename, Move…, Permissions, Delete]
+PASS  customer 390: backup.tgz and theme.tar offer Extract…
+PASS  customer 390: index.php, dump.sql.gz and a folder do not
+PASS  customer 390: the dialog is titled "Extract shop.zip"
+PASS  customer 390: it says links and devices are never extracted and a failure keeps nothing
+PASS  customer 390: a new folder is chosen, named after the archive
+PASS  customer 390: it says where the files go
+PASS  customer 390: no Replace box for a new folder
+PASS  customer 390: the button says what it does
+PASS  customer 390: nothing sticks out of the dialog
+PASS  customer 390: no sideways scroll with the dialog
+PASS  customer 390: a taken name is refused in place, nothing sent  [A file or folder named images is already here. Choose another name, or extract into this folder instead.]
+PASS  customer 390: a name with a slash is refused in place, nothing sent
+PASS  customer 390: while it works the line says so and the button is busy
+PASS  customer 390: Escape does not close it while it works  [visible true, progress 1, sent 1]
+PASS  customer 390: one request, as the extract handler takes it  [{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":false}]
+PASS  customer 390: the result line says what was written and what was not  [Extracted 214 files and 31 folders into /public_html/shop. 2 links were not extracted.]
+PASS  customer 390: the new folder is in the list
+PASS  customer 390: no sideways scroll after
+PASS  customer 390: backup.tgz's new folder is backup-2 (backup is taken)
+PASS  customer 390: choosing this folder offers Replace, unticked
+PASS  customer 390: replacing sends overwrite true into the archive's folder
+PASS  customer 390: the line counts the replaced files  [Extracted 5 files into /public_html. 3 of them replaced files that were already there.]
+PASS  customer 390: the dialog's Replace option has the label the line names  [1 labels]
+PASS  customer 390: denied and not placed are told apart, each with what to do  [Extracted 4 files into /public_html. 1 file or folder was not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now. 3 files or folders were not put in place because the website's own permissions no longer allow adding files to the folder they go in. Change that folder's permissions in the file manager, then extract into the same folder again with “Replace files that are already there” ticked.]
+PASS  customer 390: a partial extract shows as attention
+PASS  customer 390: no sideways scroll with the long line
+PASS  customer 390: not_archive (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: not_archive]
+PASS  customer 390: not_archive: the dialog stays open and fits
+PASS  customer 390: unsafe_entry (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: unsafe_entry]
+PASS  customer 390: unsafe_entry: the dialog stays open and fits
+PASS  customer 390: too_many (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_many]
+PASS  customer 390: too_many: the dialog stays open and fits
+PASS  customer 390: too_large (413): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 413 (Request Entity Too Large); account service: file operation failed: too_large]
+PASS  customer 390: too_large: the dialog stays open and fits
+PASS  customer 390: exists (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: exists]
+PASS  customer 390: exists: the dialog stays open and fits
+PASS  customer 390: is_link (422): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 422 (Unprocessable Entity); account service: file operation failed: is_link]
+PASS  customer 390: is_link: the dialog stays open and fits
+PASS  customer 390: is_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: is_a_folder]
+PASS  customer 390: is_a_folder: the dialog stays open and fits
+PASS  customer 390: not_a_folder (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_folder]
+PASS  customer 390: not_a_folder: the dialog stays open and fits
+PASS  customer 390: not_a_file (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: not_a_file]
+PASS  customer 390: not_a_file: the dialog stays open and fits
+PASS  customer 390: not_found (404): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 404 (Not Found); account service: file operation failed: not_found]
+PASS  customer 390: not_found: the dialog stays open and fits
+PASS  customer 390: changed (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: changed]
+PASS  customer 390: changed: the dialog stays open and fits
+PASS  customer 390: permission (403): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 403 (Forbidden); account service: file operation failed: permission]
+PASS  customer 390: permission: the dialog stays open and fits
+PASS  customer 390: quota (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: quota]
+PASS  customer 390: quota: the dialog stays open and fits
+PASS  customer 390: no_space (507): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space]
+PASS  customer 390: no_space: the dialog stays open and fits
+PASS  customer 390: locked (409): what, why and next in words, the code under Technical details  [Nothing was extracted. | POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/extract returned HTTP 409 (Conflict); account service: file operation failed: locked]
+PASS  customer 390: locked: the dialog stays open and fits
+PASS  customer without the extract route: no Extract… in the menu  [Rename, Move…, Permissions, Delete]
+PASS  suspended website: no menu with Extract… (files are read-only)
+PASS  no page errors or unexpected console errors
+
+231 passed, 0 failed
+rc=0

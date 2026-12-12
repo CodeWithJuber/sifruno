@@ -1,0 +1,112 @@
+  screenshot shots/one-failed-1440.png
+  entries: [{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","domain":"bakery.example.com","when":"The nightly backup failed on 11 Dec 2026, 15:23.","why":"The backup storage server could not be reached, so nothing was backed up.","next":"Next step: Check the storage server's address, user and host key on this page, and that this server's backup key is installed for that user, then back up the website again.","href":"/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups","link":"Open its Backups tab: bakery.example.com","technicalOpen":false,"technicalSummary":"Technical details"}]
+PASS one failed 1440: the section names one website whose last backup failed
+PASS one failed 1440: it says when it failed
+PASS one failed 1440: it says why, in plain words
+PASS one failed 1440: it says what to do next
+PASS one failed 1440: its link opens that website's Backups tab
+PASS one failed 1440: the step and the server's words wait under a closed Technical details
+PASS one failed 1440: the reason names no internal part
+PASS one failed 1440: the storage's facts say "Last backups: 1 failed, 2 succeeded"
+PASS one failed 1440: the failed website comes first on the page
+PASS one failed 1440: nothing is wider than the screen
+PASS one failed 1440: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+  screenshot shots/two-failed-1440.png
+  entries: [["bakery.example.com","The nightly backup failed on 11 Dec 2026, 15:23.","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups"],["blog.example.com","A backup started by an admin failed on 11 Dec 2026, 23:35.","/websites/sites/cccccccccccccccccccccccccccccccc/backups"]]
+PASS two failed 1440: both websites are named, by domain
+PASS two failed 1440: each links to its own Backups tab
+PASS two failed 1440: each has its own when, why and next step
+PASS two failed 1440: the facts say 2 failed, 1 not backed up yet, 1 succeeded, and name the website not backed up yet
+PASS two failed 1440: Technical details hold the step and the server's own words
+PASS two failed 1440: nothing is wider than the screen
+  screenshot shots/two-failed-1440-technical-open.png
+PASS two failed 1440: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+PASS two failed 1440: a click on the first entry opens bakery.example.com's Backups tab, which shows the same failure
+  screenshot shots/two-failed-1440-opened-bakery-backups.png
+  screenshot shots/none-failed-1440.png
+PASS none failed 1440: no failed-backups section and no entry
+PASS none failed 1440: one line says "All 3 websites' last backups succeeded"
+PASS none failed 1440: no problem shown
+PASS none failed 1440: nothing is wider than the screen
+PASS none failed 1440: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+  screenshot shots/not-set-up-1440.png
+PASS not set up 1440: no failed-backups section and no Last backups line
+PASS not set up 1440: the page's next step is still "Set up backup storage"
+PASS not set up 1440: nothing is wider than the screen
+PASS not set up 1440: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+  screenshot shots/read-failed-1440.png
+  the alert says: The backup storage settings could not be loaded. The server did not answer, so the panel cannot show the backups. Reload the page to try again. Next step: Reload the page in a minute. Technical details Try again
+PASS read failed 1440: it says what happened
+PASS read failed 1440: it says why
+PASS read failed 1440: it says what to do next, with Try again
+PASS read failed 1440: the request and the server's words are under Technical details
+PASS read failed 1440: no failed-backups section and no Last backups line
+PASS read failed 1440: nothing is wider than the screen
+  screenshot shots/read-failed-1440-technical-open.png
+PASS read failed 1440: no website's backups read, nothing changed, no errors
+  screenshot shots/list-unread-1440.png
+  the alert says: The websites' last backups could not be checked. The hosting accounts wait for a check after an unfinished change, so the panel cannot say which websites' last backups failed. Next step: Reload the page in a minute. Technical details Try again
+PASS websites unread 1440: it says what happened, why and what to do next
+PASS websites unread 1440: no internal names outside Technical details
+PASS websites unread 1440: the server's words are under Technical details
+PASS websites unread 1440: the storage still shows, and its facts say Last backups: Not checked
+PASS websites unread 1440: no failed-backups section
+PASS websites unread 1440: nothing is wider than the screen
+PASS websites unread 1440: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+  screenshot shots/one-failed-390.png
+  entries: [{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","domain":"bakery.example.com","when":"The nightly backup failed on 11 Dec 2026, 15:23.","why":"The backup storage server could not be reached, so nothing was backed up.","next":"Next step: Check the storage server's address, user and host key on this page, and that this server's backup key is installed for that user, then back up the website again.","href":"/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups","link":"Open its Backups tab: bakery.example.com","technicalOpen":false,"technicalSummary":"Technical details"}]
+PASS one failed 390: the section names one website whose last backup failed
+PASS one failed 390: it says when it failed
+PASS one failed 390: it says why, in plain words
+PASS one failed 390: it says what to do next
+PASS one failed 390: its link opens that website's Backups tab
+PASS one failed 390: the step and the server's words wait under a closed Technical details
+PASS one failed 390: the reason names no internal part
+PASS one failed 390: the storage's facts say "Last backups: 1 failed, 2 succeeded"
+PASS one failed 390: the failed website comes first on the page
+PASS one failed 390: nothing is wider than the screen
+PASS one failed 390: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+  screenshot shots/two-failed-390.png
+  entries: [["bakery.example.com","The nightly backup failed on 11 Dec 2026, 15:23.","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups"],["blog.example.com","A backup started by an admin failed on 11 Dec 2026, 23:35.","/websites/sites/cccccccccccccccccccccccccccccccc/backups"]]
+PASS two failed 390: both websites are named, by domain
+PASS two failed 390: each links to its own Backups tab
+PASS two failed 390: each has its own when, why and next step
+PASS two failed 390: the facts say 2 failed, 1 not backed up yet, 1 succeeded, and name the website not backed up yet
+PASS two failed 390: Technical details hold the step and the server's own words
+PASS two failed 390: nothing is wider than the screen
+  screenshot shots/two-failed-390-technical-open.png
+PASS two failed 390: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+PASS two failed 390: a click on the first entry opens bakery.example.com's Backups tab, which shows the same failure
+  screenshot shots/two-failed-390-opened-bakery-backups.png
+  screenshot shots/none-failed-390.png
+PASS none failed 390: no failed-backups section and no entry
+PASS none failed 390: one line says "All 3 websites' last backups succeeded"
+PASS none failed 390: no problem shown
+PASS none failed 390: nothing is wider than the screen
+PASS none failed 390: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+  screenshot shots/not-set-up-390.png
+PASS not set up 390: no failed-backups section and no Last backups line
+PASS not set up 390: the page's next step is still "Set up backup storage"
+PASS not set up 390: nothing is wider than the screen
+PASS not set up 390: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+  screenshot shots/read-failed-390.png
+  the alert says: The backup storage settings could not be loaded. The server did not answer, so the panel cannot show the backups. Reload the page to try again. Next step: Reload the page in a minute. Technical details Try again
+PASS read failed 390: it says what happened
+PASS read failed 390: it says why
+PASS read failed 390: it says what to do next, with Try again
+PASS read failed 390: the request and the server's words are under Technical details
+PASS read failed 390: no failed-backups section and no Last backups line
+PASS read failed 390: nothing is wider than the screen
+  screenshot shots/read-failed-390-technical-open.png
+PASS read failed 390: no website's backups read, nothing changed, no errors
+  screenshot shots/list-unread-390.png
+  the alert says: The websites' last backups could not be checked. The hosting accounts wait for a check after an unfinished change, so the panel cannot say which websites' last backups failed. Next step: Reload the page in a minute. Technical details Try again
+PASS websites unread 390: it says what happened, why and what to do next
+PASS websites unread 390: no internal names outside Technical details
+PASS websites unread 390: the server's words are under Technical details
+PASS websites unread 390: the storage still shows, and its facts say Last backups: Not checked
+PASS websites unread 390: no failed-backups section
+PASS websites unread 390: nothing is wider than the screen
+PASS websites unread 390: one read of the backup storage, no website's backups read, nothing changed or unanswered, no errors
+
+84/84 PASS, 0 FAIL

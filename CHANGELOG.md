@@ -4,6 +4,11 @@
 
 ### Changed
 
+- Pressing a button on a website's Limits form no longer loses the
+  click: the field it leaves is no longer marked first, so a message
+  appearing under that field cannot move the button away. Save still
+  checks every field.
+
 - A customer's setup ends on a welcome instead of jumping to Websites.
   "Your login is ready" shows the panel's address in full with Copy
   address and a line to bookmark it, what each sign-in needs (the
@@ -83,7 +88,41 @@
   this server." on Websites, and "Your password, authenticator app,
   passkeys and where you are signed in." on Account.
 
+- A customer's Home lists the customer's own website whose last backup
+  failed under "Needs attention", with "Open Backups", and each
+  website's name on Home opens that website. Before, the name was a
+  picker and the failure showed only on the website's own page. Each
+  website in the Websites list carries its last backup from the panel's
+  own record (`last_backup`), so Home makes no read of its own and lists
+  nothing in the backup storage.
+
+- The menu entry under the Server heading is Health, not Server again,
+  and its pages are headed Server health, so the menu, the browser tab
+  and the page agree. API tokens is listed under Security.
+
+- A suspended website whose last backup failed is in the admin's "Needs
+  attention" and in Alerts, as an active one is. The nightly backup backs
+  up suspended websites too, but the check left them out, so a failed
+  backup of one went unseen. A suspended website's certificate is still
+  left out: it is not renewed on purpose.
+
 ### Added
+
+- A website's Settings tab has PHP settings. An admin sets
+  `memory_limit` (up to the website's memory), `upload_max_filesize` and
+  `post_max_size` (1 MB to 2 GB), `max_execution_time` and
+  `max_input_time` (1 to 3600 seconds) and `max_input_vars` (100 to
+  100000), each by name with its range, or clears one to fall back to
+  the value the move brought or PHP's default. Settings a move brought
+  are listed with where they came from, and a setting the old server
+  locked stays locked. A wrong value is named by its field, and the
+  section says that `php_value` lines in `.htaccess` and `.user.ini`
+  files are ignored on this server. A customer reads the same list on
+  its own website's Settings tab, with "Only your host can change
+  these". Customer editing waits for its own review (decision D-0001).
+  (Needs human review: the new `php_settings` account-service and
+  broker operation in `internal/hostaccounts`, and the customer route
+  table, `internal/api/customer_routes.go`.)
 
 - "Check now" on a website's Main domain card, for an admin and the
   website's customer: the panel asks DNS, from this server, where the
@@ -125,6 +164,120 @@
   reads that the sessions are the customer's own, and the panel does not
   ask for them. (Needs human review: the session routes are open to a
   customer's login, each scoped to the caller's own sessions.)
+
+- A customer's website page has a Settings tab, with the website's PHP
+  settings to read. Before, a customer could not reach them at all. The
+  customer's search finds them by "php settings", "upload size",
+  "memory_limit" or "php.ini".
+
+- The admin's header search finds each website's tools: its tabs (File
+  manager, Databases, Domains and SSL, Backups, Cron jobs, Logs) and the
+  parts of its Settings tab (PHP version, PHP settings, Limits), by the
+  tool's words and the website's domain in any order, as "bakery ssl".
+  Before, "ssl", "dns" and "cron" found nothing or a server service.
+  "plan" or "package" says that each website has its own limits, where
+  they are and how to find them. Opening PHP settings or Limits keeps
+  that section in view while the sections above it load.
+
+- The admin's Backups page lists each website with its last backup:
+  failed first, with when it failed, why, the next step and a link to
+  that website's Backups tab; then websites never backed up; then those
+  that succeeded. A website whose last backup succeeded more than 2 days
+  ago is named as not backed up for over 2 days, not as fine. The list
+  comes from the panel's own record, so the page reads nothing from the
+  backup storage for it. When the list of websites does not come within
+  5 seconds (a change to a website is still running), the page still
+  shows the storage and its schedule, and says why the list is missing
+  and to reload in a minute.
+
+- A website whose certificate has not renewed (14 days or fewer left)
+  says so at the top of its Domains and SSL tab: the day it ends, why,
+  and the next step, with a button to it. When certificates are not set
+  up on this server, an admin is told to run the installer again with
+  `--acme-email` and a customer to contact the host. When the website's
+  folder was changed, an admin is sent to the website's Settings tab and
+  a customer is told to contact the host and say that `public_html` was
+  changed, since Files cannot change that folder itself. Otherwise the
+  most common cause is named as that (the domain does not point here),
+  the step is Check now on the Main domain's card, which then starts
+  open, and the panel tries again within 6 hours, or within a week if it
+  could not install the last certificate; if the domain already
+  points here, an admin gets the log command for that domain and a
+  customer is told to contact the host now. A certificate copied from
+  the old server gets its own words. The Overview's checklist, its
+  header light and this tab now use one rule, so 13.5 and 14 days left
+  warn in all three.
+
+- A WordPress website's Overview says under Details that the panel sets
+  up no way for the website to send email, so password resets may not
+  arrive, with a link to the Email page; a customer is told to send it
+  through their email provider's SMTP server. New website's WordPress
+  admin email field says what the address is for and that the email may
+  not arrive, in two sentences and without a link that would leave the
+  form.
+
+- Home names a website not backed up for over 2 days, with how old the
+  last backup is and when it ran, and a website older than 2 days that
+  the panel has no record of a backup of. An admin sees them while backup
+  storage is set up: one website links to its Backups tab, several to the
+  Backups page. A customer sees them for their own websites, with a link
+  to the website's Backups tab and the words that only the host can back
+  it up now; for one with no record, the customer is told to check that
+  tab and to contact the host if no backup is listed there. A customer's
+  Home no longer says "Nothing needs attention" while nothing is backed
+  up. A website whose hosting account needs a check is left out, as the
+  nightly backup skips it and it has its own item. The Backups page links
+  each website it names as not backed up yet, or not for over 2 days, to
+  its Backups tab, as it does the failed ones.
+
+- The Backups page names only the websites the nightly backup takes. A
+  website made less than 2 days ago and not backed up yet is counted as
+  "new (first backup tonight)", the rule Home and the website's Overview
+  use, instead of being named as not backed up. One made earlier and
+  never backed up is named in warning tone, with "Back it up from its
+  Backups tab". A website whose hosting account needs a check is left out
+  of the failed, old and not-backed-up lines and named on its own line,
+  "Waiting for a check", which links to its Settings tab: until it is
+  checked the panel does not back it up and Back up now refuses it. A
+  state the panel does not know is counted, not named. The Backup storage
+  answer's websites carry each website's `state` and `created_at`, as the
+  Websites list sends them; a partly deleted website stays off that list.
+  An answer from an older server, without those fields, names the same
+  websites as before.
+
+- Whether a website with no backup waits for its first nightly backup is
+  now the server's answer, so the Backups page, admin and customer Home,
+  and the website's Overview name the same websites. A website the nightly
+  backup takes waits until a backup of it ends, however it was made (a
+  moved-in website too), unless the nightly backups have stopped: when
+  neither of the last two nights finished, every website without a backup
+  is named "No backup yet". On a server without backup storage no website
+  waits. A website whose hosting account needs a check is no longer
+  promised a first nightly backup; its Overview says the nightly backup
+  skips it until it is checked. Until a night finishes after backup
+  storage is set up, the Backups page says "No nightly backup has finished
+  since backup storage was set up" and when the next one starts. The
+  Websites list, the Backups list and a website's backups answer carry
+  `waits_first_nightly`, and the Backups list `nightly`; the Backup storage
+  answer's `last_nightly_started_at` is when the last finished night first
+  listed the websites, recorded so it stays right on the nights the clocks
+  change. A panel talking to an older server keeps the 48-hour rule.
+
+- Home's "certificate not renewed" item and the HTTPS line on a
+  website's Overview give the cause in the Domains and SSL notice's
+  words. They no longer say the panel renews a month before the end or
+  tries every few hours. The causes are, in order: certificates not set
+  up on the server, which any website's alias shows (an admin is pointed
+  to Domains and SSL, which shows the installer's command; a customer is
+  told only the host can set them up); a suspended website, or one whose
+  hosting account needs a check, which the panel does not renew until it
+  runs again or is checked (shown on the Overview, with Settings for an
+  admin and what only the host can do for a customer); the website's
+  folder; and otherwise the most common cause, that the domain does not
+  point here. A website whose own aliases cannot show that certificates
+  are off gets the usual cause on its Overview. The Main domain's card on
+  Domains and SSL starts closed when certificates are not set up, since
+  pointing the domain does not renew it then.
 
 ### Fixed
 

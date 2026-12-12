@@ -1,0 +1,445 @@
+PASS  admin 390 all here: the button is offered on the Main domain's card
+PASS  admin 390 all here: nothing is looked up before the button is pressed
+PASS  admin 390 all here: before a check the card has its general timing line
+PASS  admin 390 all here: the button is at least 44 px tall on touch
+PASS  admin 390 all here: while it checks the button says so, is not pressable and keeps focus
+PASS  admin 390 all here: Enter on the button ran the check, and focus stays on it
+PASS  admin 390 all here: one request, GET, the website's id only, no query
+PASS  admin 390 all here: the time and where from
+PASS  admin 390 all here: what this server sees, and that others may lag
+PASS  admin 390 all here: the general timing line gives way to the check's, so it is said once
+PASS  admin 390 all here: the live region says the result
+PASS  admin 390 all here: each record line carries its own name's answer
+PASS  admin 390 all here: example.com says "Points here"
+PASS  admin 390 all here: www.example.com says "Points here"
+PASS  admin 390 all here: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 390 all here: no horizontal scroll
+PASS  admin 390 all here: nothing sticks out of the card sideways
+PASS  admin 390 all here: every request had a stand-in answer
+PASS  admin 390 all here: no request the route table refuses
+PASS  admin 390 one points elsewhere: the button is offered on the Main domain's card
+PASS  admin 390 one points elsewhere: nothing is looked up before the button is pressed
+PASS  admin 390 one points elsewhere: before a check the card has its general timing line
+PASS  admin 390 one points elsewhere: the button is at least 44 px tall on touch
+PASS  admin 390 one points elsewhere: one request, GET, the website's id only, no query
+PASS  admin 390 one points elsewhere: the time and where from
+PASS  admin 390 one points elsewhere: “not yet” right after a change is normal
+PASS  admin 390 one points elsewhere: the general timing line gives way to the check's, so it is said once
+PASS  admin 390 one points elsewhere: the live region says the result
+PASS  admin 390 one points elsewhere: each record line carries its own name's answer
+PASS  admin 390 one points elsewhere: example.com says "Points here"
+PASS  admin 390 one points elsewhere: www.example.com says "Points somewhere else" with every address DNS gave
+PASS  admin 390 one points elsewhere: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 390 one points elsewhere: right to left: no horizontal scroll, nothing sticks out
+PASS  admin 390 one points elsewhere: no horizontal scroll
+PASS  admin 390 one points elsewhere: nothing sticks out of the card sideways
+PASS  admin 390 one points elsewhere: every request had a stand-in answer
+PASS  admin 390 one points elsewhere: no request the route table refuses
+PASS  admin 390 partly here: the button is offered on the Main domain's card
+PASS  admin 390 partly here: nothing is looked up before the button is pressed
+PASS  admin 390 partly here: before a check the card has its general timing line
+PASS  admin 390 partly here: the button is at least 44 px tall on touch
+PASS  admin 390 partly here: one request, GET, the website's id only, no query
+PASS  admin 390 partly here: the time and where from
+PASS  admin 390 partly here: “not yet” right after a change is normal
+PASS  admin 390 partly here: the general timing line gives way to the check's, so it is said once
+PASS  admin 390 partly here: the live region says the result
+PASS  admin 390 partly here: each record line carries its own name's answer
+PASS  admin 390 partly here: example.com says it points here and somewhere else, with the addresses
+PASS  admin 390 partly here: www.example.com says "Points here"
+PASS  admin 390 partly here: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 390 partly here: no horizontal scroll
+PASS  admin 390 partly here: nothing sticks out of the card sideways
+PASS  admin 390 partly here: every request had a stand-in answer
+PASS  admin 390 partly here: no request the route table refuses
+PASS  admin 390 no record yet: the button is offered on the Main domain's card
+PASS  admin 390 no record yet: nothing is looked up before the button is pressed
+PASS  admin 390 no record yet: before a check the card has its general timing line
+PASS  admin 390 no record yet: the button is at least 44 px tall on touch
+PASS  admin 390 no record yet: one request, GET, the website's id only, no query
+PASS  admin 390 no record yet: the time and where from
+PASS  admin 390 no record yet: “not yet” right after a change is normal
+PASS  admin 390 no record yet: the general timing line gives way to the check's, so it is said once
+PASS  admin 390 no record yet: the live region says the result
+PASS  admin 390 no record yet: each record line carries its own name's answer
+PASS  admin 390 no record yet: example.com says "Points here"
+PASS  admin 390 no record yet: www.example.com says "No record yet" and what to add
+PASS  admin 390 no record yet: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 390 no record yet: no horizontal scroll
+PASS  admin 390 no record yet: nothing sticks out of the card sideways
+PASS  admin 390 no record yet: every request had a stand-in answer
+PASS  admin 390 no record yet: no request the route table refuses
+PASS  admin 390 could not be checked: the button is offered on the Main domain's card
+PASS  admin 390 could not be checked: nothing is looked up before the button is pressed
+PASS  admin 390 could not be checked: before a check the card has its general timing line
+PASS  admin 390 could not be checked: the button is at least 44 px tall on touch
+PASS  admin 390 could not be checked: one request, GET, the website's id only, no query
+PASS  admin 390 could not be checked: the time and where from
+PASS  admin 390 could not be checked: “not yet” right after a change is normal
+PASS  admin 390 could not be checked: the general timing line gives way to the check's, so it is said once
+PASS  admin 390 could not be checked: the live region says the result
+PASS  admin 390 could not be checked: each record line carries its own name's answer
+PASS  admin 390 could not be checked: example.com could not be checked: why (timeout), and the admin's step
+PASS  admin 390 could not be checked: example.com's Technical details are closed until asked for
+PASS  admin 390 could not be checked: example.com's Technical details say the lookup's own words, with the resolver
+PASS  admin 390 could not be checked: example.com's Technical details summary is at least 44 px tall on touch
+PASS  admin 390 could not be checked: www.example.com could not be checked: why (failed), and the admin's step
+PASS  admin 390 could not be checked: www.example.com's Technical details are closed until asked for
+PASS  admin 390 could not be checked: www.example.com's Technical details say the lookup's own words, with the resolver
+PASS  admin 390 could not be checked: www.example.com's Technical details summary is at least 44 px tall on touch
+PASS  admin 390 could not be checked: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 390 could not be checked: no horizontal scroll
+PASS  admin 390 could not be checked: nothing sticks out of the card sideways
+PASS  admin 390 could not be checked: every request had a stand-in answer
+PASS  admin 390 could not be checked: no request the route table refuses
+PASS  admin 390 too soon (429): the button is offered on the Main domain's card
+PASS  admin 390 too soon (429): nothing is looked up before the button is pressed
+PASS  admin 390 too soon (429): before a check the card has its general timing line
+PASS  admin 390 too soon (429): the button is at least 44 px tall on touch
+PASS  admin 390 too soon (429): one request, GET, the website's id only, no query
+PASS  admin 390 too soon (429): a second check at once is refused, said as what happened, why and how long to wait
+PASS  admin 390 too soon (429): it is announced at once (role=alert)
+PASS  admin 390 too soon (429): Technical details name the request and Retry-After
+PASS  admin 390 too soon (429): the last answer stays beside the records
+PASS  admin 390 too soon (429): no "ask your host" for a wait
+PASS  admin 390 too soon (429): no horizontal scroll
+PASS  admin 390 too soon (429): nothing sticks out of the card sideways
+PASS  admin 390 too soon (429): every request had a stand-in answer
+PASS  admin 390 too soon (429): no request the route table refuses
+PASS  admin 390 no public address: the card says why it cannot show the value
+PASS  admin 390 no public address: no "Check now"
+PASS  admin 390 no public address: nothing was looked up
+PASS  admin 390 no public address: every request had a stand-in answer
+PASS  admin 1440 all here: the button is offered on the Main domain's card
+PASS  admin 1440 all here: nothing is looked up before the button is pressed
+PASS  admin 1440 all here: before a check the card has its general timing line
+PASS  admin 1440 all here: while it checks the button says so, is not pressable and keeps focus
+PASS  admin 1440 all here: Enter on the button ran the check, and focus stays on it
+PASS  admin 1440 all here: one request, GET, the website's id only, no query
+PASS  admin 1440 all here: the time and where from
+PASS  admin 1440 all here: what this server sees, and that others may lag
+PASS  admin 1440 all here: the general timing line gives way to the check's, so it is said once
+PASS  admin 1440 all here: the live region says the result
+PASS  admin 1440 all here: each record line carries its own name's answer
+PASS  admin 1440 all here: example.com says "Points here"
+PASS  admin 1440 all here: www.example.com says "Points here"
+PASS  admin 1440 all here: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 1440 all here: no horizontal scroll
+PASS  admin 1440 all here: nothing sticks out of the card sideways
+PASS  admin 1440 all here: every request had a stand-in answer
+PASS  admin 1440 all here: no request the route table refuses
+PASS  admin 1440 one points elsewhere: the button is offered on the Main domain's card
+PASS  admin 1440 one points elsewhere: nothing is looked up before the button is pressed
+PASS  admin 1440 one points elsewhere: before a check the card has its general timing line
+PASS  admin 1440 one points elsewhere: one request, GET, the website's id only, no query
+PASS  admin 1440 one points elsewhere: the time and where from
+PASS  admin 1440 one points elsewhere: “not yet” right after a change is normal
+PASS  admin 1440 one points elsewhere: the general timing line gives way to the check's, so it is said once
+PASS  admin 1440 one points elsewhere: the live region says the result
+PASS  admin 1440 one points elsewhere: each record line carries its own name's answer
+PASS  admin 1440 one points elsewhere: example.com says "Points here"
+PASS  admin 1440 one points elsewhere: www.example.com says "Points somewhere else" with every address DNS gave
+PASS  admin 1440 one points elsewhere: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 1440 one points elsewhere: no horizontal scroll
+PASS  admin 1440 one points elsewhere: nothing sticks out of the card sideways
+PASS  admin 1440 one points elsewhere: every request had a stand-in answer
+PASS  admin 1440 one points elsewhere: no request the route table refuses
+PASS  admin 1440 partly here: the button is offered on the Main domain's card
+PASS  admin 1440 partly here: nothing is looked up before the button is pressed
+PASS  admin 1440 partly here: before a check the card has its general timing line
+PASS  admin 1440 partly here: one request, GET, the website's id only, no query
+PASS  admin 1440 partly here: the time and where from
+PASS  admin 1440 partly here: “not yet” right after a change is normal
+PASS  admin 1440 partly here: the general timing line gives way to the check's, so it is said once
+PASS  admin 1440 partly here: the live region says the result
+PASS  admin 1440 partly here: each record line carries its own name's answer
+PASS  admin 1440 partly here: example.com says it points here and somewhere else, with the addresses
+PASS  admin 1440 partly here: www.example.com says "Points here"
+PASS  admin 1440 partly here: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 1440 partly here: no horizontal scroll
+PASS  admin 1440 partly here: nothing sticks out of the card sideways
+PASS  admin 1440 partly here: every request had a stand-in answer
+PASS  admin 1440 partly here: no request the route table refuses
+PASS  admin 1440 no record yet: the button is offered on the Main domain's card
+PASS  admin 1440 no record yet: nothing is looked up before the button is pressed
+PASS  admin 1440 no record yet: before a check the card has its general timing line
+PASS  admin 1440 no record yet: one request, GET, the website's id only, no query
+PASS  admin 1440 no record yet: the time and where from
+PASS  admin 1440 no record yet: “not yet” right after a change is normal
+PASS  admin 1440 no record yet: the general timing line gives way to the check's, so it is said once
+PASS  admin 1440 no record yet: the live region says the result
+PASS  admin 1440 no record yet: each record line carries its own name's answer
+PASS  admin 1440 no record yet: example.com says "Points here"
+PASS  admin 1440 no record yet: www.example.com says "No record yet" and what to add
+PASS  admin 1440 no record yet: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 1440 no record yet: no horizontal scroll
+PASS  admin 1440 no record yet: nothing sticks out of the card sideways
+PASS  admin 1440 no record yet: every request had a stand-in answer
+PASS  admin 1440 no record yet: no request the route table refuses
+PASS  admin 1440 could not be checked: the button is offered on the Main domain's card
+PASS  admin 1440 could not be checked: nothing is looked up before the button is pressed
+PASS  admin 1440 could not be checked: before a check the card has its general timing line
+PASS  admin 1440 could not be checked: one request, GET, the website's id only, no query
+PASS  admin 1440 could not be checked: the time and where from
+PASS  admin 1440 could not be checked: “not yet” right after a change is normal
+PASS  admin 1440 could not be checked: the general timing line gives way to the check's, so it is said once
+PASS  admin 1440 could not be checked: the live region says the result
+PASS  admin 1440 could not be checked: each record line carries its own name's answer
+PASS  admin 1440 could not be checked: example.com could not be checked: why (timeout), and the admin's step
+PASS  admin 1440 could not be checked: example.com's Technical details are closed until asked for
+PASS  admin 1440 could not be checked: example.com's Technical details say the lookup's own words, with the resolver
+PASS  admin 1440 could not be checked: www.example.com could not be checked: why (failed), and the admin's step
+PASS  admin 1440 could not be checked: www.example.com's Technical details are closed until asked for
+PASS  admin 1440 could not be checked: www.example.com's Technical details say the lookup's own words, with the resolver
+PASS  admin 1440 could not be checked: the next Tab after a name's Copy is still its value's Copy
+PASS  admin 1440 could not be checked: no horizontal scroll
+PASS  admin 1440 could not be checked: nothing sticks out of the card sideways
+PASS  admin 1440 could not be checked: every request had a stand-in answer
+PASS  admin 1440 could not be checked: no request the route table refuses
+PASS  admin 1440 too soon (429): the button is offered on the Main domain's card
+PASS  admin 1440 too soon (429): nothing is looked up before the button is pressed
+PASS  admin 1440 too soon (429): before a check the card has its general timing line
+PASS  admin 1440 too soon (429): one request, GET, the website's id only, no query
+PASS  admin 1440 too soon (429): a second check at once is refused, said as what happened, why and how long to wait
+PASS  admin 1440 too soon (429): it is announced at once (role=alert)
+PASS  admin 1440 too soon (429): Technical details name the request and Retry-After
+PASS  admin 1440 too soon (429): the last answer stays beside the records
+PASS  admin 1440 too soon (429): no "ask your host" for a wait
+PASS  admin 1440 too soon (429): no horizontal scroll
+PASS  admin 1440 too soon (429): nothing sticks out of the card sideways
+PASS  admin 1440 too soon (429): every request had a stand-in answer
+PASS  admin 1440 too soon (429): no request the route table refuses
+PASS  admin 1440 no public address: the card says why it cannot show the value
+PASS  admin 1440 no public address: no "Check now"
+PASS  admin 1440 no public address: nothing was looked up
+PASS  admin 1440 no public address: every request had a stand-in answer
+PASS  customer 390 all here: the button is offered on the Main domain's card
+PASS  customer 390 all here: nothing is looked up before the button is pressed
+PASS  customer 390 all here: before a check the card has its general timing line
+PASS  customer 390 all here: the button is at least 44 px tall on touch
+PASS  customer 390 all here: while it checks the button says so, is not pressable and keeps focus
+PASS  customer 390 all here: Enter on the button ran the check, and focus stays on it
+PASS  customer 390 all here: one request, GET, the website's id only, no query
+PASS  customer 390 all here: the time and where from
+PASS  customer 390 all here: what this server sees, and that others may lag
+PASS  customer 390 all here: the general timing line gives way to the check's, so it is said once
+PASS  customer 390 all here: the live region says the result
+PASS  customer 390 all here: each record line carries its own name's answer
+PASS  customer 390 all here: example.com says "Points here"
+PASS  customer 390 all here: www.example.com says "Points here"
+PASS  customer 390 all here: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 390 all here: no horizontal scroll
+PASS  customer 390 all here: nothing sticks out of the card sideways
+PASS  customer 390 all here: every request had a stand-in answer
+PASS  customer 390 all here: no request the route table refuses
+PASS  customer 390 one points elsewhere: the button is offered on the Main domain's card
+PASS  customer 390 one points elsewhere: nothing is looked up before the button is pressed
+PASS  customer 390 one points elsewhere: before a check the card has its general timing line
+PASS  customer 390 one points elsewhere: the button is at least 44 px tall on touch
+PASS  customer 390 one points elsewhere: one request, GET, the website's id only, no query
+PASS  customer 390 one points elsewhere: the time and where from
+PASS  customer 390 one points elsewhere: “not yet” right after a change is normal
+PASS  customer 390 one points elsewhere: the general timing line gives way to the check's, so it is said once
+PASS  customer 390 one points elsewhere: the live region says the result
+PASS  customer 390 one points elsewhere: each record line carries its own name's answer
+PASS  customer 390 one points elsewhere: example.com says "Points here"
+PASS  customer 390 one points elsewhere: www.example.com says "Points somewhere else" with every address DNS gave
+PASS  customer 390 one points elsewhere: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 390 one points elsewhere: no horizontal scroll
+PASS  customer 390 one points elsewhere: nothing sticks out of the card sideways
+PASS  customer 390 one points elsewhere: every request had a stand-in answer
+PASS  customer 390 one points elsewhere: no request the route table refuses
+PASS  customer 390 partly here: the button is offered on the Main domain's card
+PASS  customer 390 partly here: nothing is looked up before the button is pressed
+PASS  customer 390 partly here: before a check the card has its general timing line
+PASS  customer 390 partly here: the button is at least 44 px tall on touch
+PASS  customer 390 partly here: one request, GET, the website's id only, no query
+PASS  customer 390 partly here: the time and where from
+PASS  customer 390 partly here: “not yet” right after a change is normal
+PASS  customer 390 partly here: the general timing line gives way to the check's, so it is said once
+PASS  customer 390 partly here: the live region says the result
+PASS  customer 390 partly here: each record line carries its own name's answer
+PASS  customer 390 partly here: example.com says it points here and somewhere else, with the addresses
+PASS  customer 390 partly here: www.example.com says "Points here"
+PASS  customer 390 partly here: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 390 partly here: no horizontal scroll
+PASS  customer 390 partly here: nothing sticks out of the card sideways
+PASS  customer 390 partly here: every request had a stand-in answer
+PASS  customer 390 partly here: no request the route table refuses
+PASS  customer 390 no record yet: the button is offered on the Main domain's card
+PASS  customer 390 no record yet: nothing is looked up before the button is pressed
+PASS  customer 390 no record yet: before a check the card has its general timing line
+PASS  customer 390 no record yet: the button is at least 44 px tall on touch
+PASS  customer 390 no record yet: one request, GET, the website's id only, no query
+PASS  customer 390 no record yet: the time and where from
+PASS  customer 390 no record yet: “not yet” right after a change is normal
+PASS  customer 390 no record yet: the general timing line gives way to the check's, so it is said once
+PASS  customer 390 no record yet: the live region says the result
+PASS  customer 390 no record yet: each record line carries its own name's answer
+PASS  customer 390 no record yet: example.com says "Points here"
+PASS  customer 390 no record yet: www.example.com says "No record yet" and what to add
+PASS  customer 390 no record yet: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 390 no record yet: no horizontal scroll
+PASS  customer 390 no record yet: nothing sticks out of the card sideways
+PASS  customer 390 no record yet: every request had a stand-in answer
+PASS  customer 390 no record yet: no request the route table refuses
+PASS  customer 390 could not be checked: the button is offered on the Main domain's card
+PASS  customer 390 could not be checked: nothing is looked up before the button is pressed
+PASS  customer 390 could not be checked: before a check the card has its general timing line
+PASS  customer 390 could not be checked: the button is at least 44 px tall on touch
+PASS  customer 390 could not be checked: one request, GET, the website's id only, no query
+PASS  customer 390 could not be checked: the time and where from
+PASS  customer 390 could not be checked: “not yet” right after a change is normal
+PASS  customer 390 could not be checked: the general timing line gives way to the check's, so it is said once
+PASS  customer 390 could not be checked: the live region says the result
+PASS  customer 390 could not be checked: each record line carries its own name's answer
+PASS  customer 390 could not be checked: example.com could not be checked: why (timeout), and who to ask, by name
+PASS  customer 390 could not be checked: example.com's Technical details are closed until asked for
+PASS  customer 390 could not be checked: example.com's Technical details say the lookup's own words, without the resolver
+PASS  customer 390 could not be checked: example.com's Technical details summary is at least 44 px tall on touch
+PASS  customer 390 could not be checked: www.example.com could not be checked: why (failed), and who to ask, by name
+PASS  customer 390 could not be checked: www.example.com's Technical details are closed until asked for
+PASS  customer 390 could not be checked: www.example.com's Technical details say the lookup's own words, without the resolver
+PASS  customer 390 could not be checked: www.example.com's Technical details summary is at least 44 px tall on touch
+PASS  customer 390 could not be checked: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 390 could not be checked: no horizontal scroll
+PASS  customer 390 could not be checked: nothing sticks out of the card sideways
+PASS  customer 390 could not be checked: every request had a stand-in answer
+PASS  customer 390 could not be checked: no request the route table refuses
+PASS  customer 390 too soon (429): the button is offered on the Main domain's card
+PASS  customer 390 too soon (429): nothing is looked up before the button is pressed
+PASS  customer 390 too soon (429): before a check the card has its general timing line
+PASS  customer 390 too soon (429): the button is at least 44 px tall on touch
+PASS  customer 390 too soon (429): one request, GET, the website's id only, no query
+PASS  customer 390 too soon (429): a second check at once is refused, said as what happened, why and how long to wait
+PASS  customer 390 too soon (429): it is announced at once (role=alert)
+PASS  customer 390 too soon (429): Technical details name the request and Retry-After
+PASS  customer 390 too soon (429): the last answer stays beside the records
+PASS  customer 390 too soon (429): no "ask your host" for a wait
+PASS  customer 390 too soon (429): no horizontal scroll
+PASS  customer 390 too soon (429): nothing sticks out of the card sideways
+PASS  customer 390 too soon (429): every request had a stand-in answer
+PASS  customer 390 too soon (429): no request the route table refuses
+PASS  customer 390 no public address: the card says why it cannot show the value
+PASS  customer 390 no public address: no "Check now"
+PASS  customer 390 no public address: nothing was looked up
+PASS  customer 390 no public address: every request had a stand-in answer
+PASS  customer 1440 all here: the button is offered on the Main domain's card
+PASS  customer 1440 all here: nothing is looked up before the button is pressed
+PASS  customer 1440 all here: before a check the card has its general timing line
+PASS  customer 1440 all here: while it checks the button says so, is not pressable and keeps focus
+PASS  customer 1440 all here: Enter on the button ran the check, and focus stays on it
+PASS  customer 1440 all here: one request, GET, the website's id only, no query
+PASS  customer 1440 all here: the time and where from
+PASS  customer 1440 all here: what this server sees, and that others may lag
+PASS  customer 1440 all here: the general timing line gives way to the check's, so it is said once
+PASS  customer 1440 all here: the live region says the result
+PASS  customer 1440 all here: each record line carries its own name's answer
+PASS  customer 1440 all here: example.com says "Points here"
+PASS  customer 1440 all here: www.example.com says "Points here"
+PASS  customer 1440 all here: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 1440 all here: no horizontal scroll
+PASS  customer 1440 all here: nothing sticks out of the card sideways
+PASS  customer 1440 all here: every request had a stand-in answer
+PASS  customer 1440 all here: no request the route table refuses
+PASS  customer 1440 one points elsewhere: the button is offered on the Main domain's card
+PASS  customer 1440 one points elsewhere: nothing is looked up before the button is pressed
+PASS  customer 1440 one points elsewhere: before a check the card has its general timing line
+PASS  customer 1440 one points elsewhere: one request, GET, the website's id only, no query
+PASS  customer 1440 one points elsewhere: the time and where from
+PASS  customer 1440 one points elsewhere: “not yet” right after a change is normal
+PASS  customer 1440 one points elsewhere: the general timing line gives way to the check's, so it is said once
+PASS  customer 1440 one points elsewhere: the live region says the result
+PASS  customer 1440 one points elsewhere: each record line carries its own name's answer
+PASS  customer 1440 one points elsewhere: example.com says "Points here"
+PASS  customer 1440 one points elsewhere: www.example.com says "Points somewhere else" with every address DNS gave
+PASS  customer 1440 one points elsewhere: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 1440 one points elsewhere: no horizontal scroll
+PASS  customer 1440 one points elsewhere: nothing sticks out of the card sideways
+PASS  customer 1440 one points elsewhere: every request had a stand-in answer
+PASS  customer 1440 one points elsewhere: no request the route table refuses
+PASS  customer 1440 partly here: the button is offered on the Main domain's card
+PASS  customer 1440 partly here: nothing is looked up before the button is pressed
+PASS  customer 1440 partly here: before a check the card has its general timing line
+PASS  customer 1440 partly here: one request, GET, the website's id only, no query
+PASS  customer 1440 partly here: the time and where from
+PASS  customer 1440 partly here: “not yet” right after a change is normal
+PASS  customer 1440 partly here: the general timing line gives way to the check's, so it is said once
+PASS  customer 1440 partly here: the live region says the result
+PASS  customer 1440 partly here: each record line carries its own name's answer
+PASS  customer 1440 partly here: example.com says it points here and somewhere else, with the addresses
+PASS  customer 1440 partly here: www.example.com says "Points here"
+PASS  customer 1440 partly here: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 1440 partly here: no horizontal scroll
+PASS  customer 1440 partly here: nothing sticks out of the card sideways
+PASS  customer 1440 partly here: every request had a stand-in answer
+PASS  customer 1440 partly here: no request the route table refuses
+PASS  customer 1440 no record yet: the button is offered on the Main domain's card
+PASS  customer 1440 no record yet: nothing is looked up before the button is pressed
+PASS  customer 1440 no record yet: before a check the card has its general timing line
+PASS  customer 1440 no record yet: one request, GET, the website's id only, no query
+PASS  customer 1440 no record yet: the time and where from
+PASS  customer 1440 no record yet: “not yet” right after a change is normal
+PASS  customer 1440 no record yet: the general timing line gives way to the check's, so it is said once
+PASS  customer 1440 no record yet: the live region says the result
+PASS  customer 1440 no record yet: each record line carries its own name's answer
+PASS  customer 1440 no record yet: example.com says "Points here"
+PASS  customer 1440 no record yet: www.example.com says "No record yet" and what to add
+PASS  customer 1440 no record yet: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 1440 no record yet: no horizontal scroll
+PASS  customer 1440 no record yet: nothing sticks out of the card sideways
+PASS  customer 1440 no record yet: every request had a stand-in answer
+PASS  customer 1440 no record yet: no request the route table refuses
+PASS  customer 1440 could not be checked: the button is offered on the Main domain's card
+PASS  customer 1440 could not be checked: nothing is looked up before the button is pressed
+PASS  customer 1440 could not be checked: before a check the card has its general timing line
+PASS  customer 1440 could not be checked: one request, GET, the website's id only, no query
+PASS  customer 1440 could not be checked: the time and where from
+PASS  customer 1440 could not be checked: “not yet” right after a change is normal
+PASS  customer 1440 could not be checked: the general timing line gives way to the check's, so it is said once
+PASS  customer 1440 could not be checked: the live region says the result
+PASS  customer 1440 could not be checked: each record line carries its own name's answer
+PASS  customer 1440 could not be checked: example.com could not be checked: why (timeout), and who to ask, by name
+PASS  customer 1440 could not be checked: example.com's Technical details are closed until asked for
+PASS  customer 1440 could not be checked: example.com's Technical details say the lookup's own words, without the resolver
+PASS  customer 1440 could not be checked: www.example.com could not be checked: why (failed), and who to ask, by name
+PASS  customer 1440 could not be checked: www.example.com's Technical details are closed until asked for
+PASS  customer 1440 could not be checked: www.example.com's Technical details say the lookup's own words, without the resolver
+PASS  customer 1440 could not be checked: the next Tab after a name's Copy is still its value's Copy
+PASS  customer 1440 could not be checked: no horizontal scroll
+PASS  customer 1440 could not be checked: nothing sticks out of the card sideways
+PASS  customer 1440 could not be checked: every request had a stand-in answer
+PASS  customer 1440 could not be checked: no request the route table refuses
+PASS  customer 1440 too soon (429): the button is offered on the Main domain's card
+PASS  customer 1440 too soon (429): nothing is looked up before the button is pressed
+PASS  customer 1440 too soon (429): before a check the card has its general timing line
+PASS  customer 1440 too soon (429): one request, GET, the website's id only, no query
+PASS  customer 1440 too soon (429): a second check at once is refused, said as what happened, why and how long to wait
+PASS  customer 1440 too soon (429): it is announced at once (role=alert)
+PASS  customer 1440 too soon (429): Technical details name the request and Retry-After
+PASS  customer 1440 too soon (429): the last answer stays beside the records
+PASS  customer 1440 too soon (429): no "ask your host" for a wait
+PASS  customer 1440 too soon (429): no horizontal scroll
+PASS  customer 1440 too soon (429): nothing sticks out of the card sideways
+PASS  customer 1440 too soon (429): every request had a stand-in answer
+PASS  customer 1440 too soon (429): no request the route table refuses
+PASS  customer 1440 no public address: the card says why it cannot show the value
+PASS  customer 1440 no public address: no "Check now"
+PASS  customer 1440 no public address: nothing was looked up
+PASS  customer 1440 no public address: every request had a stand-in answer
+PASS  customer 390 route refused: the card shows the records with the address
+PASS  customer 390 route refused: no "Check now" for a login the route table refuses
+PASS  customer 390 route refused: nothing was asked
+OBSERVED  customer 390 another customer's website: the page shows its problem as websites-problem
+PASS  customer 390 another customer's website: the website is not found, said plainly
+PASS  customer 390 another customer's website: no card and no "Check now"
+PASS  customer 390 another customer's website: nothing was looked up
+PASS  customer 1440 route refused: the card shows the records with the address
+PASS  customer 1440 route refused: no "Check now" for a login the route table refuses
+PASS  customer 1440 route refused: nothing was asked
+OBSERVED  customer 1440 another customer's website: the page shows its problem as websites-problem
+PASS  customer 1440 another customer's website: the website is not found, said plainly
+PASS  customer 1440 another customer's website: no card and no "Check now"
+PASS  customer 1440 another customer's website: nothing was looked up
+PASS  no page errors or unexpected console errors
+442 PASS, 0 FAIL; 33 screenshots in <scratch>/final/dns-check

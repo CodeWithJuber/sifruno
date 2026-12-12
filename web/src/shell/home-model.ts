@@ -4,13 +4,17 @@ import type { AlertsState, FindingImpact } from "../lib/alerts-api";
 import type { CustomerLogin } from "../lib/customers-api";
 import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-started";
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
-import { siteTab } from "../lib/site-page";
+import { backUpStep, daysNote } from "../lib/backup-status";
+import { certificatesOffCause, certificatesOffContact, certificatesOffOn, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
+import { formatWhen } from "../lib/site-backups-api";
+import { awaitsFirstNightly, backupDaysOld, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
-import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan } from "../lib/your-host";
+import { backupNote, noBackupRecord } from "../lib/website-view";
+import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
 import type { ToolGridSite } from "./tools";
@@ -57,7 +61,8 @@ export interface Attention {
 // The order of "Needs attention": what stops visitors reaching a website
 // first (a website that needs repair, an expired certificate), then what
 // loses data or stops it being kept (no backups, a failed backup or
-// restore test, a disk about to fill, a website out of disk space), then a
+// restore test, a disk about to fill, a website out of disk space, a
+// website not backed up for over 2 days or not yet), then a
 // setup or move that failed, then what needs a look soon (a disk or a
 // website getting full, a certificate not renewed, a website with none, an
 // API token or a setup link that ends or ended). Within each, problems
@@ -182,6 +187,42 @@ export function certificateOf(site: Pick<Website, "https">, now: Date): { state:
   return { state: "valid", until };
 }
 
+// A certificate not renewed (certificateOf, state "ending"), in the words
+// of the website's Domains and SSL tab (renewalNotice in dns-help.ts): its
+// cause, and what follows. certificatesOff: certificates are not set up on
+// this server, as the list shows it (certificatesOffOn: any website's alias
+// with https "off"; the setting is the server's, so one website tells it
+// for all; where none has such an alias, Home cannot tell). Otherwise the
+// list says whether the website's folder was changed, so that cause is
+// named; otherwise the notice's own: the panel does not show why, and DNS
+// is the most common cause. Home lists it only for a website that runs.
+function notRenewed(site: Website, until: Date, now: Date, admin: boolean, certificatesOff: boolean, hostName?: string) {
+  return renewalNotice({ domain: site.domain, day: day(until.toISOString()), daysLeft: Math.ceil((until.getTime() - now.getTime()) / dayMs), copied: site.https.source === "copied",
+    canCheck: false, address: { state: "unknown" }, admin, hostName, certificatesOff, folderChanged: site.site_folder_changed, state: site.state });
+}
+
+// A website's last backup as the list carries it (last_backup, the panel's
+// own record), by the rule of the website's Overview and the Backups page:
+// old, when it succeeded more than recentBackupHours ago (backupDaysOld, in
+// whole days); none, when the panel has no record of one and a nightly
+// backup should have taken it or none is sure to come (not
+// awaitsFirstNightly: the server's waits_first_nightly in the Websites
+// list, which both Homes read; from a server older than it, made more than
+// recentBackupHours ago). A failed one has its own item. Only a
+// website the nightly backup takes, active or suspended (TakesNightly in
+// internal/sitebackups/manager.go; the list carries no nightly flag): one
+// whose hosting account needs a check is skipped at night and refused by
+// Back up now (backupReadySite in internal/api/backups.go), and has its
+// own item; a partly deleted one has nothing to back up.
+export function backupAge(site: Website, now: Date): { state: "old"; days: number; when: string } | { state: "none" } | undefined {
+  if (site.state !== "active" && site.state !== "suspended") return undefined;
+  const last = site.last_backup;
+  if (!last) return awaitsFirstNightly(site.waits_first_nightly, site.created_at, now) ? undefined : { state: "none" };
+  if (last.status !== "succeeded") return undefined;
+  const days = backupDaysOld(Date.parse(last.finished_at), now);
+  return days === undefined ? undefined : { state: "old", days, when: formatWhen(last.finished_at) };
+}
+
 export function siteState(state: string): { tone: Tone; word: string } {
   if (state === "active") return { tone: "success", word: "Running" };
   if (state === "suspended") return { tone: "warning", word: "Suspended" };
@@ -304,7 +345,17 @@ export function homeModel(input: HomeInput): HomeModel {
     add({ id: `site-${site.account_id}`, tone: "danger", impact: "visitors", title: `${site.domain} ${siteState(site.state).word.toLowerCase()}`, detail: "Its page says what to do.", action: { label: "Open it", to: sitePage(site) } });
   }
   for (const c of expired) add({ id: `cert-${c.site.account_id}`, tone: "danger", impact: "visitors", title: `${c.site.domain}: certificate expired`, detail: `Ended ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
-  for (const c of ending) add({ id: `cert-${c.site.account_id}`, tone: "warning", impact: "soon", title: `${c.site.domain}: certificate not renewed`, detail: `Ends ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
+  // A certificate not renewed: why, as its Domains and SSL tab says it.
+  // Certificates not set up: the step, with Domains and SSL, which shows
+  // the installer's command. A changed folder is fixed on the website's
+  // Settings tab; otherwise the domain is checked on Domains and SSL.
+  const certificatesOff = certificatesOffOn(sites);
+  for (const c of ending) {
+    const notice = notRenewed(c.site, c.until!, now, true, certificatesOff);
+    const folder = notice.why === "folder-changed";
+    const ends = `Ends ${day(c.until!.toISOString())}. ${plain(notice.cause)}`;
+    add({ id: `cert-${c.site.account_id}`, tone: "warning", impact: "soon", title: `${c.site.domain}: certificate not renewed`, detail: notice.why === "dns" ? `${ends} ${renewalRetry}` : `${ends} ${plain(notice.next)}`, action: folder ? { label: `Open ${siteTab("settings").label}`, to: sitePage(c.site, "settings") } : { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
+  }
   const disks = input.server?.storage.available ? input.server.storage.disks : [];
   disks.forEach((d, index) => {
     if (!d.available || d.used_percent === null || d.used_percent < diskWarnPercent) return;
@@ -328,6 +379,25 @@ export function homeModel(input: HomeInput): HomeModel {
   }
   if (storage && !storage.configured && sites.length) add({ id: "backups-off", tone: "danger", impact: "data", title: "No website is backed up", detail: "Backup storage is not set up.", action: { label: "Set up backups", to: "/server/backups" } });
   if (drill && !drill.passed) add({ id: "drill-failed", tone: "danger", impact: "data", title: `Restore test failed on ${drill.domain || "a website"}`, detail: day(drill.checked_at), action: { label: "Open Backups", to: "/server/backups" } });
+  // Websites not backed up for over 2 days, and never backed up, as the
+  // Backups page names them (backup-status.ts), while backup storage is set
+  // up (without it, "No website is backed up" says it of all of them). One
+  // website: its Backups tab, where it is backed up; several: the Backups
+  // page, which names each with a link.
+  if (storage?.configured) {
+    const ages = sites.flatMap((site) => { const age = backupAge(site, now); return age ? [{ site, age }] : []; });
+    const old = ages.flatMap(({ site, age }) => age.state === "old" ? [{ site, ...age }] : []);
+    const never = ages.filter(({ age }) => age.state === "none").map(({ site }) => site);
+    const one = (site: Website) => ({ label: "Open its Backups tab", to: sitePage(site, "backups") });
+    if (old.length) add({ id: "backup-old", tone: "warning", impact: "data",
+      title: old.length === 1 ? `${old[0].site.domain}: ${notBackedUpFor}` : `${old.length} websites ${notBackedUpFor}`,
+      detail: old.length === 1 ? `${lastBackupAge(old[0].days, old[0].when)} ${backUpStep(1)}` : `${nameList(old.map((o) => `${o.site.domain}${daysNote(o.days)}`))}. ${backUpStep(old.length)}`,
+      action: old.length === 1 ? one(old[0].site) : { label: "Open Backups", to: "/server/backups" } });
+    if (never.length) add({ id: "backup-never", tone: "warning", impact: "data",
+      title: never.length === 1 ? `${never[0].domain}: no backup yet` : `${never.length} websites have no backup yet`,
+      detail: never.length === 1 ? `${noBackupRecord} ${backUpStep(1)}` : `${nameList(never.map((site) => site.domain))}. ${backUpStep(never.length)}`,
+      action: never.length === 1 ? one(never[0]) : { label: "Open Backups", to: "/server/backups" } });
+  }
   const none = certs.filter((c) => c.state === "none").map((c) => c.site);
   if (none.length) add({ id: "no-certificate", tone: "warning", impact: "soon", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
     detail: "It comes once the domain points here.", action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
@@ -402,9 +472,11 @@ export function homeModel(input: HomeInput): HomeModel {
 // What Home shows a customer's login, and an admin viewing as one: its own
 // websites with a link straight to each job, what needs attention on them
 // and who can act, their disk space and traffic, and who to ask. All of it
-// comes from the website list (GET /api/v1/websites/sites), the one read a
-// customer's Home makes. Nothing here names the server, another customer, or
-// a screen a customer cannot open: where only the host can act, it says so.
+// comes from the one answer of the website list (GET /api/v1/websites/sites),
+// a failed, old or missing backup included: each entry carries its last
+// backup from the panel's own record, so Home reads no website's backups.
+// Nothing here names the server, another customer, or a screen a customer
+// cannot open: where only the host can act, it says so.
 
 export type CustomerJob = "files" | "databases" | "backups" | "domains";
 const customerJobs: readonly CustomerJob[] = ["files", "databases", "backups", "domains"];
@@ -504,6 +576,8 @@ export interface CustomerHomeModel {
   // The one filled button: the first thing the customer can do itself.
   primary?: { label: string; to: string; source: "attention" | "website" };
   help: string;
+  // "Nothing needs attention": the list answered and nothing is listed.
+  allClear: boolean;
 }
 
 // The empty state: said as it is, with no "New website" (only the host makes one).
@@ -517,6 +591,11 @@ export const customerNoWebsites = customerNoWebsitesFor();
 // same as on a website's Overview (DiskMeter in SiteTools.tsx).
 export const quotaWarnPercent = 80;
 export const quotaBadPercent = 90;
+
+// The ranks of a customer's Needs attention: 0 the website's state, 1 what is
+// broken or at risk now, 2 what needs a look soon. A website with nothing
+// listed sorts after them all.
+const attentionRanks = 3;
 
 // A website's state in a customer's words.
 export function customerSiteState(state: string): { tone: Tone; word: string } {
@@ -572,7 +651,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const problem = input.problem ? customerProblem(input.problem, host) : undefined;
   const who = input.username ? ` Your username is ${input.username}.` : "";
   if (!websites) {
-    return { view: problem ? "unread" : "loading", ...(problem ? { problem } : {}), stale: false, sites: [], attention: [], usage: [], help: `Need help? ${contactYourHost}${who}` };
+    return { view: problem ? "unread" : "loading", ...(problem ? { problem } : {}), stale: false, sites: [], attention: [], usage: [], help: `Need help? ${contactYourHost}${who}`, allClear: false };
   }
 
   const open = (id: CustomerJob | "overview") => siteTab(id).needs.every(input.can);
@@ -580,10 +659,113 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const overview = open("overview");
   const link = (site: Website, job: CustomerJob) => jobs.includes(job) && site.state !== "partly_deleted" ? sitePage(site, siteTab(job).segment) : undefined;
 
-  // The websites, the ones with a problem first.
+  // The websites by state, the ones with a problem first, then by name.
   const order = { danger: 0, warning: 1, neutral: 2, info: 2, success: 3 };
   const sorted = [...websites].sort((a, b) => order[customerSiteState(a.state).tone] - order[customerSiteState(b.state).tone] || a.domain.localeCompare(b.domain));
-  const sites: CustomerSite[] = sorted.map((site) => {
+
+  // What needs attention, each with what it means and what to do. The
+  // website's state leads (it decides whether visitors reach it at all),
+  // then what is broken or at risk now, then what needs a look soon.
+  const ranked: { rank: number; site: string; item: CustomerAttention }[] = [];
+  // Certificates not set up on the server, as the list shows it (notRenewed).
+  const certificatesOff = certificatesOffOn(websites);
+  const add = (rank: number, site: Website, item: CustomerAttention) => ranked.push({ rank, site: site.account_id, item });
+  const openTab = (site: Website, job: CustomerJob) => { const to = link(site, job); return to ? { action: { label: `Open ${siteTab(job).label}`, to } } : {}; };
+  for (const site of sorted) {
+    const name = site.domain;
+    if (site.state === "suspended") {
+      add(0, site, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host), ...(site.suspension?.reason ? { reason: site.suspension.reason } : {}) });
+    } else if (site.state === "recovery_required") {
+      add(0, site, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website", host)} ${contactYourHost}` });
+    } else if (site.state === "partly_deleted") {
+      add(0, site, { id: `deleted-${site.account_id}`, tone: "danger", title: `${name} is partly deleted`, detail: "Its hosting account is gone, and its database is still there.", next: onlyYourHostCan("finish deleting this website", host) });
+      continue;
+    } else if (site.state !== "active") {
+      add(0, site, { id: `state-${site.account_id}`, tone: "warning", title: `${name} has a state the panel does not know`, detail: "The panel cannot tell whether visitors reach the website.", next: contactYourHost });
+    }
+    if (site.state === "active" && site.site_folder_changed) {
+      // The file manager does not rename or replace public_html, so no link to Files.
+      add(1, site, { id: `folder-${site.account_id}`, tone: "danger", title: `${name}: the website's folder was changed`, detail: "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.",
+        next: `Put public_html back as it was. If you cannot, contact ${yourHost}.` });
+    }
+    if (site.state === "active") {
+      const certificate = certificateOf(site, now);
+      const renews = `The panel asks for a new certificate every few hours. If none comes within a day, contact ${yourHost}.`;
+      const check = link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${renews}` : contactYourHost;
+      if (certificate.state === "expired") {
+        add(1, site, { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`, next: check, ...openTab(site, "domains") });
+      } else if (certificate.state === "ending") {
+        // Why, as its Domains and SSL tab says it, said of "your website"
+        // where the tab says "this server": Home names no server.
+        // Certificates not set up, and a changed folder: its host acts, so
+        // there is no link (Files does not change public_html itself, as the
+        // folder's own item says). Otherwise the domain is checked on
+        // Domains and SSL.
+        const notice = notRenewed(site, certificate.until!, now, false, certificatesOff, host);
+        const title = `${name}: certificate not renewed`;
+        const ends = `It ends ${day(certificate.until!.toISOString())}.`;
+        if (notice.why === "certificates-off") {
+          const here = "your website's server";
+          const contact = certificatesOffContact(host, here);
+          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${certificatesOffCause(here)}`, next: `${contact[0].toUpperCase()}${contact.slice(1)}` });
+        } else if (notice.why === "folder-changed") {
+          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(notice.cause)}`, next: `${plain(notice.next)} ${notice.after}` });
+        } else {
+          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(renewalCause(name, site.https.source === "copied", "your website"))}`,
+            next: link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${notice.after}` : contactYourHost, ...openTab(site, "domains") });
+        }
+      } else if (certificate.state === "none") {
+        add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: "Visitors cannot open the website over https:// without a security warning.",
+          next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. A certificate then comes by itself; if none comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+      }
+    }
+    if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {
+      const disk = diskUse(site.usage);
+      const bad = disk.full || quotaShare(site.usage) >= quotaBadPercent;
+      const more = onlyYourHostCan("give this website more disk space", host);
+      add(bad ? 1 : 2, site, { id: `disk-${site.account_id}`, tone: bad ? "danger" : "warning",
+        title: disk.full ? `${name} has used all of its disk space` : `${name} has used ${disk.percent}% of its disk space`,
+        detail: `${disk.used} of ${disk.limit}. ${disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`,
+        next: link(site, "files") ? `Delete files you do not need. ${more}` : `${more} ${contactYourHost}`, ...openTab(site, "files") });
+    }
+    // The last backup failed, as its page's header says. The website itself
+    // is not affected, but the newest backup to go back to is older. A
+    // customer cannot back up itself: the nightly backup tries again, and
+    // its host can act. The list says nothing of the backups kept, so
+    // neither does this: its Backups tab lists them.
+    const failed = site.last_backup ? backupNote({ last_backup: site.last_backup }, yourHost).failed : undefined;
+    if (failed) {
+      add(1, site, { id: `backup-${site.account_id}`, tone: "danger", title: `${name}: the last backup failed`,
+        detail: serverWordsForCustomer(failed.detail, host), next: failed.next, ...openTab(site, "backups") });
+    }
+    // Not backed up for over 2 days, or no record of a backup, by the rule
+    // and in the words of its Overview (backupAge). Only its host can back
+    // it up now. The list's record says nothing of the backups kept, so for
+    // one with no record the customer looks on its Backups tab, which lists
+    // them, and contacts its host when none is listed. Whether a website
+    // with no record waits for its first nightly backup is the list's own
+    // waits_first_nightly, as on the admin's Home.
+    const age = backupAge(site, now);
+    if (age?.state === "old") {
+      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: `${name}: ${notBackedUpFor}`, detail: lastBackupAge(age.days, age.when),
+        next: `${onlyYourHostCan("run a backup now", host)} ${contactYourHost}`, ...openTab(site, "backups") });
+    } else if (age?.state === "none") {
+      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: `${name}: no backup yet`, detail: noBackupRecord,
+        next: link(site, "backups") ? `Check its Backups tab. If no backup is listed there, contact ${yourHost}.` : `Ask ${yourHost} whether it is backed up.`, ...openTab(site, "backups") });
+    }
+  }
+
+  // The websites in the order of what needs attention: the website the
+  // first items are about comes first (so it is the one the tools open
+  // until the customer picks another), then the rest by state and name.
+  const none = attentionRanks;
+  const worst = new Map<string, number>();
+  for (const r of ranked) worst.set(r.site, Math.min(worst.get(r.site) ?? none, r.rank));
+  const byAttention = [...sorted].sort((a, b) => (worst.get(a.account_id) ?? none) - (worst.get(b.account_id) ?? none));
+  const place = new Map(byAttention.map((site, index) => [site.account_id, index]));
+  const attention = ranked.map((r, index) => ({ ...r, index })).sort((a, b) => a.rank - b.rank || place.get(a.site)! - place.get(b.site)! || a.index - b.index).map((r) => r.item);
+
+  const sites: CustomerSite[] = byAttention.map((site) => {
     const running = site.state === "active";
     return {
       id: site.account_id, domain: site.domain, kind: site.kind === "php" ? "PHP" : "WordPress", state: customerSiteState(site.state),
@@ -598,56 +780,8 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
     };
   });
 
-  // What needs attention, each with what it means and what to do. The
-  // website's state leads (it decides whether visitors reach it at all),
-  // then what is broken or at risk now, then what needs a look soon.
-  const ranked: { rank: number; item: CustomerAttention }[] = [];
-  const add = (rank: number, item: CustomerAttention) => ranked.push({ rank, item });
-  const openTab = (site: Website, job: CustomerJob) => { const to = link(site, job); return to ? { action: { label: `Open ${siteTab(job).label}`, to } } : {}; };
-  for (const site of sorted) {
-    const name = site.domain;
-    if (site.state === "suspended") {
-      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host), ...(site.suspension?.reason ? { reason: site.suspension.reason } : {}) });
-    } else if (site.state === "recovery_required") {
-      add(0, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website", host)} ${contactYourHost}` });
-    } else if (site.state === "partly_deleted") {
-      add(0, { id: `deleted-${site.account_id}`, tone: "danger", title: `${name} is partly deleted`, detail: "Its hosting account is gone, and its database is still there.", next: onlyYourHostCan("finish deleting this website", host) });
-      continue;
-    } else if (site.state !== "active") {
-      add(0, { id: `state-${site.account_id}`, tone: "warning", title: `${name} has a state the panel does not know`, detail: "The panel cannot tell whether visitors reach the website.", next: contactYourHost });
-    }
-    if (site.state === "active" && site.site_folder_changed) {
-      // The file manager does not rename or replace public_html, so no link to Files.
-      add(1, { id: `folder-${site.account_id}`, tone: "danger", title: `${name}: the website's folder was changed`, detail: "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.",
-        next: `Put public_html back as it was. If you cannot, contact ${yourHost}.` });
-    }
-    if (site.state === "active") {
-      const certificate = certificateOf(site, now);
-      const renews = `The panel asks for a new certificate every few hours. If none comes within a day, contact ${yourHost}.`;
-      const check = link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${renews}` : contactYourHost;
-      if (certificate.state === "expired") {
-        add(1, { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`, next: check, ...openTab(site, "domains") });
-      } else if (certificate.state === "ending") {
-        add(2, { id: `cert-${site.account_id}`, tone: "warning", title: `${name}: certificate not renewed`, detail: `It ends ${day(certificate.until!.toISOString())}. The panel normally renews it a month before.`, next: check, ...openTab(site, "domains") });
-      } else if (certificate.state === "none") {
-        add(2, { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: "Visitors cannot open the website over https:// without a security warning.",
-          next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. A certificate then comes by itself; if none comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
-      }
-    }
-    if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {
-      const disk = diskUse(site.usage);
-      const bad = disk.full || quotaShare(site.usage) >= quotaBadPercent;
-      const more = onlyYourHostCan("give this website more disk space", host);
-      add(bad ? 1 : 2, { id: `disk-${site.account_id}`, tone: bad ? "danger" : "warning",
-        title: disk.full ? `${name} has used all of its disk space` : `${name} has used ${disk.percent}% of its disk space`,
-        detail: `${disk.used} of ${disk.limit}. ${disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`,
-        next: link(site, "files") ? `Delete files you do not need. ${more}` : `${more} ${contactYourHost}`, ...openTab(site, "files") });
-    }
-  }
-  const attention = ranked.sort((a, b) => a.rank - b.rank).map((r) => r.item);
-
   // Usage: only what the list carries. A partly deleted website has none.
-  const measured = sorted.filter((s) => s.state !== "partly_deleted");
+  const measured = byAttention.filter((s) => s.state !== "partly_deleted");
   const usage = measured.some((s) => s.usage || s.limits) ? measured.map(customerUsage) : [];
 
   const act = attention.find((a) => a.action)?.action;
@@ -657,5 +791,6 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
 
   // A newer read failed: the websites shown are the last answer that arrived.
   const kept = problem ? { ...problem, why: `${problem.why} Home shows your websites as the panel last read them.` } : undefined;
-  return { view: websites.length === 0 ? "none" : websites.length === 1 ? "one" : "many", ...(kept ? { problem: kept } : {}), stale: Boolean(kept), sites, attention, usage, ...(primary ? { primary } : {}), help };
+  return { view: websites.length === 0 ? "none" : websites.length === 1 ? "one" : "many", ...(kept ? { problem: kept } : {}), stale: Boolean(kept), sites, attention, usage, ...(primary ? { primary } : {}), help,
+    allClear: attention.length === 0 };
 }

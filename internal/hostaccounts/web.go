@@ -155,6 +155,10 @@ func webSites(items []record, except string, access map[string]siteAccess) []ols
 		// The migration's converted .htaccess rules: folders, and the
 		// root .htaccess's redirects, error pages and PHP settings.
 		protection := recordProtection(r)
+		// The PHP settings set from the site's page go over the move's,
+		// each by name; a lock the move carried stays (mergePHPSettings).
+		// A php_settings change in flight counts as done.
+		php := mergePHPSettings(protection.PHPSettings, recordPanelPHP(r))
 		// Then the access rules the last check found in the site's
 		// .htaccess files, while it uses the public_html they came from
 		// (access.go).
@@ -171,7 +175,7 @@ func webSites(items []record, except string, access map[string]siteAccess) []ols
 			Folders:           folders,
 			HtaccessRedirects: protection.Redirects,
 			ErrorPages:        protection.ErrorPages,
-			PHPSettings:       sitePHP(protection.PHPSettings, limits.MemoryMiB),
+			PHPSettings:       sitePHP(php, limits.MemoryMiB),
 			PHPFolders:        sitePHPFolders(protection.PHPFolders, limits.MemoryMiB),
 			DocRoot:           r.Account.PublicHTML,
 			PHPVersion:        w.PHPVersion,

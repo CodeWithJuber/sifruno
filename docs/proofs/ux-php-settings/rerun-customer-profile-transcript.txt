@@ -1,0 +1,249 @@
+PASS  (a) list 390: every login is listed  [alice,amal,bob,kim,zoe]
+PASS  (a) list 390: alice's row names Alice Baker
+PASS  (a) list 390: and her contact email
+PASS  (a) list 390: username, name and email each sit in <bdi translate="no">  [bdi:no bdi:no bdi:no]
+PASS  (a) list 390: the name is beside the username, on its line  [[{"top":350,"left":70,"width":31.3125,"height":20},{"top":350,"left":109.3125,"width":74.375,"height":20}]]
+PASS  (a) list 390: the email shows under them
+PASS  (a) list 390: bob, with no name or email kept, shows neither
+PASS  (a) list 390: a right-to-left name is kept whole
+PASS  (a) list 390: a long name and email wrap inside the row
+PASS  (a) list 390: no link carries a name or an email
+PASS  a-list-390: no horizontal scroll
+PASS  (b) new customer with name and email 390: the steps are 1 Customer, 2 Websites, 3 Setup link  [1Customer|2Websites|3Setup link]
+PASS  (b) new customer with name and email 390: step 1 is named Customer  [1. Customer | 2. Websites]
+PASS  (b) new customer with name and email 390: it asks for Username, Name (optional) and Contact email (optional), each with a visible label  [Username | Name (optional) | Contact email (optional)]
+PASS  (b) new customer with name and email 390: the email hint says it is for the admin's records and the panel sends no email  [Kept for your records. The panel never sends email to it.]
+PASS  (b) new customer with name and email 390: the email field is described by its hint
+PASS  (b) new customer with name and email 390: the name and email fields are 44 px tall on a touch screen
+PASS  b-new-filled-390: nothing sticks out of the dialog sideways
+PASS  b-new-filled-390: no horizontal scroll
+PASS  (b) new customer with name and email 390: the create sends the name and email trimmed, with the username and website  [{"username":"dana","name":"Dana Smith","email":"dana@example.com","websites":["cccccccccccccccccccccccccccccccc"]}]
+PASS  (b) new customer with name and email 390: with the session's CSRF token
+PASS  (b) new customer with name and email 390: the list then shows dana with her name and email
+PASS  b-new-listed-390: no horizontal scroll
+PASS  (c) new customer without name or email 390: the create sends only the username and websites, as before  [{"username":"erin","websites":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}]
+PASS  (c) new customer without name or email 390: erin is listed with no name or email
+PASS  (d) new customer refused 390: leaving the email field says what is wrong  [Remove the spaces: enter one email address, such as name@example.com.]
+PASS  (d) new customer refused 390: the field is marked invalid and described by its error
+PASS  (d) new customer refused 390: leaving the name says it is too long
+PASS  (d) new customer refused 390: the website is picked
+PASS  (d) new customer refused 390: Create login stays enabled
+PASS  (d) new customer refused 390: the name says how long it is
+PASS  (d) new customer refused 390: focus goes to the first field with a problem, the name  [customer-name]
+PASS  (d) new customer refused 390: nothing was sent
+PASS  d-new-refused-390: nothing sticks out of the dialog sideways
+PASS  d-new-refused-390: no horizontal scroll
+PASS  (d) new customer refused 390: the server's refusal of the email is shown at the email field, in its words  [Enter one email address, such as name@example.com: at most 254 characters, with no spaces. Or leave it empty.]
+PASS  (d) new customer refused 390: focus goes to the email  [customer-email]
+PASS  (d) new customer refused 390: no setup link is shown and no login was made
+PASS  (d) new customer refused 390: the name field has no error now
+PASS  d-new-server-refused-390: nothing sticks out of the dialog sideways
+PASS  d-new-server-refused-390: no horizontal scroll
+PASS  (e) edit name and email saved 390: the row menu offers Edit name and email
+PASS  (e) edit name and email saved 390: the menu entry is 44 px tall on a touch screen  [44]
+PASS  (e) edit name and email saved 390: the dialog is titled for alice  [Name and email for alice]
+PASS  (e) edit name and email saved 390: it starts with her name and email
+PASS  (e) edit name and email saved 390: the email hint says the panel sends no email
+PASS  (e) edit name and email saved 390: focus starts in the name  [customer-name]
+PASS  e-edit-390: nothing sticks out of the dialog sideways
+PASS  e-edit-390: no horizontal scroll
+PASS  (e) edit name and email saved 390: Save sends both, trimmed, the empty email clearing it  [{"name":"Alice Baker-Smith","email":""}]
+PASS  (e) edit name and email saved 390: to alice's profile, with the CSRF token
+PASS  (e) edit name and email saved 390: the page says it was saved  [Saved the name and email of alice.]
+PASS  (e) edit name and email saved 390: the row shows the new name and no email
+PASS  e-saved-390: no horizontal scroll
+PASS  (f) edit name and email refused 390: a bad email is marked at its field
+PASS  (f) edit name and email refused 390: focus goes to the email  [customer-email]
+PASS  (f) edit name and email refused 390: nothing was sent
+PASS  (f) edit name and email refused 390: a tab in the name is marked at the name, focused first
+PASS  f-edit-refused-panel-390: nothing sticks out of the dialog sideways
+PASS  f-edit-refused-panel-390: no horizontal scroll
+PASS  (f) edit name and email refused 390: the server's refusal of the name is at the name field, in its words
+PASS  (f) edit name and email refused 390: focus goes to the name, the dialog stays open, the email has no error
+PASS  (f) edit name and email refused 390: one request was sent
+PASS  (f) edit name and email refused 390: a login removed meanwhile says what happened  [The name and email were not saved.That customer is not on the list.Next step: Reload the page.Technical detailsPOST /api/v1/session/customers/alice/profile returned HTTP 404 (customer_not_found)]
+PASS  (f) edit name and email refused 390: why
+PASS  (f) edit name and email refused 390: and what to do next
+PASS  (f) edit name and email refused 390: the code is under Technical details, closed  [Technical detailsPOST /api/v1/session/customers/alice/profile returned HTTP 404 (customer_not_found)]
+PASS  (f) edit name and email refused 390: role="alert" announces it
+PASS  f-edit-refused-server-390: nothing sticks out of the dialog sideways
+PASS  f-edit-refused-server-390: no horizontal scroll
+PASS  (g) edit name and email failed 390: the server down: what happened  [The name and email were not saved.The server could not save or read the logins right now.Next step: Try again in a minute. If it keeps failing, check the Sifruno service.Technical detailsPOST /api/v1/session/customers/zoe/profile returned HTTP 503 (operator_customers_unavailable)]
+PASS  (g) edit name and email failed 390: why
+PASS  (g) edit name and email failed 390: next
+PASS  (g) edit name and email failed 390: the code under Technical details
+PASS  (g) edit name and email failed 390: the typed name is kept for another try
+PASS  (g) edit name and email failed 390: Save is enabled again
+PASS  g-edit-failed-390: nothing sticks out of the dialog sideways
+PASS  g-edit-failed-390: no horizontal scroll
+PASS  (g) edit name and email failed 390: no connection: says the panel could not reach its server, and what to check  [The name and email were not saved.The panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsPOST /api/v1/session/customers/zoe/profile: network error]
+PASS  (g) edit name and email failed 390: the list still shows the old name
+PASS  (g) edit name and email failed 390: a later try saves it
+PASS  (h) filter 390: the search says what it finds by
+PASS  (h) filter 390: by name: "okafor" finds zoe only
+PASS  (h) filter 390: and says how many are shown
+PASS  (h) filter 390: the search is kept in the address  [http://panel.example.test:4454/customers?q=okafor]
+PASS  h-filter-name-390: no horizontal scroll
+PASS  (h) filter 390: by a right-to-left name
+PASS  (h) filter 390: by email: "owner@bakery" finds alice only
+PASS  (h) filter 390: by an email's domain
+PASS  h-filter-email-390: no horizontal scroll
+PASS  (h) filter 390: still by website
+PASS  (h) filter 390: no match says where it looked  [No customer login matchesNone of your 5 logins has "nobody-here" in its username, name or email, or in the domain of one of its websites.Clear search]
+PASS  h-filter-none-390: no horizontal scroll
+PASS  (i) Ctrl+K 390: by name: "okafor" finds zoe, and the result shows her name  [zoe (⁨Zoë Okafor⁩) · shop.example.comCustomer]
+PASS  (i) Ctrl+K 390: the name is isolated for right-to-left text
+PASS  (i) Ctrl+K 390: only zoe is found
+PASS  i-palette-name-390: no horizontal scroll
+PASS  (i) Ctrl+K 390: by email: "owner@bakery" finds alice, shown with her name  [alice (⁨Alice Baker⁩) · bakery.example.comCustomer]
+PASS  i-palette-email-390: no horizontal scroll
+PASS  (i) Ctrl+K 390: by a right-to-left name
+PASS  (i) Ctrl+K 390: Enter on the result opens Customers filtered on alice
+PASS  (j) keyboard only 390: Edit name and email opened, filled and saved by Tab, arrows and Enter  [{"name":"Alice B.","email":"alice@example.net"}]
+PASS  (j) keyboard only 390: focus comes back to alice's row menu button  [login-actions@alice]
+PASS  (j) keyboard only 390: Escape closes it and sends nothing
+PASS  (j) keyboard only 390: New customer with username, name, email and a website, all by keyboard  [{"username":"gil","name":"Gil Example","email":"gil@example.com","websites":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}]
+PASS  (j) keyboard only 390: the filter finds the new customer by name, typed
+PASS  (k) older server 390: its list (no name or email in the answer) still loads
+PASS  (k) older server 390: and shows no names or emails
+PASS  (l) customer 390: Ctrl+K lists no customer login
+PASS  (l) customer 390: no request the route table refuses a customer
+PASS  (l) customer 390: nothing asked the profile route or the customers list
+PASS  (l) customer 390: nothing was sent
+PASS  (l) customer 390: no customer's name or email is on the page
+PASS  (l) customer 390: no Edit name and email anywhere
+PASS  (l) customer 390: no horizontal scroll
+INFO  (l) customer 390: requests: GET /api/v1/session/setup [customerOpen]; GET /api/v1/session [customerOpen]; GET /api/v1/host-contact [customerOpen]; GET /api/v1/websites/sites [ownWebsites]
+PASS  (l) view-as 390: Ctrl+K lists no customer login
+PASS  (l) view-as 390: no request the route table refuses a customer
+PASS  (l) view-as 390: nothing asked the profile route or the customers list
+PASS  (l) view-as 390: nothing was sent
+PASS  (l) view-as 390: no customer's name or email is on the page
+PASS  (l) view-as 390: no Edit name and email anywhere
+PASS  (l) view-as 390: no horizontal scroll
+INFO  (l) view-as 390: requests: GET /api/v1/session/setup [customerOpen]; GET /api/v1/session [customerOpen]; GET /api/v1/host-contact [customerOpen]; GET /api/v1/websites/sites [ownWebsites]
+PASS  (a) list 1440: every login is listed  [alice,amal,bob,kim,zoe]
+PASS  (a) list 1440: alice's row names Alice Baker
+PASS  (a) list 1440: and her contact email
+PASS  (a) list 1440: username, name and email each sit in <bdi translate="no">  [bdi:no bdi:no bdi:no]
+PASS  (a) list 1440: the name is beside the username, on its line  [[{"top":339.5,"left":341,"width":31.3125,"height":20},{"top":339.5,"left":380.3125,"width":74.375,"height":20}]]
+PASS  (a) list 1440: the email shows under them
+PASS  (a) list 1440: bob, with no name or email kept, shows neither
+PASS  (a) list 1440: a right-to-left name is kept whole
+PASS  (a) list 1440: a long name and email wrap inside the row
+PASS  (a) list 1440: no link carries a name or an email
+PASS  a-list-1440: no horizontal scroll
+PASS  (b) new customer with name and email 1440: the steps are 1 Customer, 2 Websites, 3 Setup link  [1Customer|2Websites|3Setup link]
+PASS  (b) new customer with name and email 1440: step 1 is named Customer  [1. Customer | 2. Websites]
+PASS  (b) new customer with name and email 1440: it asks for Username, Name (optional) and Contact email (optional), each with a visible label  [Username | Name (optional) | Contact email (optional)]
+PASS  (b) new customer with name and email 1440: the email hint says it is for the admin's records and the panel sends no email  [Kept for your records. The panel never sends email to it.]
+PASS  (b) new customer with name and email 1440: the email field is described by its hint
+PASS  b-new-filled-1440: nothing sticks out of the dialog sideways
+PASS  b-new-filled-1440: no horizontal scroll
+PASS  (b) new customer with name and email 1440: the create sends the name and email trimmed, with the username and website  [{"username":"dana","name":"Dana Smith","email":"dana@example.com","websites":["cccccccccccccccccccccccccccccccc"]}]
+PASS  (b) new customer with name and email 1440: with the session's CSRF token
+PASS  (b) new customer with name and email 1440: the list then shows dana with her name and email
+PASS  b-new-listed-1440: no horizontal scroll
+PASS  (c) new customer without name or email 1440: the create sends only the username and websites, as before  [{"username":"erin","websites":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}]
+PASS  (c) new customer without name or email 1440: erin is listed with no name or email
+PASS  (d) new customer refused 1440: leaving the email field says what is wrong  [Remove the spaces: enter one email address, such as name@example.com.]
+PASS  (d) new customer refused 1440: the field is marked invalid and described by its error
+PASS  (d) new customer refused 1440: leaving the name says it is too long
+PASS  (d) new customer refused 1440: the website is picked
+PASS  (d) new customer refused 1440: Create login stays enabled
+PASS  (d) new customer refused 1440: the name says how long it is
+PASS  (d) new customer refused 1440: focus goes to the first field with a problem, the name  [customer-name]
+PASS  (d) new customer refused 1440: nothing was sent
+PASS  d-new-refused-1440: nothing sticks out of the dialog sideways
+PASS  d-new-refused-1440: no horizontal scroll
+PASS  (d) new customer refused 1440: the server's refusal of the email is shown at the email field, in its words  [Enter one email address, such as name@example.com: at most 254 characters, with no spaces. Or leave it empty.]
+PASS  (d) new customer refused 1440: focus goes to the email  [customer-email]
+PASS  (d) new customer refused 1440: no setup link is shown and no login was made
+PASS  (d) new customer refused 1440: the name field has no error now
+PASS  d-new-server-refused-1440: nothing sticks out of the dialog sideways
+PASS  d-new-server-refused-1440: no horizontal scroll
+PASS  (e) edit name and email saved 1440: the row menu offers Edit name and email
+PASS  (e) edit name and email saved 1440: the dialog is titled for alice  [Name and email for alice]
+PASS  (e) edit name and email saved 1440: it starts with her name and email
+PASS  (e) edit name and email saved 1440: the email hint says the panel sends no email
+PASS  (e) edit name and email saved 1440: focus starts in the name  [customer-name]
+PASS  e-edit-1440: nothing sticks out of the dialog sideways
+PASS  e-edit-1440: no horizontal scroll
+PASS  (e) edit name and email saved 1440: Save sends both, trimmed, the empty email clearing it  [{"name":"Alice Baker-Smith","email":""}]
+PASS  (e) edit name and email saved 1440: to alice's profile, with the CSRF token
+PASS  (e) edit name and email saved 1440: the page says it was saved  [Saved the name and email of alice.]
+PASS  (e) edit name and email saved 1440: the row shows the new name and no email
+PASS  e-saved-1440: no horizontal scroll
+PASS  (f) edit name and email refused 1440: a bad email is marked at its field
+PASS  (f) edit name and email refused 1440: focus goes to the email  [customer-email]
+PASS  (f) edit name and email refused 1440: nothing was sent
+PASS  (f) edit name and email refused 1440: a tab in the name is marked at the name, focused first
+PASS  f-edit-refused-panel-1440: nothing sticks out of the dialog sideways
+PASS  f-edit-refused-panel-1440: no horizontal scroll
+PASS  (f) edit name and email refused 1440: the server's refusal of the name is at the name field, in its words
+PASS  (f) edit name and email refused 1440: focus goes to the name, the dialog stays open, the email has no error
+PASS  (f) edit name and email refused 1440: one request was sent
+PASS  (f) edit name and email refused 1440: a login removed meanwhile says what happened  [The name and email were not saved.That customer is not on the list.Next step: Reload the page.Technical detailsPOST /api/v1/session/customers/alice/profile returned HTTP 404 (customer_not_found)]
+PASS  (f) edit name and email refused 1440: why
+PASS  (f) edit name and email refused 1440: and what to do next
+PASS  (f) edit name and email refused 1440: the code is under Technical details, closed  [Technical detailsPOST /api/v1/session/customers/alice/profile returned HTTP 404 (customer_not_found)]
+PASS  (f) edit name and email refused 1440: role="alert" announces it
+PASS  f-edit-refused-server-1440: nothing sticks out of the dialog sideways
+PASS  f-edit-refused-server-1440: no horizontal scroll
+PASS  (g) edit name and email failed 1440: the server down: what happened  [The name and email were not saved.The server could not save or read the logins right now.Next step: Try again in a minute. If it keeps failing, check the Sifruno service.Technical detailsPOST /api/v1/session/customers/zoe/profile returned HTTP 503 (operator_customers_unavailable)]
+PASS  (g) edit name and email failed 1440: why
+PASS  (g) edit name and email failed 1440: next
+PASS  (g) edit name and email failed 1440: the code under Technical details
+PASS  (g) edit name and email failed 1440: the typed name is kept for another try
+PASS  (g) edit name and email failed 1440: Save is enabled again
+PASS  g-edit-failed-1440: nothing sticks out of the dialog sideways
+PASS  g-edit-failed-1440: no horizontal scroll
+PASS  (g) edit name and email failed 1440: no connection: says the panel could not reach its server, and what to check  [The name and email were not saved.The panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsPOST /api/v1/session/customers/zoe/profile: network error]
+PASS  (g) edit name and email failed 1440: the list still shows the old name
+PASS  (g) edit name and email failed 1440: a later try saves it
+PASS  (h) filter 1440: the search says what it finds by
+PASS  (h) filter 1440: by name: "okafor" finds zoe only
+PASS  (h) filter 1440: and says how many are shown
+PASS  (h) filter 1440: the search is kept in the address  [http://panel.example.test:4454/customers?q=okafor]
+PASS  h-filter-name-1440: no horizontal scroll
+PASS  (h) filter 1440: by a right-to-left name
+PASS  (h) filter 1440: by email: "owner@bakery" finds alice only
+PASS  (h) filter 1440: by an email's domain
+PASS  h-filter-email-1440: no horizontal scroll
+PASS  (h) filter 1440: still by website
+PASS  (h) filter 1440: no match says where it looked  [No customer login matchesNone of your 5 logins has "nobody-here" in its username, name or email, or in the domain of one of its websites.Clear search]
+PASS  h-filter-none-1440: no horizontal scroll
+PASS  (i) Ctrl+K 1440: by name: "okafor" finds zoe, and the result shows her name  [zoe (⁨Zoë Okafor⁩) · shop.example.comCustomer]
+PASS  (i) Ctrl+K 1440: the name is isolated for right-to-left text
+PASS  (i) Ctrl+K 1440: only zoe is found
+PASS  i-palette-name-1440: no horizontal scroll
+PASS  (i) Ctrl+K 1440: by email: "owner@bakery" finds alice, shown with her name  [alice (⁨Alice Baker⁩) · bakery.example.comCustomer]
+PASS  i-palette-email-1440: no horizontal scroll
+PASS  (i) Ctrl+K 1440: by a right-to-left name
+PASS  (i) Ctrl+K 1440: Enter on the result opens Customers filtered on alice
+PASS  (j) keyboard only 1440: Edit name and email opened, filled and saved by Tab, arrows and Enter  [{"name":"Alice B.","email":"alice@example.net"}]
+PASS  (j) keyboard only 1440: focus comes back to alice's row menu button  [login-actions@alice]
+PASS  (j) keyboard only 1440: Escape closes it and sends nothing
+PASS  (j) keyboard only 1440: New customer with username, name, email and a website, all by keyboard  [{"username":"gil","name":"Gil Example","email":"gil@example.com","websites":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}]
+PASS  (j) keyboard only 1440: the filter finds the new customer by name, typed
+PASS  (k) older server 1440: its list (no name or email in the answer) still loads
+PASS  (k) older server 1440: and shows no names or emails
+PASS  (l) customer 1440: Ctrl+K lists no customer login
+PASS  (l) customer 1440: no request the route table refuses a customer
+PASS  (l) customer 1440: nothing asked the profile route or the customers list
+PASS  (l) customer 1440: nothing was sent
+PASS  (l) customer 1440: no customer's name or email is on the page
+PASS  (l) customer 1440: no Edit name and email anywhere
+PASS  (l) customer 1440: no horizontal scroll
+INFO  (l) customer 1440: requests: GET /api/v1/session/setup [customerOpen]; GET /api/v1/session [customerOpen]; GET /api/v1/host-contact [customerOpen]; GET /api/v1/websites/sites [ownWebsites]
+PASS  (l) view-as 1440: Ctrl+K lists no customer login
+PASS  (l) view-as 1440: no request the route table refuses a customer
+PASS  (l) view-as 1440: nothing asked the profile route or the customers list
+PASS  (l) view-as 1440: nothing was sent
+PASS  (l) view-as 1440: no customer's name or email is on the page
+PASS  (l) view-as 1440: no Edit name and email anywhere
+PASS  (l) view-as 1440: no horizontal scroll
+INFO  (l) view-as 1440: requests: GET /api/v1/session/setup [customerOpen]; GET /api/v1/session [customerOpen]; GET /api/v1/host-contact [customerOpen]; GET /api/v1/websites/sites [ownWebsites]
+PASS  no unexpected browser errors
+screenshots: 34 (a-list-390, b-new-filled-390, b-new-listed-390, d-new-refused-390, d-new-server-refused-390, e-edit-390, e-saved-390, f-edit-refused-panel-390, f-edit-refused-server-390, g-edit-failed-390, h-filter-name-390, h-filter-email-390, h-filter-none-390, i-palette-name-390, i-palette-email-390, l-customer-390, l-view-as-390, a-list-1440, b-new-filled-1440, b-new-listed-1440, d-new-refused-1440, d-new-server-refused-1440, e-edit-1440, e-saved-1440, f-edit-refused-panel-1440, f-edit-refused-server-1440, g-edit-failed-1440, h-filter-name-1440, h-filter-email-1440, h-filter-none-1440, i-palette-name-1440, i-palette-email-1440, l-customer-1440, l-view-as-1440)
+243 passed, 0 failed

@@ -1,13 +1,16 @@
 import { createContext, Suspense, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, CircleAlert, Eye, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ChevronDown, CircleAlert, Eye, LoaderCircle, Mail } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
+import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
+import { emailViewFor } from "@/lib/email-page";
+import { wordpressEmailNote } from "@/lib/website-email";
 import { formatWhen, getBackupStorage } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
 import { limitsAnchor } from "@/lib/site-limits";
@@ -22,6 +25,7 @@ import { onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
+import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -330,7 +334,7 @@ export function WebsiteOverviewTab() {
   const hostName = useHostName();
   const ids = useId();
   const partly = site.state === "partly_deleted";
-  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted), site.created_at);
+  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted));
   const disk = usage ? diskUse(usage) : undefined;
   // Whoever may change the limits gets a link from the line that states them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
@@ -401,7 +405,8 @@ export function WebsiteOverviewTab() {
 // The website's facts. The limits in plain words are in Usage and limits;
 // the values as the server reports them, the hosting account's name (for a
 // customer, who reads it as its SFTP username) and the creation date are
-// folded away under Technical details.
+// folded away under Technical details. A WordPress website's facts end with
+// its own email, which may not arrive (WordPressEmail).
 function DetailsSection() {
   const { site, usage } = useWebsiteContext();
   const { viewer } = useShell();
@@ -418,6 +423,8 @@ function DetailsSection() {
       <dt className={fact}>{viewer.restricted ? "SFTP username" : "Hosting account"}</dt><dd className={value} data-testid="website-username"><code>{site.username}</code></dd>
       {site.kind === "php" && <><dt className={fact}>SFTP</dt><dd className={value} data-testid="website-files">As <code>{site.username}</code>, with an SSH key, into <code>public_html</code></dd></>}
     </dl>
+    {/* A partly deleted website no longer runs, so it sends nothing. */}
+    {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail restricted={viewer.restricted} />}
     <details className="text-sm">
       <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
@@ -436,6 +443,23 @@ function DetailsSection() {
   </section>;
 }
 
+// WordPress sends its password resets by email, and the panel sets up no
+// way for a website to send email: the Email page's own sentences, in the
+// reader's view (a customer the step to take, an admin what to tell
+// customers), with a link to the section that says it in full.
+function WordPressEmail({ restricted }: { restricted: boolean }) {
+  const note = wordpressEmailNote(emailViewFor(restricted));
+  return <div className="flex items-start gap-2 border-t border-border pt-3 text-sm" data-testid="website-email-note" data-view={emailViewFor(restricted)}>
+    <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="font-medium text-foreground" data-testid="website-email-note-title">{note.title}</div>
+      <div className="text-foreground" data-testid="website-email-note-text">{note.text}{" "}
+        <Link to={note.link.to} hash={note.link.hash} className="font-medium text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="website-email-note-link">{note.link.text}</Link>
+      </div>
+    </div>
+  </div>;
+}
+
 // ---- Settings, Cron jobs and Logs ---------------------------------------------
 
 export function WebsiteSettingsTab() {
@@ -447,8 +471,12 @@ export function WebsiteSettingsTab() {
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Settings</h2>
     {siteActionsFor(viewer.can)
       ? <SiteActions site={site} onChanged={replace} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
-      // Reached by its address with nothing here for this login.
-      : <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>}
+      // A customer's login, or an admin viewing as one: the PHP settings to
+      // read, and who can change what this tab changes.
+      : <>
+        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={replace} onReload={reload} announcer={announcer} />}
+        <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>
+      </>}
   </TabBody>;
 }
 

@@ -322,6 +322,44 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/php-settings"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/php-settings")
+			if !idPattern.MatchString(id) || r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			result, err := s.phpSettings(ctx, id)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/php-settings"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/php-settings")
+			if !idPattern.MatchString(id) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			var in struct {
+				Input PHPSettingsInput `json:"input"`
+				Actor string           `json:"actor"`
+			}
+			// The list is required: left out, it would clear them all.
+			if decodeBody(w, r, &in, []string{"settings", "expected_revision", "reason"}) != nil || in.Input.Settings == nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			// The change runs the web apply, on its own limit.
+			if e := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(webApplyTimeout + time.Minute)); e != nil && !errors.Is(e, http.ErrNotSupported) {
+				writeError(w, ErrUnavailable)
+				return
+			}
+			result, err := s.setPHPSettings(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/wordpress"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/wordpress")
 			if !idPattern.MatchString(id) {
@@ -833,6 +871,18 @@ func strictObject(d *json.Decoder, allowed map[string]bool, requireAll bool, nes
 			}
 			for _, item := range raw {
 				if strictObject(json.NewDecoder(bytes.NewReader(item)), map[string]bool{"domain": true, "path": true, "target": true, "status": true}, false, nil, false) != nil {
+					return ErrInvalid
+				}
+			}
+		} else if key == "settings" && nested == nil {
+			// A site's PHP settings inside the input: an array of objects,
+			// each with exactly a name and a value, each once, in this case.
+			var raw []json.RawMessage
+			if d.Decode(&raw) != nil || raw == nil {
+				return ErrInvalid
+			}
+			for _, item := range raw {
+				if strictObject(json.NewDecoder(bytes.NewReader(item)), map[string]bool{"name": true, "value": true}, true, nil, false) != nil {
 					return ErrInvalid
 				}
 			}

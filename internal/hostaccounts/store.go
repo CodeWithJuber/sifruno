@@ -85,6 +85,13 @@ type record struct {
 	// changes and after its realm user files were written.
 	Folders     string `json:"folders,omitempty"`
 	FoldersNext string `json:"folders_next,omitempty"`
+	// PHPSettings is the PHP settings set from the site's page, apart from
+	// the ones a move carried (in Folders), in canonical form (empty: none;
+	// see encodePanelPHP in php_settings.go). PHPSettingsNext is what an
+	// unfinished php_settings operation installs (empty also when it clears
+	// them), durable before the config changes.
+	PHPSettings     string `json:"php_settings,omitempty"`
+	PHPSettingsNext string `json:"php_settings_next,omitempty"`
 	// UserRemoval marks a pending delete whose native removal has begun: it
 	// is durable before the account's user can go, so the next start
 	// finishes the delete from the journal without verifying the account
@@ -98,8 +105,9 @@ type record struct {
 }
 
 // maxRecordBytes bounds one stored record: the account, the SFTP keys, two
-// sets of site domains (the recorded one and one being installed) and two
-// sets of protected folders; only one operation is pending at a time.
+// sets of site domains (the recorded one and one being installed), two sets
+// of protected folders and two sets of PHP settings from the site's page;
+// only one operation is pending at a time.
 const maxRecordBytes = 224 << 10
 
 type nativeSystem interface {
@@ -438,7 +446,7 @@ func (s *store) records() ([]record, error) {
 			}
 			failed = r
 			if r.Pending != nil {
-				validAction := r.Pending.Action == "create" || r.Pending.Action == "state" || r.Pending.Action == "conflict" || r.Pending.Action == "plan" || r.Pending.Action == "delete" || r.Pending.Action == "ssh_keys" || r.Pending.Action == "web" || r.Pending.Action == "certificate" || r.Pending.Action == "adopt" || r.Pending.Action == "cron" || r.Pending.Action == "domains" || r.Pending.Action == "folders" || r.Pending.Action == "https"
+				validAction := r.Pending.Action == "create" || r.Pending.Action == "state" || r.Pending.Action == "conflict" || r.Pending.Action == "plan" || r.Pending.Action == "delete" || r.Pending.Action == "ssh_keys" || r.Pending.Action == "web" || r.Pending.Action == "certificate" || r.Pending.Action == "adopt" || r.Pending.Action == "cron" || r.Pending.Action == "domains" || r.Pending.Action == "folders" || r.Pending.Action == "https" || r.Pending.Action == "php_settings"
 				validTarget := false
 				switch r.Pending.Action {
 				case "create", "state", "conflict":
@@ -463,6 +471,9 @@ func (s *store) records() ([]record, error) {
 					validTarget = foldersDigestPattern.MatchString(r.Pending.Target) && r.FoldersNext != "" && validStoredFolders(r.Account.ID, r.FoldersNext) && r.Pending.Target == foldersDigest(r.FoldersNext)
 				case "https":
 					validTarget = r.Pending.Target == "on" || r.Pending.Target == "off"
+				case "php_settings":
+					// The set being installed may be empty: it clears them.
+					validTarget = phpSettingsDigestPattern.MatchString(r.Pending.Target) && validStoredPanelPHP(r.PHPSettingsNext) && r.Pending.Target == phpSettingsDigest(r.PHPSettingsNext)
 				}
 				if !idPattern.MatchString(r.Pending.OperationID) || !validText(r.Pending.Actor, 120) || !validText(r.Pending.Reason, 500) || !validAction || !validTarget {
 					return ErrRecovery
@@ -489,6 +500,9 @@ func (s *store) records() ([]record, error) {
 				return ErrRecovery
 			}
 			if !validStoredFolders(r.Account.ID, r.Folders) || (r.FoldersNext != "" && (r.Pending == nil || r.Pending.Action != "folders")) {
+				return ErrRecovery
+			}
+			if !validStoredPanelPHP(r.PHPSettings) || (r.PHPSettingsNext != "" && (r.Pending == nil || r.Pending.Action != "php_settings")) {
 				return ErrRecovery
 			}
 			// A start finishes a flagged delete without verifying the account
@@ -666,6 +680,11 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				continue
 			} else if r.Pending.Action == "https" {
 				if s.finishAlwaysHTTPS(ctx, items, r) != nil {
+					return ErrRecovery
+				}
+				continue
+			} else if r.Pending.Action == "php_settings" {
+				if s.finishPHPSettings(ctx, items, r) != nil {
 					return ErrRecovery
 				}
 				continue

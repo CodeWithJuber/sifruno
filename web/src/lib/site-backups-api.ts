@@ -18,9 +18,37 @@ export interface DrillRecord {
   message: string; step?: string; detail?: string;
 }
 export interface PruneRecord { at: string; passed: boolean; removed: number; message: string; step?: string; detail?: string }
+// One website's last backup, from the server's own records (no backup
+// storage is read). A failed one has the reason in plain words, the admin's
+// next step and what goes under Technical details; the others have them
+// empty. finished_at is null when the website was never backed up. state
+// is the hosting account's (active, suspended or recovery_required; a
+// partly deleted website is not listed) and created_at when the website was
+// made, as the Websites list sends them. nightly is whether the nightly
+// backup takes the website, by the nightly run's own rule (TakesNightly in
+// internal/sitebackups/manager.go). waits_first_nightly is whether the
+// website waits for its first nightly backup, as the server decides it
+// (WaitsFirstNightly there; awaitsFirstNightly in site-page.ts reads it). A
+// server older than them sends none, and they are left out:
+// backup-status.ts then takes the website as active, taken by the nightly
+// backup, and waiting when it was made less than recentBackupHours ago.
+export type LastBackupStatus = "failed" | "succeeded" | "never";
+export interface WebsiteLastBackup {
+  account_id: string; domain: string; state?: string; nightly?: boolean; waits_first_nightly?: boolean; created_at?: string; status: LastBackupStatus; finished_at: string | null; actor: string;
+  reason: string; next: string; technical: string;
+}
+// last_nightly_started_at, the admin's answer's alone, is when the last
+// nightly backup that ran with backup storage set up and finished began
+// (RFC 3339): null until one has; left out for a server older than it. The
+// Backup storage page says no nightly backup has finished yet while it is
+// null; whether a website waits for its first one is the website's own
+// waits_first_nightly.
+// websites, from a server that sends it, is each website's last backup,
+// failed first; websites_error says why the websites could not be read.
 export interface BackupStorage {
   ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; password_saved: boolean;
-  nightly_at: string; timezone: string; last_drill: DrillRecord | null; last_prune: PruneRecord | null;
+  nightly_at: string; timezone: string; last_nightly_started_at?: string | null; last_drill: DrillRecord | null; last_prune: PruneRecord | null;
+  websites?: WebsiteLastBackup[]; websites_error?: string; websites_error_technical?: string;
 }
 export interface BackupStorageSaved extends BackupStorage { initialized: boolean; password?: string }
 export interface RunningJob { kind: JobKind; started_at: string; actor: string }
@@ -32,9 +60,12 @@ export interface Snapshot { id: string; time: string; bytes: number; files: numb
 // snapshots_error is why the backups could not be listed, in plain words
 // for both readers, or empty. snapshots_error_technical, from a server that
 // sends it, is what that reason leaves out (the step, the admin's step, the
-// internal names), for Technical details.
+// internal names), for Technical details. waits_first_nightly is whether
+// this website waits for its first nightly backup, as the server decides
+// it (awaitsFirstNightly in site-page.ts reads it); a server older than it
+// sends none, and it is left out.
 export interface SiteBackups {
-  configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string;
+  configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string; waits_first_nightly?: boolean;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
   snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
@@ -44,6 +75,9 @@ export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
 export const pollIntervalMs = 5000;
 export const retention = "7 daily and 4 weekly";
+// Backups run every night, so one older than two days means a night was
+// missed: the website's page and the Backups page both say so.
+export const recentBackupHours = 48;
 
 // ---- Checks that mirror the server ----------------------------------------
 
@@ -173,7 +207,9 @@ export const canClosePassword = (confirmed: boolean) => confirmed;
 // A backup time is shown on the reader's clock; the schedule's zone decides
 // whether the reader's zone is named (lib/format's time rule).
 export { formatBytes };
-export const formatWhen = (iso: string, timezone: string): string => formatDateTime(iso, "datetime", timezone);
+// Without the schedule's zone (the Websites list carries none), the
+// reader's clock alone.
+export const formatWhen = (iso: string, timezone?: string): string => formatDateTime(iso, "datetime", timezone);
 
 export function scheduleLine(nightlyAt: string, timezone: string): string {
   return `Every night at ${nightlyAt || "02:30"}, ${timezone || "server time"}. Kept: ${retention}.`;
@@ -230,13 +266,59 @@ function parsePrune(v: unknown): PruneRecord | null | undefined {
   return { at: v.at, passed: v.passed, removed: v.removed, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined };
 }
 
+const lastStatuses: readonly string[] = ["failed", "succeeded", "never"];
+
+// A flag a newer server sends: a boolean, or left out by an older one.
+const optionalBool = (v: unknown): boolean => v === undefined || bool(v);
+
+// A state as the Websites list's reading takes it (websites-api.ts).
+const accountState = (v: unknown): v is string => text(v) && /^[a-z_]{1,40}$/.test(v);
+
+// When the last nightly backup began (the admin's answer): a time, null
+// before any, or left out for an older server (undefined). Anything else
+// is not the agreed form.
+function parseLastNightly(v: ObjectValue): { last_nightly_started_at?: string | null } | undefined {
+  if (v.last_nightly_started_at === undefined) return {};
+  if (v.last_nightly_started_at === null) return { last_nightly_started_at: null };
+  return date(v.last_nightly_started_at) ? { last_nightly_started_at: v.last_nightly_started_at } : undefined;
+}
+
+function parseLastBackup(v: unknown): WebsiteLastBackup | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !v.domain || v.domain.length > 253 || !text(v.status) || !lastStatuses.includes(v.status)) return undefined;
+  if (!(v.status === "never" ? v.finished_at === null : date(v.finished_at)) || !optionalText(v.actor, 200) || !optionalText(v.reason) || !optionalText(v.next) || !optionalText(v.technical)) return undefined;
+  if (!text(v.actor) || !text(v.reason) || !text(v.next) || !text(v.technical) || (v.status === "failed" && !v.reason)) return undefined;
+  // state, nightly, waits_first_nightly and created_at, when sent, in the
+  // Websites list's form; a server older than them sends none (see
+  // WebsiteLastBackup).
+  if ((v.state !== undefined && !accountState(v.state)) || (v.nightly !== undefined && !bool(v.nightly)) || !optionalBool(v.waits_first_nightly) || (v.created_at !== undefined && !date(v.created_at))) return undefined;
+  return {
+    account_id: v.account_id, domain: v.domain, ...(v.state === undefined ? {} : { state: v.state as string }), ...(v.nightly === undefined ? {} : { nightly: v.nightly as boolean }),
+    ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }),
+    ...(v.created_at === undefined ? {} : { created_at: v.created_at as string }),
+    status: v.status as LastBackupStatus, finished_at: v.status === "never" ? null : v.finished_at as string, actor: v.actor, reason: v.reason, next: v.next, technical: v.technical,
+  };
+}
+
+// The websites' last backups, when the server sends them: undefined for an
+// older server, which has none; null for an answer not in the agreed form.
+function parseLastBackups(v: ObjectValue): Pick<BackupStorage, "websites" | "websites_error" | "websites_error_technical"> | null {
+  if (v.websites === undefined) return {};
+  if (!Array.isArray(v.websites) || v.websites.length > 5000 || !optionalText(v.websites_error) || !optionalText(v.websites_error_technical)) return null;
+  const websites = (v.websites as unknown[]).map(parseLastBackup);
+  if (websites.some((w) => w === undefined)) return null;
+  const error = text(v.websites_error) ? v.websites_error : "";
+  return { websites: websites as WebsiteLastBackup[], websites_error: error, ...(error && text(v.websites_error_technical) && v.websites_error_technical ? { websites_error_technical: v.websites_error_technical } : {}) };
+}
+
 export function parseBackupStorage(v: unknown): BackupStorage | undefined {
   if (!object(v) || !bool(v.ready) || !text(v.public_key) || !bool(v.configured) || !text(v.nightly_at) || !text(v.timezone)) return undefined;
   const target = parseTarget(v.target);
   const drill = parseDrill(v.last_drill);
   const prune = parsePrune(v.last_prune);
-  if (target === undefined || drill === undefined || prune === undefined || !bool(v.password_saved)) return undefined;
-  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, last_drill: drill, last_prune: prune };
+  const websites = parseLastBackups(v);
+  const lastNightly = parseLastNightly(v);
+  if (target === undefined || drill === undefined || prune === undefined || websites === null || lastNightly === undefined || !bool(v.password_saved)) return undefined;
+  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites };
 }
 
 // The password shown again: exactly the field, 43 base64url characters.
@@ -280,10 +362,10 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastBackup = parseResult(v.last_backup);
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
-  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined) return undefined;
+  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly)) return undefined;
   // The technical part goes with a reason only; an older server sends none.
   const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
 }
 
 // Why the backups could not be listed, for the Backups tab: the server's

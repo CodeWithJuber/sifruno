@@ -166,7 +166,7 @@ for (const width of [1440, 390]) {
       }
       const entry = page.locator(`${nav} [data-testid="nav-email"]`);
       const menu = await page.locator(`${nav} [data-slot="sidebar-menu-button"]`).evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()));
-      const wantMenu = role === "admin" ? "Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates" : "Home,Websites,Files,Email";
+      const wantMenu = role === "admin" ? "Home,Websites,Files,Customers,Backups,Health,Security,Settings,Updates" : "Home,Websites,Files,Email";
       check(`${tag}: the menu's entries`, menu.join(",") === wantMenu, menu.join(","));
       if (contactName === "set") await page.screenshot({ path: join(outDir, `${role}-menu-${width}.png`) });
       if (role === "customer") {

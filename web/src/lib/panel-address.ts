@@ -249,7 +249,9 @@ function withProblems(view: Omit<CertificateView, "problems">, problems: (Certif
 
 // The self-signed certificate's dates, and a problem once it is due. at
 // are the names it is shown at, when Let's Encrypt's answers the others.
-function selfSignedEnds(c: ListenerCertificate, day: (iso: string) => string): string {
+function selfSignedEnds(c: ListenerCertificate, now: Date, day: (iso: string) => string): string {
+  // Once it has ended, its problem says what to do.
+  if (now.getTime() >= Date.parse(c.not_after)) return `ended on ${day(c.not_after)}.`;
   const renew = c.renew_from ? `; the panel makes a new one when it starts on or after ${day(c.renew_from)}` : "";
   return `ends on ${day(c.not_after)}${renew}.`;
 }
@@ -308,7 +310,7 @@ export function certificateView(report: PanelAddress, now: Date, day: (iso: stri
   const le = h.lets_encrypt;
   const compare = "compare its fingerprint, under Technical details, with the one your browser shows before you continue.";
   const asks = `The panel asks within a few minutes of starting, unless it asked shortly before. ${retryRule}`;
-  const selfSignedLine = `The self-signed certificate ${selfSignedEnds(c, day)}`;
+  const selfSignedLine = `The self-signed certificate ${selfSignedEnds(c, now, day)}`;
 
   if (le && le.state === "in_place" && le.not_after && le.renew_from) {
     const lines = [
@@ -409,7 +411,7 @@ export function certificateView(report: PanelAddress, now: Date, day: (iso: stri
 
   const view: Omit<CertificateView, "problems"> = {
     kind: "self_signed", tone: "warning", title: "Self-signed certificate", status: "Browsers warn",
-    lines: [`Browsers warn about it: ${compare}`, `It ${selfSignedEnds(c, day)}`],
+    lines: [`Browsers warn about it: ${compare}`, `It ${selfSignedEnds(c, now, day)}`],
   };
   if (h.why_not_lets_encrypt) view.whyNot = { title: "Why not Let's Encrypt", ...whyNotWords(h.why_not_lets_encrypt) };
   return withProblems(view, [selfSignedDue(c, now, day)]);

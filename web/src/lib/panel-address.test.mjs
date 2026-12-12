@@ -184,6 +184,13 @@ test("an ended or ending self-signed certificate is reported beside a Let's Encr
   const waiting = pa.certificateView(pa.parsePanelAddress(report({ certificate: ended, lets_encrypt: le({ last_failure: { at: "2026-12-12T08:03:00Z", reason: "dns" } }) })), now, day);
   assert.equal(waiting.tone, "danger");
   assert.deepEqual(waiting.problems.map((p) => [p.tone, p.what]), [["danger", "The panel's self-signed certificate has ended"], ["warning", "Let's Encrypt gave the panel no certificate"]]);
+  // The lines say it in the past tense too, beside the problem.
+  const endedLine = `The self-signed certificate ended on ${day(ago(1))}.`;
+  assert.ok(placed.lines.includes(endedLine), placed.lines.join("\n"));
+  assert.ok(waiting.lines.includes(endedLine), waiting.lines.join("\n"));
+  for (const v of [placed, waiting]) assert.ok(!v.lines.some((l) => l.includes(`ends on ${day(ago(1))}`)), v.lines.join("\n"));
+  const alone = pa.certificateView(pa.parsePanelAddress(report({ certificate: ended, why_not_lets_encrypt: "no_public_name" })), now, day);
+  assert.equal(alone.lines[1], `It ended on ${day(ago(1))}.`);
   // Ending soon, beside an ended Let's Encrypt certificate.
   const ending = { kind: "self_signed", not_after: ahead(10), renew_from: ago(20), fingerprint_sha256: selfFP };
   const lapsed = pa.certificateView(pa.parsePanelAddress(report({ certificate: ending, lets_encrypt: inPlace({ state: "expired", not_after: ago(11), renew_from: ago(41) }) })), now, day);

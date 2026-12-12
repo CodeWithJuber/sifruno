@@ -9,6 +9,7 @@ import (
  "encoding/json"
  "os"
  "path/filepath"
+ "runtime"
  "strings"
  "testing"
  "time"
@@ -45,9 +46,13 @@ func TestReviewerReadAndHashBounds(t *testing.T) {
 func TestReviewerManifestCoverage(t *testing.T) {
  p:=scratch(t); payload:=[]byte("harmless nonexecutable fixture");
  names:=[]string{"bin/panelctl","bin/sifruno","web/dist/index.html"}
- m:=manifest{SchemaVersion:1,Target:"linux-amd64",InputFingerprint:strings.Repeat("c",64)}
+ m:=manifest{SchemaVersion:1,Target:"linux-"+runtime.GOARCH,InputFingerprint:strings.Repeat("c",64)}
  for _,n:=range names {put(t,filepath.Join(p,n),payload);m.Files=append(m.Files,hashRecord{Path:n,Bytes:int64(len(payload)),SHA256:digest(payload)})}
  write:=func(x manifest)string{b,e:=json.Marshal(x);if e!=nil {t.Fatal("manifest encoding failed")};put(t,filepath.Join(p,"manifest.json"),b);return digest(b)}
+ other:=m
+ other.Target="linux-amd64"
+ if runtime.GOARCH=="amd64" {other.Target="linux-arm64"}
+ if _,_,e:=loadManifest(context.Background(),p,write(other));e==nil {t.Fatal("manifest for a different architecture admitted")}
  pin:=write(m);if _,_,e:=loadManifest(context.Background(),p,pin);e!=nil {t.Fatal("valid pinned manifest refused")}
  if verifyBinary(filepath.Join(p,"bin/sifruno"))==nil {t.Fatal("nonexecutable fake ELF admitted")}
  put(t,filepath.Join(p,"extra"),[]byte("extra"));if _,_,e:=loadManifest(context.Background(),p,pin);e==nil {t.Fatal("unmanifested file admitted")};os.Remove(filepath.Join(p,"extra"))

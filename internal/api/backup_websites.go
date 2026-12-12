@@ -10,6 +10,7 @@ import (
 
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/sitebackups"
+	"sifruno/internal/wizard"
 )
 
 // WebsiteLastBackup is one website's last backup as the Backups page lists
@@ -17,10 +18,14 @@ import (
 // (sitebackups.Manager), never from the backup storage, so the page reads
 // every website's at once. A failed one says what happened and why in plain
 // words (sitebackups.WebsiteResult), what the admin does next, and the rest
-// for Technical details.
+// for Technical details. State and CreatedAt are the Websites list's (website
+// in websites.go), so the page can tell the websites the nightly backup takes
+// and those too new to have had a night.
 type WebsiteLastBackup struct {
 	AccountID  string     `json:"account_id" doc:"The website's hosting account. Its Backups tab is /websites/sites/{account_id}/backups."`
 	Domain     string     `json:"domain"`
+	State      string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. The nightly backup takes an active or suspended website; one that is recovery_required waits for a check, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
+	CreatedAt  string     `json:"created_at" doc:"When the wizard job that made the website started, RFC 3339, as the Websites list sends it. A website never backed up may be too new to have had a nightly backup."`
 	Status     string     `json:"status" enum:"failed,succeeded,never" doc:"How the website's last backup ended. never: no backup of it has ended yet."`
 	FinishedAt *time.Time `json:"finished_at" doc:"When the last backup ended. Null when never."`
 	Actor      string     `json:"actor" doc:"Who started the last backup: scheduler for the nightly backup. Empty when never."`
@@ -46,10 +51,14 @@ const backupWebsitesWait = 5 * time.Second
 // lastBackups lists each website with its last backup, failed first, then
 // those never backed up, then those that succeeded, each by domain. The
 // websites are the Websites page's (a hosting account a kept New website
-// job made), without a partly deleted one; the last backup is the panel's
-// record (Manager.Site), so no backup storage is read. When the websites
-// cannot be read, or not within backupWebsitesWait, it answers why, and the
-// account service's words for Technical details.
+// job made), each with its hosting account's state and its newest job's
+// created_at, as listWebsites gives them. A partly deleted website, which
+// listWebsites keeps from its job alone, is left out: its hosting account
+// is gone, so neither the nightly backup (liveSites in sitebackups) nor
+// Back up now (backupSite: 409) can back it up. The last backup is the
+// panel's record (Manager.Site), so no backup storage is read. When the
+// websites cannot be read, or not within backupWebsitesWait, it answers
+// why, and the account service's words for Technical details.
 func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reason, technical string) {
 	list = []WebsiteLastBackup{}
 	if o.Backups == nil || o.Accounts == nil || o.Wizard == nil {
@@ -67,22 +76,24 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 	if err != nil {
 		return list, backupWebsitesUnread, "account service: " + err.Error()
 	}
-	domains := make(map[string]string, len(accounts))
+	byID := make(map[string]hostaccounts.Account, len(accounts))
 	for _, a := range accounts {
-		domains[a.ID] = a.Domain
+		byID[a.ID] = a
 	}
 	listed := map[string]bool{}
+	// Newest job first, as listWebsites takes them: the first job of an
+	// account gives its created_at.
 	for _, j := range o.Wizard.Succeeded() {
 		if j.Result == nil {
 			continue
 		}
 		id := j.Result.AccountID
-		domain, live := domains[id]
+		a, live := byID[id]
 		if !live || listed[id] {
 			continue
 		}
 		listed[id] = true
-		list = append(list, websiteLastBackup(id, domain, lastBackupRecord(o, id)))
+		list = append(list, websiteLastBackup(a, j, lastBackupRecord(o, id)))
 	}
 	rank := map[string]int{"failed": 0, "never": 1, "succeeded": 2}
 	slices.SortStableFunc(list, func(a, b WebsiteLastBackup) int {
@@ -91,9 +102,10 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 	return list, "", ""
 }
 
-// websiteLastBackup is one website's entry from its last backup's record.
-func websiteLastBackup(id, domain string, last *sitebackups.BackupResult) WebsiteLastBackup {
-	out := WebsiteLastBackup{AccountID: id, Domain: domain, Status: "never"}
+// websiteLastBackup is one website's entry: its hosting account, the job
+// that made it, and its last backup's record.
+func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.BackupResult) WebsiteLastBackup {
+	out := WebsiteLastBackup{AccountID: a.ID, Domain: a.Domain, State: a.State, CreatedAt: j.CreatedAt, Status: "never"}
 	if last == nil {
 		return out
 	}

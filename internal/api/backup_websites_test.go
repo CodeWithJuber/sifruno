@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,8 +18,9 @@ import (
 )
 
 // backupWebsitesFixture is backupsFixture with the wizard, so a test can
-// make more websites.
-func backupWebsitesFixture(t *testing.T) (siteFixture, *backupBroker, *sitebackups.Manager, *wizard.Runner, Website) {
+// make more websites, and the database server, so a test can leave one
+// partly deleted.
+func backupWebsitesFixture(t *testing.T) (siteFixture, *backupBroker, *sitebackups.Manager, *wizard.Runner, Website, *sitesDatabases) {
 	t.Helper()
 	f, runner, broker, databases, site := actionsFixture(t)
 	b := &backupBroker{sitesBroker: broker, password: "repository-password-shown-once-0123456789ab"}
@@ -28,7 +30,44 @@ func backupWebsitesFixture(t *testing.T) (siteFixture, *backupBroker, *sitebacku
 	}
 	t.Cleanup(m.Wait)
 	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, Backups: m, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
-	return f, b, m, runner, site
+	return f, b, m, runner, site, databases
+}
+
+// backupStorageWebsites is the Backup storage page's list of websites.
+func backupStorageWebsites(t *testing.T, f siteFixture, cookie *http.Cookie) []WebsiteLastBackup {
+	t.Helper()
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/backup-storage", nil, cookie, "")
+	var got BackupStorage
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.WebsitesError != "" {
+		t.Fatalf("storage %d: %s", w.Code, w.Body)
+	}
+	return got.Websites
+}
+
+// listedWebsites is the Websites list, by account.
+func listedWebsites(t *testing.T, f siteFixture, cookie *http.Cookie) map[string]Website {
+	t.Helper()
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
+	if w.Code != 200 {
+		t.Fatalf("websites %d: %s", w.Code, w.Body)
+	}
+	out := map[string]Website{}
+	for _, site := range decodeSites(t, w.Body.Bytes()) {
+		out[site.AccountID] = site
+	}
+	return out
+}
+
+// setAccountState puts a hosting account in a state, as the account
+// service would after a suspend or an unfinished change.
+func setAccountState(b *backupBroker, id, state string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.accounts {
+		if b.accounts[i].ID == id {
+			b.accounts[i].State = state
+		}
+	}
 }
 
 // The words an admin's next step keeps out: the internal names go under
@@ -41,7 +80,7 @@ var backupNextInternal = regexp.MustCompile(`(?i)account service|\bbroker\b|jour
 // succeeded. All of it comes from the panel's records: the read runs no
 // restic on the storage.
 func TestBackupStorageListsEachWebsitesLastBackup(t *testing.T) {
-	f, b, m, runner, shop := backupWebsitesFixture(t)
+	f, b, m, runner, shop, _ := backupWebsitesFixture(t)
 	cookie, csrf := websiteSignIn(t, f)
 	b.configured = true
 	site := func(domain string) Website {
@@ -111,8 +150,23 @@ func TestBackupStorageListsEachWebsitesLastBackup(t *testing.T) {
 	if never.FinishedAt != nil || never.Actor != "" || never.Reason != "" || never.Next != "" || never.Technical != "" {
 		t.Fatalf("never backed up %+v", never)
 	}
-	if !strings.Contains(w.Body.String(), `"account_id":"`+fresh.AccountID+`","domain":"new.example.com","status":"never","finished_at":null`) {
-		t.Fatalf("a website never backed up is not sent with a null time: %s", w.Body)
+	// Each carries its hosting account's state and when it was made, as the
+	// Websites list sends them.
+	listed := listedWebsites(t, f, cookie)
+	for _, item := range got.Websites {
+		site := listed[item.AccountID]
+		if item.State != "active" || item.State != site.State || item.CreatedAt == "" || item.CreatedAt != site.CreatedAt {
+			t.Errorf("%s: state %q created_at %q; the Websites list has %q %q", item.Domain, item.State, item.CreatedAt, site.State, site.CreatedAt)
+		}
+		if _, err := time.Parse(time.RFC3339, item.CreatedAt); err != nil {
+			t.Errorf("%s: created_at %q is not RFC 3339", item.Domain, item.CreatedAt)
+		}
+	}
+	if job := newestJob(runner, fresh.AccountID); job.CreatedAt == "" || never.CreatedAt != job.CreatedAt {
+		t.Fatalf("created_at %q is not the New website job's", never.CreatedAt)
+	}
+	if !strings.Contains(w.Body.String(), `"account_id":"`+fresh.AccountID+`","domain":"new.example.com","state":"active","created_at":"`+never.CreatedAt+`","status":"never","finished_at":null`) {
+		t.Fatalf("a website never backed up is not sent with its state, when it was made and a null time: %s", w.Body)
 	}
 	if succeeded.FinishedAt == nil || succeeded.Reason != "" || succeeded.Next != "" || succeeded.Technical != "" {
 		t.Fatalf("succeeded %+v", succeeded)
@@ -130,10 +184,92 @@ func TestBackupStorageListsEachWebsitesLastBackup(t *testing.T) {
 	}
 }
 
+// newestJob is the newest succeeded New website job that made the account,
+// the one the Websites list takes.
+func newestJob(runner *wizard.Runner, accountID string) wizard.Job {
+	for _, j := range runner.Succeeded() {
+		if j.Result != nil && j.Result.AccountID == accountID {
+			return j
+		}
+	}
+	return wizard.Job{}
+}
+
+// Each website carries its hosting account's state, so the page can tell
+// the websites the nightly backup takes (active and suspended: liveSites in
+// internal/sitebackups) from one that waits for a check, which the nightly
+// backup skips and Back up now refuses. A partly deleted website, which the
+// Websites list still lists, is left out: its hosting account is gone, so
+// there is nothing to back up (Back up now answers 409). The order is the
+// last backup's, whatever the state.
+func TestBackupStorageListSaysEachWebsitesState(t *testing.T) {
+	f, b, m, runner, _, databases := backupWebsitesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	b.configured = true
+	site := func(domain string) Website {
+		job := makeSite(t, runner, domain, "8.3")
+		return Website{AccountID: job.Result.AccountID, Domain: domain}
+	}
+	paused, repair, gone := site("paused.example.com"), site("repair.example.com"), site("gone.example.com")
+	// The website that needs a check was backed up before it did; the
+	// suspended one failed.
+	for _, c := range []struct {
+		w   Website
+		err error
+	}{{repair, nil}, {paused, &hostaccounts.BackupError{Step: "space", Detail: "The server has less than 2.0 GiB of disk free."}}} {
+		b.bmu.Lock()
+		b.backupErr = c.err
+		b.bmu.Unlock()
+		if got := websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+c.w.AccountID+"/backups", map[string]any{}, cookie, csrf); got.Code != 202 {
+			t.Fatalf("back up %s: %d %s", c.w.Domain, got.Code, got.Body)
+		}
+		m.Wait()
+	}
+	// The delete removes the hosting account, then the database server
+	// refuses: the website is partly deleted. (It runs first: no delete
+	// starts while a hosting account waits for a check.)
+	databases.mu.Lock()
+	databases.dropErr = errors.New("ERROR 1010: database directory not empty")
+	databases.mu.Unlock()
+	revision := listedWebsites(t, f, cookie)[gone.AccountID].Revision
+	if w := websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+gone.AccountID+"/delete", map[string]any{"confirm_domain": gone.Domain, "expected_revision": revision}, cookie, csrf); w.Code != 503 {
+		t.Fatalf("delete %d: %s", w.Code, w.Body)
+	}
+	setAccountState(b, paused.AccountID, "suspended")
+	setAccountState(b, repair.AccountID, "recovery_required")
+
+	listed := listedWebsites(t, f, cookie)
+	if listed[gone.AccountID].State != "partly_deleted" {
+		t.Fatalf("the Websites list does not list the partly deleted website: %+v", listed[gone.AccountID])
+	}
+	got := backupStorageWebsites(t, f, cookie)
+	order := []string{}
+	for _, item := range got {
+		order = append(order, item.Domain+":"+item.Status+":"+item.State)
+		if site := listed[item.AccountID]; item.State != site.State || item.CreatedAt != site.CreatedAt || item.CreatedAt == "" {
+			t.Errorf("%s: state %q created_at %q; the Websites list has %q %q", item.Domain, item.State, item.CreatedAt, site.State, site.CreatedAt)
+		}
+	}
+	want := []string{"paused.example.com:failed:suspended", "example.com:never:active", "repair.example.com:succeeded:recovery_required"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("websites %v, want %v", order, want)
+	}
+	// Back up now refuses the website that needs a check and the partly
+	// deleted one, as the list says.
+	for _, c := range []struct {
+		w    Website
+		code int
+	}{{repair, 503}, {gone, 409}} {
+		if w := websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+c.w.AccountID+"/backups", map[string]any{}, cookie, csrf); w.Code != c.code {
+			t.Errorf("back up %s: %d, want %d: %s", c.w.Domain, w.Code, c.code, w.Body)
+		}
+	}
+}
+
 // When the websites cannot be read the page still has its storage, and says
 // why it cannot name the failed backups.
 func TestBackupStorageSaysWhyItCannotListTheWebsites(t *testing.T) {
-	f, b, _, _, _ := backupWebsitesFixture(t)
+	f, b, _, _, _, _ := backupWebsitesFixture(t)
 	cookie, _ := websiteSignIn(t, f)
 	b.configured = true
 	for _, c := range []struct {
@@ -178,7 +314,7 @@ func (h heldList) List(ctx context.Context) ([]hostaccounts.Account, error) {
 // which the panel waits for 30 seconds: the storage comes within 10, with
 // why the websites are missing and what to do.
 func TestBackupStorageAnswersWhileTheWebsitesListIsSlow(t *testing.T) {
-	f, b, m, runner, _ := backupWebsitesFixture(t)
+	f, b, m, runner, _, _ := backupWebsitesFixture(t)
 	f.handler = New(Options{Operator: f.manager, Accounts: heldList{b}, Wizard: runner, Backups: m, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	cookie, _ := websiteSignIn(t, f)
 	b.configured = true
@@ -259,7 +395,7 @@ func TestBackupStorageSpecDescribesTheWebsites(t *testing.T) {
 		t.Error("websites_error_technical is optional")
 	}
 	item := spec.Components.Schemas["WebsiteLastBackup"]
-	fields := []string{"account_id", "domain", "status", "finished_at", "actor", "reason", "next", "technical"}
+	fields := []string{"account_id", "domain", "state", "created_at", "status", "finished_at", "actor", "reason", "next", "technical"}
 	keys := []string{}
 	for key := range item.Properties {
 		keys = append(keys, key)
@@ -270,7 +406,7 @@ func TestBackupStorageSpecDescribesTheWebsites(t *testing.T) {
 	if item.AdditionalProperties == nil || *item.AdditionalProperties || !slices.Equal(keys, want) || !slices.Equal(required, want) {
 		t.Fatalf("WebsiteLastBackup is not exact: %v %v", keys, item.Required)
 	}
-	for _, field := range []string{"account_id", "status", "finished_at", "actor", "reason", "next", "technical"} {
+	for _, field := range []string{"account_id", "state", "created_at", "status", "finished_at", "actor", "reason", "next", "technical"} {
 		if item.Properties[field]["description"] == nil {
 			t.Errorf("WebsiteLastBackup.%s has no doc", field)
 		}
@@ -280,6 +416,15 @@ func TestBackupStorageSpecDescribesTheWebsites(t *testing.T) {
 	}
 	if finished := item.Properties["finished_at"]; finished["format"] != "date-time" || !slices.Equal(anyStrings(finished["type"]), []string{"string", "null"}) {
 		t.Errorf("finished_at %v", finished)
+	}
+	// state and created_at are the Websites list's, described as it does.
+	for _, field := range []string{"state", "created_at"} {
+		if got, want := item.Properties[field]["type"], spec.Components.Schemas["Website"].Properties[field]["type"]; got != "string" || got != want {
+			t.Errorf("%s type %v, the Websites list's %v", field, got, want)
+		}
+	}
+	if doc, _ := item.Properties["state"]["description"].(string); !strings.Contains(doc, "recovery_required") || !strings.Contains(doc, "partly deleted") {
+		t.Errorf("state doc %q does not say which states come and that a partly deleted website is left out", doc)
 	}
 }
 

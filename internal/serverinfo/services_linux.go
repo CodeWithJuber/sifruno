@@ -71,7 +71,15 @@ func collectServices(ctx context.Context) Services {
 		return r
 	}
 	types := map[string]string{}
-	if raw, e := systemctlJSON(ctx, "list-unit-files"); e == nil {
+	// Start types are optional. Leave time to reap systemctl and publish
+	// the active states before the collector discards the entire sample.
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(CollectionTimeout)
+	}
+	typesCtx, cancel := context.WithDeadline(ctx, deadline.Add(-time.Second))
+	defer cancel()
+	if raw, e := systemctlJSON(typesCtx, "list-unit-files"); e == nil {
 		var files []struct {
 			Unit  string `json:"unit_file"`
 			State string `json:"state"`

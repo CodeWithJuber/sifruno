@@ -4,6 +4,10 @@
 
 ### Added
 
+- Home, Settings › Alerts and the configured webhook report when systemd
+  shows OpenLiteSpeed, MariaDB or the Sifruno broker has stopped. Missing
+  readings keep the last alert until the service is seen running again.
+
 - Home, Settings › Alerts and the alert webhook now report websites at
   80% of their disk limit, hosting accounts that need a check and a failed
   restore test. A website that fills its disk space triggers a new alert.

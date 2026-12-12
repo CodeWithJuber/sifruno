@@ -11,7 +11,7 @@
 // The kinds of finding the server makes (internal/alerts/alerts.go). A
 // finding of a kind this page does not know, from a newer server, is kept
 // with its own words (parseFinding), so its kind is any plain word.
-export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test"] as const;
+export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test", "web-service", "database-service", "broker-service"] as const;
 export type FindingKind = typeof findingKinds[number];
 export const knownKind = (kind: string): kind is FindingKind => (findingKinds as readonly string[]).includes(kind);
 export interface Finding { key: string; kind: FindingKind | (string & {}); title: string; detail: string; since: string; website?: string }
@@ -45,6 +45,7 @@ export const whatIsChecked: readonly string[] = [
   "A website's last backup failed.",
   "A hosting account needs a check, which holds up every change to every hosting account.",
   "The last restore test failed.",
+  "OpenLiteSpeed, MariaDB or the Sifruno broker has stopped.",
 ];
 
 // What a webhook is, and where one comes from, without naming brands.
@@ -57,7 +58,7 @@ const websiteId = /^[a-f0-9]{32}$/;
 
 export type SitePage = "site-domains" | "site-backups" | "site-files" | "site-settings";
 export type FixLink =
-  | { page: "storage" | "backups" | "accounts"; label: string }
+  | { page: "server" | "storage" | "backups" | "accounts"; label: string }
   | { page: SitePage; accountId: string; label: string };
 
 // The screen that fixes the finding, or undefined when the finding names
@@ -69,6 +70,7 @@ export type FixLink =
 // account. The restore test is the server's: Server, Backups.
 export function fixLink(f: Pick<Finding, "kind" | "website">): FixLink | undefined {
   switch (f.kind) {
+    case "web-service": case "database-service": case "broker-service": return { page: "server", label: "Open Server health" };
     case "disk": return { page: "storage", label: "Open Server, Storage" };
     case "website-disk": return f.website ? { page: "site-files", accountId: f.website, label: "Open its Files tab" } : undefined;
     case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL tab" } : undefined;
@@ -84,6 +86,7 @@ const sitePageSegment: Record<SitePage, string> = { "site-domains": "domains", "
 // The address of the screen that fixes it, for a link that takes a string.
 export function fixHref(link: FixLink): string {
   switch (link.page) {
+    case "server": return "/server";
     case "storage": return "/server/storage";
     case "backups": return "/server/backups";
     case "accounts": return "/customers/accounts";
@@ -106,7 +109,7 @@ export const homeAlertWords = {
   offerLead: "These are shown in the panel only.",
   offerLink: "Get these as messages",
   // When the read failed: Home still shows its own checks.
-  unread: "The server checks (disk space, certificates, backups, hosting accounts) could not be read, so this list may be missing something.",
+  unread: "The server checks (services, disk space, certificates, backups, hosting accounts) could not be read, so this list may be missing something.",
   tryAgain: "Try again",
   trying: "Trying…",
   // A finding that names no screen of its own.
@@ -148,7 +151,8 @@ export function shortDetail(f: Pick<Finding, "detail">, limit = shortDetailLette
 export type FindingImpact = "visitors" | "data" | "soon";
 export function findingImpact(f: Pick<Finding, "kind" | "title"> & { key?: string }): FindingImpact {
   switch (f.kind) {
-    case "backup": case "recovery": case "restore-test": return "data";
+    case "web-service": case "database-service": return "visitors";
+    case "broker-service": case "backup": case "recovery": case "restore-test": return "data";
     case "website-disk": return f.key?.endsWith(":full") ? "data" : "soon";
     case "certificate": return f.title.endsWith(" has expired") ? "visitors" : "soon";
     default: return "soon";

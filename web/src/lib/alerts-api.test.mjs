@@ -38,9 +38,19 @@ test("the checks are stated with their thresholds", () => {
     "A website's last backup failed.",
     "A hosting account needs a check, which holds up every change to every hosting account.",
     "The last restore test failed.",
+    "OpenLiteSpeed, MariaDB or the Sifruno broker has stopped.",
   ]);
   assert.match(al.webhookHelp, /incoming webhook/);
   assert.doesNotMatch(al.webhookHelp, /Slack|Discord|Teams|Zapier/);
+});
+
+test("service outages link to Server health and distinguish visitor impact", () => {
+  for (const kind of ["web-service", "database-service", "broker-service"]) {
+    const finding = { ...disk, kind, key: `${kind}:stopped` };
+    assert.equal(al.fixHref(al.fixLink(finding)), "/server");
+    assert.equal(al.findingTone(finding), "danger");
+    assert.equal(al.findingImpact(finding), kind === "broker-service" ? "data" : "visitors");
+  }
 });
 
 test("each finding links to the screen that fixes it", () => {
@@ -153,7 +163,7 @@ test("the thresholds and kinds are the server's", () => {
   assert.equal(al.websiteDiskPercent, Number(/export const usageWarningPercent = (\d+);/.exec(tools)[1]));
   const kinds = [...go.matchAll(/\bKind[A-Za-z]+\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...al.findingKinds].sort(), [...kinds].sort());
-  assert.equal(kinds.length, 6);
+  assert.equal(kinds.length, 9);
 });
 
 test("read: the answer, and a failure in the house form", async () => {
@@ -265,7 +275,7 @@ test("each fix link as an address, and Settings at Alerts", () => {
   assert.deepEqual({ ...al.alertSettings }, { to: "/settings", hash: "alerts" });
   assert.equal(al.homeAlertWords.settingsLink, "Alert settings");
   assert.equal(al.homeAlertWords.offerLink, "Get these as messages");
-  assert.equal(al.homeAlertWords.unread, "The server checks (disk space, certificates, backups, hosting accounts) could not be read, so this list may be missing something.");
+  assert.equal(al.homeAlertWords.unread, "The server checks (services, disk space, certificates, backups, hosting accounts) could not be read, so this list may be missing something.");
 });
 
 test("Get these as messages: findings and no webhook address saved", () => {

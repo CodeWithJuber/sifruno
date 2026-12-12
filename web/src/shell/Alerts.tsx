@@ -27,6 +27,7 @@ function FixLink({ finding }: { finding: Finding }) {
   // Under the title, past its icon (ms: the start side in either direction).
   const props = { className: `${linkClass} ms-6`, "data-testid": "alerts-finding-link" };
   switch (link.page) {
+    case "server": return <Link to="/server" {...props}>{inner}</Link>;
     case "storage": return <Link to="/server/storage" {...props}>{inner}</Link>;
     case "backups": return <Link to="/server/backups" {...props}>{inner}</Link>;
     case "accounts": return <Link to="/customers/accounts" {...props}>{inner}</Link>;

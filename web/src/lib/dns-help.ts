@@ -256,10 +256,10 @@ export interface RenewalNotice {
   cause: Words;
   next: Words;
   // Where the next step is taken: the check or the record on the Main
-  // domain's card below (card), the website's Settings tab, or its Files
+  // domain's card below, the website's Settings tab, or its Files
   // tab for a customer who may open it. None where nothing on the panel
   // does it, or only the host can.
-  go?: { label: string; to: "card" | "settings" | "files" };
+  go?: { label: string; to: "check" | "record" | "settings" | "files" };
   // What follows the step; for an admin, with the command it ends with,
   // and what to put in place of its capitalised words (fill).
   after?: string;
@@ -455,7 +455,10 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
       after: folderRetry };
   }
   const noValue = addressProblem(address, admin, hostName);
-  const next: Words = canCheck
+  // A lookup is available even for a legacy IPv6 address, but it cannot
+  // compare DNS with the IPv4 address the website needs.
+  const useCheck = canCheck && !noValue;
+  const next: Words = useCheck
     ? ["Next step: press ", checkLabel, " below to see where ", name, " points."]
     : noValue
       ? ["Next step: check that ", name, ` points at this server. ${noValue.why} ${noValue.next}`.trimEnd()]
@@ -466,7 +469,7 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
     when: copied ? `${ends} It is the certificate copied from the old server, and the panel has not replaced it yet.` : tries,
     cause: renewalCause(domain, copied),
     next,
-    go: { label: canCheck ? `Go to ${checkLabel}` : "Go to the record", to: "card" },
+    go: useCheck ? { label: `Go to ${checkLabel}`, to: "check" } : { label: "Go to the record", to: "record" },
     ...(admin
       ? { after: `${renewalRetry} If it already points here, something else stops the renewal; the panel's log on the server says what:`, command: renewalLogCommand(domain) }
       : { after: `${renewalRetry} If it already points here, contact ${hostLabel(hostName)} now: only they can see why.` }),

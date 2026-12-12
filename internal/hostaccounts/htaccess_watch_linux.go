@@ -79,7 +79,10 @@ import (
 //     server. A folder moved into place with a .htaccess already inside it
 //     is not seen, since no event names that file; nor is truncate(2) on a
 //     path, which is a FAN_MODIFY alone. The next seen change, web change or
-//     restart picks those up.
+//     restart picks those up. Where the broker itself moves folders into a
+//     live site (the file manager's extract, store_files.go) or points a
+//     site at another public_html (store_publichtml.go), it asks for a
+//     restart (wake).
 //
 // Hostile tenants:
 //
@@ -129,9 +132,11 @@ const (
 // first restart comes one quiet period after it starts, for changes made
 // while no watcher ran; that restart also checks every website's access
 // rules (access.go), so it comes even without fanotify, which is then
-// logged once. wake asks for a restart as a change the watcher could not
-// see does: a site that starts using another public_html, whose .htaccess
-// files came in with the folder.
+// logged once. wake asks for a restart for a change the watcher could not
+// see: a site that starts using another public_html, or an extract that
+// may have put folders in place, whose .htaccess files came in with a
+// folder. The restart logs it as a request from the broker, apart from
+// changes that may have gone unseen (the watcher's start, a full queue).
 func startHtaccessWatch(ctx context.Context, homes string, restart func(context.Context) error) (wake func()) {
 	h := newHtaccessReloader(restart)
 	go h.run(ctx)
@@ -139,7 +144,7 @@ func startHtaccessWatch(ctx context.Context, homes string, restart func(context.
 	events, e := openHtaccessEvents(homes)
 	if e != nil {
 		logHtaccessOff("could not start", e)
-		return func() { h.lost(1) }
+		return func() { h.request(1) }
 	}
 	go func() {
 		if e := h.read(ctx, events); e != nil {
@@ -148,7 +153,7 @@ func startHtaccessWatch(ctx context.Context, homes string, restart func(context.
 			logHtaccessOff("stopped", e)
 		}
 	}()
-	return func() { h.lost(1) }
+	return func() { h.request(1) }
 }
 
 // openHtaccessEvents marks the filesystem of homes, which authority must

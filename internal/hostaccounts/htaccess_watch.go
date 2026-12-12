@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -43,9 +44,10 @@ const (
 var errFanotifyEvent = errors.New("an fanotify event the broker cannot read")
 
 // htaccessReloader coalesces .htaccess changes into graceful restarts of
-// the web server. The watcher records changes with changed and lost, which
-// never wait and allocate nothing: a flood of events only adds to two
-// counters and finds the wakeup already full. run restarts at most once per
+// the web server. The watcher records changes with changed and lost, and
+// the broker the restarts it asks for with request; none of them waits or
+// allocates: a flood of events only adds to counters and finds the wakeup
+// already full. run restarts at most once per
 // window; a restart covers every change recorded before it started, and a
 // change recorded while one runs (OpenLiteSpeed may already have read that
 // .htaccess) gets the next. A failed restart is logged and tried again one
@@ -55,9 +57,10 @@ type htaccessReloader struct {
 	restart                func(context.Context) error
 	quiet, maxWait, window time.Duration
 	// seen counts .htaccess changes, missed the times changes may have
-	// gone unseen, since run last took them.
-	seen, missed atomic.Uint64
-	wakeup       chan struct{}
+	// gone unseen, and requests the restarts the broker asked for, since
+	// run last took them.
+	seen, missed, requests atomic.Uint64
+	wakeup                 chan struct{}
 }
 
 func newHtaccessReloader(restart func(context.Context) error) *htaccessReloader {
@@ -75,6 +78,15 @@ func (h *htaccessReloader) changed(n uint64) {
 // change.
 func (h *htaccessReloader) lost(n uint64) {
 	h.missed.Add(n)
+	h.wake()
+}
+
+// request records n restarts the broker asked for, for .htaccess files the
+// watcher cannot see come in (an extract that may have put folders in
+// place, a site that started using another public_html); each restarts
+// like a change, and is logged as a request.
+func (h *htaccessReloader) request(n uint64) {
+	h.requests.Add(n)
 	h.wake()
 }
 
@@ -104,12 +116,12 @@ func (h *htaccessReloader) due(first, last, ended time.Time) time.Time {
 // web operation's own limit (webContext).
 func (h *htaccessReloader) run(ctx context.Context) {
 	var (
-		dirty        bool
-		first, last  time.Time // the first and latest change the next restart covers
-		ended        time.Time // when the last restart ended
-		seen, missed uint64    // what the next restart covers
-		timer        *time.Timer
-		fire         <-chan time.Time
+		dirty                  bool
+		first, last            time.Time // the first and latest change the next restart covers
+		ended                  time.Time // when the last restart ended
+		seen, missed, requests uint64    // what the next restart covers
+		timer                  *time.Timer
+		fire                   <-chan time.Time
 	)
 	defer func() {
 		if timer != nil {
@@ -117,9 +129,9 @@ func (h *htaccessReloader) run(ctx context.Context) {
 		}
 	}()
 	take := func() bool {
-		s, m := h.seen.Swap(0), h.missed.Swap(0)
-		seen, missed = seen+s, missed+m
-		return s+m > 0
+		s, m, r := h.seen.Swap(0), h.missed.Swap(0), h.requests.Swap(0)
+		seen, missed, requests = seen+s, missed+m, requests+r
+		return s+m+r > 0
 	}
 	for {
 		if dirty && fire == nil {
@@ -161,23 +173,32 @@ func (h *htaccessReloader) run(ctx context.Context) {
 				dirty, first, last = true, ended, ended
 				continue
 			}
-			logHtaccessRestart(seen, missed)
-			seen, missed = 0, 0
+			logHtaccessRestart(seen, missed, requests)
+			seen, missed, requests = 0, 0, 0
 		}
 	}
 }
 
-// logHtaccessRestart says that a restart covered seen .htaccess changes and
-// missed notices of unseen ones. It names counts only: never a path, a
-// name or an account, which all come from tenants' files.
-func logHtaccessRestart(seen, missed uint64) {
+// logHtaccessRestart says that a restart covered seen .htaccess changes,
+// missed notices of unseen ones and requests from the broker, each by its
+// own words: a request is not mistaken for a full event queue. It names
+// counts only: never a path, a name or an account, which all come from
+// tenants' files.
+func logHtaccessRestart(seen, missed, requests uint64) {
+	parts := []string{fmt.Sprintf("%d .htaccess changes", seen)}
+	if missed > 0 {
+		parts = append(parts, fmt.Sprintf("%d times changes may have gone unseen (the watcher started, or its event queue was full)", missed))
+	}
+	if requests > 0 {
+		parts = append(parts, fmt.Sprintf("%d requests from the broker (an extract that may have put folders in place, or a site that started using another public_html)", requests))
+	}
+	what := parts[0]
+	if n := len(parts); n > 1 {
+		what = strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
+	}
 	recoveryLogMu.Lock()
 	defer recoveryLogMu.Unlock()
-	if missed == 0 {
-		fmt.Fprintf(recoveryLog, "sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for %d .htaccess changes\n", seen)
-		return
-	}
-	fmt.Fprintf(recoveryLog, "sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for %d .htaccess changes and %d times changes may have gone unseen (the watcher started, or its event queue was full)\n", seen, missed)
+	fmt.Fprintf(recoveryLog, "sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for %s\n", what)
 }
 
 // logHtaccessOff says once that the watcher is not running, and why, by the

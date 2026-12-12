@@ -262,6 +262,45 @@ func TestHtaccessUnseenChangesRestartToo(t *testing.T) {
 	})
 }
 
+// TestHtaccessRequestedRestartSaysSo: a restart the broker asked for (an
+// extract that may have put folders in place, a site that started using
+// another public_html) is logged as a request, not as changes that may
+// have gone unseen, which an operator would read as a full event queue.
+func TestHtaccessRequestedRestartSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		log := captureRecoveryLog(t)
+		f := &fakeRestarts{}
+		h := newHtaccessReloader(f.restart)
+		stop := runReloader(t, h)
+		defer stop()
+		h.request(2)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if f.count() != 1 {
+			t.Fatalf("%d restarts for two requests", f.count())
+		}
+		want := "sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for 0 .htaccess changes and 2 requests from the broker (an extract that may have put folders in place, or a site that started using another public_html)\n"
+		if got := logged(log); got != want {
+			t.Fatalf("log %q", got)
+		}
+		h.changed(1)
+		h.lost(1)
+		h.request(1)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if f.count() != 2 {
+			t.Fatalf("%d restarts", f.count())
+		}
+		want += "sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for 1 .htaccess changes, 1 times changes may have gone unseen (the watcher started, or its event queue was full) and 1 requests from the broker (an extract that may have put folders in place, or a site that started using another public_html)\n"
+		if got := logged(log); got != want {
+			t.Fatalf("log %q", got)
+		}
+		if got := restartCounts(t, logged(log)); len(got) != 2 || got[0] != 0 || got[1] != 1 {
+			t.Fatalf("change counts %v", got)
+		}
+	})
+}
+
 func TestHtaccessReloaderStopsWithItsContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &fakeRestarts{}
@@ -300,7 +339,7 @@ func TestHtaccessRestartStoppedByShutdownIsNotLogged(t *testing.T) {
 // A change costs the watcher no allocation: a flood cannot grow its memory.
 func TestHtaccessChangeAllocatesNothing(t *testing.T) {
 	h := newHtaccessReloader(func(context.Context) error { return nil })
-	if n := testing.AllocsPerRun(1000, func() { h.changed(1); h.lost(1) }); n != 0 {
+	if n := testing.AllocsPerRun(1000, func() { h.changed(1); h.lost(1); h.request(1) }); n != 0 {
 		t.Fatalf("%v allocations per change", n)
 	}
 }

@@ -1,0 +1,261 @@
+// The admin's search finds a website's tools (batch ux-batch-q): each
+// website's tabs and the parts of its Settings tab (shell/tools.ts
+// adminWebsiteTools, shell/palette.ts adminToolCommands), ranked so a tool
+// named by what is typed beats a page found only by its search words, while
+// what people type for the panel's own pages still opens those first. Also
+// the customer's search for its website's PHP settings, and the words for
+// plans and packages, which Sifruno does not have. Synthetic data only.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+// Icons come from lucide-react, which a data: module cannot load.
+const noIcons = (source) => source.replace(/^import \{([^}]+)\} from "lucide-react";$/m, (_, names) => `const {${names}} = new Proxy({}, { get: () => () => null });`);
+const pages = await import(moduleURL(noIcons(read("../shell/pages.ts"))));
+const toolsURL = moduleURL(noIcons(read("../shell/tools.ts")));
+const tools = await import(toolsURL);
+const palette = await import(moduleURL(read("../shell/palette.ts").replace('"./tools"', JSON.stringify(toolsURL))));
+// Each website tab's address and the API routes it reads (site-page.ts).
+const sitesURL = moduleURL(read("./sites-api.ts"));
+const formatURL = moduleURL(read("./format.ts"));
+const websitesURL = moduleURL(read("./websites-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
+const siteToolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
+const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
+const sitePage = await import(moduleURL(read("./site-page.ts").replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(siteToolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL))));
+// The routes a customer's session carries, from the server's table.
+const table = JSON.parse(read("./customer-routes.json"));
+const customerRoutes = new Set(Object.keys(table).filter((route) => ["customerOpen", "ownWebsite", "ownWebsites"].includes(table[route])));
+
+const id = (digit) => digit.repeat(32);
+const site = (digit, domain, change = {}) => ({ account_id: id(digit), domain, aliases: [{ name: `www.${domain}` }], kind: "wordpress", state: "active", url: `https://${domain}/`, admin_url: `https://${domain}/wp-admin/`, ...change });
+const shop = site("a", "shop.example.com");
+const bakery = site("b", "bakery.example.com", { kind: "php", admin_url: "" });
+const oldblog = site("c", "oldblog.example.com", { state: "suspended" });
+const gone = site("d", "gone.example.com", { state: "partly_deleted" });
+const websites = [shop, bakery, oldblog, gone];
+// The server's hosting services as the shell lists them (server-model.ts splitServices).
+const services = [{ id: "crond.service", name: "crond.service", display_name: "Cron jobs (cron)" }, { id: "mariadb.service", name: "mariadb.service", display_name: "Databases (MariaDB)" }];
+
+const adminInput = (query, list = websites) => ({ pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: list, services, query });
+const adminGroups = (query, list) => palette.paletteGroups(adminInput(query, list));
+// As the command palette shows them (CommandPalette.tsx): the groups in
+// order, each item kept when paletteMatch matches; Enter opens the first.
+const shown = (groups, query) => groups.flatMap((g) => g.items.filter((c) => palette.paletteMatch(c.search, query)).map((c) => ({ ...c, group: g.value })));
+const first = (query, list) => shown(adminGroups(query, list), query)[0];
+const place = (c) => c && `${c.to ?? c.href}${c.toHash ? `#${c.toHash}` : ""}`;
+const tab = (site, segment, hash) => `/websites/sites/${site.account_id}${segment ? `/${segment}` : ""}${hash ? `#${hash}` : ""}`;
+
+test("the admin's search finds a website's tools by the words people use, and Enter opens the website's tab", () => {
+  for (const [query, label, to] of [
+    ["ssl", "bakery.example.com › Domains and SSL", tab(bakery, "domains")],
+    ["SSL", "bakery.example.com › Domains and SSL", tab(bakery, "domains")],
+    ["dns", "bakery.example.com › Domains and SSL", tab(bakery, "domains")],
+    ["certificate", "bakery.example.com › Domains and SSL", tab(bakery, "domains")],
+    ["limits", "bakery.example.com › Limits", tab(bakery, "settings", "limits")],
+    ["php", "bakery.example.com › PHP version", tab(bakery, "settings")],
+    ["php settings", "bakery.example.com › PHP settings", tab(bakery, "settings", "php-settings")],
+    ["upload size", "bakery.example.com › PHP settings", tab(bakery, "settings", "php-settings")],
+    ["memory_limit", "bakery.example.com › PHP settings", tab(bakery, "settings", "php-settings")],
+    ["cron", "bakery.example.com › Cron jobs", tab(bakery, "cron")],
+    ["scheduled jobs", "bakery.example.com › Cron jobs", tab(bakery, "cron")],
+    ["database", "bakery.example.com › Databases", tab(bakery, "databases")],
+    ["databases", "bakery.example.com › Databases", tab(bakery, "databases")],
+    ["phpmyadmin", "bakery.example.com › Databases", tab(bakery, "databases")],
+    ["logs", "bakery.example.com › Logs", tab(bakery, "logs")],
+    ["overview", "bakery.example.com › Overview", tab(bakery, "")],
+    // A website's name and a tool's word, in any order.
+    ["shop ssl", "shop.example.com › Domains and SSL", tab(shop, "domains")],
+    ["ssl shop", "shop.example.com › Domains and SSL", tab(shop, "domains")],
+    ["www.shop.example.com limits", "shop.example.com › Limits", tab(shop, "settings", "limits")],
+    ["oldblog php settings", "oldblog.example.com › PHP settings", tab(oldblog, "settings", "php-settings")],
+    ["shop cron", "shop.example.com › Cron jobs", tab(shop, "cron")],
+  ]) {
+    const found = first(query);
+    assert.deepEqual([found?.group, found?.label, place(found)], ["Tools", label, to], query);
+    assert.equal(found.hint, "Tool", query);
+  }
+});
+
+test("a tool beats a page found only by its search words, and the server's services", () => {
+  // "limits": before Settings › AI spending (its words hold "limit").
+  const limits = shown(adminGroups("limits"), "limits");
+  assert.ok(limits.findIndex((c) => c.label.endsWith("› Limits")) < limits.findIndex((c) => c.id === "settings-ai-spending"));
+  assert.ok(limits.some((c) => c.id === "settings-ai-spending"), "AI spending is still listed");
+  // "php": before New website, whose words hold "php".
+  const php = shown(adminGroups("php"), "php");
+  assert.ok(php.findIndex((c) => c.group === "Tools") < php.findIndex((c) => c.id === "new-website"));
+  // "cron" and "database": before the server's services that run them.
+  for (const query of ["cron", "database"]) {
+    const list = shown(adminGroups(query), query);
+    assert.ok(list.findIndex((c) => c.group === "Tools") < list.findIndex((c) => c.group === "Services"), query);
+    assert.ok(list.some((c) => c.group === "Services"), `${query}: the service is still listed`);
+  }
+  // The groups' order when a tool leads, and when it does not.
+  assert.deepEqual(adminGroups("ssl").map((g) => g.value), ["Tools", "Actions", "Pages", "Services"]);
+  assert.deepEqual(adminGroups("disk").map((g) => g.value), ["Actions", "Pages", "Tools", "Services"]);
+});
+
+test("what people type for the panel's own pages still opens them first", () => {
+  for (const [query, to] of [
+    ["backup", "/server/backups"], ["backups", "/server/backups"], ["back", "/server/backups"], ["restore", "/server/backups"],
+    ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"],
+    ["password", "/account"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
+    ["new website", "/websites/new"], ["website", "/websites/new"], ["wordpress", "/websites/new"], ["move", "/websites/move"], ["cpanel", "/websites/move"],
+    ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"],
+    ["bakery", tab(bakery, "")], ["bakery files", tab(bakery, "files")], ["bakery backups", tab(bakery, "backups")],
+  ]) {
+    assert.equal(place(first(query)), to, query);
+  }
+  // "log" may become "login" or "logs" as it is typed: the login job first; "logs" opens a website's logs.
+  assert.equal(first("log").id, "customer-login");
+  assert.equal(first("logs").label, "bakery.example.com › Logs");
+  // "version" names a website's PHP version; "update" and "upgrade" stay with Updates.
+  assert.equal(first("version").label, "bakery.example.com › PHP version");
+  assert.equal(place(first("upgrade")), "/updates");
+});
+
+test("a website's tools wait for a word of their own, list at most toolLimit, and skip a partly deleted website", () => {
+  // Nothing typed, or only a website's name: no tools (the Websites group lists the website).
+  assert.ok(!adminGroups("").some((g) => g.value === "Tools"));
+  assert.ok(!adminGroups("   ").some((g) => g.value === "Tools"));
+  assert.ok(!adminGroups("shop").some((g) => g.value === "Tools"));
+  assert.ok(!adminGroups("example.com").some((g) => g.value === "Tools"));
+  // A partly deleted website has no hosting account: no tools, though Websites still finds it.
+  assert.deepEqual(palette.adminToolCommands([gone], "gone ssl"), []);
+  assert.ok(!adminGroups("gone ssl").some((g) => g.value === "Tools"));
+  assert.ok(adminGroups("gone").find((g) => g.value === "Websites").items.some((c) => c.to === tab(gone, "")));
+  // A customer's own tools are not the admin's: no Password and security, no website or WordPress admin to open.
+  for (const query of ["password", "visit", "wp admin", "wordpress admin"]) {
+    const labels = shown(adminGroups(query), query).filter((c) => c.group === "Tools").map((c) => c.label.split(" › ")[1]);
+    assert.ok(!labels.some((label) => ["Visit website", "WordPress admin", "Password and security"].includes(label)), `${query}: ${labels}`);
+  }
+  // "visit" finds a website's visitor logs.
+  assert.equal(first("visitors").label, "bakery.example.com › Logs");
+  // 2000 websites: at most toolLimit, those named first, then by domain; quick enough for each key pressed.
+  const lots = Array.from({ length: 2000 }, (_, n) => site("e", `site${String(n).padStart(4, "0")}.example.com`, { account_id: n.toString(16).padStart(32, "0") }));
+  const started = performance.now();
+  const ssl = adminGroups("ssl", lots).find((g) => g.value === "Tools").items;
+  const took = performance.now() - started;
+  assert.equal(palette.toolLimit, 8);
+  assert.equal(ssl.length, palette.toolLimit);
+  assert.deepEqual(ssl.map((c) => c.label.split(" › ")[0]), Array.from({ length: 8 }, (_, n) => `site000${n}.example.com`));
+  assert.ok(took < 250, `a time limit that depends on how busy the machine is: ${took.toFixed(1)} ms`);
+  // "limits": every website's Limits before any Overview or PHP settings
+  // (whose words hold "limits" and "memory_limit").
+  const limits = palette.adminToolCommands(websites, "limits");
+  assert.deepEqual(limits.map((c) => c.label), ["bakery.example.com › Limits", "oldblog.example.com › Limits", "shop.example.com › Limits",
+    "bakery.example.com › Overview", "bakery.example.com › PHP settings", "oldblog.example.com › Overview", "oldblog.example.com › PHP settings", "shop.example.com › Overview"]);
+  // Each entry carries everything it was found by, so the palette's own filter keeps it.
+  for (const query of ["ssl", "shop ssl", "upload size", "limits", "scheduled jobs"]) {
+    for (const c of palette.adminToolCommands(websites, query)) assert.ok(palette.paletteMatch(c.search, query), `${query}: ${c.label}`);
+  }
+});
+
+test("a website's Files or Backups is listed once, where it comes first", () => {
+  const files = shown(adminGroups("bakery files"), "bakery files").filter((c) => c.to === tab(bakery, "files"));
+  assert.equal(files.length, 1);
+  assert.equal(files[0].group, "Websites");
+  // Words only the tool knows ("ftp") still find it.
+  assert.equal(place(first("bakery ftp")), tab(bakery, "files"));
+  const backups = shown(adminGroups("bakery restore"), "bakery restore").filter((c) => c.to === tab(bakery, "backups"));
+  assert.equal(backups.length, 1);
+});
+
+test("every website tool opens a tab the website's page has, at a part that exists", () => {
+  // tools.ts tabSegment is site-page.ts siteTab(tab).segment.
+  for (const t of sitePage.siteTabs) assert.equal(tools.tabSegment(t.id), t.segment, t.id);
+  // The parts' ids are the ones the Settings tab gives them.
+  assert.equal(tools.phpSettingsSection, /export const phpSettingsAnchor = "([^"]+)";/.exec(read("../websites/PhpSettingsSection.tsx"))?.[1]);
+  assert.equal(tools.limitsSection, /export const limitsAnchor = "([^"]+)";/.exec(read("./site-limits.ts"))?.[1]);
+  const commands = palette.adminToolCommands([shop], "shop");
+  assert.deepEqual(commands, [], "a website's name alone is no tool");
+  const all = tools.adminWebsiteTools.flatMap((t) => palette.adminToolCommands([shop], `shop ${t.label}`).filter((c) => c.id === `tool-${shop.account_id}-${t.id}`));
+  assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["Overview", "File manager", "Databases", "Domains and SSL", "Backups", "Cron jobs", "Logs", "PHP version", "PHP settings", "Limits"]);
+  for (const c of all) {
+    assert.match(c.to, /^\/websites\/sites\/a{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/, c.label);
+    assert.equal(sitePage.tabFromPath(c.to) !== undefined, true, c.label);
+    assert.equal(c.href, undefined, `${c.label} stays in the panel`);
+  }
+  // The admin's tools are the tabs' tools and the Settings tab's parts; the Home's grid keeps its own list.
+  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["overview", "files", "databases", "domains", "backups", "cron", "logs", "php-version", "php-settings", "limits"]);
+  assert.ok(!tools.customerTools.some((t) => t.id === "php-settings"), "no new tile on the customer's Home");
+});
+
+test("labelNames: what is typed names a label's words, their singular, or their start", () => {
+  assert.equal(palette.labelNames("bakery.example.com › Databases", "data"), true);
+  assert.equal(palette.labelNames("bakery.example.com › Databases", "database"), true);
+  assert.equal(palette.labelNames("bakery.example.com › Domains and SSL", "bakery ssl"), true);
+  assert.equal(palette.labelNames("Set up or check backups", "backup"), true);
+  assert.equal(palette.labelNames("Give a customer a login", "logs"), false);
+  assert.equal(palette.labelNames("Give a customer a login", "log"), true);
+  assert.equal(palette.labelNames("This panel › Settings", "limits"), false);
+  assert.equal(palette.labelNames("anything", ""), false);
+  // rankTools keeps each kind's own order.
+  const list = [{ label: "Databases" }, { label: "PHP settings" }, { label: "Overview" }, { label: "PHP version" }];
+  assert.deepEqual(palette.rankTools(list, "php").map((t) => t.label), ["PHP settings", "PHP version", "Databases", "Overview"]);
+  assert.deepEqual(palette.rankTools(list, "").map((t) => t.label), list.map((t) => t.label));
+});
+
+// ---- The customer's search finds its website's PHP settings -----------------------
+
+const segment = (t) => sitePage.siteTab(t).segment;
+// As the shell decides it (AppShell.tsx): a tab tool opens when the session
+// may read every route its tab reads.
+const customerAccess = { segment, opens: (tool) => tool.target.kind === "tab" ? sitePage.siteTab(tool.target.tab).needs.every((r) => customerRoutes.has(r))
+  : tool.target.kind === "account" ? pages.pageById("account").needs.every((r) => customerRoutes.has(r)) : true };
+const customerGroups = (query, list) => palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light",
+  websites: list, services: [], query, tools: customerAccess });
+const customerFirst = (query, list) => shown(customerGroups(query, list), query)[0];
+
+test("a customer finds its website's PHP settings, read only, on the website's Settings tab", () => {
+  // The Settings tab and the PHP settings it reads are open to a customer's session.
+  for (const route of [...sitePage.siteTab("settings").needs, "GET /api/v1/websites/sites/{account_id}/php-settings"]) assert.ok(customerRoutes.has(route), route);
+  assert.ok(!customerRoutes.has("POST /api/v1/websites/sites/{account_id}/php-settings"), "changing them stays an admin's");
+  for (const query of ["php settings", "PHP settings", "upload size", "memory_limit", "upload_max_filesize", "php.ini", "php"]) {
+    const found = customerFirst(query, [shop]);
+    assert.deepEqual([found?.group, found?.label, place(found)], ["Tools", "PHP settings", tab(shop, "settings", "php-settings")], query);
+  }
+  // With several websites, the first by domain, named.
+  const several = customerFirst("php settings", [shop, bakery]);
+  assert.deepEqual([several.label, place(several)], ["bakery.example.com › PHP settings", tab(bakery, "settings", "php-settings")]);
+  // What a customer found before stays: "phpmyadmin" is Databases, "ftp" File manager, "ssl" Domains and SSL.
+  assert.equal(customerFirst("phpmyadmin", [shop]).label, "Databases");
+  assert.equal(customerFirst("ftp", [shop]).label, "File manager");
+  assert.equal(customerFirst("ssl", [shop]).label, "Domains and SSL");
+  assert.equal(customerFirst("backups", [shop]).label, "Backups");
+  // A customer's login has no PHP version or Limits to change: search does not offer them.
+  const words = JSON.stringify(customerGroups("limits php version", [shop]));
+  assert.ok(!words.includes("PHP version") && !words.includes("tool-limits"), words.slice(0, 200));
+  // A partly deleted website has no Settings tab to open.
+  assert.ok(!palette.toolCommands([gone], customerAccess).some((c) => c.id === "tool-php-settings"));
+});
+
+// ---- Plans and packages ------------------------------------------------------------
+
+test("plans and packages: nothing is found, and the empty list says where a website's limits are", () => {
+  for (const query of ["plan", "plans", "package", "packages", "hosting plan", "change package"]) {
+    assert.deepEqual(shown(adminGroups(query), query).map((c) => c.label), [], query);
+    assert.equal(palette.asksForPlans(query), true, query);
+  }
+  for (const query of ["", "limits", "planet", "php", "explanation"]) assert.equal(palette.asksForPlans(query), false, query);
+  const admin = palette.plansHelp(false, "");
+  assert.match(admin, /no hosting plans or packages/);
+  assert.match(admin, /Settings tab, under Limits/);
+  assert.match(admin, /“limits”/);
+  const customer = palette.plansHelp(true, "Only Example Hosting (your host) can change them.");
+  assert.equal(customer, "There are no hosting plans or packages here. Your website’s limits are on its Overview. Only Example Hosting (your host) can change them.");
+  // A customer's own search finds nothing for them either.
+  assert.deepEqual(shown(customerGroups("package", [shop]), "package").map((c) => c.label), []);
+});
+
+test("the tools' names keep the glossary's words", () => {
+  for (const t of [...tools.adminWebsiteTools, ...tools.customerSearchTools]) {
+    for (const text of [t.label, t.description]) {
+      assert.doesNotMatch(text, /\bscheduled (jobs?|tasks?)\b/i, t.id);
+      assert.doesNotMatch(text, /(?<!\bstatic[ -])\bsites?\b(?! title)/i, t.id);
+    }
+  }
+});

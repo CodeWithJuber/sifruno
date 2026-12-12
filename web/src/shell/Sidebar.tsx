@@ -11,10 +11,10 @@ import type { HostContact } from "@/lib/host-contact";
 import { SidebarHostContact } from "@/shell/HostContact";
 import { litEntry, sidebarActions, sidebarMenu, sidebarSections } from "@/shell/pages";
 import type { MenuRole, Page } from "@/shell/pages";
-import { menuView, paletteMatch } from "@/shell/palette";
+import { menuView, paletteMatch, rankTools } from "@/shell/palette";
 import type { PaletteCommand } from "@/shell/palette";
 import { roleLabel, roleScope } from "@/shell/roles";
-import { customerTools } from "@/shell/tools";
+import { customerSearchTools } from "@/shell/tools";
 import { cn } from "cn";
 
 // The panel's sidebar. Who is signed in comes first (a chip, "Server admin"
@@ -23,11 +23,12 @@ import { cn } from "cn";
 // groups its tools, a customer's as a short list, the older screens folded
 // under More, and Account, the theme and Sign out at the foot. Typing in
 // the field filters the menu (as WHM's sidebar filter does) and, for a
-// customer, lists its tools; Enter opens the full search with the words.
+// customer, lists its tools; Enter opens the full search with the words,
+// where an admin also finds each website's tools.
 
 // What each role's full search finds, for the field's last row.
 const everywhere: Record<MenuRole, string> = {
-  admin: "websites, pages and actions",
+  admin: "websites and their tools, pages and actions",
   customer: "tools, websites and pages",
 };
 
@@ -84,7 +85,7 @@ export function PanelSidebar({ direction, page, publicPreview, role, theme, onTo
   const menu = sidebarMenu(publicPreview, role);
   const typed = query.trim();
   const view = menuView(sidebarSections(publicPreview, role), menu.more, (p) => sidebarActions(p, publicPreview, role), typed);
-  const toolsShown = typed ? tools.filter((t) => paletteMatch(t.search, typed)) : [];
+  const toolsShown = typed ? rankTools(tools.filter((t) => paletteMatch(t.search, typed)), typed) : [];
   const found = view.count + toolsShown.length;
   const lit = litEntry(page);
   const moreId = useId();
@@ -209,14 +210,15 @@ function MenuGroup({ label, children }: { label: string; children: ReactNode }) 
   </SidebarGroup>;
 }
 
-// A customer's tool found by the filter: a page of the panel, or the
-// website (or WordPress's admin) in a new tab.
+// A customer's tool found by the filter: a page of the panel (at its part,
+// such as a website's PHP settings), or the website (or WordPress's admin)
+// in a new tab.
 function ToolLink({ tool, onOpen }: { tool: PaletteCommand; onOpen: () => void }) {
   const className = "flex h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-start text-sm text-sidebar-foreground/90 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-muted-foreground";
-  const Icon = customerTools.find((t) => `tool-${t.id}` === tool.id)?.icon ?? Wrench;
+  const Icon = customerSearchTools.find((t) => `tool-${t.id}` === tool.id)?.icon ?? Wrench;
   const body = <><Icon aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{tool.label}</span></>;
   if (tool.href) return <a href={tool.href} target="_blank" rel="noopener noreferrer" className={className} data-testid={`menu-${tool.id}`}>
     {body}<ExternalLink aria-hidden="true" className="rtl:-scale-x-100" /><span className="sr-only"> (opens in a new tab)</span>
   </a>;
-  return <Link to={tool.to ?? "/"} onClick={onOpen} className={className} data-testid={`menu-${tool.id}`}>{body}</Link>;
+  return <Link to={tool.to ?? "/"} hash={tool.toHash} onClick={onOpen} className={className} data-testid={`menu-${tool.id}`}>{body}</Link>;
 }

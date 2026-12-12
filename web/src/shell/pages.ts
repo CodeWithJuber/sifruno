@@ -95,7 +95,11 @@ export const pages: readonly Page[] = [
   { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders autoresponder smtp inbox", needs: ["GET /api/v1/host-contact"] },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
-  { id: "server", path: "/server", label: "Server", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "services health cpu memory uptime" },
+  // The server's health: its readings, services, storage and network. Its
+  // entry sits under the Server heading, so it names the job, not the
+  // server again; the page keeps the heading Server, which other screens
+  // name ("the Server page", "Open Server, Storage").
+  { id: "server", path: "/server", label: "Health", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "server services health status cpu memory uptime" },
   { id: "storage", path: "/server/storage", label: "Storage", title: "Server", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
   { id: "network", path: "/server/network", label: "Network", title: "Server", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
@@ -162,7 +166,7 @@ export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin"
 }
 
 // The sidebar entry a page lights: its own, or the nearest one above it
-// (a website's tab lights Websites, Storage lights Server).
+// (a website's tab lights Websites, Storage lights Health).
 export function menuEntry(page: Page | undefined): PageId | undefined {
   for (let p = page; p; p = p.parent ? pageById(p.parent) : undefined) if (p.menu) return p.id;
   return undefined;
@@ -171,9 +175,10 @@ export function menuEntry(page: Page | undefined): PageId | undefined {
 // Jobs the admin's sidebar lists under the page they belong to, as WHM
 // lists "Create a New Account" among its account tools and CyberPanel
 // "Create Website" under Websites: the two ways a website gets onto the
-// server sit under Websites. They are not main-menu pages, so
-// sidebarSections keeps its meaning. A customer's menu has neither.
-export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"] };
+// server sit under Websites, and API tokens under Security, whose own page
+// lists only the sessions. They are not main-menu pages, so
+// sidebarSections keeps its meaning. A customer's menu has none of them.
+export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], security: ["api-tokens"] };
 
 export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin"): Page[] {
   const shown = visiblePages(publicPreview, role);
@@ -181,7 +186,7 @@ export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRo
 }
 
 // The sidebar entry a page lights, counting those jobs: New website lights
-// itself, not Websites.
+// itself, not Websites; API tokens itself, not Security.
 export function litEntry(page: Page | undefined): PageId | undefined {
   if (page && Object.values(menuActions).some((ids) => ids?.includes(page.id))) return page.id;
   return menuEntry(page);
@@ -193,11 +198,11 @@ export function pageSubtitle(page: Page, role: MenuRole = "admin"): string {
   return role === "customer" && page.customerSubtitle !== undefined ? page.customerSubtitle : page.subtitle;
 }
 
-// Where a page sits in the sidebar, as search shows it ("Server › Backups"):
-// for an admin the heading of the menu entry it is under, "More" for the
-// older screens, or else the page above it; for a customer, whose menu has
-// no headings, the page above it. Undefined where it would only repeat the
-// page's own name (Server under Server) or the page is at the top (Home).
+// Where a page sits in the sidebar, as search shows it ("Server › Backups",
+// "Server › Health"): for an admin the heading of the menu entry it is
+// under, "More" for the older screens, or else the page above it; for a
+// customer, whose menu has no headings, the page above it. Undefined where
+// it would only repeat the page's own name or the page is at the top (Home).
 export function pagePlace(page: Page, role: MenuRole = "admin"): string | undefined {
   const entry = menuEntry(page);
   const top = entry ? pageById(entry) : undefined;

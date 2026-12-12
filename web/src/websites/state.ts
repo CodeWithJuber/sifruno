@@ -92,14 +92,23 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
     let live = true;
     const controller = new AbortController();
     const asOf = replaced.current;
+    const acceptRead = () => {
+      if (!live) return false;
+      if (replaced.current === asOf) return true;
+      // A superseded error is as stale as a superseded result.
+      setAttempt((n) => n + 1);
+      return false;
+    };
     setLoading(true);
     loader.current(controller.signal).then(
       (value) => {
-        if (!live) return;
-        if (replaced.current !== asOf) { setAttempt((n) => n + 1); return; }
+        if (!acceptRead()) return;
         setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false);
       },
-      (error: unknown) => { if (live) { setProblem(problemFrom(error, what, restricted.current, hostName.current)); setLoading(false); } },
+      (error: unknown) => {
+        if (!acceptRead()) return;
+        setProblem(problemFrom(error, what, restricted.current, hostName.current)); setLoading(false);
+      },
     );
     return () => { live = false; controller.abort(); };
   }, [revision, attempt, what, enabled]);

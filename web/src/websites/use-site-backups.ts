@@ -58,9 +58,11 @@ export function useSiteExport(accountId: string) {
       return;
     }
     wasRunning.current = data?.state === "running";
+    // Let the current check finish. After a failure only a manual retry should run.
+    if (read.loading || read.problem) return;
     const timer = window.setTimeout(read.retry, exportPollIntervalMs);
     return () => window.clearTimeout(timer);
-  }, [data, waiting, read.retry, announcer]);
+  }, [data, waiting, read.loading, read.problem, read.retry, announcer]);
 
   const arrived = downloaded !== undefined && data?.state === "none";
   useEffect(() => { if (arrived) announcer.say("status", `${downloaded} has been downloaded; the server removed its copy.`); }, [arrived, downloaded, announcer]);

@@ -228,8 +228,13 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   const login = viewer.session?.view_as ?? viewer.session?.username;
   const [exporting, setExporting] = useState(false);
   const canStartExport = can.export && !exp.problem && exp.data && exp.data.state !== "running";
-  // A status check after a download can fail while the next export dialog is open.
-  useEffect(() => { if (!canStartExport) setExporting(false); }, [canStartExport]);
+  // Keep a submitted dialog until the start settles. If a status check also
+  // failed, show the start error beside the retry until status is known.
+  const canShowExportDialog = can.export && (canStartExport || exp.busy === "start");
+  useEffect(() => {
+    if (!canShowExportDialog) setExporting(false);
+    if (!exporting && !exp.problem && exp.failure) exp.reset();
+  }, [canShowExportDialog, exporting, exp.problem, exp.failure, exp.reset]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   const data = b.data;
@@ -257,7 +262,10 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   const exportButton = canStartExport && <Button variant="outline" className="self-start" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
     <FileArchive aria-hidden="true" />Download as a cPanel backup
   </Button>;
-  const exportStatus = can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />;
+  const exportStatus = can.export && !exp.busy && <>
+    {exp.problem && exp.failure && <ProblemAlert problem={exp.failure.problem} testId="export-action-problem" />}
+    <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />
+  </>;
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
     <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
@@ -361,7 +369,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
     <RestoreDialog data={data} snapshot={restoreFrom} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
       onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
     {ask && <AskRestoreDialog data={data} snapshot={askFor} login={login} onClose={() => setAskFor(undefined)} />}
-    {canStartExport && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
+    {canShowExportDialog && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
     <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>
     <div aria-live="polite" className="sr-only" data-testid="export-announcer">{can.export && !exp.problem && exp.announcement}</div>
   </div>;

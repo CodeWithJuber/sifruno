@@ -169,6 +169,14 @@ Root ran these on `bf309b8`, after merging `main` (`207a00f`, then
 | the Python checks | exit 0 |
 | the browser proof (`browser-proof.txt`) | 231 passed, 0 failed |
 
+After one more merge of `main` (`746c97c`, as `19ccc68`), root ran the
+same checks again except the browser proof: every one exited 0; the
+panel's node tests 947 passed, 0 failed; the scripts' tests 117 passed,
+0 failed; the Go tests 62 packages ok. That merge changed modules the
+Files page imports (`WebsitesPage.tsx`, `lib/websites-api.ts`,
+`websites/state.ts`, for the moves list), so the browser proof runs
+again on it; its result is in the pull request.
+
 To run the browser proof: build the panel (`npm run -s panel:build`),
 serve `web/` with `vite preview`, then
 `node extract-proof.mjs <origin> <screenshot folder> <worktree>`.

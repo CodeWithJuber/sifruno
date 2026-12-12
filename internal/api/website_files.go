@@ -68,6 +68,28 @@ type WebsiteFileRename struct {
 	Path string `json:"path" maxLength:"1024"`
 	To   string `json:"to" maxLength:"1024" doc:"The new path, relative to the home. A name that is taken is refused."`
 }
+
+// WebsiteFileExtract unpacks an archive the website holds into a folder.
+type WebsiteFileExtract struct {
+	Path      string `json:"path" maxLength:"1024" doc:"The archive: a .zip, .tar, .tar.gz or .tgz file, relative to the home."`
+	To        string `json:"to" maxLength:"1024" doc:"The folder to extract into, relative to the home; empty for the home itself. A folder that is not there yet is made, in a folder that is."`
+	Overwrite bool   `json:"overwrite" doc:"Replace files of the same name. Without it, any such file refuses the whole extract before anything is written."`
+}
+
+// WebsiteFileExtracted says what an extract did.
+type WebsiteFileExtracted struct {
+	Path      string `json:"path" doc:"The folder the archive was extracted into."`
+	NewFolder bool   `json:"new_folder" doc:"Whether the extract made that folder."`
+	Files     int    `json:"files" doc:"Files written."`
+	Folders   int    `json:"folders" doc:"Folders made; a folder that was there already is not counted."`
+	Replaced  int    `json:"replaced" doc:"Of those files, how many replaced a file of the same name. A replaced file keeps its permissions."`
+	Bytes     int64  `json:"bytes" doc:"The size of the files written."`
+	Links     int    `json:"links" doc:"Symbolic and hard links in the archive. They are never extracted."`
+	Special   int    `json:"special" doc:"Devices, pipes and sockets in the archive. They are never extracted."`
+	Unusable  int    `json:"unusable" doc:"Entries whose names the file manager cannot show (not UTF-8, a control character, or a path too long or too deep). They are not extracted."`
+	NotPlaced int    `json:"not_placed" doc:"Files and folders not put in place because the folder changed while the archive was extracted. They were removed, not left behind."`
+}
+
 type WebsiteFileMode struct {
 	Path string `json:"path" maxLength:"1024"`
 	Mode string `json:"mode" doc:"Permission bits as three or four octal digits, such as 644 or 0755. setuid, setgid and sticky are refused."`
@@ -96,6 +118,11 @@ type websiteFileModeInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsiteFileMode
 }
+type websiteFileExtractInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteFileExtract
+}
+type websiteFileExtractedOutput struct{ Body WebsiteFileExtracted }
 
 const (
 	filesBase = "/api/v1/websites/sites/{account_id}/files"
@@ -112,7 +139,7 @@ const (
 	// that (a control character becomes \u0001).
 	maxSaveBody = 6*sitefiles.MaxTextBytes + 16<<10
 	filesWait   = 3 * time.Minute  // the broker allows a file operation 2
-	transfer    = 16 * time.Minute // and an upload or download 15
+	transfer    = 16 * time.Minute // and an upload, download or extract 15
 )
 
 // What the file routes say. Each says what happened, why, and what to do.
@@ -156,6 +183,32 @@ var fileErrorText = map[string]struct {
 	sitefiles.ErrFailed:      {503, "The file manager could not finish this for a reason the server did not name. Reload the folder to see what changed, then try again."},
 }
 
+// What an extract says. The helper's codes mean more here than for one
+// file: which entry of the archive, or which name in the folder, is in the
+// way. Every refusal left nothing behind (sitefiles' extract writes into a
+// hidden folder and removes it on any failure).
+const filesNotAnArchive = "Only .zip, .tar, .tar.gz and .tgz archives can be extracted here, so nothing was extracted. Choose an archive with one of those endings, or use SFTP or SSH for other formats."
+
+var extractErrorText = map[string]struct {
+	status int
+	detail string
+}{
+	sitefiles.ErrNotArchive: {422, "The archive could not be read, so nothing was extracted: it is damaged or empty, protected by a password, or packed with a compression the file manager does not read (zip with deflate or no compression, tar, and tar with gzip). Make the archive again in one of those forms, upload it, and try again."},
+	sitefiles.ErrUnsafe:     {422, "The archive holds a name that would land outside the folder (it starts with / or holds ..), an empty name, or the same name twice, so nothing was extracted. Archives like this can overwrite other files, so the file manager refuses them whole. Make the archive again from the folder itself, then try again."},
+	sitefiles.ErrTooMany:    {413, "The archive holds more than 100,000 files and folders, the most the file manager extracts at once, so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
+	sitefiles.ErrTooLarge:   {413, "The archive unpacks to more than the file manager allows (1 GiB for one file, 4 GiB in all, or over 200 times its own size, the mark of an archive built to fill a disk), so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
+	sitefiles.ErrExists:     {409, "Some files in the archive are already in that folder, so nothing was extracted and nothing was replaced. Tick \"Replace files that are already there\" to replace them, or extract into a new folder."},
+	sitefiles.ErrIsLink:     {422, "The folder to extract into is a link, goes through one, or holds a link where the archive puts a file or folder. The file manager never writes through links, so nothing was extracted. Extract into a new folder, or delete the link first."},
+	sitefiles.ErrIsAFolder:  {409, "The archive has a file where that folder already has a folder of the same name, so nothing was extracted. Extract into a new folder, or rename that folder first."},
+	sitefiles.ErrNotAFolder: {409, "The archive has a folder where that folder already has a file of the same name, or the place to extract into is a file, so nothing was extracted. Extract into a new folder, or rename that file first."},
+	sitefiles.ErrNotAFile:   {409, "The archive has a file where that folder holds a device, socket or pipe of the same name, so nothing was extracted. Extract into a new folder."},
+	sitefiles.ErrNotFound:   {404, "The archive, or the folder that should hold the new folder, is not there: it may have been moved or deleted meanwhile. Reload the folder and try again."},
+	sitefiles.ErrChanged:    {409, "The archive changed while it was being extracted, so nothing was kept. Wait until it has finished uploading, then try again."},
+	sitefiles.ErrPermission: {403, "The website's own permissions do not allow reading the archive or writing into that folder, so nothing was extracted. Change their permissions in the file manager, then try again."},
+	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while extracting, so nothing was kept: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
+	sitefiles.ErrNoSpace:    {507, "The server's disk filled up while extracting, so nothing was kept: what was written so far was removed. Ask whoever runs this server to free space, then try again."},
+}
+
 // websiteFileError explains an answer of the account service. write says
 // whether the request could have changed something.
 func websiteFileError(err error, write bool) error {
@@ -168,6 +221,23 @@ func websiteFileError(err error, write bool) error {
 		}
 		return huma.NewError(known.status, known.detail, technical)
 	}
+	return accountFileError(err, write, technical)
+}
+
+// websiteExtractError explains an extract's answer: the helper's code in an
+// extract's words where it has them.
+func websiteExtractError(err error) error {
+	var failed *hostaccounts.FileError
+	if errors.As(err, &failed) {
+		if known, ok := extractErrorText[failed.Code]; ok {
+			return huma.NewError(known.status, known.detail, errors.New("account service: "+err.Error()))
+		}
+	}
+	return websiteFileError(err, true)
+}
+
+// accountFileError explains a refusal of the account service itself.
+func accountFileError(err error, write bool, technical error) error {
 	switch {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict(filesBusy, technical)
@@ -246,15 +316,16 @@ func webFile(e hostaccounts.FileEntry) WebsiteFile {
 // fileRoutes are the file POSTs that take a JSON body, by their last path
 // element, with their fields; upload takes the file's bytes instead.
 var fileRoutes = map[string][]wizardField{
-	"save":   {{name: "path"}, {name: "content"}, {name: "expected_version"}},
-	"folder": {{name: "path"}},
-	"rename": {{name: "path"}, {name: "to"}},
-	"delete": {{name: "path"}},
-	"mode":   {{name: "path"}, {name: "mode"}},
+	"save":    {{name: "path"}, {name: "content"}, {name: "expected_version"}},
+	"folder":  {{name: "path"}},
+	"rename":  {{name: "path"}, {name: "to"}},
+	"delete":  {{name: "path"}},
+	"mode":    {{name: "path"}, {name: "mode"}},
+	"extract": {{name: "path"}, {name: "to"}, {name: "overwrite", flag: true}},
 }
 
-// fileRoute names a file POST: "save", "folder", "rename", "delete", "mode"
-// or "upload", or "" for any other request.
+// fileRoute names a file POST: "save", "folder", "rename", "delete",
+// "mode", "extract" or "upload", or "" for any other request.
 func fileRoute(r *http.Request) string {
 	if r.Method != http.MethodPost {
 		return ""
@@ -295,7 +366,7 @@ func fileRouteWait(r *http.Request) time.Duration {
 	if !ok || len(parts) < 2 || parts[1] != "files" {
 		return 0
 	}
-	if len(parts) == 3 && (parts[2] == "upload" || parts[2] == "download") {
+	if len(parts) == 3 && (parts[2] == "upload" || parts[2] == "download" || parts[2] == "extract") {
 		return transfer
 	}
 	return filesWait
@@ -305,7 +376,7 @@ func fileRouteWait(r *http.Request) time.Duration {
 // every change. Listing, reading and downloading stay open to tokens, as
 // backup lists do; a script that writes a site's files could plant code
 // the site then runs, which a billing system never needs.
-var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode"}
+var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode", "extract"}
 
 func tokenRefusedSiteFile(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
@@ -452,6 +523,39 @@ func registerWebsiteFiles(mux *routeMux, a huma.API, o Options) {
 		return simple("mode", func(ctx context.Context, f hostaccounts.FilesService, id, actor string) (hostaccounts.FileEntry, error) {
 			return f.SetFileMode(ctx, id, in.Body.Path, in.Body.Mode, actor)
 		})(ctx, in.AccountID, in.Body.Path)
+	})
+	huma.Register(a, change("extract-website-archive", "extract", 4096), func(ctx context.Context, in *websiteFileExtractInput) (*websiteFileExtractedOutput, error) {
+		b := in.Body
+		if err := checkFilePath(b.Path, true); err != nil {
+			return nil, err
+		}
+		if err := checkFilePath(b.To, false); err != nil {
+			return nil, err
+		}
+		names, _ := sitefiles.SplitPath(b.Path)
+		if sitefiles.ArchiveKind(names[len(names)-1]) == "" {
+			return nil, huma.Error422UnprocessableEntity(filesNotAnArchive)
+		}
+		if b.To == b.Path || strings.HasPrefix(b.To, b.Path+"/") {
+			return nil, huma.Error422UnprocessableEntity("The folder to extract into cannot be the archive itself or inside it. Choose another folder.")
+		}
+		if why := lockedFile(b.To, false); why != "" {
+			return nil, huma.Error409Conflict(why)
+		}
+		files, account, err := filesFor(ctx, o, in.AccountID, true)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, transfer)
+		defer cancel()
+		x, err := files.ExtractArchive(ctx, account.ID, hostaccounts.FileExtractInput{Path: b.Path, To: b.To, Overwrite: b.Overwrite}, siteActor(ctx))
+		if err != nil {
+			return nil, websiteExtractError(err)
+		}
+		return &websiteFileExtractedOutput{Body: WebsiteFileExtracted{
+			Path: b.To, NewFolder: x.NewFolder, Files: x.Files, Folders: x.Folders, Replaced: x.Replaced, Bytes: x.Bytes,
+			Links: x.Links, Special: x.Special, Unusable: x.Unusable, NotPlaced: x.NotPlaced,
+		}}, nil
 	})
 
 	mux.HandleFunc("GET "+filesBase+"/download", func(w http.ResponseWriter, r *http.Request) {

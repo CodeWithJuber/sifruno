@@ -18,9 +18,10 @@ import (
 
 // The file routes, one per operation: POST /v1/accounts/{id}/files/{op}.
 //
-//   - list, mkdir, rename, delete, mode: a JSON body {"input": {...},
-//     "actor": "..."} with exactly the operation's keys; a JSON answer (a
-//     FileList for list, a FileEntry for the rest).
+//   - list, mkdir, rename, delete, mode, extract: a JSON body {"input":
+//     {...}, "actor": "..."} with exactly the operation's keys; a JSON
+//     answer (a FileList for list, a FileExtract for extract, a FileEntry
+//     for the rest).
 //   - read, download: the same JSON body; the answer is
 //     application/octet-stream: the FileEntry as one JSON line, then
 //     exactly its size in bytes.
@@ -30,7 +31,7 @@ import (
 //
 // A refusal from the helper answers 422 {"error": "file_failed",
 // "reason": "<code>"}; everything else answers as the other routes do.
-var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode)$`)
+var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode|extract)$`)
 
 // fileInputKeys are each operation's input keys, all required.
 var fileInputKeys = map[string][]string{
@@ -43,6 +44,7 @@ var fileInputKeys = map[string][]string{
 	sitefiles.OpMode:     {"path", "mode"},
 	sitefiles.OpWrite:    {"path", "size", "expected_version"},
 	sitefiles.OpUpload:   {"path", "size", "overwrite"},
+	sitefiles.OpExtract:  {"path", "to", "overwrite"},
 }
 
 // fileInput is every file operation's input; each route takes only its own
@@ -126,6 +128,10 @@ func serveFiles(w http.ResponseWriter, r *http.Request, s *store) {
 			list.Entries = []FileEntry{}
 		}
 		json.NewEncoder(w).Encode(list)
+		return
+	}
+	if op == sitefiles.OpExtract {
+		json.NewEncoder(w).Encode(a.Extract)
 		return
 	}
 	json.NewEncoder(w).Encode(a.File)

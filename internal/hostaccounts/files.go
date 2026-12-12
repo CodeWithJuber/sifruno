@@ -30,8 +30,9 @@ const FilesHelper = "/usr/local/lib/sifruno/bin/sifruno-files"
 
 // fileTimeout bounds a list, read, write, new folder, rename, delete or
 // mode change; fileTransferTimeout an upload or a download, whose bytes
-// arrive or leave at the caller's pace. Neither follows the caller, so a
-// client that gives up does not cut a delete in half.
+// arrive or leave at the caller's pace, and an extract, which may write
+// sitefiles.MaxExtractBytes. Neither follows the caller, so a client that
+// gives up does not cut a delete in half.
 const (
 	fileTimeout         = 2 * time.Minute
 	fileTransferTimeout = 15 * time.Minute
@@ -56,6 +57,10 @@ type FileList struct {
 	Truncated bool        `json:"truncated"`
 }
 
+// FileExtract says what an extract did (sitefiles.ExtractResult): the
+// files and folders it put in place, and the entries it skipped.
+type FileExtract = sitefiles.ExtractResult
+
 // FileText is a text file the editor opened: at most sitefiles.MaxTextBytes
 // of UTF-8 with no NUL byte.
 type FileText struct {
@@ -77,6 +82,17 @@ type FileWriteInput struct {
 type FileUploadInput struct {
 	Path      string `json:"path"`
 	Size      int64  `json:"size"`
+	Overwrite bool   `json:"overwrite"`
+}
+
+// FileExtractInput unpacks the archive at Path (.zip, .tar, .tar.gz or
+// .tgz) into the folder at To: "" is the home, and a folder that is not
+// there yet is made, in a folder that is. Overwrite lets it replace files
+// of the same name; without it, any such file refuses the whole extract
+// before anything is written.
+type FileExtractInput struct {
+	Path      string `json:"path"`
+	To        string `json:"to"`
 	Overwrite bool   `json:"overwrite"`
 }
 
@@ -113,13 +129,17 @@ type FilesService interface {
 	// SetFileMode sets the permission bits only ("0644"); setuid, setgid
 	// and sticky are refused.
 	SetFileMode(ctx context.Context, id, path, mode, actor string) (FileEntry, error)
+	// ExtractArchive unpacks an archive as the site's user: files and
+	// folders only, never a link or a special bit; a failure leaves
+	// nothing (sitefiles' extract).
+	ExtractArchive(ctx context.Context, id string, in FileExtractInput, actor string) (FileExtract, error)
 }
 
 // fileWrites are the operations that change the tenant's files: refused
 // for a suspended account and while a WordPress install or restore runs.
 func fileWrites(op string) bool {
 	switch op {
-	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode:
+	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract:
 		return true
 	}
 	return false
@@ -127,7 +147,7 @@ func fileWrites(op string) bool {
 
 // fileLimit is the operation's own time limit.
 func fileLimit(op string) time.Duration {
-	if op == sitefiles.OpUpload || op == sitefiles.OpDownload {
+	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract {
 		return fileTransferTimeout
 	}
 	return fileTimeout

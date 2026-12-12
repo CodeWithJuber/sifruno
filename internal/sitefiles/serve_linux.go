@@ -31,7 +31,9 @@ var errHome = errors.New("the working directory is not a folder of the running u
 // answer. Every path is opened one name at a time from home, never
 // following a link, so an answer is about the home's own tree: a link is
 // listed as a link, and an operation on a link, or on a path through one,
-// is refused, except delete and rename, which act on the link itself.
+// is refused, except delete and rename, which act on the link itself. An
+// extract (extract_linux.go) writes only what the archive holds as files
+// and folders, under the destination.
 //
 // An operation that fails answers with its code and Serve returns nil.
 // Serve returns an error only when the request could not be read whole, the
@@ -78,6 +80,9 @@ func Serve(home *os.File, in io.Reader, out io.Writer) error {
 		return s.mode(names, mode)
 	case OpAccess:
 		return s.access(names)
+	case OpExtract:
+		to, _ := SplitPath(req.To)
+		return s.extract(req, names, to)
 	}
 	return answer(out, Answer{Error: ErrInvalid})
 }
@@ -474,11 +479,10 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // under a name no one else chose (O_EXCL), never through a link.
 func temporary(dir int) (string, int, string) {
 	for range 4 {
-		var b [8]byte
-		if _, err := rand.Read(b[:]); err != nil {
+		name, ok := hiddenName()
+		if !ok {
 			return "", -1, ErrFailed
 		}
-		name := ".sifruno-" + hex.EncodeToString(b[:]) + ".tmp"
 		fd, err := unix.Openat(dir, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 		if err == nil {
 			return name, fd, ""
@@ -488,6 +492,16 @@ func temporary(dir int) (string, int, string) {
 		}
 	}
 	return "", -1, ErrFailed
+}
+
+// hiddenName is a new random name for a temporary file or folder: hidden,
+// and never one a list of the file manager takes for a user's own.
+func hiddenName() (string, bool) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", false
+	}
+	return ".sifruno-" + hex.EncodeToString(b[:]) + ".tmp", true
 }
 
 func (s *server) mkdir(names []string) error {
@@ -507,8 +521,7 @@ func (s *server) mkdir(names []string) error {
 }
 
 // rename moves a name, a link as itself, to a new path inside the home,
-// never over an existing name (RENAME_NOREPLACE; where the filesystem
-// lacks it, the new name is checked first).
+// never over an existing name.
 func (s *server) rename(from, to []string) error {
 	fdir, fname, code := s.parent(from)
 	if code != "" {
@@ -520,6 +533,20 @@ func (s *server) rename(from, to []string) error {
 		return s.fail(code)
 	}
 	defer unix.Close(tdir)
+	if err := renameNoReplace(fdir, fname, tdir, tname); err != nil {
+		return s.fail(errorCode(err))
+	}
+	var st unix.Stat_t
+	if err := unix.Fstatat(tdir, tname, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return s.fail(errorCode(err))
+	}
+	return s.done(entry(tname, &st))
+}
+
+// renameNoReplace renames a name, never over a name that is there
+// (RENAME_NOREPLACE; where the filesystem lacks it, the new name is
+// checked first).
+func renameNoReplace(fdir int, fname string, tdir int, tname string) error {
 	err := unix.Renameat2(fdir, fname, tdir, tname, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
 		var st unix.Stat_t
@@ -532,14 +559,7 @@ func (s *server) rename(from, to []string) error {
 			err = e
 		}
 	}
-	if err != nil {
-		return s.fail(errorCode(err))
-	}
-	var st unix.Stat_t
-	if err := unix.Fstatat(tdir, tname, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return s.fail(errorCode(err))
-	}
-	return s.done(entry(tname, &st))
+	return err
 }
 
 // remove deletes a file or a link (the link itself, never its target), or

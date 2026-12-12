@@ -84,12 +84,13 @@ const (
 //     them: Go's zip reader keeps a record of about 200 bytes for every
 //     entry of the directory before they can be counted, so a zip whose
 //     directory is just under 32 MiB of the smallest records (625 113 of
-//     them) took 134 MiB resident (125 MiB of heap) before it was refused
-//     as too_many, and a tar of 600 names of a MiB 63 MiB (sifruno-files,
-//     measured 2026-12-12). That is about half the least memory an account
-//     may have (256 MiB), which the helper shares with the website's own
-//     processes; a helper the account's slice ends for memory while it
-//     reads the directory or the names has written nothing yet.
+//     them) took 134 to 140 MiB resident (125 MiB of heap) before it was
+//     refused as too_many, and a tar of 600 names of a MiB 55 to 63 MiB
+//     (sifruno-files, two runs on 2026-12-12). That is about half the
+//     least memory an account may have (256 MiB), which the helper shares
+//     with the website's own processes; a helper the account's slice ends
+//     for memory while it reads the directory or the names has written
+//     nothing yet.
 //   - MaxExtractBytes: the files' total size once unpacked, 4 GiB.
 //   - MaxExtractFileBytes: one file, the same 1 GiB a download may be.
 //   - MaxExtractRatio: an archive whose files total more than

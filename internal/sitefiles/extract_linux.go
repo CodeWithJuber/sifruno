@@ -94,7 +94,7 @@ type extractBounds struct {
 // refused as too_many while it is read. What it bounds is the directory's
 // bytes, and so the reader's records only in proportion: each takes about
 // 200 bytes beside the 46 of its entry and the name, so a directory of
-// the smallest records just under the bound (625 113) took 134 MiB
+// the smallest records just under the bound (625 113) took 134 to 140 MiB
 // resident before the count refused it (MaxExtractEntries in protocol.go
 // has the measurements). A tar has no directory, but its first read keeps
 // every entry's name for the second, and a PAX name may be a MiB long, so

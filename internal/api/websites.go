@@ -47,6 +47,10 @@ type Website struct {
 	// Usage comes from the broker's usage read (site_tools.go), in the list
 	// only.
 	Usage *WebsiteUsage `json:"usage,omitempty" doc:"Disk use and this month's traffic. In the list only, and left out when the account service could not say within a few seconds."`
+	// CertificatesSetUp is the server's, not the website's: whether the
+	// panel runs with a certificate manager (Options.Certificates, set when
+	// the installer was given --acme-email). A customer may know it.
+	CertificatesSetUp bool `json:"certificates_set_up" doc:"True when this server gets and renews websites' certificates by itself. False when certificates are not set up on it (installed without --acme-email): no website gets a certificate or a renewal until an admin sets them up, and each alias a certificate does not cover has https off. The same for every website, a partly deleted one included."`
 	// Aliases and RedirectCount come from the broker's account list.
 	Aliases       []WebsiteDomain `json:"aliases" doc:"The website's other domains, which serve the same site, each with what its HTTPS is."`
 	RedirectCount int             `json:"redirect_count" doc:"How many redirects the website has; its own page lists them."`
@@ -555,7 +559,7 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 		if a, ok := byID[id]; ok {
 			sites = append(sites, website(a, j, o.Certificates))
 		} else if j.DeleteRevision > 0 {
-			sites = append(sites, partlyDeletedWebsite(j))
+			sites = append(sites, partlyDeletedWebsite(j, o.Certificates))
 		} else {
 			continue
 		}
@@ -622,7 +626,7 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 		}
 		if j.DeleteRevision > 0 {
 			noteActivityID(ctx, "domain", j.Domain)
-			return partlyDeletedWebsite(j), hostaccounts.Account{}, nil
+			return partlyDeletedWebsite(j, o.Certificates), hostaccounts.Account{}, nil
 		}
 		break
 	}
@@ -630,12 +634,13 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 }
 
 // partlyDeletedWebsite is a site whose delete removed its hosting account
-// but not yet its database: the job is all that is left to describe it.
-func partlyDeletedWebsite(j wizard.Job) Website {
+// but not yet its database: the job is all that is left to describe it,
+// with what this server does about certificates.
+func partlyDeletedWebsite(j wizard.Job, certs SiteCertificates) Website {
 	return Website{
 		AccountID: j.Result.AccountID, Username: j.Username, Domain: j.Domain, Kind: siteKind(j), State: partlyDeleted,
 		WordPressVersion: j.Result.WordPressVersion, URL: j.Result.URL, AdminURL: j.Result.AdminURL, CreatedAt: j.CreatedAt, Revision: j.DeleteRevision,
-		Aliases: []WebsiteDomain{},
+		Aliases: []WebsiteDomain{}, CertificatesSetUp: certs != nil,
 	}
 }
 
@@ -653,7 +658,7 @@ func website(a hostaccounts.Account, j wizard.Job, certs SiteCertificates) Websi
 	site := Website{
 		AccountID: a.ID, Username: a.Username, Domain: a.Domain, Kind: siteKind(j), State: a.State, HTTPS: https, AlwaysHTTPS: !a.PlainHTTP,
 		PHPVersion: a.Web.PHPVersion, WordPressVersion: j.Result.WordPressVersion, URL: j.Result.URL, AdminURL: j.Result.AdminURL, CreatedAt: j.CreatedAt, Revision: a.Revision,
-		SiteFolderChanged: a.SiteFolderChanged, Limits: websiteLimits(a.Limits),
+		SiteFolderChanged: a.SiteFolderChanged, Limits: websiteLimits(a.Limits), CertificatesSetUp: certs != nil,
 	}
 	site.Aliases, site.RedirectCount = websiteAliases(a, certs)
 	return site

@@ -92,15 +92,23 @@ func TestIssuedStatusKeepsOnlyARequestThatEnded(t *testing.T) {
 		t.Fatalf("no certificate and no error: %+v", s)
 	}
 
+	// The panel stops while the request runs: the name answered, so Obtain
+	// asked, and the stop comes inside Refresh, which then answers an
+	// error. Obtain's look at ctx after Refresh is what keeps it out.
 	stopped, err := OpenIssued(t.TempDir(), []string{panelName}, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	stopped.Obtain(ctx, &certificatesFake{err: context.Canceled}, &bytes.Buffer{})
-	if s := stopped.Status(); s.Failure != "" || !s.FailedAt.IsZero() {
-		t.Fatalf("a stopped request was kept: %+v", s)
+	defer cancel()
+	certs := &certificatesFake{err: fmt.Errorf("%w: %w", acme.ErrAuthority, context.Canceled), install: cancel}
+	var log bytes.Buffer
+	stopped.Obtain(ctx, certs, &log)
+	if len(certs.refreshes) != 1 {
+		t.Fatalf("asked %d times", len(certs.refreshes))
+	}
+	if s := stopped.Status(); s.Failure != "" || !s.FailedAt.IsZero() || log.Len() != 0 {
+		t.Fatalf("a stopped request was kept: %+v (log %q)", s, log.String())
 	}
 }
 

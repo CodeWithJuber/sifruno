@@ -32,6 +32,10 @@ type Databases interface {
 	DropUser(ctx context.Context, owner, name string) error
 }
 
+type limitedDatabaseUserCreator interface {
+	CreateUserStrictWithLimit(ctx context.Context, owner, name, password string, limit int) error
+}
+
 // SiteDatabase is one of a site's databases and the users granted on it.
 type SiteDatabase struct {
 	Name  string   `json:"name"`
@@ -50,15 +54,15 @@ type siteDatabasesBody struct {
 }
 type siteDatabasesOutput struct{ Body siteDatabasesBody }
 
-// The middleware has already checked that each body holds exactly its keys,
-// each once, each a string.
+// The middleware checks allowed keys, duplicates and JSON types.
 type siteDatabaseCreateBody struct {
 	NameSuffix string `json:"name_suffix" pattern:"^[a-z0-9_]{1,16}$" doc:"The part after the hosting account's name and an underscore: the database is named <username>_<name_suffix>."`
 }
 type siteDatabaseUserCreateBody struct {
-	NameSuffix string `json:"name_suffix" pattern:"^[a-z0-9_]{1,16}$" doc:"The part after the hosting account's name and an underscore: the user is named <username>_<name_suffix>, at most 47 characters in all."`
-	Password   string `json:"password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"12 to 128 bytes, no control characters, no space at the start or end. Sent to the database server and never stored, logged or returned."`
-	Database   string `json:"database" doc:"One of this site's databases. The new user gets every privilege on it."`
+	NameSuffix         string `json:"name_suffix" pattern:"^[a-z0-9_]{1,16}$" doc:"The part after the hosting account's name and an underscore: the user is named <username>_<name_suffix>, at most 47 characters in all."`
+	Password           string `json:"password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"12 to 128 bytes, no control characters, no space at the start or end. Sent to the database server and never stored, logged or returned."`
+	Database           string `json:"database" doc:"One of this site's databases. The new user gets every privilege on it."`
+	MaxUserConnections *int   `json:"max_user_connections,omitempty" minimum:"1" maximum:"1000" doc:"Admins only. Maximum simultaneous connections for this new user. Omit to use the server default."`
 }
 type siteDatabasePasswordBody struct {
 	Password string `json:"password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"The user's new password: 12 to 128 bytes, no control characters, no space at the start or end. Never stored, logged or returned."`
@@ -123,7 +127,7 @@ var (
 
 	// The bodies' keys, exactly as the contract spells them.
 	databaseCreateKeys     = []string{"name_suffix"}
-	databaseUserCreateKeys = []string{"name_suffix", "password", "database"}
+	databaseUserCreateKeys = []string{"name_suffix", "password", "database", "max_user_connections"}
 	databasePasswordKeys   = []string{"password"}
 	databaseConfirmKeys    = []string{"confirm_name"}
 	// Opening phpMyAdmin takes an empty object.
@@ -172,12 +176,12 @@ func isSiteDatabasePath(p string) bool {
 }
 
 // prepareDatabaseJSON applies the wizard's body rules with this route's
-// keys, all of them text.
+// keys. Only the optional connection limit is numeric.
 func prepareDatabaseJSON(w http.ResponseWriter, r *http.Request) bool {
 	keys, _ := databaseMutationKeys(r)
 	fields := make([]wizardField, len(keys))
 	for i, k := range keys {
-		fields[i] = wizardField{name: k}
+		fields[i] = wizardField{name: k, whole: k == "max_user_connections"}
 	}
 	return prepareStrictJSON(w, r, fields)
 }
@@ -240,6 +244,15 @@ func registerSiteDatabases(a huma.API, o Options) {
 		// does not erase it.
 		password := in.Body.Password
 		defer func() { in.Body.Password, password = "", "" }()
+		limit := in.Body.MaxUserConnections
+		if limit != nil {
+			if principal, ok := requestPrincipal(ctx); !ok || principal.Restricted() {
+				return nil, huma.Error403Forbidden("Only an administrator can set a connection limit. Omit max_user_connections to create the user.")
+			}
+			if *limit < 1 || *limit > 1000 {
+				return nil, huma.Error422UnprocessableEntity("max_user_connections must be a whole number from 1 to 1000.")
+			}
+		}
 		ctx, cancel := context.WithTimeout(ctx, databaseWait)
 		defer cancel()
 		owner, others, err := siteDatabaseOwners(ctx, o, in.AccountID)
@@ -263,7 +276,16 @@ func registerSiteDatabases(a huma.API, o Options) {
 		// The user is this request's to remove once the server has made it:
 		// when only the registry write failed, or when the grant failed.
 		dropUser := func(ctx context.Context) error { return o.Databases.DropUser(ctx, owner, name) }
-		if err = o.Databases.CreateUserStrict(ctx, owner, name, password); err != nil {
+		if limit == nil {
+			err = o.Databases.CreateUserStrict(ctx, owner, name, password)
+		} else {
+			creator, ok := o.Databases.(limitedDatabaseUserCreator)
+			if !ok {
+				return nil, huma.Error503ServiceUnavailable("This server cannot set a connection limit. No user was created. Check the database service configuration.")
+			}
+			err = creator.CreateUserStrictWithLimit(ctx, owner, name, password, *limit)
+		}
+		if err != nil {
 			removed := errors.Is(err, dbhost.ErrNotRegistered) && undoDatabase(ctx, dropUser)
 			return nil, databaseCreateFailure("database user", name, removed, err, password)
 		}

@@ -56,6 +56,9 @@ export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
 export const pollIntervalMs = 5000;
 export const retention = "7 daily and 4 weekly";
+// Backups run every night, so one older than two days means a night was
+// missed: the website's page and the Backups page both say so.
+export const recentBackupHours = 48;
 
 // ---- Checks that mirror the server ----------------------------------------
 

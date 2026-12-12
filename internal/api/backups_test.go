@@ -30,11 +30,16 @@ type backupBroker struct {
 	backupErr  error // answered by BackupAccount when set
 	restores   []hostaccounts.RestoreInput
 	gate       chan struct{}
+	// statuses and lists count BackupStatus and ListBackups: a read that
+	// must not ask the broker for the backups leaves them as they were.
+	statuses int
+	lists    int
 }
 
 func (b *backupBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	b.statuses++
 	s := hostaccounts.BackupStatus{Ready: true, PublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup", Configured: b.configured}
 	if b.configured {
 		s.Target = &hostaccounts.BackupTarget{Host: "backup.example.test", Port: 22, User: "sifbackup", Path: "/srv/restic", HostKeys: []string{"ssh-ed25519 AAAA"}}
@@ -94,6 +99,7 @@ func (b *backupBroker) BackupAccount(_ context.Context, _ string, in hostaccount
 func (b *backupBroker) ListBackups(context.Context, string) ([]hostaccounts.Snapshot, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	b.lists++
 	if b.listErr != nil {
 		return nil, b.listErr
 	}

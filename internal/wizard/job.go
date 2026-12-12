@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -397,6 +398,61 @@ func interrupted(j Job, now string) Job {
 func (s *Store) put(j Job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.putLocked(j)
+}
+
+// putRun saves a run's own copy of its job (Runner.save). A run owns its
+// whole record while it is live, except what a site delete records,
+// RemovedAt and DeleteRevision (markDeleting, markRemoved): a moved site
+// can be deleted while its move still compares the copy or removes its
+// key, and the run's copy is older than the delete, so the stored marks are
+// kept. migrate.go says who owns the rest of a move's record.
+func (s *Store) putRun(j Job) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.jobs {
+		if s.jobs[i].ID == j.ID {
+			j.RemovedAt, j.DeleteRevision = s.jobs[i].RemovedAt, s.jobs[i].DeleteRevision
+			break
+		}
+	}
+	return s.putLocked(j)
+}
+
+// errNoJob is update's answer for a job the store does not hold.
+var errNoJob = errors.New("website job not found")
+
+// update changes one job in a single step under the store's lock, so no
+// other save falls between its read and its write, and saves the store. It
+// answers the changed job. change gets a copy of the stored job; if it
+// returns an error, the store is left as it was and update returns that
+// error. change runs under the lock, so it must not call the store or wait
+// for anything. As with a run's save, a failed write leaves memory changed,
+// the next write saves everything, and the failure is reported on stderr.
+func (s *Store) update(id string, change func(*Job) error) (Job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.jobs, func(j Job) bool { return j.ID == id })
+	if i < 0 {
+		return Job{}, errNoJob
+	}
+	j := s.jobs[i].clone()
+	if err := change(&j); err != nil {
+		return Job{}, err
+	}
+	s.jobs[i] = j.clone()
+	if err := s.writeLocked(); err != nil {
+		reportSaveFailure(id, err)
+	}
+	return j, nil
+}
+
+// reportSaveFailure says on stderr that a job's record was not written.
+func reportSaveFailure(id string, err error) {
+	fmt.Fprintf(logOutput, "website job %s: saving the job record failed: %v\n", id, err)
+}
+
+func (s *Store) putLocked(j Job) error {
 	j = j.clone()
 	replaced := false
 	for i := range s.jobs {

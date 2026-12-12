@@ -358,7 +358,7 @@ for (const [label, contact, host] of [["name set", contacts.all, "HostLelo (your
       const w = world(customerSession, contact, { backups: "not-configured" });
       const { context, page } = await open(w, width, backups, "backups-not-configured-next");
       const line = await text(page, "backups-not-configured-next");
-      check(`${tag}: Backups not set up: "Only ${host} can set up backup storage."`, line === `This website is not backed up until it is. Only ${host} can set up backup storage.`, line);
+      check(`${tag}: Backups not set up: "Only ${host} can set up backup storage."`, line === `Nightly backups are off. Only ${host} can set up backup storage.`, line);
       if (label === "name set") await shot(page, "named-backups-not-set-up-390");
       await context.close();
     }

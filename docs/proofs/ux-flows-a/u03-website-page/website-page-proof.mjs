@@ -519,7 +519,7 @@ for (const role of roles) {
     const next = await textOf(page, tid("backups-not-configured-next"));
     const go = page.locator(tid("go-backup-storage"));
     if (role.restricted) {
-      check(`customer, backups not set up, ${width} px: says only the host can set them up`, next === "This website is not backed up until it is. Only your host can set up backup storage.", next);
+      check(`customer, backups not set up, ${width} px: says only the host can set them up`, next === "Nightly backups are off. Only your host can set up backup storage.", next);
       check(`customer, backups not set up, ${width} px: no link to the server's backup storage`, (await go.count()) === 0 && (await anchors(page)).every(customerCanOpen));
     } else {
       check(`admin, backups not set up, ${width} px: a button opens the server's backup storage`, (await go.count()) === 1 && (await go.getAttribute("href")) === "/server/backups", next);

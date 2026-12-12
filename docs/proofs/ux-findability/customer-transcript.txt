@@ -1,0 +1,90 @@
+  screenshot shots/customer-1440-home.png
+  the item says: Problem: bakery.example.com: the last backup failed It failed Dec 11, 2026, 4:15 PM. The backup storage could not be reached. The nightly backup tries again tonight. If it keeps failing, contact Example Hosting (your host). Open Backups
+PASS customer 1440 Home: bakery.example.com's failed backup is in Needs attention
+PASS customer 1440 Home: it says when and why it failed, from the list alone (no claim about backups it did not list)
+PASS customer 1440 Home: its next step is one the customer can take, naming the host
+PASS customer 1440 Home: its button opens bakery.example.com's Backups tab
+PASS customer 1440 Home: no admin words in it
+PASS customer 1440 Home: shop.example.com's old but succeeded backup is not called failed
+  Needs attention: customer-attention-backup-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, customer-attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, customer-attention-disk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+PASS customer 1440 Home: the failed backup leads (broken now), the certificate and disk of shop.example.com follow
+PASS customer 1440 Home: "Nothing needs attention" is not shown
+PASS customer 1440 Home: the first card, "Working on" and the tools are the website the attention list leads with
+PASS customer 1440 Home: each card's name is a link to its website's page
+PASS customer 1440 Home: the name is not covered by the card's toggle
+PASS customer 1440 Home: a click on the card's body picks it and stays on Home
+  screenshot shots/customer-1440-home-shop-picked.png
+PASS customer 1440 Home: a click on shop.example.com's name opens its page
+  screenshot shots/customer-1440-shop-from-home.png
+  Home's reads: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/host-contact, GET /api/v1/websites/sites
+PASS customer 1440 Home: Home read the Websites list and no website's backups
+PASS customer 1440 Home: nothing refused, changed or unanswered, no errors
+PASS customer 1440 website page: the tab bar has Settings, after Logs
+  screenshot shots/customer-1440-shop-settings.png
+PASS customer 1440 Settings: the PHP settings are there, to read
+PASS customer 1440 Settings: the six PHP settings are listed, each with where its value comes from and what is allowed
+  values shown: 512M, 64M, 128M, 120 seconds, 3000; sources: From the move, Set here, Set here, Set here, PHP's default, Set here
+PASS customer 1440 Settings: it says who can change them
+PASS customer 1440 Settings: it says the PHP version, suspending and deleting are the host's
+PASS customer 1440 Settings: no admin control (Change PHP settings, PHP version, Limits, Suspend or delete)
+PASS customer 1440 Settings: no admin words (whoever runs, the Sifruno services, admin pages)
+  "this server" on the tab: ini files are ignored on this server.
+PASS customer 1440 Settings: nothing refused, changed or unanswered, no errors
+PASS customer 1440 bakery.example.com's page: its header says "Last backup failed", as Home does
+  screenshot shots/customer-1440-bakery-overview.png
+PASS admin 1440 website page: the same eight tabs
+  screenshot shots/admin-1440-shop-settings.png
+PASS admin 1440 Settings: PHP version, Change PHP settings, Limits and Suspend or delete are all there
+PASS admin 1440 Settings: the PHP settings are the admin's to change
+PASS admin 1440 Settings: no customer words
+  screenshot shots/admin-1440-home.png
+PASS admin 1440 Home: the admin's Home, with no customer cards and no per-website backup reads
+PASS admin 1440: nothing changed or unanswered, no errors
+  screenshot shots/customer-390-home.png
+  the item says: Problem: bakery.example.com: the last backup failed It failed Dec 11, 2026, 4:15 PM. The backup storage could not be reached. The nightly backup tries again tonight. If it keeps failing, contact Example Hosting (your host). Open Backups
+PASS customer 390 Home: bakery.example.com's failed backup is in Needs attention
+PASS customer 390 Home: it says when and why it failed, from the list alone (no claim about backups it did not list)
+PASS customer 390 Home: its next step is one the customer can take, naming the host
+PASS customer 390 Home: its button opens bakery.example.com's Backups tab
+PASS customer 390 Home: no admin words in it
+PASS customer 390 Home: shop.example.com's old but succeeded backup is not called failed
+  Needs attention: customer-attention-backup-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, customer-attention-cert-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, customer-attention-disk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+PASS customer 390 Home: the failed backup leads (broken now), the certificate and disk of shop.example.com follow
+PASS customer 390 Home: "Nothing needs attention" is not shown
+PASS customer 390 Home: the first card, "Working on" and the tools are the website the attention list leads with
+PASS customer 390 Home: each card's name is a link to its website's page
+PASS customer 390 Home: the name is not covered by the card's toggle
+PASS customer 390 Home: a click on the card's body picks it and stays on Home
+  screenshot shots/customer-390-home-shop-picked.png
+PASS customer 390 Home: a click on shop.example.com's name opens its page
+  screenshot shots/customer-390-shop-from-home.png
+  Home's reads: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/host-contact, GET /api/v1/websites/sites
+PASS customer 390 Home: Home read the Websites list and no website's backups
+PASS customer 390 Home: nothing refused, changed or unanswered, no errors
+PASS customer 390 website page: the tab bar has Settings, after Logs
+  screenshot shots/customer-390-shop-settings.png
+PASS customer 390 Settings: the PHP settings are there, to read
+PASS customer 390 Settings: the six PHP settings are listed, each with where its value comes from and what is allowed
+  values shown: 512M, 64M, 128M, 120 seconds, 3000; sources: From the move, Set here, Set here, Set here, PHP's default, Set here
+PASS customer 390 Settings: it says who can change them
+PASS customer 390 Settings: it says the PHP version, suspending and deleting are the host's
+PASS customer 390 Settings: no admin control (Change PHP settings, PHP version, Limits, Suspend or delete)
+PASS customer 390 Settings: no admin words (whoever runs, the Sifruno services, admin pages)
+  "this server" on the tab: ini files are ignored on this server.
+PASS customer 390 Settings: nothing refused, changed or unanswered, no errors
+PASS customer 390 bakery.example.com's page: its header says "Last backup failed", as Home does
+  screenshot shots/customer-390-bakery-overview.png
+PASS admin 390 website page: the same eight tabs
+  screenshot shots/admin-390-shop-settings.png
+PASS admin 390 Settings: PHP version, Change PHP settings, Limits and Suspend or delete are all there
+PASS admin 390 Settings: the PHP settings are the admin's to change
+PASS admin 390 Settings: no customer words
+  screenshot shots/admin-390-home.png
+PASS admin 390 Home: the admin's Home, with no customer cards and no per-website backup reads
+PASS admin 390: nothing changed or unanswered, no errors
+  screenshot shots/viewas-1440-shop-settings.png
+PASS view as alice 1440 Settings: the tab bar has Settings and the PHP settings are read-only
+PASS view as alice 1440: nothing refused, changed or unanswered, no errors
+
+62 PASS, 0 FAIL
+exit 0

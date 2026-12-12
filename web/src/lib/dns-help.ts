@@ -130,12 +130,86 @@ export function dnsHelp({ domain, names, address, admin, hostName }: { domain: s
 // Whether a website's card starts open on Domains and SSL: while the API
 // says a name of the card does not reach this server, or the website has
 // no certificate of its own yet (none, expired, or the one copied from its
-// old server). Otherwise it starts closed, one click away.
+// old server), or its certificate has missed its renewal (renewalMissed).
+// Otherwise it starts closed, one click away.
 export function startsOpen(site: { https: { on: boolean; not_after: string; source?: "copied" }; aliases: readonly { name: string; https: string }[] }, names: readonly string[], now: Date = new Date()): boolean {
   if (!site.https.on || site.https.source === "copied") return true;
-  const until = site.https.not_after ? new Date(site.https.not_after) : undefined;
-  if (until && !Number.isNaN(until.getTime()) && until.getTime() <= now.getTime()) return true;
+  const left = msLeft(site.https, now);
+  if (left !== undefined && left <= renewalOverdueDays * dayMs) return true;
   return site.aliases.some((alias) => alias.https === "waiting_for_dns" && names.includes(alias.name));
+}
+
+// ---- A certificate that has not renewed ---------------------------------------
+
+// The panel renews a certificate 30 days before it ends, so one that ends
+// within this many days has missed its renewal. The same line as Home's
+// "<domain>: certificate not renewed" (renewalOverdueDays in
+// shell/home-model.ts), which links to this tab, and as the website's
+// Overview (certificateWarningDays in site-page.ts); dns-help.test.mjs
+// holds the three equal.
+export const renewalOverdueDays = 14;
+const dayMs = 24 * 60 * 60 * 1000;
+
+// Time left on the certificate, or undefined when it has none or its end
+// cannot be read.
+function msLeft(https: { on: boolean; not_after: string }, now: Date): number | undefined {
+  if (!https.on || !https.not_after) return undefined;
+  const until = new Date(https.not_after);
+  return Number.isNaN(until.getTime()) ? undefined : until.getTime() - now.getTime();
+}
+
+// The Main domain's certificate when it has missed its renewal: still in
+// force, and ending within renewalOverdueDays (Home's certificateOf, state
+// "ending"). daysLeft is rounded up, so the last day is 1. An expired one
+// is not here: the tab already says what to do about it, beside Always
+// use HTTPS.
+export function renewalMissed(https: { on: boolean; not_after: string }, now: Date = new Date()): { until: Date; daysLeft: number } | undefined {
+  const left = msLeft(https, now);
+  if (left === undefined || left <= 0 || left > renewalOverdueDays * dayMs) return undefined;
+  return { until: new Date(https.not_after), daysLeft: Math.ceil(left / dayMs) };
+}
+
+// What the tab says first about such a certificate: what happened, when it
+// ends, the usual cause and the next step, the check on the Main domain's
+// card. The API does not say why a renewal failed (the certificate manager
+// keeps its errors to the server's log), so the cause is the usual one,
+// said as usual. day: the end date in the reader's words (dayLabel).
+// copied: the certificate in force is the one copied from the old server,
+// which the panel replaces once the domain points here. canCheck: the card
+// offers "Check now". admin: the reader runs this server; anyone else is a
+// customer, told to contact its host by name.
+export interface RenewalNotice {
+  title: Words;
+  when: string;
+  cause: Words;
+  next: Words;
+  // The button that takes the reader to the card.
+  go: string;
+  // What happens once the name points here, and who to ask if it does not
+  // help; for an admin, with the command that shows the server's log.
+  after: string;
+  command?: string;
+}
+
+export function renewalNotice({ domain, day, daysLeft, copied, canCheck, admin, hostName }: { domain: string; day: string; daysLeft: number; copied: boolean; canCheck: boolean; admin: boolean; hostName?: string }): RenewalNotice {
+  const left = daysLeft <= 1 ? "1 day" : `${daysLeft} days`;
+  const name = { name: domain };
+  return {
+    title: ["The certificate for ", name, " has not renewed"],
+    when: copied
+      ? `It ends on ${day}, ${left} from now. It is the certificate copied from the old server, and the panel has not replaced it yet.`
+      : `It ends on ${day}, ${left} from now. The panel renews certificates 30 days before they end, so renewal has not worked yet.`,
+    cause: copied
+      ? ["Usually this is because ", name, " still points at the old server, so the panel cannot get a certificate of its own."]
+      : ["Usually this is because ", name, " no longer points at this server, so the panel cannot get a new certificate."],
+    next: canCheck
+      ? ["Next step: press ", checkLabel, " below to see where ", name, " points."]
+      : ["Next step: check that ", name, " points at this server with the record below."],
+    go: canCheck ? `Go to ${checkLabel}` : "Go to the record",
+    ...(admin
+      ? { after: "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, see why in the panel's log on the server:", command: "journalctl -u sifruno | grep acme" }
+      : { after: `Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact ${hostLabel(hostName)}.` }),
+  };
 }
 
 // ---- Check now ----------------------------------------------------------------

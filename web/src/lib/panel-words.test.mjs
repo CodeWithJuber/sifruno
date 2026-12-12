@@ -32,6 +32,7 @@ const sources = [
   "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx", "shell/home-model.ts",
   "SiteDomains.tsx", "components/dns-help.tsx", "lib/dns-help.ts", "lib/dns-check-api.ts", "lib/setup-welcome.ts",
   "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "websites/LimitsSection.tsx",
+  "lib/website-email.ts",
 ];
 
 // The retired words, each with the glossary's word.

@@ -31,6 +31,12 @@ const https = (over = {}) => ({
 const report = (h = {}, over = {}) => ({ loopback: "http://127.0.0.1:8080", release: "v0.2.0", https: https(h), ...over });
 const le = (over = {}) => ({ state: "pending", names: ["panel.example.com", "www.panel.example.com"], covered: [], last_failure: null, ...over });
 const inPlace = (over = {}) => le({ state: "in_place", covered: ["panel.example.com"], not_after: "2027-03-12T08:00:00Z", renew_from: "2027-02-10T08:00:00Z", fingerprint_sha256: leFP, ...over });
+// Saved before the installer renamed the panel (internal/api: other_names).
+const otherNames = (over = {}) => le({ state: "other_names", covered: ["old.example.com", "www.panel.example.com"], not_after: "2027-03-02T06:00:00Z", fingerprint_sha256: leFP, ...over });
+const ago = (days) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+const ahead = (days) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
+// Every word a view shows, for checks that look at all of them.
+const allWords = (v) => [v.title, v.status, ...v.lines, ...v.problems.flatMap((p) => [p.what, p.why, p.next]), ...(v.whyNot ? [v.whyNot.why, v.whyNot.next] : [])].join("\n");
 const now = new Date("2026-12-12T09:00:00Z");
 
 async function withFetch(mock, operation) {
@@ -55,6 +61,10 @@ test("the server's answer is read strictly", () => {
   assert.deepEqual(failed.https.lets_encrypt.last_failure, { at: "2026-12-12T08:03:00Z", reason: "dns" });
   const own = pa.parsePanelAddress(report({ serves: "operator", certificate: { kind: "operator", not_after: "2027-03-01T00:00:00Z", fingerprint_sha256: selfFP } }));
   assert.equal(own.https.serves, "operator");
+  const renamed = pa.parsePanelAddress(report({ lets_encrypt: otherNames() }));
+  assert.equal(renamed.https.lets_encrypt.state, "other_names");
+  assert.deepEqual(renamed.https.lets_encrypt.covered, ["old.example.com", "www.panel.example.com"]);
+  assert.equal(renamed.https.lets_encrypt.renew_from, undefined);
   assert.equal(pa.parsePanelAddress(loopbackOnly({ release: "" })).release, "");
 
   const bad = [
@@ -72,6 +82,13 @@ test("the server's answer is read strictly", () => {
     (v) => { v.https.lets_encrypt = le({ covered: "panel.example.com" }); },
     (v) => { v.https.why_not_lets_encrypt = "no_contact_email"; v.https.lets_encrypt = le(); },
     (v) => { v.https.serves = "operator"; v.https.certificate = { kind: "operator", not_after: "2027-03-01T00:00:00Z", fingerprint_sha256: selfFP }; v.https.lets_encrypt = le(); },
+    // A certificate for other names: not served at the first name, never
+    // renewed, and with its end and fingerprint.
+    (v) => { v.https.serves = "lets_encrypt"; v.https.lets_encrypt = otherNames(); },
+    (v) => { v.https.lets_encrypt = otherNames({ renew_from: "2027-01-31T06:00:00Z" }); },
+    (v) => { v.https.lets_encrypt = otherNames({ not_after: undefined }); },
+    (v) => { v.https.lets_encrypt = otherNames({ fingerprint_sha256: "AA" }); },
+    (v) => { v.https.lets_encrypt = le({ state: "renamed" }); },
   ];
   for (const change of bad) {
     const value = report();
@@ -103,18 +120,70 @@ test("a Let's Encrypt certificate in place", () => {
     "It ends on 2027-03-12. The panel renews it by itself from 2027-02-10, 30 days before it ends.",
     "www.panel.example.com is not on it yet: the panel adds it once the name points at this server.",
     "At 203.0.113.9 the panel shows its self-signed certificate, which browsers warn about: Let's Encrypt does not issue certificates for IP addresses.",
+    "The self-signed certificate ends on 2028-01-13; the panel makes a new one when it starts on or after 2027-12-14.",
   ]);
-  assert.equal(v.problem, undefined);
+  assert.deepEqual(v.problems, []);
   // Every name covered, no IP address: just the first two lines.
   const all = pa.certificateView(pa.parsePanelAddress(report({ names: ["panel.example.com"], addresses: ["https://panel.example.com:8443"], serves: "lets_encrypt", lets_encrypt: inPlace({ names: ["panel.example.com"] }) })), now, day);
   assert.equal(all.lines.length, 2);
   // A renewal that should have happened a day ago and did not.
   const late = pa.certificateView(pa.parsePanelAddress(report({ serves: "lets_encrypt", lets_encrypt: inPlace() })), new Date("2027-02-11T09:00:00Z"), day);
   assert.equal(late.tone, "warning");
-  assert.equal(late.problem.what, "The panel's certificate was not renewed on time");
-  assert.match(late.problem.why, /renewed it from 2027-02-10/);
-  assert.match(late.problem.next, /journalctl -u sifruno \| grep -e 'Panel certificate:' -e '\(account panel\)'/);
-  assert.match(late.problem.next, /2027-03-12/);
+  assert.equal(late.problems.length, 1);
+  assert.equal(late.problems[0].what, "The panel's certificate was not renewed on time");
+  assert.match(late.problems[0].why, /renewed it from 2027-02-10/);
+  assert.match(late.problems[0].next, /journalctl -u sifruno \| grep -e 'Panel certificate:' -e '\(account panel\)'/);
+  assert.match(late.problems[0].next, /2027-03-12/);
+  assert.match(late.problems[0].next, /6 hours later, or a week later when it could not save the certificate it got\.$/);
+});
+
+test("a renewal that fails while the certificate is in place is not hidden", () => {
+  const dt = (iso) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  // The real answer of the review (x-in-window-too-soon): 10 days left,
+  // the renewal check's tries fail, and a restart within the hour of one
+  // finds the request at start too soon.
+  const window = (failure, at = now) => pa.certificateView(pa.parsePanelAddress(report({ names: ["panel.example.com", "203.0.113.9"], addresses: ["https://panel.example.com:8443", "https://203.0.113.9:8443"], serves: "lets_encrypt", lets_encrypt: inPlace({ names: ["panel.example.com"], not_after: ahead(10), renew_from: ago(20), last_failure: failure }) })), at, day, dt);
+  const soon = window({ at: "2026-12-12T08:58:00Z", reason: "too_soon" });
+  assert.equal(soon.tone, "warning");
+  assert.deepEqual(soon.problems.map((p) => p.what), ["The panel's certificate was not renewed on time"]);
+  assert.match(soon.problems[0].why, /When the panel started, at 2026-12-12 08:58 UTC, it did not ask Let's Encrypt for panel\.example\.com: it had asked less than an hour before/);
+  assert.match(soon.problems[0].why, /How that earlier try went is in the panel's log, not on this page\./);
+  assert.match(soon.problems[0].next, /journalctl -u sifruno/);
+  assert.equal(soon.problems[0].technical, "Let's Encrypt request at start: too_soon, 2026-12-12T08:58:00Z");
+  // Another reason: what Let's Encrypt said, and that it is late.
+  const dns = window({ at: "2026-12-12T08:03:00Z", reason: "dns" });
+  assert.deepEqual(dns.problems.map((p) => p.what), ["Let's Encrypt gave the panel no new certificate", "The panel's certificate was not renewed on time"]);
+  assert.match(dns.problems[0].why, /The panel keeps serving the one it has, until /);
+  // Too soon before the renewal is late: the words are true, and nothing
+  // says that nothing needs changing.
+  const early = pa.certificateView(pa.parsePanelAddress(report({ serves: "lets_encrypt", lets_encrypt: inPlace({ last_failure: { at: "2026-12-12T08:58:00Z", reason: "too_soon" } }) })), now, day, dt);
+  assert.deepEqual(early.problems.map((p) => p.what), ["Let's Encrypt gave the panel no new certificate"]);
+  assert.match(early.problems[0].why, /^When the panel started, at 2026-12-12 08:58 UTC, it did not ask Let's Encrypt for panel\.example\.com: it had asked less than an hour before \(or less than a week before, after a certificate it could not save\), and it does not ask again that soon\./);
+  assert.match(early.problems[0].next, /^On the server, run journalctl -u sifruno .*: its latest lines say whether the panel got a certificate since and, if not, why\. The panel asks again 6 hours after that earlier try, or a week after it if it could not save the certificate it got then\.$/);
+  for (const v of [soon, dns, early]) assert.doesNotMatch(allWords(v), /nothing needs changing/i);
+});
+
+test("an ended or ending self-signed certificate is reported beside a Let's Encrypt problem", () => {
+  // In place: the IP address still gets the self-signed one, which has ended.
+  const ended = { kind: "self_signed", not_after: ago(1), renew_from: ago(31), fingerprint_sha256: selfFP };
+  const placed = pa.certificateView(pa.parsePanelAddress(report({ certificate: ended, serves: "lets_encrypt", lets_encrypt: inPlace() })), now, day);
+  assert.equal(placed.tone, "danger");
+  assert.equal(placed.kind, "lets_encrypt");
+  assert.deepEqual(placed.problems.map((p) => [p.tone, p.what]), [["danger", "The panel's self-signed certificate has ended"]]);
+  assert.match(placed.problems[0].why, /It is what the panel shows at www\.panel\.example\.com and 203\.0\.113\.9\./);
+  assert.match(placed.problems[0].next, /sudo systemctl restart sifruno/);
+  // Every name on Let's Encrypt's: nobody who opens the panel by a name
+  // gets the self-signed one, so it is not a problem there.
+  const covered = pa.certificateView(pa.parsePanelAddress(report({ names: ["panel.example.com"], addresses: ["https://panel.example.com:8443"], certificate: ended, serves: "lets_encrypt", lets_encrypt: inPlace({ names: ["panel.example.com"] }) })), now, day);
+  assert.deepEqual(covered.problems, []);
+  // Waiting, with a failed request: both, the ended one first.
+  const waiting = pa.certificateView(pa.parsePanelAddress(report({ certificate: ended, lets_encrypt: le({ last_failure: { at: "2026-12-12T08:03:00Z", reason: "dns" } }) })), now, day);
+  assert.equal(waiting.tone, "danger");
+  assert.deepEqual(waiting.problems.map((p) => [p.tone, p.what]), [["danger", "The panel's self-signed certificate has ended"], ["warning", "Let's Encrypt gave the panel no certificate"]]);
+  // Ending soon, beside an ended Let's Encrypt certificate.
+  const ending = { kind: "self_signed", not_after: ahead(10), renew_from: ago(20), fingerprint_sha256: selfFP };
+  const lapsed = pa.certificateView(pa.parsePanelAddress(report({ certificate: ending, lets_encrypt: inPlace({ state: "expired", not_after: ago(11), renew_from: ago(41) }) })), now, day);
+  assert.deepEqual(lapsed.problems.map((p) => [p.tone, p.what]), [["danger", "The panel's Let's Encrypt certificate has ended"], ["warning", "The panel's self-signed certificate ends soon"]]);
 });
 
 test("a Let's Encrypt certificate asked for and not in place yet", () => {
@@ -124,16 +193,50 @@ test("a Let's Encrypt certificate asked for and not in place yet", () => {
   assert.equal(waiting.title, "Self-signed certificate, until Let's Encrypt's arrives");
   assert.equal(waiting.status, "Waiting for Let's Encrypt");
   assert.equal(waiting.lines[0], "The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.");
-  assert.equal(waiting.lines[1], "The panel asks a few minutes after it starts, then every 6 hours until it gets one.");
+  assert.equal(waiting.lines[1], "The panel asks within a few minutes of starting, unless it asked shortly before. After a try that gets no certificate, the panel asks again 6 hours later, or a week later when it could not save the certificate it got.");
   assert.match(waiting.lines[2], /^The self-signed certificate ends on 2028-01-13; the panel makes a new one when it starts on or after 2027-12-14\.$/);
-  assert.equal(waiting.problem, undefined);
+  assert.deepEqual(waiting.problems, []);
 
   // The request at start failed: what, why and what to do, for each reason.
   const failed = pa.certificateView(pa.parsePanelAddress(report({ lets_encrypt: le({ last_failure: { at: "2026-12-12T08:03:00Z", reason: "dns" } }) })), now, day, (iso) => `${iso.slice(0, 16).replace("T", " ")} UTC`);
-  assert.equal(failed.problem.what, "Let's Encrypt gave the panel no certificate");
-  assert.equal(failed.problem.why, "Let's Encrypt could not find panel.example.com in DNS. This was the panel's request at 2026-12-12 08:03 UTC, after it started.");
-  assert.match(failed.problem.next, /^Add an A record for panel\.example\.com with this server's IP address at your DNS provider\. The panel asks again within 6 hours; on the server, journalctl -u sifruno/);
-  assert.equal(failed.problem.technical, "Let's Encrypt request at start: dns, 2026-12-12T08:03:00Z");
+  assert.equal(failed.problems.length, 1);
+  assert.equal(failed.problems[0].what, "Let's Encrypt gave the panel no certificate");
+  assert.equal(failed.problems[0].why, "Let's Encrypt could not find panel.example.com in DNS. This was the panel's request at 2026-12-12 08:03 UTC, after it started.");
+  assert.match(failed.problems[0].next, /^Add an A record for panel\.example\.com with this server's IP address at your DNS provider\. The panel asks again 6 hours after that try\. On the server, journalctl -u sifruno .* shows each try since\.$/);
+  assert.equal(failed.problems[0].technical, "Let's Encrypt request at start: dns, 2026-12-12T08:03:00Z");
+  // A certificate it could not save: a week, in the problem and nowhere
+  // a word against it.
+  const install = pa.certificateView(pa.parsePanelAddress(report({ lets_encrypt: le({ last_failure: { at: "2026-12-12T08:03:00Z", reason: "install" } }) })), now, day);
+  assert.match(install.problems[0].next, /The panel asks again a week after that try\./);
+  assert.match(install.lines[1], /or a week later when it could not save the certificate it got\./);
+  assert.doesNotMatch(allWords(install), /every 6 hours|within 6 hours|within 12 hours/);
+});
+
+test("a Let's Encrypt certificate saved for the names the panel had before", () => {
+  const v = pa.certificateView(pa.parsePanelAddress(report({ lets_encrypt: otherNames() })), now, day);
+  assert.equal(v.kind, "self_signed");
+  assert.equal(v.tone, "warning");
+  assert.equal(v.title, "Self-signed certificate, until Let's Encrypt's arrives");
+  assert.equal(v.status, "Waiting for Let's Encrypt");
+  assert.deepEqual(v.lines, [
+    "The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows before you continue.",
+    "The Let's Encrypt certificate it has is for old.example.com and www.panel.example.com, from before its names changed. It still shows that one at www.panel.example.com, until 2027-03-02, and does not renew it.",
+    "The panel asks within a few minutes of starting, unless it asked shortly before. After a try that gets no certificate, the panel asks again 6 hours later, or a week later when it could not save the certificate it got.",
+    "The self-signed certificate ends on 2028-01-13; the panel makes a new one when it starts on or after 2027-12-14.",
+  ]);
+  assert.deepEqual(v.problems, []);
+  assert.doesNotMatch(allWords(v), /Browsers trust it|In place|renews it by itself/);
+  // None of the panel's names on it.
+  const gone = pa.certificateView(pa.parsePanelAddress(report({ lets_encrypt: otherNames({ covered: ["old.example.com"] }) })), now, day);
+  assert.equal(gone.lines[1], "The Let's Encrypt certificate it has is for old.example.com, from before its names changed, so the panel does not show it at its names now or renew it.");
+  const one = pa.certificateView(pa.parsePanelAddress(report({ names: ["new.example.com", "203.0.113.9"], addresses: ["https://new.example.com:8443", "https://203.0.113.9:8443"], lets_encrypt: otherNames({ names: ["new.example.com"], covered: ["old.example.com"] }) })), now, day);
+  assert.match(one.lines[0], /^The panel has asked Let's Encrypt for a certificate for new\.example\.com, and has none for it yet\. /);
+  // Ended, and the request at start failed.
+  const failed = pa.certificateView(pa.parsePanelAddress(report({ lets_encrypt: otherNames({ not_after: ago(1), last_failure: { at: "2026-12-12T08:03:00Z", reason: "connection" } }) })), now, day);
+  assert.equal(failed.lines[1], "The Let's Encrypt certificate it has is for old.example.com and www.panel.example.com, from before its names changed, so the panel does not show it at its names now or renew it.");
+  assert.deepEqual(failed.problems.map((p) => p.what), ["Let's Encrypt gave the panel no certificate"]);
+  assert.match(failed.problems[0].next, /^Point the name's DNS at this server and open TCP port 80 to the internet\./);
+  assert.match(pa.technicalDetails(pa.parsePanelAddress(report({ lets_encrypt: otherNames() }))), new RegExp(`Let's Encrypt certificate for old\\.example\\.com, www\\.panel\\.example\\.com: SHA-256 ${leFP}, ends 2027-03-02T06:00:00Z`));
 });
 
 test("each reason Let's Encrypt gave none has its own words", () => {
@@ -151,6 +254,12 @@ test("each reason Let's Encrypt gave none has its own words", () => {
   assert.match(pa.failureWords("connection", "p.example.com").next, /port 80/);
   assert.match(pa.failureWords("no_answer", "p.example.com").next, /acme-v02\.api\.letsencrypt\.org on port 443/);
   assert.deepEqual(pa.failureWords("something new", "p.example.com"), pa.failureWords("other", "p.example.com"));
+  for (const reason of reasons) assert.doesNotMatch(`${pa.failureWords(reason, "p.example.com").why} ${pa.failureWords(reason, "p.example.com").next}`, /nothing needs changing/i, reason);
+  // When the panel asks again (internal/acme: 6 hours, a week after a
+  // certificate it could not save).
+  assert.equal(pa.asksAgain("dns"), "The panel asks again 6 hours after that try.");
+  assert.equal(pa.asksAgain("install"), "The panel asks again a week after that try.");
+  assert.match(pa.asksAgain("too_soon"), /^The panel asks again 6 hours after that earlier try, or a week after it/);
 });
 
 test("a Let's Encrypt certificate that has ended", () => {
@@ -158,9 +267,19 @@ test("a Let's Encrypt certificate that has ended", () => {
   assert.equal(v.kind, "self_signed");
   assert.equal(v.tone, "danger");
   assert.equal(v.status, "Let's Encrypt's has ended");
-  assert.equal(v.problem.what, "The panel's Let's Encrypt certificate has ended");
-  assert.equal(v.problem.why, "It ended on 2026-12-01 without being renewed, so browsers get the panel's self-signed certificate and warn.");
-  assert.match(v.problem.next, /journalctl -u sifruno/);
+  assert.equal(v.problems.length, 1);
+  assert.equal(v.problems[0].what, "The panel's Let's Encrypt certificate has ended");
+  assert.equal(v.problems[0].why, "It ended on 2026-12-01 without being renewed, so browsers get the panel's self-signed certificate and warn.");
+  assert.match(v.problems[0].next, /journalctl -u sifruno/);
+  assert.match(v.problems[0].next, /6 hours later, or a week later when it could not save the certificate it got\.$/);
+  // The real answer of the review (le-expired-failed): too soon at start.
+  const soon = pa.certificateView(pa.parsePanelAddress(report({ lets_encrypt: inPlace({ state: "expired", not_after: "2026-12-01T08:00:00Z", renew_from: "2026-11-01T08:00:00Z", last_failure: { at: "2026-12-12T08:58:00Z", reason: "too_soon" } }) })), now, day);
+  assert.deepEqual(soon.problems.map((p) => p.what), ["The panel's Let's Encrypt certificate has ended"]);
+  assert.match(soon.problems[0].why, /it did not ask Let's Encrypt for panel\.example\.com/);
+  assert.doesNotMatch(allWords(soon), /nothing needs changing|within 12 hours/i);
+  // Another reason: what Let's Encrypt said, as a problem of its own.
+  const dns = pa.certificateView(pa.parsePanelAddress(report({ lets_encrypt: inPlace({ state: "expired", not_after: "2026-12-01T08:00:00Z", renew_from: "2026-11-01T08:00:00Z", last_failure: { at: "2026-12-12T08:03:00Z", reason: "dns" } }) })), now, day);
+  assert.deepEqual(dns.problems.map((p) => [p.tone, p.what]), [["danger", "The panel's Let's Encrypt certificate has ended"], ["warning", "Let's Encrypt gave the panel no new certificate"]]);
 });
 
 test("the admin's own certificate file", () => {
@@ -173,14 +292,15 @@ test("the admin's own certificate file", () => {
     "The panel shows the certificate file it was started with (--tls-cert and --tls-key).",
     "It ends on 2027-06-01. Sifruno does not renew it: put a renewed certificate in the same files before then, and restart the panel.",
   ]);
+  assert.deepEqual(v.problems, []);
   const soon = pa.certificateView(own("2026-12-30T00:00:00Z"), now, day);
   assert.equal(soon.tone, "warning");
-  assert.equal(soon.problem.what, "The panel's certificate ends soon");
-  assert.match(soon.problem.next, /sudo systemctl restart sifruno/);
+  assert.equal(soon.problems[0].what, "The panel's certificate ends soon");
+  assert.match(soon.problems[0].next, /sudo systemctl restart sifruno/);
   const ended = pa.certificateView(own("2026-12-01T00:00:00Z"), now, day);
   assert.equal(ended.tone, "danger");
-  assert.equal(ended.problem.what, "The panel's certificate has ended");
-  assert.match(ended.problem.why, /browsers refuse/);
+  assert.equal(ended.problems[0].what, "The panel's certificate has ended");
+  assert.match(ended.problems[0].why, /browsers refuse/);
 });
 
 test("the self-signed certificate, and why the panel asks Let's Encrypt for none", () => {
@@ -200,6 +320,7 @@ test("the self-signed certificate, and why the panel asks Let's Encrypt for none
     assert.match(v.whyNot.why, words);
     assert.match(v.whyNot.next, /installer/);
     assert.deepEqual(v.whyNot, { title: "Why not Let's Encrypt", ...pa.whyNotWords(code) });
+    assert.deepEqual(v.problems, []);
   }
   assert.equal(pa.certificateView(pa.parsePanelAddress(loopbackOnly()), now, day), undefined);
 });

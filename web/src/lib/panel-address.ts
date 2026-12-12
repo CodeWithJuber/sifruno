@@ -19,7 +19,10 @@ export type WhyNot = "no_public_name" | "no_contact_email" | "no_website_certifi
 export interface ListenerCertificate { kind: "operator" | "self_signed"; not_after: string; renew_from?: string; fingerprint_sha256: string }
 export interface CertificateFailure { at: string; reason: string }
 export interface LetsEncrypt {
-  state: "in_place" | "pending" | "expired";
+  // other_names: the one the panel has was saved before the installer
+  // renamed it and does not name its first name (internal/panelcert,
+  // Status.ForFirstName), so the self-signed one answers there.
+  state: "in_place" | "pending" | "expired" | "other_names";
   names: string[];
   covered: string[];
   not_after?: string;
@@ -67,7 +70,7 @@ function parseFailure(v: unknown): CertificateFailure | null | undefined {
 function parseLetsEncrypt(v: unknown): LetsEncrypt | null | undefined {
   if (v === null) return null;
   if (!object(v) || !keysWithin(v, ["state", "names", "covered", "not_after", "renew_from", "fingerprint_sha256", "last_failure"])) return undefined;
-  if (v.state !== "in_place" && v.state !== "pending" && v.state !== "expired") return undefined;
+  if (v.state !== "in_place" && v.state !== "pending" && v.state !== "expired" && v.state !== "other_names") return undefined;
   if (!names(v.names, 1, 50) || !names(v.covered, 0, 100) || !has(v, "last_failure")) return undefined;
   const failure = parseFailure(v.last_failure);
   if (failure === undefined) return undefined;
@@ -77,7 +80,13 @@ function parseLetsEncrypt(v: unknown): LetsEncrypt | null | undefined {
     if (has(v, "not_after") || has(v, "renew_from") || has(v, "fingerprint_sha256")) return undefined;
     return out;
   }
-  if (!timestamp(v.not_after) || !timestamp(v.renew_from) || typeof v.fingerprint_sha256 !== "string" || !fingerprintShape.test(v.fingerprint_sha256)) return undefined;
+  if (!timestamp(v.not_after) || typeof v.fingerprint_sha256 !== "string" || !fingerprintShape.test(v.fingerprint_sha256)) return undefined;
+  if (v.state === "other_names") {
+    // Not renewed: the panel asks for one for its names now.
+    if (has(v, "renew_from")) return undefined;
+    return { ...out, not_after: v.not_after, fingerprint_sha256: v.fingerprint_sha256 };
+  }
+  if (!timestamp(v.renew_from)) return undefined;
   return { ...out, not_after: v.not_after, renew_from: v.renew_from, fingerprint_sha256: v.fingerprint_sha256 };
 }
 
@@ -160,8 +169,9 @@ export function reachView(report: PanelAddress): ReachView {
 export interface Words { why: string; next: string }
 
 // Why Let's Encrypt gave the panel no certificate (internal/acme, Reason),
-// and what fixes it; the same reasons as the panel's log line.
-export function failureWords(reason: string, name: string): Words {
+// and what fixes it; the same reasons as the panel's log line. at is when
+// the panel started, for too_soon: then it asked for nothing.
+export function failureWords(reason: string, name: string, at?: string): Words {
   switch (reason) {
     case "contact": return { why: "Let's Encrypt refused the contact email address the panel was installed with (--acme-email). It refuses addresses at domains that receive no mail, such as example.com.", next: "Run the installer again with --acme-email set to an address at a domain you own." };
     case "rate_limited": return { why: `Let's Encrypt has had too many requests for ${name} or from this server.`, next: "Wait: if this lasts more than a day, read https://letsencrypt.org/docs/rate-limits/." };
@@ -173,15 +183,29 @@ export function failureWords(reason: string, name: string): Words {
     case "no_answer": return { why: "Let's Encrypt did not answer the panel.", next: "Check that this server reaches acme-v02.api.letsencrypt.org on port 443." };
     case "refused": return { why: `Let's Encrypt refused to issue a certificate for ${name}, for a reason of its own.`, next: "Read its reason in the panel's log on the server. If the same reason comes back, check https://letsencrypt.status.io/." };
     case "install": return { why: `Let's Encrypt issued a certificate for ${name}, but the panel could not save it in its state folder.`, next: "Check that the folder belongs to the panel's user and the disk has room." };
-    case "too_soon": return { why: `The panel had asked Let's Encrypt for ${name} less than an hour before, so it did not ask again then.`, next: "Wait for the next try; nothing needs changing for this reason alone." };
+    case "too_soon": return {
+      why: `When the panel started${at ? `, at ${at}` : ""}, it did not ask Let's Encrypt for ${name}: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. How that earlier try went is in the panel's log, not on this page.`,
+      next: `On the server, run ${certificateLog}: its latest lines say whether the panel got a certificate since and, if not, why.`,
+    };
     default: return { why: `The panel could not get a certificate for ${name}.`, next: "Read the reason in the panel's log on the server, on the line before the one that starts \"Panel certificate:\"." };
   }
 }
 
-// When the panel asks again after a failed request.
-function asksAgain(reason: string): string {
-  return reason === "install" ? "The panel asks again in a week" : "The panel asks again within 6 hours";
+// When the panel asks Let's Encrypt again after a try that got no
+// certificate (internal/acme: retryEvery, and installRetryEvery after one
+// whose certificate could not be saved; the renewal check then comes at
+// that time). For too_soon the try is the earlier one, which the page
+// does not know.
+export function asksAgain(reason: string): string {
+  switch (reason) {
+    case "install": return "The panel asks again a week after that try.";
+    case "too_soon": return "The panel asks again 6 hours after that earlier try, or a week after it if it could not save the certificate it got then.";
+    default: return "The panel asks again 6 hours after that try.";
+  }
 }
+// The same, for tries the page knows nothing of: the renewal check's are
+// in the log only.
+export const retryRule = "After a try that gets no certificate, the panel asks again 6 hours later, or a week later when it could not save the certificate it got.";
 
 // Why the panel asks Let's Encrypt for no certificate of its own.
 export function whyNotWords(code: WhyNot): Words {
@@ -194,13 +218,16 @@ export function whyNotWords(code: WhyNot): Words {
 
 export interface Problem { what: string; why: string; next: string; technical?: string }
 export type Tone = "success" | "warning" | "danger";
+export type CertificateProblem = Problem & { tone: Exclude<Tone, "success"> };
 export interface CertificateView {
   kind: Serves;
+  // The most pressing of the certificate's own and its problems'.
   tone: Tone;
   title: string;
   status: string;
   lines: string[];
-  problem?: Problem;
+  // What needs the admin, ended before ending; empty when nothing does.
+  problems: CertificateProblem[];
   whyNot?: Words & { title: string };
 }
 
@@ -208,42 +235,78 @@ const dayMs = 24 * 60 * 60 * 1000;
 const isoDay = (iso: string) => iso.slice(0, 10);
 const isoTime = (iso: string) => iso;
 
-// The self-signed certificate's dates, and a problem once it is due.
+const rank: Record<Tone, number> = { success: 0, warning: 1, danger: 2 };
+
+// view with its problems, the ended ones first, and the tone of the most
+// pressing.
+function withProblems(view: Omit<CertificateView, "problems">, problems: (CertificateProblem | undefined)[]): CertificateView {
+  const list = problems.filter((p): p is CertificateProblem => p !== undefined).sort((a, b) => rank[b.tone] - rank[a.tone]);
+  const tone = list.reduce<Tone>((t, p) => (rank[p.tone] > rank[t] ? p.tone : t), view.tone);
+  return { ...view, tone, problems: list };
+}
+
+// The self-signed certificate's dates, and a problem once it is due. at
+// are the names it is shown at, when Let's Encrypt's answers the others.
 function selfSignedEnds(c: ListenerCertificate, day: (iso: string) => string): string {
   const renew = c.renew_from ? `; the panel makes a new one when it starts on or after ${day(c.renew_from)}` : "";
   return `ends on ${day(c.not_after)}${renew}.`;
 }
-function selfSignedDue(c: ListenerCertificate, now: Date, day: (iso: string) => string): { tone: Tone; problem: Problem } | undefined {
+function selfSignedDue(c: ListenerCertificate, now: Date, day: (iso: string) => string, at?: string[]): CertificateProblem | undefined {
+  const where = at?.length ? ` It is what the panel shows at ${and(at)}.` : "";
   if (now.getTime() >= Date.parse(c.not_after)) {
-    return { tone: "danger", problem: { what: "The panel's self-signed certificate has ended", why: `It ended on ${day(c.not_after)}, and the panel makes a new one only when it starts.`, next: `On the server, run ${restartPanel}.` } };
+    return { tone: "danger", what: "The panel's self-signed certificate has ended", why: `It ended on ${day(c.not_after)}, and the panel makes a new one only when it starts.${where}`, next: `On the server, run ${restartPanel}.` };
   }
   if (c.renew_from && now.getTime() >= Date.parse(c.renew_from)) {
-    return { tone: "warning", problem: { what: "The panel's self-signed certificate ends soon", why: `It ends on ${day(c.not_after)}, and the panel makes a new one only when it starts.`, next: `On the server, run ${restartPanel} before then. Browsers then show a new fingerprint.` } };
+    return { tone: "warning", what: "The panel's self-signed certificate ends soon", why: `It ends on ${day(c.not_after)}, and the panel makes a new one only when it starts.${where}`, next: `On the server, run ${restartPanel} before then. Browsers then show a new fingerprint.` };
   }
   return undefined;
 }
 
-function failureProblem(le: LetsEncrypt, what: string, datetime: (iso: string) => string, keeps = ""): Problem | undefined {
+const startTechnical = (f: CertificateFailure) => `Let's Encrypt request at start: ${f.reason}, ${f.at}`;
+
+// The request the panel made at start and what it got, as a problem of
+// its own. keeps says what the panel serves meanwhile.
+function failureProblem(le: LetsEncrypt, what: string, datetime: (iso: string) => string, keeps = ""): CertificateProblem | undefined {
   const f = le.last_failure;
   if (!f) return undefined;
+  if (f.reason === "too_soon") {
+    // It asked nothing then: what happened is in the log.
+    const w = failureWords(f.reason, le.names[0], datetime(f.at));
+    return { tone: "warning", what, why: `${w.why}${keeps}`, next: `${w.next} ${asksAgain(f.reason)}`, technical: startTechnical(f) };
+  }
   const w = failureWords(f.reason, le.names[0]);
   return {
+    tone: "warning",
     what,
     why: `${w.why} This was the panel's request at ${datetime(f.at)}, after it started.${keeps}`,
-    next: `${w.next} ${asksAgain(f.reason)}; on the server, ${certificateLog} shows each try.`,
-    technical: `Let's Encrypt request at start: ${f.reason}, ${f.at}`,
+    next: `${w.next} ${asksAgain(f.reason)} On the server, ${certificateLog} shows each try since.`,
+    technical: startTechnical(f),
   };
 }
 
+// A certificate that was not renewed in time (late or ended) and the
+// request at start: one problem when that request was too soon, which
+// says only that the log has the tries; otherwise each its own, since
+// Let's Encrypt's reason has a fix of its own.
+function lapsed(le: LetsEncrypt, lapse: CertificateProblem, failedWhat: string, datetime: (iso: string) => string, keeps = ""): (CertificateProblem | undefined)[] {
+  const f = le.last_failure;
+  if (f?.reason === "too_soon") {
+    return [{ ...lapse, why: `${lapse.why} ${failureWords(f.reason, le.names[0], datetime(f.at)).why}`, technical: startTechnical(f) }];
+  }
+  return [failureProblem(le, failedWhat, datetime, keeps), lapse];
+}
+
 // The certificate the panel serves at its names, in words: which one, what
-// browsers make of it, when it ends and when it is renewed, and a problem
-// when one needs the admin. Undefined without an HTTPS listener.
+// browsers make of it, when it ends and when it is renewed, and what needs
+// the admin. Undefined without an HTTPS listener.
 export function certificateView(report: PanelAddress, now: Date, day: (iso: string) => string = isoDay, datetime: (iso: string) => string = isoTime): CertificateView | undefined {
   const h = report.https;
   if (!h) return undefined;
   const c = h.certificate;
   const le = h.lets_encrypt;
   const compare = "compare its fingerprint, under Technical details, with the one your browser shows before you continue.";
+  const asks = `The panel asks within a few minutes of starting, unless it asked shortly before. ${retryRule}`;
+  const selfSignedLine = `The self-signed certificate ${selfSignedEnds(c, day)}`;
 
   if (le && le.state === "in_place" && le.not_after && le.renew_from) {
     const lines = [
@@ -258,55 +321,74 @@ export function certificateView(report: PanelAddress, now: Date, day: (iso: stri
       const which = others.every(isIP) ? "IP addresses" : "IP addresses or names outside public DNS";
       lines.push(`At ${and(others)} the panel shows its self-signed certificate, which browsers warn about: Let's Encrypt does not issue certificates for ${which}.`);
     }
-    const view: CertificateView = { kind: "lets_encrypt", tone: "success", title: "Let's Encrypt certificate", status: "In place", lines };
-    const failed = failureProblem(le, "Let's Encrypt gave the panel no new certificate", datetime, ` The panel keeps serving the one it has, until ${day(le.not_after)}.`);
-    if (failed) return { ...view, tone: "warning", problem: failed };
+    // Where the self-signed one still answers, and so when it matters.
+    const selfShown = [...missing, ...others];
+    if (selfShown.length > 0) lines.push(selfSignedLine);
+    const view = { kind: "lets_encrypt" as const, tone: "success" as const, title: "Let's Encrypt certificate", status: "In place", lines };
+    const keeps = ` The panel keeps serving the one it has, until ${day(le.not_after)}.`;
+    const failedWhat = "Let's Encrypt gave the panel no new certificate";
+    const due = selfShown.length > 0 ? selfSignedDue(c, now, day, selfShown) : undefined;
     if (now.getTime() > Date.parse(le.renew_from) + dayMs) {
-      return {
-        ...view, tone: "warning", problem: {
-          what: "The panel's certificate was not renewed on time",
-          why: `The panel should have renewed it from ${day(le.renew_from)}, and it still serves the one that ends on ${day(le.not_after)}.`,
-          next: `On the server, ${certificateLog} shows each try and why it failed. Fix what it names before ${day(le.not_after)}, when browsers start to warn; the panel tries again by itself.`,
-        },
+      const late: CertificateProblem = {
+        tone: "warning",
+        what: "The panel's certificate was not renewed on time",
+        why: `The panel should have renewed it from ${day(le.renew_from)}, and it still serves the one that ends on ${day(le.not_after)}.`,
+        next: `On the server, ${certificateLog} shows each try and why it failed. Fix what the latest one names before ${day(le.not_after)}, when browsers start to warn. ${retryRule}`,
       };
+      return withProblems(view, [...lapsed(le, late, failedWhat, datetime, keeps), due]);
     }
-    return view;
+    return withProblems(view, [failureProblem(le, failedWhat, datetime, keeps), due]);
   }
 
   if (le && le.state === "expired" && le.not_after) {
-    const view: CertificateView = {
-      kind: "self_signed", tone: "danger", title: "Self-signed certificate, since Let's Encrypt's ended", status: "Let's Encrypt's has ended",
-      lines: [`Browsers warn about it: ${compare}`, `The self-signed certificate ${selfSignedEnds(c, day)}`],
-      problem: {
-        what: "The panel's Let's Encrypt certificate has ended",
-        why: `It ended on ${day(le.not_after)} without being renewed, so browsers get the panel's self-signed certificate and warn.`,
-        next: `On the server, ${certificateLog} shows why the renewal failed. Fix what it names; the panel tries again by itself, within 12 hours.`,
-      },
+    const view = {
+      kind: "self_signed" as const, tone: "danger" as const, title: "Self-signed certificate, since Let's Encrypt's ended", status: "Let's Encrypt's has ended",
+      lines: [`Browsers warn about it: ${compare}`, selfSignedLine],
     };
-    const failed = le.last_failure ? failureWords(le.last_failure.reason, le.names[0]) : undefined;
-    if (failed && view.problem) view.problem = { ...view.problem, why: `${view.problem.why} ${failed.why}`, next: `${failed.next} ${view.problem.next}`, technical: `Let's Encrypt request at start: ${le.last_failure?.reason}, ${le.last_failure?.at}` };
-    return view;
+    const ended: CertificateProblem = {
+      tone: "danger",
+      what: "The panel's Let's Encrypt certificate has ended",
+      why: `It ended on ${day(le.not_after)} without being renewed, so browsers get the panel's self-signed certificate and warn.`,
+      next: `On the server, ${certificateLog} shows each try and why it failed. Fix what the latest one names. ${retryRule}`,
+    };
+    return withProblems(view, [...lapsed(le, ended, "Let's Encrypt gave the panel no new certificate", datetime), selfSignedDue(c, now, day)]);
+  }
+
+  if (le && le.state === "other_names" && le.not_after) {
+    // Saved before the installer renamed the panel: served only at a name
+    // it still covers, while it is valid, and not renewed.
+    const still = now.getTime() < Date.parse(le.not_after) ? le.names.filter((n) => le.covered.includes(n)) : [];
+    const was = le.covered.length > 0 ? `is for ${and(le.covered)}, from before its names changed` : "is from before its names changed";
+    const view = {
+      kind: "self_signed" as const, tone: "warning" as const, title: "Self-signed certificate, until Let's Encrypt's arrives", status: "Waiting for Let's Encrypt",
+      lines: [
+        `The panel has asked Let's Encrypt for a certificate for ${and(le.names)}, and has none for ${le.names.length === 1 ? "it" : le.names[0]} yet. Until then browsers warn about the self-signed certificate it shows there: ${compare}`,
+        still.length > 0
+          ? `The Let's Encrypt certificate it has ${was}. It still shows that one at ${and(still)}, until ${day(le.not_after)}, and does not renew it.`
+          : `The Let's Encrypt certificate it has ${was}, so the panel does not show it at its names now or renew it.`,
+        asks,
+        selfSignedLine,
+      ],
+    };
+    return withProblems(view, [failureProblem(le, "Let's Encrypt gave the panel no certificate", datetime), selfSignedDue(c, now, day)]);
   }
 
   if (le) {
     // Asked for, none yet: the self-signed one answers meanwhile.
-    const view: CertificateView = {
-      kind: "self_signed", tone: "warning", title: "Self-signed certificate, until Let's Encrypt's arrives", status: "Waiting for Let's Encrypt",
+    const view = {
+      kind: "self_signed" as const, tone: "warning" as const, title: "Self-signed certificate, until Let's Encrypt's arrives", status: "Waiting for Let's Encrypt",
       lines: [
         `The panel has asked Let's Encrypt for a certificate for ${and(le.names)}, and has none yet. Until then browsers warn about the self-signed certificate it shows: ${compare}`,
-        "The panel asks a few minutes after it starts, then every 6 hours until it gets one.",
-        `The self-signed certificate ${selfSignedEnds(c, day)}`,
+        asks,
+        selfSignedLine,
       ],
     };
-    const failed = failureProblem(le, "Let's Encrypt gave the panel no certificate", datetime);
-    if (failed) return { ...view, problem: failed };
-    const due = selfSignedDue(c, now, day);
-    return due ? { ...view, ...due } : view;
+    return withProblems(view, [failureProblem(le, "Let's Encrypt gave the panel no certificate", datetime), selfSignedDue(c, now, day)]);
   }
 
   if (c.kind === "operator") {
-    const view: CertificateView = {
-      kind: "operator", tone: "success", title: "Your own certificate", status: "In place",
+    const view = {
+      kind: "operator" as const, tone: "success" as const, title: "Your own certificate", status: "In place",
       lines: [
         "The panel shows the certificate file it was started with (--tls-cert and --tls-key).",
         `It ends on ${day(c.not_after)}. Sifruno does not renew it: put a renewed certificate in the same files before then, and restart the panel.`,
@@ -315,21 +397,20 @@ export function certificateView(report: PanelAddress, now: Date, day: (iso: stri
     const ends = Date.parse(c.not_after);
     const replace = `Put a renewed certificate and its key in the files the panel was started with (--tls-cert and --tls-key), then run ${restartPanel} on the server.`;
     if (now.getTime() >= ends) {
-      return { ...view, tone: "danger", status: "Ended", problem: { what: "The panel's certificate has ended", why: `It ended on ${day(c.not_after)}, so browsers refuse it or warn before they open the panel.`, next: replace } };
+      return withProblems({ ...view, status: "Ended" }, [{ tone: "danger", what: "The panel's certificate has ended", why: `It ended on ${day(c.not_after)}, so browsers refuse it or warn before they open the panel.`, next: replace }]);
     }
     if (ends - now.getTime() <= 30 * dayMs) {
-      return { ...view, tone: "warning", status: "Ends soon", problem: { what: "The panel's certificate ends soon", why: `It ends on ${day(c.not_after)}, and Sifruno does not renew a certificate file it was given.`, next: replace } };
+      return withProblems({ ...view, status: "Ends soon" }, [{ tone: "warning", what: "The panel's certificate ends soon", why: `It ends on ${day(c.not_after)}, and Sifruno does not renew a certificate file it was given.`, next: replace }]);
     }
-    return view;
+    return withProblems(view, []);
   }
 
-  const view: CertificateView = {
+  const view: Omit<CertificateView, "problems"> = {
     kind: "self_signed", tone: "warning", title: "Self-signed certificate", status: "Browsers warn",
     lines: [`Browsers warn about it: ${compare}`, `It ${selfSignedEnds(c, day)}`],
   };
   if (h.why_not_lets_encrypt) view.whyNot = { title: "Why not Let's Encrypt", ...whyNotWords(h.why_not_lets_encrypt) };
-  const due = selfSignedDue(c, now, day);
-  return due ? { ...view, ...due } : view;
+  return withProblems(view, [selfSignedDue(c, now, day)]);
 }
 
 // How to change the names or the certificate: the installer again, with
@@ -372,7 +453,10 @@ export function technicalDetails(report: PanelAddress): string {
   if (!h) return `On this server: ${report.loopback}\nNo HTTPS listener (--https-listen is not set)`;
   const lines = [`HTTPS listener: ${h.listen}`, `On this server: ${report.loopback}`];
   const le = h.lets_encrypt;
-  if (le?.fingerprint_sha256 && le.not_after) lines.push(`Let's Encrypt certificate: SHA-256 ${le.fingerprint_sha256}, ends ${le.not_after}`);
+  if (le?.fingerprint_sha256 && le.not_after) {
+    const label = le.state === "other_names" ? `Let's Encrypt certificate for ${le.covered.join(", ") || "other names"}` : "Let's Encrypt certificate";
+    lines.push(`${label}: SHA-256 ${le.fingerprint_sha256}, ends ${le.not_after}`);
+  }
   if (le?.last_failure) lines.push(`Let's Encrypt request at start: ${le.last_failure.reason}, ${le.last_failure.at}`);
   const label = h.certificate.kind === "operator" ? "Your certificate file" : "Self-signed certificate";
   lines.push(`${label}: SHA-256 ${h.certificate.fingerprint_sha256}, ends ${h.certificate.not_after}`);

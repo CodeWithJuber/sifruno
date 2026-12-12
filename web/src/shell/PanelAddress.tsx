@@ -7,7 +7,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import { CopyButton, TechnicalDetails } from "@/BackupParts";
 import { formatDateTime } from "@/lib/format";
 import { certificateView, changeView, getPanelAddress, reachView, readRoute, technicalDetails, whatFailed } from "@/lib/panel-address";
-import type { CertificateView, PanelAddress as Report, Problem } from "@/lib/panel-address";
+import type { CertificateProblem as Problem, PanelAddress as Report } from "@/lib/panel-address";
 import { useShell } from "@/shell/context";
 import { useRead } from "@/websites/state";
 
@@ -57,9 +57,11 @@ function Reach({ report }: { report: Report }) {
   </section>;
 }
 
-function CertificateProblem({ problem, tone }: { problem: Problem; tone: CertificateView["tone"] }) {
-  const Icon = tone === "danger" ? CircleAlert : TriangleAlert;
-  return <Alert variant={tone === "danger" ? "destructive" : "warning"} role="status" data-testid="panel-address-certificate-problem" data-tone={tone}>
+// The Alert's own role: alert for an ended certificate (destructive), none
+// for a warning, which is on the page from the start.
+function CertificateProblem({ problem }: { problem: Problem }) {
+  const Icon = problem.tone === "danger" ? CircleAlert : TriangleAlert;
+  return <Alert variant={problem.tone === "danger" ? "destructive" : "warning"} data-testid="panel-address-certificate-problem" data-tone={problem.tone}>
     <Icon aria-hidden="true" />
     <AlertTitle>{problem.what}</AlertTitle>
     <AlertDescription className="flex min-w-0 flex-col gap-2">
@@ -82,7 +84,7 @@ function Certificate({ report }: { report: Report }) {
     <ul role="list" className="flex max-w-prose flex-col gap-2 text-sm" data-testid="panel-address-certificate-lines">
       {view.lines.map((line) => <li key={line} className="wrap-anywhere">{line}</li>)}
     </ul>
-    {view.problem && <CertificateProblem problem={view.problem} tone={view.tone} />}
+    {view.problems.map((problem) => <CertificateProblem key={problem.what} problem={problem} />)}
     {view.whyNot && <Alert variant="info" data-testid="panel-address-why-not">
       <Info aria-hidden="true" />
       <AlertTitle>{view.whyNot.title}</AlertTitle>

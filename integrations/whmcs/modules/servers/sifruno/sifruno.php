@@ -3,8 +3,9 @@
  * Sifruno server module for WHMCS.
  *
  * Each WHMCS service is one WordPress website on a Sifruno panel. The module
- * creates it with the panel's New website wizard, and suspends, unsuspends and
- * terminates it. It calls the panel's own API over HTTPS with an admin API
+ * creates it with the panel's New website wizard, and suspends, unsuspends,
+ * changes its package (PHP version and disk limit) and terminates it. It
+ * calls the panel's own API over HTTPS with an admin API
  * token, using PHP's curl and json extensions only.
  *
  * Server settings in WHMCS (System Settings > Servers):
@@ -345,18 +346,33 @@ final class SifrunoSite
         return $domain;
     }
 
-    /** Older panels accept only the original six fields for the default quota. */
-    public static function diskLimit(array $params, string $what): array
+    /**
+     * The product's disk limit in MiB, or null when the setting is blank.
+     * Blank means the panel's default (1024 MiB) for a new website, and
+     * "leave the disk alone" for a package change: a quota an admin raised
+     * on the panel by hand must not turn a PHP-only change into a shrink.
+     */
+    public static function diskTarget(array $params, string $what): ?int
     {
         $setting = $params['configoption2'] ?? '';
         $value = is_string($setting) || is_int($setting) ? trim((string) $setting) : null;
-        if ($value === '' || $value === '1024') {
-            return [];
+        if ($value === '') {
+            return null;
         }
         if ($value === null || preg_match('/^[1-9][0-9]{3,6}$/D', $value) !== 1 || (int) $value < 1024 || (int) $value > 1048576) {
-            throw new SifrunoError($what . '. The product\'s Disk limit (MiB) is invalid, so no new website was started. On the product\'s Module Settings tab, enter a whole number from 1024 to 1048576 or leave it blank.');
+            throw new SifrunoError($what . '. The product\'s Disk limit (MiB) is invalid, so nothing was changed. On the product\'s Module Settings tab, enter a whole number from 1024 to 1048576 or leave it blank.');
         }
-        return ['quota_mib' => (int) $value];
+        return (int) $value;
+    }
+
+    /** Older panels accept only the original six fields for the default quota. */
+    public static function diskLimit(array $params, string $what): array
+    {
+        $target = self::diskTarget($params, $what);
+        if ($target === null || $target === 1024) {
+            return [];
+        }
+        return ['quota_mib' => $target];
     }
 
     /**
@@ -730,6 +746,50 @@ function sifruno_UnsuspendAccount(array $params): string
 }
 
 /**
+ * Applies the (new) product's PHP version and disk limit to the website, as
+ * an upgrade or downgrade in WHMCS asks. Only what differs is sent, each
+ * change with the revision the panel last showed and the same 409 retry as
+ * suspend. A blank disk limit leaves the disk alone. The panel can only
+ * grow a disk quota, never shrink it, so a smaller limit is refused before
+ * anything is sent: WHMCS then keeps the old package instead of recording
+ * a downgrade the panel never made. The PHP change needs the website live;
+ * the panel says so itself when it is suspended.
+ */
+function sifruno_ChangePackage(array $params): string
+{
+    return SifrunoSite::run('ChangePackage', $params, static function (SifrunoPanel $panel) use ($params): void {
+        $domain = SifrunoSite::domain($params);
+        $what = 'Could not change the package of the website for ' . $domain;
+        $php = trim((string) ($params['configoption1'] ?? ''));
+        if (!in_array($php, SifrunoPanel::PHP_VERSIONS, true)) {
+            throw new SifrunoError($what . '. The product\'s PHP version setting is not 8.1, 8.2, 8.3 or 8.4, so nothing was sent to the panel. Choose one on the product\'s Module Settings tab, then try again.');
+        }
+        $disk = SifrunoSite::diskTarget($params, $what);
+        // Only the website this service recorded, as for suspend and delete.
+        $site = SifrunoSite::find($panel, $params, $domain, $what, false);
+        $quota = is_int($site['quota_mib'] ?? null) ? $site['quota_mib'] : 0;
+        if ($disk !== null && $quota > 0 && $disk < $quota) {
+            throw new SifrunoError($what . '. The new product\'s disk limit is ' . $disk . ' MiB, but the website\'s disk quota on the panel is ' . $quota . ' MiB and the panel cannot shrink a quota, so nothing was changed. Keep a disk limit of at least ' . $quota . ' MiB on the product, or move the website to a new service by hand.');
+        }
+        if (($site['php_version'] ?? '') !== $php) {
+            SifrunoSite::change($panel, $params, $domain, $what, static fn (array $site): array => [
+                '/api/v1/websites/sites/' . $site['account_id'] . '/php',
+                ['php_version' => $php, 'expected_revision' => $site['revision']],
+            ]);
+        }
+        // An unreported quota (0) is left to the panel: its disk change
+        // refuses a limit that is not greater than the current quota, and
+        // that refusal is shown as it stands.
+        if ($disk !== null && $disk !== $quota) {
+            SifrunoSite::change($panel, $params, $domain, $what, static fn (array $site): array => [
+                '/api/v1/websites/sites/' . $site['account_id'] . '/disk',
+                ['quota_mib' => $disk, 'expected_revision' => $site['revision']],
+            ]);
+        }
+    });
+}
+
+/**
  * Deletes the website, its database and its hosting account. The service's
  * domain is sent as confirm_domain, so the panel refuses when the website the
  * service points at has another domain.
@@ -765,6 +825,9 @@ function sifruno_AdminServicesTabFields(array $params): array
                 $fields['Website address'] = '<a href="' . SifrunoSite::html($url) . '" target="_blank" rel="noopener noreferrer">' . SifrunoSite::html($url) . '</a>';
             }
             $fields['PHP version'] = SifrunoSite::html(SifrunoPanel::text($site['php_version'] ?? ''));
+            if (is_int($site['quota_mib'] ?? null) && $site['quota_mib'] > 0) {
+                $fields['Disk quota'] = SifrunoSite::html($site['quota_mib'] . ' MiB');
+            }
             $fields['Technical details'] = SifrunoSite::html('account ' . $site['account_id'] . ', revision ' . $site['revision']);
             return $fields;
         }

@@ -635,6 +635,46 @@ final class SifrunoSite
  * The daily usage import: the panel's numbers, and the WHMCS services they
  * belong to.
  */
+/**
+ * The customer login a WHMCS client signs in to the panel with, as the
+ * panel's customer-login route takes it (internal/api/website_login.go).
+ */
+final class SifrunoLogin
+{
+    public static function username(array $params): string
+    {
+        return 'whmcs-' . (int) ($params['userid'] ?? 0);
+    }
+
+    /**
+     * The client's company name, else its first and last name, and its
+     * email, each sent only when the panel keeps it as it is: a name of at
+     * most 100 characters with no control characters, a plain address of
+     * at most 254. Anything else is left out rather than refused, as the
+     * panel uses neither to sign anyone in.
+     */
+    public static function request(array $params): array
+    {
+        if ((int) ($params['userid'] ?? 0) < 1) {
+            throw new SifrunoError('Could not open the panel. This service has no client, so the panel cannot tell whose login it is. Contact support.');
+        }
+        $client = is_array($params['clientsdetails'] ?? null) ? $params['clientsdetails'] : [];
+        $name = trim((string) ($client['companyname'] ?? ''));
+        if ($name === '') {
+            $name = trim(trim((string) ($client['firstname'] ?? '')) . ' ' . trim((string) ($client['lastname'] ?? '')));
+        }
+        $email = trim((string) ($client['email'] ?? ''));
+        $body = ['username' => self::username($params)];
+        if ($name !== '' && preg_match('/^[^\p{Cc}]{1,100}$/u', $name) === 1) {
+            $body['name'] = $name;
+        }
+        if ($email !== '' && strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+            $body['email'] = $email;
+        }
+        return $body;
+    }
+}
+
 final class SifrunoUsage
 {
     private const MIB = 1 << 20;
@@ -907,6 +947,17 @@ function sifruno_TerminateAccount(array $params): string
  * made on each click and never saved or logged. The panel answers 409 when
  * no customer login, or more than one, has the website; its words are the
  * message, as they say what to do.
+ *
+ * First the client's own login is made sure of: one per WHMCS client
+ * (whmcs-<client ID>), so a client's services share it. The panel makes it
+ * on the first click, adds each further website, and changes nothing after
+ * that. A service moved to another client in WHMCS moves to that client's
+ * login on the new client's first click; until then the old client's login
+ * still has the website. Until the client has set the login up, the panel's link is a setup
+ * link instead, made on the click like a sign-in link and never shown in
+ * WHMCS. Suspend and Terminate need nothing of their own: a service that
+ * is not active cannot open the panel, and a deleted website leaves the
+ * login.
  */
 function sifruno_ServiceSingleSignOn(array $params): array
 {
@@ -942,16 +993,27 @@ function sifruno_ServiceSingleSignOn(array $params): array
             $panel->note('Sign-in refused: the website with account ID ' . $account . ' is ' . SifrunoPanel::text($res['data']['domain'] ?? '') . ', not ' . $domain . '. Check the Sifruno account ID field of this service.');
             throw new SifrunoError($what . '. This service cannot open the panel right now. Contact support.');
         }
+        $scope = $what . ". This server's API token may not sign clients in to the panel. In the panel, open Security > API tokens, create a token with the access \"Websites and client sign-in\", and paste it into the Password field of this server in WHMCS.";
+        $res = $panel->call($what, 'POST', '/api/v1/websites/sites/' . $account . '/customer-login', SifrunoLogin::request($params), SifrunoPanel::READ_TIMEOUT);
+        if ($res['status'] === 403 && ($res['data']['error'] ?? '') === 'token_scope') {
+            throw new SifrunoError($scope);
+        }
+        if ($res['status'] !== 200) {
+            // Its words are for the admin (another login, another token):
+            // the module log has them, the client is sent to support.
+            $panel->note('Sign-in refused: the panel did not give the website ' . $account . ' to the customer login ' . SifrunoLogin::username($params) . ' (HTTP ' . $res['status'] . '): ' . SifrunoPanel::text($res['data']['detail'] ?? ''));
+            throw new SifrunoError($what . '. This service cannot open the panel right now. Contact support.');
+        }
         $res = $panel->call($what, 'POST', '/api/v1/websites/sites/' . $account . '/sign-in-link', [], SifrunoPanel::READ_TIMEOUT);
         if ($res['status'] === 403 && ($res['data']['error'] ?? '') === 'token_scope') {
-            throw new SifrunoError($what . ". This server's API token may not sign clients in to the panel. In the panel, open Security > API tokens, create a token with the access \"Websites and client sign-in\", and paste it into the Password field of this server in WHMCS.");
+            throw new SifrunoError($scope);
         }
         $detail = SifrunoPanel::text($res['data']['detail'] ?? '');
         if (in_array($res['status'], [404, 409], true) && $detail !== '') {
             throw new SifrunoError($detail);
         }
         $link = $res['data']['url'] ?? null;
-        if ($res['status'] !== 201 || !is_string($link) || preg_match('~^https://[^\s#]+/sign-in#[A-Za-z0-9_-]{43}$~', $link) !== 1) {
+        if ($res['status'] !== 201 || !is_string($link) || preg_match('~^https://[^\s#]+/(sign-in|setup)#[A-Za-z0-9_-]{43}$~', $link) !== 1) {
             throw $panel->fail($what, $res);
         }
         $url = $link;

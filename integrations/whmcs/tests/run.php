@@ -159,7 +159,7 @@ $server = ['host' => '127.0.0.1', 'port' => $tlsPort, 'token' => $token, 'ca' =>
 $messages = [];
 $params = static fn (int $id, string $domain, array $over = []): array => array_replace(
     SifrunoTestWHMCS::params(SifrunoTestWHMCS::service($id), array_replace($server, $over), $domain, 'owner@example.com'),
-    array_intersect_key($over, ['configoption1' => 1, 'configoption2' => 1, 'clientsdetails' => 1]),
+    array_intersect_key($over, ['configoption1' => 1, 'configoption2' => 1, 'clientsdetails' => 1, 'userid' => 1]),
 );
 
 echo "## Module description\n";
@@ -549,6 +549,37 @@ $logged = json_encode(array_map(static function (array $l): array {
 }, $signInLogs), JSON_UNESCAPED_SLASHES);
 check('the link\'s secret is on the log\'s replace list and is not in what is logged', $signInLogs !== [] && $minted !== '' && !str_contains($logged, $minted)
     && array_filter($signInLogs, static fn (array $l): bool => in_array($minted, $l['replace'], true)) !== [], $logged);
+$login = array_values(array_filter(received($mark), static fn (array $q): bool => str_ends_with($q['path'], '/customer-login')));
+$order = array_map(static fn (array $q): string => basename($q['path']), array_values(array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST')));
+check('before the link it gives the website to the client\'s own login, whmcs-<client ID>, with the client\'s name and email', count($login) === 1 && $login[0]['path'] === "/api/v1/websites/sites/$otherAccount/customer-login"
+    && $login[0]['body'] === ['username' => 'whmcs-1', 'name' => 'Test Client', 'email' => 'owner@example.com'] && $order === ['customer-login', 'sign-in-link'], json_encode([$login, $order]));
+sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+check('a second click finds the same login with the website once', (mockState()['logins']['whmcs-1']['websites'] ?? []) === [$otherAccount], json_encode(mockState()['logins'] ?? []));
+$mark = count(mockState()['requests']);
+sifruno_ServiceSingleSignOn($params(20, 'other.example.com', ['clientsdetails' => ['companyname' => 'Baker & Sons', 'firstname' => 'Test', 'lastname' => 'Client', 'email' => 'not an address']]));
+$login = array_values(array_filter(received($mark), static fn (array $q): bool => str_ends_with($q['path'], '/customer-login')));
+check('a company name is the login\'s name, and an email the panel would refuse is left out', ($login[0]['body'] ?? null) === ['username' => 'whmcs-1', 'name' => 'Baker & Sons'], json_encode($login));
+$mark = count(mockState()['requests']);
+sifruno_ServiceSingleSignOn($params(20, 'other.example.com', ['clientsdetails' => ['firstname' => "Tab\tbed", 'lastname' => str_repeat('x', 120), 'email' => 'owner@example.com']]));
+$login = array_values(array_filter(received($mark), static fn (array $q): bool => str_ends_with($q['path'], '/customer-login')));
+check('a name with a control character or over 100 characters is left out', ($login[0]['body'] ?? null) === ['username' => 'whmcs-1', 'email' => 'owner@example.com'], json_encode($login));
+$setMode('setup');
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+$links = mockState()['links'] ?? [];
+check('a login not set up yet: the client is sent to the panel\'s setup link', ($r['success'] ?? false) === true && ($r['redirectTo'] ?? '') === 'https://panel.example.test/setup#' . end($links), json_encode(array_keys($r)));
+$setMode('taken');
+$linksBefore = count(mockState()['links'] ?? []);
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+$messages[] = $r['errorMsg'] ?? '';
+$note = array_filter(SifrunoTestWHMCS::$logs, static fn (array $l): bool => str_contains((string) $l['processed'], 'did not give the website'));
+check('a login the panel will not use: the client is sent to support, the module log has the panel\'s words, and no link is made', ($r['success'] ?? true) === false && str_contains($r['errorMsg'] ?? '', 'Contact support')
+    && !str_contains($r['errorMsg'] ?? '', 'whmcs-1') && $note !== [] && count(mockState()['links'] ?? []) === $linksBefore, json_encode($r));
+$setMode('ok');
+$mark = count(mockState()['requests']);
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com', ['userid' => 0]));
+check('a service with no client sends no login and makes no link', ($r['success'] ?? true) === false && str_contains($r['errorMsg'] ?? '', 'no client')
+    && array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST') === [], json_encode($r));
+$messages[] = $r['errorMsg'] ?? '';
 $setMode('none');
 $r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
 check('no customer login: success is false and the panel\'s words say what to do', ($r['success'] ?? true) === false && str_contains($r['errorMsg'] ?? '', 'Create a customer login for this website under Customers, then try again.'), json_encode($r));

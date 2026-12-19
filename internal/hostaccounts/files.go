@@ -69,6 +69,10 @@ type FileExtract = sitefiles.ExtractResult
 // names it left out.
 type FileCompress = sitefiles.CompressResult
 
+// FileCopy says what a copy did (sitefiles.CopyResult): the files and
+// folders it made, their bytes, and the names it left out.
+type FileCopy = sitefiles.CopyResult
+
 // FileText is a text file the editor opened: at most sitefiles.MaxTextBytes
 // of UTF-8 with no NUL byte.
 type FileText struct {
@@ -116,6 +120,17 @@ type FileCompressInput struct {
 	To    string   `json:"to"`
 }
 
+// FileCopyInput copies Names, ticked in the folder at Path (each one name,
+// 1 to sitefiles.MaxCompressNames), into the folder at To, which is there
+// already, is not Path, and is not a ticked folder or inside one. A name
+// To already has refuses the whole copy; nothing is replaced. Links,
+// devices, pipes and sockets are left out and counted.
+type FileCopyInput struct {
+	Path  string   `json:"path"`
+	Names []string `json:"names"`
+	To    string   `json:"to"`
+}
+
 // ErrFileFailed is a file operation the helper refused or could not do.
 var ErrFileFailed = errors.New("file operation failed")
 
@@ -157,6 +172,11 @@ type FilesService interface {
 	// as the site's user: files and folders only, never a link's target;
 	// a failure leaves nothing (sitefiles' compress).
 	CompressFiles(ctx context.Context, id string, in FileCompressInput, actor string) (FileCompress, error)
+	// CopyFiles copies names ticked in one folder into another as the
+	// site's user: files and folders only, never a link's target, never
+	// over a name that is there; a failure leaves nothing (sitefiles'
+	// copy).
+	CopyFiles(ctx context.Context, id string, in FileCopyInput, actor string) (FileCopy, error)
 }
 
 // fileWrites are the operations that change the tenant's files: refused

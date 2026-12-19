@@ -1147,3 +1147,60 @@ func TestFilesCopyWakesTheWatcher(t *testing.T) {
 		t.Fatalf("a request refused before the helper ran: %v, %d wakes", err, wakes)
 	}
 }
+
+// TestFilesCopyClient: the client sends exactly copy's keys, waits on its
+// long limit, and passes on only counts that check.
+func TestFilesCopyClient(t *testing.T) {
+	s, _ := webStore(t)
+	a := createFixture(t, s)
+	compressFixture(t, a.Home)
+	c := brokerClient(t, s)
+	ctx := context.Background()
+	got, err := c.CopyFiles(ctx, a.ID, FileCopyInput{Path: "public_html", Names: []string{"blog"}, To: ""}, "test operator")
+	if err != nil || got != (FileCopy{Files: 2, Folders: 2, Bytes: 19, Links: 1}) {
+		t.Fatalf("copy %+v %v", got, err)
+	}
+	_, err = c.CopyFiles(ctx, a.ID, FileCopyInput{Path: "public_html", Names: []string{"blog"}, To: ""}, "test operator")
+	fileError(t, err, sitefiles.ErrExists)
+
+	id := strings.Repeat("a", 32)
+	for name, in := range map[string]FileCopyInput{
+		"no names":         {Path: "public_html", To: "backup"},
+		"the same folder":  {Path: "public_html", Names: []string{"blog"}, To: "public_html"},
+		"into itself":      {Path: "public_html", Names: []string{"blog"}, To: "public_html/blog/css"},
+		"a path as a name": {Path: "public_html", Names: []string{"blog/css"}, To: "backup"},
+		"outside":          {Path: "public_html", Names: []string{"blog"}, To: "../backup"},
+		"the locked one":   {Path: "public_html/old", Names: []string{".lsns"}, To: ""},
+	} {
+		if _, err := c.CopyFiles(ctx, id, in, "operator"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var sent string
+	answer := func(body string) *client {
+		h := &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+			b, _ := io.ReadAll(r.Body)
+			sent = string(b)
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1, Request: r}, nil
+		})}
+		// Only the long client answers: a copy may run 15 minutes.
+		return &client{configured: true, long: h}
+	}
+	ok := `{"files":1,"folders":0,"bytes":1,"links":0,"special":0,"unusable":0}`
+	if got, err := answer(ok).CopyFiles(ctx, id, FileCopyInput{Path: "a", Names: []string{"b"}, To: "c"}, "op"); err != nil || got.Files != 1 {
+		t.Fatalf("a good answer: %+v %v", got, err)
+	}
+	if sent != `{"input":{"names":["b"],"path":"a","to":"c"},"actor":"op"}` {
+		t.Fatalf("sent %s", sent)
+	}
+	for _, bad := range []string{
+		`{"files":-1,"folders":2,"bytes":1,"links":0,"special":0,"unusable":0}`,
+		`{"files":0,"folders":0,"bytes":0,"links":0,"special":0,"unusable":0}`,
+		`{"files":1,"folders":0,"bytes":1,"links":0,"special":0,"unusable":0,"extra":1}`,
+		`{"files":1,"folders":0,"bytes":1,"size":120,"links":0,"special":0,"locked":0,"unusable":0}`,
+	} {
+		if _, err := answer(bad).CopyFiles(ctx, id, FileCopyInput{Path: "a", Names: []string{"b"}, To: "c"}, "op"); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}

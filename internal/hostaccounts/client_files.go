@@ -118,6 +118,20 @@ func (c *client) CompressFiles(ctx context.Context, id string, in FileCompressIn
 	return *a.Compress, nil
 }
 
+func (c *client) CopyFiles(ctx context.Context, id string, in FileCopyInput, actor string) (FileCopy, error) {
+	req := sitefiles.Request{Op: sitefiles.OpCopy, Path: in.Path, To: in.To, Names: in.Names}
+	var raw json.RawMessage
+	if err := c.fileCall(ctx, id, actor, req, &raw, 64<<10); err != nil {
+		return FileCopy{}, err
+	}
+	// The counts are checked as the helper's answer is, strictly.
+	a, err := sitefiles.ParseAnswer(req, append(append([]byte(`{"copy":`), bytes.TrimSpace(raw)...), '}'))
+	if err != nil {
+		return FileCopy{}, ErrUnavailable
+	}
+	return *a.Copy, nil
+}
+
 // fileInputFor is a JSON route's input: exactly the operation's keys.
 func fileInputFor(req sitefiles.Request) map[string]any {
 	in := map[string]any{}
@@ -175,7 +189,7 @@ func (c *client) fileCall(ctx context.Context, id, actor string, req sitefiles.R
 	if err != nil || int64(len(b)) > fileBodyLimit(req.Op) {
 		return ErrInvalid
 	}
-	// An operation on the transfer limit (an extract, a compress) waits on the long
+	// An operation on the transfer limit (an extract, a compress, a copy) waits on the long
 	// client: the slow one gives up before the broker does.
 	h := c.slow
 	if fileLimit(req.Op) > fileTimeout {

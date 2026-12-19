@@ -163,6 +163,13 @@ func (b *filesBroker) CompressFiles(_ context.Context, id string, in hostaccount
 	}
 	return *a.Compress, nil
 }
+func (b *filesBroker) CopyFiles(_ context.Context, id string, in hostaccounts.FileCopyInput, actor string) (hostaccounts.FileCopy, error) {
+	a, _, err := b.serve(id, actor, sitefiles.Request{Op: sitefiles.OpCopy, Path: in.Path, To: in.To, Names: in.Names}, nil)
+	if err != nil {
+		return hostaccounts.FileCopy{}, err
+	}
+	return *a.Copy, nil
+}
 func (b *filesBroker) entry(id, actor string, req sitefiles.Request) (hostaccounts.FileEntry, error) {
 	a, _, err := b.serve(id, actor, req, nil)
 	if err != nil {

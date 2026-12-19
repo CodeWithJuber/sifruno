@@ -210,13 +210,14 @@ func TestUpdatesAreForAdminsOnly(t *testing.T) {
 	if w := websiteRequest(f.handler, "GET", "/api/v1/updates", nil, nil, ""); w.Code != 401 {
 		t.Fatalf("no session: %d %s", w.Code, w.Body.String())
 	}
-	// An API token is refused before anything, as on every route outside the token areas.
+	// An API token is refused: one that is not accepted at sign-in, as on
+	// every API route (a valid one: token_not_allowed, tokens_test.go).
 	r := httptest.NewRequest("GET", "http://127.0.0.1:8080/api/v1/updates", nil)
 	r.RemoteAddr = "127.0.0.1:14000"
 	r.Header.Set("Authorization", "Bearer "+strings.Repeat("a", 40))
 	w := httptest.NewRecorder()
 	f.handler.ServeHTTP(w, r)
-	if w.Code != 403 || problem(w) != "token_not_allowed" {
+	if w.Code != 401 || problem(w) != "invalid_token" {
 		t.Fatalf("token: %d %s", w.Code, w.Body.String())
 	}
 	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)

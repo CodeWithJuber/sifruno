@@ -8,10 +8,12 @@ A WHMCS server module (provisioning module) for Sifruno. Each WHMCS service is o
 | Create | Starts the New website wizard (`POST /api/v1/websites/wordpress`) for the service's domain, with the client's email, a new 32-character WordPress admin password and the product's PHP version and disk limit. |
 | Suspend | Reads the website for its revision, then sets it to `suspended` with `expected_revision`. Visitors get 403. |
 | Unsuspend | The same with `active`. |
+| Change Package | Sets the new product's PHP version, then its disk limit, each with `expected_revision`. The same package again sends nothing. A smaller disk limit is refused before anything is sent, and a blank one leaves the disk alone. |
 | Terminate | Deletes the website, its database and its hosting account, with the service's domain as `confirm_domain` and `expected_revision`. |
-| Admin service page | Shows the website's state, address and PHP version, or the wizard job's progress or failure. |
+| Usage update (daily cron) | Reads the list of websites once per server and saves each service's disk use, disk limit and this month's traffic in WHMCS. |
+| Admin service page | Shows the website's state, address, PHP version and disk quota, or the wizard job's progress or failure. |
 
-It is the small Phase 1 module from the plan. Package mapping, single sign-on, usage, password change and package change come later.
+It is the small Phase 1 module from the plan. Package mapping, single sign-on and password change come later.
 
 The module calls the panel's API over HTTPS with an API token. It uses PHP's own curl and json extensions; there is nothing to install with Composer.
 
@@ -60,6 +62,15 @@ The panel builds one website at a time. An order that arrives while another webs
 
 Suspend, Unsuspend and Terminate send the revision the panel showed with the change. If someone changed the website in between, the panel answers 409 and changes nothing; the module reads the website again and retries, three tries in all. A change may take the panel up to 11 minutes; the module waits that long for its answer.
 
+## Usage
+
+WHMCS's daily cron runs the module's usage update once for each Sifruno server. The module reads the panel's list of websites once and writes, for each Active or Suspended service on that server:
+
+- **Disk usage** and **Disk limit** in MB. A website without a quota shows 0, which WHMCS shows as unlimited.
+- **Bandwidth usage**: what the website served this month, in MB, counted from its access log by the panel. Headers are not counted, and the month follows the panel server's clock. While the panel is still counting older log lines, the number is lower than the real total; it is saved anyway and grows on the next runs.
+
+The bandwidth limit is not changed, because the panel sets none. A service is matched to its website by its `Sifruno account ID` field only, never by domain, so a service without that field keeps its old numbers. When the panel's account service is too slow to report usage, the panel lists its websites without it: if no website has usage, the module changes nothing and reports an error; a service whose website alone has none keeps its old numbers. The next daily run tries again. The numbers show on the client's and admin's service pages and feed overage billing if the product uses it.
+
 ## Logs and secrets
 
 Every call to the panel goes to WHMCS's module log (System Logs › Module Log, with module logging on): the method, the path, the JSON sent and the answer. The token is never in it, the WordPress password is replaced by `********`, and both are also on logModuleCall's list of values to mask. Error messages never contain them.
@@ -84,10 +95,11 @@ The token can do everything an admin can do in the panel's API, except sign in a
 | "The website is still being created" | The job has not finished. | Wait, then try again. The admin service page shows the step it is on. |
 | "The panel has no website for" | No website has this domain, and no job for it is kept. | Check Websites in the panel. If it was deleted there, set the service's status in WHMCS by hand. |
 | "This website changed after the page loaded it" | Three tries in a row met a change from someone else. | Check the website in the panel, then try again. |
+| "Could not import disk and traffic usage" | The daily usage update could not read the panel, the panel listed its websites without usage, or WHMCS could not save some services' numbers (the message names them). | For a panel error, follow the rows above. Otherwise check the panel's account service or the WHMCS database; the next daily run tries again. |
 | "WHMCS did not save its WordPress login" | The website is being created, but WHMCS refused to store the login. | Do not run Create again. When the website is ready, set a new WordPress password in WordPress and put it in the service's Password field. |
 
 ## Tests
 
-`php integrations/whmcs/tests/run.php` runs every module function against a stand-in panel (`tests/mock-panel.php`, served by `php -S` behind a small TLS proxy with a self-signed certificate). The stand-in checks the bearer token, the panel's strict JSON rules, `expected_revision` and the panel's two problem JSON shapes. `tests/stubs.php` stands in for WHMCS's own functions and records what the module logs and saves; the runner checks that no token or password is in any of it. It needs the PHP CLI with curl, json and openssl, and the `openssl` command.
+`php integrations/whmcs/tests/run.php` runs every module function against a stand-in panel (`tests/mock-panel.php`, served by `php -S` behind a small TLS proxy with a self-signed certificate). The stand-in checks the bearer token, the panel's strict JSON rules, `expected_revision` and the panel's two problem JSON shapes. `tests/stubs.php` stands in for WHMCS's own functions, and `tests/stubs-db.php` for the service query and `tblhosting` update the usage update makes; they record what the module logs and saves; the runner checks that no token or password is in any of it. It needs the PHP CLI with curl, json and openssl, and the `openssl` command.
 
 `scripts/devvm/proof.sh whmcs-module` runs the module with the dev VM's lsphp PHP CLI against the real panel and broker.

@@ -6,7 +6,7 @@
 4. No one owns a website. The link is a list on each login, so one website can sit on several logins. Removing a login leaves its sites running with no owner, and no website screen says whose it is.
 5. Phase 1 update: admins can increase the disk quota under Website Settings → Disk space. Processes, memory and CPU have a separate Limits editor. WHM packages are not connected to limits.
 6. Suspending is split in two, and there is no "suspend customer". Turning a login off leaves its sites up; suspending a site leaves the login working. Two texts are also wrong: the Hosting accounts suspend dialog says sites keep running (the broker README says they answer 403), and a suspended customer is told to "Resume the website in Settings", which they cannot do.
-7. WHMCS creates one website per service, but it cannot create a customer login (those routes need an admin's own session, not a token). It also has no package change, single sign-on or usage.
+7. WHMCS creates one website per service, but it cannot create a customer login (those routes need an admin's own session, not a token). It changes packages and imports usage daily, but has no single sign-on.
 8. Words: the admin role has at least five names, and "account service" appears 69 times in API messages. Old screens still say "operator session", "native" and "inventory".
 9. cPanel/WHM, Plesk, Enhance, HestiaCP and DirectAdmin all make the customer a record that owns sites and holds a plan. CloudPanel, the closest to Sifruno today, restricts a login to a list of sites. Plesk and Enhance also keep the login separate from the customer. Plesk and CloudPanel run each subscription or site as its own system user, as Sifruno does.
 10. Recommended model: a Customer (name, email, state) owns 0 or more Websites. Each Website keeps its own Hosting account and its own limits, copied from a Plan. Customer logins belong to one Customer and see all of its Websites.
@@ -49,7 +49,7 @@
 | **Backup** | Per website: nightly, plus admin-started jobs and a weekly restore test. Customers can view backups and export a cPanel backup file, but cannot take or restore one. | Admin, or a schedule | sitebackups/manager.go:1-6; api/customer_routes.go:139-143 |
 | **API token** | Full admin API access. It cannot use customer-login routes. | Admin | internal/operator/README.md:121; customer_admin.go:13-17 |
 | **Owner model (not wired in)** | `accesspolicy`: the roles ServerAdmin, Reseller and AccountUser, and "Each account has exactly one registered admin or reseller owner". "Existing hostaccounts.Account records contain no owner field." | Not connected to HTTP | internal/accesspolicy/README.md:1-70, matrix 38-45 |
-| **WHMCS service** | Custom fields "Sifruno account ID" and "Sifruno job ID" | WHMCS `CreateAccount` starts the wizard. The client's WHMCS email becomes the WordPress admin email, and the client gets the **WordPress** username and password as the service login. | integrations/whmcs/README.md:3-11, 39, 41; sifruno.php:53-54, 639-695 |
+| **WHMCS service** | Custom fields "Sifruno account ID" and "Sifruno job ID" | WHMCS `CreateAccount` starts the wizard. The client's WHMCS email becomes the WordPress admin email, and the client gets the **WordPress** username and password as the service login. | integrations/whmcs/README.md:3-14, 42, 44; sifruno.php:55-56, 744-801 |
 
 ### 1.2 Relations
 
@@ -147,7 +147,7 @@ Each item gives the evidence (quoted, with file:line), then why it matters (infe
 - Inference: a customer should read "Your websites".
 
 **D12. WHMCS cannot reach the customer model.**
-- Evidence: customer routes need an admin's own session, not an API token (customer_admin.go:13-17). The WHMCS module has only MetaData, ConfigOptions (PHP version only, sifruno.php:607-619), TestConnection, CreateAccount, Suspend, Unsuspend, Terminate and AdminServicesTabFields. The README says "Package mapping, single sign-on, usage, password change and package change come later." (whmcs/README.md:14), and the client's login is the **WordPress** login (41).
+- Evidence: customer routes need an admin's own session, not an API token (customer_admin.go:13-17). The WHMCS module has only MetaData, ConfigOptions (PHP version and disk limit), TestConnection, CreateAccount, Suspend, Unsuspend, ChangePackage, Terminate, UsageUpdate and AdminServicesTabFields. The README says "Package mapping, single sign-on and password change come later." (whmcs/README.md:16), and the client's login is the **WordPress** login (44).
 - Inference: a WHMCS client never gets a panel login unless the admin makes one by hand.
 
 **D13. A Move does not bring over the cPanel account's identity.**

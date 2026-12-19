@@ -6,7 +6,7 @@
  * integrations/whmcs/tests/stubs.php. The token comes from a file and the
  * WordPress password lives only in this process; neither is printed.
  *   php whmcs-module.drive.php DIR PORT CA_FILE TOKEN_FILE DOMAIN
- * DIR holds modules/ and tests/stubs.php; the panel serves HTTPS on
+ * DIR holds modules/, tests/stubs.php and tests/stubs-db.php; the panel serves HTTPS on
  * 127.0.0.1:PORT. Exits with the number of failed checks.
  */
 
@@ -111,6 +111,23 @@ $r = sifruno_UnsuspendAccount($params());
 $messages[] = $r;
 check('UnsuspendAccount succeeds', $r === 'success', $r);
 check('the site serves WordPress again', siteAnswers($domain, $wordpress));
+
+echo "## UsageUpdate\n";
+// The cron passes only the server's settings. The list leaves usage out when
+// the account service is slow, so ask a few times.
+$usageParams = ['serverid' => 1, 'serverip' => '', 'serverhostname' => $server['host'], 'serverusername' => '', 'serverpassword' => $token,
+    'serveraccesshash' => $ca, 'serversecure' => true, 'serverport' => (string) $port];
+for ($i = 0; $i < 5; $i++) {
+    $r = sifruno_UsageUpdate($usageParams);
+    $messages[] = $r;
+    if (!str_contains($r, 'without their usage')) {
+        break;
+    }
+    sleep(5);
+}
+$row = SifrunoTestWHMCS::$hosting[1] ?? [];
+echo '  tblhosting: ' . json_encode($row) . "\n";
+check('UsageUpdate imports the website\'s disk use and limit from the real panel', $r === 'success' && ($row['diskusage'] ?? 0) > 0 && ($row['disklimit'] ?? 0) === 1024 && is_int($row['bwusage'] ?? null), $r);
 
 echo "## TerminateAccount\n";
 $r = sifruno_TerminateAccount($params());

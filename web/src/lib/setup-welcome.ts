@@ -48,6 +48,34 @@ export function setupRefusal(status: number, code: string, message: string, host
   }
 }
 
+// What /sign-in does with a link. Opening it signs the browser in as that
+// customer, which would silently replace whoever is signed in already (a
+// link can be sent to anyone), so a session present means ask first.
+export type SignInStep = "missing" | "ask" | "go";
+export function signInLinkStep(hasToken: boolean, session: unknown): SignInStep {
+  if (!hasToken) return "missing";
+  return session ? "ask" : "go";
+}
+
+// Who a session is, for the question above.
+export function signedInAs(session: { username?: string }): string {
+  return session.username ?? "this browser's login";
+}
+
+// What stopped a sign-in from the control panel link, in three parts. The
+// panel's reason already says what to do; the next step names the host.
+export function signInLinkRefusal(status: number, code: string, message: string, hostName?: string): Problem {
+  const host = hostLabel(hostName);
+  const why = setupReasonForCustomer(message, hostName);
+  const technical = `HTTP ${status || "none"}${code ? ` (${code})` : ""}`;
+  switch (code) {
+    case "sign_in_link_invalid": return { what: "This sign-in link does not work", why, next: "Go back to where you opened it and open the panel from there again, or sign in with your password.", technical, status };
+    case "rate_limited": return { what: "Too many tries", why, next: "Wait a minute, then open the panel from where you came.", technical, status };
+    case "connection_failed": return { what: "Sign-in stopped", why, next: "Check that this device is online, then open the panel again.", technical, status: 0 };
+    default: return { what: "Sign-in stopped", why, next: `Try again in a minute. If it keeps failing, tell ${host}.`, technical, status };
+  }
+}
+
 // The next step when the address has no setup code after its #, and the way
 // on for someone whose setup is already finished (a bookmark of /setup).
 export function missingLinkNext(hostName?: string): string {

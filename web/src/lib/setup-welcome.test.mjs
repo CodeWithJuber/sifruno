@@ -169,3 +169,30 @@ test("the admin's message greets by the name kept, else the username, and holds 
   const relative = welcome.setupMessage({ username: "alice", link: `/setup#${"s".repeat(43)}` });
   assert.doesNotMatch(relative, /sign in here/);
 });
+
+test("a sign-in link refusal reads the panel's reason, names the host only for other failures, and never echoes a link", () => {
+  const reason = "This sign-in link does not work. It works once and for one minute only, or the login it was made for has changed. Go back to where you opened it and open the panel from there again.";
+  assert.deepEqual(welcome.signInLinkRefusal(404, "sign_in_link_invalid", reason, "HostLelo"), {
+    what: "This sign-in link does not work",
+    why: reason,
+    next: "Go back to where you opened it and open the panel from there again, or sign in with your password.",
+    technical: "HTTP 404 (sign_in_link_invalid)",
+    status: 404,
+  });
+  assert.equal(welcome.signInLinkRefusal(429, "rate_limited", "Too many tries.").what, "Too many tries");
+  assert.equal(welcome.signInLinkRefusal(0, "connection_failed", "offline").status, 0);
+  assert.match(welcome.signInLinkRefusal(500, "", "boom", "HostLelo").next, /tell HostLelo \(your host\)/);
+  assert.doesNotMatch(JSON.stringify(welcome.signInLinkRefusal(404, "sign_in_link_invalid", reason)), /#/);
+});
+
+test("a sign-in link asks first when someone is signed in, goes at once when nobody is, and needs its code", () => {
+  const admin = { authenticated: true, username: "juber", role: "admin" };
+  assert.equal(welcome.signInLinkStep(true, admin), "ask");
+  assert.equal(welcome.signInLinkStep(true, { authenticated: true, role: "admin" }), "ask");
+  assert.equal(welcome.signInLinkStep(true, null), "go");
+  assert.equal(welcome.signInLinkStep(true, undefined), "go");
+  assert.equal(welcome.signInLinkStep(false, admin), "missing");
+  assert.equal(welcome.signInLinkStep(false, null), "missing");
+  assert.equal(welcome.signedInAs(admin), "juber");
+  assert.equal(welcome.signedInAs({}), "this browser's login");
+});

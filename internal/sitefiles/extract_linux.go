@@ -967,16 +967,25 @@ const syncWorkers = 12
 // dir without following a link, syncWorkers at a time. It returns the first
 // error.
 func syncFiles(dir int, n *node) error {
+	var files []string
+	for _, name := range n.names {
+		if !n.children[name].folder {
+			files = append(files, name)
+		}
+	}
+	return syncPooled(files, func(name string) error { return syncFile(dir, name) })
+}
+
+// syncPooled runs one for each name, syncWorkers at a time, and returns
+// the first error; no new name starts after one fails.
+func syncPooled(names []string, one func(name string) error) error {
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
 		first error
 		slots = make(chan struct{}, syncWorkers)
 	)
-	for _, name := range n.names {
-		if n.children[name].folder {
-			continue
-		}
+	for _, name := range names {
 		mu.Lock()
 		failed := first != nil
 		mu.Unlock()
@@ -987,7 +996,7 @@ func syncFiles(dir int, n *node) error {
 		wg.Add(1)
 		go func(name string) {
 			defer func() { <-slots; wg.Done() }()
-			if err := syncFile(dir, name); err != nil {
+			if err := one(name); err != nil {
 				mu.Lock()
 				if first == nil {
 					first = err

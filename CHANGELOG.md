@@ -23,10 +23,10 @@
 
 ### Fixed
 
-- Extracting an archive no longer flushes the whole disk. It now makes
-  durable only the files and folders it wrote, so one site extracting many
-  small archives no longer slows other sites, and another site's disk error
-  can no longer make an extract fail.
+- Extracting an archive and Copy to… no longer flush the whole disk. They
+  now make durable only the files and folders they wrote, so one site
+  extracting or copying many small files no longer slows other sites, and
+  another site's disk error can no longer make an extract or a copy fail.
 - The file manager's helper, not only the panel, now refuses to write,
   upload, make a folder, delete, change permissions or rename in a
   website's `.lsns` folder (OpenLiteSpeed's working folder), and to move

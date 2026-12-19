@@ -64,6 +64,7 @@ type copier struct {
 	cacheKey string
 	cacheFd  int
 	top      []string // the ticked names copied, in the order made
+	files    []string // every file copied, by its path in the hidden folder
 	folders  []copiedFolder
 }
 
@@ -134,7 +135,9 @@ func (s *server) copyNames(r Request, names, to []string) error {
 		code = ErrChanged
 	}
 	if code == "" {
-		if err := unix.Syncfs(hidden); err != nil {
+		// Only what this copy wrote: syncfs would flush every site on the
+		// disk and fail on another site's writeback error.
+		if err := c.sync(); err != nil {
 			code = errorCode(err)
 		}
 	}
@@ -144,6 +147,11 @@ func (s *server) copyNames(r Request, names, to []string) error {
 	var placed []placedName
 	if code == "" {
 		placed, code = c.place(dest)
+	}
+	if code == "" {
+		if err := syncFolder(dest); err != nil {
+			code = errorCode(err)
+		}
 	}
 	if code == "" {
 		code = c.setModes(dest)
@@ -202,6 +210,7 @@ func (c *copier) put(w *walk, rel string, st *unix.Stat_t, src *os.File, version
 	if code != "" {
 		return code
 	}
+	c.files = append(c.files, clean)
 	w.result.Files++
 	w.result.Bytes += n
 	return ""
@@ -290,6 +299,34 @@ func openUnder(dir int, rel string) (int, string) {
 		fd = next
 	}
 	return fd, ""
+}
+
+// sync makes the files and folders the copy wrote in the hidden folder
+// durable, files first, so a name is never renamed into the destination
+// ahead of its bytes. Folders are reopened by path, without following a
+// link, each time: the files are synced from several goroutines, which
+// the cached folder cannot serve. A tree changed under it fails the copy.
+func (c *copier) sync() error {
+	err := syncPooled(c.files, func(rel string) error {
+		parent, name := path.Split(rel)
+		return c.withFolder(strings.TrimSuffix(parent, "/"), func(dir int) error { return syncFile(dir, name) })
+	})
+	for i := 0; err == nil && i < len(c.folders); i++ {
+		err = c.withFolder(c.folders[i].rel, syncFolder)
+	}
+	if err == nil {
+		err = syncFolder(c.hidden)
+	}
+	return err
+}
+
+func (c *copier) withFolder(rel string, do func(dir int) error) error {
+	dir, code := openUnder(c.hidden, rel)
+	if code != "" {
+		return unix.EIO
+	}
+	defer unix.Close(dir)
+	return do(dir)
 }
 
 // place renames each copied ticked name from the hidden folder into the

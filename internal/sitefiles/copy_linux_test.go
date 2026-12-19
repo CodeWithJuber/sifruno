@@ -357,3 +357,62 @@ func TestCopyRefusesTheLockedFolderPastValidate(t *testing.T) {
 		t.Fatal("the locked folder was planted")
 	}
 }
+
+// TestCopyMakesDurableOnlyWhatItWrote: every file and folder the copy made
+// is fsynced before it is renamed into the destination, and so is the
+// destination that takes the names; nothing flushes the whole filesystem,
+// which every site on the disk shares.
+func TestCopyMakesDurableOnlyWhatItWrote(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, "src", "a.txt"), "a", 0o644)
+	write(t, filepath.Join(dir, "src", "d", "b.txt"), "b", 0o644)
+	if err := os.Mkdir(filepath.Join(dir, "backup"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seen := fsyncedNames(t, nil)
+	wantCopied(t, copyNames(t, home, "src", "backup", "a.txt", "d"), CopyResult{Files: 2, Folders: 1, Bytes: 2})
+	count := map[string]int{}
+	for _, p := range *seen {
+		count[strings.TrimPrefix(p, dir)]++
+	}
+	hidden := ""
+	for p := range count {
+		if strings.HasSuffix(p, "/a.txt") {
+			hidden = strings.TrimSuffix(p, "/a.txt")
+		}
+	}
+	if hidden == "" {
+		t.Fatalf("a.txt was never fsynced: %v", *seen)
+	}
+	for _, want := range []string{hidden + "/a.txt", hidden + "/d/b.txt", hidden + "/d", hidden, "/backup"} {
+		if count[want] != 1 {
+			t.Errorf("%q fsynced %d times, want once: %v", want, count[want], *seen)
+		}
+	}
+	if len(*seen) != 5 {
+		t.Errorf("fsynced %d times, want 5 (two files, one folder, the hidden folder, the destination): %v", len(*seen), *seen)
+	}
+}
+
+// TestCopyFailsWhenAnFsyncFails: a file or folder that cannot be made
+// durable fails the copy, and nothing is left in the destination.
+func TestCopyFailsWhenAnFsyncFails(t *testing.T) {
+	cases := map[string]func(path string, dir bool) bool{
+		"a file":          func(path string, dir bool) bool { return !dir },
+		"a folder":        func(path string, dir bool) bool { return dir },
+		"the destination": func(path string, dir bool) bool { return strings.HasSuffix(path, "/backup") },
+	}
+	for name, failOn := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir, home := newHome(t)
+			write(t, filepath.Join(dir, "src", "d", "b.txt"), "b", 0o644)
+			backup := filepath.Join(dir, "backup")
+			if err := os.Mkdir(backup, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			fsyncedNames(t, failOn)
+			wantError(t, copyNames(t, home, "src", "backup", "d"), ErrNoSpace)
+			sameTree(t, backup)
+		})
+	}
+}

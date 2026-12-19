@@ -58,10 +58,12 @@ async function shot(page,name) {
   await page.screenshot({path:join(output,name),fullPage:!name.includes('dialog'),timeout:15000});
 }
 async function login(page) {
-  await nav(page,'websites'); await page.getByLabel('Operator access key',{exact:true}).waitFor();
+  // On the server itself the panel opens on the sign-in form, with no menu: sign in, then go to Websites.
+  await page.getByLabel('Operator access key',{exact:true}).waitFor();
   check(await page.getByLabel('Operator access key',{exact:true}).getAttribute('type')==='password','key_input_not_password');
   await page.getByLabel('Operator access key',{exact:true}).fill(credential);
   await page.getByRole('button',{name:'Sign in locally',exact:true}).click();
+  await nav(page,'websites');
   await page.getByRole('button',{name:'Sign out locally',exact:true}).waitFor();
   check(await page.evaluate(key=>!document.body.innerText.includes(key) && !Object.values(localStorage).some(v=>v.includes(key)),credential),'credential_persisted_or_displayed');
 }
@@ -105,7 +107,7 @@ async function focusedVisualRun() {
   report.site_store_mutations=0; report.visual_only=true;
   for(const width of [390,768,1440])for(const theme of ['light','dark']) {
     phase='focused_'+width+'_'+theme; const v=await contextFor({width,height:width===390?844:1000},theme);
-    await v.page.goto(origin); await nav(v.page,'websites'); await v.page.getByLabel('Operator access key',{exact:true}).waitFor();
+    await v.page.goto(origin); await v.page.getByLabel('Operator access key',{exact:true}).waitFor();
     await shot(v.page,width+'-'+theme+'-login.png'); await login(v.page);
     const site=await api(v.context,'/api/v1/sites/'+prior.site_id);
     await v.page.getByRole('button',{name:'Open website '+site.name,exact:true}).click(); await v.page.getByTestId('website-details').waitFor();
@@ -145,9 +147,9 @@ try {
   if(visualOnly) { await focusedVisualRun(); report.passed=true; }
   else {
   phase='initial login'; const main=await contextFor({width:1440,height:1000},'light'); const {context,page,health}=main;
-  await page.goto(origin); await page.getByTestId('server-overview').waitFor();
-  check(health.private_requests===0,'overview_fetched_private_sites');
-  await nav(page,'websites'); await page.getByLabel('Operator access key',{exact:true}).waitFor(); await shot(page,'1440-light-login.png');
+  await page.goto(origin); await page.getByLabel('Operator access key',{exact:true}).waitFor();
+  check(health.private_requests===0,'signed_out_fetched_private_sites');
+  await shot(page,'1440-light-login.png');
   await login(page); const session=await api(context,'/api/v1/session'); check(session.authenticated && session.csrf_token?.length===43,'fixture_session_contract');
   const cookies=await context.cookies(); const cookie=cookies.find(x=>x.name==='sifruno_operator'); check(cookie?.httpOnly && cookie.sameSite==='Strict' && !cookie.secure,'fixture_cookie_policy');
   phase='actual create'; const name='Sifruno UI '+runId.slice(-8);

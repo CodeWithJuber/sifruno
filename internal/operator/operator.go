@@ -31,6 +31,13 @@ import (
 	"sifruno/internal/securestate"
 )
 
+// signInRequiredMessage answers every 401: it says what happened and what to do.
+const signInRequiredMessage = "Sign in to the panel to continue. Your session has ended or was never started."
+
+func writeSignInRequired(w http.ResponseWriter) {
+	WriteError(w, 401, "unauthorized", signInRequiredMessage)
+}
+
 const (
 	cookieName = "sifruno_operator"
 	// A session ends after sessionIdle without a request, and at sessionMax in
@@ -535,7 +542,7 @@ func (m *Manager) checkSessionOnly(w http.ResponseWriter, r *http.Request, mutat
 	}
 	s, id, a, ok := m.session(r)
 	if !ok {
-		WriteError(w, 401, "unauthorized", "Operator session required")
+		writeSignInRequired(w)
 		return nil, "", activeSession{}, false
 	}
 	// A session opened with the access key on the server is not accepted over
@@ -849,13 +856,13 @@ func (m *Manager) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	s, id, a, ok := m.session(r)
 	if !ok {
-		WriteError(w, 401, "unauthorized", "Operator session required")
+		writeSignInRequired(w)
 		return
 	}
 	m.mu.Lock()
 	if !m.authorizingSessionLocked(id, a) {
 		m.mu.Unlock()
-		WriteError(w, 401, "unauthorized", "Operator session required")
+		writeSignInRequired(w)
 		return
 	}
 	delete(m.active, id)

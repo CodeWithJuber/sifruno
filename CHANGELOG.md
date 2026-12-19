@@ -59,6 +59,11 @@
   use) or a customer's session (on its own routes) still work. Home and
   Server health on the server now show the sign-in form first.
 
+- When a request needs a sign-in, the answer (401 `unauthorized`) now says
+  "Sign in to the panel to continue. Your session has ended or was never
+  started." Before, it said "Operator session required", which gave no
+  next step.
+
 ## [0.4.0] - 2026-12-13
 
 This is a Phase 1 test release. Before hosting paying customers, the

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +82,8 @@ type placedName struct {
 }
 
 func (s *server) copyNames(r Request, names, to []string) error {
-	if Locked(r.Path) || Locked(r.To) || (r.Path == "" && slices.Contains(r.Names, LockedFolder)) {
+	// Validate refuses this already; kept so the copy never depends on it.
+	if CopyLocked(r) {
 		return s.fail(ErrLocked)
 	}
 	limits := compressLimits

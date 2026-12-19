@@ -301,6 +301,16 @@ type CopyResult struct {
 // it is ticked in the home.
 const LockedFolder = ".lsns"
 
+// CopyLocked reports whether a copy reads or writes the home's
+// LockedFolder: either folder is in it, or a ticked name is it, where it is
+// (in the home) or where its copy would go (into the home).
+func CopyLocked(r Request) bool {
+	if Locked(r.Path) || Locked(r.To) {
+		return true
+	}
+	return (r.Path == "" || r.To == "") && slices.Contains(r.Names, LockedFolder)
+}
+
 // Locked reports whether path, relative to the home, is LockedFolder or a
 // path inside it. Only the home's own .lsns is locked: public_html/.lsns is
 // an ordinary name.
@@ -508,9 +518,14 @@ func validCompress(r Request, names []string) bool {
 
 // validCopy checks a copy's fields: To another folder than Path, never a
 // ticked folder or inside one; at least one ticked name, each one name and
-// given once, within the compress bounds.
+// given once, within the compress bounds; and nothing copied out of the
+// home's LockedFolder or into it, a ticked name that would become it in
+// the home included.
 func validCopy(r Request) bool {
 	if _, ok := SplitPath(r.To); !ok || r.To == r.Path || r.Size != 0 || r.Mode != "" || r.Overwrite || r.ExpectedVersion != "" {
+		return false
+	}
+	if CopyLocked(r) {
 		return false
 	}
 	if len(r.Names) == 0 || len(r.Names) > MaxCompressNames {

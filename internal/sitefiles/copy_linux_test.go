@@ -3,6 +3,7 @@
 package sitefiles
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,9 +182,18 @@ func TestCopyChecksWhatItIsGiven(t *testing.T) {
 	wantError(t, copyNames(t, home, "public_html/blog", "nowhere", "index.php"), ErrNotFound)
 	wantError(t, copyNames(t, home, "public_html/blog", "", "gone.php"), ErrNotFound)
 	wantError(t, copyNames(t, home, "public_html/blog", "public_html/blog/index.php", "css"), ErrNotAFolder)
-	wantError(t, copyNames(t, home, "", "public_html", ".lsns"), ErrLocked)
-	wantError(t, copyNames(t, home, ".lsns", "public_html", "tmp"), ErrLocked)
-	wantError(t, copyNames(t, home, "public_html/blog", ".lsns/tmp", "index.php"), ErrLocked)
+	// Refused as the request is read, before any file is opened.
+	wantError(t, copyNames(t, home, "", "public_html", ".lsns"), ErrInvalid)
+	wantError(t, copyNames(t, home, ".lsns", "public_html", "tmp"), ErrInvalid)
+	wantError(t, copyNames(t, home, "public_html/blog", ".lsns/tmp", "index.php"), ErrInvalid)
+	os.RemoveAll(filepath.Join(dir, ".lsns"))
+	if err := os.MkdirAll(filepath.Join(dir, "public_html", "old", ".lsns", "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, copyNames(t, home, "public_html/old", "", ".lsns"), ErrInvalid)
+	if _, err := os.Lstat(filepath.Join(dir, ".lsns")); err == nil {
+		t.Fatal("a copy planted the locked folder in the home")
+	}
 	wantError(t, copyNames(t, home, "public_html", "public_html", "blog"), ErrInvalid)
 	wantError(t, copyNames(t, home, "public_html", "public_html/blog/css", "blog"), ErrInvalid)
 	noTemporaries(t, dir)
@@ -318,4 +328,32 @@ func TestCopyRefusesWhatTheUserCannotRead(t *testing.T) {
 	os.Chmod(backup, 0o755)
 	sameTree(t, backup)
 	wantCopied(t, copyNames(t, home, "public_html", "backup", "blog"), CopyResult{Files: 4, Folders: 3, Bytes: int64(13 + 21 + 10 + 3500)})
+}
+
+// TestCopyRefusesTheLockedFolderPastValidate: the copy itself refuses the
+// home's locked folder too, should a request ever reach it unchecked.
+func TestCopyRefusesTheLockedFolderPastValidate(t *testing.T) {
+	dir, home := newHome(t)
+	if err := os.MkdirAll(filepath.Join(dir, "public_html", "old", ".lsns"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Request{
+		{Op: OpCopy, Path: "public_html/old", To: "", Names: []string{".lsns"}},
+		{Op: OpCopy, Path: "", To: "public_html", Names: []string{".lsns"}},
+		{Op: OpCopy, Path: "public_html", To: ".lsns", Names: []string{"old"}},
+	} {
+		var out bytes.Buffer
+		s := &server{home: int(home.Fd()), out: &out}
+		names, _ := SplitPath(r.Path)
+		to, _ := SplitPath(r.To)
+		if err := s.copyNames(r, names, to); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), `"error":"locked"`) {
+			t.Fatalf("%+v answered %s", r, out.String())
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".lsns")); err == nil {
+		t.Fatal("the locked folder was planted")
+	}
 }

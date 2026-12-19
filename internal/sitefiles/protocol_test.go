@@ -509,6 +509,9 @@ func TestValidateTakesCopyFields(t *testing.T) {
 		// A sibling whose name starts with the ticked folder's is not inside it.
 		{Op: OpCopy, Path: "public_html", To: "public_html/blog-old", Names: []string{"blog"}},
 		{Op: OpCopy, Path: "a", To: "b", Names: many},
+		// Only the home's own .lsns is locked.
+		{Op: OpCopy, Path: "public_html/old", To: "public_html", Names: []string{".lsns"}},
+		{Op: OpCopy, Path: "public_html", To: "backup/.lsns", Names: []string{"blog"}},
 	} {
 		if err := Validate(r); err != nil {
 			t.Errorf("%+v must be accepted", r)
@@ -543,6 +546,15 @@ func TestValidateTakesCopyFields(t *testing.T) {
 		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}, Mode: "0644"},
 		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}, ExpectedVersion: "0123456789abcdef"},
 		{Op: OpRename, Path: "a", To: "b", Names: []string{"c"}},
+		// Nothing is copied out of the home's locked folder or into it.
+		{Op: OpCopy, Path: "", To: "backup", Names: []string{".lsns"}},
+		{Op: OpCopy, Path: "", To: "backup", Names: []string{"notes.txt", ".lsns"}},
+		{Op: OpCopy, Path: ".lsns", To: "backup", Names: []string{"tmp"}},
+		{Op: OpCopy, Path: ".lsns/tmp", To: "backup", Names: []string{"sess"}},
+		{Op: OpCopy, Path: "public_html", To: ".lsns", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "public_html", To: ".lsns/tmp", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "public_html/old", To: "", Names: []string{".lsns"}},
+		{Op: OpCopy, Path: "public_html/old", To: "", Names: []string{"a", ".lsns"}},
 	} {
 		if err := Validate(r); err == nil {
 			t.Errorf("%+v must be refused", r)

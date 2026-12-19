@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -990,9 +991,14 @@ func TestExtractTakesADiskThatReportsNoSize(t *testing.T) {
 // descriptor points at, and fails the ones that match failOn.
 func fsyncedNames(t *testing.T, failOn func(path string, dir bool) bool) *[]string {
 	t.Helper()
-	var seen []string
+	var (
+		seen []string
+		mu   sync.Mutex
+	)
 	old := fsync
 	fsync = func(fd int) error {
+		mu.Lock()
+		defer mu.Unlock()
 		path, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
 		if err != nil {
 			t.Errorf("fsync of a descriptor that points nowhere: %v", err)

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -954,15 +955,66 @@ func (x *extractor) writeFile(s step, src io.Reader) string {
 	if err := unix.Fchmod(fd, mode); err != nil {
 		return errorCode(err)
 	}
-	if err := fsync(fd); err != nil {
-		return errorCode(err)
-	}
 	return ""
 }
 
-// syncTree makes dir and the folders the extract made under it durable;
-// the files were made durable as they were written.
+// syncWorkers bounds the files fsynced at once. A fsync per file while
+// writing waits for a journal commit each time; several together let the
+// filesystem batch them, without thousands of descriptors open.
+const syncWorkers = 12
+
+// syncFiles makes the files named in n durable, each reopened by name from
+// dir without following a link, syncWorkers at a time. It returns the first
+// error.
+func syncFiles(dir int, n *node) error {
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+		slots = make(chan struct{}, syncWorkers)
+	)
+	for _, name := range n.names {
+		if n.children[name].folder {
+			continue
+		}
+		mu.Lock()
+		failed := first != nil
+		mu.Unlock()
+		if failed {
+			break
+		}
+		slots <- struct{}{}
+		wg.Add(1)
+		go func(name string) {
+			defer func() { <-slots; wg.Done() }()
+			if err := syncFile(dir, name); err != nil {
+				mu.Lock()
+				if first == nil {
+					first = err
+				}
+				mu.Unlock()
+			}
+		}(name)
+	}
+	wg.Wait()
+	return first
+}
+
+func syncFile(dir int, name string) error {
+	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	return fsync(fd)
+}
+
+// syncTree makes the files the extract wrote in dir and under it, then the
+// folders, durable.
 func syncTree(dir int, n *node) error {
+	if err := syncFiles(dir, n); err != nil {
+		return err
+	}
 	if err := fsync(dir); err != nil {
 		return err
 	}

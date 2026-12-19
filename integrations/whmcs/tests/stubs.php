@@ -1,9 +1,11 @@
 <?php
 /**
  * Stand-ins for the WHMCS functions and objects the Sifruno module uses, so
- * its functions run without WHMCS: logModuleCall, localAPI and a service
- * model with Service Properties. They record every call, so a test can check
- * what the module logged and saved. Used by run.php and by the dev VM proof.
+ * its functions run without WHMCS: logModuleCall, localAPI, a service
+ * model with Service Properties, and (stubs-db.php) the service query and
+ * tblhosting update UsageUpdate makes. They record every call, so a test can
+ * check what the module logged and saved. Used by run.php and by the dev VM
+ * proof.
  */
 
 declare(strict_types=1);
@@ -29,12 +31,14 @@ final class SifrunoTestProperties
     }
 }
 
-/** One WHMCS service: its username, password and custom fields. */
+/** One WHMCS service: its username, password, custom fields, server and status. */
 final class SifrunoTestService
 {
     public SifrunoTestProperties $serviceProperties;
     public string $username = '';
     public string $password = '';
+    public int $server = 1;
+    public string $domainstatus = 'Active';
 
     public function __construct(public int $id)
     {
@@ -52,6 +56,10 @@ final class SifrunoTestWHMCS
     /** @var array<int, SifrunoTestService> */
     public static array $services = [];
     public static bool $apiFails = false;
+    /** @var array<int, array<string, mixed>> the last tblhosting update per service ID */
+    public static array $hosting = [];
+    /** @var list<int> service IDs whose tblhosting update throws */
+    public static array $hostingFails = [];
 
     public static function service(int $id): SifrunoTestService
     {
@@ -90,6 +98,8 @@ final class SifrunoTestWHMCS
         ];
     }
 }
+
+require __DIR__ . '/stubs-db.php';
 
 function logModuleCall($module, $action, $requestString, $responseData, $processedData = '', $replaceVars = []): void
 {

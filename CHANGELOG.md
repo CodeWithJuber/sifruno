@@ -4,6 +4,15 @@
 
 ### Added
 
+- The WHMCS module changes a service's package: it sets the new
+  product's PHP version and then its disk limit on the panel. It refuses
+  a smaller disk limit before sending anything, and a blank disk limit
+  leaves the disk alone.
+
+- The WHMCS module imports usage every day. For each active or suspended
+  service it saves the website's disk use, disk limit and this month's
+  traffic in WHMCS. It makes one read of the panel per server, and finds
+  each service's website by its saved account ID, never by domain.
 - **Files › Copy to** copies a file, a folder or a selection into another
   folder of the same website, for admins and the website's customers.
   Choose the folder the same way as for Move. A copy never replaces

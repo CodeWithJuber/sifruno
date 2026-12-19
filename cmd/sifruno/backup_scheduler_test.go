@@ -32,7 +32,8 @@ func TestOptInScheduleRunnerProcess(t *testing.T) {
 		bin += ".exe"
 		goTool += ".exe"
 	}
-	buildCtx, buildCancel := context.WithTimeout(context.Background(), 40*time.Second)
+	// A hang guard only: a link on a loaded runner took over 40s.
+	buildCtx, buildCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer buildCancel()
 	build := exec.CommandContext(buildCtx, goTool, "build", "-mod=readonly", "-trimpath", "-o", bin, ".")
 	if output, err := build.CombinedOutput(); err != nil {
@@ -201,7 +202,11 @@ func TestOptInScheduleRunnerProcess(t *testing.T) {
 				Schedule *sites.BackupSchedule `json:"schedule"`
 				Runner   bool                  `json:"runner_enabled"`
 			}
-			for i := 0; i < 20; i++ {
+			// The enabled runner finishes on its own clock, so wait for the
+			// state with a deadline; the default-off check is a fixed window
+			// because it waits for something that must not happen.
+			completeBy := time.Now().Add(30 * time.Second)
+			for i := 0; ; i++ {
 				request("GET", "/api/v1/sites/"+site.ID+"/backup-schedule", nil, &envelope)
 				if envelope.Schedule == nil || envelope.Runner != enabled {
 					t.Fatal("actual process capability")
@@ -211,6 +216,9 @@ func TestOptInScheduleRunnerProcess(t *testing.T) {
 				}
 				if !enabled && envelope.Schedule.LastStatus != "never" {
 					t.Fatal("default-off process dispatched a job")
+				}
+				if (!enabled && i >= 19) || time.Now().After(completeBy) {
+					break
 				}
 				time.Sleep(25 * time.Millisecond)
 			}

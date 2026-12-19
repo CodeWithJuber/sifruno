@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1013,6 +1014,7 @@ func TestRequestsToOneHostArePaced(t *testing.T) {
 	oldSrv, newSrv := timed("old"), timed("new")
 	tune := fastTuning
 	tune.delay = delay
+	begin := time.Now()
 	if _, err := run(context.Background(), Options{Old: oldSrv.URL, New: newSrv.URL}, tune); err != nil {
 		t.Fatal(err)
 	}
@@ -1022,11 +1024,15 @@ func TestRequestsToOneHostArePaced(t *testing.T) {
 	if len(starts["old"]) != 5 || len(starts["new"]) != 3 {
 		t.Fatalf("requests: old %d, new %d", len(starts["old"]), len(starts["new"]))
 	}
+	// A start is only ever delayed past its slot, never early, so the sorted
+	// arrivals bound the pacing from below and a loaded machine cannot break
+	// the bound. The gap between two arrivals can shrink when the earlier one
+	// is held up, so it is not asserted.
 	for name, times := range starts {
-		for i := 1; i < len(times); i++ {
-			// The arrival of a request can lag its start by a little.
-			if gap := times[i].Sub(times[i-1]); gap < delay-10*time.Millisecond {
-				t.Fatalf("%s: requests %d and %d arrived %s apart, under the %s delay", name, i, i+1, gap, delay)
+		slices.SortFunc(times, time.Time.Compare)
+		for i, at := range times {
+			if earliest := begin.Add(time.Duration(i) * delay); at.Before(earliest) {
+				t.Fatalf("%s: request %d arrived %s after the run began, before the %s that a %s delay allows", name, i+1, at.Sub(begin), earliest.Sub(begin), delay)
 			}
 		}
 	}

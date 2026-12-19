@@ -489,6 +489,25 @@ check('a service WHMCS cannot update does not stop the others, and the message n
     && str_contains($r, 'Could not import disk and traffic usage') && str_contains($r, 'service 3') && str_contains($r, 'the stand-in refused the update'), $r);
 
 SifrunoTestWHMCS::$hosting = [];
+$owned(13, bin2hex(random_bytes(16)));
+SifrunoTestWHMCS::$services[13]->serviceProperties->readFails = true;
+$r = sifruno_UsageUpdate($usageParams());
+unset(SifrunoTestWHMCS::$services[13]);
+$messages[] = $r;
+check('a service whose account ID cannot be read is skipped, the others are written, and the message names it',
+    isset(SifrunoTestWHMCS::$hosting[3], SifrunoTestWHMCS::$hosting[8]) && !isset(SifrunoTestWHMCS::$hosting[13])
+    && str_contains($r, 'Could not import disk and traffic usage') && str_contains($r, 'service 13') && str_contains($r, 'the stand-in refused the read'), $r);
+
+SifrunoTestWHMCS::$hosting = [];
+$owned(14, $otherAccount);
+$r = sifruno_UsageUpdate($usageParams());
+unset(SifrunoTestWHMCS::$services[14]);
+$messages[] = $r;
+check('two services with one account ID are both left unwritten, the clash is named, and the others are written',
+    isset(SifrunoTestWHMCS::$hosting[3]) && !isset(SifrunoTestWHMCS::$hosting[8]) && !isset(SifrunoTestWHMCS::$hosting[14])
+    && str_contains($r, $otherAccount) && str_contains($r, 'service 8') && str_contains($r, 'service 14'), $r);
+
+SifrunoTestWHMCS::$hosting = [];
 mockState(static function (array $s): array {
     $s['no_usage'] = true;
     return $s;

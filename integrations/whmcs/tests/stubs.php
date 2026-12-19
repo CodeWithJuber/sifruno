@@ -17,9 +17,14 @@ final class SifrunoTestProperties
 {
     /** @var array<string, string> */
     public array $values = [];
+    /** Makes get() throw, as a failed custom-field read would. */
+    public bool $readFails = false;
 
     public function get(string $name): ?string
     {
+        if ($this->readFails) {
+            throw new RuntimeException('SQLSTATE[HY000]: the stand-in refused the read');
+        }
         return $this->values[$name] ?? null;
     }
 

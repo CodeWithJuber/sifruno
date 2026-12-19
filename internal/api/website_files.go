@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -116,6 +117,25 @@ type WebsiteFileCompressed struct {
 	Unusable int    `json:"unusable" doc:"Names left out that the file manager cannot show (not UTF-8, a control character, or a path too long or too deep). Use SFTP for them."`
 }
 
+// WebsiteFileCopy copies names ticked in one folder into another folder of
+// the same website.
+type WebsiteFileCopy struct {
+	Path  string   `json:"path" maxLength:"1024" doc:"The folder that holds the ticked names, relative to the home; empty for the home itself."`
+	Names []string `json:"names" maxItems:"1000" doc:"The names ticked in the folder at path: at least one, each one name (no slash), at most 1,000 and 32 KiB in all."`
+	To    string   `json:"to" maxLength:"1024" doc:"The folder to copy into, relative to the home; empty for the home itself. It must be there already and cannot be the folder at path, a ticked folder or a folder inside one. A ticked name it already has refuses the whole copy (409); nothing is replaced."`
+}
+
+// WebsiteFileCopied says what a copy made.
+type WebsiteFileCopied struct {
+	To       string `json:"to" doc:"The folder the names were copied into, relative to the home."`
+	Files    int    `json:"files" doc:"Files copied. Each keeps its permissions, without setuid, setgid or sticky bits."`
+	Folders  int    `json:"folders" doc:"Folders copied, each with its permissions, without setgid or sticky bits."`
+	Bytes    int64  `json:"bytes" doc:"The size of the files copied."`
+	Links    int    `json:"links" doc:"Symbolic links left out. A link is never followed, and what it points to is not read or copied."`
+	Special  int    `json:"special" doc:"Devices, pipes and sockets left out."`
+	Unusable int    `json:"unusable" doc:"Names left out that the file manager cannot show (not UTF-8, a control character, or a path too long or too deep where it is or where its copy would go). Use SFTP for them."`
+}
+
 type WebsiteFileMode struct {
 	Path string `json:"path" maxLength:"1024"`
 	Mode string `json:"mode" doc:"Permission bits as three or four octal digits, such as 644 or 0755. setuid, setgid and sticky are refused."`
@@ -154,6 +174,11 @@ type websiteFileCompressInput struct {
 	Body      WebsiteFileCompress
 }
 type websiteFileCompressedOutput struct{ Body WebsiteFileCompressed }
+type websiteFileCopyInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteFileCopy
+}
+type websiteFileCopiedOutput struct{ Body WebsiteFileCopied }
 
 const (
 	filesBase = "/api/v1/websites/sites/{account_id}/files"
@@ -167,9 +192,9 @@ const (
 	// that (a control character becomes \u0001).
 	maxSaveBody = 6*sitefiles.MaxTextBytes + 16<<10
 	filesWait   = 3 * time.Minute  // the broker allows a file operation 2
-	transfer    = 16 * time.Minute // and an upload, download, extract or compress 15
-	// A compress names up to 1,000 ticked names, 32 KiB of them, which
-	// JSON can grow to six times that ("<" becomes \u003c).
+	transfer    = 16 * time.Minute // and an upload, download, extract, compress or copy 15
+	// A compress or a copy names up to 1,000 ticked names, 32 KiB of them,
+	// which JSON can grow to six times that ("<" becomes \u003c).
 	maxCompressBody = 256 << 10
 )
 
@@ -346,6 +371,126 @@ func checkCompress(b WebsiteFileCompress) error {
 	return nil
 }
 
+// What a copy says. Every refusal left nothing behind: sitefiles' copy
+// writes into a hidden folder and removes it, and any copy it already put
+// in place, on any failure, its own time limit included.
+const (
+	filesCopySame      = "Nothing was copied: the folder to copy into is the folder the files are in. Choose another folder; a copy never replaces anything."
+	filesCopyInto      = "Nothing was copied: a folder cannot be copied into itself or into a folder inside it. Choose a folder outside it."
+	filesCopyNone      = "Nothing was copied: no file or folder was ticked. Tick at least one, or choose Copy from a file's or folder's menu."
+	filesCopyTicked    = "Nothing was copied: each ticked name must be one file or folder in this folder (not empty, no slash or control character, at most 255 bytes), ticked once. Reload the folder and tick again."
+	filesCopyTooMany   = "Nothing was copied: more names are ticked than one copy takes (1,000 names, or 32 KiB of names in all). Copy the folder that holds them instead, from its menu."
+	filesCopyLsns      = "Nothing was copied: .lsns is OpenLiteSpeed's working folder for this website, so the file manager copies nothing out of the home's .lsns and puts nothing there, a folder named .lsns copied into the home included. Your website's files are in public_html; copy into another folder, or rename the folder first."
+	filesCopyTakenName = "Nothing was copied and nothing was replaced: %s is already in the folder you chose. Rename or delete it there first, or copy into another folder."
+)
+
+var copyErrorText = map[string]struct {
+	status int
+	detail string
+}{
+	sitefiles.ErrExists:     {409, "Nothing was copied and nothing was replaced: a ticked name is already in the folder you chose, or one was made there while the files were copied. Rename or delete it there first, or copy into another folder."},
+	sitefiles.ErrChanged:    {409, "A ticked file or folder changed while it was copied, so nothing was copied: what was written so far was removed. Wait for any writes to finish, reload the folder and try again."},
+	sitefiles.ErrNotFound:   {404, "Nothing was copied: the folder to copy into, the folder the files are in, or a ticked file or folder is not there. It may have been moved or deleted meanwhile. Reload the folder and choose again."},
+	sitefiles.ErrIsLink:     {422, "Nothing was copied: the folder to copy into, or the folder the files are in, is a link or its path goes through one, and the file manager never follows links. Choose the folder the link points to inside the home instead. (A link inside a copied folder, or a ticked link, is only left out.)"},
+	sitefiles.ErrNotAFolder: {422, "Nothing was copied: the place to copy into, or the folder the files are in, is a file, or a name on its path is a file. Choose a folder."},
+	sitefiles.ErrPermission: {403, "The website's own permissions do not allow this copy, so nothing was copied: the website's user cannot read a ticked file or folder, or cannot write in the folder to copy into. Change their permissions in the file manager, then try again."},
+	sitefiles.ErrTooMany:    {413, "There is more than the file manager copies at once (over 100,000 files, folders and links, or over 32 MiB of names), so nothing was copied. Copy smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTooLarge:   {413, "The files add up to more than 4 GiB, the most the file manager copies at once, so nothing was copied. Copy smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTimeLimit:  {413, "Copying took longer than the file manager allows (13 minutes), so it was stopped and nothing was copied: what was written so far was removed. Copy smaller folders one at a time, or use SSH."},
+	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while the files were copied, so nothing was copied: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
+	sitefiles.ErrNoSpace:    {507, "The server's disk does not have enough free space for the copy (a copy keeps some space free for the server's other websites), so nothing was copied, and anything already written was removed. Ask whoever runs this server to free space, then try again."},
+	sitefiles.ErrLocked:     {409, filesCopyLsns},
+}
+
+// websiteCopyError explains a copy's answer: the helper's code in a copy's
+// words where it has them, and for a taken name, which one, when the
+// destination still shows it.
+func websiteCopyError(ctx context.Context, files hostaccounts.FilesService, accountID string, b WebsiteFileCopy, err error) error {
+	var failed *hostaccounts.FileError
+	if !errors.As(err, &failed) {
+		return websiteFileError(err, true)
+	}
+	known, ok := copyErrorText[failed.Code]
+	if !ok {
+		return websiteFileError(err, true)
+	}
+	technical := errors.New("account service: " + err.Error())
+	if failed.Code == sitefiles.ErrExists {
+		if name := takenName(ctx, files, accountID, b); name != "" {
+			return huma.NewError(known.status, fmt.Sprintf(filesCopyTakenName, strconv.Quote(name)), technical)
+		}
+	}
+	return huma.NewError(known.status, known.detail, technical)
+}
+
+// takenName is the first ticked name the destination of a refused copy
+// shows, or "" when its list cannot be read or shows none of them (it may
+// be past the list's bound, or gone again).
+func takenName(ctx context.Context, files hostaccounts.FilesService, accountID string, b WebsiteFileCopy) string {
+	list, err := files.ListFiles(ctx, accountID, b.To, siteActor(ctx))
+	if err != nil {
+		return ""
+	}
+	there := map[string]bool{}
+	for _, e := range list.Entries {
+		there[e.Name] = true
+	}
+	for _, n := range b.Names {
+		if there[n] {
+			return n
+		}
+	}
+	return ""
+}
+
+// checkCopy refuses what a copy cannot do before the account service is
+// asked: paths that cannot be used, no ticked names, names that are not
+// one name each or ticked twice, more than one copy takes, the same
+// folder, a folder into itself, and anything out of or into
+// OpenLiteSpeed's folder.
+func checkCopy(b WebsiteFileCopy) error {
+	if err := checkFilePath(b.Path, false); err != nil {
+		return err
+	}
+	if err := checkFilePath(b.To, false); err != nil {
+		return err
+	}
+	if len(b.Names) == 0 {
+		return huma.Error422UnprocessableEntity(filesCopyNone)
+	}
+	total := 0
+	for _, n := range b.Names {
+		total += len(n)
+	}
+	if len(b.Names) > sitefiles.MaxCompressNames || total > sitefiles.MaxCompressNameBytes {
+		return huma.Error413RequestEntityTooLarge(filesCopyTooMany)
+	}
+	seen := map[string]bool{}
+	for _, n := range b.Names {
+		if !sitefiles.ValidName(n) || seen[n] {
+			return huma.Error422UnprocessableEntity(filesCopyTicked)
+		}
+		seen[n] = true
+	}
+	req := sitefiles.Request{Op: sitefiles.OpCopy, Path: b.Path, To: b.To, Names: b.Names}
+	if sitefiles.CopyLocked(req) {
+		return huma.Error409Conflict(filesCopyLsns)
+	}
+	if b.To == b.Path {
+		return huma.Error422UnprocessableEntity(filesCopySame)
+	}
+	for _, n := range b.Names {
+		ticked := path.Join(b.Path, n)
+		if b.To == ticked || strings.HasPrefix(b.To, ticked+"/") {
+			return huma.Error422UnprocessableEntity(filesCopyInto)
+		}
+	}
+	if sitefiles.Validate(req) != nil {
+		return huma.Error422UnprocessableEntity(filesBadPath)
+	}
+	return nil
+}
+
 // websiteFileError explains an answer of the account service. write says
 // whether the request could have changed something.
 func websiteFileError(err error, write bool) error {
@@ -460,12 +605,14 @@ var fileRoutes = map[string][]wizardField{
 	"delete":  {{name: "path"}},
 	"mode":    {{name: "path"}, {name: "mode"}},
 	"extract": {{name: "path"}, {name: "to"}, {name: "overwrite", flag: true}},
-	// names is a list, which prepareCompressJSON checks.
+	// names is a list, which prepareNamesJSON checks.
 	"compress": {{name: "path"}, {name: "names"}, {name: "to"}},
+	"copy":     {{name: "path"}, {name: "names"}, {name: "to"}},
 }
 
 // fileRoute names a file POST: "save", "folder", "rename", "delete",
-// "mode", "extract", "compress" or "upload", or "" for any other request.
+// "mode", "extract", "compress", "copy" or "upload", or "" for any other
+// request.
 func fileRoute(r *http.Request) string {
 	if r.Method != http.MethodPost {
 		return ""
@@ -491,8 +638,8 @@ func prepareFileJSON(w http.ResponseWriter, r *http.Request) bool {
 	if route == "upload" {
 		return true
 	}
-	if route == "compress" {
-		return prepareCompressJSON(w, r)
+	if route == "compress" || route == "copy" {
+		return prepareNamesJSON(w, r, route)
 	}
 	limit := int64(4096)
 	if route == "save" {
@@ -501,11 +648,16 @@ func prepareFileJSON(w http.ResponseWriter, r *http.Request) bool {
 	return prepareStrictJSONWithin(w, r, fileRoutes[route], limit)
 }
 
-// prepareCompressJSON applies the same strict body rules to a compress,
-// whose names are a list: JSON, at most maxCompressBody, one object with
-// only path, names and to, each once, path and to text, and names, when
-// given, a list of text (null is refused: leave names out instead).
-func prepareCompressJSON(w http.ResponseWriter, r *http.Request) bool {
+// prepareNamesJSON applies the same strict body rules to a compress or a
+// copy, whose names are a list: JSON, at most maxCompressBody, one object
+// with only path, names and to, each once, path and to text, and names a
+// list of text (null is refused). A compress may leave names out to pack
+// the folder itself; a copy must send them.
+func prepareNamesJSON(w http.ResponseWriter, r *http.Request, route string) bool {
+	notList := "names must be a list of the ticked names, each text. Leave it out to compress the folder itself."
+	if route == "copy" {
+		notList = "names must be a list of the ticked names to copy, each text."
+	}
 	fail := func(status int, message string) bool {
 		operator.WriteError(w, status, "invalid_request", message)
 		return false
@@ -559,13 +711,16 @@ func prepareCompressJSON(w http.ResponseWriter, r *http.Request) bool {
 		}
 		var items []json.RawMessage
 		if bytes.Equal(v, []byte("null")) || json.Unmarshal(v, &items) != nil {
-			return fail(422, "names must be a list of the ticked names, each text. Leave it out to compress the folder itself.")
+			return fail(422, notList)
 		}
 		for _, item := range items {
 			if t := bytes.TrimSpace(item); len(t) == 0 || t[0] != '"' {
-				return fail(422, "names must be a list of the ticked names, each text. Leave it out to compress the folder itself.")
+				return fail(422, notList)
 			}
 		}
+	}
+	if route == "copy" && (!seen["path"] || !seen["names"] || !seen["to"]) {
+		return fail(422, "Send path, names and to: the folder the files are in, the ticked names, and the folder to copy into. Use an empty path or to for the home folder.")
 	}
 	if !seen["path"] || !seen["to"] {
 		return fail(422, "Send both path and to. Use an empty path only for names selected in the home folder.")
@@ -583,7 +738,7 @@ func fileRouteWait(r *http.Request) time.Duration {
 	if !ok || len(parts) < 2 || parts[1] != "files" {
 		return 0
 	}
-	if len(parts) == 3 && (parts[2] == "upload" || parts[2] == "download" || parts[2] == "extract" || parts[2] == "compress") {
+	if len(parts) == 3 && (parts[2] == "upload" || parts[2] == "download" || parts[2] == "extract" || parts[2] == "compress" || parts[2] == "copy") {
 		return transfer
 	}
 	return filesWait
@@ -593,7 +748,7 @@ func fileRouteWait(r *http.Request) time.Duration {
 // every change. Listing, reading and downloading stay open to tokens, as
 // backup lists do; a script that writes a site's files could plant code
 // the site then runs, which a billing system never needs.
-var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode", "extract", "compress"}
+var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode", "extract", "compress", "copy"}
 
 func tokenRefusedSiteFile(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
@@ -792,6 +947,25 @@ func registerWebsiteFiles(mux *routeMux, a huma.API, o Options) {
 		return &websiteFileCompressedOutput{Body: WebsiteFileCompressed{
 			Path: b.To, Files: x.Files, Folders: x.Folders, Bytes: x.Bytes, Size: x.Size,
 			Links: x.Links, Special: x.Special, Locked: x.Locked, Unusable: x.Unusable,
+		}}, nil
+	})
+	huma.Register(a, change("copy-website-files", "copy", maxCompressBody), func(ctx context.Context, in *websiteFileCopyInput) (*websiteFileCopiedOutput, error) {
+		b := in.Body
+		if err := checkCopy(b); err != nil {
+			return nil, err
+		}
+		files, account, err := filesFor(ctx, o, in.AccountID, true)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, transfer)
+		defer cancel()
+		x, err := files.CopyFiles(ctx, account.ID, hostaccounts.FileCopyInput{Path: b.Path, Names: b.Names, To: b.To}, siteActor(ctx))
+		if err != nil {
+			return nil, websiteCopyError(ctx, files, account.ID, b, err)
+		}
+		return &websiteFileCopiedOutput{Body: WebsiteFileCopied{
+			To: b.To, Files: x.Files, Folders: x.Folders, Bytes: x.Bytes, Links: x.Links, Special: x.Special, Unusable: x.Unusable,
 		}}, nil
 	})
 

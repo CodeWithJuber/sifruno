@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -1127,5 +1128,170 @@ func TestWebsiteFilesCompressForACustomer(t *testing.T) {
 	}
 	if w := websiteRequest(f.handler, "POST", filesURL(site, "/compress"), map[string]any{"path": "public_html/blog", "to": "public_html/b.zip"}, customer, ""); w.Code != 403 {
 		t.Fatalf("customer compress without CSRF: %d", w.Code)
+	}
+}
+
+func decodeCopied(t *testing.T, w *httptest.ResponseRecorder) WebsiteFileCopied {
+	t.Helper()
+	var x WebsiteFileCopied
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &x) != nil {
+		t.Fatalf("copy answer %d: %s", w.Code, w.Body.String())
+	}
+	return x
+}
+
+// A copy puts names ticked in one folder into another folder of the same
+// website, as the site's user, and answers what it copied and what it left
+// out. A taken name is refused by name; each refusal says what happened,
+// why and what to do, with the helper's code under the technical details.
+func TestWebsiteFilesCopyNames(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	post := func(body any) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", filesURL(site, "/copy"), body, cookie, csrf)
+	}
+	home := broker.home(site.AccountID)
+	compressSite(t, home)
+	os.MkdirAll(filepath.Join(home, "backup"), 0o755)
+	x := decodeCopied(t, post(map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "backup"}))
+	if x != (WebsiteFileCopied{To: "backup", Files: 2, Folders: 2, Bytes: 19, Links: 1}) {
+		t.Fatalf("copy %+v", x)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "backup", "blog", "css", "site.css")); err != nil || string(b) != "body{}" {
+		t.Fatalf("the copy %q %v", b, err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "backup", "blog", "evil")); err == nil {
+		t.Fatal("a link was copied")
+	}
+	// Ticked names into the home.
+	if x := decodeCopied(t, post(map[string]any{"path": "public_html/blog", "names": []string{"index.php", "css"}, "to": ""})); x.Files != 2 || x.Folders != 1 || x.To != "" {
+		t.Fatalf("copy into the home %+v", x)
+	}
+	// A taken name refuses the whole copy, by name, and replaces nothing.
+	os.WriteFile(filepath.Join(home, "backup", "notes.txt"), []byte("mine"), 0o644)
+	os.WriteFile(filepath.Join(home, "public_html", "notes.txt"), []byte("theirs"), 0o644)
+	w := post(map[string]any{"path": "public_html", "names": []string{"notes.txt"}, "to": "backup"})
+	if w.Code != 409 || problemDetail(t, w) != fmt.Sprintf(filesCopyTakenName, `"notes.txt"`) || problemTechnical(t, w) != "account service: file operation failed: exists" {
+		t.Fatalf("copy onto a taken name %d %s", w.Code, w.Body.String())
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "backup", "notes.txt")); string(b) != "mine" {
+		t.Fatalf("a taken name was replaced: %q", b)
+	}
+
+	// The helper's refusals, explained for a copy.
+	os.Symlink(t.TempDir(), filepath.Join(home, "elsewhere"))
+	for name, tc := range map[string]struct {
+		body   map[string]any
+		status int
+		code   string
+	}{
+		"missing":       {map[string]any{"path": "public_html", "names": []string{"gone"}, "to": "backup/blog"}, 404, sitefiles.ErrNotFound},
+		"no such place": {map[string]any{"path": "public_html", "names": []string{"notes.txt"}, "to": "nowhere"}, 404, sitefiles.ErrNotFound},
+		"a link":        {map[string]any{"path": "public_html", "names": []string{"notes.txt"}, "to": "elsewhere"}, 422, sitefiles.ErrIsLink},
+		"a file":        {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "backup/notes.txt"}, 422, sitefiles.ErrNotAFolder},
+	} {
+		w := post(tc.body)
+		if w.Code != tc.status || problemDetail(t, w) != copyErrorText[tc.code].detail || problemTechnical(t, w) != "account service: file operation failed: "+tc.code {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	for code, text := range copyErrorText {
+		if text.detail == "" || !strings.Contains(text.detail, "othing was copied") || !sitefiles.ErrorCode(code) {
+			t.Errorf("%s: %+v", code, text)
+		}
+	}
+
+	// Refused by the panel before the account service is asked.
+	var many []string
+	for i := range sitefiles.MaxCompressNames + 1 {
+		many = append(many, "n"+strconv.Itoa(i))
+	}
+	before := len(broker.calls)
+	for name, tc := range map[string]struct {
+		body   any
+		status int
+		detail string
+	}{
+		"the same folder":   {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "public_html"}, 422, filesCopySame},
+		"into itself":       {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "public_html/blog"}, 422, filesCopyInto},
+		"into its own":      {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "public_html/blog/css"}, 422, filesCopyInto},
+		"empty names":       {map[string]any{"path": "public_html", "names": []string{}, "to": "backup"}, 422, filesCopyNone},
+		"an empty name":     {map[string]any{"path": "public_html", "names": []string{""}, "to": "backup"}, 422, filesCopyTicked},
+		"a path as a name":  {map[string]any{"path": "public_html", "names": []string{"blog/css"}, "to": "backup"}, 422, filesCopyTicked},
+		"a name twice":      {map[string]any{"path": "public_html", "names": []string{"blog", "blog"}, "to": "backup"}, 422, filesCopyTicked},
+		"too many ticked":   {map[string]any{"path": "public_html", "names": many, "to": "backup"}, 413, filesCopyTooMany},
+		"out of .lsns":      {map[string]any{"path": ".lsns", "names": []string{"tmp"}, "to": "backup"}, 409, filesCopyLsns},
+		".lsns ticked":      {map[string]any{"path": "", "names": []string{".lsns"}, "to": "backup"}, 409, filesCopyLsns},
+		"into .lsns":        {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": ".lsns/tmp"}, 409, filesCopyLsns},
+		"a .lsns into home": {map[string]any{"path": "public_html/old", "names": []string{".lsns"}, "to": ""}, 409, filesCopyLsns},
+		"outside":           {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "../x"}, 422, filesBadPath},
+		"no names":          {map[string]any{"path": "public_html", "to": "backup"}, 422, ""},
+		"null names":        {map[string]any{"path": "public_html", "names": nil, "to": "backup"}, 422, ""},
+		"names not a list":  {map[string]any{"path": "public_html", "names": "blog", "to": "backup"}, 422, ""},
+		"a number as name":  {map[string]any{"path": "public_html", "names": []any{1}, "to": "backup"}, 422, ""},
+		"no to":             {map[string]any{"path": "public_html", "names": []string{"blog"}}, 422, ""},
+		"unknown key":       {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "backup", "overwrite": true}, 422, ""},
+		"over the body cap": {map[string]any{"path": "public_html", "names": []string{strings.Repeat("<", 300<<10)}, "to": "backup"}, 413, ""},
+	} {
+		w := post(tc.body)
+		if w.Code != tc.status || (tc.detail != "" && problemDetail(t, w) != tc.detail) {
+			t.Errorf("%s: %d, want %d: %s", name, w.Code, tc.status, w.Body.String())
+		}
+	}
+	if len(broker.calls) != before {
+		t.Fatalf("a refused copy reached the account service: %q", broker.calls[before:])
+	}
+
+	// The most names a copy takes pass the panel's bound on the body.
+	var most []string
+	for i := range sitefiles.MaxCompressNames {
+		most = append(most, strings.Repeat("<", sitefiles.MaxCompressNameBytes/sitefiles.MaxCompressNames-4)+strconv.Itoa(1000+i))
+	}
+	if w := post(map[string]any{"path": "public_html", "names": most, "to": "backup"}); w.Code != 404 || problemDetail(t, w) != copyErrorText[sitefiles.ErrNotFound].detail {
+		t.Fatalf("the most names: %d %.300s", w.Code, w.Body.String())
+	}
+
+	// A suspended website's files are not changed.
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
+	if w := post(map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "backup/blog/css"}); w.Code != 409 || problemDetail(t, w) != filesSuspended {
+		t.Fatalf("suspended copy %d %s", w.Code, w.Body.String())
+	}
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
+	broker.fmu.Lock()
+	defer broker.fmu.Unlock()
+	if broker.calls[0] != "copy public_html actor=local-operator" {
+		t.Fatalf("calls %q", broker.calls)
+	}
+	r := httptest.NewRequest("POST", filesURL(site, "/copy"), nil)
+	if fileRouteWait(r) != transfer || !slices.Contains(tokenRefusedSiteFiles, "copy") || fileRoute(r) != "copy" {
+		t.Fatal("a copy waits on the transfer limit, and a token may not use it")
+	}
+}
+
+func TestWebsiteFilesCopyWordsFitEveryCause(t *testing.T) {
+	for code, causes := range map[string][]string{
+		sitefiles.ErrTooMany:    {"100,000", "32 MiB"},
+		sitefiles.ErrTooLarge:   {"4 GiB"},
+		sitefiles.ErrTimeLimit:  {"13 minutes", "removed"},
+		sitefiles.ErrExists:     {"already in the folder you chose", "nothing was replaced"},
+		sitefiles.ErrChanged:    {"changed", "removed"},
+		sitefiles.ErrNoSpace:    {"free space", "server's other websites", "removed"},
+		sitefiles.ErrQuota:      {"quota", "removed"},
+		sitefiles.ErrPermission: {"cannot read", "cannot write in the folder to copy into"},
+		sitefiles.ErrLocked:     {".lsns"},
+		sitefiles.ErrNotFound:   {"not there"},
+		sitefiles.ErrIsLink:     {"link"},
+		sitefiles.ErrNotAFolder: {"a file"},
+	} {
+		text, ok := copyErrorText[code]
+		if !ok {
+			t.Errorf("%s: no words", code)
+			continue
+		}
+		for _, cause := range causes {
+			if !strings.Contains(text.detail, cause) {
+				t.Errorf("%s: %q does not say %q", code, text.detail, cause)
+			}
+		}
 	}
 }

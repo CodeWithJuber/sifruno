@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Extracting an archive no longer flushes the whole disk. It now makes
+  durable only the files and folders it wrote, so one site extracting many
+  small archives no longer slows other sites, and another site's disk error
+  can no longer make an extract fail.
+
 ## [0.4.0] - 2026-12-13
 
 This is a Phase 1 test release. Before hosting paying customers, the

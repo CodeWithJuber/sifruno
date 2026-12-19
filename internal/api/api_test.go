@@ -17,7 +17,7 @@ import (
 	"sifruno/internal/trail"
 )
 
-func testHandler(t *testing.T) http.Handler {
+func testHandler(t *testing.T) (http.Handler, *http.Cookie) {
 	t.Helper()
 	b, entries, e := config.Load()
 	if e != nil {
@@ -32,22 +32,26 @@ func testHandler(t *testing.T) http.Handler {
 	if e != nil {
 		t.Fatal(e)
 	}
-	return New(Options{Report: compat.Evaluate(b, entries), Trail: tr, Budget: bs, AllowedOrigins: []string{"http://127.0.0.1:8080"}, UI: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sifruno</html>")}, "assets/app.js": &fstest.MapFile{Data: []byte("ok")}}})
+	return signedIn(t, Options{Report: compat.Evaluate(b, entries), Trail: tr, Budget: bs, AllowedOrigins: []string{"http://127.0.0.1:8080"}, UI: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>Sifruno</html>")}, "assets/app.js": &fstest.MapFile{Data: []byte("ok")}}})
 }
-func request(h http.Handler, method, path, host, origin string) *httptest.ResponseRecorder {
+func request(h http.Handler, method, path, host, origin string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "http://127.0.0.1:8080"+path, nil)
+	r.RemoteAddr = "127.0.0.1:14000"
 	r.Host = host
 	if origin != "" {
 		r.Header.Set("Origin", origin)
+	}
+	for _, c := range cookies {
+		r.AddCookie(c)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
 }
 func TestRealStoresAndFailClosedContracts(t *testing.T) {
-	h := testHandler(t)
+	h, cookie := testHandler(t)
 	for _, p := range []string{"/api/v1/status", "/api/v1/trail", "/api/v1/budget", "/api/v1/platform", "/openapi.json"} {
-		w := request(h, "GET", p, "127.0.0.1:8080", "")
+		w := request(h, "GET", p, "127.0.0.1:8080", "", cookie)
 		if w.Code != 200 {
 			t.Fatalf("%s %d %s", p, w.Code, w.Body.String())
 		}
@@ -69,7 +73,7 @@ func TestRealStoresAndFailClosedContracts(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"/api/v1/missing", "/assets/missing.js", "/.state/key", "/missing.js"} {
-		if w := request(h, "GET", p, "localhost:8080", ""); w.Code != 404 {
+		if w := request(h, "GET", p, "localhost:8080", "", cookie); w.Code != 404 {
 			t.Fatal("SPA exposed unavailable path", p, w.Code)
 		}
 	}
@@ -78,14 +82,15 @@ func TestRealStoresAndFailClosedContracts(t *testing.T) {
 	}
 }
 func TestLoopbackHostOriginAndMutationGuards(t *testing.T) {
-	h := testHandler(t)
+	h, _ := testHandler(t)
 	for _, pair := range [][2]string{{"evil.example:8080", ""}, {"127.0.0.1:8080", "https://evil.example"}} {
 		if w := request(h, "GET", "/api/v1/status", pair[0], pair[1]); w.Code != 403 {
 			t.Fatal("cross-origin leaked")
 		}
 	}
-	if w := request(h, "POST", "/api/v1/budget", "localhost:8080", ""); w.Code != 405 {
-		t.Fatal("remote mutation allowed", w.Code)
+	// Sign-in comes first; with a session the change is 405 (sites_test.go).
+	if w := request(h, "POST", "/api/v1/budget", "localhost:8080", ""); w.Code != 401 {
+		t.Fatal("unsigned mutation allowed", w.Code)
 	}
 	r := httptest.NewRequest("GET", "http://localhost:8080/api/v1/status", nil)
 	r.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -100,7 +105,7 @@ func TestLoopbackHostOriginAndMutationGuards(t *testing.T) {
 // email, WHMCS's client area) makes a cross-site top-level navigation: it
 // loads the page. Every other cross-site request stays refused.
 func TestCrossSiteNavigationOpensThePageOnly(t *testing.T) {
-	h := testHandler(t)
+	h, _ := testHandler(t)
 	try := func(method, path, mode, dest string) int {
 		r := httptest.NewRequest(method, "http://localhost:8080"+path, nil)
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -143,8 +148,8 @@ func TestBudgetCorruptionReturnsUnavailable(t *testing.T) {
 	if e = os.WriteFile(filepath.Join(dir, "ledger.json"), []byte("{}"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	h := New(Options{Report: compat.Evaluate(b, o), Budget: bs})
-	if w := request(h, "GET", "/api/v1/budget", "localhost:8080", ""); w.Code != 503 || strings.Contains(w.Body.String(), dir) {
+	h, cookie := signedIn(t, Options{Report: compat.Evaluate(b, o), Budget: bs})
+	if w := request(h, "GET", "/api/v1/budget", "localhost:8080", "", cookie); w.Code != 503 || strings.Contains(w.Body.String(), dir) {
 		t.Fatal("corrupt store did not fail safely", w.Code)
 	}
 }

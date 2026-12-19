@@ -635,7 +635,7 @@ func TestBackupNextStepForEveryStep(t *testing.T) {
 // The OpenAPI document describes the list as the server sends it.
 func TestBackupStorageSpecDescribesTheWebsites(t *testing.T) {
 	f := websiteFixture(t)
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, f)
 	var spec struct {
 		Components struct {
 			Schemas map[string]struct {

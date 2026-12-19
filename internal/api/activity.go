@@ -156,6 +156,23 @@ func noteActivity(r *http.Request, p operator.Principal) {
 	}
 }
 
+// noteActivityMinter adds to a sign-in link's entry who asked for it: the
+// ID of the API token (never the token), else the admin's name.
+func noteActivityMinter(ctx context.Context) {
+	n, _ := ctx.Value(activityNoteKey{}).(*activityNote)
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	p := n.principal
+	n.mu.Unlock()
+	if p.TokenID != "" {
+		noteActivityID(ctx, "token_id", p.TokenID)
+	} else if p.Admin != "" {
+		noteActivityID(ctx, "admin", p.Admin)
+	}
+}
+
 // activityVariants lists, per operation, the variant words a handler may
 // note: what the body chose that the sentence needs. Any other word is
 // dropped. The Activity page has a sentence for each
@@ -238,7 +255,7 @@ func (*discardWriter) WriteHeader(int)             {}
 func sessionActs(p string) bool {
 	switch p {
 	case "/api/v1/session/login", "/api/v1/session/passkey-login/begin", "/api/v1/session/passkey-login/finish",
-		"/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish":
+		"/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish", "/api/v1/session/sign-in-link/finish":
 		return false
 	}
 	return true

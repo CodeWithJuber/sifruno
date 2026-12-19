@@ -8,11 +8,11 @@ import { validSession } from "./sites-api";
 
 // What a token may reach: websites is only the calls the WHMCS module makes;
 // admin is everything an admin session reaches through the API.
-export type TokenScope = "admin" | "websites";
-export const tokenScopes: readonly TokenScope[] = ["websites", "admin"];
+export type TokenScope = "admin" | "websites" | "websites_sign_in";
+export const tokenScopes: readonly TokenScope[] = ["websites", "websites_sign_in", "admin"];
 export const defaultTokenScope: TokenScope = "websites";
-export const scopeLabels: Record<TokenScope, string> = { websites: "Websites only", admin: "Full admin access" };
-export const validTokenScope = (v: unknown): v is TokenScope => v === "admin" || v === "websites";
+export const scopeLabels: Record<TokenScope, string> = { websites: "Websites only", websites_sign_in: "Websites and client sign-in", admin: "Full admin access" };
+export const validTokenScope = (v: unknown): v is TokenScope => v === "admin" || v === "websites" || v === "websites_sign_in";
 
 export interface ApiToken {
   id: string;
@@ -221,7 +221,7 @@ export async function listApiTokens(options: { signal?: AbortSignal } = {}): Pro
 }
 
 export async function createApiToken(name: string, days: number, scope: TokenScope, options: { signal?: AbortSignal } = {}): Promise<CreatedToken> {
-  const problem = checkTokenName(name) ?? checkExpiryDays(days) ?? (validTokenScope(scope) ? undefined : "Choose what the token may reach: Websites only or Full admin access.");
+  const problem = checkTokenName(name) ?? checkExpiryDays(days) ?? (validTokenScope(scope) ? undefined : "Choose what the token may reach: Websites only, Websites and client sign-in, or Full admin access.");
   if (problem) throw notSent("create", problem);
   const csrf = await csrfToken("create", options.signal);
   // Exactly the keys the server accepts.

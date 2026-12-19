@@ -92,7 +92,7 @@ test("a value that fails the panel's checks is never sent", async () => {
   await withFetch(mock, async () => {
     await assert.rejects(api.createApiToken(" padded", 90, "websites"), (error) => error.status === 422 && /spaces/.test(error.why));
     await assert.rejects(api.createApiToken("WHMCS", 400, "websites"), (error) => error.status === 422 && /1 to 365/.test(error.why));
-    await assert.rejects(api.createApiToken("WHMCS", 90, "root"), (error) => error.status === 422 && /Websites only or Full admin access/.test(error.why));
+    await assert.rejects(api.createApiToken("WHMCS", 90, "root"), (error) => error.status === 422 && /Websites only, Websites and client sign-in, or Full admin access/.test(error.why));
     await assert.rejects(api.createApiToken("WHMCS", 90, undefined), (error) => error.status === 422);
     await assert.rejects(api.revokeApiToken("../../session/logout"), (error) => error.status === 404);
   });
@@ -151,11 +151,12 @@ test("errors say what happened, why and what to do next, and never echo a token"
 });
 
 test("the scope choice defaults to Websites only and a create answer must match the scope asked for", async () => {
-  assert.deepEqual([...api.tokenScopes], ["websites", "admin"]);
+  assert.deepEqual([...api.tokenScopes], ["websites", "websites_sign_in", "admin"]);
+  assert.equal(api.scopeLabels.websites_sign_in, "Websites and client sign-in");
   assert.equal(api.defaultTokenScope, "websites");
   assert.equal(api.scopeLabels.websites, "Websites only");
   assert.equal(api.scopeLabels.admin, "Full admin access");
-  for (const ok of ["admin", "websites"]) assert.equal(api.validTokenScope(ok), true);
+  for (const ok of ["admin", "websites", "websites_sign_in"]) assert.equal(api.validTokenScope(ok), true);
   for (const bad of ["", "Admin", "root", null, undefined, 1]) assert.equal(api.validTokenScope(bad), false);
   assert.equal(api.parseToken(token({ scope: "admin" })).scope, "admin");
 

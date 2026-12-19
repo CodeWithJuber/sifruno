@@ -40,6 +40,12 @@ func TestWebsitesTokenRefusesNearMisses(t *testing.T) {
 		{"DELETE", site},
 		{"PUT", site + "/state"},
 		{"GET", site + "/delete"},
+		// The sign-in link opens a customer's session with its full access:
+		// only a websites_sign_in token may make it (see below).
+		{"POST", site + "/sign-in-link"},
+		{"GET", site + "/sign-in-link"},
+		{"POST", site + "/sign-in-link/"},
+		{"POST", "/api/v1/session/sign-in-link/finish"},
 		{"GET", "/api/v1/websites/wordpress"},
 		{"POST", "/api/v1/websites/jobs/" + scopeJob},
 		// Extra, missing or doubled path segments.
@@ -78,6 +84,52 @@ func TestWebsitesTokenRefusesNearMisses(t *testing.T) {
 		if websitesTokenAllowed(route.method, route.path) {
 			t.Errorf("%s %s allowed for a websites token", route.method, route.path)
 		}
+	}
+}
+
+func TestSignInTokenAddsOnlyTheSignInLink(t *testing.T) {
+	site := "/api/v1/websites/sites/" + scopeAccount
+	if !scopeAllows(scopeWebsitesSignIn, "POST", site+"/sign-in-link") || scopeAllows(scopeWebsites, "POST", site+"/sign-in-link") {
+		t.Fatal("the sign-in link must be allowed for websites_sign_in and refused for websites")
+	}
+	for _, route := range []struct{ method, path string }{
+		{"GET", "/api/v1/websites/sites"}, {"POST", site + "/state"}, {"POST", "/api/v1/websites/wordpress"},
+	} {
+		if !scopeAllows(scopeWebsitesSignIn, route.method, route.path) {
+			t.Errorf("%s %s refused for websites_sign_in, which has every websites route", route.method, route.path)
+		}
+	}
+	for _, route := range []struct{ method, path string }{
+		{"GET", site + "/sign-in-link"}, {"POST", site + "/sign-in-link/"}, {"POST", "/api/v1/websites/sites/x/sign-in-link"},
+		{"POST", "/api/v1/session/sign-in-link/finish"}, {"POST", site + "/php-settings"}, {"POST", "/api/v1/session/tokens"}, {"GET", "/api/v1/accounts"},
+	} {
+		if scopeAllows(scopeWebsitesSignIn, route.method, route.path) {
+			t.Errorf("%s %s allowed for websites_sign_in", route.method, route.path)
+		}
+	}
+}
+
+func TestSignInTokenThroughTheGuard(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	m, h, cookie, s := tokenFixture(t, &now)
+	h = withWebsitesProbe(m, h)
+	plain := createToken(t, h, cookie, s.CSRFToken, `{"name":"Plain","scope":"websites"}`)
+	signIn := createToken(t, h, cookie, s.CSRFToken, `{"name":"WHMCS","scope":"websites_sign_in"}`)
+	if signIn.Scope != scopeWebsitesSignIn {
+		t.Fatalf("scope %q", signIn.Scope)
+	}
+	link := "/api/v1/websites/sites/" + scopeAccount + "/sign-in-link"
+	if w := bearer(h, "POST", link, plain.Token); w.Code != 403 || problemCode(t, w.Body.Bytes()) != "token_scope" {
+		t.Fatalf("websites token on the link: %d %s", w.Code, w.Body.String())
+	}
+	if w := bearer(h, "POST", link, signIn.Token); w.Code != 200 {
+		t.Fatalf("sign-in token on the link: %d %s", w.Code, w.Body.String())
+	}
+	if w := bearer(h, "GET", "/api/v1/websites/sites/"+scopeAccount+"/backups", signIn.Token); w.Code != 403 || problemCode(t, w.Body.Bytes()) != "token_scope" || !strings.Contains(w.Body.String(), "Websites and client sign-in") {
+		t.Fatalf("sign-in token on an admin route: %d %s", w.Code, w.Body.String())
+	}
+	if w := bearer(h, "GET", "/api/v1/websites/sites", signIn.Token); w.Code != 200 {
+		t.Fatalf("sign-in token on a websites route: %d", w.Code)
 	}
 }
 
@@ -216,7 +268,7 @@ func TestTokenFileScopeIsValidated(t *testing.T) {
 	if err != nil || file.Tokens[0].Scope != scopeWebsites {
 		t.Fatalf("stored scope: %+v %v", file.Tokens, err)
 	}
-	for _, scope := range []string{"Admin", "websites ", "root", "*"} {
+	for _, scope := range []string{"Admin", "websites ", "root", "*", "websites_sign_in "} {
 		edited := tokenFile{Version: 1, Tokens: append([]tokenRecord(nil), file.Tokens...)}
 		edited.Tokens[0].Scope = scope
 		if edited.validate() == nil {

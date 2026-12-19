@@ -60,6 +60,12 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/session/setup":                  customerOpen,
 	"POST /api/v1/session/customer-setup/begin":  customerOpen,
 	"POST /api/v1/session/customer-setup/finish": customerOpen,
+
+	// A sign-in link an admin made for one website's customer
+	// (internal/operator/sign_in_link.go): the link is the proof, as a
+	// setup link is.
+	"POST /api/v1/session/sign-in-link/finish": customerOpen,
+
 	// An admin viewing as a customer must be able to go back.
 	"POST /api/v1/session/view-as/end": customerOpen,
 	// The signed-in person's own password and authenticator app. The
@@ -103,7 +109,9 @@ var customerRoutes = map[string]customerAccess{
 
 	// Websites: the list and one website's page. dns-check is the Main
 	// domain card's "Check now": a read that looks up only the website's
-	// own domain and its www, limited per website (dns_check.go).
+	// own domain and its www, limited per website (dns_check.go). Only an
+	// admin makes a sign-in link for a website's customer (the WHMCS client
+	// area), never a customer.
 	"GET /api/v1/websites/sites":                                               ownWebsites,
 	"GET /api/v1/websites/sites/{account_id}":                                  ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/domain-add":                      ownWebsite,
@@ -119,6 +127,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/state":                           adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/folder":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/delete":                          adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/sign-in-link":                    adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases/users":                 ownWebsite,

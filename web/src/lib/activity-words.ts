@@ -69,6 +69,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-site-database-user": "Deleted a database user",
   "set-site-database-user-password": "Changed a database user's password",
   "open-site-phpmyadmin": "Opened phpMyAdmin",
+  "create-website-sign-in-link": "Made a sign-in link for a website's customer",
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",
@@ -107,6 +108,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-delete-customer": "Deleted a customer login",
   "operator-customer-setup-begin": "Started setting up a customer login",
   "operator-customer-setup-finish": "Finished setting up a customer login",
+  "operator-sign-in-link-finish": "Signed a customer in from a sign-in link",
   "operator-view-as": "Started viewing the panel as a customer",
   "operator-view-as-end": "Stopped viewing the panel as a customer",
   "operator-login": "Signed in",

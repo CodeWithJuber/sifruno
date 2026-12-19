@@ -156,6 +156,14 @@ type Manager struct {
 	websiteCheck       atomic.Pointer[WebsiteCheck]
 	customerRoutes     atomic.Pointer[[]string]
 
+	// Sign-in links for a website's customer (sign_in_link.go): held in
+	// memory only, under signInMu, and limited like wrong setup links.
+	signInMu            sync.Mutex
+	signInLinks         []signInGrant
+	signInLimiter       *rate.Limiter
+	remoteSignInLimiter *rate.Limiter
+	remoteSignInBuckets [remoteLoginBuckets]*rate.Limiter
+
 	// Saved sessions (saved_sessions.go). saveMu orders writes of
 	// sessions.json and guards lastSaved and saveDone; lock order is saveMu,
 	// then mu, and saveMu is never held with adminMu or tokenMu.
@@ -305,6 +313,11 @@ func Open(dir string) (*Manager, error) {
 	m.remoteSetupLimiter = rate.NewLimiter(rate.Every(3*time.Second), 20)
 	for i := range m.remoteSetupBuckets {
 		m.remoteSetupBuckets[i] = newAccountLimiter()
+	}
+	m.signInLimiter = rate.NewLimiter(rate.Every(3*time.Second), 20)
+	m.remoteSignInLimiter = rate.NewLimiter(rate.Every(3*time.Second), 20)
+	for i := range m.remoteSignInBuckets {
+		m.remoteSignInBuckets[i] = newAccountLimiter()
 	}
 	return m, nil
 }
@@ -495,8 +508,7 @@ func (m *Manager) AuthorizePrincipal(w http.ResponseWriter, r *http.Request, mut
 			WriteError(w, 403, "local_access_required", "Local operator access required")
 			return Principal{}, false
 		}
-		actor, ok := m.authorizeToken(w, r)
-		return Principal{Actor: actor}, ok
+		return m.authorizeToken(w, r)
 	}
 	_, id, a, ok := m.checkSession(w, r, mutation)
 	if !ok {
@@ -677,6 +689,7 @@ func (m *Manager) Register(mux interface {
 		{"POST /api/v1/session/customers/{username}/delete", m.deleteCustomer},
 		{"POST /api/v1/session/customer-setup/begin", m.beginCustomerSetup},
 		{"POST /api/v1/session/customer-setup/finish", m.finishCustomerSetup},
+		{"POST /api/v1/session/sign-in-link/finish", m.finishSignInLink},
 		{"POST /api/v1/session/view-as", m.beginViewAs},
 		{"POST /api/v1/session/view-as/end", m.endViewAs},
 		{"POST /api/v1/session/password", m.changePassword},

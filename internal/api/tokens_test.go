@@ -208,7 +208,7 @@ func TestOpenAPIDescribesAPITokens(t *testing.T) {
 	}
 	for _, name := range []string{"OperatorAPIToken", "OperatorAPITokenCreated", "OperatorAPITokenCreate"} {
 		scope := spec.Components.Schemas[name].Properties["scope"]
-		if enum, _ := scope["enum"].([]any); len(enum) != 2 || enum[0] != "admin" || enum[1] != "websites" || scope["default"] != "admin" {
+		if enum, _ := scope["enum"].([]any); len(enum) != 3 || enum[0] != "admin" || enum[1] != "websites" || enum[2] != "websites_sign_in" || scope["default"] != "admin" {
 			t.Fatalf("%s does not describe the token scope: %v", name, scope)
 		}
 	}

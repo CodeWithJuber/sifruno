@@ -145,6 +145,7 @@
   "POST /api/v1/websites/sites/{account_id}/domain-add": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/domain-remove": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/files/compress": "ownWebsite",
+  "POST /api/v1/websites/sites/{account_id}/files/copy": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/files/delete": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/files/extract": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/files/folder": "ownWebsite",

@@ -1295,3 +1295,26 @@ func TestWebsiteFilesCopyWordsFitEveryCause(t *testing.T) {
 		}
 	}
 }
+
+// A customer copies their own website's files, and nobody else's.
+func TestWebsiteFilesCopyForACustomer(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	compressSite(t, broker.home(site.AccountID))
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	w := websiteRequest(f.handler, "POST", filesURL(site, "/copy"), map[string]any{"path": "public_html", "names": []string{"blog"}, "to": ""}, customer, customerCSRF)
+	if x := decodeCopied(t, w); x.To != "" || x.Files != 2 || x.Folders != 2 || x.Links != 1 {
+		t.Fatalf("customer copy %+v", x)
+	}
+	w = websiteRequest(f.handler, "POST", filesURL(site, "/copy"), map[string]any{"path": "public_html", "names": []string{"blog"}, "to": ""}, customer, customerCSRF)
+	if w.Code != 409 || problemDetail(t, w) != fmt.Sprintf(filesCopyTakenName, `"blog"`) {
+		t.Fatalf("customer copy onto a taken name %d %s", w.Code, w.Body.String())
+	}
+	w = websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+strings.Repeat("d", 32)+"/files/copy", map[string]any{"path": "a", "names": []string{"b"}, "to": "c"}, customer, customerCSRF)
+	if w.Code != 404 || problem(w) != "website_not_found" {
+		t.Fatalf("customer copy elsewhere %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", filesURL(site, "/copy"), map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "public_html/blog-2"}, customer, ""); w.Code != 403 {
+		t.Fatalf("customer copy without CSRF: %d", w.Code)
+	}
+}

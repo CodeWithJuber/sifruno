@@ -12,7 +12,7 @@ import { useResource, validPlatform, validServer, validServices } from "@/lib/ap
 import type { Resource } from "@/lib/api";
 import type { BackupCopySelection, ZIPImportRequest } from "@/lib/backupCopy";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
-import { allows, currentSession, endViewAs as endViewAsRequest, onThisServer, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
+import { allows, currentSession, endViewAs as endViewAsRequest, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
 import type { AuthSession } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
@@ -121,10 +121,9 @@ export function AppShell() {
     void navigate({ to: pathname, search: (prev: Record<string, unknown>) => ({ ...prev, "sign-in": on ? 1 : undefined }), replace: !on });
   }, [navigate, pathname]);
   const handoffSequence = useRef(0);
-  // Over the network every reading needs a session, so nothing is fetched
-  // until an admin is signed in there. A customer's session never reads the
-  // server, on the server itself either.
-  const remote = !publicPreview && !onThisServer();
+  // Every reading needs an admin's session, on the server itself too (a
+  // customer's PHP and cron jobs run there), so nothing is fetched until an
+  // admin is signed in. A customer's session never reads the server.
   const limited = restricted(auth.session);
   // Someone opening a setup link is about to be a customer: it sees that menu.
   const menuRole: MenuRole = limited || (!auth.session && page?.id === "setup") ? "customer" : "admin";
@@ -133,7 +132,7 @@ export function AppShell() {
   // the server requests it refuses. The page itself waits for the check
   // (gated, below), so an admin's readings start no later than its page.
   const authKnown = publicPreview || auth.checked;
-  const readingsAllowed = authKnown && !limited && (!remote || Boolean(auth.session && !auth.adminRequired));
+  const readingsAllowed = authKnown && !limited && (publicPreview || Boolean(auth.session && !auth.adminRequired));
   const platform = useResource(readingsAllowed ? "/api/v1/platform" : null, validPlatform, revision);
   const server = useResource(readingsAllowed ? `/api/v1/server?range_seconds=${range}` : null, validServer, revision, 5000);
   const services = useResource(readingsAllowed ? "/api/v1/services" : null, validServices, revision, 30000);
@@ -215,11 +214,11 @@ export function AppShell() {
   }, [auth.session, switchView]);
 
   const pageId = page?.id;
-  // A customer's setup link opens before anyone is signed in. Until the
-  // first admin exists, every page is the first-run setup, so a new owner
-  // meets it on Home instead of only after opening a private page; until
-  // the check answers, a page waits for it rather than flash the panel.
-  const gated = !publicPreview && pageId !== "setup" && (page?.audience === "private" || remote || auth.adminRequired || !auth.checked || signInAsked) && !signedIn;
+  // A customer's setup link opens before anyone is signed in. Every other
+  // page, Home and Server health included, asks for sign-in first (until
+  // the first admin exists, the first-run setup); until the check answers,
+  // a page waits for it rather than flash the panel.
+  const gated = !publicPreview && pageId !== "setup" && !signedIn;
   // A page a customer has no use for; the server refuses its data anyway.
   const adminPage = Boolean(signedIn && limited && page && !customerPage(page));
   useEffect(() => {

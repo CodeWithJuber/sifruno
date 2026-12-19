@@ -148,7 +148,7 @@ func (m *Manager) getSessions(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	if !m.authorizingSessionLocked(id, a) {
 		m.mu.Unlock()
-		WriteError(w, 401, "unauthorized", "Operator session required")
+		writeSignInRequired(w)
 		return
 	}
 	// A customer's login holds at most maxSessionsPerCustomer sessions (a
@@ -195,7 +195,7 @@ func (m *Manager) revokeSession(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	if !m.authorizingSessionLocked(id, a) {
 		m.mu.Unlock()
-		WriteError(w, 401, "unauthorized", "Operator session required")
+		writeSignInRequired(w)
 		return
 	}
 	if target == a.managementID {
@@ -236,7 +236,7 @@ func (m *Manager) revokeOthers(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	if !m.authorizingSessionLocked(id, a) {
 		m.mu.Unlock()
-		WriteError(w, 401, "unauthorized", "Operator session required")
+		writeSignInRequired(w)
 		return
 	}
 	count := 0

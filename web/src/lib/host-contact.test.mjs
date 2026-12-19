@@ -106,7 +106,7 @@ test("the server's refusals, in words", async () => {
       (e) => e.field === "email" && e.why.startsWith("The support email") && e.technical.includes("hostcontact: email")],
     [403, { error: "customer_not_allowed", detail: "Your login cannot use this part of the panel." }, (e) => /Only an admin/.test(e.why)],
     [503, { detail: "The host's details could not be read: the file that keeps them is damaged.", errors: [{ message: "/state/host-contact/contact.json: invalid" }] }, (e) => /damaged/.test(e.why) && e.technical.includes("contact.json")],
-    [401, { error: "unauthorized", detail: "Operator session required" }, (e) => /sign-in has ended/.test(e.why)],
+    [401, { error: "unauthorized", detail: "Sign in to the panel to continue. Your session has ended or was never started." }, (e) => /sign-in has ended/.test(e.why)],
   ];
   for (const [status, body, check] of cases) {
     await withFetch(async () => json({ title: "x", status, ...body }, status), async () => {

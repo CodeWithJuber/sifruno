@@ -163,8 +163,8 @@ func TestManagementAdmissionAndStrictEmptyBodies(t *testing.T) {
 	if len(inventoryFor(t, h, a).Items) != 2 {
 		t.Fatal("refusal mutated inventory")
 	}
-	if w := opRequest(h, "GET", inventoryPath, "", nil, ""); w.Code != 401 {
-		t.Fatal("unauthenticated inventory")
+	if w := opRequest(h, "GET", inventoryPath, "", nil, ""); w.Code != 401 || !strings.Contains(w.Body.String(), signInRequiredMessage) || !strings.Contains(w.Body.String(), `"unauthorized"`) {
+		t.Fatalf("unauthenticated inventory: %d %s", w.Code, w.Body.String())
 	}
 	r := managementRequest(inventoryPath, "", a, "")
 	r.Method = "GET"

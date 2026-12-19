@@ -221,7 +221,7 @@ This sweep covers user-facing strings and API error messages. "Proposed" follows
 | String | file:line | Proposed |
 |---|---|---|
 | "operator session", "Sign out locally", "native ZIP", "inventory", "identity" | FileManager.tsx:207, 254, 436-453; Websites.tsx:197-658; lib/access-api.ts:37, 40; Backups.tsx; PanelPreview.tsx | These Astryx-era screens are replaced per AGENTS.md (UI). Until they are, "admin session", "Sign out", "ZIP (old format)", "list", "hosting account". |
-| "Operator session required" (API) | operator/sessions.go:106, 143, 182 | "Only an admin can do this. Sign in as an admin." |
+| "Sign in to the panel to continue. Your session has ended or was never started." (API) | operator/sessions.go:106, 143, 182 | "Only an admin can do this. Sign in as an admin." |
 
 ### 3.5 Other terms
 

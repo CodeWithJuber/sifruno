@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- API tokens have an access scope. **Websites only** (`scope: websites`)
+  reaches only the calls the WHMCS module makes: listing and reading
+  websites, reading a creation job, creating a WordPress website, and
+  suspending, resuming, changing PHP, resizing or deleting a website.
+  Everything else answers 403 `token_scope`. **Full admin access**
+  (`scope: admin`) is the old behaviour. Security › API tokens preselects
+  Websites only and shows each token's access. Existing tokens, and
+  creates that leave `scope` out, stay admin. Tokens made after upgrading
+  record their scope, so an older panel can no longer open the token file
+  (it reports the file as invalid) rather than read a Websites only token
+  as admin.
 ### Security
 
 - The panel on the server itself (127.0.0.1:8080) now asks for sign-in

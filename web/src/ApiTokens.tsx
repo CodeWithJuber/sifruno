@@ -8,14 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { checkTokenName, createApiToken, defaultExpiryDays, expiresOn, expiryChoices, listApiTokens, revokeApiToken, TokensApiError } from "@/lib/tokens-api";
-import type { ApiToken, CreatedToken, TokenList } from "@/lib/tokens-api";
+import { checkTokenName, createApiToken, defaultExpiryDays, defaultTokenScope, expiresOn, expiryChoices, listApiTokens, revokeApiToken, scopeLabels, tokenScopes, TokensApiError, validTokenScope } from "@/lib/tokens-api";
+import type { ApiToken, CreatedToken, TokenList, TokenScope } from "@/lib/tokens-api";
 import { useShell } from "@/shell/context";
 
 // This panel › API tokens, a page under Security. The tokens come first, one line each, with when each
@@ -26,6 +27,11 @@ import { useShell } from "@/shell/context";
 // layers, so coloured text uses div or span, as on the other new screens.
 
 const panel = "rounded-lg border border-border bg-card";
+
+const scopeHints: Record<TokenScope, string> = {
+  websites: "Lists, creates, suspends, resumes, resizes and removes websites, and changes their PHP version. Nothing else.",
+  admin: "Everything an admin can do through the API, including backups, files and databases. Use it only where Websites only is not enough.",
+};
 
 function problemFrom(error: unknown, what: string): Problem {
   if (error instanceof TokensApiError) return { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status };
@@ -62,8 +68,8 @@ function useApiTokens() {
   }, [list, loading, problem, loadedAt, setPageResource]);
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
 
-  const create = async (name: string, days: number): Promise<Outcome<CreatedToken>> => {
-    try { const made = await createApiToken(name, days); setNotice(""); reload(); return { ok: true, value: made }; }
+  const create = async (name: string, days: number, scope: TokenScope): Promise<Outcome<CreatedToken>> => {
+    try { const made = await createApiToken(name, days, scope); setNotice(""); reload(); return { ok: true, value: made }; }
     catch (error) { return { ok: false, problem: problemFrom(error, "The token was not created.") }; }
   };
   const revoke = async (item: ApiToken): Promise<Outcome<ApiToken>> => {
@@ -76,13 +82,15 @@ function useApiTokens() {
 
 // ---- Pieces -----------------------------------------------------------------
 
-// A new token, with its name and how long it works. The submit button stays
-// enabled; the name is checked when left and on submit.
-function NewTokenForm({ names, create, onCreated, onCancel }: { names: readonly string[]; create: (name: string, days: number) => Promise<Outcome<CreatedToken>>; onCreated: (made: CreatedToken) => void; onCancel: () => void }) {
+// A new token, with its name, what it may reach and how long it works. The
+// submit button stays enabled; the name is checked when left and on submit.
+// Websites only is preselected: it is what the WHMCS module needs.
+function NewTokenForm({ names, create, onCreated, onCancel }: { names: readonly string[]; create: (name: string, days: number, scope: TokenScope) => Promise<Outcome<CreatedToken>>; onCreated: (made: CreatedToken) => void; onCancel: () => void }) {
   const taken = (value: string) => names.some((name) => name.toLowerCase() === value.toLowerCase());
   // Most panels make their first token for WHMCS.
   const [name, setName] = useState(() => taken("WHMCS") ? "" : "WHMCS");
   const [days, setDays] = useState(defaultExpiryDays);
+  const [scope, setScope] = useState<TokenScope>(defaultTokenScope);
   const [nameError, setNameError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
@@ -95,7 +103,7 @@ function NewTokenForm({ names, create, onCreated, onCancel }: { names: readonly 
     setNameError(error);
     if (error) { nameField.current?.focus(); return; }
     setBusy(true); setProblem(undefined);
-    const outcome = await create(name, days);
+    const outcome = await create(name, days, scope);
     if (outcome.ok) { onCreated(outcome.value); return; }
     if (outcome.problem.status === 422 || outcome.problem.status === 409) { setNameError(outcome.problem.why); nameField.current?.focus(); }
     else setProblem(outcome.problem);
@@ -115,6 +123,18 @@ function NewTokenForm({ names, create, onCreated, onCancel }: { names: readonly 
         onChange={(event) => { setName(event.target.value); if (nameError) setNameError(check(event.target.value)); }} data-testid="token-name" />
       {nameError && <FieldError id="api-name-error" data-testid="api-name-error"><span className="sr-only">Error: </span>{nameError}</FieldError>}
     </Field>
+    <FieldSet>
+      <FieldLegend variant="label">Access</FieldLegend>
+      <RadioGroup value={scope} onValueChange={(value) => { if (validTokenScope(value)) setScope(value); }} aria-required="true" data-testid="token-scope">
+        {tokenScopes.map((choice) => <Field key={choice} orientation="horizontal" className="items-start">
+          <RadioGroupItem value={choice} id={`token-scope-${choice}`} aria-describedby={`token-scope-${choice}-hint`} className="mt-0.5" data-testid={`token-scope-${choice}`} />
+          <FieldContent>
+            <FieldLabel htmlFor={`token-scope-${choice}`}>{choice === "websites" ? `${scopeLabels.websites} — for WHMCS` : scopeLabels.admin}</FieldLabel>
+            <FieldDescription id={`token-scope-${choice}-hint`} className="text-start">{choice === "admin" ? <span className="text-warning">{scopeHints.admin}</span> : scopeHints.websites}</FieldDescription>
+          </FieldContent>
+        </Field>)}
+      </RadioGroup>
+    </FieldSet>
     <Field>
       <FieldLabel htmlFor="token-expiry">Works for</FieldLabel>
       <NativeSelect id="token-expiry" name="token-expiry" className="w-full" value={String(days)} onChange={(event) => setDays(Number(event.target.value))} aria-describedby="token-expiry-hint" data-testid="token-expiry">
@@ -157,7 +177,7 @@ function NewTokenView({ made, onDone }: { made: CreatedToken; onDone: () => void
   return <div className="grid gap-4" data-testid="new-token">
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">Copy the token for <bdi translate="no">{made.name}</bdi></DialogTitle>
-      <DialogDescription className="text-start">The panel shows it only now. It works until {formatDateTime(made.expires_at)}.</DialogDescription>
+      <DialogDescription className="text-start">The panel shows it only now. It works until {formatDateTime(made.expires_at)}. Access: {scopeLabels[made.scope]}.</DialogDescription>
     </DialogHeader>
     <Field>
       <FieldLabel htmlFor="new-token-value">Token</FieldLabel>
@@ -221,7 +241,7 @@ function TokenTable({ list, onRevoke }: { list: TokenList; onRevoke: (item: ApiT
       <tbody className="@max-xl:flex @max-xl:flex-col @max-xl:gap-2">
         {list.items.map((item) => <tr key={item.id} className="border-b border-border last:border-0 @max-xl:grid @max-xl:grid-cols-[minmax(0,1fr)_auto] @max-xl:items-center @max-xl:gap-x-3 @max-xl:gap-y-1 @max-xl:rounded-lg @max-xl:border @max-xl:p-3 @max-xl:last:border" data-testid="token-row" data-name={item.name}>
           <th scope="row" className="px-3 py-2 text-start font-medium @max-xl:p-0">
-            <span className="flex min-w-0 flex-wrap items-center gap-2"><KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><bdi className="wrap-anywhere text-foreground" translate="no">{item.name}</bdi>{item.expired && <Badge variant="destructive">Expired</Badge>}</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-2"><KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><bdi className="wrap-anywhere text-foreground" translate="no">{item.name}</bdi><Badge variant={item.scope === "admin" ? "warning" : "secondary"} data-testid="token-scope-badge"><span className="sr-only">Access: </span>{scopeLabels[item.scope]}</Badge>{item.expired && <Badge variant="destructive">Expired</Badge>}</span>
           </th>
           <td className="px-3 py-2 @max-xl:hidden"><code className="text-muted-foreground" translate="no">{item.prefix}</code></td>
           <td className="px-3 py-2 text-muted-foreground tabular-nums @max-xl:col-start-1 @max-xl:row-start-2 @max-xl:p-0"><span className="@xl:hidden">Last used </span>{item.last_used_at ? <time dateTime={item.last_used_at} title={formatDateTime(item.last_used_at)}>{formatRelative(item.last_used_at)}</time> : "never"}</td>
@@ -266,7 +286,7 @@ export function ApiTokens() {
       </div>
       <details className="text-sm">
         <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What a token can do</summary>
-        <div className="mt-2 text-muted-foreground">A program such as your billing system uses it to create, suspend and remove websites as an admin. It cannot sign in, see sessions or manage tokens. Send it only over HTTPS or on this server.</div>
+        <div className="mt-2 text-muted-foreground">A program such as your billing system uses it to reach the panel API. A Websites only token can list, create, suspend, resume, resize and remove websites, which is what the WHMCS module needs. A Full admin access token can do what an admin can through the API. No token can sign in, see sessions or manage tokens. Send it only over HTTPS or on this server.</div>
       </details>
       {full && <Alert variant="warning" data-testid="tokens-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel keeps at most {list?.capacity} tokens</AlertTitle><AlertDescription>Revoke one you no longer use to make another.</AlertDescription></Alert>}
       {notice && <Alert variant="success" role="status" data-testid="tokens-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}

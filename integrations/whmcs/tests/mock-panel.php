@@ -30,6 +30,7 @@ const FIELDS = [
     'disk' => ['quota_mib' => true, 'expected_revision' => true],
     'delete' => ['confirm_domain' => false, 'expected_revision' => true],
     'sign-in-link' => [],
+    'customer-login' => ['username' => false, 'name' => false, 'email' => false],
 ];
 
 $stateFile = (string) getenv('SIFRUNO_MOCK_STATE');
@@ -106,7 +107,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
     }
     if ($path === '/api/v1/websites/wordpress') {
         $route = 'wordpress';
-    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|php|disk|delete|sign-in-link)$#', $path, $m) === 1) {
+    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|php|disk|delete|sign-in-link|customer-login)$#', $path, $m) === 1) {
         $route = $m[1];
     } else {
         return [405, ['Allow: GET, HEAD'], ''];
@@ -122,6 +123,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
         'disk' => setDisk($state, $path, $in),
         'delete' => deleteSite($state, $path, $in),
         'sign-in-link' => signInLink($state, $path),
+        'customer-login' => customerLogin($state, $path, $in),
     };
 }
 
@@ -423,7 +425,7 @@ function website(array $site): array
 /**
  * The sign-in link route. The runner's "sign_in" setting picks the answer:
  * "scope" is a plain websites token (403 token_scope), "none" and "several"
- * are the 409s, anything else makes a link.
+ * are the 409s, "setup" makes a setup link, anything else a sign-in link.
  */
 function signInLink(array &$state, string $path): array
 {
@@ -443,7 +445,37 @@ function signInLink(array &$state, string $path): array
     }
     $secret = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $state['links'][] = $secret;
-    return [201, ['Content-Type: application/json'], json_encode(['url' => 'https://panel.example.test/sign-in#' . $secret, 'expires_at' => gmdate('Y-m-d\\TH:i:s\\Z', time() + 60)], JSON_UNESCAPED_SLASHES)];
+    $setup = $mode === 'setup';
+    return [201, ['Content-Type: application/json'], json_encode(['url' => 'https://panel.example.test/' . ($setup ? 'setup' : 'sign-in') . '#' . $secret, 'expires_at' => gmdate('Y-m-d\\TH:i:s\\Z', time() + 60), 'setup' => $setup], JSON_UNESCAPED_SLASHES)];
+}
+
+/**
+ * The customer-login route. The runner's "sign_in" setting "scope" is a
+ * plain websites token, "taken" the 409 for a username in use; otherwise
+ * the website joins the login, which is kept in the state as the panel
+ * keeps it.
+ */
+function customerLogin(array &$state, string $path, array $in): array
+{
+    $id = explode('/', $path)[5];
+    $mode = $state['sign_in'] ?? 'ok';
+    if ($mode === 'scope') {
+        return operatorError(403, 'token_scope', 'This API token cannot use this part of the panel API: its access is Websites only.');
+    }
+    if (!isset($state['sites'][$id])) {
+        return humaError(404, WEBSITE_NOT_FOUND);
+    }
+    if ($mode === 'taken') {
+        return humaError(409, 'An admin or a customer login made under Customers already uses this username, so the panel did not give it this website.');
+    }
+    $user = (string) ($in['username'] ?? '');
+    $login = $state['logins'][$user] ?? ['username' => $user, 'name' => (string) ($in['name'] ?? ''), 'email' => (string) ($in['email'] ?? ''), 'websites' => [], 'setup' => 'pending'];
+    if (!in_array($id, $login['websites'], true)) {
+        $login['websites'][] = $id;
+        sort($login['websites']);
+    }
+    $state['logins'][$user] = $login;
+    return json200($login);
 }
 
 function json200(array $value): array

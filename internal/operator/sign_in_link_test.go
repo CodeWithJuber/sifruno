@@ -23,7 +23,7 @@ func readyLogin(t *testing.T, h http.Handler, clock *customerClock, cookie *http
 // mintSignInToken mints a link for the website and returns its secret.
 func mintSignInToken(t *testing.T, m *Manager, site string) string {
 	t.Helper()
-	link, err := m.MintSignInLink(site)
+	link, err := m.MintSignInLink(site, "")
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
@@ -65,7 +65,7 @@ func requireInvalid(t *testing.T, w *httptest.ResponseRecorder, what string) {
 func TestSignInLinkSignsTheCustomerInOnce(t *testing.T) {
 	m, h, clock, adminCookie, csrf := signInPanel(t)
 	readyLogin(t, h, clock, adminCookie, csrf, "alice", siteA)
-	link, err := m.MintSignInLink(siteA)
+	link, err := m.MintSignInLink(siteA, "")
 	if err != nil || !link.ExpiresAt.Equal(clock.now.UTC().Add(time.Minute)) {
 		t.Fatalf("mint: %v %v", err, link.ExpiresAt)
 	}
@@ -184,31 +184,31 @@ func TestSignInLinkIsRefusedWhenTheLoginChangesAfterTheMint(t *testing.T) {
 
 func TestMintNeedsExactlyOneReadyCustomerLogin(t *testing.T) {
 	m, h, clock, adminCookie, csrf := signInPanel(t)
-	if _, err := m.MintSignInLink(siteA); !errors.Is(err, ErrNoCustomerLogin) {
+	if _, err := m.MintSignInLink(siteA, ""); !errors.Is(err, ErrNoCustomerLogin) {
 		t.Fatalf("no customer: %v", err)
 	}
 	// A login that has not finished setup cannot be signed in as.
 	createLogin(t, h, adminCookie, csrf, "pending", siteA)
-	if _, err := m.MintSignInLink(siteA); !errors.Is(err, ErrNoCustomerLogin) {
+	if _, err := m.MintSignInLink(siteA, ""); !errors.Is(err, ErrNoCustomerLogin) {
 		t.Fatalf("login without setup: %v", err)
 	}
 	readyLogin(t, h, clock, adminCookie, csrf, "alice", siteA)
-	if _, err := m.MintSignInLink(siteB); !errors.Is(err, ErrNoCustomerLogin) {
+	if _, err := m.MintSignInLink(siteB, ""); !errors.Is(err, ErrNoCustomerLogin) {
 		t.Fatalf("another website: %v", err)
 	}
 	// The pending login is not counted: alice is the one.
-	if _, err := m.MintSignInLink(siteA); err != nil {
+	if _, err := m.MintSignInLink(siteA, ""); err != nil {
 		t.Fatalf("one ready login: %v", err)
 	}
 	readyLogin(t, h, clock, adminCookie, csrf, "bob", siteA)
-	if _, err := m.MintSignInLink(siteA); !errors.Is(err, ErrSeveralCustomerLogins) {
+	if _, err := m.MintSignInLink(siteA, ""); !errors.Is(err, ErrSeveralCustomerLogins) {
 		t.Fatalf("two ready logins: %v", err)
 	}
 	// Turning one off leaves one.
 	if w := opRequest(h, "POST", "/api/v1/session/customers/bob/state", `{"disabled":true}`, adminCookie, csrf); w.Code != 200 {
 		t.Fatalf("turn off: %d", w.Code)
 	}
-	link, err := m.MintSignInLink(siteA)
+	link, err := m.MintSignInLink(siteA, "")
 	if err != nil {
 		t.Fatalf("one ready, one off: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestMintNeedsExactlyOneReadyCustomerLogin(t *testing.T) {
 func TestMintNeedsAPublicAddress(t *testing.T) {
 	m, h, clock, adminCookie, csrf := customerFixture(t)
 	readyLogin(t, h, clock, adminCookie, csrf, "alice", siteA)
-	if _, err := m.MintSignInLink(siteA); !errors.Is(err, ErrNoPublicAddress) {
+	if _, err := m.MintSignInLink(siteA, ""); !errors.Is(err, ErrNoPublicAddress) {
 		t.Fatalf("no public address: %v", err)
 	}
 }

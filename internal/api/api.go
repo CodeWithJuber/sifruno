@@ -134,6 +134,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerMigrations(api, o)
 	registerWebsites(api, o)
 	registerWebsiteSignIn(api, o)
+	registerWebsiteLogin(api, o)
 	registerPHPVersions(api, o)
 	registerUpdates(api, o)
 	registerHostContact(api, o)

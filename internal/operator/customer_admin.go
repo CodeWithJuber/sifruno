@@ -379,8 +379,10 @@ func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request) {
 	}
 	c := &next.Customers[i]
 	// The passkeys go with the password and authenticator: the new setup
-	// may be for someone other than whoever held them.
-	c.Password, c.TOTP, c.Setup, c.loginPasskeys = nil, nil, &link, loginPasskeys{}
+	// may be for someone other than whoever held them. The token that made
+	// the login goes too: from now on the admin's link sets it up, never a
+	// sign-in link the token asks for (setupForSignIn).
+	c.Password, c.TOTP, c.Setup, c.loginPasskeys, c.Token = nil, nil, &link, loginPasskeys{}, ""
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
 	}

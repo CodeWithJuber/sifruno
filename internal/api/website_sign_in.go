@@ -45,7 +45,8 @@ func registerWebsiteSignIn(a huma.API, o Options) {
 		if o.Operator == nil {
 			return nil, huma.Error503ServiceUnavailable(signInNoAddress, errors.New("the panel runs without operator logins"))
 		}
-		link, err := o.Operator.MintSignInLink(site.AccountID)
+		p, _ := requestPrincipal(ctx)
+		link, err := o.Operator.MintSignInLink(site.AccountID, p.TokenID)
 		noteActivityMinter(ctx)
 		switch {
 		case errors.Is(err, operator.ErrNoCustomerLogin):

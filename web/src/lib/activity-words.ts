@@ -70,6 +70,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-site-database-user-password": "Changed a database user's password",
   "open-site-phpmyadmin": "Opened phpMyAdmin",
   "create-website-sign-in-link": "Made a sign-in link for a website's customer",
+  "ensure-website-customer-login": "Gave a website to its client's customer login",
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",

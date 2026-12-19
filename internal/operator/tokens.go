@@ -80,14 +80,22 @@ var websitesTokenRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/api/v1/websites/wordpress"},
 }
 
-// signInLinkRoute is the one request a websites_sign_in token may make on
-// top of websitesTokenRoutes.
-var signInLinkRoute = struct{ method, path string }{http.MethodPost, "/api/v1/websites/sites/{id}/sign-in-link"}
+// signInTokenRoutes are the requests a websites_sign_in token may make on
+// top of websitesTokenRoutes: the website's sign-in link, and the customer
+// login its client signs in with (website_login.go).
+var signInTokenRoutes = []struct{ method, path string }{
+	{http.MethodPost, "/api/v1/websites/sites/{id}/sign-in-link"},
+	{http.MethodPost, "/api/v1/websites/sites/{id}/customer-login"},
+}
 
 // websitesTokenAllowed reports whether a websites token may make the request.
 func websitesTokenAllowed(method, path string) bool {
+	return routeListed(websitesTokenRoutes, method, path)
+}
+
+func routeListed(routes []struct{ method, path string }, method, path string) bool {
 	segments := strings.Split(path, "/")
-	for _, route := range websitesTokenRoutes {
+	for _, route := range routes {
 		if route.method == method && routeMatches(strings.Split(route.path, "/"), segments) {
 			return true
 		}
@@ -102,7 +110,7 @@ func scopeAllows(scope, method, path string) bool {
 	case scopeWebsites:
 		return websitesTokenAllowed(method, path)
 	case scopeWebsitesSignIn:
-		return websitesTokenAllowed(method, path) || method == signInLinkRoute.method && routeMatches(strings.Split(signInLinkRoute.path, "/"), strings.Split(path, "/"))
+		return websitesTokenAllowed(method, path) || routeListed(signInTokenRoutes, method, path)
 	}
 	return true
 }
@@ -302,7 +310,7 @@ func (m *Manager) bearerLimiters(r *http.Request) (global, peer *rate.Limiter) {
 // scopeWords names a restricted scope as the panel's token screen does.
 var scopeWords = map[string]string{
 	scopeWebsites:       "Websites only, which covers what the WHMCS module does",
-	scopeWebsitesSignIn: "Websites and client sign-in, which covers what the WHMCS module does and signing a website's customer in",
+	scopeWebsitesSignIn: "Websites and client sign-in, which covers what the WHMCS module does, signing a website's customer in and making that customer's login",
 }
 
 // authorizeToken admits a request that carries an Authorization header. Every

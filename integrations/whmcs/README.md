@@ -11,6 +11,7 @@ A WHMCS server module (provisioning module) for Sifruno. Each WHMCS service is o
 | Change Package | Sets the new product's PHP version, then its disk limit, each with `expected_revision`. The same package again sends nothing. A smaller disk limit is refused before anything is sent, and a blank one leaves the disk alone. |
 | Terminate | Deletes the website, its database and its hosting account, with the service's domain as `confirm_domain` and `expected_revision`. |
 | Usage update (daily cron) | Reads the list of websites once per server and saves each service's disk use, disk limit and this month's traffic in WHMCS. |
+| Login to Panel (client area) | Asks the panel for a one-time link that signs the website's customer in, and sends the client there (`POST /api/v1/websites/sites/{account_id}/sign-in-link`). The link works once and for 60 seconds; it is never saved or logged. The module asks for it only when the service is Active, its account ID is saved on no other active or suspended service, and the panel's website has the service's domain. It needs exactly one customer login for the website: create it under Customers in the panel first. |
 | Admin service page | Shows the website's state, address, PHP version and disk quota, or the wizard job's progress or failure. |
 
 It is the small Phase 1 module from the plan. Package mapping, single sign-on and password change come later.
@@ -26,7 +27,7 @@ The module calls the panel's API over HTTPS with an API token. It uses PHP's own
 ## Install
 
 1. Copy the `modules/servers/sifruno` folder into the `modules/servers` folder of your WHMCS installation, so that WHMCS has `modules/servers/sifruno/sifruno.php`.
-2. In the panel, open Security › API tokens and create a token named, for example, "WHMCS", with the access **Websites only — for WHMCS** (the preselected choice). It is shown once; copy it. Tokens last 90 days unless you choose up to 365, so note the date and replace it before then.
+2. In the panel, open Security › API tokens and create a token named, for example, "WHMCS", with the access **Websites only — for WHMCS** (the preselected choice). If clients should open the panel from the WHMCS client area ("Login to Panel"), choose **Websites and client sign-in (for WHMCS)** instead: that token can open any of these customers' websites with that customer's full access, files and databases included, so give it only to a WHMCS you trust. A plain Websites only token gets 403 on that call, and the module says which access to choose. Each link is recorded on the panel's Activity page with the token's ID. It is shown once; copy it. Tokens last 90 days unless you choose up to 365, so note the date and replace it before then.
 3. If the panel uses its own self-signed certificate (the default), copy `/var/lib/sifpanel/state/tls/panel-cert.pem` from the panel server to the WHMCS server, for example to `/etc/whmcs/sifruno-panel.pem`, readable by the user PHP runs as. The panel makes a new certificate when its host names change or 30 days before this one expires; copy it again then. With a certificate from a public authority (`--tls-cert`), skip this step.
 4. In WHMCS, open System Settings › Servers › Add New Server:
    - Module: Sifruno.
@@ -77,7 +78,7 @@ Every call to the panel goes to WHMCS's module log (System Logs › Module Log, 
 
 Certificates are always verified, and the module only speaks HTTPS. There is no setting to turn verification off.
 
-Create a "Websites only" token for WHMCS. It can make only the calls this module makes: list and read websites, read a creation job, create a WordPress website, and suspend, resume, change PHP, resize or delete a website. The panel refuses everything else with 403, so a token taken from WHMCS cannot reach backups, files, databases, customers or the rest of the panel. A "Full admin access" token also works, but can do everything an admin can do in the API except sign in and manage tokens. Keep the token only in the server's Password field. To stop WHMCS using it, revoke it in Security › API tokens.
+Create a "Websites only" token for WHMCS (or "Websites and client sign-in" if clients sign in to the panel from the client area; it adds only the sign-in link call, which needs a customer login for the website). It can make only the calls this module makes: list and read websites, read a creation job, create a WordPress website, and suspend, resume, change PHP, resize or delete a website. The panel refuses everything else with 403, so a token taken from WHMCS cannot reach backups, files, databases, customers or the rest of the panel. A "Full admin access" token also works, but can do everything an admin can do in the API except sign in and manage tokens. Keep the token only in the server's Password field. To stop WHMCS using it, revoke it in Security › API tokens.
 
 ## When something fails
 

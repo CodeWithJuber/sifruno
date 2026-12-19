@@ -123,7 +123,7 @@ test("errors say what happened, why and what next, with the request under techni
       return true;
     });
   });
-  await withFetch(async () => json({ title: "Unauthorized", status: 401, detail: "Operator session required" }, 401), async () => {
+  await withFetch(async () => json({ title: "Unauthorized", status: 401, detail: "Sign in to the panel to continue. Your session has ended or was never started." }, 401), async () => {
     await assert.rejects(api.listWebsites(), (error) => error.status === 401 && error.why === "Your sign-in has ended." && /Sign in again/.test(error.next));
   });
   await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
@@ -360,7 +360,7 @@ test("a change is not sent without a session", async () => {
   await withFetch(async (url) => { urls.push(url); return json({ authenticated: false }); }, async () => {
     await assert.rejects(api.deleteWebsite(detail(), "example.com"), (error) => error.status === 401 && error.message === "The website was not deleted." && error.why === "Your sign-in has ended." && /Sign in again/.test(error.next));
   });
-  await withFetch(async (url) => { urls.push(url); return json({ title: "Unauthorized", status: 401, detail: "Operator session required" }, 401); }, async () => {
+  await withFetch(async (url) => { urls.push(url); return json({ title: "Unauthorized", status: 401, detail: "Sign in to the panel to continue. Your session has ended or was never started." }, 401); }, async () => {
     await assert.rejects(api.changePhpVersion(detail(), "8.2"), (error) => error.status === 401 && error.message === "The PHP version was not changed.");
   });
   // The session could not be read at all: nothing was sent, so nothing changed.

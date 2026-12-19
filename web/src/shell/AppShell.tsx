@@ -114,12 +114,6 @@ export function AppShell() {
   const [auth, setAuth] = useState<{ checked: boolean; session: AuthSession | null; adminRequired: boolean; error: string }>({ checked: false, session: null, adminRequired: false, error: "" });
   // Bumped on sign-out so the kept-alive screens drop what they had loaded.
   const [authEpoch, setAuthEpoch] = useState(0);
-  // Home's "Sign in" on the server itself: the sign-in form, at ?sign-in=1,
-  // until the person signs in or goes back (the browser's Back too).
-  const signInAsked = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>)["sign-in"] ?? "") === "1" });
-  const setSignInAsked = useCallback((on: boolean) => {
-    void navigate({ to: pathname, search: (prev: Record<string, unknown>) => ({ ...prev, "sign-in": on ? 1 : undefined }), replace: !on });
-  }, [navigate, pathname]);
   const handoffSequence = useRef(0);
   // Every reading needs an admin's session, on the server itself too (a
   // customer's PHP and cron jobs run there), so nothing is fetched until an
@@ -177,10 +171,9 @@ export function AppShell() {
   }, [publicPreview, auth.session, refreshAuth]);
   const onSession = useCallback((session: AuthSession, adminCreated: boolean) => {
     setAuth((current) => ({ checked: true, session, adminRequired: adminCreated ? false : current.adminRequired, error: "" }));
-    setSignInAsked(false);
     // Screens that were open before the session ended pick up the new one.
     refresh();
-  }, [refresh, setSignInAsked]);
+  }, [refresh]);
   const endSession = useCallback(async () => {
     const csrf = auth.session?.csrf_token;
     try { if (csrf) await signOut(csrf); } catch { /* Already ended on the server; clear it here either way. */ }
@@ -316,7 +309,7 @@ export function AppShell() {
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
   const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
-    askSignIn: () => setSignInAsked(true), hostContact, setHostContact };
+    hostContact, setHostContact };
 
   // A restricted session's tools: each opens only where its login may read
   // what the tool shows (its tab's routes, as site-page.ts names them).
@@ -392,9 +385,6 @@ export function AppShell() {
               ? <>{auth.error && <SignInCheckProblem error={auth.error} />}<AuthGate adminRequired={auth.adminRequired} keySession={auth.session} onSession={onSession} /></>
               : <LoadingState label="Checking your sign-in" />}
           </Suspense>
-          {signInAsked && !auth.adminRequired && <Button variant="link" className="mt-3 px-0" onClick={() => setSignInAsked(false)} data-testid="sign-in-back">
-            <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />Back to Home without signing in
-          </Button>}
         </div>
         {/* Not while the sign-in check runs: on the server itself the full
             panel replaces this page when it answers, and a control focused

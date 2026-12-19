@@ -69,7 +69,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
     }
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     if ($auth === '') {
-        return operatorError(401, 'unauthorized', 'Operator session required');
+        return operatorError(401, 'unauthorized', 'Sign in to the panel to continue. Your session has ended or was never started.');
     }
     if (!hash_equals('Bearer ' . $token, $auth)) {
         $refused = operatorError(401, 'invalid_token', 'The API token was not accepted. It may be mistyped, expired or revoked. Create a new token under Security, API tokens, and put it in the API client.');

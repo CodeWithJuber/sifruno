@@ -41,7 +41,6 @@ export interface Shell {
   setSession: (session: AuthSession) => void;
   // Shows the sign-in form in place of the page, for a page that opens
   // without a session (Home on the server itself).
-  askSignIn: () => void;
   // The host's name and support contact (Settings, Your business), read
   // once per session; undefined until read, or when it could not be. An
   // admin's save hands the saved record here.

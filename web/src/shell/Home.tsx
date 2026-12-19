@@ -1,6 +1,6 @@
 import { lazy, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { BellRing, ChevronRight, CircleAlert, CircleCheck, Globe, LogIn, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { BellRing, ChevronRight, CircleAlert, CircleCheck, Globe, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { InstallerSteps } from "@/components/command-line";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -122,19 +122,10 @@ function AdminHome() {
   </div>;
 }
 
-// Home on the server itself without a session, and the public preview:
-// the server's readings, and the way in.
-function ReadingsHome({ signedOut }: { signedOut: boolean }) {
+// Home in the public preview: the server's readings and the tour.
+function ReadingsHome() {
   const shell = useShell();
   return <div className="flex min-w-0 flex-col gap-6">
-    {signedOut && <section className={`${panel} flex flex-wrap items-center gap-x-4 gap-y-3 p-4 md:px-6`} aria-labelledby="home-sign-in-heading" data-testid="home-sign-in">
-      <LogIn className="size-5 shrink-0 text-primary" aria-hidden="true" />
-      <div className="min-w-0 flex-1 basis-56">
-        <h2 id="home-sign-in-heading">Sign in to see your websites</h2>
-        <div className="mt-1 text-sm text-muted-foreground">You are on the server itself, so its readings show without signing in.</div>
-      </div>
-      <Button className="shrink-0" onClick={shell.askSignIn} data-testid="home-sign-in-action"><LogIn aria-hidden="true" />Sign in</Button>
-    </section>}
     {shell.publicPreview && <PreviewTour />}
     <DataState resource={shell.server} retry={shell.refresh}>{shell.server.data && <div className="flex flex-col gap-6">
       <FigureRow figures={serverFigures(shell.server.data)} label="This server's readings" testId="server-overview" sampledAt={shell.server.data.sampled_at} />
@@ -149,5 +140,5 @@ export function HomeScreen() {
   // The server's readings, Get started and "New website" are the admin's.
   if (!shell.publicPreview && shell.viewer.session && shell.viewer.restricted) return <CustomerHome />;
   if (!shell.publicPreview && shell.viewer.session) return <AdminHome />;
-  return <ReadingsHome signedOut={!shell.publicPreview && !shell.viewer.session} />;
+  return <ReadingsHome />;
 }

@@ -71,6 +71,13 @@ type customerRecord struct {
 	Setup     *setupLink    `json:"setup,omitempty"`
 	Disabled  bool          `json:"disabled"`
 	CreatedAt time.Time     `json:"created_at"`
+	// Token is the ID (never the token) of the API token that made the
+	// login for a website (website_login.go): only that token adds more
+	// websites to it, and the website's sign-in link may give it a new
+	// setup link until setup is done. Empty for a login an admin made; it
+	// is left out of the file then, so such a file is one an earlier panel
+	// reads.
+	Token string `json:"token,omitempty"`
 	// Passkeys come after setup; a new setup link removes them.
 	loginPasskeys
 }
@@ -185,7 +192,7 @@ func (f customerFile) validate(admins adminFile) error {
 		// and within their rules.
 		name, nameOK := normalName(c.Name)
 		email, emailOK := normalEmail(c.Email)
-		if !nameOK || !emailOK || name != c.Name || email != c.Email {
+		if !nameOK || !emailOK || name != c.Name || email != c.Email || c.Token != "" && !validManagementID(c.Token) {
 			return errors.New("invalid customer record")
 		}
 		switch {

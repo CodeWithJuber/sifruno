@@ -87,10 +87,12 @@ func TestWebsitesTokenRefusesNearMisses(t *testing.T) {
 	}
 }
 
-func TestSignInTokenAddsOnlyTheSignInLink(t *testing.T) {
+func TestSignInTokenAddsOnlyTheSignInLinkAndCustomerLogin(t *testing.T) {
 	site := "/api/v1/websites/sites/" + scopeAccount
-	if !scopeAllows(scopeWebsitesSignIn, "POST", site+"/sign-in-link") || scopeAllows(scopeWebsites, "POST", site+"/sign-in-link") {
-		t.Fatal("the sign-in link must be allowed for websites_sign_in and refused for websites")
+	for _, action := range []string{"/sign-in-link", "/customer-login"} {
+		if !scopeAllows(scopeWebsitesSignIn, "POST", site+action) || scopeAllows(scopeWebsites, "POST", site+action) {
+			t.Fatalf("%s must be allowed for websites_sign_in and refused for websites", action)
+		}
 	}
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/api/v1/websites/sites"}, {"POST", site + "/state"}, {"POST", "/api/v1/websites/wordpress"},
@@ -102,6 +104,7 @@ func TestSignInTokenAddsOnlyTheSignInLink(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{"GET", site + "/sign-in-link"}, {"POST", site + "/sign-in-link/"}, {"POST", "/api/v1/websites/sites/x/sign-in-link"},
 		{"POST", "/api/v1/session/sign-in-link/finish"}, {"POST", site + "/php-settings"}, {"POST", "/api/v1/session/tokens"}, {"GET", "/api/v1/accounts"},
+		{"GET", site + "/customer-login"}, {"POST", "/api/v1/websites/sites/x/customer-login"}, {"POST", "/api/v1/session/customers"},
 	} {
 		if scopeAllows(scopeWebsitesSignIn, route.method, route.path) {
 			t.Errorf("%s %s allowed for websites_sign_in", route.method, route.path)

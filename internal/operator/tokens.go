@@ -58,6 +58,11 @@ var shownPrefixPattern = regexp.MustCompile(`^sfr_[A-Za-z0-9_-]{6}$`)
 const (
 	scopeAdmin    = "admin"
 	scopeWebsites = "websites"
+	// scopeWebsitesSignIn is websites plus the sign-in link route. A link
+	// opens a customer session with that customer's full access, which is
+	// more than the websites routes give, so it is a scope of its own that
+	// nothing grants by default.
+	scopeWebsitesSignIn = "websites_sign_in"
 )
 
 // websitesTokenRoutes are the only requests a websites token may make: the
@@ -75,6 +80,10 @@ var websitesTokenRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/api/v1/websites/wordpress"},
 }
 
+// signInLinkRoute is the one request a websites_sign_in token may make on
+// top of websitesTokenRoutes.
+var signInLinkRoute = struct{ method, path string }{http.MethodPost, "/api/v1/websites/sites/{id}/sign-in-link"}
+
 // websitesTokenAllowed reports whether a websites token may make the request.
 func websitesTokenAllowed(method, path string) bool {
 	segments := strings.Split(path, "/")
@@ -84,6 +93,18 @@ func websitesTokenAllowed(method, path string) bool {
 		}
 	}
 	return false
+}
+
+// scopeAllows reports whether a token of this scope may make the request.
+// An admin token may make any request that reaches here.
+func scopeAllows(scope, method, path string) bool {
+	switch scope {
+	case scopeWebsites:
+		return websitesTokenAllowed(method, path)
+	case scopeWebsitesSignIn:
+		return websitesTokenAllowed(method, path) || method == signInLinkRoute.method && routeMatches(strings.Split(signInLinkRoute.path, "/"), strings.Split(path, "/"))
+	}
+	return true
 }
 
 func routeMatches(pattern, segments []string) bool {
@@ -189,7 +210,7 @@ func (f tokenFile) validate() error {
 		if !validManagementID(t.ID) || ids[t.ID] || tokenNameProblem(t.Name) != "" || names[tokenNameKey(t.Name)] ||
 			!shownPrefixPattern.MatchString(t.Prefix) || err != nil || len(hash) != sha256.Size || hashes[t.Hash] ||
 			t.CreatedAt.IsZero() || !t.ExpiresAt.After(t.CreatedAt) || t.ExpiresAt.Sub(t.CreatedAt) > maxTokenDays*24*time.Hour ||
-			(t.LastUsedAt != nil && t.LastUsedAt.IsZero()) || (t.Scope != "" && t.Scope != scopeAdmin && t.Scope != scopeWebsites) {
+			(t.LastUsedAt != nil && t.LastUsedAt.IsZero()) || (t.Scope != "" && t.Scope != scopeAdmin && t.Scope != scopeWebsites && t.Scope != scopeWebsitesSignIn) {
 			return errors.New("invalid token record")
 		}
 		ids[t.ID], names[tokenNameKey(t.Name)], hashes[t.Hash] = true, true, true
@@ -278,19 +299,25 @@ func (m *Manager) bearerLimiters(r *http.Request) (global, peer *rate.Limiter) {
 	return m.remoteBearerLimiter, m.remoteBearerBuckets[binary.BigEndian.Uint16(mac.Sum(nil))%remoteLoginBuckets]
 }
 
+// scopeWords names a restricted scope as the panel's token screen does.
+var scopeWords = map[string]string{
+	scopeWebsites:       "Websites only, which covers what the WHMCS module does",
+	scopeWebsitesSignIn: "Websites and client sign-in, which covers what the WHMCS module does and signing a website's customer in",
+}
+
 // authorizeToken admits a request that carries an Authorization header. Every
 // wrong, expired or revoked token gets the same answer, so a response does not
 // reveal whether a token ever existed.
-func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (string, bool) {
+func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (Principal, bool) {
 	if _, err := r.Cookie(cookieName); err == nil {
 		WriteError(w, 400, "invalid_request", "The request carried both an API token and a panel session cookie. Send only the token: remove the cookie from the API client.")
-		return "", false
+		return Principal{}, false
 	}
 	// Remote already requires TLS. This keeps tokens off any plain-HTTP
 	// listener other than loopback, should one ever be added.
 	if !localRequest(r) && r.TLS == nil {
 		WriteError(w, 403, "https_required", "API tokens work only over HTTPS or on the server itself. Use the panel's https:// address.")
-		return "", false
+		return Principal{}, false
 	}
 	m.tokenMu.Lock()
 	defer m.tokenMu.Unlock()
@@ -313,11 +340,12 @@ func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (string
 	// real clients.
 	if index >= 0 && now.Before(m.tokens.Tokens[index].ExpiresAt) {
 		m.recordTokenUseLocked(index, now)
-		if m.tokens.Tokens[index].scope() == scopeWebsites && !websitesTokenAllowed(r.Method, r.URL.Path) {
-			WriteError(w, 403, "token_scope", "This API token cannot use this part of the panel API: its access is Websites only, which covers what the WHMCS module does. If the program needs more, create a token with Full admin access under Security › API tokens.")
-			return "", false
+		token := m.tokens.Tokens[index]
+		if !scopeAllows(token.scope(), r.Method, r.URL.Path) {
+			WriteError(w, 403, "token_scope", "This API token cannot use this part of the panel API: its access is "+scopeWords[token.scope()]+". If the program needs more, create a token with other access under Security › API tokens: Full admin access, or Websites and client sign-in.")
+			return Principal{}, false
 		}
-		return "local-operator", true
+		return Principal{Actor: "local-operator", TokenID: token.ID}, true
 	}
 	global, peer := m.bearerLimiters(r)
 	if (peer != nil && peer.Tokens() < 1) || global.Tokens() < 1 {
@@ -327,7 +355,7 @@ func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (string
 		}
 		w.Header().Set("Retry-After", retry)
 		WriteError(w, 429, "rate_limited", "Too many requests with a wrong API token. Wait a minute, check the token in the API client, and try again.")
-		return "", false
+		return Principal{}, false
 	}
 	global.Allow()
 	if peer != nil {
@@ -335,7 +363,7 @@ func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (string
 	}
 	w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 	WriteError(w, 401, "invalid_token", "The API token was not accepted. It may be mistyped, expired or revoked. Create a new token under Security, API tokens, and put it in the API client.")
-	return "", false
+	return Principal{}, false
 }
 
 // recordTokenUseLocked saves the last-used time, at most once a minute per
@@ -431,8 +459,8 @@ func (m *Manager) createToken(w http.ResponseWriter, r *http.Request) {
 	if input.Scope != nil {
 		scope = *input.Scope
 	}
-	if scope != scopeAdmin && scope != scopeWebsites {
-		WriteError(w, 422, "invalid_scope", "Choose the token's access: websites (Websites only, for WHMCS) or admin (Full admin access).")
+	if scope != scopeAdmin && scope != scopeWebsites && scope != scopeWebsitesSignIn {
+		WriteError(w, 422, "invalid_scope", "Choose the token's access: websites (Websites only, for WHMCS), websites_sign_in (Websites and client sign-in, for WHMCS) or admin (Full admin access).")
 		return
 	}
 	secret, err := randomToken()

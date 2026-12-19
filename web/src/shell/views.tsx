@@ -39,6 +39,7 @@ const FilesSitePicker = lazy(() => import("@/SiteFiles").then((m) => ({ default:
 const Customers = lazy(() => import("@/Customers").then((m) => ({ default: m.Customers })));
 const CustomerAccount = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerAccount })));
 const Email = lazy(() => import("@/Email").then((m) => ({ default: m.Email })));
+const CustomerSignIn = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerSignIn })));
 const CustomerSetup = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerSetup })));
 
 export function LoadingState({ label }: { label: string }) {
@@ -194,6 +195,11 @@ export function AccountView() {
 // Where a customer's setup link lands; the secret is in the address's #.
 export function CustomerSetupView() {
   return <CustomerSetup />;
+}
+
+// Where a link from the hosting control panel lands; the secret is in the address's #.
+export function CustomerSignInView() {
+  return <CustomerSignIn />;
 }
 
 export function ApiTokensView() {

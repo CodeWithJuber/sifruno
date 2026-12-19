@@ -29,6 +29,7 @@ const FIELDS = [
     'php' => ['php_version' => false, 'expected_revision' => true],
     'disk' => ['quota_mib' => true, 'expected_revision' => true],
     'delete' => ['confirm_domain' => false, 'expected_revision' => true],
+    'sign-in-link' => [],
 ];
 
 $stateFile = (string) getenv('SIFRUNO_MOCK_STATE');
@@ -105,7 +106,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
     }
     if ($path === '/api/v1/websites/wordpress') {
         $route = 'wordpress';
-    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|php|disk|delete)$#', $path, $m) === 1) {
+    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|php|disk|delete|sign-in-link)$#', $path, $m) === 1) {
         $route = $m[1];
     } else {
         return [405, ['Allow: GET, HEAD'], ''];
@@ -120,6 +121,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
         'php' => setPhp($state, $path, $in),
         'disk' => setDisk($state, $path, $in),
         'delete' => deleteSite($state, $path, $in),
+        'sign-in-link' => signInLink($state, $path),
     };
 }
 
@@ -418,6 +420,32 @@ function website(array $site): array
     ];
 }
 
+/**
+ * The sign-in link route. The runner's "sign_in" setting picks the answer:
+ * "scope" is a plain websites token (403 token_scope), "none" and "several"
+ * are the 409s, anything else makes a link.
+ */
+function signInLink(array &$state, string $path): array
+{
+    $id = explode('/', $path)[5];
+    $mode = $state['sign_in'] ?? 'ok';
+    if ($mode === 'scope') {
+        return operatorError(403, 'token_scope', 'This API token cannot use this part of the panel API: its access is Websites only.');
+    }
+    if (!isset($state['sites'][$id])) {
+        return humaError(404, WEBSITE_NOT_FOUND);
+    }
+    if ($mode === 'none') {
+        return humaError(409, 'This website has no customer login to sign in as. Create a customer login for this website under Customers, then try again.');
+    }
+    if ($mode === 'several') {
+        return humaError(409, 'More than one customer login has this website, so the panel cannot choose one. Remove the extra logins under Customers, then try again.');
+    }
+    $secret = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    $state['links'][] = $secret;
+    return [201, ['Content-Type: application/json'], json_encode(['url' => 'https://panel.example.test/sign-in#' . $secret, 'expires_at' => gmdate('Y-m-d\\TH:i:s\\Z', time() + 60)], JSON_UNESCAPED_SLASHES)];
+}
+
 function json200(array $value): array
 {
     return [200, ['Content-Type: application/json'], json_encode($value, JSON_UNESCAPED_SLASHES)];
@@ -439,5 +467,5 @@ function humaError(int $status, string $detail): array
 
 function statusText(int $status): string
 {
-    return [400 => 'Bad Request', 401 => 'Unauthorized', 404 => 'Not Found', 409 => 'Conflict', 413 => 'Request Entity Too Large', 415 => 'Unsupported Media Type', 422 => 'Unprocessable Entity'][$status] ?? 'Error';
+    return [400 => 'Bad Request', 401 => 'Unauthorized', 403 => 'Forbidden', 404 => 'Not Found', 409 => 'Conflict', 413 => 'Request Entity Too Large', 415 => 'Unsupported Media Type', 422 => 'Unprocessable Entity'][$status] ?? 'Error';
 }

@@ -90,6 +90,11 @@ export const beginCustomerSetup = (token: string) =>
 export const finishCustomerSetup = (token: string, password: string, totp_code: string) =>
   request("/api/v1/session/customer-setup/finish", validSession, { method: "POST", body: { token, password, totp_code } });
 
+// A one-time link from the hosting control panel signs in the customer who
+// owns the website it was made for. It works once, for a minute.
+export const finishSignInLink = (token: string) =>
+  request("/api/v1/session/sign-in-link/finish", validSession, { method: "POST", body: { token } });
+
 // View as customer: the admin's own session takes the customer's access
 // until it goes back.
 export const viewAsCustomer = (csrf: string, username: string) =>

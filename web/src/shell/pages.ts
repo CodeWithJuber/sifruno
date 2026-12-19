@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "email" | "account" | "setup" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "updates" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "updates" | "tour";
 
 export interface Page {
   id: PageId;
@@ -121,6 +121,8 @@ export const pages: readonly Page[] = [
   { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "Your password, authenticator app and passkeys.", customerSubtitle: "Your password, authenticator app, passkeys and where you are signed in.", icon: UserRound, testId: "nav-account", audience: "private", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
   // Where a customer lands from its setup link. It needs no session.
   { id: "setup", path: "/setup", label: "Set up your login", title: "Set up your login", subtitle: "Choose a password and connect an authenticator app.", icon: ShieldCheck, testId: "nav-setup", audience: "private", pattern: /^\/setup$/ },
+  // Where the hosting control panel sends a customer; the one-time link is in the #.
+  { id: "sign-in", path: "/sign-in", label: "Signing in", title: "Signing you in", subtitle: "Opening your website from the control panel.", icon: ShieldCheck, testId: "nav-sign-in", audience: "private", pattern: /^\/sign-in$/ },
 ];
 
 export const serverTabs: readonly PageId[] = ["server", "storage", "network"];
@@ -138,7 +140,7 @@ export function pageById(id: PageId): Page {
 export type MenuRole = "admin" | "customer";
 
 export function customerPage(p: Page): boolean {
-  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.path.startsWith("/websites/sites/");
+  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.id === "sign-in" || p.path.startsWith("/websites/sites/");
 }
 
 export function visiblePages(publicPreview: boolean, role: MenuRole = "admin"): Page[] {

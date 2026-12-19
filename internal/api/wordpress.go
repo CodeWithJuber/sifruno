@@ -83,6 +83,8 @@ var wizardFields = map[string][]wizardField{
 	"redirect-add":    {{name: "from"}, {name: "to"}, {name: "status", whole: true}, {name: "expected_revision", whole: true}},
 	"redirect-remove": {{name: "from"}, {name: "expected_revision", whole: true}},
 	"always-https":    {{name: "always_https", flag: true}, {name: "expected_revision", whole: true}},
+	// A one-time sign-in link for the website's customer (website_sign_in.go).
+	"sign-in-link": {},
 	// Move a website here (migrations.go).
 	"migration-source":        {{name: "host"}, {name: "port", whole: true}, {name: "via"}},
 	"migration-install-key":   {{name: "password"}, {name: "private_key"}, {name: "passphrase"}},

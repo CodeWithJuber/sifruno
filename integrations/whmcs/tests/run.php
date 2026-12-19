@@ -528,6 +528,64 @@ foreach ([8, 9, 10, 11, 12] as $id) {
     unset(SifrunoTestWHMCS::$services[$id]);
 }
 
+echo "## ServiceSingleSignOn\n";
+$owned(20, $otherAccount);
+$setMode = static function (string $mode): void {
+    mockState(static function (array $s) use ($mode): array {
+        $s['sign_in'] = $mode;
+        return $s;
+    });
+};
+$mark = count(mockState()['requests']);
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+$sent = array_values(array_filter(received($mark), static fn (array $q): bool => str_ends_with($q['path'], '/sign-in-link')));
+check('it asks the panel for the link of the website this service saved, with an empty JSON object', count($sent) === 1 && $sent[0]['method'] === 'POST' && $sent[0]['path'] === "/api/v1/websites/sites/$otherAccount/sign-in-link" && $sent[0]['status'] === 201 && $sent[0]['body'] === [] );
+$links = mockState()['links'] ?? [];
+$minted = $links === [] ? '' : end($links);
+check('it returns success with the panel\'s link as redirectTo', ($r['success'] ?? false) === true && ($r['redirectTo'] ?? '') === 'https://panel.example.test/sign-in#' . $minted && $minted !== '', json_encode(array_keys($r)));
+$signInLogs = array_filter(SifrunoTestWHMCS::$logs, static fn (array $l): bool => str_contains((string) $l['request'], '/sign-in-link'));
+$logged = json_encode(array_map(static function (array $l): array {
+    return ['request' => $l['request'], 'response' => $l['response'], 'processed' => $l['processed']];
+}, $signInLogs), JSON_UNESCAPED_SLASHES);
+check('the link\'s secret is on the log\'s replace list and is not in what is logged', $signInLogs !== [] && $minted !== '' && !str_contains($logged, $minted)
+    && array_filter($signInLogs, static fn (array $l): bool => in_array($minted, $l['replace'], true)) !== [], $logged);
+$setMode('none');
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+check('no customer login: success is false and the panel\'s words say what to do', ($r['success'] ?? true) === false && str_contains($r['errorMsg'] ?? '', 'Create a customer login for this website under Customers, then try again.'), json_encode($r));
+$setMode('several');
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+check('several customer logins: success is false and the panel\'s words say what to do', ($r['success'] ?? true) === false && str_contains($r['errorMsg'] ?? '', 'More than one customer login'), json_encode($r));
+$setMode('scope');
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+check('a token without sign-in access: errorMsg says to make a "Websites and client sign-in" token under Security > API tokens', ($r['success'] ?? true) === false && str_contains($r['errorMsg'] ?? '', 'Websites and client sign-in') && str_contains($r['errorMsg'] ?? '', 'Security > API tokens') && !isset($r['redirectTo']), json_encode($r));
+$setMode('ok');
+$r = sifruno_ServiceSingleSignOn($params(21, 'nowhere.example.com'));
+check('a service with no saved website sends nothing to the panel', ($r['success'] ?? true) === false && str_contains($r['errorMsg'] ?? '', 'no website saved yet'), json_encode($r));
+foreach ([$r['errorMsg'] ?? ''] as $text) {
+    $messages[] = $text;
+}
+
+// Refusals: nothing may reach the panel's sign-in link route.
+$refused = static function (string $name, array $r, string $needle) use (&$messages): void {
+    $messages[] = $r['errorMsg'] ?? '';
+    check($name, ($r['success'] ?? true) === false && !isset($r['redirectTo']) && str_contains($r['errorMsg'] ?? '', $needle), json_encode($r));
+};
+$linksBefore = count(mockState()['links'] ?? []);
+SifrunoTestWHMCS::service(20)->domainstatus = 'Suspended';
+$refused('a suspended service is refused and told to contact support', sifruno_ServiceSingleSignOn($params(20, 'other.example.com')), 'is not active');
+SifrunoTestWHMCS::service(20)->domainstatus = 'Active';
+$owned(22, $otherAccount);
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+$refused('an account ID saved on two services is refused, and the client is not told which', $r, 'Contact support');
+$note = array_filter(SifrunoTestWHMCS::$logs, static fn (array $l): bool => str_contains((string) $l['processed'], 'is saved on service'));
+check('the module log names the clash for the admin', $note !== [] && !str_contains($r['errorMsg'] ?? '', 'service 22'));
+SifrunoTestWHMCS::service(22)->domainstatus = 'Terminated';
+$refused('a domain that is not the panel\'s website domain is refused', sifruno_ServiceSingleSignOn($params(20, 'different.example.com')), 'Contact support');
+check('none of the refusals made a link', count(mockState()['links'] ?? []) === $linksBefore);
+$r = sifruno_ServiceSingleSignOn($params(20, 'other.example.com'));
+check('an active service with a unique account ID and the matching domain still gets a link', ($r['success'] ?? false) === true && str_starts_with($r['redirectTo'] ?? '', 'https://panel.example.test/sign-in#'), json_encode(array_keys($r)));
+unset(SifrunoTestWHMCS::$services[20], SifrunoTestWHMCS::$services[21], SifrunoTestWHMCS::$services[22]);
+
 echo "## The mock enforces the panel's strict JSON\n";
 $account = siteFor('slow-news.example.com')['account_id'];
 [$status, $problem] = raw($httpPort, $token, "/api/v1/websites/sites/$account/state", 'application/json', '{"state":"active","expected_revision":1,"extra":"x"}');
@@ -547,6 +605,9 @@ foreach (SifrunoTestWHMCS::$services as $id => $s) {
     if ($s->password !== '') {
         $secrets["service $id's password"] = $s->password;
     }
+}
+foreach (mockState()['links'] ?? [] as $i => $link) {
+    $secrets['sign-in link secret ' . $i] = $link;
 }
 foreach (mockState()['requests'] as $request) {
     if (isset($request['body']['admin_password'])) {

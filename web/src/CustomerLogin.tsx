@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Check, CircleAlert, CircleCheck, Copy, ExternalLink, Eye, EyeOff, FingerprintPattern, Globe, KeyRound, LoaderCircle, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -13,8 +13,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AuthenticatorQr } from "@/components/qr-code";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { AuthError, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, groupedSecret, listPasskeys, removePasskey } from "@/lib/auth-api";
-import type { CustomerSetupSecret, Passkey, PasskeyList, SetupSecret } from "@/lib/auth-api";
+import { AuthError, currentSession, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, finishSignInLink, groupedSecret, listPasskeys, removePasskey } from "@/lib/auth-api";
+import type { AuthSession, CustomerSetupSecret, Passkey, PasskeyList, SetupSecret } from "@/lib/auth-api";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { creationOptions, credentialJSON, passkeyBrowserProblem, passkeySupport, signalAccepted, signalUnknown } from "@/lib/passkey";
 import type { PasskeySupport } from "@/lib/passkey";
@@ -22,7 +22,7 @@ import { linkSecret } from "@/lib/customers-api";
 import { listWebsites } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, serverWordsForCustomer } from "@/lib/your-host";
 import { ownSessionsMode } from "@/lib/own-sessions";
-import { alreadySetUp, bookmarkLine, copyOutcome, eachTimeNeeds, eachTimeTitle, lostLine, lostTitle, loginOffWords, missingLinkNext, nextTimeTitle, passkeyLine, setupRefusal, signInAddress, toAccount, toWebsites, welcomeHeading, welcomeWho, keepWelcome, keptWelcome, forgetWelcome } from "@/lib/setup-welcome";
+import { alreadySetUp, bookmarkLine, copyOutcome, eachTimeNeeds, eachTimeTitle, lostLine, lostTitle, loginOffWords, missingLinkNext, nextTimeTitle, passkeyLine, setupRefusal, signInAddress, signInLinkRefusal, signInLinkStep, signedInAs, toAccount, toWebsites, welcomeHeading, welcomeWho, keepWelcome, keptWelcome, forgetWelcome } from "@/lib/setup-welcome";
 import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
 import { OwnSessions, SessionsLine } from "@/account/own-sessions";
@@ -300,6 +300,84 @@ export function CustomerSetup() {
         </Button>
       </FieldGroup>
     </form>}
+  </section>;
+}
+
+// The link works once, so a second run of the effect (React's development
+// double mount) must share the first request, not spend a new one.
+const signingIn = new Map<string, ReturnType<typeof finishSignInLink>>();
+
+// Where a link from the hosting control panel lands; the secret is in the
+// address's #. With nobody signed in it signs the customer in and opens the
+// website's page. With a session already, it asks first: the link replaces
+// that session, and anyone can be sent a link.
+export function CustomerSignIn() {
+  const shell = useShell();
+  const navigate = useNavigate();
+  const hostName = useHostName();
+  const [token] = useState(() => linkSecret(window.location.hash));
+  const [stopped, setStopped] = useState<Problem>();
+  const [current, setCurrent] = useState<AuthSession>();
+  const [go, setGo] = useState(false);
+
+  // The secret has been read: take it out of the address bar and history,
+  // before anything else, whatever is chosen next.
+  useEffect(() => {
+    if (window.location.hash) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  }, []);
+  // Ask the server who is signed in; the shell may not have checked yet.
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    currentSession().then((session) => {
+      if (!live) return;
+      if (signInLinkStep(true, session) === "ask" && session) setCurrent(session);
+      else setGo(true);
+    }, (error: unknown) => {
+      if (live) setStopped(error instanceof AuthError ? signInLinkRefusal(error.status, error.code, error.message, hostName) : signInLinkRefusal(0, "connection_failed", "The panel could not check who is signed in.", hostName));
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+  useEffect(() => {
+    if (!token || !go) return;
+    let live = true;
+    const attempt = signingIn.get(token) ?? finishSignInLink(token);
+    signingIn.set(token, attempt);
+    attempt.then(async (session) => {
+      if (!live) return;
+      // The session cookie is set already, so the list can be read before
+      // the shell switches to the signed-in view.
+      const sites = await listWebsites().catch(() => []);
+      const only = sites.length === 1 ? sites[0] : undefined;
+      void navigate(only ? { to: "/websites/sites/$accountId", params: { accountId: only.account_id } } : { to: "/websites" });
+      shell.setSession(session);
+    }, (error: unknown) => {
+      if (live) setStopped(error instanceof AuthError ? signInLinkRefusal(error.status, error.code, error.message, hostName) : signInLinkRefusal(0, "", "Something unexpected went wrong in the panel.", hostName));
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, go]);
+
+  const problem = stopped ?? (signInLinkStep(Boolean(token), undefined) === "missing" ? signInLinkRefusal(0, "sign_in_link_invalid", "This page needs the whole sign-in link. The address has no code after the # sign.", hostName) : undefined);
+  const asking = current && !go && !problem;
+  return <section className={card} aria-labelledby="sign-in-link-heading" data-testid="sign-in-link">
+    <h2 id="sign-in-link-heading" className="outline-none">{problem ? "Could not sign you in" : asking ? "Switch to the client's website?" : "Opening your website…"}</h2>
+    {problem
+      ? <ProblemAlert problem={problem} testId="sign-in-link-problem"><Link to="/" className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="sign-in-link-go">Go to sign-in</Link></ProblemAlert>
+      : asking
+        ? <>
+          <Alert variant="warning" data-testid="sign-in-link-ask">
+            <UserRound aria-hidden="true" />
+            <AlertTitle>You are signed in as <bdi translate="no">{signedInAs(current)}</bdi></AlertTitle>
+            <AlertDescription>Opening this link signs you out and opens a client's website instead.</AlertDescription>
+          </Alert>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setGo(true)} data-testid="sign-in-link-continue">Continue</Button>
+            <Button variant="outline" onClick={() => void navigate({ to: "/" })} data-testid="sign-in-link-stay">Stay signed in as <bdi translate="no">{signedInAs(current)}</bdi></Button>
+          </div>
+        </>
+        : <div className="flex flex-col gap-3" aria-busy="true"><span className="sr-only">Signing you in…</span><Skeleton className="h-10 w-full" /></div>}
   </section>;
 }
 

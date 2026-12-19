@@ -4,6 +4,12 @@
 
 ### Added
 
+- Client-area sign-in from WHMCS: "Login to Panel" signs a website's
+  customer in to the panel with a one-time link (one use, 60 seconds). It
+  needs one customer login for the website, and an API token with the new
+  "Websites and client sign-in" access, which can open those customers'
+  websites with their full access; Websites only tokens are refused.
+
 - The WHMCS module changes a service's package: it sets the new
   product's PHP version and then its disk limit on the panel. It refuses
   a smaller disk limit before sending anything, and a blank disk limit

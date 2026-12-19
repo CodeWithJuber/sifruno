@@ -30,6 +30,7 @@ const panel = "rounded-lg border border-border bg-card";
 
 const scopeHints: Record<TokenScope, string> = {
   websites: "Lists, creates, suspends, resumes, resizes and removes websites, and changes their PHP version. Nothing else.",
+  websites_sign_in: "Everything Websites only can do, and it can open any of these customers' websites with that customer's full access: files, databases and phpMyAdmin included. Only give it to a WHMCS you trust.",
   admin: "Everything an admin can do through the API, including backups, files and databases. Use it only where Websites only is not enough.",
 };
 
@@ -129,8 +130,8 @@ function NewTokenForm({ names, create, onCreated, onCancel }: { names: readonly 
         {tokenScopes.map((choice) => <Field key={choice} orientation="horizontal" className="items-start">
           <RadioGroupItem value={choice} id={`token-scope-${choice}`} aria-describedby={`token-scope-${choice}-hint`} className="mt-0.5" data-testid={`token-scope-${choice}`} />
           <FieldContent>
-            <FieldLabel htmlFor={`token-scope-${choice}`}>{choice === "websites" ? `${scopeLabels.websites} — for WHMCS` : scopeLabels.admin}</FieldLabel>
-            <FieldDescription id={`token-scope-${choice}-hint`} className="text-start">{choice === "admin" ? <span className="text-warning">{scopeHints.admin}</span> : scopeHints.websites}</FieldDescription>
+            <FieldLabel htmlFor={`token-scope-${choice}`}>{choice === "websites" ? `${scopeLabels.websites} — for WHMCS` : choice === "websites_sign_in" ? `${scopeLabels.websites_sign_in} (for WHMCS)` : scopeLabels.admin}</FieldLabel>
+            <FieldDescription id={`token-scope-${choice}-hint`} className="text-start">{choice === "websites" ? scopeHints.websites : <span className="text-warning">{scopeHints[choice]}</span>}</FieldDescription>
           </FieldContent>
         </Field>)}
       </RadioGroup>
@@ -286,7 +287,7 @@ export function ApiTokens() {
       </div>
       <details className="text-sm">
         <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What a token can do</summary>
-        <div className="mt-2 text-muted-foreground">A program such as your billing system uses it to reach the panel API. A Websites only token can list, create, suspend, resume, resize and remove websites, which is what the WHMCS module needs. A Full admin access token can do what an admin can through the API. No token can sign in, see sessions or manage tokens. Send it only over HTTPS or on this server.</div>
+        <div className="mt-2 text-muted-foreground">A program such as your billing system uses it to reach the panel API. A Websites only token can list, create, suspend, resume, resize and remove websites, which is what the WHMCS module needs. A Full admin access token can do what an admin can through the API. A Websites and client sign-in token can also open a customer's website with that customer's full access. No token can sign in, see sessions or manage tokens. Send it only over HTTPS or on this server.</div>
       </details>
       {full && <Alert variant="warning" data-testid="tokens-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel keeps at most {list?.capacity} tokens</AlertTitle><AlertDescription>Revoke one you no longer use to make another.</AlertDescription></Alert>}
       {notice && <Alert variant="success" role="status" data-testid="tokens-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}

@@ -12,6 +12,19 @@
   permissions are kept without setuid, setgid or sticky bits. If a copy
   cannot finish (a full disk, the quota, a limit), nothing is left behind.
 
+### Fixed
+
+- The file manager's helper, not only the panel, now refuses to write,
+  upload, make a folder, delete, change permissions or rename in a
+  website's `.lsns` folder (OpenLiteSpeed's working folder), and to move
+  anything into it. Listing, reading and downloading it still work.
+
+- On a filesystem that cannot rename without the risk of replacing a file,
+  Rename, Move, Compress, Copy and Extract into a new folder now stop and
+  say so, and an extract into an existing folder counts those files as not
+  placed. Before, the helper checked the name and then renamed, which could
+  replace a file another process made in between. Nothing is replaced.
+
 ## [0.4.0] - 2026-12-13
 
 This is a Phase 1 test release. Before hosting paying customers, the

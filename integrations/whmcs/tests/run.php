@@ -301,6 +301,45 @@ $r = sifruno_SuspendAccount($params(3, 'shop.example.com'));
 $messages[] = $r;
 check('nor suspend it', str_contains($r, 'does not record which website on the panel is its own') && siteFor('shop.example.com')['state'] === 'active', $r);
 
+echo "## ChangePackage\n";
+$site = siteFor('shop.example.com');
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.4', 'configoption2' => '2048']));
+$messages[] = $r;
+$posts = array_values(array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST'));
+$changed = siteFor('shop.example.com');
+check('ChangePackage applies the new PHP version and disk limit', $r === 'success' && $changed['php_version'] === '8.4' && ($changed['quota_mib'] ?? 0) === 2048, $r);
+check('with one php POST then one disk POST, each with the revision before it',
+    array_column($posts, 'status') === [200, 200]
+    && str_ends_with($posts[0]['path'], '/php') && ($posts[0]['body'] ?? []) === ['php_version' => '8.4', 'expected_revision' => $site['revision']]
+    && str_ends_with($posts[1]['path'], '/disk') && ($posts[1]['body'] ?? []) === ['quota_mib' => 2048, 'expected_revision' => $site['revision'] + 1],
+    json_encode($posts));
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.4', 'configoption2' => '2048']));
+$messages[] = $r;
+check('the same package again changes nothing and sends no POST', $r === 'success' && array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST') === [], $r);
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.1', 'configoption2' => '1024']));
+$messages[] = $r;
+check('a smaller disk limit is refused before anything is sent, PHP included',
+    str_contains($r, 'cannot shrink a quota') && array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST') === []
+    && siteFor('shop.example.com')['php_version'] === '8.4', $r);
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '9.9', 'configoption2' => '4096']));
+$messages[] = $r;
+check('a PHP version the product cannot offer is refused before anything is sent',
+    str_contains($r, 'PHP version setting is not 8.1, 8.2, 8.3 or 8.4') && received($mark) === [], $r);
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption2' => '']));
+$messages[] = $r;
+$posts = array_values(array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST'));
+check('a blank disk limit changes PHP only and leaves the raised quota alone',
+    $r === 'success' && count($posts) === 1 && str_ends_with($posts[0]['path'], '/php')
+    && siteFor('shop.example.com')['php_version'] === '8.2' && (siteFor('shop.example.com')['quota_mib'] ?? 0) === 2048, $r);
+$fields = sifruno_AdminServicesTabFields($params(1, 'shop.example.com'));
+$messages[] = implode("\n", $fields);
+check('the admin tab shows the disk quota', ($fields['Disk quota'] ?? '') === '2048 MiB', json_encode($fields));
+
 echo "## TerminateAccount\n";
 $mark = count(mockState()['requests']);
 $site = siteFor('shop.example.com');

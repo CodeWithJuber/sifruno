@@ -70,6 +70,18 @@ func TestLoopbackReadsNeedSignIn(t *testing.T) {
 	}
 }
 
+// The gate reads the raw path and the mux cleans it afterwards, so a path
+// that only cleans to a reading must still never hand one out unsigned.
+func TestLoopbackReadsPathVariantsNeedSignIn(t *testing.T) {
+	f, _, _, _, _ := domainsFixture(t)
+	for _, path := range []string{"//api/v1/server", "/api//v1/server", "/api/v1/session/../server", "/api/v1/session/%2e%2e/server", "/api/v1/server/", "/api/v1/sessionX", "/API/v1/server", "/./api/v1/server"} {
+		w := websiteRequest(f.handler, "GET", path, nil, nil, "")
+		if w.Code == 200 && !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("GET %s without a session served %s: %s", path, w.Header().Get("Content-Type"), w.Body.String())
+		}
+	}
+}
+
 // Without a session the way in still works on loopback: the panel page and
 // its assets, the sign-in check, first-run setup status and sign-in itself.
 // The WHM paths keep their own answer.

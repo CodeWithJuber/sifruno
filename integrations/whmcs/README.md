@@ -24,7 +24,7 @@ The module calls the panel's API over HTTPS with an API token. It uses PHP's own
 ## Install
 
 1. Copy the `modules/servers/sifruno` folder into the `modules/servers` folder of your WHMCS installation, so that WHMCS has `modules/servers/sifruno/sifruno.php`.
-2. In the panel, open Security › API tokens and create a token named, for example, "WHMCS". It is shown once; copy it. Tokens last 90 days unless you choose up to 365, so note the date and replace it before then.
+2. In the panel, open Security › API tokens and create a token named, for example, "WHMCS", with the access **Websites only — for WHMCS** (the preselected choice). It is shown once; copy it. Tokens last 90 days unless you choose up to 365, so note the date and replace it before then.
 3. If the panel uses its own self-signed certificate (the default), copy `/var/lib/sifpanel/state/tls/panel-cert.pem` from the panel server to the WHMCS server, for example to `/etc/whmcs/sifruno-panel.pem`, readable by the user PHP runs as. The panel makes a new certificate when its host names change or 30 days before this one expires; copy it again then. With a certificate from a public authority (`--tls-cert`), skip this step.
 4. In WHMCS, open System Settings › Servers › Add New Server:
    - Module: Sifruno.
@@ -66,7 +66,7 @@ Every call to the panel goes to WHMCS's module log (System Logs › Module Log, 
 
 Certificates are always verified, and the module only speaks HTTPS. There is no setting to turn verification off.
 
-The token can do everything an admin can do in the panel's API, except sign in and manage tokens; the panel has no token scopes yet. Keep it only in the server's Password field. To stop WHMCS using it, revoke it in Security › API tokens.
+Create a "Websites only" token for WHMCS. It can make only the calls this module makes: list and read websites, read a creation job, create a WordPress website, and suspend, resume, change PHP, resize or delete a website. The panel refuses everything else with 403, so a token taken from WHMCS cannot reach backups, files, databases, customers or the rest of the panel. A "Full admin access" token also works, but can do everything an admin can do in the API except sign in and manage tokens. Keep the token only in the server's Password field. To stop WHMCS using it, revoke it in Security › API tokens.
 
 ## When something fails
 

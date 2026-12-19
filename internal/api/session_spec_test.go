@@ -9,7 +9,7 @@ import (
 
 func TestOpenAPIDiscoversNativeSessionAndWebsiteAdmission(t *testing.T) {
 	f := websiteFixture(t)
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, f)
 	if w.Code != 200 || strings.Contains(w.Body.String(), f.key) {
 		t.Fatal("OpenAPI missing or exposing fixture credential")
 	}

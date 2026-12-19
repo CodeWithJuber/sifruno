@@ -7,7 +7,7 @@ import (
 
 func TestBackupScheduleSpecUsesExactNativeContract(t *testing.T) {
 	f := websiteFixture(t)
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, f)
 	if w.Code != 200 {
 		t.Fatal("OpenAPI unavailable")
 	}

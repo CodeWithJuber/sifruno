@@ -33,7 +33,7 @@ func TestWebPreviewAdmissionAndMetadata(t *testing.T) {
 	if w := websiteRequest(f.handler, "GET", webPreviewPath, nil, nil, ""); w.Code != 401 || s.calls != 0 {
 		t.Fatal("unauthorized preview contacted broker")
 	}
-	cookie, _ := websiteSignIn(t, f)
+	cookie, csrf := websiteSignIn(t, f)
 	for _, tc := range []struct {
 		name, method, path string
 		body               any
@@ -47,7 +47,7 @@ func TestWebPreviewAdmissionAndMetadata(t *testing.T) {
 		{"post", "POST", webPreviewPath, nil, 405},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := websiteRequest(f.handler, tc.method, tc.path, tc.body, cookie, "")
+			w := websiteRequest(f.handler, tc.method, tc.path, tc.body, cookie, csrf)
 			if w.Code != tc.code || s.calls != 0 {
 				t.Fatalf("status=%d calls=%d", w.Code, s.calls)
 			}
@@ -156,7 +156,7 @@ func TestWebPreviewWithholdsRevokedCancelledAndFailedResults(t *testing.T) {
 }
 
 func TestWebPreviewOpenAPI(t *testing.T) {
-	w := websiteRequest(New(Options{AllowedOrigins: []string{"http://127.0.0.1:8080"}}), "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, websiteFixture(t))
 	if w.Code != http.StatusOK {
 		t.Fatalf("OpenAPI status %d", w.Code)
 	}

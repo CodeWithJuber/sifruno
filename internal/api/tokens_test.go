@@ -176,7 +176,7 @@ func TestAPITokenThroughThePanelAPI(t *testing.T) {
 
 func TestOpenAPIDescribesAPITokens(t *testing.T) {
 	f := websiteFixture(t)
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, f)
 	var spec struct {
 		Paths      map[string]map[string]json.RawMessage
 		Components struct {
@@ -205,5 +205,51 @@ func TestOpenAPIDescribesAPITokens(t *testing.T) {
 	}
 	if _, ok := spec.Components.Schemas["OperatorAPIToken"].Properties["token"]; ok {
 		t.Fatal("the listed token must not carry the token")
+	}
+	for _, name := range []string{"OperatorAPIToken", "OperatorAPITokenCreated", "OperatorAPITokenCreate"} {
+		scope := spec.Components.Schemas[name].Properties["scope"]
+		if enum, _ := scope["enum"].([]any); len(enum) != 2 || enum[0] != "admin" || enum[1] != "websites" || scope["default"] != "admin" {
+			t.Fatalf("%s does not describe the token scope: %v", name, scope)
+		}
+	}
+}
+
+// A websites token reaches the WHMCS module's calls through the real router
+// and nothing else; the operator package tests the allow-list in full.
+func TestWebsitesTokenThroughThePanelAPI(t *testing.T) {
+	f := websiteFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	w := websiteRequest(f.handler, "POST", "/api/v1/session/tokens", map[string]any{"name": "WHMCS", "scope": "websites"}, cookie, csrf)
+	var created operator.CreatedToken
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &created) != nil || created.Scope != "websites" {
+		t.Fatalf("create websites token: %d %s", w.Code, w.Body.String())
+	}
+	// Admitted: the handler answers (503 here, as this fixture has no
+	// account service), not the token check.
+	if w := clientRequest(f.handler, false, "GET", "/api/v1/websites/sites", created.Token, nil); w.Code == 401 || w.Code == 403 {
+		t.Fatalf("GET /api/v1/websites/sites: %d %s", w.Code, w.Body.String())
+	}
+	account := strings.Repeat("a", 32)
+	remote := operator.Remote(f.handler, []string{"panel.example.test"})
+	for _, network := range []bool{false, true} {
+		h := f.handler
+		if network {
+			h = remote
+		}
+		routes := []struct{ method, path string }{
+			{"GET", "/api/v1/sites"},
+			{"GET", "/api/v1/websites/sites/" + account + "/backups"}, {"GET", "/api/v1/websites/jobs"},
+			{"POST", "/api/v1/websites/sites/" + account + "/php-settings"},
+		}
+		if network {
+			// Loopback serves these without a session or token at all.
+			routes = append(routes, struct{ method, path string }{"GET", "/api/v1/server"}, struct{ method, path string }{"GET", "/openapi.json"})
+		}
+		for _, route := range routes {
+			w := clientRequest(h, network, route.method, route.path, created.Token, map[string]any{})
+			if w.Code != 403 || problemError(t, w) != "token_scope" {
+				t.Fatalf("network=%v %s %s: %d %s", network, route.method, route.path, w.Code, w.Body.String())
+			}
+		}
 	}
 }

@@ -98,7 +98,7 @@ func TestSiteTransferActualExportImport(t *testing.T) {
 	if err != nil || len(items) != 2 {
 		t.Fatal("import inventory not persisted")
 	}
-	w = websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w = websiteRequest(f.handler, "GET", "/openapi.json", nil, c, "")
 	var spec map[string]any
 	if json.Unmarshal(w.Body.Bytes(), &spec) != nil || !strings.Contains(w.Body.String(), "multipart/form-data") || !strings.Contains(w.Body.String(), "download-site-backup") {
 		t.Fatal("transfer spec absent")

@@ -137,9 +137,13 @@ func TestRemoteListenerAdminOnly(t *testing.T) {
 	if w := remoteRequest(remote, "POST", "/api/v1/sites", map[string]string{"name": "Remote", "domain": "remote.test"}, adminCookie, session.CSRF); w.Code != 201 && w.Code != 200 {
 		t.Fatalf("admin write over the network: %d %s", w.Code, w.Body.String())
 	}
-	// The loopback listener still works as before, with no remote marking.
-	if w := websiteRequest(f.handler, "GET", "/api/v1/server", nil, nil, ""); w.Code != 200 {
+	// The loopback listener works with no remote marking, and its readings
+	// need a session too (loopback_reads_test.go).
+	if w := websiteRequest(f.handler, "GET", "/api/v1/server", nil, adminCookie, ""); w.Code != 200 {
 		t.Fatalf("loopback reading: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "GET", "/api/v1/server", nil, nil, ""); w.Code != 401 {
+		t.Fatalf("loopback reading without a session: %d", w.Code)
 	}
 }
 

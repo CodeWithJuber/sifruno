@@ -545,6 +545,7 @@ func TestWebsiteFilesExplainTheAccountService(t *testing.T) {
 		hostaccounts.ErrRecovery:                 {503, filesNeedsCheck, mkdir},
 		hostaccounts.ErrUnavailable:              {503, filesNotAnswered, mkdir},
 		&hostaccounts.FileError{Code: "quota"}:   {507, fileErrorText[sitefiles.ErrQuota].detail, mkdir},
+		&hostaccounts.FileError{Code: "locked"}:  {409, filesLsns, mkdir},
 		&hostaccounts.FileError{Code: "newcode"}: {503, fileErrorText[sitefiles.ErrFailed].detail, mkdir},
 		errors.Join(hostaccounts.ErrUnavailable): {503, filesReadFailed, list},
 	} {
@@ -897,6 +898,27 @@ func TestWebsiteFilesExtractWordsFitEveryCause(t *testing.T) {
 	}
 	if extractErrorText[sitefiles.ErrLocked].status != 409 || fileErrorText[sitefiles.ErrLocked].detail != filesLsns {
 		t.Error("locked is a conflict with the lock's own words")
+	}
+}
+
+// TestWebsiteFilesUnsupportedNamesBothCauses: the helper answers
+// unsupported for a move between two disks and, for a rename, extract,
+// compress or copy, where the filesystem cannot rename without the risk of
+// replacing a file; every operation shows these words.
+func TestWebsiteFilesUnsupportedNamesBothCauses(t *testing.T) {
+	text := fileErrorText[sitefiles.ErrUnsupported]
+	for _, cause := range []string{"two disks", "without the risk of replacing", "Nothing was replaced", "ask whoever runs this server"} {
+		if !strings.Contains(text.detail, cause) {
+			t.Errorf("%q does not say %q", text.detail, cause)
+		}
+	}
+	for code, words := range map[string]map[string]struct {
+		status int
+		detail string
+	}{"extract": extractErrorText, "compress": compressErrorText, "copy": copyErrorText} {
+		if _, ok := words[sitefiles.ErrUnsupported]; ok {
+			t.Errorf("%s has its own unsupported words", code)
+		}
 	}
 }
 

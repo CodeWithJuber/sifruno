@@ -2,6 +2,7 @@ package sitefiles
 
 import (
 	"bufio"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -92,6 +93,56 @@ func TestValidateTakesOnlyEachOperationsFields(t *testing.T) {
 		if err := Validate(r); err == nil {
 			t.Errorf("%+v must be refused", r)
 		}
+	}
+}
+
+// TestValidateRefusesChangesInTheLockedFolder: the helper itself refuses
+// every change to the home's LockedFolder, the folder and anything in it,
+// with errLocked (answered as locked), not only the panel. Reads stay
+// allowed, and public_html/.lsns is an ordinary name.
+func TestValidateRefusesChangesInTheLockedFolder(t *testing.T) {
+	var locked []Request
+	for _, p := range []string{LockedFolder, LockedFolder + "/tmp", LockedFolder + "/tmp/sess_1"} {
+		locked = append(locked,
+			Request{Op: OpWrite, Path: p, Size: 1},
+			Request{Op: OpUpload, Path: p, Size: 1},
+			Request{Op: OpMkdir, Path: p},
+			Request{Op: OpDelete, Path: p},
+			Request{Op: OpMode, Path: p, Mode: "0755"},
+			Request{Op: OpRename, Path: p, To: "public_html/moved"},
+			Request{Op: OpRename, Path: "public_html/x", To: p},
+		)
+	}
+	for _, r := range locked {
+		if err := Validate(r); !errors.Is(err, errLocked) {
+			t.Errorf("%+v: %v, want errLocked", r, err)
+		}
+		line, _ := EncodeLine(r)
+		if _, err := ParseRequest(line[:len(line)-1]); !errors.Is(err, errLocked) {
+			t.Errorf("%s: %v, want errLocked", line, err)
+		}
+	}
+	for _, r := range []Request{
+		{Op: OpList, Path: LockedFolder},
+		{Op: OpRead, Path: LockedFolder + "/tmp/a.txt"},
+		{Op: OpDownload, Path: LockedFolder + "/tmp/a.txt"},
+		{Op: OpAccess, Path: LockedFolder},
+		{Op: OpWrite, Path: "public_html/.lsns", Size: 1},
+		{Op: OpUpload, Path: "public_html/.lsns/a", Size: 1},
+		{Op: OpMkdir, Path: "public_html/.lsns"},
+		{Op: OpDelete, Path: "public_html/.lsns"},
+		{Op: OpMode, Path: "public_html/.lsns", Mode: "0755"},
+		{Op: OpRename, Path: "public_html/.lsns", To: "public_html/old"},
+		{Op: OpRename, Path: "public_html/old", To: "public_html/.lsns"},
+		{Op: OpMkdir, Path: ".lsns-old"},
+	} {
+		if err := Validate(r); err != nil {
+			t.Errorf("%+v must be accepted: %v", r, err)
+		}
+	}
+	// A request that is invalid anyway stays invalid, not locked.
+	if err := Validate(Request{Op: OpMode, Path: LockedFolder, Mode: "4755"}); err == nil || errors.Is(err, errLocked) {
+		t.Errorf("a bad mode on the locked folder: %v, want invalid", err)
 	}
 }
 

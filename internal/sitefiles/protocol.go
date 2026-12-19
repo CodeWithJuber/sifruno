@@ -295,7 +295,10 @@ type CopyResult struct {
 // web server makes the folder again whenever it is gone (seen on a real
 // server on 2026-11-27, where nothing else was in a new site's home). None
 // of it is the owner's, so the file manager changes nothing in it: the
-// panel refuses a change to a path there (Locked), an extract refuses an
+// panel and the helper (Validate, answering locked) refuse a write, upload,
+// mkdir, delete, mode change or rename of a path there or a rename into it
+// (Locked), while list, read, download and access still read it; an
+// extract refuses an
 // archive any entry of which would land there (locked), and a compress
 // refuses to pack anything in it (locked) and leaves it out, unread, when
 // it is ticked in the home.
@@ -335,7 +338,7 @@ const (
 	ErrNoSpace     = "no_space"     // the disk is full
 	ErrTooDeep     = "too_deep"     // a folder too deep to delete
 	ErrFailed      = "failed"       // anything else
-	ErrUnsupported = "unsupported"  // the filesystem cannot do it
+	ErrUnsupported = "unsupported"  // the filesystem cannot do it: a move between disks, or a rename that never replaces a name
 	// An extract's own refusals. It also answers too_large (a file, the
 	// total, or the packing ratio over its bound), exists (a file of the
 	// same name without Overwrite, or the new folder's name taken while it
@@ -351,7 +354,7 @@ const (
 	ErrNotArchive = "not_archive"  // damaged, empty, password-protected, or a compression Go cannot read
 	ErrUnsafe     = "unsafe_entry" // an entry's name leaves the folder, or the archive names one path twice
 	ErrTooMany    = "too_many"     // over MaxExtractEntries entries, files and folders, or a zip's directory or a tar's names over 32 MiB
-	ErrLocked     = "locked"       // the destination, or an entry's place, is in LockedFolder
+	ErrLocked     = "locked"       // the path changed, the destination, or an entry's place, is in LockedFolder
 	// A compress's own refusal. It also answers exists (To is taken, or was
 	// taken while it packed), not_found, is_link and not_a_folder (the
 	// folder, or a ticked name, is not there, is a link or is a file),
@@ -440,7 +443,8 @@ func ArchiveKind(name string) string {
 }
 
 // Validate checks a request against its operation: each operation takes
-// exactly its own fields.
+// exactly its own fields. A request that is valid but would change the
+// home's LockedFolder (lockedChange) is refused with errLocked.
 func Validate(r Request) error {
 	names, ok := SplitPath(r.Path)
 	if !ok || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
@@ -481,10 +485,28 @@ func Validate(r Request) error {
 	if !ok {
 		return errInvalid
 	}
+	if lockedChange(r) {
+		return errLocked
+	}
 	return nil
 }
 
-var errInvalid = errors.New("invalid file request")
+var (
+	errInvalid = errors.New("invalid file request")
+	errLocked  = errors.New("file request changes the locked folder")
+)
+
+// lockedChange reports whether a write, upload, mkdir, delete, mode change
+// or rename names a path in the home's LockedFolder, as what it changes or,
+// for a rename, where it goes. Extract, compress and copy check their own
+// (Serve and validCopy); list, read, download and access only read.
+func lockedChange(r Request) bool {
+	switch r.Op {
+	case OpWrite, OpUpload, OpMkdir, OpDelete, OpMode, OpRename:
+		return Locked(r.Path) || Locked(r.To)
+	}
+	return false
+}
 
 // validCompress checks a compress's fields: To a .zip beside the folder at
 // Path, or, with Names, in it; each ticked name one name, given once, and
@@ -607,11 +629,15 @@ func decodeStrict(line []byte, out any) error {
 	return nil
 }
 
-// ParseRequest reads a request line and checks it.
+// ParseRequest reads a request line and checks it: errLocked for a change
+// to the home's LockedFolder, errInvalid for any other refusal.
 func ParseRequest(line []byte) (Request, error) {
 	var r Request
-	if !utf8.Valid(line) || decodeStrict(line, &r) != nil || Validate(r) != nil {
+	if !utf8.Valid(line) || decodeStrict(line, &r) != nil {
 		return Request{}, errInvalid
+	}
+	if err := Validate(r); err != nil {
+		return Request{}, err
 	}
 	return r, nil
 }

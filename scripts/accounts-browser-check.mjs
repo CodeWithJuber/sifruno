@@ -265,11 +265,12 @@ async function nav(page, id) {
 }
 
 async function signIn(page) {
-  await nav(page, 'accounts');
+  // On the server itself the panel opens on the sign-in form, with no menu: sign in, then go to Accounts.
   const key = page.getByLabel('Operator access key', { exact: true });
   await key.waitFor();
   await key.fill(syntheticKey);
   await page.getByRole('button', { name: 'Sign in locally', exact: true }).click();
+  await nav(page, 'accounts');
   await page.getByRole('button', { name: 'Sign out locally', exact: true }).waitFor();
   check(await page.evaluate((sentinel) => !document.body.innerText.includes(sentinel) && !Object.values(localStorage).some((value) => value.includes(sentinel)), syntheticKey), 'synthetic_key_persisted');
 }

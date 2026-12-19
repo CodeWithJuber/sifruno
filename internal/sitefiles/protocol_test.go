@@ -496,3 +496,133 @@ func TestParseAnswerChecksTheCompressCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateTakesCopyFields(t *testing.T) {
+	many := make([]string, MaxCompressNames)
+	for i := range many {
+		many[i] = "n" + strconv.Itoa(10000+i)
+	}
+	for _, r := range []Request{
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "public_html/blog", To: "", Names: []string{"index.php", "css"}},
+		{Op: OpCopy, Path: "", To: "public_html", Names: []string{"notes.txt"}},
+		// A sibling whose name starts with the ticked folder's is not inside it.
+		{Op: OpCopy, Path: "public_html", To: "public_html/blog-old", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "a", To: "b", Names: many},
+	} {
+		if err := Validate(r); err != nil {
+			t.Errorf("%+v must be accepted", r)
+		}
+	}
+	long := strings.Repeat("n", MaxNameBytes)
+	var heavy []string
+	for i := 0; len(heavy)*MaxNameBytes <= MaxCompressNameBytes; i++ {
+		heavy = append(heavy, long[:MaxNameBytes-4]+strconv.Itoa(1000+i))
+	}
+	for _, r := range []Request{
+		{Op: OpCopy},
+		{Op: OpCopy, Path: "public_html", To: "backup"},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{}},
+		// The same folder, into itself, and into a folder inside it.
+		{Op: OpCopy, Path: "public_html", To: "public_html", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "", To: "", Names: []string{"a"}},
+		{Op: OpCopy, Path: "public_html", To: "public_html/blog", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "public_html", To: "public_html/blog/css", Names: []string{"index.php", "blog"}},
+		{Op: OpCopy, Path: "", To: "public_html/blog", Names: []string{"public_html"}},
+		{Op: OpCopy, Path: "public_html", To: "../backup", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "public_html", To: "/backup", Names: []string{"blog"}},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"a/b"}},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{".."}},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"a\nb"}},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"a", "a"}},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{long + "x"}},
+		{Op: OpCopy, Path: "a", To: "b", Names: append(many, "one-more")},
+		{Op: OpCopy, Path: "a", To: "b", Names: heavy},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}, Overwrite: true},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}, Size: 1},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}, Mode: "0644"},
+		{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}, ExpectedVersion: "0123456789abcdef"},
+		{Op: OpRename, Path: "a", To: "b", Names: []string{"c"}},
+	} {
+		if err := Validate(r); err == nil {
+			t.Errorf("%+v must be refused", r)
+		}
+	}
+}
+
+// TestTheLargestCopyRequestFitsItsLine: a copy carries two full paths and
+// the most names, each byte as long as JSON makes it.
+func TestTheLargestCopyRequestFitsItsLine(t *testing.T) {
+	quotes := func(n int) string { return strings.Repeat(`"`, n) }
+	folder := func(last string) string {
+		return strings.Repeat(quotes(MaxNameBytes)+"/", 3) + quotes(MaxPathBytes-3*(MaxNameBytes+1)-2) + "/" + last
+	}
+	r := Request{Op: OpCopy, Path: folder("a"), To: folder("b")}
+	per := MaxCompressNameBytes / MaxCompressNames
+	for i := range MaxCompressNames {
+		name := []byte(quotes(per))
+		for bit := range 10 {
+			if i>>bit&1 == 1 {
+				name[bit] = '\\'
+			}
+		}
+		r.Names = append(r.Names, string(name))
+	}
+	if len(r.Path) != MaxPathBytes || len(r.To) != MaxPathBytes {
+		t.Fatalf("the request is not the largest: path %d, to %d bytes", len(r.Path), len(r.To))
+	}
+	if err := Validate(r); err != nil {
+		t.Fatalf("the largest copy is refused: %v", err)
+	}
+	line, err := EncodeLine(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(line) > MaxRequestLine {
+		t.Fatalf("the largest copy request is %d bytes, over the line's %d", len(line), MaxRequestLine)
+	}
+	if got, err := ParseRequest(line[:len(line)-1]); err != nil || len(got.Names) != MaxCompressNames {
+		t.Fatalf("the largest copy request does not read back: %v", err)
+	}
+}
+
+// TestParseAnswerChecksTheCopyCounts: a copy answers with its counts only,
+// each bounded, at least one for each ticked name.
+func TestParseAnswerChecksTheCopyCounts(t *testing.T) {
+	two := Request{Op: OpCopy, Path: "public_html", To: "backup", Names: []string{"blog", "notes.txt"}}
+	read := Request{Op: OpRead, Path: "a.txt"}
+	const counts = `"files":214,"folders":31,"bytes":13000000,"links":2,"special":1,"unusable":3`
+	for _, line := range []string{
+		`{"copy":{` + counts + `}}`,
+		`{"copy":{"files":0,"folders":0,"bytes":0,"links":2,"special":0,"unusable":0}}`,
+		`{"error":"exists"}`,
+		`{"error":"time_limit"}`,
+		`{"error":"quota"}`,
+	} {
+		if _, err := ParseAnswer(two, []byte(line)); err != nil {
+			t.Errorf("%s must be accepted", line)
+		}
+	}
+	bad := []struct {
+		r    Request
+		line string
+	}{
+		{two, `{}`},
+		{two, `{"copy":{` + counts + `},"skipped":1}`},
+		{two, `{"copy":{` + counts + `,"size":1}}`},
+		{two, `{"error":"exists","copy":{` + counts + `}}`},
+		{two, `{"compress":{"files":1,"folders":0,"bytes":1,"size":30,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		{two, `{"copy":{"files":1,"folders":0,"bytes":0,"links":0,"special":0,"unusable":0}}`},
+		{two, `{"copy":{"files":-1,"folders":3,"bytes":0,"links":0,"special":0,"unusable":0}}`},
+		{two, `{"copy":{"files":0,"folders":2,"bytes":5,"links":0,"special":0,"unusable":0}}`},
+		{two, `{"copy":{"files":2,"folders":0,"bytes":4294967297,"links":0,"special":0,"unusable":0}}`},
+		{two, `{"copy":{"files":100001,"folders":0,"bytes":0,"links":0,"special":0,"unusable":0}}`},
+		{two, `{"copy":{"files":50000,"folders":0,"bytes":0,"links":50001,"special":0,"unusable":0}}`},
+		{read, `{"copy":{` + counts + `}}`},
+	}
+	for _, b := range bad {
+		if _, err := ParseAnswer(b.r, []byte(b.line)); err == nil {
+			t.Errorf("%s: %s must be refused", b.r.Op, b.line)
+		}
+	}
+}

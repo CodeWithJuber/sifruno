@@ -33,8 +33,9 @@ var errHome = errors.New("the working directory is not a folder of the running u
 // listed as a link, and an operation on a link, or on a path through one,
 // is refused, except delete and rename, which act on the link itself. An
 // extract (extract_linux.go) writes only what the archive holds as files
-// and folders, under the destination; a compress (compress_linux.go) packs
-// only files and folders, never a link's target.
+// and folders, under the destination; a compress (compress_linux.go) packs,
+// and a copy (copy_linux.go) copies, only files and folders, never a link's
+// target.
 //
 // An operation that fails answers with its code and Serve returns nil.
 // Serve returns an error only when the request could not be read whole, the
@@ -86,6 +87,9 @@ func Serve(home *os.File, in io.Reader, out io.Writer) error {
 		return s.extract(req, names, to)
 	case OpCompress:
 		return s.compress(req, names)
+	case OpCopy:
+		to, _ := SplitPath(req.To)
+		return s.copyNames(req, names, to)
 	}
 	return answer(out, Answer{Error: ErrInvalid})
 }

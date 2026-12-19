@@ -39,7 +39,7 @@ test("the limits line says what the login cannot do, and who can change that", (
   assert.equal(select.rightsNote(can([]), "HostLelo"), undefined);
   assert.equal(select.rightsNote(can(["remove", "permissions"])), "Your login cannot delete or change permissions here. Only your host can change what your login may do.");
   assert.equal(select.rightsNote(can(["upload", "remove", "permissions"])), "Your login cannot upload files, delete or change permissions here. Only your host can change what your login may do.");
-  const readOnly = ["upload", "newFolder", "save", "rename", "remove", "permissions", "compress"];
+  const readOnly = ["upload", "newFolder", "save", "rename", "remove", "permissions", "compress", "copy"];
   assert.equal(select.rightsNote(can(readOnly)), "Your login can open and download these files, but not change them. Only your host can change what your login may do.");
   assert.equal(select.rightsNote(can([...readOnly, "download"])), "Your login can open these files, but not change them. Only your host can change what your login may do.");
   // Never sends a customer to a screen it cannot open.
@@ -54,6 +54,20 @@ test("a login with only Compress can tick unlocked files and folders", () => {
   assert.equal(limited.compress, true);
   assert.doesNotMatch(select.rightsNote(limited), /not change them|compress/);
   assert.match(select.rightsNote(select.fileRights((name) => name !== route)), /cannot compress/);
+  const free = { move: true, remove: true };
+  for (const type of ["file", "folder"]) assert.equal(select.selectable(free, limited, type), true);
+  assert.equal(select.selectable(free, limited, "link"), false);
+  assert.equal(select.selectable({ move: false, remove: false }, limited, "folder"), false);
+});
+
+test("a login with only Copy can tick unlocked files and folders", () => {
+  const route = "POST /api/v1/websites/sites/{account_id}/files/copy";
+  assert.equal(select.fileRoutes.copy, route);
+  assert.equal(table[route], "ownWebsite");
+  const limited = select.fileRights((name) => name === route);
+  assert.equal(limited.copy, true);
+  assert.doesNotMatch(select.rightsNote(limited), /not change them|copy/);
+  assert.match(select.rightsNote(select.fileRights((name) => name !== route)), /cannot copy files/);
   const free = { move: true, remove: true };
   for (const type of ["file", "folder"]) assert.equal(select.selectable(free, limited, type), true);
   assert.equal(select.selectable(free, limited, "link"), false);

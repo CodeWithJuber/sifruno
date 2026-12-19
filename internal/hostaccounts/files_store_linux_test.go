@@ -1021,3 +1021,129 @@ func TestFilesCompressClient(t *testing.T) {
 		}
 	}
 }
+
+// TestFilesCopyThroughTheBroker: the broker passes copy as a change of the
+// tenant's files, on the transfer time limit, the helper's own limit
+// inside it; its route takes exactly path, names and to, names up to the
+// helper's bounds, and answers the helper's checked counts.
+func TestFilesCopyThroughTheBroker(t *testing.T) {
+	if !fileWrites(sitefiles.OpCopy) || fileLimit(sitefiles.OpCopy) != fileTransferTimeout {
+		t.Fatal("a copy must be a change on the transfer time limit")
+	}
+	s, f := webStore(t)
+	a := createFixture(t, s)
+	compressFixture(t, a.Home)
+	if err := os.Mkdir(filepath.Join(a.Home, "backup"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	copyBlog := sitefiles.Request{Op: sitefiles.OpCopy, Path: "public_html", To: "backup", Names: []string{"blog"}}
+	run := func(req sitefiles.Request) (sitefiles.Answer, error) {
+		return s.runFile(ctx, a.ID, "test operator", req, nil, nil)
+	}
+	suspended, err := s.setState(ctx, a.ID, StateInput{State: "suspended", ExpectedRevision: a.Revision, Reason: "Unpaid"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(copyBlog); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a copy in a suspended site: %v", err)
+	}
+	if _, err := s.setState(ctx, a.ID, StateInput{State: "active", ExpectedRevision: suspended.Revision, Reason: "Paid"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if f.fileRuns() != 0 {
+		t.Fatal("a refused copy reached the helper")
+	}
+	for _, bad := range []sitefiles.Request{
+		{Op: sitefiles.OpCopy, Path: "public_html", To: "public_html", Names: []string{"blog"}},
+		{Op: sitefiles.OpCopy, Path: "public_html", To: "public_html/blog/css", Names: []string{"blog"}},
+		{Op: sitefiles.OpCopy, Path: "public_html", To: "backup"},
+	} {
+		if _, err := run(bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+	got, err := run(copyBlog)
+	if err != nil || got.Copy == nil || got.File != nil {
+		t.Fatalf("copy %+v %v", got, err)
+	}
+	if c := *got.Copy; c != (sitefiles.CopyResult{Files: 2, Folders: 2, Bytes: 19, Links: 1}) {
+		t.Fatalf("copy counts %+v", c)
+	}
+	if b, err := os.ReadFile(filepath.Join(a.Home, "backup", "blog", "index.php")); err != nil || string(b) != "<?php echo 1;" {
+		t.Fatalf("the copy %q %v", b, err)
+	}
+	_, err = run(copyBlog)
+	fileError(t, err, sitefiles.ErrExists)
+
+	h := handler(s)
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/files/copy", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := post(`{"input":{"path":"public_html/blog","names":["index.php","css","passwd"],"to":""},"actor":"op"}`)
+	var counts sitefiles.CopyResult
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &counts) != nil || counts != (sitefiles.CopyResult{Files: 2, Folders: 1, Bytes: 19, Links: 1}) {
+		t.Fatalf("copy over HTTP %d %s", rec.Code, rec.Body)
+	}
+	rec = post(`{"input":{"path":"public_html/blog","names":["index.php"],"to":""},"actor":"op"}`)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"reason":"exists"`) {
+		t.Fatalf("refused copy %d %s", rec.Code, rec.Body)
+	}
+	var names []string
+	for i := range sitefiles.MaxCompressNames {
+		names = append(names, strings.Repeat("<", sitefiles.MaxCompressNameBytes/sitefiles.MaxCompressNames-4)+strconv.Itoa(1000+i))
+	}
+	many, _ := json.Marshal(names)
+	rec = post(`{"input":{"path":"public_html","names":` + string(many) + `,"to":"backup"},"actor":"op"}`)
+	if len(many) <= MaxRequestBytes || rec.Code != 422 || !strings.Contains(rec.Body.String(), `"reason":"not_found"`) {
+		t.Fatalf("a copy of %d bytes of names: %d %s", len(many), rec.Code, rec.Body)
+	}
+	for _, body := range []string{
+		`{"input":{"path":"public_html","names":["blog"],"to":"backup","overwrite":false},"actor":"op"}`,
+		`{"input":{"path":"public_html","names":null,"to":"backup"},"actor":"op"}`,
+		`{"input":{"path":"public_html","names":[],"to":"backup"},"actor":"op"}`,
+		`{"input":{"path":"public_html","to":"backup"},"actor":"op"}`,
+		`{"input":{"path":"public_html","names":["blog"],"to":"/tmp"},"actor":"op"}`,
+	} {
+		if rec := post(body); rec.Code != 400 {
+			t.Errorf("%.200s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if len(s.fileRuns) != 0 {
+		t.Fatalf("runs left counted: %v", s.fileRuns)
+	}
+}
+
+// TestFilesCopyWakesTheWatcher: a copy puts folders in place by renaming
+// them, so on a live site every copy whose helper ran asks the .htaccess
+// watcher for a restart, a refusal too; one refused before the helper ran
+// asks for none.
+func TestFilesCopyWakesTheWatcher(t *testing.T) {
+	s, f := webStore(t)
+	r := liveFixture(t, s)
+	wakes := 0
+	s.htaccessWake = func() { wakes++ }
+	compressFixture(t, r.Account.Home)
+	run := func(req sitefiles.Request) error {
+		_, err := s.runFile(context.Background(), r.Account.ID, "test operator", req, nil, nil)
+		return err
+	}
+	copyBlog := sitefiles.Request{Op: sitefiles.OpCopy, Path: "public_html", To: "", Names: []string{"blog"}}
+	if err := run(copyBlog); err != nil || wakes != 1 {
+		t.Fatalf("a copy: %v, %d wakes", err, wakes)
+	}
+	fileError(t, run(copyBlog), sitefiles.ErrExists)
+	if wakes != 2 {
+		t.Fatalf("a refused copy asked for %d wakes in all, want 2", wakes)
+	}
+	f.files.reply = `{"error":"failed"}` + "\n"
+	fileError(t, run(copyBlog), sitefiles.ErrFailed)
+	f.files.reply = ""
+	if err := run(sitefiles.Request{Op: sitefiles.OpCopy, Path: "public_html", To: "public_html"}); !errors.Is(err, ErrInvalid) || wakes != 3 {
+		t.Fatalf("a request refused before the helper ran: %v, %d wakes", err, wakes)
+	}
+}

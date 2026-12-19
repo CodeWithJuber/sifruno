@@ -24,7 +24,7 @@ import (
 // Suspended: reads (list, read, download) are allowed, so an operator can
 // look at a suspended site and take its files; changes are refused, so a
 // suspension stays a freeze until the site is resumed. Changes (an
-// extract and a compress among them, fileWrites) are also refused while a
+// extract, a compress and a copy among them, fileWrites) are also refused while a
 // WordPress install or a restore writes into the home.
 func (s *store) fileReady(ctx context.Context, id string, write bool) (record, func(), error) {
 	s.mu.Lock()
@@ -100,8 +100,11 @@ var errFileStream = errors.New("file helper stream stopped")
 // it put folders in place, or after that and before its answer). A refusal
 // comes before anything is put in place and asks for none. The wakes are
 // coalesced: the watcher restarts at most once per window, however many
-// extracts ask. A compress puts one new file in place and no folder, so it
-// asks for none.
+// extracts ask. A copy asks too, whenever its helper ran, refusals
+// included: it puts folders in place by renaming them as well, and a copy
+// refused after placing some removes them again, which the broker cannot
+// tell from a refusal that came first. A compress puts one new file in
+// place and no folder, so it asks for none.
 func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	if ctx == nil {
 		return sitefiles.Answer{}, ErrInvalid
@@ -127,7 +130,7 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 	}
 	// Set before the helper starts; cleared by a refusal read whole. Every
 	// return below has waited for the helper, so the wake comes after it.
-	wake := req.Op == sitefiles.OpExtract && r.Web.enabled() && s.htaccessWake != nil
+	wake := (req.Op == sitefiles.OpExtract || req.Op == sitefiles.OpCopy) && r.Web.enabled() && s.htaccessWake != nil
 	defer func() {
 		if wake {
 			s.htaccessWake()
@@ -159,7 +162,7 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 		stop()
 		return sitefiles.Answer{}, ErrUnavailable
 	}
-	if a.Error != "" && a.Error != sitefiles.ErrFailed {
+	if a.Error != "" && a.Error != sitefiles.ErrFailed && req.Op != sitefiles.OpCopy {
 		wake = false
 	}
 	if a.Error != "" {

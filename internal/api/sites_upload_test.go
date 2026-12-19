@@ -105,9 +105,7 @@ func TestSiteUploadRevokedDuringBody(t *testing.T) {
 
 func TestSiteUploadSchema(t *testing.T) {
 	f := websiteFixture(t)
-	r := httptest.NewRequest("GET", "http://127.0.0.1:8080/openapi.json", nil)
-	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	w := adminSpec(t, f)
 	var doc map[string]any
 	if json.Unmarshal(w.Body.Bytes(), &doc) != nil {
 		t.Fatal("spec")

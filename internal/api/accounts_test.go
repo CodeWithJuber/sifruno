@@ -279,7 +279,7 @@ func TestAccountHTTPAdmission(t *testing.T) {
 		t.Fatal("unknown mutation enabled")
 	}
 	// The spec must describe both independently required credentials.
-	w = websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w = websiteRequest(f.handler, "GET", "/openapi.json", nil, cookie, "")
 	var spec map[string]any
 	if json.Unmarshal(w.Body.Bytes(), &spec) != nil {
 		t.Fatal("invalid OpenAPI")

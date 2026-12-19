@@ -139,6 +139,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/files/upload":         ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/files/extract":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/files/compress":       ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/files/copy":           ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/sftp-keys":             ownWebsite,
 	"PUT /api/v1/websites/sites/{account_id}/sftp-keys":             ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/cron":                  ownWebsite,

@@ -514,3 +514,86 @@ test("a compress's answer that does not add up leaves the outcome open", async (
     assert.equal((await api.compressFiles(accountId, "", ["public_html", ".lsns"], "files.zip")).locked, 1);
   });
 });
+
+// Copy (internal/api/website_files.go copy-website-files): one POST that
+// copies names ticked in one folder into another, and nothing sent when the
+// panel can already tell the request is wrong.
+const copied = (change = {}) => ({ $schema: "http://localhost/schemas/WebsiteFileCopied.json", to: "backup", files: 2, folders: 1, bytes: 19, links: 1, special: 0, unusable: 0, ...change });
+
+test("a copy sends the folder, the ticked names and the destination", async () => {
+  const sent = [];
+  await withFetch(async (url, init = {}) => {
+    if (url === "/api/v1/session") return json(session);
+    sent.push({ url, method: init.method, body: JSON.parse(init.body), csrf: init.headers["X-CSRF-Token"] });
+    return json(copied({ to: JSON.parse(init.body).to }));
+  }, async () => {
+    const result = await api.copyFiles(accountId, "public_html", ["blog"], "backup");
+    assert.deepEqual(result, { to: "backup", files: 2, folders: 1, bytes: 19, links: 1, special: 0, unusable: 0 });
+    assert.equal((await api.copyFiles(accountId, "public_html/blog", ["index.php", "css"], "")).to, "");
+  });
+  assert.deepEqual(sent[0], { url: `/api/v1/websites/sites/${accountId}/files/copy`, method: "POST", body: { path: "public_html", names: ["blog"], to: "backup" }, csrf: "c".repeat(43) });
+  assert.deepEqual(sent[1].body, { path: "public_html/blog", names: ["index.php", "css"], to: "" });
+  assert.ok(api.copyTimeoutMs > 16 * 60 * 1000);
+  assert.equal(api.whatFailed.copy, "Nothing was copied.");
+});
+
+test("a copy the panel can already tell is wrong sends nothing", async () => {
+  let calls = 0;
+  const most = Array.from({ length: 1000 }, (_, i) => `n${i}`);
+  await withFetch(async () => { calls += 1; return json(session); }, async () => {
+    const cases = [
+      ["not a website", "x", "public_html", ["blog"], "backup"],
+      ["nothing ticked", accountId, "public_html", [], "backup"],
+      ["an empty name", accountId, "public_html", [""], "backup"],
+      ["a path as a name", accountId, "public_html", ["a/b"], "backup"],
+      ["a name twice", accountId, "public_html", ["a", "a"], "backup"],
+      ["too many ticked", accountId, "public_html", [...most, "one more"], "backup"],
+      ["the same folder", accountId, "public_html", ["blog"], "public_html"],
+      ["into itself", accountId, "public_html", ["blog"], "public_html/blog"],
+      ["into its own folder", accountId, "public_html", ["blog"], "public_html/blog/css"],
+      ["out of .lsns", accountId, ".lsns", ["tmp"], "backup"],
+      ["into .lsns", accountId, "public_html", ["blog"], ".lsns/tmp"],
+      [".lsns ticked in the home", accountId, "", [".lsns"], "backup"],
+      ["a .lsns into the home", accountId, "public_html/old", [".lsns"], ""],
+      ["outside the home", accountId, "public_html", ["blog"], "../x"],
+    ];
+    for (const [why, id, path, names, to] of cases) {
+      await assert.rejects(api.copyFiles(id, path, names, to), (e) => {
+        assert.equal(e.message, "Nothing was copied.", why);
+        assert.ok(e.why.length > 20, why);
+        assert.match(e.technical, /nothing was sent$/, why);
+        return true;
+      });
+    }
+  });
+  assert.equal(calls, 0);
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(copied({ files: 1000 })), async () => {
+    assert.equal((await api.copyFiles(accountId, "public_html", most, "backup")).files, 1000);
+  });
+});
+
+test("a copy's refusal is passed on in the server's words", async () => {
+  const detail = 'Nothing was copied and nothing was replaced: "notes.txt" is already in the folder you chose. Rename or delete it there first, or copy into another folder.';
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail, errors: [{ message: "account service: file operation failed: exists" }] }, 409), async () => {
+    await assert.rejects(api.copyFiles(accountId, "public_html", ["notes.txt"], "backup"), (e) => {
+      assert.equal(e.message, "Nothing was copied.");
+      assert.equal(e.status, 409);
+      assert.equal(e.why, detail);
+      assert.match(e.technical, /files\/copy returned HTTP 409 \(Conflict\); account service: file operation failed: exists$/);
+      return true;
+    });
+  });
+});
+
+test("a copy's answer that does not add up leaves the outcome open", async () => {
+  const bad = [copied({ to: "other" }), copied({ files: -1 }), copied({ folders: 1.5 }), copied({ bytes: "1" }), copied({ links: undefined }),
+    copied({ files: 0, folders: 0, links: 0 }), copied({ files: 0, bytes: 5 }), "Copied", []];
+  for (const value of bad) {
+    await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(value), async () => {
+      await assert.rejects(api.copyFiles(accountId, "public_html", ["blog"], "backup"), (e) => {
+        assert.equal(e.message, "The panel could not confirm the change.", JSON.stringify(value));
+        return true;
+      });
+    });
+  }
+});

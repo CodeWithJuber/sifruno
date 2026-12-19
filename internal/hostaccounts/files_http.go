@@ -18,11 +18,12 @@ import (
 
 // The file routes, one per operation: POST /v1/accounts/{id}/files/{op}.
 //
-//   - list, mkdir, rename, delete, mode, extract, compress: a JSON body
-//     {"input": {...}, "actor": "..."} with exactly the operation's keys;
-//     a JSON answer (a FileList for list, a FileExtract for extract, a
-//     sitefiles.CompressResult for compress, a FileEntry for the rest).
-//     Only compress's body may be over MaxRequestBytes: its names.
+//   - list, mkdir, rename, delete, mode, extract, compress, copy: a JSON
+//     body {"input": {...}, "actor": "..."} with exactly the operation's
+//     keys; a JSON answer (a FileList for list, a FileExtract for extract,
+//     a sitefiles.CompressResult for compress, a sitefiles.CopyResult for
+//     copy, a FileEntry for the rest). Only compress's and copy's bodies
+//     may be over MaxRequestBytes: their names.
 //   - read, download: the same JSON body; the answer is
 //     application/octet-stream: the FileEntry as one JSON line, then
 //     exactly its size in bytes.
@@ -32,7 +33,7 @@ import (
 //
 // A refusal from the helper answers 422 {"error": "file_failed",
 // "reason": "<code>"}; everything else answers as the other routes do.
-var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode|extract|compress)$`)
+var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode|extract|compress|copy)$`)
 
 // fileInputKeys are each operation's input keys, all required.
 var fileInputKeys = map[string][]string{
@@ -47,12 +48,13 @@ var fileInputKeys = map[string][]string{
 	sitefiles.OpUpload:   {"path", "size", "overwrite"},
 	sitefiles.OpExtract:  {"path", "to", "overwrite"},
 	sitefiles.OpCompress: {"path", "names", "to"},
+	sitefiles.OpCopy:     {"path", "names", "to"},
 }
 
 // maxCompressRequestBytes bounds a compress's body: up to
 // sitefiles.MaxCompressNames names, sitefiles.MaxCompressNameBytes in all,
 // each byte up to six in JSON ("<" is "\u003c" from Go's encoder), two
-// paths and the actor.
+// paths and the actor. A copy's body has the same parts.
 const maxCompressRequestBytes = 256 << 10
 
 // fileInput is every file operation's input; each route takes only its own
@@ -147,12 +149,16 @@ func serveFiles(w http.ResponseWriter, r *http.Request, s *store) {
 		json.NewEncoder(w).Encode(a.Compress)
 		return
 	}
+	if op == sitefiles.OpCopy {
+		json.NewEncoder(w).Encode(a.Copy)
+		return
+	}
 	json.NewEncoder(w).Encode(a.File)
 }
 
 // fileBodyLimit is the bound on an operation's JSON body.
 func fileBodyLimit(op string) int64 {
-	if op == sitefiles.OpCompress {
+	if op == sitefiles.OpCompress || op == sitefiles.OpCopy {
 		return maxCompressRequestBytes
 	}
 	return MaxRequestBytes

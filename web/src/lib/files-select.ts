@@ -8,8 +8,8 @@ import { onlyYourHostCan } from "./your-host";
 // sentence the page says; SiteFiles.tsx draws them.
 //
 // The work is one request per entry with the routes that exist (a move is
-// the rename route, a delete the delete route), except Compress which
-// takes the whole selection in one request.
+// the rename route, a delete the delete route), except Compress and Copy,
+// which take the whole selection in one request.
 
 // ---- What the login may do ------------------------------------------------------------
 
@@ -24,6 +24,7 @@ export const fileRoutes = {
   remove: filesRoute("POST", "delete"),
   permissions: filesRoute("POST", "mode"),
   compress: filesRoute("POST", "compress"),
+  copy: filesRoute("POST", "copy"),
   read: filesRoute("GET", "content"),
   download: filesRoute("GET", "download"),
   sftpKeys: "PUT /api/v1/websites/sites/{account_id}/sftp-keys",
@@ -48,6 +49,7 @@ const changeWords: readonly [FileRight, string][] = [
   ["remove", "delete"],
   ["permissions", "change permissions"],
   ["compress", "compress files"],
+  ["copy", "copy files"],
 ];
 
 const joinWords = (words: readonly string[], last = "or") => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${last} ${words[words.length - 1]}`;
@@ -68,10 +70,10 @@ export function rightsNote(rights: FileRights, hostName?: string): string | unde
 
 // ---- Ticking entries --------------------------------------------------------------------
 
-// Only files and folders can be packed. A locked entry (the website's folder,
-// OpenLiteSpeed's) and anything on a read-only page get none.
-export function selectable(entryActions: { move: boolean; remove: boolean }, rights: Pick<FileRights, "rename" | "remove" | "compress">, type: FileEntry["type"]): boolean {
-  const pack = rights.compress && (type === "file" || type === "folder");
+// Only files and folders can be packed or copied. A locked entry (the
+// website's folder, OpenLiteSpeed's) and anything on a read-only page get none.
+export function selectable(entryActions: { move: boolean; remove: boolean }, rights: Pick<FileRights, "rename" | "remove" | "compress" | "copy">, type: FileEntry["type"]): boolean {
+  const pack = (rights.compress || rights.copy) && (type === "file" || type === "folder");
   return (entryActions.move && (rights.rename || pack)) || (entryActions.remove && rights.remove);
 }
 

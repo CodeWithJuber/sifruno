@@ -4,7 +4,8 @@
  *
  * Each WHMCS service is one WordPress website on a Sifruno panel. The module
  * creates it with the panel's New website wizard, and suspends, unsuspends,
- * changes its package (PHP version and disk limit) and terminates it. It
+ * changes its package (PHP version and disk limit) and terminates it. Once a
+ * day it imports every website's disk use and traffic (UsageUpdate). It
  * calls the panel's own API over HTTPS with an admin API
  * token, using PHP's curl and json extensions only.
  *
@@ -622,6 +623,74 @@ final class SifrunoSite
     }
 }
 
+/**
+ * The daily usage import: the panel's numbers, and the WHMCS services they
+ * belong to.
+ */
+final class SifrunoUsage
+{
+    private const MIB = 1 << 20;
+
+    /**
+     * Each listed website's usage as tblhosting holds it, in MB, by account
+     * ID. A website the list shows without usage, or with numbers that are
+     * not whole numbers of 0 or more, is left out.
+     *
+     * @return array<string, array{diskusage: int, disklimit: int, bwusage: int}>
+     */
+    public static function bySite(array $sites): array
+    {
+        $out = [];
+        foreach ($sites as $site) {
+            $usage = is_array($site) ? ($site['usage'] ?? null) : null;
+            $numbers = is_array($usage) ? [$usage['disk_used_bytes'] ?? null, $usage['disk_limit_bytes'] ?? null, $usage['traffic_bytes'] ?? null] : [];
+            if (!SifrunoSite::validId($site['account_id'] ?? null) || count(array_filter($numbers, static fn (mixed $n): bool => is_int($n) && $n >= 0)) !== 3) {
+                continue;
+            }
+            [$used, $limit, $traffic] = array_map(static fn (int $bytes): int => (int) round($bytes / self::MIB), $numbers);
+            $out[$site['account_id']] = ['diskusage' => $used, 'disklimit' => $limit, 'bwusage' => $traffic];
+        }
+        return $out;
+    }
+
+    /**
+     * The active and suspended services on a server, by service ID, with the
+     * account ID each saved. A service without one is left out: matching by
+     * domain could hand one client's numbers to another.
+     *
+     * shortcut: one Service Properties read per service; batch it with a
+     * join on tblcustomfieldsvalues if a server ever holds thousands.
+     *
+     * @return array<int, string>
+     */
+    public static function services(int $serverId): array
+    {
+        $out = [];
+        $services = \WHMCS\Service\Service::where('server', $serverId)->whereIn('domainstatus', ['Active', 'Suspended'])->get();
+        foreach ($services as $service) {
+            $account = trim((string) ($service->serviceProperties->get(SifrunoPanel::ACCOUNT_FIELD) ?? ''));
+            if (SifrunoSite::validId($account)) {
+                $out[(int) $service->id] = $account;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Writes one service's usage. Returns the database's error, or '' when
+     * the row was written.
+     */
+    public static function save(int $serviceId, array $usage): string
+    {
+        try {
+            \WHMCS\Database\Capsule::table('tblhosting')->where('id', $serviceId)->update($usage + ['lastupdate' => date('Y-m-d H:i:s')]);
+            return '';
+        } catch (Throwable $e) {
+            return 'service ' . $serviceId . ': ' . SifrunoPanel::text($e->getMessage());
+        }
+    }
+}
+
 function sifruno_MetaData(): array
 {
     return [
@@ -803,6 +872,43 @@ function sifruno_TerminateAccount(array $params): string
             '/api/v1/websites/sites/' . $site['account_id'] . '/delete',
             ['confirm_domain' => $domain, 'expected_revision' => $site['revision']],
         ]);
+    });
+}
+
+/**
+ * The daily import of disk use and traffic. WHMCS's cron calls it once per
+ * server, not per service: one read of the panel's websites list gives every
+ * website's numbers, and each active or suspended service on this server
+ * gets its own website's, found by the account ID it saved. WHMCS shows them
+ * on the service and uses them for overage billing. The bandwidth limit is
+ * left alone, as the panel sets none.
+ */
+function sifruno_UsageUpdate(array $params): string
+{
+    return SifrunoSite::run('UsageUpdate', $params, static function (SifrunoPanel $panel) use ($params): void {
+        $what = 'Could not import disk and traffic usage';
+        $serverId = (int) ($params['serverid'] ?? 0);
+        if ($serverId < 1) {
+            throw new SifrunoError($what . '. WHMCS did not say which server this is, so nothing was read or changed. Check that the server is set up under System Settings > Servers.');
+        }
+        $res = $panel->call($what, 'GET', '/api/v1/websites/sites', null, SifrunoPanel::READ_TIMEOUT);
+        if ($res['status'] !== 200 || !is_array($res['data']['sites'] ?? null)) {
+            throw $panel->fail($what, $res);
+        }
+        $usage = SifrunoUsage::bySite($res['data']['sites']);
+        if ($usage === [] && $res['data']['sites'] !== []) {
+            throw new SifrunoError($what . '. The panel listed its websites without their usage: its account service did not answer within a few seconds. Nothing was changed in WHMCS; the next daily run tries again.');
+        }
+        $failed = [];
+        foreach (SifrunoUsage::services($serverId) as $serviceId => $account) {
+            $error = isset($usage[$account]) ? SifrunoUsage::save($serviceId, $usage[$account]) : '';
+            if ($error !== '') {
+                $failed[] = $error;
+            }
+        }
+        if ($failed !== []) {
+            throw new SifrunoError($what . '. WHMCS could not save the usage of ' . count($failed) . ' service(s); the others were updated. Check the database, then wait for the next daily run. Technical details: ' . implode('; ', $failed) . '.');
+        }
     });
 }
 

@@ -11,7 +11,7 @@ const api = await import(moduleURL(readFileSync(new URL("./tokens-api.ts", impor
 const id = "0123456789abcdef0123456789abcdef";
 // A synthetic token in the right shape; not a credential for any server.
 const secret = `sfr_AbCdEf${"x".repeat(37)}`;
-const token = (overrides = {}) => ({ id, name: "WHMCS", prefix: "sfr_AbCdEf", created_at: "2026-11-24T10:00:00Z", expires_at: "2027-02-22T10:00:00Z", last_used_at: null, expired: false, ...overrides });
+const token = (overrides = {}) => ({ id, name: "WHMCS", prefix: "sfr_AbCdEf", created_at: "2026-11-24T10:00:00Z", expires_at: "2027-02-22T10:00:00Z", last_used_at: null, expired: false, scope: "websites", ...overrides });
 const session = { authenticated: true, csrf_token: "c".repeat(43), expires_at: "2026-11-24T10:15:00Z" };
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
@@ -53,6 +53,7 @@ test("answers are read strictly and a listed token never carries a secret", () =
     (v) => { v.id = "../x"; }, (v) => { v.prefix = "sfr_short"; }, (v) => { v.prefix = "abc_AbCdEf"; },
     (v) => { v.created_at = "yesterday"; }, (v) => { v.expires_at = v.created_at; }, (v) => { v.last_used_at = ""; },
     (v) => { v.expired = "false"; }, (v) => { v.name = " padded"; },
+    (v) => { delete v.scope; }, (v) => { v.scope = "Websites"; }, (v) => { v.scope = "root"; }, (v) => { v.scope = null; },
   ]) { const value = token(); change(value); assert.equal(api.parseToken(value), undefined); }
 
   assert.equal(api.parseCreatedToken({ ...token(), token: secret }).token, secret);
@@ -69,18 +70,19 @@ test("answers are read strictly and a listed token never carries a secret", () =
   assert.equal(api.parseTokenList({ items: [{ ...token(), token: secret }], capacity: 32 }), undefined);
 });
 
-test("create sends exactly the name and expiry with the session's CSRF token", async () => {
+test("create sends exactly the name, expiry and scope with the session's CSRF token", async () => {
   const { calls, mock } = server(() => json({ ...token({ name: "Billing" }), token: secret }));
   await withFetch(mock, async () => {
-    const created = await api.createApiToken("Billing", 30);
+    const created = await api.createApiToken("Billing", 30, "websites");
     assert.equal(created.token, secret);
     assert.equal(created.name, "Billing");
+    assert.equal(created.scope, "websites");
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "/api/v1/session/tokens");
   assert.equal(calls[0].method, "POST");
   assert.equal(calls[0].credentials, "same-origin");
-  assert.deepEqual(calls[0].body, { name: "Billing", expires_in_days: 30 });
+  assert.deepEqual(calls[0].body, { name: "Billing", expires_in_days: 30, scope: "websites" });
   assert.equal(calls[0].headers["X-CSRF-Token"], session.csrf_token);
   assert.equal(calls[0].headers.Authorization, undefined);
 });
@@ -88,8 +90,10 @@ test("create sends exactly the name and expiry with the session's CSRF token", a
 test("a value that fails the panel's checks is never sent", async () => {
   const { calls, mock } = server(() => json({}));
   await withFetch(mock, async () => {
-    await assert.rejects(api.createApiToken(" padded", 90), (error) => error.status === 422 && /spaces/.test(error.why));
-    await assert.rejects(api.createApiToken("WHMCS", 400), (error) => error.status === 422 && /1 to 365/.test(error.why));
+    await assert.rejects(api.createApiToken(" padded", 90, "websites"), (error) => error.status === 422 && /spaces/.test(error.why));
+    await assert.rejects(api.createApiToken("WHMCS", 400, "websites"), (error) => error.status === 422 && /1 to 365/.test(error.why));
+    await assert.rejects(api.createApiToken("WHMCS", 90, "root"), (error) => error.status === 422 && /Websites only or Full admin access/.test(error.why));
+    await assert.rejects(api.createApiToken("WHMCS", 90, undefined), (error) => error.status === 422);
     await assert.rejects(api.revokeApiToken("../../session/logout"), (error) => error.status === 404);
   });
   assert.equal(calls.length, 0);
@@ -125,7 +129,7 @@ test("errors say what happened, why and what to do next, and never echo a token"
   for (const [status, body, why, next] of cases) {
     const { mock } = server(() => json({ ...body, title: "Problem", status, authenticated: false }, status));
     await withFetch(mock, async () => {
-      await assert.rejects(api.createApiToken("Billing", 90), (error) => {
+      await assert.rejects(api.createApiToken("Billing", 90, "admin"), (error) => {
         assert(error instanceof api.TokensApiError);
         assert.equal(error.message, "The token was not created.");
         assert.match(error.why, why); assert.match(error.next, next);
@@ -143,5 +147,22 @@ test("errors say what happened, why and what to do next, and never echo a token"
   });
   await withFetch(async () => json({ items: [{ ...token(), token: secret }], capacity: 32 }), async () => {
     await assert.rejects(api.listApiTokens(), (error) => /not in the form the panel expects/.test(error.why));
+  });
+});
+
+test("the scope choice defaults to Websites only and a create answer must match the scope asked for", async () => {
+  assert.deepEqual([...api.tokenScopes], ["websites", "admin"]);
+  assert.equal(api.defaultTokenScope, "websites");
+  assert.equal(api.scopeLabels.websites, "Websites only");
+  assert.equal(api.scopeLabels.admin, "Full admin access");
+  for (const ok of ["admin", "websites"]) assert.equal(api.validTokenScope(ok), true);
+  for (const bad of ["", "Admin", "root", null, undefined, 1]) assert.equal(api.validTokenScope(bad), false);
+  assert.equal(api.parseToken(token({ scope: "admin" })).scope, "admin");
+
+  // An answer with another scope than asked for is not reported as made:
+  // the panel must never show Websites only for an admin token.
+  const { mock } = server(() => json({ ...token({ scope: "admin" }), token: secret }));
+  await withFetch(mock, async () => {
+    await assert.rejects(api.createApiToken("WHMCS", 90, "websites"), (error) => error.status === 0 && /not in the form/.test(error.why));
   });
 });

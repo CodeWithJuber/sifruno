@@ -10,7 +10,8 @@
  * shapes. Its state is a JSON file the test runner reads and edits under the
  * same lock.
  *
- * A wizard job ends on the first read of it: a domain starting "fail-" fails
+ * A website's "usage", when the runner sets one, is listed as the panel's
+ * Websites list carries it. A wizard job ends on the first read of it: a domain starting "fail-" fails
  * at the account step, one starting "slow-" keeps running until the runner
  * sets its "release" flag, and any other succeeds and becomes a website.
  */
@@ -77,7 +78,11 @@ function handle(array &$state, string $method, string $path, string $token): arr
     }
 
     if ($method === 'GET' && $path === '/api/v1/websites/sites') {
-        $sites = array_values(array_map('website', $state['sites']));
+        // As listWebsites: each site's usage, in the list only, and left out
+        // when the account service did not answer in time (the runner's
+        // "no_usage" flag).
+        $sites = array_values(array_map(static fn (array $site): array => website($site)
+            + (isset($site['usage']) && empty($state['no_usage']) ? ['usage' => $site['usage']] : []), $state['sites']));
         return json200(['sites' => $sites]);
     }
     if ($method === 'GET' && preg_match('#^/api/v1/websites/sites/([^/]+)$#', $path, $m) === 1) {

@@ -9,7 +9,7 @@ import (
 // than silently hiding unknown fields or promising unsafe JSON integers.
 func TestRestorePreviewSpecUsesBoundedExactNativeContract(t *testing.T) {
 	f := websiteFixture(t)
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, f)
 	if w.Code != 200 {
 		t.Fatal("OpenAPI unavailable")
 	}

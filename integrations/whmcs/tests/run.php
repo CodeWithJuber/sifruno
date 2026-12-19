@@ -433,6 +433,82 @@ SifrunoTestWHMCS::$apiFails = false;
 $messages[] = $r;
 check('when WHMCS cannot save the login, the message says the website exists and what to do', str_contains($r, 'is being created, but WHMCS did not save its WordPress login') && str_contains($r, 'Do not run Create again'), $r);
 
+echo "## UsageUpdate\n";
+// WHMCS's cron passes only the server's settings, once per server.
+$usageParams = static fn (int $serverId = 1): array => [
+    'serverid' => $serverId, 'serverip' => '', 'serverhostname' => $server['host'], 'serverusername' => '',
+    'serverpassword' => $server['token'], 'serveraccesshash' => $server['ca'], 'serversecure' => true, 'serverport' => (string) $server['port'],
+];
+$mib = 1 << 20;
+$slow = siteFor('slow-news.example.com');
+$otherAccount = bin2hex(random_bytes(16));
+$oddAccount = bin2hex(random_bytes(16));
+mockState(static function (array $s) use ($slow, $otherAccount, $oddAccount, $mib): array {
+    $s['sites'][$slow['account_id']]['usage'] = ['disk_used_bytes' => 300 * $mib + 400000, 'disk_limit_bytes' => 1024 * $mib, 'traffic_month' => '2026-12', 'traffic_bytes' => 1536 * $mib, 'traffic_complete' => true];
+    $s['sites'][$otherAccount] = ['account_id' => $otherAccount, 'username' => 'other', 'domain' => 'other.example.com', 'state' => 'active', 'php_version' => '8.3', 'created_at' => '2026-12-01T00:00:00Z', 'revision' => 1,
+        'usage' => ['disk_used_bytes' => 0, 'disk_limit_bytes' => 0, 'traffic_month' => '2026-12', 'traffic_bytes' => 5 * $mib, 'traffic_complete' => false]];
+    $s['sites'][$oddAccount] = ['account_id' => $oddAccount, 'username' => 'odd', 'domain' => 'odd.example.com', 'state' => 'active', 'php_version' => '8.3', 'created_at' => '2026-12-01T00:00:00Z', 'revision' => 1,
+        'usage' => ['disk_used_bytes' => '5', 'disk_limit_bytes' => -1, 'traffic_month' => '2026-12', 'traffic_bytes' => 0, 'traffic_complete' => true]];
+    return $s;
+});
+$owned = static function (int $id, string $account, int $serverId = 1, string $status = 'Active'): void {
+    $service = SifrunoTestWHMCS::service($id);
+    $service->serviceProperties->save([SifrunoPanel::ACCOUNT_FIELD => $account]);
+    $service->server = $serverId;
+    $service->domainstatus = $status;
+};
+$owned(8, $otherAccount);
+$owned(9, $otherAccount, 2);              // the same account ID on another server
+$owned(10, $otherAccount, 1, 'Terminated');
+$owned(11, bin2hex(random_bytes(16)));    // a website the panel no longer lists
+$owned(12, $oddAccount);
+SifrunoTestWHMCS::$hosting = [];
+$mark = count(mockState()['requests']);
+$r = sifruno_UsageUpdate($usageParams());
+$messages[] = $r;
+$requests = received($mark);
+check('UsageUpdate reads the panel once: one GET of the websites list', $r === 'success' && count($requests) === 1 && $requests[0]['method'] === 'GET' && $requests[0]['path'] === '/api/v1/websites/sites', $r . ' ' . json_encode($requests));
+$row = SifrunoTestWHMCS::$hosting[3] ?? [];
+check('a suspended service gets its own website\'s disk use, disk limit and traffic in MB, and the time',
+    ($row['diskusage'] ?? null) === 300 && ($row['disklimit'] ?? null) === 1024 && ($row['bwusage'] ?? null) === 1536
+    && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', (string) ($row['lastupdate'] ?? '')) === 1, json_encode($row));
+check('the bandwidth limit is left alone: the panel sets none', !array_key_exists('bwlimit', $row), json_encode($row));
+check('a website without a disk quota reports a limit of 0 (unlimited), and traffic still counting is written',
+    (SifrunoTestWHMCS::$hosting[8] ?? null) !== null && SifrunoTestWHMCS::$hosting[8]['disklimit'] === 0 && SifrunoTestWHMCS::$hosting[8]['bwusage'] === 5, json_encode(SifrunoTestWHMCS::$hosting[8] ?? null));
+check('only services on this server that are active or suspended and saved the account ID are written: not by domain, not another server\'s, not a terminated one',
+    array_keys(SifrunoTestWHMCS::$hosting) === [3, 8], json_encode(array_keys(SifrunoTestWHMCS::$hosting)));
+check('a website whose usage numbers are not whole numbers of 0 or more is skipped', !isset(SifrunoTestWHMCS::$hosting[12]));
+
+SifrunoTestWHMCS::$hosting = [];
+SifrunoTestWHMCS::$hostingFails = [3];
+$r = sifruno_UsageUpdate($usageParams());
+SifrunoTestWHMCS::$hostingFails = [];
+$messages[] = $r;
+check('a service WHMCS cannot update does not stop the others, and the message names it',
+    isset(SifrunoTestWHMCS::$hosting[8]) && !isset(SifrunoTestWHMCS::$hosting[3])
+    && str_contains($r, 'Could not import disk and traffic usage') && str_contains($r, 'service 3') && str_contains($r, 'the stand-in refused the update'), $r);
+
+SifrunoTestWHMCS::$hosting = [];
+mockState(static function (array $s): array {
+    $s['no_usage'] = true;
+    return $s;
+});
+$r = sifruno_UsageUpdate($usageParams());
+mockState(static function (array $s): array {
+    unset($s['no_usage']);
+    return $s;
+});
+$messages[] = $r;
+check('a list without usage changes nothing in WHMCS and says the next daily run tries again',
+    SifrunoTestWHMCS::$hosting === [] && str_contains($r, 'without their usage') && str_contains($r, 'next daily run'), $r);
+
+$r = sifruno_UsageUpdate(['serverid' => 0] + $usageParams());
+$messages[] = $r;
+check('without a server ID nothing is read or written', SifrunoTestWHMCS::$hosting === [] && str_contains($r, 'did not say which server'), $r);
+foreach ([8, 9, 10, 11, 12] as $id) {
+    unset(SifrunoTestWHMCS::$services[$id]);
+}
+
 echo "## The mock enforces the panel's strict JSON\n";
 $account = siteFor('slow-news.example.com')['account_id'];
 [$status, $problem] = raw($httpPort, $token, "/api/v1/websites/sites/$account/state", 'application/json', '{"state":"active","expected_revision":1,"extra":"x"}');

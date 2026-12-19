@@ -31,10 +31,10 @@ const FilesHelper = "/usr/local/lib/sifruno/bin/sifruno-files"
 // fileTimeout bounds a list, read, write, new folder, rename, delete or
 // mode change; fileTransferTimeout an upload or a download, whose bytes
 // arrive or leave at the caller's pace, an extract, which may write
-// sitefiles.MaxExtractBytes, and a compress, which may read
-// sitefiles.MaxCompressBytes (the helper stops a compress itself after
-// sitefiles.CompressTime, two minutes sooner, so that it can remove what
-// it wrote). Neither follows the caller, so a client that gives up does
+// sitefiles.MaxExtractBytes, and a compress or a copy, which may read
+// sitefiles.MaxCompressBytes (the helper stops a compress or a copy itself
+// after sitefiles.CompressTime, two minutes sooner, so that it can remove
+// what it wrote). Neither follows the caller, so a client that gives up does
 // not cut a delete in half.
 const (
 	fileTimeout         = 2 * time.Minute
@@ -68,6 +68,10 @@ type FileExtract = sitefiles.ExtractResult
 // files and folders in the new .zip, their bytes, the .zip's size, and the
 // names it left out.
 type FileCompress = sitefiles.CompressResult
+
+// FileCopy says what a copy did (sitefiles.CopyResult): the files and
+// folders it made, their bytes, and the names it left out.
+type FileCopy = sitefiles.CopyResult
 
 // FileText is a text file the editor opened: at most sitefiles.MaxTextBytes
 // of UTF-8 with no NUL byte.
@@ -116,6 +120,17 @@ type FileCompressInput struct {
 	To    string   `json:"to"`
 }
 
+// FileCopyInput copies Names, ticked in the folder at Path (each one name,
+// 1 to sitefiles.MaxCompressNames), into the folder at To, which is there
+// already, is not Path, and is not a ticked folder or inside one. A name
+// To already has refuses the whole copy; nothing is replaced. Links,
+// devices, pipes and sockets are left out and counted.
+type FileCopyInput struct {
+	Path  string   `json:"path"`
+	Names []string `json:"names"`
+	To    string   `json:"to"`
+}
+
 // ErrFileFailed is a file operation the helper refused or could not do.
 var ErrFileFailed = errors.New("file operation failed")
 
@@ -157,13 +172,18 @@ type FilesService interface {
 	// as the site's user: files and folders only, never a link's target;
 	// a failure leaves nothing (sitefiles' compress).
 	CompressFiles(ctx context.Context, id string, in FileCompressInput, actor string) (FileCompress, error)
+	// CopyFiles copies names ticked in one folder into another as the
+	// site's user: files and folders only, never a link's target, never
+	// over a name that is there; a failure leaves nothing (sitefiles'
+	// copy).
+	CopyFiles(ctx context.Context, id string, in FileCopyInput, actor string) (FileCopy, error)
 }
 
 // fileWrites are the operations that change the tenant's files: refused
 // for a suspended account and while a WordPress install or restore runs.
 func fileWrites(op string) bool {
 	switch op {
-	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract, sitefiles.OpCompress:
+	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract, sitefiles.OpCompress, sitefiles.OpCopy:
 		return true
 	}
 	return false
@@ -171,7 +191,7 @@ func fileWrites(op string) bool {
 
 // fileLimit is the operation's own time limit.
 func fileLimit(op string) time.Duration {
-	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract || op == sitefiles.OpCompress {
+	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract || op == sitefiles.OpCompress || op == sitefiles.OpCopy {
 		return fileTransferTimeout
 	}
 	return fileTimeout

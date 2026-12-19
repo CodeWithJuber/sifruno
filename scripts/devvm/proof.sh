@@ -656,7 +656,7 @@ print(*[x.getsockname()[1] for x in s])')
     guest="/var/lib/sifpanel/whmcs-$stamp"
     build "$stage/sifruno" ./cmd/sifruno
     build "$stage/hostbroker" ./cmd/hostbroker
-    tar -czf "$stage/whmcs.tgz" -C "$REPO/integrations/whmcs" modules tests/stubs.php -C "$HERE/proofs" whmcs-module.drive.php
+    tar -czf "$stage/whmcs.tgz" -C "$REPO/integrations/whmcs" modules tests/stubs.php tests/stubs-db.php -C "$HERE/proofs" whmcs-module.drive.php
     "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
     "$HERE/vm.sh" put "$stage/hostbroker" /opt/sifruno-proof/hostbroker
     for file in sifruno whmcs.tgz; do

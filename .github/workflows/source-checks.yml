@@ -116,6 +116,31 @@ jobs:
           python3 -m unittest discover -s lab/hostwebruntime-serving-guest -p test_serving_guest.py
           python3 -m unittest discover -s scripts/recovery -p test_restore_files.py
 
+  php:
+    name: WHMCS module PHP tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: curl, json, openssl
+          coverage: none
+      - name: Lint WHMCS module and test harness
+        run: |
+          php -l integrations/whmcs/modules/servers/sifruno/sifruno.php
+          php -l integrations/whmcs/tests/mock-panel.php
+          php -l integrations/whmcs/tests/run.php
+          php -l integrations/whmcs/tests/stubs.php
+          php -l integrations/whmcs/tests/tls-proxy.php
+      - name: WHMCS module tests (stand-in panel, localhost only)
+        run: php integrations/whmcs/tests/run.php
+
   reuse:
     name: REUSE licensing
     runs-on: ubuntu-24.04

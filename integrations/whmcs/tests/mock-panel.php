@@ -25,6 +25,8 @@ const NO_REVISION = "expected_revision must be the revision the website's entry 
 const FIELDS = [
     'wordpress' => ['domain' => false, 'title' => false, 'admin_user' => false, 'admin_email' => false, 'admin_password' => false, 'php_version' => false, 'quota_mib' => true],
     'state' => ['state' => false, 'expected_revision' => true],
+    'php' => ['php_version' => false, 'expected_revision' => true],
+    'disk' => ['quota_mib' => true, 'expected_revision' => true],
     'delete' => ['confirm_domain' => false, 'expected_revision' => true],
 ];
 
@@ -83,7 +85,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
         if ($site === null) {
             return humaError(404, WEBSITE_NOT_FOUND);
         }
-        return json200(website($site) + ['php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
+        return json200(website($site) + ['quota_mib' => $site['quota_mib'] ?? 1024, 'php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
     }
     if ($method === 'GET' && preg_match('#^/api/v1/websites/jobs/([^/]+)$#', $path, $m) === 1) {
         $job = $state['jobs'][$m[1]] ?? null;
@@ -98,7 +100,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
     }
     if ($path === '/api/v1/websites/wordpress') {
         $route = 'wordpress';
-    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|delete)$#', $path, $m) === 1) {
+    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|php|disk|delete)$#', $path, $m) === 1) {
         $route = $m[1];
     } else {
         return [405, ['Allow: GET, HEAD'], ''];
@@ -110,6 +112,8 @@ function handle(array &$state, string $method, string $path, string $token): arr
     return match ($route) {
         'wordpress' => startWordPress($state, $in),
         'state' => setState($state, $path, $in),
+        'php' => setPhp($state, $path, $in),
+        'disk' => setDisk($state, $path, $in),
         'delete' => deleteSite($state, $path, $in),
     };
 }
@@ -238,10 +242,10 @@ function startWordPress(array &$state, array $in): array
         'id' => $id, 'kind' => 'wordpress', 'domain' => $domain, 'username' => '', 'php_version' => $in['php_version'],
         'state' => 'running', 'steps' => $steps, 'error' => null, 'result' => null, 'actor' => 'local-operator',
         'created_at' => $now, 'updated_at' => $now,
-        'admin_user' => $in['admin_user'],
+        'admin_user' => $in['admin_user'], 'quota_mib' => $in['quota_mib'] > 0 ? $in['quota_mib'] : 1024,
     ];
     $job = $state['jobs'][$id];
-    unset($job['admin_user']);
+    unset($job['admin_user'], $job['quota_mib']);
     return [202, ['Content-Type: application/json'], json_encode(['job' => $job], JSON_UNESCAPED_SLASHES)];
 }
 
@@ -280,7 +284,7 @@ function advance(array &$state, array $job): array
     $job['result'] = ['url' => 'http://' . $job['domain'] . '/', 'admin_url' => 'http://' . $job['domain'] . '/wp-admin/', 'wordpress_version' => '6.8.3', 'account_id' => $account];
     $state['sites'][$account] = [
         'account_id' => $account, 'username' => $username, 'domain' => $job['domain'], 'state' => 'active',
-        'php_version' => $job['php_version'], 'created_at' => $job['created_at'], 'revision' => 1,
+        'php_version' => $job['php_version'], 'quota_mib' => $job['quota_mib'] ?? 1024, 'created_at' => $job['created_at'], 'revision' => 1,
     ];
     $state['jobs'][$job['id']] = $job;
     return publicJob($job);
@@ -288,7 +292,7 @@ function advance(array &$state, array $job): array
 
 function publicJob(array $job): array
 {
-    unset($job['admin_user'], $job['release']);
+    unset($job['admin_user'], $job['quota_mib'], $job['release']);
     return $job;
 }
 
@@ -312,7 +316,58 @@ function setState(array &$state, string $path, array $in): array
     $site['state'] = $in['state'];
     $site['revision']++;
     $state['sites'][$id] = $site;
-    return json200(website($site) + ['php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
+    return json200(website($site) + ['quota_mib' => $site['quota_mib'] ?? 1024, 'php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
+}
+
+/** The panel's PHP change: live websites only, the disk quota is kept. */
+function setPhp(array &$state, string $path, array $in): array
+{
+    $id = explode('/', $path)[5];
+    if (!isset($state['sites'][$id])) {
+        return humaError(404, WEBSITE_NOT_FOUND);
+    }
+    bumpIfAsked($state, $id);
+    $site = $state['sites'][$id];
+    if (!in_array($in['php_version'], ['8.1', '8.2', '8.3', '8.4'], true)) {
+        return humaError(422, 'php_version must be 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4.');
+    }
+    if ($in['expected_revision'] === 0) {
+        return humaError(422, NO_REVISION);
+    }
+    if ($in['expected_revision'] !== $site['revision']) {
+        return humaError(409, WEBSITE_STALE);
+    }
+    if ($site['state'] !== 'active') {
+        return humaError(409, 'This website is not live, so its PHP version did not change. Resume it, then try again.');
+    }
+    $site['php_version'] = $in['php_version'];
+    $site['revision']++;
+    $state['sites'][$id] = $site;
+    return json200(website($site) + ['quota_mib' => $site['quota_mib'] ?? 1024, 'php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
+}
+
+/** The panel's disk change: the quota can only grow. */
+function setDisk(array &$state, string $path, array $in): array
+{
+    $id = explode('/', $path)[5];
+    if (!isset($state['sites'][$id])) {
+        return humaError(404, WEBSITE_NOT_FOUND);
+    }
+    bumpIfAsked($state, $id);
+    $site = $state['sites'][$id];
+    if ($in['expected_revision'] === 0) {
+        return humaError(422, NO_REVISION);
+    }
+    if ($in['expected_revision'] !== $site['revision']) {
+        return humaError(409, WEBSITE_STALE);
+    }
+    if ($in['quota_mib'] <= ($site['quota_mib'] ?? 1024)) {
+        return humaError(422, 'Enter a disk quota greater than the current quota.');
+    }
+    $site['quota_mib'] = $in['quota_mib'];
+    $site['revision']++;
+    $state['sites'][$id] = $site;
+    return json200(website($site) + ['quota_mib' => $site['quota_mib'], 'php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
 }
 
 function deleteSite(array &$state, string $path, array $in): array

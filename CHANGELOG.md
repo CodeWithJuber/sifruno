@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Files › Copy to** copies a file, a folder or a selection into another
+  folder of the same website, for admins and the website's customers.
+  Choose the folder the same way as for Move. A copy never replaces
+  anything: if a name is already there, nothing is copied and the panel
+  says which name. Links, devices, pipes and sockets are left out, and
+  permissions are kept without setuid, setgid or sticky bits. If a copy
+  cannot finish (a full disk, the quota, a limit), nothing is left behind.
+
 ## [0.4.0] - 2026-12-13
 
 This is a Phase 1 test release. Before hosting paying customers, the

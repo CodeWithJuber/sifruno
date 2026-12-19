@@ -4,14 +4,14 @@ go 1.27.0
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/go-acme/lego/v5 v5.9.0
+	github.com/go-acme/lego/v5 v5.10.2
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/gofrs/flock v0.13.2
 	github.com/gorilla/sessions v1.4.0
 	github.com/shirou/gopsutil/v4 v4.26.11
-	go.etcd.io/bbolt v1.5.0
-	golang.org/x/crypto v0.60.0
-	golang.org/x/net v0.63.0
+	go.etcd.io/bbolt v1.5.1
+	golang.org/x/crypto v0.61.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/time v0.16.0
 )
@@ -37,6 +37,6 @@ require (
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.7.4 // indirect
 )

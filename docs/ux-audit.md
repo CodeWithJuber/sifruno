@@ -60,7 +60,7 @@ The wizard's progress screen is good: five named steps, a progress bar, "You can
 | Problem | Why it confuses | Fix | Effort |
 | --- | --- | --- | --- |
 | Good five-step outline with "What happens" for each. Terms: "SSH fingerprint", "root's SSH keys". | Some words need a sysadmin. | Keep the outline; terms are explained where they are confirmed. Not changed. | S |
-| After an unreachable WHM address the error says what, why and next, but shows both "Try again" and "Connect". | Two buttons that do the same. | Keep one. Not changed (the migration back end belongs to another agent). | S |
+| After an unreachable WHM address the error says what, why and next, but shows both "Try again" and "Connect". | Two buttons that do the same. | Keep one. Fixed when the move screens moved to the design system (`7a8c16e5`): after a failure the form's own button reads "Try again", and the problem box has no second one. | S |
 | Not reachable from the Websites page or Home. | The owner who has sites elsewhere must find it in the menu. | A button on Websites, a tile on Home and a Get started step. | S |
 
 ## 6. Backups and backup storage

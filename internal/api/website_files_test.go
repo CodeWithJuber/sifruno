@@ -901,6 +901,27 @@ func TestWebsiteFilesExtractWordsFitEveryCause(t *testing.T) {
 	}
 }
 
+// TestWebsiteFilesUnsupportedNamesBothCauses: the helper answers
+// unsupported for a move between two disks and, for a rename, extract,
+// compress or copy, where the filesystem cannot rename without the risk of
+// replacing a file; every operation shows these words.
+func TestWebsiteFilesUnsupportedNamesBothCauses(t *testing.T) {
+	text := fileErrorText[sitefiles.ErrUnsupported]
+	for _, cause := range []string{"two disks", "without the risk of replacing", "Nothing was replaced", "ask whoever runs this server"} {
+		if !strings.Contains(text.detail, cause) {
+			t.Errorf("%q does not say %q", text.detail, cause)
+		}
+	}
+	for code, words := range map[string]map[string]struct {
+		status int
+		detail string
+	}{"extract": extractErrorText, "compress": compressErrorText, "copy": copyErrorText} {
+		if _, ok := words[sitefiles.ErrUnsupported]; ok {
+			t.Errorf("%s has its own unsupported words", code)
+		}
+	}
+}
+
 // TestWebsiteFilesExtractedSaysWhatCanStay: names that were not put in
 // place are removed, but the hidden folder they were in stays, empty, in a
 // folder to extract into whose own permissions changed while the archive

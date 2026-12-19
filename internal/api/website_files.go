@@ -234,7 +234,7 @@ var fileErrorText = map[string]struct {
 	sitefiles.ErrQuota:       {507, "The website's disk quota is full, so nothing was written. Delete files the website does not need, then try again. If it needs more space, ask whoever runs this server to raise its quota."},
 	sitefiles.ErrNoSpace:     {507, "The server's disk is full, so nothing was written. Ask whoever runs this server to free space."},
 	sitefiles.ErrTooDeep:     {422, "The folder is nested too deeply to delete from the panel. Delete the deepest folders first, or use SFTP."},
-	sitefiles.ErrUnsupported: {422, "The server's filesystem cannot do this here (for example a move between two disks). Copy the file instead: download it and upload it in the new place."},
+	sitefiles.ErrUnsupported: {422, "The server's filesystem cannot do this here: it cannot move between two disks, or cannot rename without the risk of replacing a file of the same name. Nothing was replaced. To move a file, download it and upload it in the new place. If this keeps happening, ask whoever runs this server to check this website's filesystem."},
 	sitefiles.ErrInvalid:     {422, filesBadPath},
 	sitefiles.ErrFailed:      {503, "The file manager could not finish this for a reason the server did not name. Reload the folder to see what changed, then try again."},
 	sitefiles.ErrLocked:      {409, filesLsns},

@@ -137,7 +137,7 @@ func errorCode(err error) string {
 		return ErrNoSpace
 	case errors.Is(err, unix.EFBIG):
 		return ErrTooLarge
-	case errors.Is(err, unix.EXDEV):
+	case errors.Is(err, unix.EXDEV), errors.Is(err, errNoReplace):
 		return ErrUnsupported
 	case errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENAMETOOLONG):
 		return ErrInvalid
@@ -553,21 +553,22 @@ func (s *server) rename(from, to []string) error {
 	return s.done(entry(tname, &st))
 }
 
+// renameat2 is unix.Renameat2; a test makes it fail as a filesystem
+// without RENAME_NOREPLACE does.
+var renameat2 = unix.Renameat2
+
+// errNoReplace: the filesystem cannot rename without the risk of replacing
+// a name, so nothing was renamed (answered unsupported).
+var errNoReplace = errors.New("the filesystem cannot rename without the risk of replacing a name")
+
 // renameNoReplace renames a name, never over a name that is there
-// (RENAME_NOREPLACE; where the filesystem lacks it, the new name is
-// checked first).
+// (RENAME_NOREPLACE). Where the filesystem or kernel lacks it (EINVAL,
+// ENOSYS) it refuses with errNoReplace: checking the new name first and
+// then renaming would replace a name another process made between the two.
 func renameNoReplace(fdir int, fname string, tdir int, tname string) error {
-	err := unix.Renameat2(fdir, fname, tdir, tname, unix.RENAME_NOREPLACE)
+	err := renameat2(fdir, fname, tdir, tname, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
-		var st unix.Stat_t
-		switch e := unix.Fstatat(tdir, tname, &st, unix.AT_SYMLINK_NOFOLLOW); {
-		case e == nil:
-			err = unix.EEXIST
-		case errors.Is(e, unix.ENOENT):
-			err = unix.Renameat(fdir, fname, tdir, tname)
-		default:
-			err = e
-		}
+		return errNoReplace
 	}
 	return err
 }

@@ -338,7 +338,7 @@ const (
 	ErrNoSpace     = "no_space"     // the disk is full
 	ErrTooDeep     = "too_deep"     // a folder too deep to delete
 	ErrFailed      = "failed"       // anything else
-	ErrUnsupported = "unsupported"  // the filesystem cannot do it
+	ErrUnsupported = "unsupported"  // the filesystem cannot do it: a move between disks, or a rename that never replaces a name
 	// An extract's own refusals. It also answers too_large (a file, the
 	// total, or the packing ratio over its bound), exists (a file of the
 	// same name without Overwrite, or the new folder's name taken while it

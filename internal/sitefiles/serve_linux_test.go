@@ -388,6 +388,45 @@ func TestServeAnswersLockedForChangesInTheLockedFolder(t *testing.T) {
 	}
 }
 
+// withoutNoReplace makes renameat2 fail as on a filesystem without
+// RENAME_NOREPLACE (EINVAL) or a kernel without renameat2 (ENOSYS).
+func withoutNoReplace(t *testing.T, errno error) {
+	t.Helper()
+	old := renameat2
+	renameat2 = func(int, string, int, string, uint) error { return errno }
+	t.Cleanup(func() { renameat2 = old })
+}
+
+// TestRenameRefusesWithoutNoReplace: where the filesystem cannot rename
+// without replacing, a rename, compress, copy and extract never check the
+// name and then rename (a name made between the two would be replaced):
+// they answer unsupported, or for an extract into a folder that is there
+// count the names not placed, and leave nothing of theirs behind.
+func TestRenameRefusesWithoutNoReplace(t *testing.T) {
+	for _, errno := range []error{syscall.EINVAL, syscall.ENOSYS} {
+		t.Run(errno.Error(), func(t *testing.T) {
+			dir, home := newHome(t)
+			site := filepath.Join(dir, "public_html")
+			blogSite(t, dir)
+			write(t, filepath.Join(site, "a.txt"), "a", 0o644)
+			write(t, filepath.Join(site, "shop.zip"), string(siteZip(t)), 0o644)
+			if err := os.Mkdir(filepath.Join(dir, "backup"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			withoutNoReplace(t, errno)
+			a, _ := call(t, home, Request{Op: OpRename, Path: "public_html/a.txt", To: "public_html/b.txt"}, nil)
+			wantError(t, a, ErrUnsupported)
+			wantError(t, compress(t, home, "public_html/blog", "public_html/blog.zip"), ErrUnsupported)
+			wantError(t, copyNames(t, home, "public_html", "backup", "blog", "a.txt"), ErrUnsupported)
+			wantError(t, extract(t, home, "public_html/shop.zip", "public_html/shop", false), ErrUnsupported)
+			wantResult(t, extract(t, home, "public_html/shop.zip", "backup", false), ExtractResult{NotPlaced: 9})
+			sameTree(t, site, append(blogTree("blog", true), "a.txt file rw-r--r--", "shop.zip file rw-r--r--")...)
+			sameTree(t, filepath.Join(dir, "backup"))
+			noTemporaries(t, site)
+		})
+	}
+}
+
 func TestDeleteNeverFollowsALink(t *testing.T) {
 	dir, home := newHome(t)
 	outside := t.TempDir()

@@ -23,6 +23,9 @@
 
 ### Fixed
 
+- The WHMCS usage import no longer stops at one service it cannot read,
+  and writes nothing to services that share one account ID: it names
+  them so you can fix the data.
 - Extracting an archive and Copy to… no longer flush the whole disk. They
   now make durable only the files and folders they wrote, so one site
   extracting or copying many small files no longer slows other sites, and

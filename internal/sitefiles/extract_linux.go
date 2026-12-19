@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -113,12 +114,14 @@ var extractLimits = extractBounds{
 
 // Test seams: writeTo writes a file's bytes, betweenPasses runs between a
 // tar's two reads, foldersMade after the folders are made and before the
-// files are written, fstatfs reads the free room of the destination's disk.
+// files are written, fstatfs reads the free room of the destination's disk,
+// fsync makes one file or folder this extract wrote durable.
 var (
 	writeTo       = func(f *os.File, p []byte) (int, error) { return f.Write(p) }
 	betweenPasses = func() {}
 	foldersMade   = func() {}
 	fstatfs       = unix.Fstatfs
+	fsync         = unix.Fsync
 )
 
 // The kinds of archive entry.
@@ -341,6 +344,9 @@ type extractor struct {
 	hiddenIn int
 	cacheKey string
 	cacheFd  int
+
+	// The first failure to make a merged-into folder durable.
+	syncErr error
 }
 
 func (s *server) extract(r Request, names, to []string) error {
@@ -390,7 +396,9 @@ func (s *server) extract(r Request, names, to []string) error {
 	}
 	code = x.unpack()
 	if code == "" {
-		if err := unix.Syncfs(x.hidden); err != nil {
+		// Only what this extract wrote: syncfs would flush every site on the
+		// disk and fail on another site's writeback error.
+		if err := syncTree(x.hidden, x.plan.root); err != nil {
 			code = errorCode(err)
 		}
 	}
@@ -950,6 +958,95 @@ func (x *extractor) writeFile(s step, src io.Reader) string {
 	return ""
 }
 
+// syncWorkers bounds the files fsynced at once. A fsync per file while
+// writing waits for a journal commit each time; several together let the
+// filesystem batch them, without thousands of descriptors open.
+const syncWorkers = 12
+
+// syncFiles makes the files named in n durable, each reopened by name from
+// dir without following a link, syncWorkers at a time. It returns the first
+// error.
+func syncFiles(dir int, n *node) error {
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+		slots = make(chan struct{}, syncWorkers)
+	)
+	for _, name := range n.names {
+		if n.children[name].folder {
+			continue
+		}
+		mu.Lock()
+		failed := first != nil
+		mu.Unlock()
+		if failed {
+			break
+		}
+		slots <- struct{}{}
+		wg.Add(1)
+		go func(name string) {
+			defer func() { <-slots; wg.Done() }()
+			if err := syncFile(dir, name); err != nil {
+				mu.Lock()
+				if first == nil {
+					first = err
+				}
+				mu.Unlock()
+			}
+		}(name)
+	}
+	wg.Wait()
+	return first
+}
+
+func syncFile(dir int, name string) error {
+	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	return fsync(fd)
+}
+
+// syncTree makes the files the extract wrote in dir and under it, then the
+// folders, durable.
+func syncTree(dir int, n *node) error {
+	if err := syncFiles(dir, n); err != nil {
+		return err
+	}
+	if err := fsync(dir); err != nil {
+		return err
+	}
+	for _, name := range n.names {
+		c := n.children[name]
+		if !c.folder {
+			continue
+		}
+		fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return err
+		}
+		err = syncTree(fd, c)
+		unix.Close(fd)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// syncFolder makes the names in dir durable. It reopens dir because the
+// handles held for the destination are O_PATH, which fsync refuses.
+func syncFolder(dir int) error {
+	fd, err := unix.Openat(dir, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	return fsync(fd)
+}
+
 // commit puts the unpacked tree in place.
 func (x *extractor) commit() (ExtractResult, string) {
 	r := x.plan.skipped
@@ -969,6 +1066,9 @@ func (x *extractor) commit() (ExtractResult, string) {
 			// and the answer says the extract did not finish.
 			return r, ErrFailed
 		}
+		if err := syncFolder(x.parent); err != nil {
+			return r, errorCode(err)
+		}
 		r.NewFolder, r.Files, r.Folders, r.Bytes = true, root.files, root.folders-1, root.bytes
 		return r, ""
 	}
@@ -978,6 +1078,9 @@ func (x *extractor) commit() (ExtractResult, string) {
 	}
 	x.merge(x.hidden, x.dest, root, &r)
 	x.discard()
+	if x.syncErr != nil {
+		return r, errorCode(x.syncErr)
+	}
 	return r, ""
 }
 
@@ -1023,6 +1126,9 @@ func (x *extractor) merge(src, dst int, n *node, r *ExtractResult) {
 			}
 		}
 		missed(r, err, c.files+c.folders)
+	}
+	if err := syncFolder(dst); err != nil && x.syncErr == nil {
+		x.syncErr = err
 	}
 }
 

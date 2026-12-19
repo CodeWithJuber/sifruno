@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -984,4 +985,105 @@ func TestExtractTakesADiskThatReportsNoSize(t *testing.T) {
 	blocks = 1 << 20
 	wantError(t, extract(t, home, "a.zip", "full", false), ErrNoSpace)
 	sameTree(t, dir, "a.zip file rw-r--r--", "new folder rwxr-xr-x", "new/a.txt file rw-r--r--")
+}
+
+// fsyncedNames records what each fsync call was given, as the path the
+// descriptor points at, and fails the ones that match failOn.
+func fsyncedNames(t *testing.T, failOn func(path string, dir bool) bool) *[]string {
+	t.Helper()
+	var (
+		seen []string
+		mu   sync.Mutex
+	)
+	old := fsync
+	fsync = func(fd int) error {
+		mu.Lock()
+		defer mu.Unlock()
+		path, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
+		if err != nil {
+			t.Errorf("fsync of a descriptor that points nowhere: %v", err)
+			return old(fd)
+		}
+		var st unix.Stat_t
+		if err := unix.Fstat(fd, &st); err != nil {
+			t.Errorf("fsync of a descriptor that cannot be read: %v", err)
+		}
+		seen = append(seen, path)
+		if failOn != nil && failOn(path, st.Mode&unix.S_IFMT == unix.S_IFDIR) {
+			return unix.ENOSPC
+		}
+		return old(fd)
+	}
+	t.Cleanup(func() { fsync = old })
+	return &seen
+}
+
+// TestExtractMakesDurableOnlyWhatItWrote: every file and folder the extract
+// made is fsynced before it is put in place, and so is the folder that
+// takes the new one; nothing flushes the whole filesystem, which every
+// site on the disk shares.
+func TestExtractMakesDurableOnlyWhatItWrote(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, "x.zip"), string(makeZip(t, []item{{name: "a.txt", body: "a"}, {name: "d/b.txt", body: "b"}})), 0o644)
+	seen := fsyncedNames(t, nil)
+	wantResult(t, extract(t, home, "x.zip", "new", false), ExtractResult{NewFolder: true, Files: 2, Folders: 1, Bytes: 2})
+	count := map[string]int{}
+	for _, p := range *seen {
+		count[strings.TrimPrefix(p, dir)]++
+	}
+	hidden := ""
+	for p := range count {
+		if strings.HasSuffix(p, "/a.txt") {
+			hidden = strings.TrimSuffix(p, "/a.txt")
+		}
+	}
+	if hidden == "" {
+		t.Fatalf("a.txt was never fsynced: %v", *seen)
+	}
+	for _, want := range []string{hidden + "/a.txt", hidden + "/d/b.txt", hidden + "/d", hidden, ""} {
+		if count[want] != 1 {
+			t.Errorf("%q fsynced %d times, want once: %v", want, count[want], *seen)
+		}
+	}
+	if len(*seen) != 5 {
+		t.Errorf("fsynced %d times, want 5 (two files, two folders, the folder that takes the new one): %v", len(*seen), *seen)
+	}
+}
+
+// TestExtractMergeMakesTheDestinationDurable: a merge fsyncs the folders it
+// moved names into, as well as what it wrote.
+func TestExtractMergeMakesTheDestinationDurable(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, "site", "d", "old.txt"), "old", 0o644)
+	write(t, filepath.Join(dir, "x.zip"), string(makeZip(t, []item{{name: "a.txt", body: "a"}, {name: "d/b.txt", body: "b"}})), 0o644)
+	seen := fsyncedNames(t, nil)
+	wantResult(t, extract(t, home, "x.zip", "site", false), ExtractResult{Files: 2, Folders: 0, Bytes: 2})
+	count := map[string]int{}
+	for _, p := range *seen {
+		count[strings.TrimPrefix(p, dir)]++
+	}
+	for _, want := range []string{"/site", "/site/d"} {
+		if count[want] != 1 {
+			t.Errorf("%q fsynced %d times, want once: %v", want, count[want], *seen)
+		}
+	}
+}
+
+// TestExtractFailsWhenAnFsyncFails: a file or folder that cannot be made
+// durable fails the extract, and the hidden folder goes with it.
+func TestExtractFailsWhenAnFsyncFails(t *testing.T) {
+	cases := map[string]func(path string, dir bool) bool{
+		"a file":   func(path string, dir bool) bool { return !dir },
+		"a folder": func(path string, dir bool) bool { return dir },
+	}
+	for name, failOn := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir, home := newHome(t)
+			write(t, filepath.Join(dir, "x.zip"), string(makeZip(t, []item{{name: "d/b.txt", body: "b"}})), 0o644)
+			fsyncedNames(t, failOn)
+			wantError(t, extract(t, home, "x.zip", "new", false), ErrNoSpace)
+			wantError(t, extract(t, home, "x.zip", "", false), ErrNoSpace)
+			sameTree(t, dir, "x.zip file rw-r--r--")
+		})
+	}
 }

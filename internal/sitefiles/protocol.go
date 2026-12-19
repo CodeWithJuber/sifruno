@@ -45,6 +45,10 @@ const (
 	// into a new .zip in that folder, with Go's standard library only. See
 	// compress_linux.go for what it packs and what it refuses.
 	OpCompress = "compress"
+	// OpCopy copies names ticked in one folder of the home into another
+	// folder of the home, never over a name that is there. See copy_linux.go
+	// for what it copies and what it refuses.
+	OpCopy = "copy"
 	// OpAccess is not the file manager's: the broker asks it for the access
 	// rules of the .htaccess files in a site's folder, as a website applies
 	// them (htaccess.LiveRules), so that root reads none of the tenant's
@@ -148,6 +152,11 @@ const (
 	CompressTime         = 13 * time.Minute
 )
 
+// A copy is bounded as a compress is: the same names read
+// (MaxCompressEntries and 32 MiB of names), bytes (MaxCompressBytes), names
+// ticked (MaxCompressNames, MaxCompressNameBytes) and time (CompressTime,
+// before the broker's 15-minute limit for a transfer).
+
 // EmptyZipBytes is the size of a zip with no entry: its end record alone.
 const EmptyZipBytes = 22
 
@@ -159,8 +168,10 @@ const EmptyZipBytes = 22
 // not be there yet. Without Names, Path is the folder to pack and To goes
 // beside it, in the folder that holds it; with Names, Path is the folder
 // that holds the names ticked in it, and To goes in that folder too. Names
-// is a compress's only: one name each, in Path, given once, never To's
-// name. Size is how many bytes follow the line for write and upload. Mode
+// is a compress's and a copy's only: one name each, in Path, given once,
+// never To's name. For copy, Path is the folder that holds the ticked
+// Names (at least one), and To the folder, there already, they are copied
+// into: another folder than Path, never a ticked folder or one inside it. Size is how many bytes follow the line for write and upload. Mode
 // is the permission bits for mode, as three or four octal digits ("0644");
 // setuid, setgid and sticky are refused. Overwrite lets an upload, or an
 // extract, replace a file. A write's ExpectedVersion is the Version the editor opened: the
@@ -199,7 +210,8 @@ type Entry struct {
 // codes below. A list fills Entries (sorted by name), Skipped (names the
 // file manager cannot show: not UTF-8, control characters, too long) and
 // Truncated (more than MaxEntries names). An access request fills Access,
-// an extract Extract, a compress Compress. Every other success fills File.
+// an extract Extract, a compress Compress, a copy Copy. Every other success
+// fills File.
 type Answer struct {
 	Error     string                   `json:"error,omitempty"`
 	Entries   []Entry                  `json:"entries,omitempty"`
@@ -209,6 +221,7 @@ type Answer struct {
 	Access    *htaccess.LiveConversion `json:"access,omitempty"`
 	Extract   *ExtractResult           `json:"extract,omitempty"`
 	Compress  *CompressResult          `json:"compress,omitempty"`
+	Copy      *CopyResult              `json:"copy,omitempty"`
 }
 
 // ExtractResult says what an extract did. NewFolder is whether it made the
@@ -261,16 +274,45 @@ type CompressResult struct {
 	Unusable int   `json:"unusable"`
 }
 
+// CopyResult says what a copy did. Files and Folders are the files and
+// folders it made in the destination, Bytes the files' size. Links
+// (symbolic links), Special (devices, pipes, sockets) and Unusable (a name
+// that is not UTF-8 or holds a control character, or a path past MaxDepth
+// or MaxPathBytes from the home, where it is or where its copy would go)
+// are names it left out; none of them is read or made, and a folder left
+// out is not looked into.
+type CopyResult struct {
+	Files    int   `json:"files"`
+	Folders  int   `json:"folders"`
+	Bytes    int64 `json:"bytes"`
+	Links    int   `json:"links"`
+	Special  int   `json:"special"`
+	Unusable int   `json:"unusable"`
+}
+
 // LockedFolder is OpenLiteSpeed's working folder in each website's home:
 // the PHP of a site in its own namespace has .lsns/tmp as its /tmp, and the
 // web server makes the folder again whenever it is gone (seen on a real
 // server on 2026-11-27, where nothing else was in a new site's home). None
 // of it is the owner's, so the file manager changes nothing in it: the
-// panel refuses a change to a path there (Locked), an extract refuses an
+// panel and the helper (Validate, answering locked) refuse a write, upload,
+// mkdir, delete, mode change or rename of a path there or a rename into it
+// (Locked), while list, read, download and access still read it; an
+// extract refuses an
 // archive any entry of which would land there (locked), and a compress
 // refuses to pack anything in it (locked) and leaves it out, unread, when
 // it is ticked in the home.
 const LockedFolder = ".lsns"
+
+// CopyLocked reports whether a copy reads or writes the home's
+// LockedFolder: either folder is in it, or a ticked name is it, where it is
+// (in the home) or where its copy would go (into the home).
+func CopyLocked(r Request) bool {
+	if Locked(r.Path) || Locked(r.To) {
+		return true
+	}
+	return (r.Path == "" || r.To == "") && slices.Contains(r.Names, LockedFolder)
+}
 
 // Locked reports whether path, relative to the home, is LockedFolder or a
 // path inside it. Only the home's own .lsns is locked: public_html/.lsns is
@@ -296,7 +338,7 @@ const (
 	ErrNoSpace     = "no_space"     // the disk is full
 	ErrTooDeep     = "too_deep"     // a folder too deep to delete
 	ErrFailed      = "failed"       // anything else
-	ErrUnsupported = "unsupported"  // the filesystem cannot do it
+	ErrUnsupported = "unsupported"  // the filesystem cannot do it: a move between disks, or a rename that never replaces a name
 	// An extract's own refusals. It also answers too_large (a file, the
 	// total, or the packing ratio over its bound), exists (a file of the
 	// same name without Overwrite, or the new folder's name taken while it
@@ -312,7 +354,7 @@ const (
 	ErrNotArchive = "not_archive"  // damaged, empty, password-protected, or a compression Go cannot read
 	ErrUnsafe     = "unsafe_entry" // an entry's name leaves the folder, or the archive names one path twice
 	ErrTooMany    = "too_many"     // over MaxExtractEntries entries, files and folders, or a zip's directory or a tar's names over 32 MiB
-	ErrLocked     = "locked"       // the destination, or an entry's place, is in LockedFolder
+	ErrLocked     = "locked"       // the path changed, the destination, or an entry's place, is in LockedFolder
 	// A compress's own refusal. It also answers exists (To is taken, or was
 	// taken while it packed), not_found, is_link and not_a_folder (the
 	// folder, or a ticked name, is not there, is a link or is a file),
@@ -321,7 +363,16 @@ const (
 	// is not writable), too_many and too_large (over the compress bounds),
 	// and no_space and quota (less free room than the files and a margin
 	// before it starts, or a full disk or quota while it writes).
-	ErrTimeLimit = "time_limit" // a compress still packing after CompressTime
+	ErrTimeLimit = "time_limit" // a compress still packing, or a copy still copying, after CompressTime
+	// A copy answers exists (a ticked name is taken in the destination,
+	// before anything is written or while it copied), not_found, is_link and
+	// not_a_folder (either folder, or a ticked name, is not there, is or goes
+	// through a link, or is a file), locked (either folder is in
+	// LockedFolder, or LockedFolder is ticked), permission (a ticked file or
+	// folder is not readable, or the destination not writable, by the user),
+	// too_many, too_large, time_limit, no_space and quota as a compress does,
+	// and changed (what was ticked changed while it was copied). Every
+	// failure removes what the copy wrote.
 )
 
 var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true, ErrLocked: true, ErrTimeLimit: true}
@@ -392,10 +443,11 @@ func ArchiveKind(name string) string {
 }
 
 // Validate checks a request against its operation: each operation takes
-// exactly its own fields.
+// exactly its own fields. A request that is valid but would change the
+// home's LockedFolder (lockedChange) is refused with errLocked.
 func Validate(r Request) error {
 	names, ok := SplitPath(r.Path)
-	if !ok || (r.Names != nil && r.Op != OpCompress) {
+	if !ok || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
 		return errInvalid
 	}
 	modified := r.ExpectedVersion == "" || versionPattern.MatchString(r.ExpectedVersion)
@@ -425,16 +477,36 @@ func Validate(r Request) error {
 			r.To != r.Path && !strings.HasPrefix(r.To, r.Path+"/")
 	case OpCompress:
 		ok = validCompress(r, names)
+	case OpCopy:
+		ok = validCopy(r)
 	default:
 		ok = false
 	}
 	if !ok {
 		return errInvalid
 	}
+	if lockedChange(r) {
+		return errLocked
+	}
 	return nil
 }
 
-var errInvalid = errors.New("invalid file request")
+var (
+	errInvalid = errors.New("invalid file request")
+	errLocked  = errors.New("file request changes the locked folder")
+)
+
+// lockedChange reports whether a write, upload, mkdir, delete, mode change
+// or rename names a path in the home's LockedFolder, as what it changes or,
+// for a rename, where it goes. Extract, compress and copy check their own
+// (Serve and validCopy); list, read, download and access only read.
+func lockedChange(r Request) bool {
+	switch r.Op {
+	case OpWrite, OpUpload, OpMkdir, OpDelete, OpMode, OpRename:
+		return Locked(r.Path) || Locked(r.To)
+	}
+	return false
+}
 
 // validCompress checks a compress's fields: To a .zip beside the folder at
 // Path, or, with Names, in it; each ticked name one name, given once, and
@@ -458,6 +530,40 @@ func validCompress(r Request, names []string) bool {
 	total := 0
 	for _, n := range r.Names {
 		if !ValidName(n) || seen[n] {
+			return false
+		}
+		seen[n] = true
+		total += len(n)
+	}
+	return total <= MaxCompressNameBytes
+}
+
+// validCopy checks a copy's fields: To another folder than Path, never a
+// ticked folder or inside one; at least one ticked name, each one name and
+// given once, within the compress bounds; and nothing copied out of the
+// home's LockedFolder or into it, a ticked name that would become it in
+// the home included.
+func validCopy(r Request) bool {
+	if _, ok := SplitPath(r.To); !ok || r.To == r.Path || r.Size != 0 || r.Mode != "" || r.Overwrite || r.ExpectedVersion != "" {
+		return false
+	}
+	if CopyLocked(r) {
+		return false
+	}
+	if len(r.Names) == 0 || len(r.Names) > MaxCompressNames {
+		return false
+	}
+	seen := map[string]bool{}
+	total := 0
+	for _, n := range r.Names {
+		if !ValidName(n) || seen[n] {
+			return false
+		}
+		ticked := n
+		if r.Path != "" {
+			ticked = r.Path + "/" + n
+		}
+		if r.To == ticked || strings.HasPrefix(r.To, ticked+"/") {
 			return false
 		}
 		seen[n] = true
@@ -523,11 +629,15 @@ func decodeStrict(line []byte, out any) error {
 	return nil
 }
 
-// ParseRequest reads a request line and checks it.
+// ParseRequest reads a request line and checks it: errLocked for a change
+// to the home's LockedFolder, errInvalid for any other refusal.
 func ParseRequest(line []byte) (Request, error) {
 	var r Request
-	if !utf8.Valid(line) || decodeStrict(line, &r) != nil || Validate(r) != nil {
+	if !utf8.Valid(line) || decodeStrict(line, &r) != nil {
 		return Request{}, errInvalid
+	}
+	if err := Validate(r); err != nil {
+		return Request{}, err
 	}
 	return r, nil
 }
@@ -562,13 +672,19 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 		return Answer{}, errInvalid
 	}
 	if a.Error != "" {
-		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil {
+		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil || a.Copy != nil {
 			return Answer{}, errInvalid
 		}
 		return a, nil
 	}
-	if (r.Op == OpAccess) != (a.Access != nil) || (r.Op == OpExtract) != (a.Extract != nil) || (r.Op == OpCompress) != (a.Compress != nil) {
+	if (r.Op == OpAccess) != (a.Access != nil) || (r.Op == OpExtract) != (a.Extract != nil) || (r.Op == OpCompress) != (a.Compress != nil) || (r.Op == OpCopy) != (a.Copy != nil) {
 		return Answer{}, errInvalid
+	}
+	if r.Op == OpCopy {
+		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || !validCopied(*a.Copy, r) {
+			return Answer{}, errInvalid
+		}
+		return a, nil
 	}
 	if r.Op == OpCompress {
 		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || !validCompressed(*a.Compress, r) {
@@ -677,6 +793,20 @@ func validCompressed(c CompressResult, r Request) bool {
 	}
 	most := c.Bytes + c.Bytes>>10 + int64(c.Files+c.Folders+1)*(2*MaxPathBytes+512)
 	return c.Size >= EmptyZipBytes && c.Size <= most
+}
+
+// validCopied bounds a copy's counts: none below zero, all within
+// MaxCompressEntries, at least one for each ticked name (each is copied or
+// left out), and the bytes within MaxCompressBytes.
+func validCopied(c CopyResult, r Request) bool {
+	total := 0
+	for _, n := range []int{c.Files, c.Folders, c.Links, c.Special, c.Unusable} {
+		if n < 0 || n > MaxCompressEntries {
+			return false
+		}
+		total += n
+	}
+	return total >= len(r.Names) && total <= MaxCompressEntries && c.Bytes >= 0 && c.Bytes <= MaxCompressBytes && (c.Files > 0 || c.Bytes == 0)
 }
 
 // validAccess bounds an access answer: its counts, and every word in it a

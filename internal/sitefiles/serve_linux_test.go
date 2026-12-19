@@ -350,6 +350,83 @@ func TestMkdirRenameAndMode(t *testing.T) {
 	wantError(t, a, ErrInvalid)
 }
 
+// TestServeAnswersLockedForChangesInTheLockedFolder: the helper answers
+// locked, and changes nothing, for a change to the home's LockedFolder,
+// whatever the panel sent; it still lists it.
+func TestServeAnswersLockedForChangesInTheLockedFolder(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, LockedFolder, "tmp", "sess_1"), "s", 0o600)
+	write(t, filepath.Join(dir, "public_html", "index.php"), "i", 0o644)
+	for _, r := range []Request{
+		{Op: OpWrite, Path: LockedFolder + "/tmp/sess_1", Size: 1},
+		{Op: OpUpload, Path: LockedFolder + "/new", Size: 1, Overwrite: true},
+		{Op: OpMkdir, Path: LockedFolder + "/new"},
+		{Op: OpDelete, Path: LockedFolder},
+		{Op: OpDelete, Path: LockedFolder + "/tmp/sess_1"},
+		{Op: OpMode, Path: LockedFolder, Mode: "0777"},
+		{Op: OpRename, Path: LockedFolder, To: "public_html/moved"},
+		{Op: OpRename, Path: "public_html/index.php", To: LockedFolder + "/index.php"},
+	} {
+		a, _ := call(t, home, r, []byte("x"))
+		wantError(t, a, ErrLocked)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, LockedFolder, "tmp", "sess_1")); err != nil || string(got) != "s" {
+		t.Fatal("the locked folder changed")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, LockedFolder)); err != nil || fi.Mode().Perm() == 0o777 {
+		t.Fatal("the locked folder's mode changed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "public_html", "index.php")); err != nil {
+		t.Fatal("a file moved into the locked folder")
+	}
+	if a, _ := call(t, home, Request{Op: OpList, Path: LockedFolder}, nil); a.Error != "" || len(a.Entries) != 1 {
+		t.Fatalf("list %+v", a)
+	}
+	// public_html/.lsns is an ordinary folder.
+	if a, _ := call(t, home, Request{Op: OpMkdir, Path: "public_html/.lsns"}, nil); a.Error != "" {
+		t.Fatalf("mkdir public_html/.lsns %+v", a)
+	}
+}
+
+// withoutNoReplace makes renameat2 fail as on a filesystem without
+// RENAME_NOREPLACE (EINVAL) or a kernel without renameat2 (ENOSYS).
+func withoutNoReplace(t *testing.T, errno error) {
+	t.Helper()
+	old := renameat2
+	renameat2 = func(int, string, int, string, uint) error { return errno }
+	t.Cleanup(func() { renameat2 = old })
+}
+
+// TestRenameRefusesWithoutNoReplace: where the filesystem cannot rename
+// without replacing, a rename, compress, copy and extract never check the
+// name and then rename (a name made between the two would be replaced):
+// they answer unsupported, or for an extract into a folder that is there
+// count the names not placed, and leave nothing of theirs behind.
+func TestRenameRefusesWithoutNoReplace(t *testing.T) {
+	for _, errno := range []error{syscall.EINVAL, syscall.ENOSYS} {
+		t.Run(errno.Error(), func(t *testing.T) {
+			dir, home := newHome(t)
+			site := filepath.Join(dir, "public_html")
+			blogSite(t, dir)
+			write(t, filepath.Join(site, "a.txt"), "a", 0o644)
+			write(t, filepath.Join(site, "shop.zip"), string(siteZip(t)), 0o644)
+			if err := os.Mkdir(filepath.Join(dir, "backup"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			withoutNoReplace(t, errno)
+			a, _ := call(t, home, Request{Op: OpRename, Path: "public_html/a.txt", To: "public_html/b.txt"}, nil)
+			wantError(t, a, ErrUnsupported)
+			wantError(t, compress(t, home, "public_html/blog", "public_html/blog.zip"), ErrUnsupported)
+			wantError(t, copyNames(t, home, "public_html", "backup", "blog", "a.txt"), ErrUnsupported)
+			wantError(t, extract(t, home, "public_html/shop.zip", "public_html/shop", false), ErrUnsupported)
+			wantResult(t, extract(t, home, "public_html/shop.zip", "backup", false), ExtractResult{NotPlaced: 9})
+			sameTree(t, site, append(blogTree("blog", true), "a.txt file rw-r--r--", "shop.zip file rw-r--r--")...)
+			sameTree(t, filepath.Join(dir, "backup"))
+			noTemporaries(t, site)
+		})
+	}
+}
+
 func TestDeleteNeverFollowsALink(t *testing.T) {
 	dir, home := newHome(t)
 	outside := t.TempDir()

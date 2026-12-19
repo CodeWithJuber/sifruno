@@ -1,0 +1,71 @@
+PASS  admin 1440: a folder's menu offers Copy to… after Move…  [Compress… | Rename | Move… | Copy to… | Permissions | Delete]
+PASS  admin 1440: a file's menu offers Copy to…  [Rename | Move… | Copy to… | Permissions | Delete]
+PASS  admin 1440: a link offers no Copy  [Rename | Move… | Delete]
+PASS  admin 1440: the dialog is titled for the copy  [Copy blog]
+PASS  admin 1440: the folder being copied is not a destination
+PASS  admin 1440: the same folder is refused before sending  [It is already in /public_html, and a copy never replaces anything. Choose another folder.]
+PASS  admin 1440: the summary says what will happen  [Copy 1 entry into /backup.The original stays where it is.Links, devices, pipes and sockets are left out, and links are never followed. Permissions are kept, without setuid, setgid or sticky bits.If the copy cannot finish, nothing is left behind.]
+PASS  admin 1440: the dialog fits the screen
+PASS  admin 1440: it says it is copying, and the button says so
+PASS  admin 1440: the dialog stays open while it copies
+PASS  admin 1440: one POST with exactly path, names and to, and the CSRF token  [{"body":{"path":"public_html","names":["blog"],"to":"backup"},"csrf":true}]
+PASS  admin 1440: one line says what was copied, and what was left out  [Copied 3 files and 1 folder (4 KiB) into /backup. 1 link was left out.]
+PASS  admin 1440: the selection bar offers Copy… beside Move…  [Move… | Copy… | Compress… | Delete… | Clear the selection]
+PASS  admin 1440: a name the folder already has is named before sending  [notes.txt: /backup already has a file or folder with this name, and a copy never replaces one.]
+PASS  admin 1440: nothing is sent while a name cannot go there
+PASS  admin 1440: the server's refusal names the taken name, what to do, and keeps the code under Technical details  [Nothing was copied.Nothing was copied and nothing was replaced: "index.php" is already in the folder you chose. Rename or delete it there first, or copy into another folder.Technical detailsPOST /api/]
+PASS  admin 1440: no sideways scroll
+PASS  customer 1440: a folder's menu offers Copy to… after Move…  [Compress… | Rename | Move… | Copy to… | Permissions | Delete]
+PASS  customer 1440: a file's menu offers Copy to…  [Rename | Move… | Copy to… | Permissions | Delete]
+PASS  customer 1440: a link offers no Copy  [Rename | Move… | Delete]
+PASS  customer 1440: the dialog is titled for the copy  [Copy blog]
+PASS  customer 1440: the folder being copied is not a destination
+PASS  customer 1440: the same folder is refused before sending  [It is already in /public_html, and a copy never replaces anything. Choose another folder.]
+PASS  customer 1440: the summary says what will happen  [Copy 1 entry into /backup.The original stays where it is.Links, devices, pipes and sockets are left out, and links are never followed. Permissions are kept, without setuid, setgid or sticky bits.If the copy cannot finish, nothing is left behind.]
+PASS  customer 1440: the dialog fits the screen
+PASS  customer 1440: it says it is copying, and the button says so
+PASS  customer 1440: the dialog stays open while it copies
+PASS  customer 1440: one POST with exactly path, names and to, and the CSRF token  [{"body":{"path":"public_html","names":["blog"],"to":"backup"},"csrf":true}]
+PASS  customer 1440: one line says what was copied, and what was left out  [Copied 3 files and 1 folder (4 KiB) into /backup. 1 link was left out.]
+PASS  customer 1440: the selection bar offers Copy… beside Move…  [Move… | Copy… | Compress… | Delete… | Clear the selection]
+PASS  customer 1440: a name the folder already has is named before sending  [notes.txt: /backup already has a file or folder with this name, and a copy never replaces one.]
+PASS  customer 1440: nothing is sent while a name cannot go there
+PASS  customer 1440: the server's refusal names the taken name, what to do, and keeps the code under Technical details  [Nothing was copied.Nothing was copied and nothing was replaced: "index.php" is already in the folder you chose. Rename or delete it there first, or copy into another folder.Technical detailsPOST /api/]
+PASS  customer 1440: no sideways scroll
+PASS  admin 390: a folder's menu offers Copy to… after Move…  [Compress… | Rename | Move… | Copy to… | Permissions | Delete]
+PASS  admin 390: a file's menu offers Copy to…  [Rename | Move… | Copy to… | Permissions | Delete]
+PASS  admin 390: a link offers no Copy  [Rename | Move… | Delete]
+PASS  admin 390: the dialog is titled for the copy  [Copy blog]
+PASS  admin 390: the folder being copied is not a destination
+PASS  admin 390: the same folder is refused before sending  [It is already in /public_html, and a copy never replaces anything. Choose another folder.]
+PASS  admin 390: the summary says what will happen  [Copy 1 entry into /backup.The original stays where it is.Links, devices, pipes and sockets are left out, and links are never followed. Permissions are kept, without setuid, setgid or sticky bits.If the copy cannot finish, nothing is left behind.]
+PASS  admin 390: the dialog fits the screen
+PASS  admin 390: it says it is copying, and the button says so
+PASS  admin 390: the dialog stays open while it copies
+PASS  admin 390: one POST with exactly path, names and to, and the CSRF token  [{"body":{"path":"public_html","names":["blog"],"to":"backup"},"csrf":true}]
+PASS  admin 390: one line says what was copied, and what was left out  [Copied 3 files and 1 folder (4 KiB) into /backup. 1 link was left out.]
+PASS  admin 390: the selection bar offers Copy… beside Move…  [Move… | Copy… | Compress… | Delete… | Clear the selection]
+PASS  admin 390: a name the folder already has is named before sending  [notes.txt: /backup already has a file or folder with this name, and a copy never replaces one.]
+PASS  admin 390: nothing is sent while a name cannot go there
+PASS  admin 390: the server's refusal names the taken name, what to do, and keeps the code under Technical details  [Nothing was copied.Nothing was copied and nothing was replaced: "index.php" is already in the folder you chose. Rename or delete it there first, or copy into another folder.Technical detailsPOST /api/]
+PASS  admin 390: no sideways scroll
+PASS  customer 390: a folder's menu offers Copy to… after Move…  [Compress… | Rename | Move… | Copy to… | Permissions | Delete]
+PASS  customer 390: a file's menu offers Copy to…  [Rename | Move… | Copy to… | Permissions | Delete]
+PASS  customer 390: a link offers no Copy  [Rename | Move… | Delete]
+PASS  customer 390: the dialog is titled for the copy  [Copy blog]
+PASS  customer 390: the folder being copied is not a destination
+PASS  customer 390: the same folder is refused before sending  [It is already in /public_html, and a copy never replaces anything. Choose another folder.]
+PASS  customer 390: the summary says what will happen  [Copy 1 entry into /backup.The original stays where it is.Links, devices, pipes and sockets are left out, and links are never followed. Permissions are kept, without setuid, setgid or sticky bits.If the copy cannot finish, nothing is left behind.]
+PASS  customer 390: the dialog fits the screen
+PASS  customer 390: it says it is copying, and the button says so
+PASS  customer 390: the dialog stays open while it copies
+PASS  customer 390: one POST with exactly path, names and to, and the CSRF token  [{"body":{"path":"public_html","names":["blog"],"to":"backup"},"csrf":true}]
+PASS  customer 390: one line says what was copied, and what was left out  [Copied 3 files and 1 folder (4 KiB) into /backup. 1 link was left out.]
+PASS  customer 390: the selection bar offers Copy… beside Move…  [Move… | Copy… | Compress… | Delete… | Clear the selection]
+PASS  customer 390: a name the folder already has is named before sending  [notes.txt: /backup already has a file or folder with this name, and a copy never replaces one.]
+PASS  customer 390: nothing is sent while a name cannot go there
+PASS  customer 390: the server's refusal names the taken name, what to do, and keeps the code under Technical details  [Nothing was copied.Nothing was copied and nothing was replaced: "index.php" is already in the folder you chose. Rename or delete it there first, or copy into another folder.Technical detailsPOST /api/]
+PASS  customer 390: no sideways scroll
+PASS  customer without the copy route: no Copy to… in the menu  [Compress… | Rename | Move… | Permissions | Delete]
+PASS  customer without the copy route: no Copy… in the selection bar
+70 passed, 0 failed, 0 page errors

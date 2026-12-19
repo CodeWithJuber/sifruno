@@ -48,8 +48,10 @@ export const uploadTimeoutMs = 16.5 * 60 * 1000;
 export const extractTimeoutMs = 16.5 * 60 * 1000;
 // So may a compress; the server stops one after 13 minutes itself.
 export const compressTimeoutMs = 16.5 * 60 * 1000;
-// The most names one compress takes ticked (sitefiles.MaxCompressNames and
-// MaxCompressNameBytes): more is a folder's job.
+// And a copy, which the server also stops after 13 minutes.
+export const copyTimeoutMs = 16.5 * 60 * 1000;
+// The most names one compress or copy takes ticked (sitefiles.MaxCompressNames
+// and MaxCompressNameBytes): more is a folder's job.
 export const maxCompressNames = 1000;
 export const maxCompressNameBytes = 32 << 10;
 
@@ -349,10 +351,30 @@ export function parseCompressResult(v: unknown, to: string, lsnsTicked: boolean)
   return result;
 }
 
+// What a copy made (WebsiteFileCopied in internal/api/website_files.go).
+// to is the folder copied into; files, folders and bytes are what was
+// written there. links, special and unusable are entries left out.
+export interface CopyResult {
+  to: string; files: number; folders: number; bytes: number;
+  links: number; special: number; unusable: number;
+}
+const copyCounts = ["files", "folders", "bytes", "links", "special", "unusable"] as const;
+
+export function parseCopyResult(v: unknown, to: string, ticked: number): CopyResult | undefined {
+  if (!object(v) || v.to !== to) return undefined;
+  if (!copyCounts.every((key) => count(v[key]))) return undefined;
+  const result = { to } as CopyResult;
+  for (const key of copyCounts) result[key] = v[key] as number;
+  // Every ticked name is either copied or counted as left out.
+  const entries = result.files + result.folders + result.links + result.special + result.unusable;
+  if (entries < ticked || (result.files === 0 && result.bytes > 0)) return undefined;
+  return result;
+}
+
 // ---- Errors ---------------------------------------------------------------------------
 
-export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode" | "extract" | "compress";
-const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode", "extract", "compress"];
+export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode" | "extract" | "compress" | "copy";
+const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode", "extract", "compress", "copy"];
 
 export const whatFailed: Record<Operation, string> = {
   list: "The folder could not be opened.",
@@ -366,6 +388,7 @@ export const whatFailed: Record<Operation, string> = {
   mode: "The permissions were not changed.",
   extract: "Nothing was extracted.",
   compress: "Nothing was compressed.",
+  copy: "Nothing was copied.",
 };
 const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the folder to see it as it is now, then try again.";
@@ -607,6 +630,34 @@ export async function compressFiles(accountId: string, path: string, names: read
   const value = await request("compress", url, { method: "POST", body, csrf, timeoutMs: compressTimeoutMs, signal: options.signal });
   const result = parseCompressResult(value, to, path === "" && Boolean(names?.includes(lsnsFolder)));
   if (!result) throw unexpected("compress", `POST ${url}`);
+  return result;
+}
+
+// Copies names ticked in the folder at path ("" is the home) into the
+// folder at to, which must be there already. The server never replaces a
+// name: one the folder already has refuses the whole copy. It leaves links,
+// devices, pipes and sockets out, and writes out of sight first, so a
+// refusal or failure leaves nothing behind.
+export async function copyFiles(accountId: string, path: string, names: readonly string[], to: string, options: { signal?: AbortSignal } = {}): Promise<CopyResult> {
+  const fail = (why: string, technical: string) => refused("copy", why, technical);
+  checkRequest("copy", accountId, [path], false);
+  checkRequest("copy", accountId, [to], false);
+  if (names.length === 0) throw fail("No file or folder is ticked. Tick at least one, or choose Copy from a file's or folder's menu.", "no names ticked");
+  if (names.length > maxCompressNames || names.reduce((sum, name) => sum + utf8Bytes(name), 0) > maxCompressNameBytes) throw fail(`More names are ticked than one copy takes (${maxCompressNames} names, or 32 KiB of names in all). Copy the folder that holds them instead, from its menu.`, "over the names bound");
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (checkName(name) !== undefined || seen.has(name)) throw fail("Each ticked name must be one file or folder in this folder, ticked once. Reload the folder and tick again.", "ticked names outside the copy contract");
+    seen.add(name);
+  }
+  const locked = (p: string) => p === lsnsFolder || p.startsWith(`${lsnsFolder}/`);
+  if (locked(path) || locked(to) || ((path === "" || to === "") && names.includes(lsnsFolder))) throw fail(`${lsnsFolder} is locked: the web server keeps its own files there, so the file manager copies nothing out of it and puts nothing there. Your website's files are in ${siteFolder}.`, "copy reads or writes .lsns");
+  if (to === path) throw fail("The folder to copy into is the folder the files are in. Choose another folder; a copy never replaces anything.", "destination is the source folder");
+  if (names.some((name) => { const ticked = joinPath(path, name); return to === ticked || to.startsWith(`${ticked}/`); })) throw fail("A folder cannot be copied into itself or into a folder inside it. Choose a folder outside it.", "destination inside a ticked folder");
+  const csrf = await csrfToken("copy", options.signal);
+  const url = `${base(accountId)}/copy`;
+  const value = await request("copy", url, { method: "POST", body: { path, names, to }, csrf, timeoutMs: copyTimeoutMs, signal: options.signal });
+  const result = parseCopyResult(value, to, names.length);
+  if (!result) throw unexpected("copy", `POST ${url}`);
   return result;
 }
 

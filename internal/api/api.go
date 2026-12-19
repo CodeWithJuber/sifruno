@@ -338,7 +338,7 @@ func build(o Options) (http.Handler, *routeMux) {
 		if !customerScope(w, r, mux, o.Operator) {
 			return
 		}
-		if remote && !remoteAdmitted(w, r, o.Operator, mux) {
+		if !apiAdmitted(w, r, o.Operator, mux, remote) {
 			return
 		}
 		for _, prefix := range []string{"/json-api", "/execute", "/cpsess", "/scripts/", "/usr/local/cpanel/"} {
@@ -549,15 +549,21 @@ func build(o Options) (http.Handler, *routeMux) {
 	return handler, mux
 }
 
-// remoteAdmitted applies the network rules: the panel page and its assets
-// load for anyone (they hold no data), session routes check themselves, the
-// WHM transport has its own listener, and every other API or spec route needs
-// a session, including the monitoring readings that loopback serves without
-// one: an admin's, or a customer's on the routes the customer table allows.
-func remoteAdmitted(w http.ResponseWriter, r *http.Request, op *operator.Manager, mux *routeMux) bool {
+// apiAdmitted applies the sign-in rules on both listeners: the panel page and
+// its assets load for anyone (they hold no data), session routes check
+// themselves, and every other API or spec route needs a session or a token:
+// an admin's, or a customer's on the routes the customer table allows. That
+// holds on loopback too, readings included, because a customer's PHP and cron
+// jobs run on this server and can reach 127.0.0.1. The WHM transport checks
+// its own credentials on loopback and has its own listener, so over HTTPS it
+// is not found.
+func apiAdmitted(w http.ResponseWriter, r *http.Request, op *operator.Manager, mux *routeMux, remote bool) bool {
 	path := r.URL.Path
 	for _, prefix := range []string{"/json-api", "/execute", "/cpsess", "/scripts/", "/usr/local/cpanel/"} {
 		if strings.HasPrefix(path, prefix) {
+			if !remote {
+				return true
+			}
 			http.NotFound(w, r)
 			return false
 		}

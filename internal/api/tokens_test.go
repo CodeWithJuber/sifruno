@@ -176,7 +176,7 @@ func TestAPITokenThroughThePanelAPI(t *testing.T) {
 
 func TestOpenAPIDescribesAPITokens(t *testing.T) {
 	f := websiteFixture(t)
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, f)
 	var spec struct {
 		Paths      map[string]map[string]json.RawMessage
 		Components struct {

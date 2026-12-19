@@ -15,6 +15,16 @@
   record their scope, so an older panel can no longer open the token file
   (it reports the file as invalid) rather than read a Websites only token
   as admin.
+### Security
+
+- The panel on the server itself (127.0.0.1:8080) now asks for sign-in
+  before it answers any `/api/` or `/openapi` request, as it does over
+  HTTPS. Before, server readings, services, status, platform, the change
+  journal (`/api/v1/trail`), the AI budget and the API description
+  answered anyone on the server, including a customer's PHP or cron job.
+  An admin's session, an API token (on the parts of the API tokens may
+  use) or a customer's session (on its own routes) still work. Home and
+  Server health on the server now show the sign-in form first.
 
 ## [0.4.0] - 2026-12-13
 

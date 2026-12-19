@@ -22,8 +22,9 @@ import (
 )
 
 // API tokens let a program, such as the WHMCS module, call the panel API
-// without a browser session. A token has the access an admin session has on
-// every route Authorize guards, and none on /api/v1/session/...: it cannot
+// without a browser session. An admin token has the access an admin session
+// has on every route Authorize guards; a websites token only the routes in
+// websitesTokenRoutes. Neither has any on /api/v1/session/...: a token cannot
 // sign in, list or end sessions, run setup, or create, list or revoke tokens.
 // A token is not a session: no cookie, no CSRF token, no Origin check.
 //
@@ -52,6 +53,51 @@ const (
 
 var shownPrefixPattern = regexp.MustCompile(`^sfr_[A-Za-z0-9_-]{6}$`)
 
+// A token's scope. A record written before scopes existed has none and is an
+// admin token, as it always was.
+const (
+	scopeAdmin    = "admin"
+	scopeWebsites = "websites"
+)
+
+// websitesTokenRoutes are the only requests a websites token may make: the
+// calls the WHMCS module makes (integrations/whmcs/modules/servers/sifruno).
+// Methods and paths match exactly; {id} is a hosting account or job ID, 32
+// lowercase hex characters. Anything else is refused.
+var websitesTokenRoutes = []struct{ method, path string }{
+	{http.MethodGet, "/api/v1/websites/sites"},
+	{http.MethodGet, "/api/v1/websites/sites/{id}"},
+	{http.MethodPost, "/api/v1/websites/sites/{id}/state"},
+	{http.MethodPost, "/api/v1/websites/sites/{id}/php"},
+	{http.MethodPost, "/api/v1/websites/sites/{id}/disk"},
+	{http.MethodPost, "/api/v1/websites/sites/{id}/delete"},
+	{http.MethodGet, "/api/v1/websites/jobs/{id}"},
+	{http.MethodPost, "/api/v1/websites/wordpress"},
+}
+
+// websitesTokenAllowed reports whether a websites token may make the request.
+func websitesTokenAllowed(method, path string) bool {
+	segments := strings.Split(path, "/")
+	for _, route := range websitesTokenRoutes {
+		if route.method == method && routeMatches(strings.Split(route.path, "/"), segments) {
+			return true
+		}
+	}
+	return false
+}
+
+func routeMatches(pattern, segments []string) bool {
+	if len(pattern) != len(segments) {
+		return false
+	}
+	for i, want := range pattern {
+		if want == "{id}" && !accountIDPattern.MatchString(segments[i]) || want != "{id}" && want != segments[i] {
+			return false
+		}
+	}
+	return true
+}
+
 type tokenRecord struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
@@ -60,6 +106,17 @@ type tokenRecord struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// Scope is empty in a record from before scopes, which is an admin token.
+	// A new record always names it, so an older panel refuses the file
+	// instead of reading a websites token as an admin one.
+	Scope string `json:"scope,omitempty"`
+}
+
+func (t tokenRecord) scope() string {
+	if t.Scope == "" {
+		return scopeAdmin
+	}
+	return t.Scope
 }
 
 type tokenFile struct {
@@ -76,6 +133,7 @@ type APIToken struct {
 	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	Expired    bool       `json:"expired"`
+	Scope      string     `json:"scope"`
 }
 
 type TokenList struct {
@@ -90,7 +148,7 @@ type CreatedToken struct {
 }
 
 func (t tokenRecord) public(now time.Time) APIToken {
-	out := APIToken{ID: t.ID, Name: t.Name, Prefix: t.Prefix, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Expired: !now.Before(t.ExpiresAt)}
+	out := APIToken{ID: t.ID, Name: t.Name, Prefix: t.Prefix, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Expired: !now.Before(t.ExpiresAt), Scope: t.scope()}
 	if t.LastUsedAt != nil {
 		used := *t.LastUsedAt
 		out.LastUsedAt = &used
@@ -131,7 +189,7 @@ func (f tokenFile) validate() error {
 		if !validManagementID(t.ID) || ids[t.ID] || tokenNameProblem(t.Name) != "" || names[tokenNameKey(t.Name)] ||
 			!shownPrefixPattern.MatchString(t.Prefix) || err != nil || len(hash) != sha256.Size || hashes[t.Hash] ||
 			t.CreatedAt.IsZero() || !t.ExpiresAt.After(t.CreatedAt) || t.ExpiresAt.Sub(t.CreatedAt) > maxTokenDays*24*time.Hour ||
-			(t.LastUsedAt != nil && t.LastUsedAt.IsZero()) {
+			(t.LastUsedAt != nil && t.LastUsedAt.IsZero()) || (t.Scope != "" && t.Scope != scopeAdmin && t.Scope != scopeWebsites) {
 			return errors.New("invalid token record")
 		}
 		ids[t.ID], names[tokenNameKey(t.Name)], hashes[t.Hash] = true, true, true
@@ -255,6 +313,10 @@ func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (string
 	// real clients.
 	if index >= 0 && now.Before(m.tokens.Tokens[index].ExpiresAt) {
 		m.recordTokenUseLocked(index, now)
+		if m.tokens.Tokens[index].scope() == scopeWebsites && !websitesTokenAllowed(r.Method, r.URL.Path) {
+			WriteError(w, 403, "token_scope", "This API token cannot use this part of the panel API: its access is Websites only, which covers what the WHMCS module does. If the program needs more, create a token with Full admin access under Security › API tokens.")
+			return "", false
+		}
 		return "local-operator", true
 	}
 	global, peer := m.bearerLimiters(r)
@@ -345,8 +407,9 @@ func (m *Manager) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Name          string `json:"name"`
-		ExpiresInDays *int   `json:"expires_in_days"`
+		Name          string  `json:"name"`
+		ExpiresInDays *int    `json:"expires_in_days"`
+		Scope         *string `json:"scope"`
 	}
 	if !decodeJSON(w, r, &input, false) {
 		return
@@ -361,6 +424,15 @@ func (m *Manager) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if days < 1 || days > maxTokenDays {
 		WriteError(w, 422, "invalid_expiry", "Choose an expiry from 1 to 365 days. A token cannot last longer than a year.")
+		return
+	}
+	// Left out means admin, so programs written before scopes keep working.
+	scope := scopeAdmin
+	if input.Scope != nil {
+		scope = *input.Scope
+	}
+	if scope != scopeAdmin && scope != scopeWebsites {
+		WriteError(w, 422, "invalid_scope", "Choose the token's access: websites (Websites only, for WHMCS) or admin (Full admin access).")
 		return
 	}
 	secret, err := randomToken()
@@ -388,7 +460,7 @@ func (m *Manager) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	created := m.now().UTC().Truncate(time.Second)
 	record := tokenRecord{ID: tokenID, Name: input.Name, Prefix: token[:len(tokenPrefix)+shownPrefixChars],
-		Hash: base64.RawStdEncoding.EncodeToString(m.tokenHash(token)), CreatedAt: created, ExpiresAt: created.Add(time.Duration(days) * 24 * time.Hour)}
+		Hash: base64.RawStdEncoding.EncodeToString(m.tokenHash(token)), CreatedAt: created, ExpiresAt: created.Add(time.Duration(days) * 24 * time.Hour), Scope: scope}
 	if !m.stillActiveLocked(id, a) {
 		WriteError(w, 401, "unauthorized", "Your session ended before the token was made. Sign in again, then create the token again.")
 		return

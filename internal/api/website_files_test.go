@@ -545,6 +545,7 @@ func TestWebsiteFilesExplainTheAccountService(t *testing.T) {
 		hostaccounts.ErrRecovery:                 {503, filesNeedsCheck, mkdir},
 		hostaccounts.ErrUnavailable:              {503, filesNotAnswered, mkdir},
 		&hostaccounts.FileError{Code: "quota"}:   {507, fileErrorText[sitefiles.ErrQuota].detail, mkdir},
+		&hostaccounts.FileError{Code: "locked"}:  {409, filesLsns, mkdir},
 		&hostaccounts.FileError{Code: "newcode"}: {503, fileErrorText[sitefiles.ErrFailed].detail, mkdir},
 		errors.Join(hostaccounts.ErrUnavailable): {503, filesReadFailed, list},
 	} {

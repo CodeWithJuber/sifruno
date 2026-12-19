@@ -56,6 +56,9 @@ func Serve(home *os.File, in io.Reader, out io.Writer) error {
 		return err
 	}
 	req, err := ParseRequest(line)
+	if errors.Is(err, errLocked) {
+		return answer(out, Answer{Error: ErrLocked})
+	}
 	if err != nil {
 		return answer(out, Answer{Error: ErrInvalid})
 	}

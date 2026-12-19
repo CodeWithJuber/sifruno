@@ -350,6 +350,44 @@ func TestMkdirRenameAndMode(t *testing.T) {
 	wantError(t, a, ErrInvalid)
 }
 
+// TestServeAnswersLockedForChangesInTheLockedFolder: the helper answers
+// locked, and changes nothing, for a change to the home's LockedFolder,
+// whatever the panel sent; it still lists it.
+func TestServeAnswersLockedForChangesInTheLockedFolder(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, LockedFolder, "tmp", "sess_1"), "s", 0o600)
+	write(t, filepath.Join(dir, "public_html", "index.php"), "i", 0o644)
+	for _, r := range []Request{
+		{Op: OpWrite, Path: LockedFolder + "/tmp/sess_1", Size: 1},
+		{Op: OpUpload, Path: LockedFolder + "/new", Size: 1, Overwrite: true},
+		{Op: OpMkdir, Path: LockedFolder + "/new"},
+		{Op: OpDelete, Path: LockedFolder},
+		{Op: OpDelete, Path: LockedFolder + "/tmp/sess_1"},
+		{Op: OpMode, Path: LockedFolder, Mode: "0777"},
+		{Op: OpRename, Path: LockedFolder, To: "public_html/moved"},
+		{Op: OpRename, Path: "public_html/index.php", To: LockedFolder + "/index.php"},
+	} {
+		a, _ := call(t, home, r, []byte("x"))
+		wantError(t, a, ErrLocked)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, LockedFolder, "tmp", "sess_1")); err != nil || string(got) != "s" {
+		t.Fatal("the locked folder changed")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, LockedFolder)); err != nil || fi.Mode().Perm() == 0o777 {
+		t.Fatal("the locked folder's mode changed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "public_html", "index.php")); err != nil {
+		t.Fatal("a file moved into the locked folder")
+	}
+	if a, _ := call(t, home, Request{Op: OpList, Path: LockedFolder}, nil); a.Error != "" || len(a.Entries) != 1 {
+		t.Fatalf("list %+v", a)
+	}
+	// public_html/.lsns is an ordinary folder.
+	if a, _ := call(t, home, Request{Op: OpMkdir, Path: "public_html/.lsns"}, nil); a.Error != "" {
+		t.Fatalf("mkdir public_html/.lsns %+v", a)
+	}
+}
+
 func TestDeleteNeverFollowsALink(t *testing.T) {
 	dir, home := newHome(t)
 	outside := t.TempDir()

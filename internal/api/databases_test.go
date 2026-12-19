@@ -508,7 +508,7 @@ func TestSiteDatabasesAdmissionAndStrictKeys(t *testing.T) {
 	}
 
 	// The spec describes the session and CSRF each POST needs.
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, cookie, "")
 	var spec map[string]any
 	if json.Unmarshal(w.Body.Bytes(), &spec) != nil {
 		t.Fatal("invalid OpenAPI")

@@ -20,15 +20,16 @@ import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { actionsFor, checkMove, checkName, checkText, compressFiles, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
+import { actionsFor, checkMove, checkName, checkText, compressFiles, copyFiles, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
 import { canExtract, extractButton, extractReplaceLabel, extractRoute, extractRules, extractSummary, extractTo, newFolderName, newFolderTaken } from "@/lib/files-extract";
 import type { ExtractChoice } from "@/lib/files-extract";
+import { canCopy, checkCopy, copyButton, copyEffects, copyNeedsAttention, copyResultSummary, copySummary, copyTitle } from "@/lib/files-copy";
 import { canCompress, compressButton, compressNeedsAttention, compressRules, compressSummary, compressWhat, extractWarning, tickedList, tickedProblem, zipName, zipNameProblem, zipStem, zipTo } from "@/lib/files-compress";
 import type { CompressWhat } from "@/lib/files-compress";
 import { filterEntries, findActive, findAnnouncement, findCountText, findHint } from "@/lib/files-find";
 import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
 import type { FileRights, RunKind } from "@/lib/files-select";
-import type { FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
+import type { CopyResult, FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
 import { getWebsite, listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { formatNumber } from "@/lib/format";
@@ -81,6 +82,8 @@ type Dialogs =
   // A folder from its menu, or the ticked entries, into a new .zip.
   | { kind: "compress"; entry: FileEntry }
   | { kind: "compress-many"; entries: FileEntry[] }
+  // One entry from its menu, or the ticked entries, into another folder.
+  | { kind: "copy"; entries: FileEntry[]; ticked: boolean }
   // Several ticked entries: the destination once, the question once, then
   // the run with its progress and report.
   | { kind: "move-many"; entries: FileEntry[] }
@@ -167,6 +170,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // So can a compress.
   const mayCompress = rights.compress;
   const [compressing, setCompressing] = useState(false);
+  // And a copy.
+  const mayCopy = rights.copy;
+  const [copying, setCopying] = useState(false);
 
   const say = useCallback((message: string) => { setNotice(message); setSpoken(""); window.setTimeout(() => setSpoken(message), 150); }, []);
   const reload = useCallback(() => setRound((value) => value + 1), []);
@@ -280,6 +286,17 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const movedTo = (name: string, to: string) => {
     const message = `Moved ${name} to ${folderLabel(to)}.`;
     focusMoved.current = true;
+    setDialogOpen(false);
+    say(message);
+    setMoved({ message, folder: to });
+    reload();
+  };
+  // After a copy the page stays where it is; the line links to where the
+  // copies went, unless something was left out and the line warns.
+  const copiedTo = (message: string, to: string, attention: boolean, ticked: boolean) => {
+    if (ticked) { focusAfterRun.current = true; setSelected(new Set()); }
+    if (attention) { setLeftBehind(message); finished(message); return; }
+    focusMoved.current = !ticked;
     setDialogOpen(false);
     say(message);
     setMoved({ message, folder: to });
@@ -481,9 +498,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               </Empty>
               : <>
                 {selectableShown.length > 0 && <SelectionBar boxRef={selectAllRef} count={chosen.length} selectableShown={selectableShown.length} finding={finding}
-                  mayMove={rights.rename} mayDelete={rights.remove} mayCompress={writable && mayCompress} onToggleAll={toggleAll} onClear={clearSelection}
-                  onMove={() => open({ kind: "move-many", entries: chosen })} onDelete={() => open({ kind: "delete-many", entries: chosen })} onCompress={() => open({ kind: "compress-many", entries: chosen })} />}
-                <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} accountId={accountId} busy={loading}
+                  mayMove={rights.rename} mayCopy={writable && mayCopy} mayDelete={rights.remove} mayCompress={writable && mayCompress} onToggleAll={toggleAll} onClear={clearSelection}
+                  onMove={() => open({ kind: "move-many", entries: chosen })} onCopy={() => open({ kind: "copy", entries: chosen, ticked: true })} onDelete={() => open({ kind: "delete-many", entries: chosen })} onCompress={() => open({ kind: "compress-many", entries: chosen })} />}
+                <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} mayCopy={mayCopy} accountId={accountId} busy={loading}
                   selected={rowsSelected} selectable={selectableSet} onToggle={toggle} onEdit={onEdit} onDialog={onDialog} />
               </>}
           </>}
@@ -496,7 +513,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
     <SftpAccess site={site} />
 
-    <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting && !compressing) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
+    <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting && !compressing && !copying) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
       <DialogContent className="sm:max-w-md" data-testid="files-dialog"
         finalFocus={() => {
           // After a run the bar's buttons may be gone: its first box, else the search.
@@ -522,6 +539,15 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
                 setSelected((now) => { const next = new Set(now); for (const name of names) next.delete(name); return next; });
                 sayCount(left.length);
                 if (left.length) setDialog({ kind: "move-many", entries: left }); else setDialogOpen(false);
+              }} />
+          : dialog.kind === "copy"
+            ? <MoveForm key={dialog.ticked ? "copy-many" : `copy-${dialog.entries[0]?.name}`} job="copy" accountId={accountId} entries={dialog.entries} folder={path} onCancel={() => setDialogOpen(false)}
+              onBusy={setCopying} onMoved={() => undefined}
+              onCopied={(result) => copiedTo(copyResultSummary(result, formatNumber), result.to, copyNeedsAttention(result), dialog.ticked)}
+              onLeaveOut={(names) => {
+                const left = dialog.entries.filter((entry) => !names.includes(entry.name));
+                if (dialog.ticked) { setSelected((now) => { const next = new Set(now); for (const name of names) next.delete(name); return next; }); sayCount(left.length); }
+                if (left.length) setDialog({ ...dialog, entries: left }); else setDialogOpen(false);
               }} />
           : dialog.kind === "delete-many"
             ? <DeleteManyForm entries={dialog.entries} onCancel={() => setDialogOpen(false)} onDelete={() => void startRun("delete", dialog.entries)} />
@@ -586,7 +612,7 @@ function FindField({ inputRef, query, onChange, onClear, hint, count }: { inputR
 // page answers at once, and the rest come with Show all.
 const rowsAtOnce = 500;
 
-function FileTable({ entries: all, path, writable, rights, mayExtract, mayCompress, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+function FileTable({ entries: all, path, writable, rights, mayExtract, mayCompress, mayCopy, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; mayCopy: boolean; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const caption = useId();
   const [showAll, setShowAll] = useState(false);
   const entries = showAll ? all : all.slice(0, rowsAtOnce);
@@ -610,7 +636,7 @@ function FileTable({ entries: all, path, writable, rights, mayExtract, mayCompre
       </TableHeader>
       <TableBody className="@max-xl:block">
         <TickedContext.Provider value={selected}>
-          {entries.map((entry) => <FileRow key={entry.name} entry={entry} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} accountId={accountId}
+          {entries.map((entry) => <FileRow key={entry.name} entry={entry} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} mayCopy={mayCopy} accountId={accountId}
             ticking={ticking} tickable={canTick.has(entry.name)} onToggle={onToggle} onEdit={onEdit} onDialog={onDialog} />)}
         </TickedContext.Provider>
       </TableBody>
@@ -634,7 +660,7 @@ function RowTick({ name, onToggle }: { name: string; onToggle: (name: string, on
 // One entry's row. Drawn again only when its own entry changes; its tick
 // box follows the selection by itself, so ticking one of thousands, or all
 // of them, stays quick. A ticked row is shaded from its box's state.
-const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtract, mayCompress, accountId, ticking, tickable, onToggle, onEdit, onDialog }: { entry: FileEntry; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtract, mayCompress, mayCopy, accountId, ticking, tickable, onToggle, onEdit, onDialog }: { entry: FileEntry; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; mayCopy: boolean; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const can = actionsFor(entry, joinPath(path, entry.name), writable);
   const rename = can.rename && rights.rename;
   const move = can.move && rights.rename;
@@ -645,6 +671,8 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
   const extract = writable && mayExtract && canExtract(entry);
   // A folder offers Compress where its .zip can be made beside it.
   const compress = writable && mayCompress && canCompress(entry, joinPath(path, entry.name));
+  // A file or folder offers Copy into another folder of the website.
+  const copy = writable && mayCopy && canCopy(entry, joinPath(path, entry.name));
   // The lines under the name start where the name does.
   const indent = ticking ? "ps-12" : "ps-6";
   return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-slot=checkbox][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:flex-col" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
@@ -682,11 +710,12 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
       <div className="flex flex-wrap justify-end gap-1 @max-xl:justify-start">
         {can.edit && rights.read && <Button variant="ghost" size="icon-sm" onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{writable && rights.save ? "Edit" : "Read"} {entry.name}</span></Button>}
         {can.download && rights.download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
-        {(extract || compress || rename || permissions || remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
+        {(extract || compress || copy || rename || permissions || remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
           ...(extract ? [{ label: "Extract…", onClick: () => onDialog({ kind: "extract", entry }), testId: "extract-entry" }] : []),
           ...(compress ? [{ label: "Compress…", onClick: () => onDialog({ kind: "compress", entry }), testId: "compress-entry" }] : []),
           ...(rename ? [{ label: "Rename", onClick: () => onDialog({ kind: "rename", entry }), testId: "rename-entry" }] : []),
           ...(move ? [{ label: "Move…", onClick: () => onDialog({ kind: "move", entry }), testId: "move-entry" }] : []),
+          ...(copy ? [{ label: "Copy to…", onClick: () => onDialog({ kind: "copy", entries: [entry], ticked: false }), testId: "copy-entry" }] : []),
           ...(permissions ? [{ label: "Permissions", onClick: () => onDialog({ kind: "mode", entry }), testId: "mode-entry" }] : []),
           ...(remove ? [{ label: "Delete", danger: true, onClick: () => onDialog({ kind: "delete", entry }), testId: "delete-entry" }] : []),
         ]} />}
@@ -698,9 +727,9 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
 // ---- Several at once ----------------------------------------------------------------------
 
 // Above the table: one box that ticks every entry shown (only the matches
-// while a search is typed), and with a selection its count, Move,
+// while a search is typed), and with a selection its count, Move, Copy,
 // Compress, Delete and Clear. It is in the page's Tab order before the rows.
-function SelectionBar({ boxRef, count, selectableShown, finding, mayMove, mayDelete, mayCompress, onToggleAll, onClear, onMove, onDelete, onCompress }: { boxRef: Ref<HTMLElement>; count: number; selectableShown: number; finding: boolean; mayMove: boolean; mayDelete: boolean; mayCompress: boolean; onToggleAll: () => void; onClear: () => void; onMove: () => void; onDelete: () => void; onCompress: () => void }) {
+function SelectionBar({ boxRef, count, selectableShown, finding, mayMove, mayCopy, mayDelete, mayCompress, onToggleAll, onClear, onMove, onCopy, onDelete, onCompress }: { boxRef: Ref<HTMLElement>; count: number; selectableShown: number; finding: boolean; mayMove: boolean; mayCopy: boolean; mayDelete: boolean; mayCompress: boolean; onToggleAll: () => void; onClear: () => void; onMove: () => void; onCopy: () => void; onDelete: () => void; onCompress: () => void }) {
   const state = allShownState(selectableShown, count);
   const label = selectAllLabel(selectableShown, finding, formatNumber);
   return <div role="group" aria-label="Selected files and folders" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5" data-testid="files-select-bar" data-count={count}>
@@ -710,6 +739,7 @@ function SelectionBar({ boxRef, count, selectableShown, finding, mayMove, mayDel
     </span>
     {count > 0 && <div className="flex flex-wrap items-center gap-2">
       {mayMove && <Button variant="outline" size="sm" onClick={onMove} data-testid="files-selected-move"><FolderInput aria-hidden="true" />Move…</Button>}
+      {mayCopy && <Button variant="outline" size="sm" onClick={onCopy} data-testid="files-selected-copy"><Copy aria-hidden="true" />Copy…</Button>}
       {mayCompress && <Button variant="outline" size="sm" onClick={onCompress} data-testid="files-selected-compress"><FileArchive aria-hidden="true" />Compress…</Button>}
       {mayDelete && <Button variant="outline" size="sm" className="text-destructive" onClick={onDelete} data-testid="files-selected-delete"><Trash2 aria-hidden="true" />Delete…</Button>}
       <Button variant="ghost" size="sm" onClick={onClear} data-testid="files-selected-clear"><X aria-hidden="true" />Clear<span className="sr-only"> the selection</span></Button>
@@ -1081,11 +1111,15 @@ function CompressForm({ accountId, what, taken, onBusy, onDone, onCancel }: { ac
 // a name already there); the server checks it all again and never replaces
 // a name. With onStart it chooses the destination for several ticked
 // entries of folder: what cannot go there is named before anything is
-// sent, and the run itself is the page's.
-function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, onCancel }: { accountId: string; entries: FileEntry[]; folder: string; onMoved: (folder: string) => void; onStart?: (to: string) => void; onLeaveOut?: (names: string[]) => void; onCancel: () => void }) {
+// sent, and the run itself is the page's. With job "copy" it copies the
+// entries (one, or the ticked ones) into the folder chosen, in one request
+// (copyFiles), checked as several are.
+function MoveForm({ accountId, entries, folder, job = "move", onMoved, onStart, onCopied, onBusy, onLeaveOut, onCancel }: { accountId: string; entries: FileEntry[]; folder: string; job?: "move" | "copy"; onMoved: (folder: string) => void; onStart?: (to: string) => void; onCopied?: (result: CopyResult) => void; onBusy?: (busy: boolean) => void; onLeaveOut?: (names: string[]) => void; onCancel: () => void }) {
   const problemFrom = useProblemFrom();
   const id = useId();
-  const many = Boolean(onStart);
+  const copying = job === "copy";
+  // Several are checked name by name; so is every copy.
+  const many = Boolean(onStart) || copying;
   const entry = entries[0];
   const from = joinPath(folder, entry.name);
   const names = useMemo(() => entries.map((item) => item.name), [entries]);
@@ -1129,7 +1163,7 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
   const taken = useMemo(() => new Set(ready?.entries.map((item) => item.name) ?? []), [ready]);
   const folders = useMemo(() => ready ? sortEntries(ready.entries).filter((item) => item.type === "folder") : [], [ready]);
   const check = ready && !many ? checkMove(from, at, taken, ready.locked) : undefined;
-  const manyCheck = ready && many ? checkMoveMany(folder, names, at, taken, ready.locked) : undefined;
+  const manyCheck = ready && many ? (copying ? checkCopy : checkMoveMany)(folder, names, at, taken, ready.locked) : undefined;
   const manyRefused = Boolean(manyCheck && (manyCheck.blocked || manyCheck.refusals.length > 0));
   // The control pressed (a folder, Up, a step of the path) leaves the page
   // with the old list. Focus is put on the label first: when a focused
@@ -1151,23 +1185,26 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
     if (!ready || check || manyRefused) return;
     if (onStart) { onStart(at); return; }
     setBusy(true);
+    onBusy?.(true);
     setProblem(undefined);
     try {
-      await moveEntry(accountId, from, at, { taken, lockedFolder: ready.locked });
-      onMoved(at);
+      if (copying) onCopied?.(await copyFiles(accountId, folder, names, at));
+      else { await moveEntry(accountId, from, at, { taken, lockedFolder: ready.locked }); onMoved(at); }
     } catch (failure) {
-      setProblem(problemFrom(failure, "Nothing was moved."));
+      setProblem(problemFrom(failure, copying ? "Nothing was copied." : "Nothing was moved."));
       // What the server knew may differ from the listing: read it again.
       setRound((value) => value + 1);
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   };
   const trail = pathTrail(at);
-  return <div ref={formRef} className="flex min-w-0 flex-col gap-4" data-testid="move-form">
+  const them = entries.length > 1 ? "them" : "it";
+  return <div ref={formRef} className="flex min-w-0 flex-col gap-4" data-testid="move-form" data-job={job}>
     <DialogHeader>
-      <DialogTitle className="wrap-anywhere">{many ? `Move ${countWords(entries, formatNumber)}` : `Move ${entry.name}`}</DialogTitle>
-      <DialogDescription>Choose the folder to move {many && entries.length > 1 ? "them" : "it"} to. Open a folder to go inside it.</DialogDescription>
+      <DialogTitle className="wrap-anywhere">{copying ? copyTitle(entries, countWords(entries, formatNumber)) : many ? `Move ${countWords(entries, formatNumber)}` : `Move ${entry.name}`}</DialogTitle>
+      <DialogDescription>{copying ? `Choose the folder to copy ${them} into. Open a folder to go inside it.` : `Choose the folder to move ${many ? them : "it"} to. Open a folder to go inside it.`}</DialogDescription>
     </DialogHeader>
     <div className="flex min-w-0 flex-col gap-2">
       <span ref={whereRef} tabIndex={-1} className="text-sm font-medium text-foreground outline-none" id={`${id}-where`}>Destination</span>
@@ -1199,7 +1236,7 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
                       onClick={() => go(joinPath(at, item.name))} data-testid="move-folder" data-name={item.name}>
                       <Folder className="text-primary" aria-hidden="true" />
                       <span className="min-w-0 truncate" translate="no">{item.name}</span>
-                      {self && <span className="shrink-0 text-xs text-muted-foreground">{many && entries.length > 1 ? "(one you are moving)" : "(the one you are moving)"}</span>}
+                      {self && <span className="shrink-0 text-xs text-muted-foreground">{`(${entries.length > 1 ? "one" : "the one"} you are ${copying ? "copying" : "moving"})`}</span>}
                       {item.locked && <LockKeyhole className="ms-auto text-muted-foreground" aria-label="Locked" />}
                     </Button>
                   </li>;
@@ -1219,30 +1256,36 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
       {typedError && <FieldError id={`${id}-typed-error`}>{typedError}</FieldError>}
     </form>
     <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted p-3 text-sm" aria-live="polite" data-testid="move-summary">
-      <span className="font-medium wrap-anywhere text-foreground">{many ? moveManySummary(entries.length, at, formatNumber) : moveSummary(entry.name, at)}</span>
+      <span className="font-medium wrap-anywhere text-foreground">{copying ? copySummary(entries.length, at, formatNumber) : many ? moveManySummary(entries.length, at, formatNumber) : moveSummary(entry.name, at)}</span>
       {many
         ? manyCheck?.blocked
           ? <span className="flex items-start gap-2 wrap-anywhere text-destructive" data-testid="move-check"><CircleAlert className="size-4 shrink-0 translate-y-0.5" aria-hidden="true" /><span>{manyCheck.blocked.why} {manyCheck.blocked.next}</span></span>
           : manyCheck && manyCheck.refusals.length > 0
             ? <div className="flex min-w-0 flex-col gap-2" data-testid="move-check">
               <span className="flex items-start gap-2 wrap-anywhere text-destructive"><CircleAlert className="size-4 shrink-0 translate-y-0.5" aria-hidden="true" />
-                <span>{manyCheck.refusals.length === 1 ? "1 of them cannot go there" : `${formatNumber(manyCheck.refusals.length)} of them cannot go there`}, so nothing is sent yet. Leave {manyCheck.refusals.length === 1 ? "it" : "them"} out, or choose another folder.</span></span>
+                <span>{entries.length === 1 ? "It cannot go there" : manyCheck.refusals.length === 1 ? "1 of them cannot go there" : `${formatNumber(manyCheck.refusals.length)} of them cannot go there`}, so nothing is sent yet. Leave {manyCheck.refusals.length === 1 ? "it" : "them"} out, or choose another folder.</span></span>
               <ul role="list" className="flex max-h-32 min-w-0 flex-col gap-1 overflow-y-auto ps-6" data-testid="move-refusals">
                 {manyCheck.refusals.map((refusal) => <li key={refusal.name} className="min-w-0 wrap-anywhere text-foreground" data-testid="move-refusal" data-name={refusal.name}>{refusal.why}</li>)}
               </ul>
               {onLeaveOut && <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => onLeaveOut(manyCheck.refusals.map((refusal) => refusal.name))} data-testid="move-leave-out">
                 Leave {manyCheck.refusals.length === 1 ? "it" : `these ${formatNumber(manyCheck.refusals.length)}`} out</Button>}
             </div>
-            : manyCheck && moveManyEffects(folder, at, entries.length).map((line) => <span key={line} className="wrap-anywhere text-muted-foreground" data-testid="move-effect">{line}</span>)
+            : manyCheck && (copying ? copyEffects : moveManyEffects)(folder, at, entries.length).map((line) => <span key={line} className="wrap-anywhere text-muted-foreground" data-testid="move-effect">{line}</span>)
         : check
           ? <span className="flex items-start gap-2 wrap-anywhere text-destructive" data-testid="move-check"><CircleAlert className="size-4 shrink-0 translate-y-0.5" aria-hidden="true" /><span>{check.why} {check.next}</span></span>
           : moveEffects(entry, from, at).map((line) => <span key={line} className="wrap-anywhere text-muted-foreground" data-testid="move-effect">{line}</span>)}
     </div>
+    {busy && copying && <div className="flex items-start gap-2 rounded-lg bg-muted p-3 text-sm text-foreground" role="status" data-testid="copy-progress">
+      <progress className="wizard-spinner shrink-0 translate-y-0.5" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere">Copying into {folderLabel(at)}. A large folder can take a few minutes; this window stays open until it is done.</span>
+    </div>}
     {problem && <ProblemAlert problem={problem} testId="dialog-problem" />}
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
       <Button type="button" id={`${id}-submit`} onClick={() => void send()} disabled={busy || !ready || Boolean(check) || manyRefused} focusableWhenDisabled data-testid="move-submit">
-        <FolderInput aria-hidden="true" />{busy ? "Moving…" : "Move here"}
+        {copying
+          ? <><Copy aria-hidden="true" />{busy ? "Copying…" : copyButton}</>
+          : <><FolderInput aria-hidden="true" />{busy ? "Moving…" : "Move here"}</>}
       </Button>
     </DialogFooter>
   </div>;

@@ -293,7 +293,7 @@ func TestWizardCreateRejectsInvalidQuotaBeforeStarting(t *testing.T) {
 
 func TestWizardCreateQuotaSchema(t *testing.T) {
 	f := websiteFixture(t)
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := adminSpec(t, f)
 	var spec struct {
 		Components struct {
 			Schemas map[string]struct {
@@ -410,7 +410,7 @@ func TestWordPressWizardNotSetUp(t *testing.T) {
 		}
 	}
 	// The spec describes the session and CSRF the POST needs.
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, cookie, "")
 	var spec map[string]any
 	if json.Unmarshal(w.Body.Bytes(), &spec) != nil {
 		t.Fatal("invalid OpenAPI")

@@ -6,6 +6,14 @@ import { validSession } from "./sites-api";
 // an error message. The checks here mirror the server's so the form can say
 // what is wrong before anything is sent; the server stays the authority.
 
+// What a token may reach: websites is only the calls the WHMCS module makes;
+// admin is everything an admin session reaches through the API.
+export type TokenScope = "admin" | "websites";
+export const tokenScopes: readonly TokenScope[] = ["websites", "admin"];
+export const defaultTokenScope: TokenScope = "websites";
+export const scopeLabels: Record<TokenScope, string> = { websites: "Websites only", admin: "Full admin access" };
+export const validTokenScope = (v: unknown): v is TokenScope => v === "admin" || v === "websites";
+
 export interface ApiToken {
   id: string;
   name: string;
@@ -15,6 +23,7 @@ export interface ApiToken {
   expires_at: string;
   last_used_at: string | null;
   expired: boolean;
+  scope: TokenScope;
 }
 export interface TokenList { items: ApiToken[]; capacity: number }
 export interface CreatedToken extends ApiToken { token: string }
@@ -56,16 +65,16 @@ export function expiresOn(days: number, from: Date = new Date()): Date {
 
 // ---- Reading the server's answers -------------------------------------------
 
-const tokenFields = ["id", "name", "prefix", "created_at", "expires_at", "last_used_at", "expired"] as const;
+const tokenFields = ["id", "name", "prefix", "created_at", "expires_at", "last_used_at", "expired", "scope"] as const;
 
 function tokenShape(v: ObjectValue): boolean {
   return validTokenId(v.id) && text(v.name) && checkTokenName(v.name) === undefined && validPrefix(v.prefix) && timestamp(v.created_at) && timestamp(v.expires_at)
-    && Date.parse(v.expires_at) > Date.parse(v.created_at) && (v.last_used_at === null || timestamp(v.last_used_at)) && typeof v.expired === "boolean";
+    && Date.parse(v.expires_at) > Date.parse(v.created_at) && (v.last_used_at === null || timestamp(v.last_used_at)) && typeof v.expired === "boolean" && validTokenScope(v.scope);
 }
 
 export function parseToken(v: unknown): ApiToken | undefined {
   if (!object(v) || !exact(v, tokenFields) || !tokenShape(v)) return undefined;
-  return { id: v.id as string, name: v.name as string, prefix: v.prefix as string, created_at: v.created_at as string, expires_at: v.expires_at as string, last_used_at: v.last_used_at as string | null, expired: v.expired as boolean };
+  return { id: v.id as string, name: v.name as string, prefix: v.prefix as string, created_at: v.created_at as string, expires_at: v.expires_at as string, last_used_at: v.last_used_at as string | null, expired: v.expired as boolean, scope: v.scope as TokenScope };
 }
 
 export function parseCreatedToken(v: unknown): CreatedToken | undefined {
@@ -125,7 +134,7 @@ function explain(operation: Operation, status: number, code: string, detail: str
     case 409: return code === "token_limit"
       ? { why: "The panel keeps at most 32 API tokens.", next: "Revoke a token you no longer use, then try again." }
       : { why: "Another token already has this name.", next: "Choose a different name, then try again." };
-    case 422: return { why: detail || "The server did not accept the name or the expiry.", next: "Fix the marked value, then try again." };
+    case 422: return { why: detail || "The server did not accept the name, the expiry or the access.", next: "Fix the marked value, then try again." };
     case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return { why: "The server could not save or read the tokens right now.", next: "Try again in a minute. If it keeps failing, check the panel's disk and the Sifruno service." };
     default: return { why: `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
@@ -211,13 +220,13 @@ export async function listApiTokens(options: { signal?: AbortSignal } = {}): Pro
   return list;
 }
 
-export async function createApiToken(name: string, days: number, options: { signal?: AbortSignal } = {}): Promise<CreatedToken> {
-  const problem = checkTokenName(name) ?? checkExpiryDays(days);
+export async function createApiToken(name: string, days: number, scope: TokenScope, options: { signal?: AbortSignal } = {}): Promise<CreatedToken> {
+  const problem = checkTokenName(name) ?? checkExpiryDays(days) ?? (validTokenScope(scope) ? undefined : "Choose what the token may reach: Websites only or Full admin access.");
   if (problem) throw notSent("create", problem);
   const csrf = await csrfToken("create", options.signal);
-  // Exactly the two keys the server accepts.
-  const created = parseCreatedToken(await request("create", base, { method: "POST", body: { name, expires_in_days: days }, csrf, timeoutMs: writeTimeoutMs, signal: options.signal }));
-  if (!created || created.name !== name) throw unexpected("create", `POST ${base}`);
+  // Exactly the keys the server accepts.
+  const created = parseCreatedToken(await request("create", base, { method: "POST", body: { name, expires_in_days: days, scope }, csrf, timeoutMs: writeTimeoutMs, signal: options.signal }));
+  if (!created || created.name !== name || created.scope !== scope) throw unexpected("create", `POST ${base}`);
   return created;
 }
 

@@ -71,7 +71,7 @@ func TestSiteFileDownloadPrivateRawAttachment(t *testing.T) {
 	var spec struct {
 		Paths map[string]json.RawMessage `json:"paths"`
 	}
-	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, cookie, "")
 	if json.Unmarshal(w.Body.Bytes(), &spec) != nil {
 		t.Fatal("invalid OpenAPI")
 	}

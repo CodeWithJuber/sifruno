@@ -156,7 +156,7 @@ func TestOptInScheduleRunnerProcess(t *testing.T) {
 			defer client.CloseIdleConnections()
 			deadline := time.Now().Add(10 * time.Second)
 			for {
-				response, err := client.Get(origin + "/api/v1/status")
+				response, err := client.Get(origin + "/api/v1/session")
 				if err == nil {
 					response.Body.Close()
 					if response.StatusCode == 200 {

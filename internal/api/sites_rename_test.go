@@ -100,8 +100,7 @@ func TestSiteRenameStrictAdmissionAndHTTP(t *testing.T) {
 	if !bytes.Equal(after, siteAdmissionSnapshot(t, f)) {
 		t.Fatal("replay mutated state")
 	}
-	spec := httptest.NewRecorder()
-	f.handler.ServeHTTP(spec, httptest.NewRequest("GET", "http://127.0.0.1:8080/openapi.json", nil))
+	spec := adminSpec(t, f)
 	var doc map[string]any
 	if json.Unmarshal(spec.Body.Bytes(), &doc) != nil || doc["paths"].(map[string]any)["/api/v1/sites/{id}/rename"] == nil {
 		t.Fatal("schema")

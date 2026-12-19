@@ -13,6 +13,47 @@
   service it saves the website's disk use, disk limit and this month's
   traffic in WHMCS. It makes one read of the panel per server, and finds
   each service's website by its saved account ID, never by domain.
+- **Files › Copy to** copies a file, a folder or a selection into another
+  folder of the same website, for admins and the website's customers.
+  Choose the folder the same way as for Move. A copy never replaces
+  anything: if a name is already there, nothing is copied and the panel
+  says which name. Links, devices, pipes and sockets are left out, and
+  permissions are kept without setuid, setgid or sticky bits. If a copy
+  cannot finish (a full disk, the quota, a limit), nothing is left behind.
+
+### Fixed
+
+- The file manager's helper, not only the panel, now refuses to write,
+  upload, make a folder, delete, change permissions or rename in a
+  website's `.lsns` folder (OpenLiteSpeed's working folder), and to move
+  anything into it. Listing, reading and downloading it still work.
+
+- On a filesystem that cannot rename without the risk of replacing a file,
+  Rename, Move, Compress, Copy and Extract into a new folder now stop and
+  say so, and an extract into an existing folder counts those files as not
+  placed. Before, the helper checked the name and then renamed, which could
+  replace a file another process made in between. Nothing is replaced.
+- API tokens have an access scope. **Websites only** (`scope: websites`)
+  reaches only the calls the WHMCS module makes: listing and reading
+  websites, reading a creation job, creating a WordPress website, and
+  suspending, resuming, changing PHP, resizing or deleting a website.
+  Everything else answers 403 `token_scope`. **Full admin access**
+  (`scope: admin`) is the old behaviour. Security › API tokens preselects
+  Websites only and shows each token's access. Existing tokens, and
+  creates that leave `scope` out, stay admin. Tokens made after upgrading
+  record their scope, so an older panel can no longer open the token file
+  (it reports the file as invalid) rather than read a Websites only token
+  as admin.
+### Security
+
+- The panel on the server itself (127.0.0.1:8080) now asks for sign-in
+  before it answers any `/api/` or `/openapi` request, as it does over
+  HTTPS. Before, server readings, services, status, platform, the change
+  journal (`/api/v1/trail`), the AI budget and the API description
+  answered anyone on the server, including a customer's PHP or cron job.
+  An admin's session, an API token (on the parts of the API tokens may
+  use) or a customer's session (on its own routes) still work. Home and
+  Server health on the server now show the sign-in form first.
 
 ## [0.4.0] - 2026-12-13
 

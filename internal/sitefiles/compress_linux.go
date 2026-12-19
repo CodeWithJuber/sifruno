@@ -112,6 +112,7 @@ type walk struct {
 	records  int64 // what the zip takes beside the files' bytes, while checking
 	plan     []packEntry
 	result   CompressResult
+	copy     *copier // a copy's second walk writes files and folders, not a zip
 }
 
 func (s *server) compress(r Request, names []string) error {
@@ -407,6 +408,9 @@ func (w *walk) add(rel string, st *unix.Stat_t, src *os.File) string {
 		return ErrChanged
 	}
 	w.plan = w.plan[1:]
+	if w.copy != nil {
+		return w.copy.put(w, rel, st, src, entry.version)
+	}
 	sec, nsec := st.Mtim.Unix()
 	h := &zip.FileHeader{Name: rel, Method: zip.Deflate, Modified: time.Unix(sec, nsec)}
 	mode := fs.FileMode(st.Mode & 0o777)

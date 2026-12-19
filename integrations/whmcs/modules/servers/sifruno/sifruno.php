@@ -655,25 +655,42 @@ final class SifrunoUsage
 
     /**
      * The active and suspended services on a server, by service ID, with the
-     * account ID each saved. A service without one is left out: matching by
-     * domain could hand one client's numbers to another.
+     * account ID each saved, and what could not be settled. A service without
+     * an account ID is left out: matching by domain could hand one client's
+     * numbers to another. So is a service whose field cannot be read, and
+     * every service of an account ID that two or more share: which one owns
+     * the website is not for the module to guess.
      *
      * shortcut: one Service Properties read per service; batch it with a
      * join on tblcustomfieldsvalues if a server ever holds thousands.
      *
-     * @return array<int, string>
+     * @return array{services: array<int, string>, errors: list<string>}
      */
     public static function services(int $serverId): array
     {
-        $out = [];
+        $byAccount = [];
+        $errors = [];
         $services = \WHMCS\Service\Service::where('server', $serverId)->whereIn('domainstatus', ['Active', 'Suspended'])->get();
         foreach ($services as $service) {
-            $account = trim((string) ($service->serviceProperties->get(SifrunoPanel::ACCOUNT_FIELD) ?? ''));
+            try {
+                $account = trim((string) ($service->serviceProperties->get(SifrunoPanel::ACCOUNT_FIELD) ?? ''));
+            } catch (Throwable $e) {
+                $errors[] = 'service ' . (int) $service->id . ': ' . SifrunoPanel::text($e->getMessage());
+                continue;
+            }
             if (SifrunoSite::validId($account)) {
-                $out[(int) $service->id] = $account;
+                $byAccount[$account][] = (int) $service->id;
             }
         }
-        return $out;
+        $out = [];
+        foreach ($byAccount as $account => $ids) {
+            if (count($ids) > 1) {
+                $errors[] = 'account ID ' . $account . ' is saved on ' . implode(', ', array_map(static fn (int $id): string => 'service ' . $id, $ids)) . ', so none of them was written';
+                continue;
+            }
+            $out[$ids[0]] = (string) $account;
+        }
+        return ['services' => $out, 'errors' => $errors];
     }
 
     /**
@@ -899,15 +916,16 @@ function sifruno_UsageUpdate(array $params): string
         if ($usage === [] && $res['data']['sites'] !== []) {
             throw new SifrunoError($what . '. The panel listed its websites without their usage: its account service did not answer within a few seconds. Nothing was changed in WHMCS; the next daily run tries again.');
         }
-        $failed = [];
-        foreach (SifrunoUsage::services($serverId) as $serviceId => $account) {
+        $found = SifrunoUsage::services($serverId);
+        $failed = $found['errors'];
+        foreach ($found['services'] as $serviceId => $account) {
             $error = isset($usage[$account]) ? SifrunoUsage::save($serviceId, $usage[$account]) : '';
             if ($error !== '') {
                 $failed[] = $error;
             }
         }
         if ($failed !== []) {
-            throw new SifrunoError($what . '. WHMCS could not save the usage of ' . count($failed) . ' service(s); the others were updated. Check the database, then wait for the next daily run. Technical details: ' . implode('; ', $failed) . '.');
+            throw new SifrunoError($what . '. ' . count($failed) . ' problem(s) stopped the usage of some services from being saved; the others were updated. Fix what the details name (the database, or an account ID saved on the wrong service), then wait for the next daily run. Technical details: ' . implode('; ', $failed) . '.');
         }
     });
 }

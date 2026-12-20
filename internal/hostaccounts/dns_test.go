@@ -4,20 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	bolt "go.etcd.io/bbolt"
 )
 
 // fakeDNS is PowerDNS for tests: zones by name, a serial PowerDNS bumps on
 // every change (soa_edit_api DEFAULT), and off when no key is installed.
 type fakeDNS struct {
-	mu      sync.Mutex
-	off     bool
-	zones   map[string]pdnsZone
-	patches int
+	mu        sync.Mutex
+	off       bool
+	zones     map[string]pdnsZone
+	patches   int
+	failPatch error
 }
 
 func (f *fakeDNS) Zones(context.Context) ([]string, error) {
@@ -66,6 +70,9 @@ func (f *fakeDNS) PatchZone(_ context.Context, name string, sets []pdnsRRSet) er
 	z, ok := f.zones[name]
 	if !ok {
 		return ErrUnavailable
+	}
+	if f.failPatch != nil {
+		return f.failPatch
 	}
 	f.patches++
 	for _, set := range sets {
@@ -132,7 +139,7 @@ func TestDNSContentIsWrittenByTheBroker(t *testing.T) {
 		{"A", "2001:db8::1"}, {"A", "192.0.2.01"}, {"A", "::ffff:192.0.2.1"}, {"AAAA", "192.0.2.1"}, {"AAAA", "::ffff:192.0.2.1"},
 		{"A", "host.example"}, {"CNAME", "localhost"}, {"CNAME", "shop.example.net."}, {"CNAME", "Shop.example.net"},
 		{"CNAME", "a..b"}, {"MX", "mail.example.net"}, {"MX", "010 mail.example.net"}, {"MX", "65536 mail.example.net"},
-		{"MX", "-1 mail.example.net"}, {"MX", "10  mail.example.net"}, {"TXT", ""}, {"TXT", "line\nbreak"}, {"TXT", "é"},
+		{"MX", "-1 mail.example.net"}, {"CNAME", "1.2.3.4"}, {"MX", "10 mail.example.123"}, {"MX", "10  mail.example.net"}, {"TXT", ""}, {"TXT", "line\nbreak"}, {"TXT", "é"},
 		{"TXT", strings.Repeat("a", maxDNSText+1)}, {"SRV", "0 0 1 x.example"}, {"NS", "ns.example.net"},
 	} {
 		if got, ok := dnsContent(in[0], in[1]); ok {
@@ -178,7 +185,8 @@ func TestEnableDNSTakesOnlyAPublicAddressAndTwoNameservers(t *testing.T) {
 	if !validEnableDNS(ok, "admin") {
 		t.Fatal("refused a good input")
 	}
-	for _, addr := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.1.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "2001:db8::1", "203.0.113.010", ""} {
+	for _, addr := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.1.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "2001:db8::1", "203.0.113.010", "",
+		"100.64.0.1", "100.127.255.254", "240.0.0.1", "0.1.2.3", "198.18.0.1", "198.19.255.1", "192.0.0.1"} {
 		in := ok
 		in.Address = addr
 		if validEnableDNS(in, "admin") {
@@ -235,22 +243,30 @@ func TestDNSRecordsChangeChecksEveryField(t *testing.T) {
 func TestListenerUIDsReadTheKernelTable(t *testing.T) {
 	table := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 0100007F:4685 00000000:0000 0A 00000000:00000000 00:00000000 00000000   990        0 1 1 0000000000000000 100 0 0 10 0
-   1: 0100007F:4685 0100007F:D431 01 00000000:00000000 00:00000000 00000000  1000        0 2 1 0000000000000000 20 4 30 10 -1
+   1: 0100007F:D431 0100007F:4685 01 00000000:00000000 00:00000000 00000000  1000        0 2 1 0000000000000000 20 4 30 10 -1
    2: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 3 1 0000000000000000 100 0 0 10 0
-   3: 00000000:14685 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 4 1 0000000000000000 100 0 0 10 0
+   3: 00000000:4686 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 4 1 0000000000000000 100 0 0 10 0
+   4: 0100007F:4685 0100007F:D431 01 00000000:00000000 00:00000000 00000000   990        0 6 1 0000000000000000 20 4 30 10 -1
 `
 	uids, err := listenerUIDs([]byte(table), pdnsAPIPort)
 	if err != nil || !slices.Equal(uids, []int{990}) {
 		t.Fatalf("%v %v", uids, err)
 	}
+	if peers, err := peerUIDs([]byte(table), pdnsAPIPort, 0xD431); err != nil || !slices.Equal(peers, []int{990}) {
+		t.Fatalf("%v %v", peers, err)
+	}
+	if peers, _ := peerUIDs([]byte(table), pdnsAPIPort, 0xD432); len(peers) != 0 {
+		t.Fatalf("%v", peers)
+	}
 	if apiOwned(uids, 990) != nil || apiOwned(uids, 991) == nil || apiOwned(nil, 990) == nil || apiOwned([]int{990, 1000}, 990) == nil {
 		t.Fatal("the owner check does not hold")
 	}
-	squatter := table + "   4: 00000000:4685 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 5 1 0000000000000000 100 0 0 10 0\n"
+	squatter := table + "   5: 00000000:4685 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 5 1 0000000000000000 100 0 0 10 0\n"
 	if uids, _ := listenerUIDs([]byte(squatter), pdnsAPIPort); apiOwned(uids, 990) == nil {
 		t.Fatalf("a squatter on 0.0.0.0 passed: %v", uids)
 	}
-	for _, bad := range []string{"", "garbage", "  sl  local_address\n 0: short line\n", "  sl  local_address rem st a b c uid\n 0: 0100007F:4685 0:0 0A x x x nope\n"} {
+	for _, bad := range []string{"", "garbage", "  sl  local_address\n 0: short line\n", "  sl  local_address rem st a b c uid\n 0: 0100007F:4685 0:0 0A x x x nope\n",
+		"  sl  local_address rem st a b c uid\n 0: 0100007F:14685 00000000:0000 0A x x x 0\n"} {
 		if _, err := listenerUIDs([]byte(bad), pdnsAPIPort); err == nil {
 			t.Fatalf("%q read", bad)
 		}
@@ -432,5 +448,147 @@ func TestDNSRoutes(t *testing.T) {
 	}
 	if _, err := checkedDNSZone(z, strings.Repeat("0", 32)); err == nil {
 		t.Fatal("the client kept journal rows of another account")
+	}
+}
+
+func TestDNSNeverAnswersForAnotherAccountsNames(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	// An account made after the zone, inside it: its names stay its own.
+	if _, err := s.create(ctx, CreateInput{Username: "shopacct", Domain: "shop.fixture.test", Reason: "Synthetic"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"shop", "www.shop", "x.shop", "*.shop", "*"} {
+		in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: name, Type: "A", TTL: 300, Values: []string{"192.0.2.66"}}
+		if _, err := s.setDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrDNSZoneTaken) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"@", "www", "blog", "*.blog", "shopx"} {
+		in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: name, Type: "A", TTL: 300, Values: []string{"192.0.2.1"}}
+		var err error
+		if z, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	del := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "shop", Type: "A"}
+	if _, err := s.setDNSRecords(ctx, a.ID, del, "test operator"); err != nil {
+		t.Fatalf("removing a set refused: %v", err)
+	}
+	if f.patches != 6 {
+		t.Fatalf("%d patches", f.patches)
+	}
+}
+
+func TestOtherAccountNamesCountAliasesAndRedirects(t *testing.T) {
+	domains := encodeSiteDomains(SiteDomains{Aliases: []string{"alias.test"}, Redirects: []SiteRedirect{{Domain: "old.test", Target: "https://alias.test/", Status: 301}}})
+	next := encodeSiteDomains(SiteDomains{Aliases: []string{"coming.test"}, Redirects: []SiteRedirect{}})
+	other := record{Account: Account{ID: strings.Repeat("b", 32), Domain: "other.test"}, Domains: domains, DomainsNext: next, Pending: &pending{Action: "domains"}}
+	names := otherAccountNames([]record{other, {Account: Account{ID: strings.Repeat("a", 32), Domain: "mine.test"}}}, strings.Repeat("a", 32))
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"alias.test", "coming.test", "old.test", "other.test"}) {
+		t.Fatalf("%q", names)
+	}
+	for _, zone := range []string{"alias.test", "test", "old.test", "coming.test"} {
+		if !dnsZoneTaken(zone+".", nil, zone, strings.Repeat("a", 32), []record{other}) {
+			t.Fatalf("%s not taken", zone)
+		}
+	}
+	if dnsZoneTaken("mine.test.", nil, "mine.test", strings.Repeat("a", 32), []record{other}) {
+		t.Fatal("an unrelated zone was taken")
+	}
+}
+
+func TestDNSZoneSizeIsBounded(t *testing.T) {
+	ctx := context.Background()
+	s, _, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	big := strings.Repeat("k", maxDNSText)
+	var err error
+	refused := false
+	for i := 0; i < 60; i++ {
+		in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: fmt.Sprintf("t%d", i), Type: "TXT", TTL: 300, Values: []string{big, big + "x", big + "y"}}
+		next, err := s.setDNSRecords(ctx, a.ID, in, "test operator")
+		if errors.Is(err, ErrInvalid) {
+			refused = true
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		z = next
+	}
+	if !refused {
+		t.Fatal("a zone grew past maxDNSZoneBytes")
+	}
+	raw, err := json.Marshal(z)
+	if err != nil || len(raw) > dnsResponseBytes {
+		t.Fatalf("the fullest zone is %d bytes, over the client's bound", len(raw))
+	}
+	// Replacing a set with a smaller one still fits.
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "t0", Type: "TXT", TTL: 300, Values: []string{"small"}}
+	if _, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDNSJournalComesFirst(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	f.failPatch = ErrUnavailable
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "www", Type: "A", TTL: 300, Values: []string{"192.0.2.9"}}
+	if _, err := s.setDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	f.failPatch = nil
+	events, err := s.dnsEvents(a.ID)
+	if err != nil || len(events) != 3 || events[1].Action != "set" || events[2].Action != "failed" || events[2].Name != "www" || events[2].Type != "A" {
+		t.Fatalf("%+v %v", events, err)
+	}
+	// A journal that cannot be written stops the change before PowerDNS.
+	err = s.db.Update(func(tx *bolt.Tx) error { return tx.Bucket(dnsBucket).Put([]byte(a.ID+"/short"), []byte("{}")) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrUnavailable) || f.patches != 0 {
+		t.Fatalf("%v, %d patches", err, f.patches)
+	}
+}
+
+func TestDNSJournalIsBoundedPerAccount(t *testing.T) {
+	ctx := context.Background()
+	s, _, a := dnsStore(t)
+	other, err := s.create(ctx, CreateInput{Username: "otheracct", Domain: "other.test", Reason: "Synthetic"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.appendDNSEvent(DNSEvent{AccountID: other.ID, Domain: other.Domain, Action: "enabled", Actor: "them"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxDNSEvents+20; i++ {
+		if err = s.appendDNSEvent(DNSEvent{AccountID: a.ID, Domain: a.Domain, Action: "set", Name: "www", Type: "A", Actor: "me"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	theirs, err := s.dnsEvents(other.ID)
+	if err != nil || len(theirs) != 1 || theirs[0].Actor != "them" {
+		t.Fatalf("another account's rows went: %+v %v", theirs, err)
+	}
+	mine, err := s.dnsEvents(a.ID)
+	if err != nil || len(mine) != recentDNSEvents || mine[len(mine)-1].Sequence != maxDNSEvents+20 {
+		t.Fatalf("%d %v", len(mine), err)
+	}
+	kept := 0
+	err = s.db.View(func(tx *bolt.Tx) error {
+		c := tx.Bucket(dnsBucket).Cursor()
+		for k, _ := c.Seek([]byte(a.ID + "/")); k != nil && strings.HasPrefix(string(k), a.ID+"/"); k, _ = c.Next() {
+			kept++
+		}
+		return nil
+	})
+	if err != nil || kept != maxDNSEvents {
+		t.Fatalf("%d rows kept", kept)
 	}
 }

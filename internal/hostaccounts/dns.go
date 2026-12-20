@@ -45,8 +45,14 @@ const (
 	maxDNSValues     = 100
 	// maxDNSText is a TXT value's longest text: a 4096-bit DKIM key fits.
 	maxDNSText = 4000
-	// maxDNSEvents bounds the journal; the oldest rows go first.
-	maxDNSEvents    = 200
+	// maxDNSZoneBytes bounds what one zone holds, every record's content
+	// together, so a zone always reads back whole (dnsResponseBytes).
+	maxDNSZoneBytes = 128 << 10
+	// dnsResponseBytes is the client's bound on one answer: a full zone,
+	// its JSON quoting doubled, and recentDNSEvents rows of a full request.
+	dnsResponseBytes = 1 << 20
+	// maxDNSEvents bounds each account's journal; its oldest rows go first.
+	maxDNSEvents    = 50
 	recentDNSEvents = 10
 )
 
@@ -106,8 +112,10 @@ type DisableDNSInput struct {
 	ExpectedSerial   uint32 `json:"expected_serial"`
 }
 
-// DNSEvent is one journal row: "enabled", "set" (the values after the
-// change; none when the set was removed) or "disabled".
+// DNSEvent is one journal row, written before PowerDNS is asked:
+// "enabled", "set" (the values after the change; none when the set was
+// removed) or "disabled"; and "failed" after one PowerDNS did not confirm,
+// naming the set when it was a "set".
 type DNSEvent struct {
 	Sequence   uint64    `json:"sequence"`
 	AccountID  string    `json:"account_id"`
@@ -178,29 +186,77 @@ type dnsSystem interface {
 	DeleteZone(ctx context.Context, name string) error
 }
 
-// listenerUIDs reads /proc/net/tcp or tcp6 and gives the owner of every
-// socket listening on port, on any address.
-func listenerUIDs(table []byte, port uint16) ([]int, error) {
+// tcpRow is one socket of /proc/net/tcp or tcp6: its local and remote
+// ports, its state (0A listen, 01 established) and its owner.
+type tcpRow struct {
+	local, remote uint16
+	state         string
+	uid           int
+}
+
+// tcpRows reads a kernel socket table; anything not in its form is
+// ErrUnavailable.
+func tcpRows(table []byte) ([]tcpRow, error) {
 	lines := strings.Split(strings.TrimSpace(string(table)), "\n")
 	if len(lines) == 0 || !strings.Contains(lines[0], "local_address") {
 		return nil, ErrUnavailable
 	}
-	want := fmt.Sprintf(":%04X", port)
-	var uids []int
+	var rows []tcpRow
 	for _, line := range lines[1:] {
+		// f[1] and f[2] are ADDRESS:PORT in hex, f[3] the state, f[7] the uid.
 		f := strings.Fields(line)
 		if len(f) < 8 {
 			return nil, ErrUnavailable
 		}
-		// f[1] is ADDRESS:PORT in hex, f[3] the state (0A: listen), f[7] the uid.
-		if f[3] != "0A" || !strings.HasSuffix(f[1], want) {
-			continue
-		}
+		local, okLocal := hexPort(f[1])
+		remote, okRemote := hexPort(f[2])
 		uid, err := strconv.Atoi(f[7])
-		if err != nil || uid < 0 {
+		if !okLocal || !okRemote || err != nil || uid < 0 {
 			return nil, ErrUnavailable
 		}
-		uids = append(uids, uid)
+		rows = append(rows, tcpRow{local: local, remote: remote, state: f[3], uid: uid})
+	}
+	return rows, nil
+}
+
+func hexPort(address string) (uint16, bool) {
+	i := strings.LastIndexByte(address, ':')
+	if i < 0 || len(address)-i-1 != 4 {
+		return 0, false
+	}
+	port, err := strconv.ParseUint(address[i+1:], 16, 16)
+	return uint16(port), err == nil
+}
+
+// listenerUIDs gives the owner of every socket listening on port, on any
+// address.
+func listenerUIDs(table []byte, port uint16) ([]int, error) {
+	rows, err := tcpRows(table)
+	if err != nil {
+		return nil, err
+	}
+	var uids []int
+	for _, r := range rows {
+		if r.state == "0A" && r.local == port {
+			uids = append(uids, r.uid)
+		}
+	}
+	return uids, nil
+}
+
+// peerUIDs gives the owner of the server's side of a connection from
+// clientPort to serverPort: the socket the listener accepted, owned as the
+// listener was.
+func peerUIDs(table []byte, serverPort, clientPort uint16) ([]int, error) {
+	rows, err := tcpRows(table)
+	if err != nil {
+		return nil, err
+	}
+	var uids []int
+	for _, r := range rows {
+		if r.state == "01" && r.local == serverPort && r.remote == clientPort {
+			uids = append(uids, r.uid)
+		}
 	}
 	return uids, nil
 }
@@ -263,7 +319,7 @@ func dnsRelative(abs, domain string) (string, bool) {
 // validDNSHost checks a host name a record points at: two labels or more.
 func validDNSHost(h string) bool {
 	labels := strings.Split(h, ".")
-	if len(h) > 253 || len(labels) < 2 {
+	if len(h) > 253 || len(labels) < 2 || isDigits(labels[len(labels)-1]) {
 		return false
 	}
 	for _, l := range labels {
@@ -424,7 +480,16 @@ func validEnableDNS(in EnableDNSInput, actor string) bool {
 		}
 	}
 	ip, err := netip.ParseAddr(in.Address)
-	return err == nil && ip.Is4() && ip.String() == in.Address && ip.IsGlobalUnicast() && !ip.IsPrivate()
+	return err == nil && ip.Is4() && ip.String() == in.Address && ip.IsGlobalUnicast() && !ip.IsPrivate() &&
+		!slices.ContainsFunc(nonPublicIPv4, func(p netip.Prefix) bool { return p.Contains(ip) })
+}
+
+// nonPublicIPv4 are ranges netip calls global unicast that the internet
+// does not route to a server: this network, shared (CGNAT), IETF protocol
+// assignments, benchmarking and reserved.
+var nonPublicIPv4 = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
 }
 
 // dnsRecordsChange checks a change and gives PowerDNS's set for it.
@@ -492,19 +557,62 @@ func dnsNewZone(domain string, in EnableDNSInput) pdnsZone {
 }
 
 // dnsZoneTaken says whether zone is, or is inside or around, a zone
-// PowerDNS has, or holds another account's domain.
+// PowerDNS has, or holds a name of another account.
 func dnsZoneTaken(zone string, hosted []string, domain, accountID string, items []record) bool {
 	for _, z := range hosted {
+		z = strings.ToLower(z)
 		if z == zone || strings.HasSuffix(z, "."+zone) || strings.HasSuffix(zone, "."+z) {
 			return true
 		}
 	}
+	return slices.ContainsFunc(otherAccountNames(items, accountID), func(n string) bool { return dnsUnder(n, domain) })
+}
+
+// otherAccountNames are every name the other accounts serve: the domain,
+// recorded and pending aliases, and the domains of redirects.
+func otherAccountNames(items []record, accountID string) []string {
+	var names []string
 	for _, r := range items {
-		if r.Account.ID != accountID && (r.Account.Domain == domain || strings.HasSuffix(r.Account.Domain, "."+domain)) {
-			return true
+		if r.Account.ID == accountID {
+			continue
+		}
+		names = append(names, r.Account.Domain)
+		sets := []string{r.Domains}
+		if r.Pending != nil && r.Pending.Action == "domains" {
+			sets = append(sets, r.DomainsNext)
+		}
+		for _, raw := range sets {
+			d, ok := decodeSiteDomains(raw)
+			if !ok {
+				continue
+			}
+			names = append(names, d.Aliases...)
+			for _, redirect := range d.Redirects {
+				if redirect.Domain != "" {
+					names = append(names, redirect.Domain)
+				}
+			}
 		}
 	}
-	return false
+	return names
+}
+
+// dnsUnder says whether name is base or a name inside it.
+func dnsUnder(name, base string) bool {
+	return name == base || strings.HasSuffix(name, "."+base)
+}
+
+// dnsNameTakenByOther says whether a set at abs would answer for a name
+// another account serves: that name or one inside it, or a wildcard whose
+// base is at or above it (a wildcard answers for names without records of
+// their own). A zone made after such an account exists never reaches here
+// (dnsZoneTaken); one made before it does.
+func dnsNameTakenByOther(abs string, items []record, accountID string) bool {
+	name := strings.TrimSuffix(abs, ".")
+	base, wildcard := strings.CutPrefix(name, "*.")
+	return slices.ContainsFunc(otherAccountNames(items, accountID), func(n string) bool {
+		return dnsUnder(name, n) || wildcard && dnsUnder(n, base)
+	})
 }
 
 // ---- The store's operations ---------------------------------------------
@@ -580,7 +688,9 @@ func (s *store) readDNSZone(ctx context.Context, r record) (DNSZone, error) {
 }
 
 // enableDNS makes the account's zone. One zone change runs at a time
-// (dnsMu), so the checks hold until PowerDNS has the zone.
+// (dnsMu). The accounts checked are those of the moment the change began:
+// an account made meanwhile inside the zone is as one made after it, whose
+// names setDNSRecords keeps from the zone's owner.
 func (s *store) enableDNS(ctx context.Context, id string, in EnableDNSInput, actor string) (DNSZone, error) {
 	if ctx == nil || !validEnableDNS(in, actor) {
 		return DNSZone{}, ErrInvalid
@@ -604,11 +714,9 @@ func (s *store) enableDNS(ctx context.Context, id string, in EnableDNSInput, act
 	if dnsZoneTaken(domain+".", hosted, domain, id, items) {
 		return DNSZone{}, ErrDNSZoneTaken
 	}
-	if err = s.dns.CreateZone(work, dnsNewZone(domain, in)); err != nil {
-		return DNSZone{}, dnsError(err)
-	}
-	if err = s.appendDNSEvent(DNSEvent{AccountID: id, Domain: domain, Action: "enabled", Actor: actor}); err != nil {
-		return DNSZone{}, ErrUnavailable
+	event := DNSEvent{AccountID: id, Domain: domain, Action: "enabled", Actor: actor}
+	if err = s.dnsJournaled(event, func() error { return s.dns.CreateZone(work, dnsNewZone(domain, in)) }); err != nil {
+		return DNSZone{}, err
 	}
 	return s.readDNSZone(work, r)
 }
@@ -622,7 +730,7 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	if s.dns == nil {
 		return DNSZone{}, ErrUnavailable
 	}
-	r, _, err := s.dnsAccount(ctx, id, in.ExpectedRevision, true, true)
+	r, items, err := s.dnsAccount(ctx, id, in.ExpectedRevision, true, true)
 	if err != nil {
 		return DNSZone{}, err
 	}
@@ -630,6 +738,10 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	set, ok := dnsRecordsChange(in, actor, domain)
 	if !ok {
 		return DNSZone{}, ErrInvalid
+	}
+	// Removing a set never takes a name from anyone; setting one may.
+	if set.ChangeType == "REPLACE" && dnsNameTakenByOther(set.Name, items, id) {
+		return DNSZone{}, ErrDNSZoneTaken
 	}
 	s.dnsMu.Lock()
 	defer s.dnsMu.Unlock()
@@ -642,18 +754,34 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	if dnsNameConflict(z, set) {
 		return DNSZone{}, ErrDNSNameTaken
 	}
-	if set.ChangeType == "REPLACE" && len(z.RRSets) >= maxDNSRecordSets &&
-		!slices.ContainsFunc(z.RRSets, func(o pdnsRRSet) bool { return o.Name == set.Name && o.Type == set.Type }) {
+	if set.ChangeType == "REPLACE" && !dnsZoneFits(z, set) {
 		return DNSZone{}, ErrInvalid
 	}
-	if err = s.dns.PatchZone(work, domain+".", []pdnsRRSet{set}); err != nil {
-		return DNSZone{}, dnsError(err)
-	}
-	values := slices.Clone(in.Values)
-	if err = s.appendDNSEvent(DNSEvent{AccountID: id, Domain: domain, Action: "set", Name: in.Name, Type: in.Type, Values: values, Actor: actor}); err != nil {
-		return DNSZone{}, ErrUnavailable
+	event := DNSEvent{AccountID: id, Domain: domain, Action: "set", Name: in.Name, Type: in.Type, Values: slices.Clone(in.Values), Actor: actor}
+	if err = s.dnsJournaled(event, func() error { return s.dns.PatchZone(work, domain+".", []pdnsRRSet{set}) }); err != nil {
+		return DNSZone{}, err
 	}
 	return s.readDNSZone(work, r)
+}
+
+// dnsZoneFits says whether z holds at most maxDNSRecordSets sets and
+// maxDNSZoneBytes of content once set replaces the set of its name and
+// type.
+func dnsZoneFits(z pdnsZone, set pdnsRRSet) bool {
+	sets, size := 1, 0
+	for _, r := range set.Records {
+		size += len(r.Content)
+	}
+	for _, other := range z.RRSets {
+		if other.Name == set.Name && other.Type == set.Type {
+			continue
+		}
+		sets++
+		for _, r := range other.Records {
+			size += len(r.Content)
+		}
+	}
+	return sets <= maxDNSRecordSets && size <= maxDNSZoneBytes
 }
 
 // disableDNS removes the account's zone. A suspended account's may go
@@ -677,13 +805,32 @@ func (s *store) disableDNS(ctx context.Context, id string, in DisableDNSInput, a
 	if _, err = s.hostedZone(work, domain, in.ExpectedSerial); err != nil {
 		return DNSZone{}, err
 	}
-	if err = s.dns.DeleteZone(work, domain+"."); err != nil {
-		return DNSZone{}, dnsError(err)
-	}
-	if err = s.appendDNSEvent(DNSEvent{AccountID: id, Domain: domain, Action: "disabled", Actor: actor}); err != nil {
-		return DNSZone{}, ErrUnavailable
+	event := DNSEvent{AccountID: id, Domain: domain, Action: "disabled", Actor: actor}
+	if err = s.dnsJournaled(event, func() error { return s.dns.DeleteZone(work, domain+".") }); err != nil {
+		return DNSZone{}, err
 	}
 	return s.readDNSZone(work, r)
+}
+
+// dnsJournaled journals a change, then makes it: a change that cannot be
+// journaled is not made. One PowerDNS did not confirm is followed by a
+// "failed" row; PowerDNS may still have made it when the answer was lost.
+func (s *store) dnsJournaled(e DNSEvent, change func() error) error {
+	if s.appendDNSEvent(e) != nil {
+		return ErrUnavailable
+	}
+	err := change()
+	if err == nil {
+		return nil
+	}
+	failed := DNSEvent{AccountID: e.AccountID, Domain: e.Domain, Action: "failed", Actor: e.Actor}
+	if e.Action == "set" {
+		failed.Name, failed.Type = e.Name, e.Type
+	}
+	if s.appendDNSEvent(failed) != nil {
+		return ErrUnavailable
+	}
+	return dnsError(err)
 }
 
 // hostedZone reads the account's zone for a change: one PowerDNS has
@@ -715,7 +862,15 @@ func dnsError(err error) error {
 
 // ---- The journal ----------------------------------------------------------
 
+// dnsBucket keys rows by account, as the history bucket does:
+// "<account id>/" then the account's sequence, 8 bytes big-endian. Each
+// account keeps its own newest maxDNSEvents rows, so no account's changes
+// push out another's.
 var dnsBucket = []byte("hostbroker-dns-v1")
+
+func dnsEventKey(accountID string, sequence uint64) []byte {
+	return binary.BigEndian.AppendUint64([]byte(accountID+"/"), sequence)
+}
 
 func (e DNSEvent) valid() bool {
 	if e.Sequence == 0 || !idPattern.MatchString(e.AccountID) || !validDomain(e.Domain) || !validText(e.Actor, 120) || e.RecordedAt.IsZero() {
@@ -724,6 +879,9 @@ func (e DNSEvent) valid() bool {
 	switch e.Action {
 	case "enabled", "disabled":
 		return e.Name == "" && e.Type == "" && e.Values == nil
+	case "failed":
+		_, named := dnsAbsolute(e.Name, e.Domain)
+		return e.Values == nil && (e.Name == "" && e.Type == "" || named && slices.Contains(dnsTypes, e.Type))
 	case "set":
 		_, ok := dnsAbsolute(e.Name, e.Domain)
 		return ok && slices.Contains(dnsTypes, e.Type) && len(e.Values) <= maxDNSValues
@@ -733,27 +891,26 @@ func (e DNSEvent) valid() bool {
 
 // dnsEvents is the account's newest recentDNSEvents journal rows, oldest
 // first. A row that does not read back as one the broker wrote is
-// ErrUnavailable. Rows are keyed as the update journal's are (phpKey).
+// ErrUnavailable.
 func (s *store) dnsEvents(accountID string) ([]DNSEvent, error) {
 	out := []DNSEvent{}
+	prefix := []byte(accountID + "/")
 	err := s.db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket(dnsBucket)
 		if b == nil {
 			return nil
 		}
-		n := 0
-		return b.ForEach(func(k, v []byte) error {
+		c := b.Cursor()
+		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
 			var e DNSEvent
 			d := json.NewDecoder(bytes.NewReader(v))
 			d.DisallowUnknownFields()
-			if n++; n > maxDNSEvents+1 || d.Decode(&e) != nil || !e.valid() || !bytes.Equal(k, phpKey(e.Sequence)) {
+			if len(out) >= maxDNSEvents+1 || d.Decode(&e) != nil || !e.valid() || e.AccountID != accountID || !bytes.Equal(k, dnsEventKey(accountID, e.Sequence)) {
 				return ErrUnavailable
 			}
-			if e.AccountID == accountID {
-				out = append(out, e)
-			}
-			return nil
-		})
+			out = append(out, e)
+		}
+		return nil
 	})
 	if len(out) > recentDNSEvents {
 		out = out[len(out)-recentDNSEvents:]
@@ -761,21 +918,27 @@ func (s *store) dnsEvents(accountID string) ([]DNSEvent, error) {
 	return out, err
 }
 
-// appendDNSEvent journals one row after the newest, and drops the oldest
-// rows past maxDNSEvents, in one transaction.
+// appendDNSEvent journals one row after the account's newest, and drops
+// its oldest rows past maxDNSEvents, in one transaction.
 func (s *store) appendDNSEvent(e DNSEvent) error {
 	e.RecordedAt = time.Now().UTC()
+	prefix := []byte(e.AccountID + "/")
 	return s.db.Update(func(tx *bolt.Tx) error {
 		b, err := tx.CreateBucketIfNotExists(dnsBucket)
 		if err != nil {
 			return err
 		}
-		e.Sequence = 1
-		if k, _ := b.Cursor().Last(); k != nil {
-			if len(k) != 8 {
+		var keys [][]byte
+		c := b.Cursor()
+		for k, _ := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = c.Next() {
+			if len(k) != len(prefix)+8 {
 				return ErrUnavailable
 			}
-			e.Sequence = binary.BigEndian.Uint64(k) + 1
+			keys = append(keys, slices.Clone(k))
+		}
+		e.Sequence = 1
+		if len(keys) > 0 {
+			e.Sequence = binary.BigEndian.Uint64(keys[len(keys)-1][len(prefix):]) + 1
 		}
 		if !e.valid() {
 			return ErrInvalid
@@ -784,14 +947,11 @@ func (s *store) appendDNSEvent(e DNSEvent) error {
 		if err != nil {
 			return err
 		}
-		if err = b.Put(phpKey(e.Sequence), raw); err != nil {
+		key := dnsEventKey(e.AccountID, e.Sequence)
+		if err = b.Put(key, raw); err != nil {
 			return err
 		}
-		var keys [][]byte
-		c := b.Cursor()
-		for k, _ := c.First(); k != nil; k, _ = c.Next() {
-			keys = append(keys, slices.Clone(k))
-		}
+		keys = append(keys, key)
 		for len(keys) > maxDNSEvents {
 			if b.Delete(keys[0]) != nil {
 				return ErrUnavailable

@@ -20,7 +20,19 @@ import (
 // newLinuxDNS is PowerDNS's API on this server, with root's key, reached
 // only while the pdns user alone listens on its port.
 func newLinuxDNS() dnsSystem {
-	return newPDNSHTTP(pdnsAPIAddress, pdnsKeyPath, 0, pdnsListenerOwned)
+	return newPDNSHTTP(pdnsAPIAddress, pdnsKeyPath, 0, pdnsListenerOwned, pdnsPeerOwned)
+}
+
+func pdnsUID() (int, error) {
+	u, err := user.Lookup("pdns")
+	if err != nil {
+		return 0, ErrUnavailable
+	}
+	owner, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		return 0, ErrUnavailable
+	}
+	return owner, nil
 }
 
 // pdnsListenerOwned reads the kernel's socket tables: every socket that
@@ -28,13 +40,9 @@ func newLinuxDNS() dnsSystem {
 // the pdns user's, and one must listen. A table that cannot be read
 // refuses the connection.
 func pdnsListenerOwned() error {
-	u, err := user.Lookup("pdns")
+	owner, err := pdnsUID()
 	if err != nil {
-		return ErrUnavailable
-	}
-	owner, err := strconv.Atoi(u.Uid)
-	if err != nil {
-		return ErrUnavailable
+		return err
 	}
 	var uids []int
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
@@ -51,11 +59,40 @@ func pdnsListenerOwned() error {
 	return apiOwned(uids, owner)
 }
 
+// pdnsPeerOwned checks the connection made, before anything is sent on
+// it: the server's side must be the pdns user's. It closes the window
+// between pdnsListenerOwned and the dial, in which pdns could stop and
+// another user take the port. The server's side shows uid 0 until its
+// process accepts it (the uid is the accepting socket's), so it is read
+// again until it shows an owner; pdns never runs as root.
+func pdnsPeerOwned(clientPort uint16) error {
+	owner, err := pdnsUID()
+	if err != nil {
+		return err
+	}
+	for try := 0; try < 100; try++ {
+		raw, err := os.ReadFile("/proc/net/tcp")
+		if err != nil {
+			return ErrUnavailable
+		}
+		uids, err := peerUIDs(raw, pdnsAPIPort, clientPort)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if len(uids) > 0 && !slices.Contains(uids, 0) {
+			return apiOwned(uids, owner)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return ErrUnavailable
+}
+
 // pdnsHTTP talks to PowerDNS's API. owned runs before every connection and
 // refuses one unless the pdns user, and nobody else, listens on the API's
 // port: any local user may listen on a port above 1024, and one that got
-// there first would be handed the key. keyUID is the key file's required
-// owner (root; tests their own user).
+// there first would be handed the key. peer runs on the connection made,
+// with its local port, and refuses it unless pdns accepted it. keyUID is
+// the key file's required owner (root; tests their own user).
 type pdnsHTTP struct {
 	client  *http.Client
 	address string
@@ -63,7 +100,7 @@ type pdnsHTTP struct {
 	keyUID  uint32
 }
 
-func newPDNSHTTP(address, keyPath string, keyUID uint32, owned func() error) *pdnsHTTP {
+func newPDNSHTTP(address, keyPath string, keyUID uint32, owned func() error, peer func(clientPort uint16) error) *pdnsHTTP {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	return &pdnsHTTP{
 		address: address, keyPath: keyPath, keyUID: keyUID,
@@ -76,7 +113,16 @@ func newPDNSHTTP(address, keyPath string, keyUID uint32, owned func() error) *pd
 					if err := owned(); err != nil {
 						return nil, err
 					}
-					return dialer.DialContext(ctx, "tcp4", address)
+					conn, err := dialer.DialContext(ctx, "tcp4", address)
+					if err != nil {
+						return nil, err
+					}
+					local, ok := conn.LocalAddr().(*net.TCPAddr)
+					if !ok || peer(uint16(local.Port)) != nil {
+						conn.Close()
+						return nil, ErrUnavailable
+					}
+					return conn, nil
 				},
 				DisableKeepAlives: true,
 			},

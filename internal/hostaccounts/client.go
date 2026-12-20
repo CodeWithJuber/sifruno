@@ -343,7 +343,7 @@ func (c *client) DNSZone(ctx context.Context, id string) (DNSZone, error) {
 		return DNSZone{}, ErrInvalid
 	}
 	var out DNSZone
-	if err := c.request(ctx, "GET", "/v1/accounts/"+id+"/dns", nil, &out); err != nil {
+	if err := c.send(ctx, c.slow, "GET", "/v1/accounts/"+id+"/dns", nil, &out, dnsResponseBytes); err != nil {
 		return DNSZone{}, err
 	}
 	return checkedDNSZone(out, id)
@@ -376,10 +376,10 @@ func (c *client) DisableDNS(ctx context.Context, id string, in DisableDNSInput, 
 
 func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor string) (DNSZone, error) {
 	var out DNSZone
-	err := c.request(ctx, "POST", "/v1/accounts/"+id+"/dns/"+op, struct {
+	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/dns/"+op, struct {
 		Input any    `json:"input"`
 		Actor string `json:"actor"`
-	}{in, actor}, &out)
+	}{in, actor}, &out, dnsResponseBytes)
 	if err != nil {
 		return DNSZone{}, err
 	}

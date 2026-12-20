@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,7 @@ const testPDNSKey = "TestKeyOnlyForTheseTests0123456789abcdef"
 
 // pdnsFixture is a PowerDNS API on loopback that answers by path, and a
 // client for it with a key file of the test's own user.
-func pdnsFixture(t *testing.T, owned func() error, answer func(w http.ResponseWriter, r *http.Request)) (*pdnsHTTP, *atomic.Int32, string) {
+func pdnsFixture(t *testing.T, owned func() error, peer func(uint16) error, answer func(w http.ResponseWriter, r *http.Request)) (*pdnsHTTP, *atomic.Int32, string) {
 	t.Helper()
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,12 +35,12 @@ func pdnsFixture(t *testing.T, owned func() error, answer func(w http.ResponseWr
 	if err := os.WriteFile(key, []byte(testPDNSKey+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return newPDNSHTTP(strings.TrimPrefix(server.URL, "http://"), key, uint32(os.Getuid()), owned), &calls, key
+	return newPDNSHTTP(strings.TrimPrefix(server.URL, "http://"), key, uint32(os.Getuid()), owned, peer), &calls, key
 }
 
 func TestPDNSClientSpeaksPowerDNSAPI(t *testing.T) {
 	var patched string
-	p, calls, _ := pdnsFixture(t, func() error { return nil }, func(w http.ResponseWriter, r *http.Request) {
+	p, calls, _ := pdnsFixture(t, func() error { return nil }, func(uint16) error { return nil }, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == "GET" && r.URL.Path == pdnsAPIBase+"/zones":
 			io.WriteString(w, `[{"name":"fixture.test."},{"name":"other.test."}]`)
@@ -91,7 +92,7 @@ func TestPDNSClientSpeaksPowerDNSAPI(t *testing.T) {
 }
 
 func TestPDNSClientRefusesASquattedPortBeforeSendingTheKey(t *testing.T) {
-	p, calls, _ := pdnsFixture(t, func() error { return ErrUnavailable }, func(w http.ResponseWriter, r *http.Request) {})
+	p, calls, _ := pdnsFixture(t, func() error { return ErrUnavailable }, func(uint16) error { return nil }, func(w http.ResponseWriter, r *http.Request) {})
 	if _, err := p.Zones(context.Background()); !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
@@ -100,8 +101,58 @@ func TestPDNSClientRefusesASquattedPortBeforeSendingTheKey(t *testing.T) {
 	}
 }
 
+func TestPDNSClientRefusesAConnectionPDNSDidNotAccept(t *testing.T) {
+	var seen uint16
+	p, calls, _ := pdnsFixture(t, func() error { return nil }, func(port uint16) error { seen = port; return ErrUnavailable }, func(w http.ResponseWriter, r *http.Request) {})
+	if _, err := p.Zones(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if seen == 0 || calls.Load() != 0 {
+		t.Fatalf("peer check saw port %d; %d requests reached the server", seen, calls.Load())
+	}
+}
+
+// The real table: the server's side of a loopback connection shows uid 0
+// until accepted, then the accepting process's uid.
+func TestPeerUIDsFindTheAcceptedSocket(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	conn, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	server, client := uint16(ln.Addr().(*net.TCPAddr).Port), uint16(conn.LocalAddr().(*net.TCPAddr).Port)
+	read := func() []int {
+		raw, err := os.ReadFile("/proc/net/tcp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		uids, err := peerUIDs(raw, server, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uids
+	}
+	// Not yet accepted: the server's side shows, with uid 0.
+	if uids := read(); len(uids) != 1 || uids[0] != 0 {
+		t.Fatalf("before accept: %v", uids)
+	}
+	accepted, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer accepted.Close()
+	if uids := read(); len(uids) != 1 || uids[0] != os.Getuid() {
+		t.Fatalf("after accept: %v", uids)
+	}
+}
+
 func TestPDNSKeyFileIsCheckedBeforeUse(t *testing.T) {
-	p, calls, key := pdnsFixture(t, func() error { return nil }, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `[]`) })
+	p, calls, key := pdnsFixture(t, func() error { return nil }, func(uint16) error { return nil }, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `[]`) })
 	ctx := context.Background()
 	if _, err := p.Zones(ctx); err != nil {
 		t.Fatal(err)

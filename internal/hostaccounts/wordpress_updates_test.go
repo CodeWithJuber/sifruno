@@ -49,6 +49,16 @@ func TestWordPressCheckReadsWPCLIOutput(t *testing.T) {
 	if !validWordPressUpdates(got) {
 		t.Fatal("what the check builds must pass the client's check")
 	}
+	// The installed version offered again (a language pack) is no update,
+	// and empty output after success means none is due.
+	again := map[string]string{"installed": "", "version": "6.8.1", "core": `[{"version":"6.8.1"}]`, "plugins": "[]", "themes": "[]"}
+	if got, err = readWordPressUpdates(checkRun(again, nil)); err != nil || len(got.Core) != 0 || !validWordPressUpdates(got) {
+		t.Fatalf("the installed version offered again: %+v %v", got, err)
+	}
+	again["core"] = ""
+	if got, err = readWordPressUpdates(checkRun(again, nil)); err != nil || got.Core == nil || len(got.Core) != 0 {
+		t.Fatalf("empty core output: %+v %v", got, err)
+	}
 }
 
 // The output comes from a program the tenant's files can change: an entry

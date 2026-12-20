@@ -50,7 +50,7 @@ type WordPressUpdatesService interface {
 	WordPressUpdates(ctx context.Context, id string, in WordPressUpdatesInput, actor string) (WordPressUpdates, error)
 }
 
-// wordpressUpdatesTimeout bounds the whole check: four WP-CLI runs, three of
+// wordpressUpdatesTimeout bounds the whole check: five WP-CLI runs, three of
 // which ask wordpress.org.
 const wordpressUpdatesTimeout = 3 * time.Minute
 
@@ -112,14 +112,11 @@ func readWordPressUpdates(run func(wordPressCheckStep) (stdout []byte, code int,
 				return WordPressUpdates{}, &WordPressCheckError{Detail: "WP-CLI did not print a WordPress version"}
 			}
 		case "core":
-			versions, ok := parseCoreUpdates(stdout)
+			versions, ok := parseCoreUpdates(stdout, out.Version)
 			if !ok {
 				return WordPressUpdates{}, &WordPressCheckError{Detail: "WP-CLI's core update list was not one this check reads"}
 			}
 			out.Core = versions
-			for i := range out.Core {
-				out.Core[i].Version = out.Version
-			}
 		case "plugins", "themes":
 			items, ok := parseWordPressList(stdout)
 			if !ok {
@@ -136,9 +133,14 @@ func readWordPressUpdates(run func(wordPressCheckStep) (stdout []byte, code int,
 }
 
 // parseCoreUpdates reads `wp core check-update --fields=version
-// --format=json`: a JSON list of objects with a version, "[]" when nothing
-// is due. Versions that are not WordPress versions are dropped.
-func parseCoreUpdates(stdout []byte) ([]WordPressUpdate, bool) {
+// --format=json`: a JSON list of objects with a version. WP-CLI 2.12.0
+// prints "[]" when nothing is due; empty output after a zero exit status
+// means the same. Versions that are not WordPress versions, or that are the
+// installed one (a language pack's reinstall), are dropped.
+func parseCoreUpdates(stdout []byte, installed string) ([]WordPressUpdate, bool) {
+	if len(bytes.TrimSpace(stdout)) == 0 {
+		return []WordPressUpdate{}, true
+	}
 	var raw []struct {
 		Version string `json:"version"`
 	}
@@ -147,8 +149,8 @@ func parseCoreUpdates(stdout []byte) ([]WordPressUpdate, bool) {
 	}
 	out := []WordPressUpdate{}
 	for _, item := range raw {
-		if wpVersionPattern.MatchString(item.Version) {
-			out = append(out, WordPressUpdate{Name: "wordpress", UpdateVersion: item.Version})
+		if wpVersionPattern.MatchString(item.Version) && item.Version != installed {
+			out = append(out, WordPressUpdate{Name: "wordpress", Version: installed, UpdateVersion: item.Version})
 		}
 	}
 	return out, true

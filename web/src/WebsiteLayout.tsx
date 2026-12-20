@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
+import { wordPressUpdatesRoute } from "@/lib/wordpress-updates-api";
 import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
 import { emailViewFor } from "@/lib/email-page";
 import { wordpressEmailNote } from "@/lib/website-email";
@@ -27,6 +28,7 @@ import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reas
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
+import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { DiskSection } from "@/websites/LimitsSection";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
@@ -344,6 +346,8 @@ export function WebsiteOverviewTab() {
   const disk = usage ? diskUse(usage) : undefined;
   // Whoever may change the limits gets a link from the line that states them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
+  // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
+  const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
   return <TabBody testId="website-overview">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Overview</h2>
     {attention.length > 0 && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-attention`} data-testid="site-health">
@@ -404,6 +408,7 @@ export function WebsiteOverviewTab() {
         {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}
       </section>
     </div>
+    {canCheckUpdates && <WordPressUpdatesSection site={site} />}
     <DetailsSection />
   </TabBody>;
 }

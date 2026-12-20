@@ -2,7 +2,7 @@
 # Sifruno's installer for a fresh AlmaLinux 9 server (x86_64). Run it as root
 # from the extracted release, where it sits next to bin/, ui/ and SHA256SUMS:
 #
-#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--no-firewall] [--dry-run]
+#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--dns] [--no-start] [--no-firewall] [--dry-run]
 #
 # It checks the server first and changes nothing when a check fails. Running
 # it again keeps a recovery copy of the installed release. It never changes the
@@ -115,6 +115,17 @@ readonly PANEL_RUN=/run/sifruno-panel
 # firewalld's own client, run by this path with fixed arguments, and only
 # while firewalld runs.
 readonly FIREWALL_CMD=/usr/bin/firewall-cmd
+# With --dns: PowerDNS Authoritative 5.1 from PowerDNS's own repository
+# (EL9 has no PowerDNS of its own), its zones in LMDB, and its HTTP API on
+# loopback only. The API key goes to root's 0600 file for the broker, and
+# PowerDNS's config holds only its scrypt hash.
+readonly PDNS_REPO=/etc/yum.repos.d/powerdns-auth-51.repo
+readonly PDNS_GPG_KEY=/etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
+readonly PDNS_PACKAGES=(pdns pdns-backend-lmdb)
+readonly PDNS_CONF=/etc/pdns/pdns.conf
+readonly PDNS_API_LISTEN=127.0.0.1:18053
+readonly PDNS_KEY=/etc/sifruno/pdns-api.key
+readonly PDNS_KEY_HASH=/etc/sifruno/pdns-api.hash
 STAMP="$(date +%Y%m%d-%H%M)"
 readonly STAMP
 
@@ -138,6 +149,9 @@ OLS_ADMIN_BACKUP=""
 MARIADB_BACKUP=""
 MARIADB_CHANGE=unchanged
 FIREWALL=yes
+DNS=no
+PDNS_BACKUP=""
+PDNS_CHANGE=unchanged
 # firewalld as the installer found it: on (it runs), off (it does not) or
 # skipped (--no-firewall); and the zone it opened the ports in.
 FIREWALL_STATE=""
@@ -146,7 +160,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -162,6 +176,11 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
                       of the default route when that address is public,
                       leaves it unset behind NAT, and stops when the server
                       has no IPv4 address on its default route.
+  --dns               also host DNS zones on this server: PowerDNS
+                      Authoritative 5.1 from PowerDNS's repository, its
+                      API on 127.0.0.1 only, and with firewalld running,
+                      DNS (port 53) opened in its default zone. It stops
+                      when another program already holds port 53.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -222,6 +241,7 @@ parse_args() {
         ;;
       --no-start) START=no; shift ;;
       --no-firewall) FIREWALL=no; shift ;;
+      --dns) DNS=yes; shift ;;
       --dry-run) DRY_RUN=yes; shift ;;
       -h | --help) usage; exit 0 ;;
       *) usage >&2; exit 2 ;;
@@ -636,6 +656,7 @@ preflight() {
     selinux="$(getenforce 2>/dev/null || true)"
     echo "SELinux is ${selinux:-unknown}; the installer leaves the SELinux mode as it is"
   fi
+  preflight_dns
   preflight_firewall
   preflight_panel_host
   preflight_public_ip
@@ -644,10 +665,12 @@ preflight() {
 # What the installer opens in firewalld, one "KIND NAME" per line, as
 # firewall-cmd's --add-KIND=NAME takes it: http and https for websites and
 # Let's Encrypt's checks on port 80, and with --panel-host the panel's HTTPS
-# port. phpMyAdmin's port is left to the admin.
+# port, and with --dns the dns service (TCP and UDP 53). phpMyAdmin's port
+# is left to the admin.
 firewall_wanted() {
   printf 'service http\nservice https\n'
   [ -z "$PANEL_HOST" ] || printf 'port %s/tcp\n' "${PANEL_HTTPS_LISTEN##*:}"
+  [ "$DNS" = no ] || printf 'service dns\n'
 }
 
 # Joins the lines on stdin as words: "a", "a and b", "a, b and c".
@@ -669,6 +692,38 @@ preflight_firewall() {
   else
     FIREWALL_STATE=off
     echo "firewalld does not run; the installer opens no ports and does not start it"
+  fi
+}
+
+# preflight_dns refuses a server where another program already listens on
+# port 53, such as systemd-resolved's stub or dnsmasq: PowerDNS could not
+# start there. A PowerDNS an earlier run installed may hold it: sockets the
+# pdns user owns are its.
+preflight_dns() {
+  local holders uid
+  if [ "$DNS" = no ]; then
+    echo "DNS hosting: not installed (it needs --dns)"
+    return 0
+  fi
+  if ! command -v ss >/dev/null; then
+    refuse "ss is missing, so the installer cannot tell whether port 53 is free." \
+      "PowerDNS needs port 53, and its API port must be its own; ss (from iproute) shows who listens on them." \
+      "Run dnf install iproute, then run this again; or leave out --dns."
+    return 0
+  fi
+  uid="$(id -u pdns 2>/dev/null)" || uid=none
+  holders="$(ss -Hlnptue 'sport = :53' 2>/dev/null | grep -v " uid:$uid " || true)"
+  if [ -n "$(pdns_api_squatters)" ]; then
+    refuse "Another program listens on PowerDNS's API port ${PDNS_API_LISTEN##*:}: $(pdns_api_squatters | awk '{print $4, $6}' | paste -sd ';' -)." \
+      "The installer and the broker send PowerDNS's API key to that port, so it must be PowerDNS's alone." \
+      "Stop that program or move it to another port, then run this again; or leave out --dns."
+  fi
+  if [ -n "$holders" ]; then
+    refuse "Another program listens on port 53: $(printf '%s\n' "$holders" | awk '{print $1, $5, $7}' | paste -sd ';' -)." \
+      "PowerDNS answers DNS on port 53 on every address, and only one program can hold that port." \
+      "Stop that program (for systemd-resolved's stub: DNSStubListener=no in /etc/systemd/resolved.conf, then restart it), then run this again; or leave out --dns."
+  else
+    echo "ok: port 53 is free for PowerDNS"
   fi
 }
 
@@ -809,19 +864,44 @@ REPO
     dnf -y -q install https://rpms.remirepo.net/enterprise/remi-release-9.rpm
     changed "Remi repository added"
   fi
+  [ "$DNS" = no ] || pdns_repository
+}
+
+# PowerDNS's repository for Authoritative 5.1, as its el-auth-51.repo file
+# has it (repo.powerdns.com), with its key saved beside LiteSpeed's, and one
+# fix: that file says includepkg, which dnf ignores, so here it is
+# includepkgs, which keeps the repository to PowerDNS's own packages. EPEL,
+# added above, has what they need besides.
+pdns_repository() {
+  [ ! -f "$PDNS_REPO" ] || return 0
+  curl -fsS -o "$PDNS_GPG_KEY" https://repo.powerdns.com/FD380FBB-pub.asc
+  cat > "$PDNS_REPO" <<'REPO'
+[powerdns-auth-51]
+name=PowerDNS repository for PowerDNS Authoritative Server - version 5.1.X (stable)
+baseurl=https://repo.powerdns.com/el/$basearch/$releasever/auth-51
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
+gpgcheck=1
+enabled=1
+priority=90
+module_hotfixes=1
+includepkgs=pdns*
+REPO
+  changed "PowerDNS repository added"
 }
 
 step_packages() {
-  local package missing=()
-  for package in "${PACKAGES[@]}"; do
+  local package missing=() wanted=("${PACKAGES[@]}")
+  [ "$DNS" = no ] || wanted+=("${PDNS_PACKAGES[@]}")
+  for package in "${wanted[@]}"; do
     rpm -q "$package" >/dev/null 2>&1 || missing+=("$package")
   done
   if [ "${#missing[@]}" -gt 0 ]; then
     dnf -y -q module enable mariadb:10.11
-    dnf -y -q install "${PACKAGES[@]}"
+    dnf -y -q install "${wanted[@]}"
     changed "packages installed: ${missing[*]}"
   fi
   rpm -q openlitespeed lsphp83 mariadb-server podman httpd | sed 's/^/installed: /'
+  [ "$DNS" = no ] || rpm -q "${PDNS_PACKAGES[@]}" | sed 's/^/installed: /'
 }
 
 step_host_folders() {
@@ -1791,6 +1871,129 @@ SQL
   stat -c 'panel database option file: %U %a %n' "$DB_ADMIN_CNF"
 }
 
+# PowerDNS's API key, made once and kept, like the MariaDB admin password
+# above: the key in root's 0600 file, which the broker reads, and its
+# scrypt hash, which is all PowerDNS's config holds. The hash is kept too,
+# as pdnsutil salts it afresh each time and a new one would rewrite the
+# config and restart PowerDNS on every run. The key reaches pdnsutil on
+# stdin only, never as a command argument. pdnsutil reads from the terminal
+# when the session has one, as an admin's SSH session does, so setsid runs
+# it without one and it reads stdin instead.
+step_pdns_key() {
+  local key hash
+  if [ -s "$PDNS_KEY" ] && [ -s "$PDNS_KEY_HASH" ]; then
+    stat -c 'PowerDNS API key file: %U %a %n' "$PDNS_KEY"
+    return 0
+  fi
+  key="$(head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | head -c 40)"
+  hash="$(printf '%s\n' "$key" | setsid -w pdnsutil hash-password)" || hash=""
+  [[ "$hash" =~ ^\$scrypt\$[^[:space:]]+$ ]] || die "pdnsutil hash-password did not give a scrypt hash for PowerDNS's API key." \
+    "PowerDNS's config holds only the hash of its API key, which pdnsutil makes." \
+    "Run pdnsutil hash-password by hand to see its message, put the cause right, then run this again."
+  install -o root -g root -m 0600 /dev/null "$PDNS_KEY.new"
+  printf '%s\n' "$key" > "$PDNS_KEY.new"
+  install -o root -g root -m 0600 /dev/null "$PDNS_KEY_HASH.new"
+  printf '%s\n' "$hash" > "$PDNS_KEY_HASH.new"
+  unset key
+  mv -f -- "$PDNS_KEY.new" "$PDNS_KEY"
+  mv -f -- "$PDNS_KEY_HASH.new" "$PDNS_KEY_HASH"
+  relabel "$PDNS_KEY" "$PDNS_KEY_HASH"
+  changed "PowerDNS API key made: $PDNS_KEY (root, 0600), its hash in $PDNS_KEY_HASH"
+}
+
+# pdns_conf HASH: PowerDNS's whole config. Zones live in LMDB, whose default
+# sync mode is the crash-safe one; the API answers on loopback only and
+# admits loopback callers only; and PowerDNS does not say its version.
+pdns_conf() {
+  cat <<CONF
+# Written by Sifruno's install.sh (--dns). The installer writes this file
+# again on each run; a copy of the one it replaced is kept beside it.
+setuid=pdns
+setgid=pdns
+launch=lmdb
+lmdb-filename=/var/lib/pdns/pdns.lmdb
+api=yes
+webserver=yes
+webserver-address=${PDNS_API_LISTEN%:*}
+webserver-port=${PDNS_API_LISTEN##*:}
+webserver-allow-from=127.0.0.1,::1
+version-string=anonymous
+CONF
+  # The hash holds $ signs, so it is printed, not put in the here-document.
+  printf 'api-key=%s\n' "$1"
+}
+
+# pdns_api_squatters: the TCP listeners on PowerDNS's API port whose socket
+# the pdns user does not own (all of them while there is no pdns user). Any
+# local user may listen on a port above 1024, and one that got there first
+# would be handed the key. ss -e gives each socket's owner from the kernel,
+# which ss -p's process names need more privilege to see.
+pdns_api_squatters() {
+  local uid
+  uid="$(id -u pdns 2>/dev/null)" || uid=none
+  ss -Hltne "sport = :${PDNS_API_LISTEN##*:}" 2>/dev/null | grep -v " uid:$uid " || true
+}
+
+# pdns_api_answers: whether PowerDNS's API takes the saved key. It sends the
+# key only once the pdns user, and nobody else, listens on the API port.
+# curl reads the header from stdin, so the key is never a command argument.
+pdns_api_answers() {
+  ss -Hltne "sport = :${PDNS_API_LISTEN##*:}" 2>/dev/null | grep -q " uid:$(id -u pdns) " || return 1
+  [ -z "$(pdns_api_squatters)" ] || die "Another program listens on PowerDNS's API port ${PDNS_API_LISTEN##*:}: $(pdns_api_squatters | awk '{print $4, $6}' | paste -sd ';' -)." \
+    "The installer sends PowerDNS's API key there only while the pdns user alone holds the port, so the key was not sent." \
+    "Stop that program, then run this again."
+  printf 'header = "X-API-Key: %s"\n' "$(cat "$PDNS_KEY")" |
+    curl -fsS -o /dev/null -K - "http://$PDNS_API_LISTEN/api/v1/servers/localhost" 2>/dev/null
+}
+
+step_pdns() {
+  local conf try
+  conf="$(mktemp)"
+  pdns_conf "$(cat "$PDNS_KEY_HASH")" > "$conf"
+  if [ -L "$PDNS_CONF" ] || ! cmp -s "$conf" "$PDNS_CONF" ||
+    [ "$(stat -c '%U:%G %a' "$PDNS_CONF")" != "root:pdns 640" ]; then
+    if [ -e "$PDNS_CONF" ] || [ -L "$PDNS_CONF" ]; then
+      PDNS_BACKUP="$(backup_file "$PDNS_CONF")"
+      PDNS_CHANGE=replaced
+    else
+      PDNS_CHANGE=created
+    fi
+    if ! put_file root pdns 0640 "$conf" "$PDNS_CONF"; then :; fi
+    [ "$(cat "$PDNS_CONF")" = "$(cat "$conf")" ] || die "The installer could not write $PDNS_CONF." \
+      "Copying its new config into place failed (the message is above)." \
+      "Check that /etc/pdns exists and the disk has room, then run this again."
+    relabel "$PDNS_CONF"
+  fi
+  rm -f -- "$conf"
+  if ! runuser -u pdns -- /usr/sbin/pdns_server --config=check; then
+    if [ -n "$PDNS_BACKUP" ]; then
+      cp -a -- "$PDNS_BACKUP" "$PDNS_CONF"
+    elif [ "$PDNS_CHANGE" = created ]; then
+      rm -f -- "$PDNS_CONF"
+    fi
+    die "PowerDNS refused the config the installer wrote to $PDNS_CONF." \
+      "pdns_server --config=check failed (its message is above), so the installer put back what was there before." \
+      "Put right what it reports (dnf reinstall ${PDNS_PACKAGES[*]} if a backend is missing), then run this again."
+  fi
+  # PowerDNS reads its config at start only.
+  if [ "$PDNS_CHANGE" != unchanged ] && systemctl is-active --quiet pdns; then
+    systemctl restart pdns
+  fi
+  if ! systemctl is-enabled --quiet pdns 2>/dev/null || ! systemctl is-active --quiet pdns; then
+    systemctl enable --now pdns
+    changed "pdns enabled and started"
+  fi
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    pdns_api_answers && break
+    [ "$try" = 10 ] && die "PowerDNS's API on $PDNS_API_LISTEN does not take the key in $PDNS_KEY." \
+      "The broker manages zones through that API with that key, and after 10 seconds the API still refused it or did not answer." \
+      "Read journalctl -u pdns. If the key and its hash no longer match, remove $PDNS_KEY and $PDNS_KEY_HASH, then run this again to make a new pair."
+    sleep 1
+  done
+  [ "$PDNS_CHANGE" = unchanged ] || changed "PowerDNS: $PDNS_CONF $PDNS_CHANGE${PDNS_BACKUP:+ (backup: $PDNS_BACKUP)}"
+  echo "PowerDNS answers DNS on port 53, and its API on $PDNS_API_LISTEN takes the saved key"
+}
+
 step_acme() {
   # The panel (sifpanel) writes each challenge token here and every vhost
   # the broker renders serves /.well-known/acme-challenge/ from it. One
@@ -2121,6 +2324,7 @@ write_install_options() {
     [ -z "$ACME_EMAIL" ] || printf 'acme_email=%s\n' "$ACME_EMAIL"
     [ "$PUBLIC_IP_FROM" != option ] || printf 'public_ip=%s\n' "$PUBLIC_IP"
     [ "$FIREWALL" = yes ] || echo "firewall=no"
+    [ "$DNS" = no ] || echo "dns=yes"
   } > "$path.new"
   chmod 0600 "$path.new"
   if cmp -s "$path.new" "$path" && [ "$(stat -c '%U:%G %a' "$path")" = "root:root 600" ]; then
@@ -2400,6 +2604,24 @@ print_firewall_rollback() {
   esac
 }
 
+print_pdns_rollback() {
+  local backup="$PDNS_BACKUP"
+  if [ "$DNS" = no ]; then
+    echo " 10. PowerDNS: not installed (it needs --dns)."
+    return 0
+  fi
+  [ -n "$backup" ] || backup="$(latest_backup "$PDNS_CONF")"
+  cat <<TEXT
+ 10. PowerDNS ($PDNS_CHANGE in this run): stop it, then remove its key and
+     repository. Its zones stay in /var/lib/pdns.
+       systemctl disable --now pdns
+       rm $PDNS_KEY $PDNS_KEY_HASH $PDNS_REPO $PDNS_GPG_KEY
+TEXT
+  if [ -n "$backup" ]; then
+    echo "     The config it replaced: cp -a $backup $PDNS_CONF"
+  fi
+}
+
 print_rollback() {
   if [ -n "$KEPT_RELEASE" ]; then
     echo "Previous release: $KEPT_RELEASE"
@@ -2469,6 +2691,7 @@ TEXT
     echo "       No backup found: the installer has not changed this file."
   fi
   print_firewall_rollback
+  print_pdns_rollback
   cat <<TEXT
   Packages, the $PANEL_USER and $PMA_USER users, websites and databases
   stay. Remove them by hand if you want them gone.
@@ -2564,8 +2787,8 @@ main() {
     printf '\nPlan (dry run: none of this is done now)\n'
   fi
   keep_previous_release
-  step "Add the LiteSpeed, EPEL, CRB and Remi repositories" step_repositories
-  step "Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)" step_packages
+  step "Add the LiteSpeed, EPEL, CRB and Remi repositories$([ "$DNS" = no ] || printf ', and PowerDNS 5.1 (--dns)')" step_repositories
+  step "Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)$([ "$DNS" = no ] || printf ', and PowerDNS with its LMDB backend')" step_packages
   step "Label $HOMES, create the system user $PANEL_USER and Sifruno's folders in /etc and /var/lib" step_host_folders
   step "Set passwd, group and shadow in $NSSWITCH to files (backup, check, automatic rollback)" step_nsswitch
   step "Write the sshd policy $SSHD_DROPIN (backup, sshd -t, automatic rollback, reload)" step_sshd
@@ -2583,6 +2806,10 @@ main() {
   step "Keep MariaDB on loopback: bind-address 127.0.0.1 in $MARIADB_DROPIN (backup; a running MariaDB that listens beyond loopback restarts once)" step_mariadb
   step "Enable and start MariaDB, OpenLiteSpeed and crond" step_services
   step "Create the panel's MariaDB admin user and its 0600 option file $DB_ADMIN_CNF" step_db_admin
+  if [ "$DNS" = yes ]; then
+    step "Make PowerDNS's API key once: $PDNS_KEY (root, 0600) and its scrypt hash in $PDNS_KEY_HASH" step_pdns_key
+    step "Write $PDNS_CONF (LMDB zones, API on $PDNS_API_LISTEN; backup, config check), enable and start PowerDNS, check its API takes the key" step_pdns
+  fi
   step "Create the ACME challenge folder $ACME_DIR" step_acme
   step "Create the LSCache stores folder $CACHE_DIR and remove unused stores earlier releases left in $LSWS/cachedata (as OpenLiteSpeed's user)" step_lscache
   step "Install the programs in $BIN_DIR and the panel UI in $UI_DIR" step_programs

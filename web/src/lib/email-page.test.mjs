@@ -136,7 +136,9 @@ test("the installer sets up no mail server and opens only web ports, and only wh
   const wanted = /firewall_wanted\(\) \{([\s\S]*?)\n\}/.exec(install)?.[1] ?? "";
   assert.match(wanted, /printf 'service http\\nservice https\\n'/);
   assert.match(wanted, /\[ -z "\$PANEL_HOST" \] \|\| printf 'port %s\/tcp\\n' "\$\{PANEL_HTTPS_LISTEN##\*:\}"/);
-  assert.equal((wanted.match(/printf/g) ?? []).length, 2, "nothing else is opened");
+  // DNS (TCP and UDP 53, no mail port) only with --dns, which hosts DNS zones.
+  assert.match(wanted, /\[ "\$DNS" = no \] \|\| printf 'service dns\\n'/);
+  assert.equal((wanted.match(/printf/g) ?? []).length, 3, "nothing else is opened");
   // step_firewall returns before opening anything when firewalld does not run, and runs only without --no-firewall.
   assert.match(install, /if ! systemctl is-active --quiet firewalld; then\n\s+FIREWALL_STATE=off[\s\S]{0,120}return 0/);
   assert.match(install, /if \[ "\$FIREWALL" = yes \]; then\n\s+step "[^"]*" step_firewall/);

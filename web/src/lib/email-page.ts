@@ -199,7 +199,7 @@ function adminPage(host: HostFacts): EmailPage {
           // main.go: the WHM API server with mailhost; customer-routes.json: /json-api/ adminOnly.
           { kind: "p", text: "The older cPanel-compatible API (WHM API 1), for admins only, still answers its email calls and keeps what they create in the panel's own files. The installer sets up no mail server to use them, so a mailbox made that way receives no mail.", testId: "email-whm-api" },
           // install.sh: PACKAGES, firewall_wanted, step_firewall.
-          { kind: "p", text: "The installer sets up no mail server and opens no mail port. When firewalld runs and you did not choose --no-firewall, it opens HTTP and HTTPS, and the panel's port when you gave a panel host name; otherwise it opens nothing.", testId: "email-no-server" },
+          { kind: "p", text: "The installer sets up no mail server and opens no mail port. When firewalld runs and you did not choose --no-firewall, it opens HTTP and HTTPS, the panel's port when you gave a panel host name, and DNS (port 53) when you chose --dns; otherwise it opens nothing.", testId: "email-no-server" },
           // No net/smtp in the Go code; internal/alerts sends to a webhook.
           { kind: "p", text: "The panel itself sends no email. Its alerts go to a webhook.", testId: "email-panel-sends-none" },
           { kind: "link", text: "Alerts in Settings", to: "/settings", hash: "alerts", testId: "email-link-alerts" },

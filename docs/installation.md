@@ -147,7 +147,7 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
    ./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS
    ```
 
-   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is.
+   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is. `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server (see [DNS hosting](#dns-hosting)).
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -191,10 +191,17 @@ A fresh AlmaLinux 9 server often runs firewalld, which admits only SSH, Cockpit 
 | The `http` service | TCP 80 | Websites, and Let's Encrypt's checks for website and panel certificates |
 | The `https` service | TCP 443 | Websites over HTTPS |
 | Port `8443/tcp`, only with `--panel-host` | TCP 8443 | The panel's HTTPS address |
+| The `dns` service, only with `--dns` | TCP and UDP 53 | Answers for the DNS zones this server hosts |
 
 It saves them with `firewall-cmd --permanent` and then runs `firewall-cmd --reload`, so they stay open after a reboot. A run that finds them open already says "nothing changed" and does not reload: a reload drops rules that were added without `--permanent`. phpMyAdmin's port 8444 stays closed; the installer prints the command that opens it.
 
 When firewalld does not run, the installer says so and changes nothing. With `--no-firewall` it leaves firewalld as it is. Either way, and with any firewall in front of the server, open the ports yourself.
+
+### DNS hosting
+
+With `--dns` the installer adds PowerDNS's repository for Authoritative 5.1 and installs `pdns` with its LMDB backend, which keeps the zones in `/var/lib/pdns`. PowerDNS answers DNS on port 53. It answers only for zones it hosts and never looks names up for others, so it is not an open resolver. Its HTTP API listens on `127.0.0.1:18053` only. The API key is made once, kept in `/etc/sifruno/pdns-api.key` (root's, 0600) for the broker, and `/etc/pdns/pdns.conf` holds only its scrypt hash. The installer stops before it changes anything when another program, such as systemd-resolved's stub, already listens on port 53.
+
+Without `--dns` nothing about DNS is installed, and an update from the panel adds nothing either: it uses the options this server was installed with.
 
 ### Update Sifruno
 
@@ -206,7 +213,7 @@ An update installs a newer release over this one, the way an install does: get.s
 2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
 3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the operator access key, the restart ends that session: sign in again when the page asks.
 
-The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip` and `--no-firewall`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
+The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall` and `--dns`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
 
 `--public-ip` must be this server's public IPv4 address: Sifruno serves websites over IPv4 only, so `install.sh` refuses an IPv6 address or an empty one. On a server installed earlier with an IPv6 `--public-ip`, an update from the panel stops for that reason before it changes anything. Update once from the command line, as below, with `--public-ip` and the server's public IPv4 address; that run records it.
 

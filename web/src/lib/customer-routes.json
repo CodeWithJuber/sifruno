@@ -59,6 +59,7 @@
   "GET /api/v1/websites/sites/{account_id}/php-settings": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/sftp-keys": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/usage": "ownWebsite",
+  "GET /api/v1/websites/sites/{account_id}/wordpress-updates": "adminOnly",
   "GET /openapi-3.0.json": "adminOnly",
   "GET /openapi-3.0.yaml": "adminOnly",
   "GET /openapi.json": "adminOnly",

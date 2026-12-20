@@ -1329,6 +1329,37 @@ database would not.
   LiteSpeed Cache in WordPress (Plugins), or remove the site's files and
   install again.
 
+## WordPress update check
+
+`WordPressUpdates` (`POST /v1/accounts/{id}/wordpress-updates`, input
+`expected_revision` only) says which parts of a live site's WordPress have a
+newer version on wordpress.org. It changes no file: the commands are fixed in
+code and the caller cannot send one.
+
+- The same checks as the install, under the broker lock: the revision, an
+  active live site, its folders verified, no install or check running. The
+  account is busy meanwhile, and the check has its own three-minute limit.
+- Each step runs WP-CLI exactly as the install does (the site's LSPHP CLI,
+  the account's user, its slice), with `--skip-plugins --skip-themes`, so
+  the tenant's plugin and theme code does not load, and with
+  `-d display_errors=stderr`, so a PHP notice cannot land in the output the
+  check reads. Stdout and stderr are read apart; stdout is capped at 256 KiB.
+- Steps: `core is-installed` (a non-zero status answers 409
+  `not_wordpress`), `core version`, then `core check-update
+  --fields=version`, `plugin list --update=available
+  --fields=name,version,update_version` and the same for themes, each with
+  `--format=json`. WP-CLI 2.12.0 (core-command 2.1.20) prints `[]` for an
+  empty JSON list, not its "latest version" line.
+- WP-CLI loads the tenant's `wp-config.php`, so its output is the tenant's
+  to change. Each list must be one JSON array of at most 500 entries with
+  nothing around it; an entry whose name is not a wordpress.org folder name
+  (`^[a-z0-9][a-z0-9._-]{0,99}$`) or whose versions are not version
+  numbers, or with no newer version, is dropped. The panel's client checks
+  the answer again.
+- A failed step answers 422 `wordpress_check_failed` with the end of its
+  error output (as `install_failed`). The answer is `version` and the lists
+  `core`, `plugins` and `themes` of `name`, `version` and `update_version`.
+
 ## Placeholder page
 
 `InstallPlaceholder` (`POST /v1/accounts/{id}/placeholder`, input

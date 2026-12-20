@@ -4,6 +4,13 @@
 
 ### Added
 
+- "Check for updates" on a WordPress website's Overview: which WordPress
+  core, plugin and theme updates wordpress.org offers, with the installed
+  and newer versions. The check runs WP-CLI as the website's own user,
+  without loading its plugins or themes, and changes nothing; updating is
+  still done in WordPress admin. New routes: the broker's
+  `POST /v1/accounts/{id}/wordpress-updates` and the panel's
+  `GET /api/v1/websites/sites/{account_id}/wordpress-updates` (admins only).
 - Client-area sign-in from WHMCS: "Login to Panel" signs a website's
   customer in to the panel with a one-time link (one use, 60 seconds). It
   needs one customer login for the website, and an API token with the new

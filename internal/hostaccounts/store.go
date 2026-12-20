@@ -158,6 +158,9 @@ type nativeSystem interface {
 	// empty, and reports whether it wrote it; it changes only the tenant's
 	// files.
 	InstallPlaceholder(context.Context, record) (bool, error)
+	// WordPressUpdates runs the WordPress update check in the live site as
+	// the account's user (readWordPressUpdates); it changes no file.
+	WordPressUpdates(context.Context, record) (WordPressUpdates, error)
 	// ApplyWeb sets the account's quota and installs the full site list:
 	// written, tested, reloaded. A failed test restores the old files and
 	// the previous quota and returns ErrWebRejected. It must be safe to

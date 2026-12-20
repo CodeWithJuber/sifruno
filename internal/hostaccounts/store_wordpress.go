@@ -81,3 +81,22 @@ func (s *store) endInstall(id string) {
 	delete(s.installing, id)
 	s.mu.Unlock()
 }
+
+// wordPressUpdates checks an account's live WordPress site for newer
+// versions of its core, plugins and themes with WP-CLI, as the account's
+// user. Like the install it holds the account busy, so a check never runs
+// beside an install or another check, and it changes nothing: WP-CLI only
+// refreshes WordPress's own record of the updates wordpress.org offers.
+func (s *store) wordPressUpdates(ctx context.Context, id string, in WordPressUpdatesInput, actor string) (WordPressUpdates, error) {
+	if snapshotReentry(ctx, s) {
+		return WordPressUpdates{}, ErrConflict
+	}
+	r, err := s.beginSiteRun(ctx, id, in.ExpectedRevision, actor, func(record) bool { return true })
+	if err != nil {
+		return WordPressUpdates{}, err
+	}
+	defer s.endInstall(id)
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wordpressUpdatesTimeout)
+	defer cancel()
+	return s.native.WordPressUpdates(checkCtx, r)
+}

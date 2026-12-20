@@ -252,6 +252,27 @@ func (c *client) InstallWordPress(ctx context.Context, id string, in WordPressIn
 	return out, err
 }
 
+// WordPressUpdates asks the broker to check the account's live WordPress
+// site for updates. What comes back is checked again here: a list with an
+// entry this check would not have kept means the answer is not one to show.
+func (c *client) WordPressUpdates(ctx context.Context, id string, in WordPressUpdatesInput, actor string) (WordPressUpdates, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || !validText(actor, 120) {
+		return WordPressUpdates{}, ErrInvalid
+	}
+	var out WordPressUpdates
+	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/wordpress-updates", struct {
+		Input WordPressUpdatesInput `json:"input"`
+		Actor string                `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	if err != nil {
+		return WordPressUpdates{}, err
+	}
+	if !validWordPressUpdates(out) {
+		return WordPressUpdates{}, ErrUnavailable
+	}
+	return out, nil
+}
+
 // InstallPlaceholder asks the broker to put the placeholder page into the
 // account's live site if its public_html is empty. A failed PHP run comes
 // back as an *InstallError for the "placeholder" step.
@@ -550,6 +571,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrUpdateNotNewer
 		case "certificate_rejected":
 			return ErrCertificateRejected
+		case "not_wordpress":
+			return ErrNotWordPress
+		case "wordpress_check_failed":
+			return &WordPressCheckError{Detail: installDetail([]byte(failure.Detail))}
 		case "install_failed":
 			return &InstallError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail)), Installed: failure.Installed}
 		case "backup_failed":

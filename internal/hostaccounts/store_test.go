@@ -23,6 +23,8 @@ import (
 // This typed fake tests journal/recovery logic only. It never provisions an OS
 // user and cannot qualify native shadow-utils, ownership or Unix peer behavior.
 type fakeNative struct {
+	// wpChecks counts WordPress update checks (wordpress_updates_test.go).
+	wpChecks int
 	// realms holds each site's realm user files as WriteSiteRealms left
 	// them; realmsRemoved lists the sites RemoveSiteRealms emptied.
 	realms        map[string]map[string][]byte

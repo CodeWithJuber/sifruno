@@ -122,6 +122,8 @@ export function canonicalIPv6(input: string): string | undefined {
   if (given.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return undefined;
   if (halves.length === 2 ? given.length > 7 : given.length !== 8) return undefined;
   const groups = [...head, ...Array(8 - given.length).fill("0"), ...(tail ?? [])].map((g) => parseInt(g, 16).toString(16));
+  // An IPv4 address written as IPv6 (::ffff:a.b.c.d) belongs in an A record.
+  if (groups.slice(0, 5).every((g) => g === "0") && groups[5] === "ffff") return undefined;
   let start = -1, length = 0;
   for (let i = 0; i < 8; ) {
     let j = i;
@@ -149,7 +151,8 @@ export function checkValue(type: DnsRecordType, value: string): string | undefin
     case "TXT":
       if (v.length === 0) return "Enter the text.";
       if (v.length > maxText) return `The text may have at most ${maxText} characters.`;
-      return /^[\x20-\x7e]+$/.test(v) ? undefined : "The text may hold only printable ASCII characters (letters, digits, spaces and punctuation).";
+      // The untrimmed line, as it is sent: a tab at either end counts too.
+      return /^[\x20-\x7e]+$/.test(value) ? undefined : "The text may hold only printable ASCII characters (letters, digits, spaces and punctuation).";
   }
 }
 

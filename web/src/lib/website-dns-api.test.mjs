@@ -97,11 +97,12 @@ test("values are sent in the exact form the broker takes and lists back", () => 
   assert.deepEqual(api.checkValues("AAAA", "2001:DB8:0:0:0:0:0:10"), { values: ["2001:db8::10"] });
   assert.deepEqual(api.checkValues("TXT", "  spaced text \r\n\n"), { values: ["  spaced text "] });
   assert.ok("problem" in api.checkValues("CNAME", "a.example.net\nA.example.net"));
+  assert.ok("problem" in api.checkValues("TXT", "v=spf1 -all\t"));
   assert.ok("problem" in api.checkValues("AAAA", "2001:db8::1\n2001:DB8:0::1"));
   // Go's netip.Addr.String for each (RFC 5952).
   const go = { "2001:db8:0:0:1:0:0:1": "2001:db8::1:0:0:1", "0:0:0:0:0:0:0:0": "::", "2001:db8:0:1:1:1:1:1": "2001:db8:0:1:1:1:1:1", "fe80::0001": "fe80::1", "1:0:0:2:0:0:0:3": "1:0:0:2::3", "2001:0db8::": "2001:db8::" };
   for (const [given, want] of Object.entries(go)) assert.equal(api.canonicalIPv6(given), want, given);
-  for (const bad of ["1::2::3", "12345::", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "::ffff:1.2.3.4", "g::1"]) assert.equal(api.canonicalIPv6(bad), undefined, bad);
+  for (const bad of ["1::2::3", "12345::", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "::ffff:1.2.3.4", "::ffff:102:304", "g::1"]) assert.equal(api.canonicalIPv6(bad), undefined, bad);
 });
 
 test("a name the broker allows, ending in an underscore, is read", () => {

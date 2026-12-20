@@ -104,6 +104,7 @@ const (
 	dnsGone           = "This server no longer hosts this website's DNS zone, so nothing was changed. Reload the page to see it as it is now."
 	dnsBadRecord      = "The server refused the record as it was written, or the zone would hold more than 500 record sets, so nothing was changed. Check the name, the time to live (60 to 86400 seconds) and each value, then try again."
 	dnsBadStart       = "The server refused the panel's name servers or address for a new zone, so DNS hosting was not turned on. Check --dns-ns1, --dns-ns2 and --dns-ip for the panel service, then restart it."
+	dnsRefused        = "The server refused the request as it was sent, so nothing was changed. Reload the page, then try again. If it happens again, the panel and the server may be different versions."
 	dnsNoSerial       = "The request did not name the zone's serial, so nothing was changed. Reload the page, then try again."
 	dnsNoAnswer       = "The DNS server did not answer, so nothing is shown or changed. Try again in a minute. If it keeps failing, check the pdns service on this server."
 	dnsNoNameserver   = "The panel has no two different name servers set, so DNS hosting cannot be turned on. Set --dns-ns1 and --dns-ns2 for the panel service to this server's name server host names, then restart it."
@@ -130,7 +131,29 @@ func prepareDNSJSON(w http.ResponseWriter, r *http.Request) bool {
 	case "disable":
 		fields = append(fields, serial)
 	}
-	return prepareStrictJSONWithin(w, r, fields, 4<<10)
+	if !prepareStrictJSONWithin(w, r, fields, 4<<10) {
+		return false
+	}
+	return dnsSerialFits(w, r)
+}
+
+// dnsSerialFits refuses an expected_serial too large for a zone serial
+// (32 bits) before Huma decodes it.
+func dnsSerialFits(w http.ResponseWriter, r *http.Request) bool {
+	raw, err := io.ReadAll(r.Body)
+	var body struct {
+		Serial json.Number `json:"expected_serial"`
+	}
+	if err != nil || json.Unmarshal(raw, &body) != nil {
+		operator.WriteError(w, 400, "invalid_request", "The request must be one JSON object.")
+		return false
+	}
+	if _, err := strconv.ParseUint(string(body.Serial), 10, 32); body.Serial != "" && err != nil {
+		operator.WriteError(w, 422, "invalid_request", "expected_serial must be a whole number of at most 32 bits.")
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return true
 }
 
 // prepareDNSRecordsJSON is prepareDNSJSON for a record set: values is a
@@ -274,7 +297,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		}
 		z, err := service.DNSZone(ctx, account.ID)
 		if err != nil {
-			return nil, websiteDNSError(err, "", dnsBadRecord)
+			return nil, websiteDNSError(err, "", dnsRefused)
 		}
 		return answer(account, z), nil
 	})
@@ -330,7 +353,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			}
 			z, err := service.DisableDNS(ctx, account.ID, hostaccounts.DisableDNSInput{ExpectedRevision: account.Revision, ExpectedSerial: in.Body.ExpectedSerial}, siteActor(ctx))
 			if err != nil {
-				return nil, websiteDNSError(err, "", dnsBadRecord)
+				return nil, websiteDNSError(err, "", dnsRefused)
 			}
 			return answer(account, z), nil
 		})

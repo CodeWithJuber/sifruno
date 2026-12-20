@@ -210,6 +210,10 @@ func TestWebsiteDNSRefusesAMissingOrOversizedSerial(t *testing.T) {
 			t.Fatalf("%s: %d %s", field, w.Code, w.Body.String())
 		}
 	}
+	disable := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":4294967296}`, site.Revision)
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/disable"), disable, cookie, csrf); w.Code != 422 || !strings.Contains(w.Body.String(), "32 bits") {
+		t.Fatalf("disable with an oversized serial: %d %s", w.Code, w.Body.String())
+	}
 	if len(b.calls) != 0 {
 		t.Fatalf("refused requests reached the broker: %q", b.calls)
 	}

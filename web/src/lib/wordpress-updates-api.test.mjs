@@ -40,6 +40,9 @@ test("a check asks for the website by its id only, and reads the answer", async 
   assert.deepEqual(got, { version: "6.7.2", checked_at: due.checked_at, core: due.core, plugins: due.plugins, themes: [] });
   assert.equal(api.updatesSummary(got), "3 updates available");
   assert.equal(api.newestCore(got).update_version, "6.8.1");
+  // Whatever order the server lists them in, and with 6.10 after 6.9.
+  assert.equal(api.newestCore({ core: [{ name: "wordpress", version: "6.8", update_version: "6.9.1" }, { name: "wordpress", version: "6.8", update_version: "6.10" }] }).update_version, "6.10");
+  assert.equal(api.newestCore({ core: [] }), undefined);
   assert.equal(api.updatesSummary(api.parseWordPressUpdates(upToDate)), "Up to date");
   assert.equal(api.updatesSummary({ core: [], plugins: [due.plugins[0]], themes: [] }), "1 update available");
 });

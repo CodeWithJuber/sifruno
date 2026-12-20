@@ -58,8 +58,20 @@ export function updatesSummary(u: Pick<WordPressUpdates, "core" | "plugins" | "t
   return count === 0 ? "Up to date" : count === 1 ? "1 update available" : `${count} updates available`;
 }
 
-// The newest core version on offer: check-update lists the newest first.
-export const newestCore = (u: Pick<WordPressUpdates, "core">): WordPressUpdate | undefined => u.core[0];
+// Compares two version numbers part by part as numbers ("6.10" after "6.9");
+// a part that is not a number counts as 0.
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.-]/), pb = b.split(/[.-]/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (Number.parseInt(pa[i] ?? "0", 10) || 0) - (Number.parseInt(pb[i] ?? "0", 10) || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+// The newest core version on offer, whatever order the server listed them in.
+export const newestCore = (u: Pick<WordPressUpdates, "core">): WordPressUpdate | undefined =>
+  u.core.reduce<WordPressUpdate | undefined>((best, c) => !best || compareVersions(c.update_version, best.update_version) > 0 ? c : best, undefined);
 
 // ---- Errors -------------------------------------------------------------------
 

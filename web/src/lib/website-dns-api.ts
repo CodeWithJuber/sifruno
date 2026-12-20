@@ -45,7 +45,9 @@ const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== 
 const text = (v: unknown): v is string => typeof v === "string";
 const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
-const label = /^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?)$/;
+// The broker's validDNSLabel: letters, digits, hyphens and underscores, no
+// hyphen at either end.
+const label = /^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)$/;
 const validHost = (v: string) => v.length <= 253 && v.split(".").length >= 2 && v.split(".").every((l) => label.test(l)) && !/^[0-9]+$/.test(v.split(".").pop() ?? "");
 const validDomain = (v: unknown): v is string => text(v) && validHost(v);
 const validName = (v: unknown): v is string => text(v) && (v === "@" || (v.length <= 253 && v.split(".").every((l, i) => (i === 0 && l === "*") || label.test(l))));
@@ -107,26 +109,42 @@ export function checkTtl(input: string): string | undefined {
 }
 
 const ipv4 = /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/;
-function validIPv6(v: string): boolean {
-  if (!/^[0-9a-f:]+$/i.test(v) || v.length > 39) return false;
+// An IPv6 address as Go writes it (RFC 5952): lowercase, no leading zeros,
+// the longest run of two or more zero groups as "::". The broker takes only
+// that form; undefined for text that is not an address.
+export function canonicalIPv6(input: string): string | undefined {
+  const v = input.toLowerCase();
+  if (!/^[0-9a-f:]+$/.test(v) || v.length > 39) return undefined;
   const halves = v.split("::");
-  if (halves.length > 2) return false;
-  const groups = halves.flatMap((h) => (h === "" ? [] : h.split(":")));
-  if (groups.some((g) => !/^[0-9a-f]{1,4}$/i.test(g))) return false;
-  return halves.length === 2 ? groups.length < 8 : groups.length === 8;
+  if (halves.length > 2) return undefined;
+  const [head, tail] = halves.map((h) => (h === "" ? [] : h.split(":")));
+  const given = [...head, ...(tail ?? [])];
+  if (given.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return undefined;
+  if (halves.length === 2 ? given.length > 7 : given.length !== 8) return undefined;
+  const groups = [...head, ...Array(8 - given.length).fill("0"), ...(tail ?? [])].map((g) => parseInt(g, 16).toString(16));
+  let start = -1, length = 0;
+  for (let i = 0; i < 8; ) {
+    let j = i;
+    while (j < 8 && groups[j] === "0") j++;
+    if (j - i > length && j - i >= 2) { start = i; length = j - i; }
+    i = j === i ? i + 1 : j;
+  }
+  if (start < 0) return groups.join(":");
+  return `${groups.slice(0, start).join(":")}::${groups.slice(start + length).join(":")}`;
 }
-const host = (v: string) => validHost(v.toLowerCase().replace(/\.$/, ""));
+// A host name as the broker takes it: lowercase, without a final dot.
+const hostForm = (v: string) => v.toLowerCase().replace(/\.$/, "");
 
 // What is wrong with one value of a record type, or undefined.
 export function checkValue(type: DnsRecordType, value: string): string | undefined {
   const v = value.trim();
   switch (type) {
     case "A": return ipv4.test(v) ? undefined : "Enter an IPv4 address, such as 203.0.113.10.";
-    case "AAAA": return validIPv6(v) ? undefined : "Enter an IPv6 address, such as 2001:db8::10.";
-    case "CNAME": return host(v) ? undefined : "Enter the host name this name stands for, such as shop.example.net.";
+    case "AAAA": return canonicalIPv6(v) ? undefined : "Enter an IPv6 address, such as 2001:db8::10.";
+    case "CNAME": return validHost(hostForm(v)) ? undefined : "Enter the host name this name stands for, such as shop.example.net.";
     case "MX": {
       const m = /^([0-9]{1,5})\s+(\S+)$/.exec(v);
-      return m && Number(m[1]) <= 65535 && host(m[2]) ? undefined : "Enter a priority and a mail server, such as 10 mail.example.com.";
+      return m && Number(m[1]) <= 65535 && validHost(hostForm(m[2])) ? undefined : "Enter a priority and a mail server, such as 10 mail.example.com.";
     }
     case "TXT":
       if (v.length === 0) return "Enter the text.";
@@ -135,9 +153,26 @@ export function checkValue(type: DnsRecordType, value: string): string | undefin
   }
 }
 
-// The values typed one per line, checked: the list to send, or what is wrong.
+// A checked value in the exact form the broker takes, which is also how it
+// lists it back, so an unchanged edit saves the same text.
+function sendForm(type: DnsRecordType, value: string): string {
+  switch (type) {
+    case "AAAA": return canonicalIPv6(value.trim()) ?? value;
+    case "CNAME": return hostForm(value.trim());
+    case "MX": {
+      const [priority, server] = value.trim().split(/\s+/);
+      return `${Number(priority)} ${hostForm(server ?? "")}`;
+    }
+    case "TXT": return value;
+    default: return value.trim();
+  }
+}
+
+// The values typed one per line, checked: the list to send, or what is
+// wrong. A TXT line keeps its spaces; other values are trimmed.
 export function checkValues(type: DnsRecordType, input: string): { values: string[] } | { problem: string } {
-  const values = input.split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = input.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim() !== "");
+  const values = type === "TXT" ? lines : lines.map((l) => l.trim());
   if (values.length === 0) return { problem: "Enter at least one value." };
   if (values.length > maxValues) return { problem: `One record may have at most ${maxValues} values.` };
   if (type === "CNAME" && values.length > 1) return { problem: "A CNAME record has exactly one value." };
@@ -146,7 +181,9 @@ export function checkValues(type: DnsRecordType, input: string): { values: strin
     const problem = checkValue(type, v);
     if (problem) return { problem: values.length > 1 ? `${v}: ${problem}` : problem };
   }
-  return { values };
+  const sent = values.map((v) => sendForm(type, v));
+  if (new Set(sent).size !== sent.length) return { problem: "A value is listed twice. List each value once." };
+  return { values: sent };
 }
 
 export const canEdit = (set: Pick<DnsRecordSet, "type">) => (editableTypes as string[]).includes(set.type);

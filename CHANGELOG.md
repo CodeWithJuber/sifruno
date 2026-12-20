@@ -9,6 +9,12 @@
   needs one customer login for the website, and an API token with the new
   "Websites and client sign-in" access, which can open those customers'
   websites with their full access; Websites only tokens are refused.
+- The WHMCS client's customer login is made by the panel on the client's
+  first "Login to Panel" click (whmcs-<client ID>, one per client, shared
+  by the client's services), and that click opens its setup. The new
+  route, `POST /api/v1/websites/sites/{account_id}/customer-login`, is for
+  "Websites and client sign-in" tokens only and only adds websites to a
+  login the same token made.
 
 - The WHMCS module changes a service's package: it sets the new
   product's PHP version and then its disk limit on the panel. It refuses

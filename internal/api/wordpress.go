@@ -85,6 +85,8 @@ var wizardFields = map[string][]wizardField{
 	"always-https":    {{name: "always_https", flag: true}, {name: "expected_revision", whole: true}},
 	// A one-time sign-in link for the website's customer (website_sign_in.go).
 	"sign-in-link": {},
+	// The customer login a website's client signs in with (website_login.go).
+	"customer-login": {{name: "username"}, {name: "name"}, {name: "email"}},
 	// Move a website here (migrations.go).
 	"migration-source":        {{name: "host"}, {name: "port", whole: true}, {name: "via"}},
 	"migration-install-key":   {{name: "password"}, {name: "private_key"}, {name: "passphrase"}},

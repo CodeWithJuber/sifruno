@@ -256,7 +256,7 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link|customer-login)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.

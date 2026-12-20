@@ -26,6 +26,10 @@ import (
 // the address's # so it reaches neither a server log nor a Referer. A wrong
 // link is counted by its own limiters.
 //
+// A login an API token made for the website (website_login.go) has not
+// been set up when its client first clicks; that click gets a setup link
+// instead, which also lives in the address's # and is shown nowhere else.
+//
 // The link is a sign-in and no more. Changing the password, the
 // authenticator app or the passkeys still takes the current password and a
 // code from the app, so a session made from a link cannot take a login over.
@@ -46,9 +50,11 @@ var (
 )
 
 // SignInLink is what a mint answers: the address to send the customer to.
+// Setup is true when it is a setup link instead (setupForSignIn).
 type SignInLink struct {
 	URL       string    `json:"url"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Setup     bool      `json:"setup"`
 }
 
 type signInGrant struct {
@@ -59,9 +65,11 @@ type signInGrant struct {
 }
 
 // MintSignInLink makes a link for the one customer login that has the
-// website, is turned on and has finished setup. The caller has already
-// checked that the website exists.
-func (m *Manager) MintSignInLink(accountID string) (SignInLink, error) {
+// website, is turned on and has finished setup. With none such, a login
+// that the calling API token (tokenID, "" for an admin) made and that is
+// still waiting for setup gets a setup link (setupForSignIn). The caller
+// has already checked that the website exists.
+func (m *Manager) MintSignInLink(accountID, tokenID string) (SignInLink, error) {
 	base := ""
 	if p := m.publicAddress.Load(); p != nil {
 		base = *p
@@ -77,7 +85,7 @@ func (m *Manager) MintSignInLink(accountID string) (SignInLink, error) {
 	}
 	switch len(usernames) {
 	case 0:
-		return SignInLink{}, ErrNoCustomerLogin
+		return m.setupForSignIn(accountID, tokenID, base)
 	case 1:
 	default:
 		return SignInLink{}, ErrSeveralCustomerLogins
@@ -96,6 +104,50 @@ func (m *Manager) MintSignInLink(accountID string) (SignInLink, error) {
 	}
 	m.signInMu.Unlock()
 	return SignInLink{URL: base + "/sign-in#" + token, ExpiresAt: grant.expires.UTC().Truncate(time.Second)}, nil
+}
+
+// signInSetupLifetime: a setup link made by a click is opened at once, so
+// it lasts an hour, not a day; the next click makes another.
+const signInSetupLifetime = time.Hour
+
+// setupForSignIn answers a website whose only login this API token made
+// (website_login.go) and has not finished setup: a new setup link replaces
+// the old one, so the client who clicked sets the login up. Only the token
+// that made the login gets it, as only that token adds websites to it. A
+// login an admin made, or reset with a new setup link (which forgets the
+// token), is left to the admin's own link, and a turned-off one is not
+// opened at all.
+func (m *Manager) setupForSignIn(accountID, tokenID, base string) (SignInLink, error) {
+	if tokenID == "" {
+		return SignInLink{}, ErrNoCustomerLogin
+	}
+	token, link, err := m.newSetupLink()
+	if err != nil {
+		return SignInLink{}, err
+	}
+	link.ExpiresAt = m.now().UTC().Truncate(time.Second).Add(signInSetupLifetime)
+	m.adminMu.Lock()
+	defer m.adminMu.Unlock()
+	next := m.customers.Load().clone()
+	index := -1
+	for i, c := range next.Customers {
+		if !c.Disabled && slices.Contains(c.Websites, accountID) {
+			if index >= 0 {
+				return SignInLink{}, ErrSeveralCustomerLogins
+			}
+			index = i
+		}
+	}
+	if index < 0 || next.Customers[index].Setup == nil || next.Customers[index].Token != tokenID {
+		return SignInLink{}, ErrNoCustomerLogin
+	}
+	next.Customers[index].Setup = &link
+	if err := saveCustomers(m.dir, next, m.admins); err != nil {
+		return SignInLink{}, err
+	}
+	m.customers.Store(&next)
+	m.dropPendingLocked(next.Customers[index].Username)
+	return SignInLink{URL: base + "/setup#" + token, ExpiresAt: link.ExpiresAt, Setup: true}, nil
 }
 
 // takeSignInLink finds the link's grant and removes it, whether or not it

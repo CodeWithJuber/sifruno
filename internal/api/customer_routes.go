@@ -110,8 +110,8 @@ var customerRoutes = map[string]customerAccess{
 	// Websites: the list and one website's page. dns-check is the Main
 	// domain card's "Check now": a read that looks up only the website's
 	// own domain and its www, limited per website (dns_check.go). Only an
-	// admin makes a sign-in link for a website's customer (the WHMCS client
-	// area), never a customer.
+	// admin makes a sign-in link for a website's customer, or that customer's
+	// login (the WHMCS client area), never a customer.
 	"GET /api/v1/websites/sites":                                               ownWebsites,
 	"GET /api/v1/websites/sites/{account_id}":                                  ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/domain-add":                      ownWebsite,
@@ -128,6 +128,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/folder":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/delete":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/sign-in-link":                    adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/customer-login":                  adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases/users":                 ownWebsite,

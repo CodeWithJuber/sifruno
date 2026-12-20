@@ -1,14 +1,22 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/operator"
+	"sifruno/internal/sitebackups"
 )
 
 // A website's WordPress updates, on its page: which parts of its WordPress
@@ -17,6 +25,12 @@ import (
 // and changes nothing; updating is a separate step. The route sits under
 // /api/v1/websites/, so the wizard's admission applies: a session. It is
 // the admin's (customer_routes.go).
+//
+// Updating is the second route: a job in the website's backup slot
+// (sitebackups.UpdateWordPress) that backs the website up, has the broker
+// update the parts named, and asks for the home page again. The page reads
+// its progress and result from the website's backups (last_update), with the
+// backup to restore when the home page stopped answering.
 
 // WebsiteWordPressUpdates is what the check found.
 type WebsiteWordPressUpdates struct {
@@ -40,6 +54,30 @@ const (
 	wordPressUpdatesNoAnswer = "The server did not answer the update check, so no updates are shown. Reload the page to try again."
 	// The broker's own limit is 3 minutes; the page waits a little longer.
 	wordPressUpdatesWait = 4 * time.Minute
+)
+
+// WebsiteWordPressUpdateBody names what to update, as the check listed it.
+type WebsiteWordPressUpdateBody struct {
+	ExpectedRevision uint64   `json:"expected_revision" doc:"The revision the website had when the page loaded."`
+	Core             bool     `json:"core,omitempty" doc:"Update WordPress itself to the newest version."`
+	Plugins          []string `json:"plugins,omitempty" doc:"Plugins to update, by folder name as the check lists them."`
+	Themes           []string `json:"themes,omitempty" doc:"Themes to update, by folder name as the check lists them."`
+}
+
+type websiteWordPressUpdateInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteWordPressUpdateBody
+}
+
+const (
+	// The broker takes at most 100 names in one update.
+	wordPressUpdateMaxNames = 100
+	wordPressUpdateNothing  = "Choose at least one part of WordPress to update. Nothing was started."
+	wordPressUpdateBadName  = "A plugin or theme name is not one the update check lists, so nothing was started. Check for updates again, then update from that list."
+	wordPressUpdateTooMany  = "One update can name at most 100 plugins and themes together, so nothing was started. Update them in smaller groups."
+	wordPressUpdateNotWP    = "This website is not a WordPress website, so there is nothing to update. Nothing was started."
+	wordPressUpdateNotSetUp = "This server cannot update WordPress from the panel yet, so nothing was started. Update Sifruno on the server, then try again."
+	wordPressUpdateBusySlot = "This website already has a backup, restore or update running. Wait for it to finish, then try again."
 )
 
 // What the first sentence leaves out, for Technical details.
@@ -83,6 +121,134 @@ func registerWebsiteWordPressUpdates(a huma.API, o Options) {
 			AccountID: account.ID, Version: found.Version, Core: found.Core, Plugins: found.Plugins, Themes: found.Themes, CheckedAt: time.Now().UTC().Truncate(time.Second),
 		}}, nil
 	})
+	huma.Register(a, huma.Operation{OperationID: "update-website-wordpress", Method: http.MethodPost, Path: wordPressUpdatesRoute, DefaultStatus: http.StatusAccepted, MaxBodyBytes: 16 << 10, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
+		Summary:     "Update a website's WordPress, with a backup first",
+		Description: "Starts a job: a backup of the website, then WP-CLI updates the parts named as the website's user, then the panel asks for the home page again. Nothing is updated unless the backup succeeded. Read the progress and result from the website's backups (running, last_update). 409 when the website is busy, not live or not WordPress, or backup storage is not set up.",
+	}, func(ctx context.Context, in *websiteWordPressUpdateInput) (*websiteBackupStartedOutput, error) {
+		site, account, err := backupReadySite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		b := in.Body
+		switch {
+		case account.State != "active":
+			return nil, huma.Error409Conflict(wordPressUpdatesNotLive, websiteSuspendedNote)
+		case site.Kind != "wordpress":
+			return nil, huma.Error409Conflict(wordPressUpdateNotWP)
+		case b.ExpectedRevision == 0:
+			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
+		case b.ExpectedRevision != account.Revision:
+			return nil, huma.Error409Conflict(websiteStale)
+		case !b.Core && len(b.Plugins) == 0 && len(b.Themes) == 0:
+			return nil, huma.Error422UnprocessableEntity(wordPressUpdateNothing)
+		case len(b.Plugins)+len(b.Themes) > wordPressUpdateMaxNames:
+			return nil, huma.Error422UnprocessableEntity(wordPressUpdateTooMany)
+		case !wordPressNames(b.Plugins) || !wordPressNames(b.Themes):
+			return nil, huma.Error422UnprocessableEntity(wordPressUpdateBadName)
+		}
+		started, err := o.Backups.UpdateWordPress(account, sitebackups.WordPressParts{Core: b.Core, Plugins: b.Plugins, Themes: b.Themes}, siteActor(ctx))
+		switch {
+		case errors.Is(err, sitebackups.ErrBusy):
+			return nil, huma.Error409Conflict(wordPressUpdateBusySlot)
+		case errors.Is(err, sitebackups.ErrNoWordPressUpdate):
+			return nil, huma.Error503ServiceUnavailable(wordPressUpdateNotSetUp, wordPressUpdatesNotSetUpNote)
+		case err != nil:
+			return nil, huma.Error503ServiceUnavailable(wordPressUpdatesNoAnswer, errors.New(err.Error()))
+		}
+		return &websiteBackupStartedOutput{Body: websiteBackupStartedBody{Running: started}}, nil
+	})
+}
+
+// allowedWordPressUpdateMutation is the update's POST.
+func allowedWordPressUpdateMutation(r *http.Request) bool {
+	return r.Method == http.MethodPost && wordPressUpdatesPath.MatchString(r.URL.Path)
+}
+
+// wordPressUpdateBodyLimit holds 100 names of 100 characters with room.
+const wordPressUpdateBodyLimit = 16 << 10
+
+// prepareWordPressUpdateJSON bounds and checks the update's body before Huma
+// decodes it: JSON, at most 16 KiB, one object with expected_revision (a
+// whole number) and at most core (true or false) and plugins and themes
+// (arrays of text), each once. Keys are compared exactly, since Go's
+// decoder would take another case. The handler checks the names.
+func prepareWordPressUpdateJSON(w http.ResponseWriter, r *http.Request) bool {
+	fail := func(status int, message string) bool {
+		operator.WriteError(w, status, "invalid_request", message)
+		return false
+	}
+	ct, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || ct != "application/json" || (params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+		return fail(415, "Send the request as JSON.")
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Second))
+	defer http.NewResponseController(w).SetReadDeadline(time.Time{})
+	raw, err := io.ReadAll(io.LimitReader(r.Body, wordPressUpdateBodyLimit+1))
+	if err != nil {
+		return fail(400, "The request could not be read.")
+	}
+	if len(raw) > wordPressUpdateBodyLimit {
+		return fail(413, "The request is larger than 16 KiB.")
+	}
+	if !utf8.Valid(raw) || !json.Valid(raw) {
+		return fail(400, "The request must be one JSON object.")
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return fail(400, "The request must be one JSON object.")
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		t, _ := d.Token()
+		key, _ := t.(string)
+		if seen[key] {
+			return fail(422, "The request has the field "+key+" more than once.")
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
+			return fail(400, "The request must be one JSON object.")
+		}
+		value = bytes.TrimSpace(value)
+		switch key {
+		case "expected_revision":
+			if !wholeNumber.Match(value) {
+				return fail(422, "expected_revision must be a whole number.")
+			}
+		case "core":
+			if string(value) != "true" && string(value) != "false" {
+				return fail(422, "core must be true or false.")
+			}
+		case "plugins", "themes":
+			var names []string
+			if value[0] != '[' || json.Unmarshal(value, &names) != nil {
+				return fail(422, key+" must be a list of names.")
+			}
+		default:
+			return fail(422, "The request may hold only expected_revision, core, plugins and themes.")
+		}
+	}
+	if !seen["expected_revision"] {
+		return fail(422, websiteNoRevision)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.ContentLength = int64(len(raw))
+	return true
+}
+
+// wordPressSlug is a plugin or theme folder name as the broker takes it.
+var wordPressSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,99}$`)
+
+// wordPressNames checks a list of names: each a folder name, each once.
+func wordPressNames(names []string) bool {
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !wordPressSlug.MatchString(name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
 }
 
 func wordPressUpdatesError(err error) error {

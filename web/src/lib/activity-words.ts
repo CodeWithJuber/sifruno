@@ -74,6 +74,7 @@ export const sentences: Readonly<Record<string, string>> = {
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",
+  "update-website-wordpress": "Started a WordPress update of a website, with a backup first",
   "drill-website-backup": "Started a restore test of a website's backup",
   "export-website": "Started making a cPanel backup file of a website",
   "set-backup-storage": "Changed the backup storage",

@@ -1098,12 +1098,20 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	if snapshotReentry(ctx, s) {
 		return Account{}, ErrConflict
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !idPattern.MatchString(id) || !validDelete(in, actor) {
 		return Account{}, ErrInvalid
 	}
+	// An account whose DNS zone is still hosted stays: the zone would
+	// outlive it. dnsMu is held to the end, before s.mu as in every zone
+	// change, so no zone is made for the account while it goes.
+	s.dnsMu.Lock()
+	defer s.dnsMu.Unlock()
+	if err := s.dnsZoneGone(ctx, id); err != nil {
+		return Account{}, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	items, err := s.mutationReady(ctx)
 	if err != nil {
 		return Account{}, err

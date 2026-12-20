@@ -913,6 +913,10 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "delete_busy", 409
 	case errors.Is(err, ErrDomainTaken):
 		code, status = "domain_taken", 409
+	case errors.Is(err, ErrDNSZoneHosted):
+		code, status = "dns_zone_hosted", 409
+	case errors.Is(err, ErrDNSUnchecked):
+		code, status = "dns_unchecked", 503
 	case errors.Is(err, ErrDNSZoneTaken):
 		code, status = "dns_zone_taken", 409
 	case errors.Is(err, ErrDNSNameTaken):

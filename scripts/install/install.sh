@@ -2615,7 +2615,7 @@ print_pdns_rollback() {
  10. PowerDNS ($PDNS_CHANGE in this run): stop it, then remove its key and
      repository. Its zones stay in /var/lib/pdns.
        systemctl disable --now pdns
-       rm $PDNS_KEY $PDNS_KEY_HASH $PDNS_REPO
+       rm $PDNS_KEY $PDNS_KEY_HASH $PDNS_REPO $PDNS_GPG_KEY
 TEXT
   if [ -n "$backup" ]; then
     echo "     The config it replaced: cp -a $backup $PDNS_CONF"

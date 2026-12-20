@@ -4,6 +4,14 @@
 
 ### Added
 
+- `install.sh --dns` installs PowerDNS Authoritative 5.1 from PowerDNS's
+  repository to host DNS zones on the server (#159, part 1): zones in LMDB,
+  the HTTP API on `127.0.0.1:18053` only, its key made once in
+  `/etc/sifruno/pdns-api.key` (root, 0600) with only its scrypt hash in
+  `/etc/pdns/pdns.conf`, and firewalld's `dns` service opened when firewalld
+  runs. It stops before changing anything when another program holds port
+  53. DNS is opt-in: install-options records `dns=yes`, so an update from
+  the panel adds nothing to a server installed without `--dns`.
 - "Update all" after a WordPress update check: the panel backs the website
   up, updates every part the check listed with WP-CLI as the website's own
   user, then asks for the home page again. Nothing is updated when the

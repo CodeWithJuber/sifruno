@@ -365,7 +365,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path)) {
+		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path)) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}

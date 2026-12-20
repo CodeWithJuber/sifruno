@@ -7,10 +7,10 @@ import (
 	"errors"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,9 +26,11 @@ import (
 // the address the zone starts with come from the panel's own flags
 // (--dns-ns1, --dns-ns2 and --dns-ip), never from the request. The routes
 // sit under /api/v1/websites/, so the wizard's admission applies: a
-// session, and for a POST also Origin and CSRF. They are the admin's
-// (customer_routes.go). A change names the zone serial the page showed, so
-// two edits never overwrite each other unseen.
+// session, and for a POST also Origin and CSRF. An API token is refused
+// (tokenRefusedDNS): a token needs neither, and a billing system never
+// changes a zone. They are the admin's (customer_routes.go). A change names
+// the zone serial the page showed, so two edits never overwrite each other
+// unseen.
 
 // WebsiteDNS is the website's zone and what turning DNS hosting on would
 // use.
@@ -91,18 +93,21 @@ const (
 	// The broker's own bound for one change's body.
 	dnsBodyLimit = 512 << 10
 
-	dnsNotSetUp     = "This panel cannot manage DNS zones yet, so none are shown. Update Sifruno on the server, then try again."
-	dnsOff          = "This server does not host DNS, so there is no zone to manage. Whoever runs the server can add it by running the installer again with --dns."
-	dnsNotLive      = "This website is suspended or not set up yet, so DNS hosting cannot be turned on for it. Whoever runs this server can resume it."
-	dnsZoneTaken    = "This server already hosts a DNS zone for this domain, or for a domain around or inside it, or another website uses a name under it, so DNS hosting was not turned on. Check the other websites' domains on this server."
-	dnsNameTaken    = "Another website on this server uses that name, so the record was not saved. Choose a name that belongs to this website only."
-	dnsCNAMEAlone   = "A CNAME record must be the only record of its name, so the record was not saved. Remove the other records of that name first, or choose another name."
-	dnsStale        = "The DNS zone changed after the page loaded it, so nothing was changed. Reload the page to see the zone as it is now, then try again."
-	dnsGone         = "This server no longer hosts this website's DNS zone, so nothing was changed. Reload the page to see it as it is now."
-	dnsBadRecord    = "The server refused the record as it was written, so nothing was changed. Check the name, the time to live (60 to 86400 seconds) and each value, then try again."
-	dnsNoAnswer     = "The DNS server did not answer, so nothing is shown or changed. Try again in a minute. If it keeps failing, check the pdns service on this server."
-	dnsNoNameserver = "The panel has no two different name servers set, so DNS hosting cannot be turned on. Set --dns-ns1 and --dns-ns2 for the panel service to this server's name server host names, then restart it."
-	dnsNoAddress    = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
+	dnsNotSetUp       = "This panel cannot manage DNS zones yet, so none are shown. Update Sifruno on the server, then try again."
+	dnsOff            = "This server does not host DNS, so there is no zone to manage. Whoever runs the server can add it by running the installer again with --dns."
+	dnsRecordsNotLive = "This website is suspended or not set up yet, so its DNS records cannot change. Whoever runs this server can resume it."
+	dnsNotLive        = "This website is suspended or not set up yet, so DNS hosting cannot be turned on for it. Whoever runs this server can resume it."
+	dnsZoneTaken      = "This server already hosts a DNS zone for this domain, or for a domain around or inside it, or another website uses a name under it, so DNS hosting was not turned on. Check the other websites' domains on this server."
+	dnsNameTaken      = "Another website on this server uses that name, so the record was not saved. Choose a name that belongs to this website only."
+	dnsCNAMEAlone     = "A CNAME record must be the only record of its name, so the record was not saved. Remove the other records of that name first, or choose another name."
+	dnsStale          = "The DNS zone changed after the page loaded it, so nothing was changed. Reload the page to see the zone as it is now, then try again."
+	dnsGone           = "This server no longer hosts this website's DNS zone, so nothing was changed. Reload the page to see it as it is now."
+	dnsBadRecord      = "The server refused the record as it was written, or the zone would hold more than 500 record sets, so nothing was changed. Check the name, the time to live (60 to 86400 seconds) and each value, then try again."
+	dnsBadStart       = "The server refused the panel's name servers or address for a new zone, so DNS hosting was not turned on. Check --dns-ns1, --dns-ns2 and --dns-ip for the panel service, then restart it."
+	dnsNoSerial       = "The request did not name the zone's serial, so nothing was changed. Reload the page, then try again."
+	dnsNoAnswer       = "The DNS server did not answer, so nothing is shown or changed. Try again in a minute. If it keeps failing, check the pdns service on this server."
+	dnsNoNameserver   = "The panel has no two different name servers set, so DNS hosting cannot be turned on. Set --dns-ns1 and --dns-ns2 for the panel service to this server's name server host names, then restart it."
+	dnsNoAddress      = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
 )
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
@@ -170,8 +175,13 @@ func prepareDNSRecordsJSON(w http.ResponseWriter, r *http.Request) bool {
 		value = bytes.TrimSpace(value)
 		switch key {
 		case "expected_revision", "expected_serial", "ttl":
-			if !wholeNumber.Match(value) {
-				return fail(422, key+" must be a whole number.")
+			bits := 32
+			if key == "expected_revision" {
+				bits = 64
+			}
+			// Checked here so Huma never decodes an overflowing number.
+			if _, err := strconv.ParseUint(string(value), 10, bits); !wholeNumber.Match(value) || err != nil {
+				return fail(422, key+" must be a whole number of at most "+strconv.Itoa(bits)+" bits.")
 			}
 		case "name", "type":
 			if len(value) == 0 || value[0] != '"' {
@@ -198,14 +208,24 @@ func prepareDNSRecordsJSON(w http.ResponseWriter, r *http.Request) bool {
 // different name servers and a public IPv4 address. The broker checks them
 // again; this only says what to fix before anything is asked.
 func dnsReadiness(nameservers []string, address string) string {
-	if len(nameservers) != 2 || nameservers[0] == "" || nameservers[0] == nameservers[1] {
+	if len(nameservers) != 2 || nameservers[0] == nameservers[1] || !hostaccounts.ValidDNSNameserver(nameservers[0]) || !hostaccounts.ValidDNSNameserver(nameservers[1]) {
 		return dnsNoNameserver
 	}
-	ip := net.ParseIP(address).To4()
-	if ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip[0] == 100 && ip[1]&0xc0 == 64 {
+	if !hostaccounts.ValidDNSZoneAddress(address) {
 		return dnsNoAddress
 	}
 	return ""
+}
+
+// tokenRefusedDNS is true on a website's DNS routes, which an API token may
+// neither read nor change.
+func tokenRefusedDNS(p string) bool {
+	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) >= 2 && parts[1] == "dns"
 }
 
 func registerWebsiteDNS(a huma.API, o Options) {
@@ -254,7 +274,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		}
 		z, err := service.DNSZone(ctx, account.ID)
 		if err != nil {
-			return nil, websiteDNSError(err, "")
+			return nil, websiteDNSError(err, "", dnsBadRecord)
 		}
 		return answer(account, z), nil
 	})
@@ -273,7 +293,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			}
 			z, err := service.EnableDNS(ctx, account.ID, hostaccounts.EnableDNSInput{ExpectedRevision: account.Revision, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress}, siteActor(ctx))
 			if err != nil {
-				return nil, websiteDNSError(err, dnsZoneTaken)
+				return nil, websiteDNSError(err, dnsZoneTaken, dnsBadStart)
 			}
 			return answer(account, z), nil
 		})
@@ -286,11 +306,15 @@ func registerWebsiteDNS(a huma.API, o Options) {
 				return nil, err
 			}
 			if b.ExpectedSerial == 0 {
-				return nil, huma.Error422UnprocessableEntity(dnsStale)
+				return nil, huma.Error422UnprocessableEntity(dnsNoSerial)
+			}
+			// The broker changes records only while the account is active.
+			if account.State != "active" {
+				return nil, huma.Error409Conflict(dnsRecordsNotLive, websiteSuspendedNote)
 			}
 			z, err := service.SetDNSRecords(ctx, account.ID, hostaccounts.DNSRecordsInput{ExpectedRevision: account.Revision, ExpectedSerial: b.ExpectedSerial, Name: b.Name, Type: b.Type, TTL: b.TTL, Values: b.Values}, siteActor(ctx))
 			if err != nil {
-				return nil, websiteDNSError(err, dnsNameTaken)
+				return nil, websiteDNSError(err, dnsNameTaken, dnsBadRecord)
 			}
 			return answer(account, z), nil
 		})
@@ -302,11 +326,11 @@ func registerWebsiteDNS(a huma.API, o Options) {
 				return nil, err
 			}
 			if in.Body.ExpectedSerial == 0 {
-				return nil, huma.Error422UnprocessableEntity(dnsStale)
+				return nil, huma.Error422UnprocessableEntity(dnsNoSerial)
 			}
 			z, err := service.DisableDNS(ctx, account.ID, hostaccounts.DisableDNSInput{ExpectedRevision: account.Revision, ExpectedSerial: in.Body.ExpectedSerial}, siteActor(ctx))
 			if err != nil {
-				return nil, websiteDNSError(err, "")
+				return nil, websiteDNSError(err, "", dnsBadRecord)
 			}
 			return answer(account, z), nil
 		})
@@ -314,8 +338,9 @@ func registerWebsiteDNS(a huma.API, o Options) {
 
 // websiteDNSError says what a refused zone read or change means. taken is
 // what dns_zone_taken means for this route: a zone around or inside it for
-// enable, another website's name for a record.
-func websiteDNSError(err error, taken string) error {
+// enable, another website's name for a record; invalid is what a refused
+// input means for it.
+func websiteDNSError(err error, taken, invalid string) error {
 	technical := errors.New(err.Error())
 	switch {
 	case errors.Is(err, hostaccounts.ErrDNSOff):
@@ -329,7 +354,7 @@ func websiteDNSError(err error, taken string) error {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict(dnsStale, technical)
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return huma.Error422UnprocessableEntity(dnsBadRecord, technical)
+		return huma.Error422UnprocessableEntity(invalid, technical)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 	default:

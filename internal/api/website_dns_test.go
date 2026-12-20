@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/operator"
 )
 
 // dnsBroker adds the broker's DNS operations to the sites fake: one zone,
@@ -101,7 +102,9 @@ func TestWebsiteDNSEnableUsesThePanelsNameServersAndAddress(t *testing.T) {
 // A panel left on the installer's loopback default says what to set, and
 // asks the broker nothing.
 func TestWebsiteDNSEnableNeedsAPublicAddress(t *testing.T) {
-	for _, address := range []string{"127.0.0.1", "10.0.0.5", "100.64.1.1", "", "2001:db8::1"} {
+	// The same rule as the broker's (hostaccounts.ValidDNSZoneAddress), so
+	// the button is never on for an address the broker refuses.
+	for _, address := range []string{"127.0.0.1", "10.0.0.5", "100.64.1.1", "", "2001:db8::1", "240.0.0.1", "198.18.0.1", "192.0.0.9", "0.1.2.3", "::ffff:8.8.8.8", "203.0.113.010"} {
 		f, b, site := dnsFixture(t, address)
 		cookie, csrf := websiteSignIn(t, f)
 		w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, "")
@@ -128,7 +131,6 @@ func TestWebsiteDNSRecordsAndDisableNameTheSerial(t *testing.T) {
 	for name, body := range map[string]string{
 		"values not a list": fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"a","type":"A","ttl":300,"values":"192.0.2.1"}`, site.Revision),
 		"another field":     fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"a","type":"A","zone":"other.test"}`, site.Revision),
-		"no serial":         fmt.Sprintf(`{"expected_revision":%d,"name":"a","type":"A"}`, site.Revision),
 		"ttl as text":       fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"a","type":"A","ttl":"300"}`, site.Revision),
 	} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), body, cookie, csrf); w.Code != 422 {
@@ -165,6 +167,7 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		"serial moved on": {hostaccounts.ErrConflict, "dns/records", set, 409, dnsStale},
 		"zone gone":       {hostaccounts.ErrNotFound, "dns/records", set, 409, dnsGone},
 		"record refused":  {hostaccounts.ErrInvalid, "dns/records", set, 422, dnsBadRecord},
+		"start refused":   {hostaccounts.ErrInvalid, "dns/enable", enable, 422, dnsBadStart},
 		"PowerDNS silent": {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNoAnswer},
 	} {
 		b.mu.Lock()
@@ -183,5 +186,97 @@ func TestWebsiteDNSWithoutTheOperation(t *testing.T) {
 	cookie, _ := websiteSignIn(t, f)
 	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 503 || !strings.Contains(w.Body.String(), dnsNotSetUp) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// A change without the zone's serial, or with a number too large for it,
+// is refused before the broker is asked, in words that say what happened;
+// the refusal does not repeat the request.
+func TestWebsiteDNSRefusesAMissingOrOversizedSerial(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	for path, body := range map[string]string{
+		"dns/records": fmt.Sprintf(`{"expected_revision":%d,"name":"a","type":"A","ttl":300,"values":["192.0.2.1"]}`, site.Revision),
+		"dns/disable": fmt.Sprintf(`{"expected_revision":%d}`, site.Revision),
+	} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, path), body, cookie, csrf); w.Code != 422 || !strings.Contains(w.Body.String(), dnsNoSerial) {
+			t.Fatalf("%s without a serial: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	for _, field := range []string{`"expected_serial":4294967296,"ttl":300`, `"expected_serial":1,"ttl":99999999999`} {
+		body := fmt.Sprintf(`{"expected_revision":%d,%s,"name":"_x","type":"TXT","values":["private words"]}`, site.Revision, field)
+		w := websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), body, cookie, csrf)
+		if w.Code != 422 || strings.Contains(w.Body.String(), "private words") {
+			t.Fatalf("%s: %d %s", field, w.Code, w.Body.String())
+		}
+	}
+	if len(b.calls) != 0 {
+		t.Fatalf("refused requests reached the broker: %q", b.calls)
+	}
+}
+
+// Name servers the broker would refuse keep the button off, with the reason.
+func TestWebsiteDNSNameServersAsTheBrokerTakesThem(t *testing.T) {
+	for _, ns := range [][]string{{"NS1.host.test", "ns2.host.test"}, {"ns1", "ns2.host.test"}, {"ns1.host.test.", "ns2.host.test"}, {"ns1.host.test", "ns1.host.test"}, {"ns1.host.test"}} {
+		f, runner, broker, _, site := actionsFixture(t)
+		b := &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Domain: "example.com", RecordSets: []hostaccounts.DNSRecordSet{}, Recent: []hostaccounts.DNSEvent{}}}
+		f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", DNSNameservers: ns, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+		cookie, _ := websiteSignIn(t, f)
+		var got WebsiteDNS
+		w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, "")
+		if json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Ready || got.NotReady != dnsNoNameserver {
+			t.Fatalf("%q: %s", ns, w.Body.String())
+		}
+	}
+}
+
+// The broker changes records only while the account is active, so a
+// suspended website's change is refused with that reason, not as a stale
+// zone. Turning hosting off still works.
+func TestWebsiteDNSRecordsWaitForALiveWebsite(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	b.sitesBroker.mu.Lock()
+	for i := range b.sitesBroker.accounts {
+		if b.sitesBroker.accounts[i].ID == site.AccountID {
+			b.sitesBroker.accounts[i].State = "suspended"
+		}
+	}
+	b.sitesBroker.mu.Unlock()
+	set := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"a","type":"A","ttl":300,"values":["192.0.2.1"]}`, site.Revision)
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), set, cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), dnsRecordsNotLive) {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/disable"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision), cookie, csrf); w.Code != 200 {
+		t.Fatalf("disable: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// An API token reaches neither the zone nor its changes: a token needs no
+// Origin or CSRF, and a billing system never changes a zone.
+func TestWebsiteDNSRefusesAnAPIToken(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	w := websiteRequest(f.handler, "POST", "/api/v1/session/tokens", map[string]any{"name": "WHMCS", "expires_in_days": 30}, cookie, csrf)
+	var created operator.CreatedToken
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &created) != nil {
+		t.Fatalf("token %d %s", w.Code, w.Body.String())
+	}
+	revision := map[string]any{"expected_revision": site.Revision, "expected_serial": 1}
+	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"POST", "dns/disable"}} {
+		var body any
+		if call.method == "POST" {
+			body = revision
+		}
+		if w := clientRequest(f.handler, false, call.method, sitePath(site, call.path), created.Token, body); w.Code != 403 || problemError(t, w) != "token_not_allowed" {
+			t.Fatalf("%s %s by an API token: %d %s", call.method, call.path, w.Code, w.Body.String())
+		}
+	}
+	if len(b.calls) != 0 {
+		t.Fatalf("a token's request reached the broker: %q", b.calls)
+	}
+	// The same token still reaches what it is for.
+	if w := clientRequest(f.handler, false, "GET", "/api/v1/websites/sites/"+site.AccountID, created.Token, nil); w.Code != 200 {
+		t.Fatalf("website read by the token: %d %s", w.Code, w.Body.String())
 	}
 }

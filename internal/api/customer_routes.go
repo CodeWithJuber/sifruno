@@ -129,6 +129,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/delete":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/sign-in-link":                    adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/customer-login":                  adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":                adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases/users":                 ownWebsite,

@@ -144,6 +144,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
+	registerWebsiteWordPressUpdates(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
 	registerSiteBackups(api, o)
@@ -467,6 +468,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if isMigrationSlow(r) {
 				wait = migrationWait
+			}
+			if isWordPressUpdatesRead(r) {
+				wait = wordPressUpdatesWait
 			}
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(wait))
 		}

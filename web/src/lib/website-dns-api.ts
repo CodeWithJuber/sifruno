@@ -1,0 +1,306 @@
+// Client for a website's DNS zone on its Domains and SSL tab:
+// GET /api/v1/websites/sites/{account_id}/dns and its three changes
+// (internal/api/website_dns.go), which reach PowerDNS through the root
+// broker. The name servers and the address a new zone uses are the panel's
+// own; a change names the zone serial the page showed, so two edits never
+// overwrite each other unseen. This module reads every answer strictly,
+// checks a record before it is sent, and says what went wrong.
+
+import { validSession } from "./sites-api";
+
+export type DnsRecordType = "A" | "AAAA" | "CNAME" | "MX" | "TXT";
+export interface DnsRecordSet { name: string; type: string; ttl: number; values: string[] }
+export interface DnsEvent { sequence: number; action: "enabled" | "set" | "disabled" | "failed"; name?: string; type?: string; values?: string[]; actor: string; recorded_at: string }
+export interface WebsiteDns {
+  account_id: string;
+  revision: number;
+  available: boolean;
+  domain: string;
+  hosted: boolean;
+  serial: number;
+  record_sets: DnsRecordSet[];
+  recent: DnsEvent[];
+  nameservers: string[];
+  address: string;
+  ready: boolean;
+  not_ready: string;
+}
+
+export const dnsRoute = "GET /api/v1/websites/sites/{account_id}/dns";
+export const editableTypes: DnsRecordType[] = ["A", "AAAA", "CNAME", "MX", "TXT"];
+export const defaultTtl = 3600;
+export const minTtl = 60;
+export const maxTtl = 86400;
+// The broker's bounds (internal/hostaccounts/dns.go).
+const maxSets = 500;
+const maxValues = 100;
+const maxText = 4000;
+const readTimeoutMs = 20000;
+const changeTimeoutMs = 60000;
+
+// ---- Reading the server's answer ----------------------------------------------
+
+type ObjectValue = Record<string, unknown>;
+const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown): v is string => typeof v === "string";
+const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
+const label = /^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?)$/;
+const validHost = (v: string) => v.length <= 253 && v.split(".").length >= 2 && v.split(".").every((l) => label.test(l)) && !/^[0-9]+$/.test(v.split(".").pop() ?? "");
+const validDomain = (v: unknown): v is string => text(v) && validHost(v);
+const validName = (v: unknown): v is string => text(v) && (v === "@" || (v.length <= 253 && v.split(".").every((l, i) => (i === 0 && l === "*") || label.test(l))));
+const textList = (v: unknown, max: number, limit: number): v is string[] => Array.isArray(v) && v.length <= max && v.every((s) => text(s) && s.length <= limit);
+
+function parseSets(v: unknown): DnsRecordSet[] | undefined {
+  if (!Array.isArray(v) || v.length > maxSets) return undefined;
+  const out: DnsRecordSet[] = [];
+  for (const s of v) {
+    if (!object(s) || !validName(s.name) || !text(s.type) || !/^[A-Z0-9]{1,10}$/.test(s.type) || !whole(s.ttl) || !textList(s.values, maxValues, maxText) || s.values.length === 0) return undefined;
+    out.push({ name: s.name, type: s.type, ttl: s.ttl, values: [...s.values] });
+  }
+  return out;
+}
+
+const actions = new Set(["enabled", "set", "disabled", "failed"]);
+function parseEvents(v: unknown, domain: string): DnsEvent[] | undefined {
+  if (!Array.isArray(v) || v.length > 50) return undefined;
+  const out: DnsEvent[] = [];
+  for (const e of v) {
+    if (!object(e) || !whole(e.sequence) || !text(e.action) || !actions.has(e.action) || !text(e.actor) || !text(e.recorded_at) || e.domain !== domain) return undefined;
+    if ((e.name !== undefined && !validName(e.name)) || (e.type !== undefined && !text(e.type)) || (e.values !== undefined && !textList(e.values, maxValues, maxText))) return undefined;
+    out.push({ sequence: e.sequence, action: e.action as DnsEvent["action"], actor: e.actor, recorded_at: e.recorded_at, ...(e.name !== undefined ? { name: e.name as string } : {}), ...(e.type !== undefined ? { type: e.type as string } : {}), ...(e.values !== undefined ? { values: [...(e.values as string[])] } : {}) });
+  }
+  return out;
+}
+
+export function parseWebsiteDns(v: unknown): WebsiteDns | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || typeof v.ready !== "boolean" || !validDomain(v.domain) || !text(v.address) || !textList(v.nameservers, 2, 253)) return undefined;
+  const serial = v.serial === undefined ? 0 : v.serial;
+  if (!whole(serial) || (v.hosted && serial === 0) || (v.not_ready !== undefined && !text(v.not_ready)) || (v.hosted && !v.available)) return undefined;
+  const sets = parseSets(v.record_sets), recent = parseEvents(v.recent, v.domain);
+  if (!sets || !recent || (!v.hosted && sets.length > 0)) return undefined;
+  return { account_id: v.account_id, revision: v.revision, available: v.available, domain: v.domain, hosted: v.hosted, serial, record_sets: sets, recent, nameservers: [...v.nameservers], address: v.address, ready: v.ready, not_ready: text(v.not_ready) ? v.not_ready : "" };
+}
+
+// ---- Checking a record before it is sent --------------------------------------
+
+// The name as the zone holds it, relative to the domain: "@" for the domain
+// itself. A full name under the domain is shortened ("www.example.com" ->
+// "www"); a trailing dot is dropped.
+export function relativeName(input: string, domain: string): string {
+  const n = input.trim().toLowerCase().replace(/\.$/, "");
+  if (n === "" || n === "@" || n === domain) return "@";
+  return n.endsWith(`.${domain}`) ? n.slice(0, -(domain.length + 1)) : n;
+}
+
+export function checkName(input: string, domain: string): string | undefined {
+  const n = relativeName(input, domain);
+  if (n === "@") return undefined;
+  if (!validName(n)) return "Enter a name made of letters, digits, hyphens and underscores, such as www or _dmarc; use @ for the domain itself, or *.name for every name under it.";
+  if (`${n}.${domain}`.length > 253) return "That name is too long: with the domain it may have at most 253 characters.";
+  return undefined;
+}
+
+export function checkTtl(input: string): string | undefined {
+  const n = Number(input.trim());
+  return /^[0-9]+$/.test(input.trim()) && n >= minTtl && n <= maxTtl ? undefined : `Enter a time to live between ${minTtl} and ${maxTtl} seconds (an hour is 3600).`;
+}
+
+const ipv4 = /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/;
+function validIPv6(v: string): boolean {
+  if (!/^[0-9a-f:]+$/i.test(v) || v.length > 39) return false;
+  const halves = v.split("::");
+  if (halves.length > 2) return false;
+  const groups = halves.flatMap((h) => (h === "" ? [] : h.split(":")));
+  if (groups.some((g) => !/^[0-9a-f]{1,4}$/i.test(g))) return false;
+  return halves.length === 2 ? groups.length < 8 : groups.length === 8;
+}
+const host = (v: string) => validHost(v.toLowerCase().replace(/\.$/, ""));
+
+// What is wrong with one value of a record type, or undefined.
+export function checkValue(type: DnsRecordType, value: string): string | undefined {
+  const v = value.trim();
+  switch (type) {
+    case "A": return ipv4.test(v) ? undefined : "Enter an IPv4 address, such as 203.0.113.10.";
+    case "AAAA": return validIPv6(v) ? undefined : "Enter an IPv6 address, such as 2001:db8::10.";
+    case "CNAME": return host(v) ? undefined : "Enter the host name this name stands for, such as shop.example.net.";
+    case "MX": {
+      const m = /^([0-9]{1,5})\s+(\S+)$/.exec(v);
+      return m && Number(m[1]) <= 65535 && host(m[2]) ? undefined : "Enter a priority and a mail server, such as 10 mail.example.com.";
+    }
+    case "TXT":
+      if (v.length === 0) return "Enter the text.";
+      if (v.length > maxText) return `The text may have at most ${maxText} characters.`;
+      return /^[\x20-\x7e]+$/.test(v) ? undefined : "The text may hold only printable ASCII characters (letters, digits, spaces and punctuation).";
+  }
+}
+
+// The values typed one per line, checked: the list to send, or what is wrong.
+export function checkValues(type: DnsRecordType, input: string): { values: string[] } | { problem: string } {
+  const values = input.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (values.length === 0) return { problem: "Enter at least one value." };
+  if (values.length > maxValues) return { problem: `One record may have at most ${maxValues} values.` };
+  if (type === "CNAME" && values.length > 1) return { problem: "A CNAME record has exactly one value." };
+  if (new Set(values).size !== values.length) return { problem: "A value is listed twice. List each value once." };
+  for (const v of values) {
+    const problem = checkValue(type, v);
+    if (problem) return { problem: values.length > 1 ? `${v}: ${problem}` : problem };
+  }
+  return { values };
+}
+
+export const canEdit = (set: Pick<DnsRecordSet, "type">) => (editableTypes as string[]).includes(set.type);
+export const displayName = (name: string, domain: string) => (name === "@" ? domain : `${name}.${domain}`);
+
+// One journal row in words, for "Recent changes".
+export function eventWords(e: DnsEvent): string {
+  const what = e.name && e.type ? `${e.type} ${e.name}` : "";
+  switch (e.action) {
+    case "enabled": return "Turned on DNS hosting";
+    case "disabled": return "Turned off DNS hosting";
+    case "set": return e.values && e.values.length > 0 ? `Saved ${what}` : `Removed ${what}`;
+    case "failed": return what ? `A change to ${what} was not confirmed by the DNS server` : "A change was not confirmed by the DNS server";
+  }
+}
+
+// ---- Errors -------------------------------------------------------------------
+
+export type Operation = "read" | "enable" | "save" | "remove" | "disable";
+export const whatFailed: Record<Operation, string> = {
+  read: "This website's DNS zone could not be loaded.",
+  enable: "DNS hosting was not turned on.",
+  save: "The record was not saved.",
+  remove: "The record was not removed.",
+  disable: "DNS hosting was not turned off.",
+};
+const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
+const seeItNow = "Reload the page to see the zone as it is now before you try again.";
+
+// The same shape as the websites area's other errors (problemFrom in
+// websites/state.ts): what happened, why, the next step, and the request.
+export class DnsApiError extends Error {
+  readonly status: number;
+  readonly why: string;
+  readonly next: string;
+  readonly technical: string;
+  readonly customerNext: string | undefined;
+  constructor(status: number, what: string, why: string, next: string, technical: string) {
+    super(what);
+    this.name = "DnsApiError";
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = undefined;
+  }
+}
+
+function serverText(v: unknown, limit = 600): string {
+  return text(v) ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
+}
+
+// The server's 409, 422 and 503 sentences already end with what to do, so
+// their step stands alone; the steps here stand in when it sent none.
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+  const change = operation !== "read";
+  switch (status) {
+    case 400: case 413: case 415: return { why: detail || "The server could not read the request.", next: versions };
+    case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
+    case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
+    case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
+    case 409: return detail ? { why: detail, next: "" } : { why: "The website or its zone changed.", next: seeItNow };
+    case 422: return detail ? { why: detail, next: "" } : { why: "The server did not accept the record.", next: "Change what you entered, then try again." };
+    case 503: return detail ? { why: detail, next: "" } : { why: "A part of the server that this needs is not available right now.", next: change ? seeItNow : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log." };
+  }
+}
+
+// ---- Requests -----------------------------------------------------------------
+
+interface RequestOptions { method?: "GET" | "POST"; body?: unknown; csrf?: string; timeoutMs: number; signal?: AbortSignal; note?: string }
+
+async function request(operation: Operation, url: string, options: RequestOptions): Promise<unknown> {
+  const method = options.method ?? "GET";
+  const where = `${method} ${url}`;
+  const note = options.note ? `; ${options.note}` : "";
+  const sent = method === "POST";
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, options.timeoutMs);
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  options.signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method, credentials: "same-origin", cache: "no-store", signal: controller.signal,
+        headers: { Accept: "application/json", ...(sent ? { "Content-Type": "application/json" } : {}), ...(options.csrf ? { "X-CSRF-Token": options.csrf } : {}) },
+        ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+      });
+    } catch {
+      const what = sent ? "The panel could not confirm the change." : whatFailed[operation];
+      const seconds = Math.round(options.timeoutMs / 1000);
+      if (timedOut) throw new DnsApiError(0, what, `The server did not answer within ${seconds} seconds.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s${note}`);
+      const cancelled = Boolean(options.signal?.aborted);
+      const why = cancelled ? "The request was cancelled." : sent ? "The panel lost its connection to the server before it answered. The change may still finish." : "The panel could not reach its server.";
+      throw new DnsApiError(0, what, why, sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}${note}`);
+    }
+    const value: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const problem = object(value) ? value : {};
+      const title = serverText(problem.title, 100);
+      const said = Array.isArray(problem.errors) ? problem.errors.map((e) => (object(e) ? serverText(e.message, 300) : "")).filter(Boolean).join("; ") : "";
+      const { why, next } = explain(operation, response.status, serverText(problem.detail, 900));
+      throw new DnsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}${note}`);
+    }
+    return value;
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", cancel);
+  }
+}
+
+const notAWebsite = (operation: Operation) => new DnsApiError(404, whatFailed[operation], "This address does not point to a website.", "Go back to Websites and choose the website there.", "account id is not 32 lowercase hex characters; nothing was sent");
+
+function unexpected(operation: Operation, where: string): DnsApiError {
+  return operation === "read"
+    ? new DnsApiError(0, whatFailed.read, "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the website DNS contract`)
+    : new DnsApiError(0, "The panel could not confirm the change.", "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the website DNS contract`);
+}
+
+export async function getWebsiteDns(accountId: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteDns> {
+  if (!validAccountId(accountId)) throw notAWebsite("read");
+  const url = `/api/v1/websites/sites/${accountId}/dns`;
+  const zone = parseWebsiteDns(await request("read", url, { timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!zone || zone.account_id !== accountId) throw unexpected("read", `GET ${url}`);
+  return zone;
+}
+
+// The CSRF token comes from the current session. Nothing was sent if this fails.
+async function csrfToken(operation: Operation, signal?: AbortSignal): Promise<string> {
+  const ended = (technical: string) => new DnsApiError(401, whatFailed[operation], "Your sign-in has ended.", "Sign in again, then try again.", technical);
+  let value: unknown;
+  try {
+    value = await request(operation, "/api/v1/session", { timeoutMs: readTimeoutMs, signal });
+  } catch (error) {
+    if (error instanceof DnsApiError && error.status === 401) throw ended("GET /api/v1/session returned HTTP 401");
+    throw error;
+  }
+  if (!validSession(value)) throw new DnsApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", versions, "GET /api/v1/session: response did not match the session contract; nothing was changed");
+  if (!value.authenticated) throw ended("GET /api/v1/session: not signed in");
+  return value.csrf_token;
+}
+
+async function change(operation: Operation, zone: WebsiteDns, action: "enable" | "records" | "disable", body: Record<string, unknown>, signal?: AbortSignal): Promise<WebsiteDns> {
+  if (!validAccountId(zone.account_id)) throw notAWebsite(operation);
+  const csrf = await csrfToken(operation, signal);
+  const url = `/api/v1/websites/sites/${zone.account_id}/dns/${action}`;
+  const value = await request(operation, url, { method: "POST", body: { expected_revision: zone.revision, ...body }, csrf, timeoutMs: changeTimeoutMs, signal, note: `expected revision ${zone.revision}${zone.serial ? `, serial ${zone.serial}` : ""}` });
+  const next = parseWebsiteDns(value);
+  if (!next || next.account_id !== zone.account_id) throw unexpected(operation, `POST ${url}`);
+  return next;
+}
+
+export const enableDns = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("enable", zone, "enable", {}, options.signal);
+export const disableDns = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("disable", zone, "disable", { expected_serial: zone.serial }, options.signal);
+export const saveRecords = (zone: WebsiteDns, name: string, type: DnsRecordType, ttl: number, values: string[], options: { signal?: AbortSignal } = {}) =>
+  change("save", zone, "records", { expected_serial: zone.serial, name: relativeName(name, zone.domain), type, ttl, values }, options.signal);
+export const removeRecords = (zone: WebsiteDns, set: Pick<DnsRecordSet, "name" | "type">, options: { signal?: AbortSignal } = {}) =>
+  change("remove", zone, "records", { expected_serial: zone.serial, name: set.name, type: set.type }, options.signal);

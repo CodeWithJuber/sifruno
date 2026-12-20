@@ -1,0 +1,239 @@
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { canEdit, checkName, checkTtl, checkValues, defaultTtl, displayName, editableTypes, eventWords, relativeName } from "@/lib/website-dns-api";
+import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
+import { dayLabel } from "@/lib/websites-api";
+import { BusyButton } from "./busy-button";
+import { removeKey, useWebsiteDns } from "./use-website-dns";
+import { ProblemAlert } from "@/components/problem-alert";
+import { Outcome } from "@/WebsitesPage";
+
+// A website's DNS zone, for an admin, on its Domains and SSL tab: turn DNS
+// hosting on, the zone's records with an edit and a remove each, adding a
+// record, and turning hosting off. Each change names the zone serial the
+// page showed; a refusal says why and what to do next.
+
+const panel = "rounded-lg border border-border bg-card";
+const valueHints: Record<DnsRecordType, string> = {
+  A: "One IPv4 address per line, such as 203.0.113.10",
+  AAAA: "One IPv6 address per line, such as 2001:db8::10",
+  CNAME: "The one host name this name stands for, such as shop.example.net",
+  MX: "A priority and a mail server per line, such as 10 mail.example.com",
+  TXT: "One text per line, such as v=spf1 include:_spf.example.net -all",
+};
+
+export function DnsZoneSection({ accountId, live }: { accountId: string; live: boolean }) {
+  const d = useWebsiteDns(accountId);
+  const [editing, setEditing] = useState<DnsRecordSet | "new">();
+  const [removing, setRemoving] = useState<DnsRecordSet>();
+  const [turningOff, setTurningOff] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const zone = d.zone;
+  const region = <div aria-live="polite" className="sr-only" data-testid="dns-announcer">{d.announcement}</div>;
+  const back = (ok: boolean) => { if (ok) { setEditing(undefined); setRemoving(undefined); setTurningOff(false); window.requestAnimationFrame(() => heading.current?.focus()); } };
+
+  const header = <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex items-baseline gap-3">
+      <h3 id="dns-heading" ref={heading} tabIndex={-1} className="outline-none">DNS zone</h3>
+      {zone?.hosted && <Badge variant="outline" data-testid="dns-hosted">Hosted here</Badge>}
+    </div>
+    {zone?.hosted && live && <Button variant="outline" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setEditing("new"); }} data-testid="open-add-record"><Plus aria-hidden="true" />Add record</Button>}
+  </div>;
+
+  if (!zone) return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="dns-heading" data-testid="dns-section">
+    {header}
+    {d.problem
+      ? <ProblemAlert problem={d.problem} onRetry={d.reload} testId="dns-problem" />
+      : d.loading && <div aria-busy="true"><span className="sr-only">Loading the DNS zone…</span><Skeleton className="h-16 w-full" /></div>}
+    {region}
+  </section>;
+
+  const said = d.busy === undefined ? d.notice : "";
+  return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="dns-heading" data-testid="dns-section" data-hosted={String(zone.hosted)}>
+    {header}
+    {d.problem && <ProblemAlert problem={{ ...d.problem, next: `${d.problem.next} The zone below is from the last successful read.` }} onRetry={d.reload} testId="dns-problem" />}
+    {!zone.available && <p className="text-sm text-muted-foreground" data-testid="dns-not-installed">
+      This server does not host DNS, so the domain's DNS stays where it is now. To host it here, run the installer again on the server with <code translate="no">--dns</code>.
+    </p>}
+    {zone.available && !zone.hosted && <NotHosted zone={zone} live={live} busy={d.busy === "enable"} onEnable={() => void d.enable().then(back)} />}
+    {zone.hosted && <>
+      <Nameservers zone={zone} />
+      <RecordList zone={zone} live={live} busy={Boolean(d.busy)} onEdit={(set) => { d.reset(); setEditing(set); }} onRemove={(set) => { d.reset(); setRemoving(set); }} />
+      {live && <div><Button variant="ghost" className="text-destructive" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setTurningOff(true); }} data-testid="open-disable-dns">Turn off DNS hosting</Button></div>}
+    </>}
+    {d.failed("enable") && <ProblemAlert problem={d.failed("enable")!} testId="dns-enable-problem" />}
+    {!editing && !removing && !turningOff && said && <div className="wrap-anywhere"><Outcome text={said} testId="dns-notice" /></div>}
+    {zone.recent.length > 0 && <Recent zone={zone} />}
+
+    {zone.hosted && <RecordDialog zone={zone} editing={editing} busy={d.busy === "save"} problem={d.failed("save")}
+      onClose={() => { if (!d.busy) setEditing(undefined); }} onSave={(name, type, ttl, values) => void d.save(name, type, ttl, values).then(back)} />}
+
+    <Dialog open={removing !== undefined} onOpenChange={(next) => { if (!next && !d.busy) setRemoving(undefined); }}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="remove-record-dialog">
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere leading-snug">Remove the {removing?.type} record of <bdi translate="no">{removing ? displayName(removing.name, zone.domain) : ""}</bdi>?</DialogTitle>
+          <DialogDescription>This server stops answering with its values. Resolvers may keep the old answer for up to its time to live.</DialogDescription>
+        </DialogHeader>
+        {removing && d.failed(removeKey(removing)) && <ProblemAlert problem={d.failed(removeKey(removing))!} testId="remove-record-problem" />}
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={Boolean(d.busy)} data-testid="cancel-remove-record">Keep the record</DialogClose>
+          <BusyButton type="button" variant="destructive" busy={removing !== undefined && d.busy === removeKey(removing)} busyLabel="Removing…" onClick={() => { if (removing) void d.remove(removing).then(back); }} data-testid="confirm-remove-record">Remove record</BusyButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={turningOff} onOpenChange={(next) => { if (!next && !d.busy) setTurningOff(false); }}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="disable-dns-dialog">
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere leading-snug">Turn off DNS hosting for <bdi translate="no">{zone.domain}</bdi>?</DialogTitle>
+          <DialogDescription>The zone and all its records are removed from this server. If the domain's name servers still point here, the domain stops working until they point at another DNS host.</DialogDescription>
+        </DialogHeader>
+        {d.failed("disable") && <ProblemAlert problem={d.failed("disable")!} testId="disable-dns-problem" />}
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={Boolean(d.busy)} data-testid="cancel-disable-dns">Keep hosting it</DialogClose>
+          <BusyButton type="button" variant="destructive" busy={d.busy === "disable"} busyLabel="Turning off…" onClick={() => void d.disable().then(back)} data-testid="confirm-disable-dns">Turn off DNS hosting</BusyButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    {region}
+  </section>;
+}
+
+function NotHosted({ zone, live, busy, onEnable }: { zone: WebsiteDns; live: boolean; busy: boolean; onEnable: () => void }) {
+  return <div className="flex flex-col gap-3 text-sm" data-testid="dns-not-hosted">
+    <p className="text-muted-foreground">
+      Host this website's DNS on this server. The zone starts with this server's name servers and points <bdi translate="no">{zone.domain}</bdi> and its www at <span translate="no" className="font-mono">{zone.address || "the server"}</span>. You can add mail and other records after.
+    </p>
+    {!zone.ready && <p className="text-foreground" data-testid="dns-not-ready">{zone.not_ready}</p>}
+    {!live && <p className="text-foreground" data-testid="dns-not-live">The website must be live to turn DNS hosting on.</p>}
+    <div><BusyButton busy={busy} busyLabel="Turning on…" disabled={!zone.ready || !live} onClick={onEnable} data-testid="enable-dns">Host DNS here</BusyButton></div>
+  </div>;
+}
+
+function Nameservers({ zone }: { zone: WebsiteDns }) {
+  return <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm" data-testid="dns-nameservers">
+    <span className="text-foreground">At the domain's registrar, set its name servers to:</span>
+    <ul role="list" className="font-mono" translate="no">{zone.nameservers.map((ns) => <li key={ns} className="wrap-anywhere">{ns}</li>)}</ul>
+    <span className="text-muted-foreground">Until then, this zone is not what visitors see.</span>
+  </div>;
+}
+
+function RecordList({ zone, live, busy, onEdit, onRemove }: { zone: WebsiteDns; live: boolean; busy: boolean; onEdit: (set: DnsRecordSet) => void; onRemove: (set: DnsRecordSet) => void }) {
+  return <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="zone-records">
+    {zone.record_sets.map((set) => {
+      const name = displayName(set.name, zone.domain);
+      return <li key={`${set.type} ${set.name}`} className="flex flex-col gap-1 px-3 py-2" data-testid="zone-record" data-name={set.name} data-type={set.type}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Badge variant="outline" className="font-mono">{set.type}</Badge>
+          <bdi translate="no" className="min-w-0 grow basis-40 wrap-anywhere text-foreground rtl:text-right">{name}</bdi>
+          <span className="text-xs text-muted-foreground tabular-nums">TTL {set.ttl}</span>
+          {live && canEdit(set) && <span className="ms-auto flex shrink-0 items-center gap-1">
+            <Button type="button" variant="ghost" size="icon-sm" disabled={busy} onClick={() => onEdit(set)} data-testid="edit-record"><Pencil aria-hidden="true" /><span className="sr-only">Edit the {set.type} record of {name}</span></Button>
+            <Button type="button" variant="ghost" size="icon-sm" disabled={busy} onClick={() => onRemove(set)} data-testid="remove-record"><Trash2 aria-hidden="true" /><span className="sr-only">Remove the {set.type} record of {name}</span></Button>
+          </span>}
+        </div>
+        <ul role="list" className="flex flex-col font-mono text-sm text-muted-foreground" translate="no">
+          {set.values.map((v) => <li key={v} className="wrap-anywhere">{v}</li>)}
+        </ul>
+      </li>;
+    })}
+  </ul>;
+}
+
+function Recent({ zone }: { zone: WebsiteDns }) {
+  return <details className="text-sm" data-testid="dns-recent">
+    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Recent changes</summary>
+    <ul role="list" className="mt-2 flex flex-col gap-1">
+      {[...zone.recent].reverse().map((e) => <li key={e.sequence} className="flex flex-wrap gap-x-2 wrap-anywhere" data-testid="dns-event" data-action={e.action}>
+        <span className="text-foreground">{eventWords(e)}</span>
+        <span className="text-muted-foreground">{dayLabel(e.recorded_at)} · {e.actor}</span>
+      </li>)}
+    </ul>
+  </details>;
+}
+
+// Adding a record, or editing one: the whole set of a name and type is
+// replaced with the values typed, one per line.
+function RecordDialog({ zone, editing, busy, problem, onClose, onSave }: {
+  zone: WebsiteDns; editing: DnsRecordSet | "new" | undefined; busy: boolean; problem?: ReturnType<ReturnType<typeof useWebsiteDns>["failed"]>;
+  onClose: () => void; onSave: (name: string, type: DnsRecordType, ttl: number, values: string[]) => void;
+}) {
+  const existing = editing && editing !== "new" ? editing : undefined;
+  const [name, setName] = useState("");
+  const [type, setType] = useState<DnsRecordType>("A");
+  const [ttl, setTtl] = useState(String(defaultTtl));
+  const [values, setValues] = useState("");
+  const [errors, setErrors] = useState<{ name?: string; ttl?: string; values?: string }>({});
+  const first = useRef<HTMLInputElement>(null);
+  const valuesRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!editing) return;
+    setName(existing ? existing.name : "");
+    setType(existing ? (existing.type as DnsRecordType) : "A");
+    setTtl(String(existing ? existing.ttl : defaultTtl));
+    setValues(existing ? existing.values.join("\n") : "");
+    setErrors({});
+  }, [editing, existing]);
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    const checked = checkValues(type, values);
+    const next = { name: checkName(name, zone.domain), ttl: checkTtl(ttl), values: "problem" in checked ? checked.problem : undefined };
+    setErrors(next);
+    if (next.name || next.ttl || "problem" in checked) return;
+    onSave(name, type, Number(ttl.trim()), checked.values);
+  };
+  const shown = relativeName(name, zone.domain);
+  return <Dialog open={editing !== undefined} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <DialogContent className="sm:max-w-lg" initialFocus={existing ? valuesRef : first} data-testid="record-dialog">
+      <form method="post" className="contents" onSubmit={submit} noValidate data-testid="record-form">
+        <DialogHeader>
+          <DialogTitle>{existing ? `Edit the ${existing.type} record` : "Add a record"}</DialogTitle>
+          <DialogDescription>{existing ? "Its values are replaced with the ones below." : "A record of a name and type that already exists replaces it."}</DialogDescription>
+        </DialogHeader>
+        <Field data-invalid={errors.name ? true : undefined}>
+          <FieldLabel htmlFor="record-name">Name</FieldLabel>
+          <Input id="record-name" ref={first} value={name} readOnly={Boolean(existing)} autoComplete="off" spellCheck={false} autoCapitalize="none" maxLength={253} className="font-mono"
+            aria-describedby="record-name-hint" aria-invalid={errors.name ? true : undefined} onChange={(e) => setName(e.target.value)} data-testid="record-name" />
+          <FieldDescription id="record-name-hint">
+            {name.trim() === "" ? <>Leave empty or type <code>@</code> for <bdi translate="no">{zone.domain}</bdi> itself, or a name such as <code>www</code> or <code>_dmarc</code></> : <>The record is for <bdi translate="no" className="wrap-anywhere">{displayName(shown, zone.domain)}</bdi></>}
+          </FieldDescription>
+          {errors.name && <FieldError data-testid="record-name-error">{errors.name}</FieldError>}
+        </Field>
+        <div className="flex flex-wrap gap-4">
+          <Field className="w-auto">
+            <FieldLabel htmlFor="record-type">Type</FieldLabel>
+            <NativeSelect id="record-type" value={type} disabled={Boolean(existing)} onChange={(e) => setType(e.target.value as DnsRecordType)} data-testid="record-type">
+              {editableTypes.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
+            </NativeSelect>
+          </Field>
+          <Field className="w-36" data-invalid={errors.ttl ? true : undefined}>
+            <FieldLabel htmlFor="record-ttl">Time to live (seconds)</FieldLabel>
+            <Input id="record-ttl" value={ttl} inputMode="numeric" autoComplete="off" aria-invalid={errors.ttl ? true : undefined} onChange={(e) => setTtl(e.target.value)} data-testid="record-ttl" />
+          </Field>
+        </div>
+        {errors.ttl && <FieldError data-testid="record-ttl-error">{errors.ttl}</FieldError>}
+        <Field data-invalid={errors.values ? true : undefined}>
+          <FieldLabel htmlFor="record-values">Values</FieldLabel>
+          <Textarea id="record-values" ref={valuesRef} value={values} rows={type === "TXT" ? 4 : 3} spellCheck={false} autoCapitalize="none" className="font-mono"
+            aria-describedby="record-values-hint" aria-invalid={errors.values ? true : undefined} onChange={(e) => setValues(e.target.value)} data-testid="record-values" />
+          <FieldDescription id="record-values-hint">{valueHints[type]}</FieldDescription>
+          {errors.values && <FieldError data-testid="record-values-error">{errors.values}</FieldError>}
+        </Field>
+        {problem && <ProblemAlert problem={problem} testId="record-problem" />}
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={busy} data-testid="cancel-record">Cancel</DialogClose>
+          <BusyButton type="submit" busy={busy} busyLabel="Saving…" data-testid="save-record">Save record</BusyButton>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}

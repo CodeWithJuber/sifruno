@@ -71,6 +71,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "open-site-phpmyadmin": "Opened phpMyAdmin",
   "create-website-sign-in-link": "Made a sign-in link for a website's customer",
   "ensure-website-customer-login": "Gave a website to its client's customer login",
+  // DNS
+  "enable-website-dns": "Turned on DNS hosting for a website",
+  "set-website-dns-records": "Changed a website's DNS records",
+  "disable-website-dns": "Turned off DNS hosting for a website",
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",

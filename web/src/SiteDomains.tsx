@@ -24,6 +24,7 @@ import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
+import { DnsZoneSection } from "@/websites/DnsZoneSection";
 import { useSiteDomains } from "@/websites/use-site-domains";
 import { BusyButton, Outcome, ProblemAlert, StatusLight } from "./WebsitesPage";
 
@@ -398,6 +399,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         </ul>}
       {!adding && !removingRoute && redirectsSaid && <div className="wrap-anywhere"><Outcome text={redirectsSaid} testId="redirects-notice" /></div>}
     </section>
+
+    {/* The zone's routes are the admin's (customer_routes.go). */}
+    {!viewer.restricted && <DnsZoneSection accountId={site.account_id} live={live} />}
 
     <AddDomainDialog site={site} open={adding === "domain"} onOpenChange={(next) => setAdding(next ? "domain" : undefined)} busy={d.busy === "add-domain"} problem={d.failed("add-domain")} announcer={d.announcer}
       onAdd={(name) => void d.addAlias(name).then(finish(domainsHeading.current))} />

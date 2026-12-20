@@ -1,0 +1,130 @@
+// The website DNS client (website-dns-api.ts): it reads the server's answer
+// strictly, checks a record before it is sent, names the zone serial in
+// every change, and turns every refusal into what happened, why and what to
+// do next. The answers have the Go handler's shape
+// (internal/api/website_dns.go). No browser, no server.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
+const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
+const api = await import(moduleURL(readFileSync(new URL("./website-dns-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL))));
+
+const id = "0123456789abcdef0123456789abcdef";
+const off = {
+  $schema: "http://127.0.0.1/schemas/WebsiteDNS.json",
+  account_id: id, revision: 7, available: true, domain: "example.com", hosted: false, record_sets: [], recent: [],
+  nameservers: ["ns1.host.test", "ns2.host.test"], address: "203.0.113.10", ready: true,
+};
+const hosted = {
+  ...off, hosted: true, serial: 2026122001,
+  record_sets: [
+    { name: "@", type: "A", ttl: 3600, values: ["203.0.113.10"] },
+    { name: "@", type: "NS", ttl: 3600, values: ["ns1.host.test.", "ns2.host.test."] },
+    { name: "@", type: "SOA", ttl: 3600, values: ["ns1.host.test. hostmaster.example.com. 2026122001 10800 3600 604800 3600"] },
+    { name: "www", type: "A", ttl: 3600, values: ["203.0.113.10"] },
+  ],
+  recent: [{ sequence: 1, account_id: id, domain: "example.com", action: "enabled", actor: "local-operator", recorded_at: "2026-12-20T09:00:00Z" }],
+};
+const session = { authenticated: true, csrf_token: "c".repeat(43), expires_at: "2026-12-20T10:15:00Z" };
+
+function server(...answers) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    const [status, body] = answers.shift() ?? [500, {}];
+    return new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  };
+  return calls;
+}
+
+test("a read asks for the website's zone by its id and reads it", async () => {
+  const calls = server([200, hosted]);
+  const zone = await api.getWebsiteDns(id);
+  assert.equal(calls[0].url, `/api/v1/websites/sites/${id}/dns`);
+  assert.equal(calls[0].init.method, "GET");
+  assert.equal(zone.serial, 2026122001);
+  assert.equal(zone.record_sets.length, 4);
+  assert.equal(zone.not_ready, "");
+  assert.deepEqual(api.parseWebsiteDns(off).serial, 0);
+});
+
+test("an answer the panel does not expect is refused whole", () => {
+  const bad = {
+    "another account": { ...hosted, account_id: "x" },
+    "hosted with no serial": { ...hosted, serial: undefined },
+    "records while not hosted": { ...off, record_sets: hosted.record_sets },
+    "hosted while not available": { ...hosted, available: false },
+    "a name with markup": { ...hosted, record_sets: [{ name: "<b>", type: "A", ttl: 60, values: ["192.0.2.1"] }] },
+    "a set with no values": { ...hosted, record_sets: [{ name: "@", type: "A", ttl: 60, values: [] }] },
+    "an event of another domain": { ...hosted, recent: [{ ...hosted.recent[0], domain: "other.test" }] },
+    "an unknown event": { ...hosted, recent: [{ ...hosted.recent[0], action: "deleted" }] },
+    "three name servers": { ...off, nameservers: ["a.test", "b.test", "c.test"] },
+  };
+  for (const [why, answer] of Object.entries(bad)) assert.equal(api.parseWebsiteDns(answer), undefined, why);
+});
+
+test("a record is checked before it is sent", () => {
+  assert.equal(api.relativeName("WWW.Example.com.", "example.com"), "www");
+  assert.equal(api.relativeName("example.com", "example.com"), "@");
+  assert.equal(api.relativeName("", "example.com"), "@");
+  assert.equal(api.checkName("_dmarc", "example.com"), undefined);
+  assert.equal(api.checkName("*.shop", "example.com"), undefined);
+  assert.ok(api.checkName("bad name", "example.com"));
+  assert.ok(api.checkName("a.*", "example.com"));
+  assert.equal(api.checkTtl("300"), undefined);
+  assert.ok(api.checkTtl("30"));
+  assert.ok(api.checkTtl("1e3"));
+  const ok = { A: "203.0.113.10", AAAA: "2001:db8::10", CNAME: "shop.example.net", MX: "10 mail.example.com", TXT: "v=spf1 -all" };
+  for (const [type, value] of Object.entries(ok)) assert.equal(api.checkValue(type, value), undefined, type);
+  const wrong = { A: "256.1.1.1", AAAA: "2001:db8:::1", CNAME: "203.0.113.10", MX: "mail.example.com", TXT: "caf\u00e9" };
+  for (const [type, value] of Object.entries(wrong)) assert.ok(api.checkValue(type, value), type);
+  assert.deepEqual(api.checkValues("A", " 192.0.2.1\n\n192.0.2.2 "), { values: ["192.0.2.1", "192.0.2.2"] });
+  assert.ok("problem" in api.checkValues("CNAME", "a.example.net\nb.example.net"));
+  assert.ok("problem" in api.checkValues("A", "192.0.2.1\n192.0.2.1"));
+  assert.ok("problem" in api.checkValues("TXT", ""));
+  assert.equal(api.canEdit({ type: "SOA" }), false);
+  assert.equal(api.canEdit({ type: "MX" }), true);
+  assert.equal(api.displayName("@", "example.com"), "example.com");
+  assert.equal(api.eventWords({ action: "set", name: "www", type: "A", values: [] }), "Removed A www");
+});
+
+test("a change sends the session's CSRF token, the revision and the serial", async () => {
+  const zone = api.parseWebsiteDns(hosted);
+  const next = { ...hosted, serial: 2026122002 };
+  const calls = server([200, session], [200, next]);
+  const got = await api.saveRecords(zone, "_dmarc.example.com", "TXT", 300, ["v=DMARC1; p=none"]);
+  assert.equal(got.serial, 2026122002);
+  assert.equal(calls[1].url, `/api/v1/websites/sites/${id}/dns/records`);
+  assert.equal(calls[1].init.headers["X-CSRF-Token"], session.csrf_token);
+  assert.deepEqual(JSON.parse(calls[1].init.body), { expected_revision: 7, expected_serial: 2026122001, name: "_dmarc", type: "TXT", ttl: 300, values: ["v=DMARC1; p=none"] });
+  const removed = server([200, session], [200, next]);
+  await api.removeRecords(zone, { name: "www", type: "A" });
+  assert.deepEqual(JSON.parse(removed[1].init.body), { expected_revision: 7, expected_serial: 2026122001, name: "www", type: "A" });
+  const enabled = server([200, session], [200, hosted]);
+  await api.enableDns(api.parseWebsiteDns(off));
+  assert.deepEqual(JSON.parse(enabled[1].init.body), { expected_revision: 7 });
+  const disabled = server([200, session], [200, off]);
+  await api.disableDns(zone);
+  assert.deepEqual(JSON.parse(disabled[1].init.body), { expected_revision: 7, expected_serial: 2026122001 });
+});
+
+test("a refusal says what happened, why and what to do, with the server's words", async () => {
+  const zone = api.parseWebsiteDns(hosted);
+  server([200, session], [409, { title: "Conflict", status: 409, detail: "The DNS zone changed after the page loaded it, so nothing was changed. Reload the page to see the zone as it is now, then try again.", errors: [{ message: "hostaccounts: conflict" }] }]);
+  await assert.rejects(api.saveRecords(zone, "www", "A", 300, ["192.0.2.1"]), (e) => e instanceof api.DnsApiError && e.status === 409 && e.message === api.whatFailed.save && e.why.startsWith("The DNS zone changed") && e.next === "" && e.technical.includes("hostaccounts: conflict") && e.technical.includes("serial 2026122001"));
+  server([503, {}]);
+  await assert.rejects(api.getWebsiteDns(id), (e) => e.status === 503 && e.why.length > 0 && e.next.includes("Try again"));
+  server([200, { ...hosted, account_id: "fedcba9876543210fedcba9876543210" }]);
+  await assert.rejects(api.getWebsiteDns(id), (e) => e.status === 0 && e.why.includes("not in the form"));
+  server([200, { authenticated: false }]);
+  await assert.rejects(api.disableDns(zone), (e) => e.status === 401);
+});
+
+test("nothing is sent for an address that does not name a website", async () => {
+  const calls = server([200, hosted]);
+  await assert.rejects(api.getWebsiteDns("../x"), (e) => e.status === 404 && e.technical.includes("nothing was sent"));
+  assert.equal(calls.length, 0);
+});

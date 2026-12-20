@@ -16,6 +16,8 @@ export interface WordPressUpdates {
 }
 
 export const wordPressUpdatesRoute = "GET /api/v1/websites/sites/{account_id}/wordpress-updates";
+// Updating: a job that backs the website up first (startWordPressUpdate in site-backups-api.ts).
+export const wordPressUpdateRoute = "POST /api/v1/websites/sites/{account_id}/wordpress-updates";
 // The server waits up to 4 minutes for WP-CLI; this leaves room for a slow
 // network.
 export const checkTimeoutMs = 4.5 * 60 * 1000;
@@ -72,6 +74,22 @@ export function compareVersions(a: string, b: string): number {
 // The newest core version on offer, whatever order the server listed them in.
 export const newestCore = (u: Pick<WordPressUpdates, "core">): WordPressUpdate | undefined =>
   u.core.reduce<WordPressUpdate | undefined>((best, c) => !best || compareVersions(c.update_version, best.update_version) > 0 ? c : best, undefined);
+
+// ---- Updating ------------------------------------------------------------------
+
+// What "Update all" sends: every part the check listed, by name.
+export const updateParts = (u: Pick<WordPressUpdates, "core" | "plugins" | "themes">) =>
+  ({ core: u.core.length > 0, plugins: u.plugins.map((p) => p.name), themes: u.themes.map((t) => t.name) });
+
+// The parts in words, for the confirm dialog: "WordPress 6.8.1, 2 plugins and 1 theme".
+export function updateList(u: Pick<WordPressUpdates, "core" | "plugins" | "themes">): string {
+  const core = newestCore(u);
+  const n = (count: number, one: string) => count === 0 ? "" : `${count} ${one}${count === 1 ? "" : "s"}`;
+  const parts = [core ? `WordPress ${core.update_version}` : "", n(u.plugins.length, "plugin"), n(u.themes.length, "theme")].filter(Boolean);
+  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+export const updatingLabel = "Backing up the website, then updating WordPress. This can take several minutes.";
 
 // ---- Errors -------------------------------------------------------------------
 

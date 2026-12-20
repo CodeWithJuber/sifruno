@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
-import { wordPressUpdatesRoute } from "@/lib/wordpress-updates-api";
+import { wordPressUpdateRoute, wordPressUpdatesRoute } from "@/lib/wordpress-updates-api";
 import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
 import { emailViewFor } from "@/lib/email-page";
 import { wordpressEmailNote } from "@/lib/website-email";
@@ -408,7 +408,7 @@ export function WebsiteOverviewTab() {
         {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}
       </section>
     </div>
-    {canCheckUpdates && <WordPressUpdatesSection site={site} />}
+    {canCheckUpdates && <WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} />}
     <DetailsSection />
   </TabBody>;
 }

@@ -4,11 +4,19 @@
 
 ### Added
 
+- "Update all" after a WordPress update check: the panel backs the website
+  up, updates every part the check listed with WP-CLI as the website's own
+  user, then asks for the home page again. Nothing is updated when the
+  backup fails, and when the home page answered before but not after, the
+  result says so and points to the backup taken just before. The job holds
+  the website's backup slot, so no other backup or restore runs beside it.
+  New routes: the broker's `POST /v1/accounts/{id}/wordpress-update` and the
+  panel's `POST /api/v1/websites/sites/{account_id}/wordpress-updates`
+  (admins only); the website's backups gain `last_update`.
 - "Check for updates" on a WordPress website's Overview: which WordPress
   core, plugin and theme updates wordpress.org offers, with the installed
   and newer versions. The check runs WP-CLI as the website's own user,
-  without loading its plugins or themes, and changes nothing; updating is
-  still done in WordPress admin. New routes: the broker's
+  without loading its plugins or themes, and changes nothing. New routes: the broker's
   `POST /v1/accounts/{id}/wordpress-updates` and the panel's
   `GET /api/v1/websites/sites/{account_id}/wordpress-updates` (admins only).
 - Client-area sign-in from WHMCS: "Login to Panel" signs a website's

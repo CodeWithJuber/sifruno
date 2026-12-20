@@ -8,7 +8,9 @@ import { validSession } from "./sites-api";
 // to a save, or when the admin asks to see it again, until they confirm it
 // is saved; it is never stored, logged or put in an error.
 
-export type JobKind = "backup" | "restore" | "drill";
+// update: a WordPress update from a website's Overview, which backs the
+// website up first (wordpress-updates-api.ts).
+export type JobKind = "backup" | "restore" | "drill" | "update";
 export type RestoreWhat = "files" | "database" | "both";
 
 export interface BackupTarget { host: string; port: number; user: string; path: string; host_keys: string[] }
@@ -55,6 +57,8 @@ export interface RunningJob { kind: JobKind; started_at: string; actor: string }
 export interface JobResult {
   kind: JobKind; status: "succeeded" | "failed"; started_at: string; finished_at: string; actor: string;
   snapshot?: string; what?: RestoreWhat; message: string; step?: string; detail?: string;
+  // For an update: the WordPress version after it, when it could be read.
+  version?: string;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
 // snapshots_error is why the backups could not be listed, in plain words
@@ -67,6 +71,9 @@ export interface Snapshot { id: string; time: string; bytes: number; files: numb
 export interface SiteBackups {
   configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string; waits_first_nightly?: boolean;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
+  // The last WordPress update, with the backup taken just before it; a
+  // server older than updates sends none.
+  last_update?: JobResult | null;
   snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
 export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string }
@@ -90,7 +97,7 @@ const date = (v: unknown): v is string => text(v) && v.length <= 64 && !Number.i
 const optionalText = (v: unknown, limit = 2000) => v === undefined || (text(v) && v.length <= limit);
 export const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
 export const validSnapshotId = (v: unknown): v is string => text(v) && /^[a-f0-9]{64}$/.test(v);
-const kinds: readonly string[] = ["backup", "restore", "drill"];
+const kinds: readonly string[] = ["backup", "restore", "drill", "update"];
 const whats: readonly string[] = ["files", "database", "both"];
 const dbName = (v: unknown): v is string => text(v) && /^[A-Za-z0-9_]{1,64}$/.test(v);
 
@@ -229,7 +236,7 @@ export function emptyBackupLine(data: SiteBackups, canBackUp: boolean, host: str
 }
 
 // The API calls a restore test a drill; people read "restore test".
-export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test" };
+export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update" };
 export const whatLabel: Record<RestoreWhat, string> = { files: "Files", database: "Database", both: "Files and database" };
 
 // Who started a job, in words: the panel's own sessions are recorded as
@@ -241,7 +248,7 @@ export function actorLabel(actor: string): string {
 }
 
 export function runningLine(job: RunningJob, timezone: string): string {
-  const verb = job.kind === "backup" ? "A backup" : job.kind === "restore" ? "A restore" : "A restore test";
+  const verb = { backup: "A backup", restore: "A restore", drill: "A restore test", update: "A WordPress update, with a backup first," }[job.kind];
   return `${verb} is running. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
 }
 
@@ -355,8 +362,8 @@ function parseRunning(v: unknown): RunningJob | null | undefined {
 function parseResult(v: unknown): JobResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !text(v.kind) || !kinds.includes(v.kind) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !text(v.message)) return undefined;
-  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail)) return undefined;
-  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined };
+  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40)) return undefined;
+  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}) };
 }
 
 function parseSnapshot(v: unknown): Snapshot | undefined {
@@ -375,10 +382,12 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastBackup = parseResult(v.last_backup);
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
+  const lastUpdate = v.last_update === undefined ? undefined : parseResult(v.last_update);
   if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly)) return undefined;
+  if (v.last_update !== undefined && (lastUpdate === undefined || (lastUpdate !== null && lastUpdate.kind !== "update"))) return undefined;
   // The technical part goes with a reason only; an older server sends none.
   const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
 }
 
 // Why the backups could not be listed, for the Backups tab: the server's
@@ -405,7 +414,7 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // whether another backup will run.
 export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
-  const again = result.kind === "restore" ? "restore the backup again" : "back up again";
+  const again = result.kind === "restore" ? "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
@@ -420,7 +429,7 @@ export function parseStarted(v: unknown): RunningJob | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
@@ -431,6 +440,7 @@ export const whatFailed: Record<Operation, string> = {
   backup: "The backup did not start.",
   drill: "The restore test did not start.",
   restore: "The restore did not start.",
+  update: "The WordPress update did not start.",
   exportStatus: "The cPanel backup file's state could not be loaded.",
   export: "The cPanel backup file was not started.",
 };
@@ -621,6 +631,22 @@ export async function startBackup(accountId: string, options: { signal?: AbortSi
 export async function startDrill(accountId: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
   if (!validAccountId(accountId)) throw notAWebsite("drill");
   return start("drill", `${siteURL(accountId)}/drill`, {}, options.signal);
+}
+
+// What a WordPress update changes, by the names the update check listed.
+export interface WordPressParts { core: boolean; plugins: string[]; themes: string[] }
+const wordPressName = (v: string) => /^[a-z0-9][a-z0-9._-]{0,99}$/.test(v);
+
+// Starts a WordPress update: the server backs the website up, updates the
+// parts named, then asks for the home page again. revision is the
+// website's, as the page loaded it.
+export async function startWordPressUpdate(accountId: string, revision: number, parts: WordPressParts, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
+  if (!validAccountId(accountId)) throw notAWebsite("update");
+  const names = [...parts.plugins, ...parts.themes];
+  if (!parts.core && names.length === 0) throw notSent("update", "There is nothing to update.", "no part was chosen");
+  if (names.length > 100 || !names.every(wordPressName)) throw notSent("update", "A plugin or theme name is not one the update check listed.", "a name failed the panel's checks, or more than 100 were named");
+  const body = { expected_revision: revision, ...(parts.core ? { core: true } : {}), ...(parts.plugins.length ? { plugins: parts.plugins } : {}), ...(parts.themes.length ? { themes: parts.themes } : {}) };
+  return start("update", `/api/v1/websites/sites/${accountId}/wordpress-updates`, body, options.signal);
 }
 
 export async function startRestore(accountId: string, site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {

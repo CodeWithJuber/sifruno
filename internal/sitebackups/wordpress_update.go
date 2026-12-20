@@ -1,0 +1,191 @@
+package sitebackups
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"time"
+
+	"sifruno/internal/hostaccounts"
+)
+
+// ErrNoWordPressUpdate means the account service has no WordPress update:
+// a broker older than the panel.
+var ErrNoWordPressUpdate = errors.New("the account service cannot update WordPress")
+
+// WordPressParts names what a WordPress update changes: core, and plugins
+// and themes by their folder names (hostaccounts.UpdateWordPressInput).
+type WordPressParts struct {
+	Core    bool
+	Plugins []string
+	Themes  []string
+}
+
+// HomeCheck asks for a website's home page and answers its HTTP status.
+type HomeCheck func(ctx context.Context, domain string) (int, error)
+
+// LoopbackHome asks the web server at connect (this machine's port 80) for
+// http://<domain>/, as a visitor's browser would, and follows no redirect:
+// a redirect to https is an answer.
+func LoopbackHome(connect string) HomeCheck {
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	client := &http.Client{
+		Timeout: 20 * time.Second,
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, network, connect)
+			},
+			DisableKeepAlives: true,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return func(ctx context.Context, domain string) (int, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, (&url.URL{Scheme: "http", Host: domain, Path: "/"}).String(), nil)
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("User-Agent", "Sifruno WordPress update check")
+		resp, err := client.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return resp.StatusCode, nil
+	}
+}
+
+// homeUp is a home page that answers: a page or a redirect.
+func homeUp(status int, err error) bool { return err == nil && status >= 200 && status < 400 }
+
+// homeAfter asks for the home page after an update, a few times: WordPress
+// answers 503 for a moment while its .maintenance file is in place.
+func (m *Manager) homeAfter(ctx context.Context, domain string) (status int, err error) {
+	for try := 0; try < 3; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return status, err
+			case <-time.After(m.homeWait):
+			}
+		}
+		if status, err = m.home(ctx, domain); homeUp(status, err) {
+			return status, err
+		}
+	}
+	return status, err
+}
+
+// homeWords is the home page's answer for a sentence; homeDetail adds the
+// error, for Technical details.
+func homeWords(status int, err error) string {
+	if err != nil {
+		return "no answer"
+	}
+	return fmt.Sprintf("HTTP %d", status)
+}
+
+func homeDetail(status int, err error) string {
+	if err != nil {
+		return "no answer: " + technical(err.Error())
+	}
+	return fmt.Sprintf("HTTP %d", status)
+}
+
+// UpdateWordPress starts a WordPress update of one site in the background:
+// a backup first, then the update, then the home page asked again. The site
+// is busy throughout, so no backup, restore, drill or nightly backup runs
+// beside it. Nothing is updated unless the backup succeeded.
+func (m *Manager) UpdateWordPress(a hostaccounts.Account, parts WordPressParts, actor string) (BackupJob, error) {
+	if _, ok := m.broker.(hostaccounts.UpdateWordPressService); !ok {
+		return BackupJob{}, ErrNoWordPressUpdate
+	}
+	started, err := m.begin(a.ID, "update", actor)
+	if err != nil {
+		return BackupJob{}, err
+	}
+	m.jobs.Add(1)
+	go func() {
+		defer m.jobs.Done()
+		m.update(context.Background(), a, parts, actor, started)
+	}()
+	return started, nil
+}
+
+func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts WordPressParts, actor string, started BackupJob) {
+	result := BackupResult{Kind: "update", StartedAt: started.StartedAt, Actor: actor}
+	before, beforeErr := m.home(ctx, a.Domain)
+	backup := m.runBackup(ctx, a, actor, "Backup before a WordPress update", started)
+	record := func() {
+		result.FinishedAt = m.now().UTC()
+		m.end(a.ID, func(st *state) {
+			s := m.site(st, a.ID)
+			s.LastBackup, s.LastUpdate = &backup, &result
+		})
+	}
+	if backup.Status != "succeeded" {
+		result.Status = "failed"
+		result.Message = "Nothing was updated, because the backup before the update failed. " + backup.Message
+		result.Step, result.Detail = backup.Step, backup.Detail
+		record()
+		return
+	}
+	result.Snapshot = backup.Snapshot
+	updater := m.broker.(hostaccounts.UpdateWordPressService)
+	got, err := updater.UpdateWordPress(ctx, a.ID, hostaccounts.UpdateWordPressInput{ExpectedRevision: a.Revision, Core: parts.Core, Plugins: parts.Plugins, Themes: parts.Themes}, actor)
+	if err != nil {
+		result.Status = "failed"
+		result.Message, result.Step, result.Detail = explainUpdate(err)
+		record()
+		return
+	}
+	result.Version = got.Version
+	updated := "WordPress was updated"
+	if got.Version != "" {
+		updated += " to " + got.Version
+	}
+	after, afterErr := m.homeAfter(ctx, a.Domain)
+	switch {
+	case !homeUp(before, beforeErr):
+		result.Status = "succeeded"
+		result.Message = updated + ". The home page did not answer before the update either (" + homeWords(before, beforeErr) + "), so it was not compared; open the website to check it."
+		result.Step, result.Detail = "home page", "before the update: "+homeDetail(before, beforeErr)
+	case homeUp(after, afterErr):
+		result.Status = "succeeded"
+		result.Message = updated + ", and the home page answers as it did before."
+	default:
+		result.Status = "failed"
+		result.Message = updated + ", but the home page no longer answers (" + homeWords(after, afterErr) + "). Restore the backup taken just before the update to put the website back as it was."
+		result.Step, result.Detail = "home page", "before the update: "+homeDetail(before, beforeErr)+"; after it: "+homeDetail(after, afterErr)
+	}
+	record()
+}
+
+// explainUpdate says what a failed update did: which step stopped and that
+// the backup taken before it can put the site back.
+func explainUpdate(err error) (message, step, detail string) {
+	var failed *hostaccounts.WordPressUpdateError
+	switch {
+	case errors.As(err, &failed):
+		part := map[string]string{"core": "WordPress itself", "database": "WordPress's database upgrade", "plugins": "the plugins", "themes": "the themes"}[failed.Step]
+		if part == "" {
+			part = failed.Step
+		}
+		return "The update stopped while updating " + part + ". Anything listed before it was updated. If the website does not work, restore the backup taken just before the update.", failed.Step, failed.Detail
+	case errors.Is(err, hostaccounts.ErrNotWordPress):
+		return "WP-CLI found no WordPress in this website, so nothing was updated.", "", "account service: " + err.Error()
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return "The website was busy or changed since the page was loaded, so nothing was updated. Reload the page and try again.", "", "account service: " + err.Error()
+	case errors.Is(err, hostaccounts.ErrInvalid):
+		return "The account service refused the update as invalid, so nothing was updated. Reload the page and check for updates again.", "", "account service: " + err.Error()
+	case errors.Is(err, hostaccounts.ErrUnavailable):
+		return "The account service could not run WP-CLI with this website's PHP, so nothing was updated. Run the installer again, then try again.", "", "account service: " + err.Error()
+	default:
+		return "The account service did not answer, so the panel cannot tell how far the update got. Open the website to check it, and restore the backup taken just before the update if it does not work.", "", technical(err.Error())
+	}
+}

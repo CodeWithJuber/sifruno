@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/sitebackups"
 )
 
 // wpUpdatesBroker adds the WordPress update check to the sites fake: err is
@@ -114,4 +117,92 @@ func TestWebsiteWordPressUpdatesWithoutTheOperation(t *testing.T) {
 	if w := websiteRequest(f.handler, "GET", sitePath(site, "wordpress-updates"), nil, cookie, ""); w.Code != 503 || !strings.Contains(w.Body.String(), wordPressUpdatesNotSetUp) {
 		t.Fatalf("an older broker: %d %s", w.Code, w.Body.String())
 	}
+}
+
+// wpUpdateBroker adds the WordPress update to the backups fake.
+type wpUpdateBroker struct {
+	*backupBroker
+	umu     sync.Mutex
+	updates []hostaccounts.UpdateWordPressInput
+}
+
+func (b *wpUpdateBroker) UpdateWordPress(_ context.Context, _ string, in hostaccounts.UpdateWordPressInput, _ string) (hostaccounts.UpdateWordPressResult, error) {
+	b.umu.Lock()
+	defer b.umu.Unlock()
+	b.updates = append(b.updates, in)
+	return hostaccounts.UpdateWordPressResult{Version: "6.8.1"}, nil
+}
+
+func TestWebsiteWordPressUpdateBacksUpFirst(t *testing.T) {
+	f, runner, broker, databases, site := actionsFixture(t)
+	b := &backupBroker{sitesBroker: broker, configured: true}
+	wp := &wpUpdateBroker{backupBroker: b}
+	m, err := sitebackups.Open(filepath.Join(realTempDir(t), "site-backups.json"), wp, siteRegistry{databases})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Wait)
+	f.handler = New(Options{Operator: f.manager, Accounts: wp, Wizard: runner, Backups: m, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, csrf := websiteSignIn(t, f)
+	path := sitePath(site, "wordpress-updates")
+	post := func(body map[string]any) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", path, body, cookie, csrf)
+	}
+	if site.Kind != "wordpress" {
+		t.Fatalf("the fixture is not a WordPress website: %s", site.Kind)
+	}
+	for name, tc := range map[string]struct {
+		body map[string]any
+		code int
+	}{
+		"nothing named":  {map[string]any{"expected_revision": site.Revision}, 422},
+		"an option":      {map[string]any{"expected_revision": site.Revision, "plugins": []string{"--all"}}, 422},
+		"a name twice":   {map[string]any{"expected_revision": site.Revision, "themes": []string{"a", "a"}}, 422},
+		"no revision":    {map[string]any{"core": true}, 422},
+		"stale revision": {map[string]any{"expected_revision": site.Revision + 1, "core": true}, 409},
+		"too many":       {map[string]any{"expected_revision": site.Revision, "plugins": manyNames(101)}, 422},
+	} {
+		if w := post(tc.body); w.Code != tc.code {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if len(wp.updates) != 0 || len(b.backups) != 0 {
+		t.Fatal("a refused update started something")
+	}
+	w := post(map[string]any{"expected_revision": site.Revision, "core": true, "plugins": []string{"akismet"}})
+	var started struct{ Running sitebackups.BackupJob }
+	if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &started) != nil || started.Running.Kind != "update" {
+		t.Fatalf("update: %d %s", w.Code, w.Body.String())
+	}
+	m.Wait()
+	if len(b.backups) != 1 || len(wp.updates) != 1 || wp.updates[0].ExpectedRevision != site.Revision || !wp.updates[0].Core {
+		t.Fatalf("backups %v, updates %+v", b.backups, wp.updates)
+	}
+	got := websiteRequest(f.handler, "GET", sitePath(site, "backups"), nil, cookie, "")
+	var view SiteBackups
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &view) != nil || view.LastUpdate == nil || view.LastUpdate.Status != "succeeded" || view.LastUpdate.Snapshot == "" || view.LastUpdate.Version != "6.8.1" {
+		t.Fatalf("the result on the backups view: %d %s", got.Code, got.Body.String())
+	}
+}
+
+func TestWebsiteWordPressUpdateNeedsStorageAndABroker(t *testing.T) {
+	f, b, _, site := backupsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	body := map[string]any{"expected_revision": site.Revision, "core": true}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "wordpress-updates"), body, cookie, csrf); w.Code != 409 {
+		t.Fatalf("no backup storage: %d %s", w.Code, w.Body.String())
+	}
+	b.configured = true
+	// The backups fake has no WordPress update: an older broker.
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "wordpress-updates"), body, cookie, csrf); w.Code != 503 || len(b.backups) != 0 {
+		t.Fatalf("an older broker: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func manyNames(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("plugin-%d", i)
+	}
+	return out
 }

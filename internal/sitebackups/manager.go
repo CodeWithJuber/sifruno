@@ -48,22 +48,23 @@ const SiteLimit = 2*time.Hour + 5*time.Minute
 
 // BackupJob is the job a site has in progress.
 type BackupJob struct {
-	Kind      string    `json:"kind" enum:"backup,restore,drill"`
+	Kind      string    `json:"kind" enum:"backup,restore,drill,update"`
 	StartedAt time.Time `json:"started_at"`
 	Actor     string    `json:"actor"`
 }
 
-// BackupResult is a finished backup, restore or drill of one site. Message says
-// what happened, why and what to do next; Step and Detail are the broker's
-// words for "Technical details".
+// BackupResult is a finished backup, restore, drill or WordPress update of
+// one site. Message says what happened, why and what to do next; Step and
+// Detail are the broker's words for "Technical details".
 type BackupResult struct {
-	Kind       string    `json:"kind" enum:"backup,restore,drill"`
+	Kind       string    `json:"kind" enum:"backup,restore,drill,update"`
 	Status     string    `json:"status" enum:"succeeded,failed"`
 	StartedAt  time.Time `json:"started_at"`
 	FinishedAt time.Time `json:"finished_at"`
 	Actor      string    `json:"actor"`
 	Snapshot   string    `json:"snapshot,omitempty"`
 	What       string    `json:"what,omitempty" doc:"For a restore: files, database or both."`
+	Version    string    `json:"version,omitempty" doc:"For a WordPress update: the core version installed after it, when it could be read."`
 	Message    string    `json:"message"`
 	Step       string    `json:"step,omitempty"`
 	Detail     string    `json:"detail,omitempty"`
@@ -97,6 +98,7 @@ type BackupPrune struct {
 type siteState struct {
 	LastBackup  *BackupResult `json:"last_backup,omitempty"`
 	LastRestore *BackupResult `json:"last_restore,omitempty"`
+	LastUpdate  *BackupResult `json:"last_update,omitempty"`
 	// Nightly is the night (YYYY-MM-DD, server time) whose scheduled backup
 	// of this site has ended, whether it succeeded or not, and NightlyEnded
 	// when: the next night starts with the site that waited longest.
@@ -140,6 +142,7 @@ type Site struct {
 	Running     *BackupJob    `json:"running"`
 	LastBackup  *BackupResult `json:"last_backup"`
 	LastRestore *BackupResult `json:"last_restore"`
+	LastUpdate  *BackupResult `json:"last_update" doc:"The site's last WordPress update from the panel, with the backup taken just before it."`
 	LastDrill   *RestoreDrill `json:"last_drill" doc:"The server's last restore drill, of whichever site it was."`
 }
 
@@ -169,6 +172,10 @@ type Manager struct {
 	loc    *time.Location
 	// siteLimit is SiteLimit; a test shortens it.
 	siteLimit time.Duration
+	// home asks for a website's home page (LoopbackHome), and homeWait is
+	// the gap between its tries after an update; a test replaces both.
+	home     HomeCheck
+	homeWait time.Duration
 
 	mu      sync.Mutex
 	st      state
@@ -181,7 +188,7 @@ func Open(path string, broker Broker, dbs Databases) (*Manager, error) {
 	if broker == nil || dbs == nil {
 		return nil, errors.New("site backups need the broker and the database registry")
 	}
-	m := &Manager{broker: broker, dbs: dbs, path: path, now: time.Now, loc: time.Local, siteLimit: SiteLimit, running: map[string]BackupJob{}, st: state{Version: 1, Sites: map[string]*siteState{}}}
+	m := &Manager{broker: broker, dbs: dbs, path: path, now: time.Now, loc: time.Local, siteLimit: SiteLimit, home: LoopbackHome("127.0.0.1:80"), homeWait: 5 * time.Second, running: map[string]BackupJob{}, st: state{Version: 1, Sites: map[string]*siteState{}}}
 	raw, err := os.ReadFile(path)
 	if err == nil {
 		var st state
@@ -376,7 +383,7 @@ func (m *Manager) Site(id string) Site {
 		out.Running = &r
 	}
 	if s := m.st.Sites[id]; s != nil {
-		out.LastBackup, out.LastRestore = s.LastBackup, s.LastRestore
+		out.LastBackup, out.LastRestore, out.LastUpdate = s.LastBackup, s.LastRestore, s.LastUpdate
 	}
 	return out
 }
@@ -430,6 +437,12 @@ func (m *Manager) siteDatabases(ctx context.Context, owner string) ([]string, er
 // backup runs one site's backup and records it. The caller has marked the
 // site busy.
 func (m *Manager) backup(ctx context.Context, a hostaccounts.Account, actor, reason string, started BackupJob) {
+	result := m.runBackup(ctx, a, actor, reason, started)
+	m.end(a.ID, func(st *state) { m.site(st, a.ID).LastBackup = &result })
+}
+
+// runBackup runs one site's backup and answers its result, unrecorded.
+func (m *Manager) runBackup(ctx context.Context, a hostaccounts.Account, actor, reason string, started BackupJob) BackupResult {
 	result := BackupResult{Kind: "backup", StartedAt: started.StartedAt, Actor: actor}
 	dbs, err := m.siteDatabases(ctx, a.Username)
 	var snap hostaccounts.Snapshot
@@ -446,7 +459,7 @@ func (m *Manager) backup(ctx context.Context, a hostaccounts.Account, actor, rea
 		result.Status, result.Snapshot = "succeeded", snap.ID
 		result.Message = "The site and its databases were backed up."
 	}
-	m.end(a.ID, func(st *state) { m.site(st, a.ID).LastBackup = &result })
+	return result
 }
 
 // BackUpNow starts a backup of one site in the background.

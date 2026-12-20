@@ -1,0 +1,207 @@
+package sitebackups
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"sifruno/internal/hostaccounts"
+)
+
+// wpBroker is a broker that can update WordPress.
+type wpBroker struct {
+	*fakeBroker
+	updateErr error
+	updated   []hostaccounts.UpdateWordPressInput
+	// hold, when set, keeps the update running until it is closed.
+	hold chan struct{}
+}
+
+func (b *wpBroker) UpdateWordPress(_ context.Context, id string, in hostaccounts.UpdateWordPressInput, actor string) (hostaccounts.UpdateWordPressResult, error) {
+	b.record("update " + id[:1] + " " + actor)
+	b.mu.Lock()
+	b.updated = append(b.updated, in)
+	b.mu.Unlock()
+	if b.hold != nil {
+		<-b.hold
+	}
+	if b.updateErr != nil {
+		return hostaccounts.UpdateWordPressResult{}, b.updateErr
+	}
+	return hostaccounts.UpdateWordPressResult{Version: "6.8.1"}, nil
+}
+
+// homes answers the home page from a list, one status per ask, the last
+// repeated; 0 is no answer.
+func homes(statuses ...int) (HomeCheck, *int) {
+	var mu sync.Mutex
+	asked := 0
+	return func(context.Context, string) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		s := statuses[min(asked, len(statuses)-1)]
+		asked++
+		if s == 0 {
+			return 0, errors.New("connection refused")
+		}
+		return s, nil
+	}, &asked
+}
+
+func updateManager(t *testing.T, b *wpBroker, home HomeCheck) *Manager {
+	t.Helper()
+	m, err := Open(t.TempDir()+"/site-backups.json", b, fakeRegistry{"alpha": {"alpha_wp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.home, m.homeWait = home, time.Millisecond
+	return m
+}
+
+var parts = WordPressParts{Core: true, Plugins: []string{"akismet"}}
+
+func TestWordPressUpdateBacksUpFirst(t *testing.T) {
+	b := &wpBroker{fakeBroker: &fakeBroker{configured: true}}
+	home, asked := homes(200)
+	m := updateManager(t, b, home)
+	a := site("a", "alpha", true)
+	started, err := m.UpdateWordPress(a, parts, "admin")
+	if err != nil || started.Kind != "update" {
+		t.Fatalf("start: %+v %v", started, err)
+	}
+	m.Wait()
+	if !slices.Equal(b.calls, []string{"backup a [alpha_wp] admin", "update a admin"}) {
+		t.Fatalf("calls: %v", b.calls)
+	}
+	if in := b.updated[0]; in.ExpectedRevision != a.Revision || !in.Core || !slices.Equal(in.Plugins, parts.Plugins) || in.Themes != nil {
+		t.Fatalf("update input: %+v", in)
+	}
+	s := m.Site(a.ID)
+	u := s.LastUpdate
+	if s.Running != nil || u == nil || u.Status != "succeeded" || u.Version != "6.8.1" || u.Snapshot != strings.Repeat("e", 64) || !strings.Contains(u.Message, "answers as it did before") {
+		t.Fatalf("result: %+v", u)
+	}
+	if s.LastBackup == nil || s.LastBackup.Snapshot != u.Snapshot || *asked != 2 {
+		t.Fatalf("the backup before it: %+v, home asked %d times", s.LastBackup, *asked)
+	}
+}
+
+func TestWordPressUpdateStopsWithoutABackup(t *testing.T) {
+	b := &wpBroker{fakeBroker: &fakeBroker{configured: true, backupErr: &hostaccounts.BackupError{Step: "space", Detail: "no space left"}}}
+	home, _ := homes(200)
+	m := updateManager(t, b, home)
+	a := site("a", "alpha", true)
+	if _, err := m.UpdateWordPress(a, parts, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	u := m.Site(a.ID).LastUpdate
+	if len(b.updated) != 0 || u == nil || u.Status != "failed" || u.Snapshot != "" || !strings.HasPrefix(u.Message, "Nothing was updated") || u.Step != "space" {
+		t.Fatalf("a failed backup must stop the update: %v %+v", b.calls, u)
+	}
+}
+
+func TestWordPressUpdateFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err      error
+		homes    []int
+		status   string
+		step     string
+		contains string
+	}{
+		"a step stopped":       {&hostaccounts.WordPressUpdateError{Step: "plugins", Detail: "Error: Only updated 0 of 1 plugins."}, []int{200}, "failed", "plugins", "while updating the plugins"},
+		"no WordPress":         {hostaccounts.ErrNotWordPress, []int{200}, "failed", "", "found no WordPress"},
+		"no answer":            {errors.New("socket closed"), []int{200}, "failed", "", "cannot tell how far"},
+		"the home page broke":  {nil, []int{200, 500}, "failed", "home page", "no longer answers (HTTP 500)"},
+		"the home page is off": {nil, []int{200, 0}, "failed", "home page", "no longer answers (no answer)"},
+		"maintenance, then up": {nil, []int{200, 503, 200}, "succeeded", "", "answers as it did before"},
+		"down before already":  {nil, []int{500}, "succeeded", "home page", "did not answer before the update either (HTTP 500)"},
+		"off before already":   {nil, []int{0}, "succeeded", "home page", "did not answer before the update either (no answer)"},
+		"a redirect to https":  {nil, []int{301}, "succeeded", "", "answers as it did before"},
+	} {
+		b := &wpBroker{fakeBroker: &fakeBroker{configured: true}, updateErr: tc.err}
+		home, _ := homes(tc.homes...)
+		m := updateManager(t, b, home)
+		a := site("a", "alpha", true)
+		if _, err := m.UpdateWordPress(a, parts, "admin"); err != nil {
+			t.Fatal(err)
+		}
+		m.Wait()
+		u := m.Site(a.ID).LastUpdate
+		if u == nil || u.Status != tc.status || u.Step != tc.step || !strings.Contains(u.Message, tc.contains) || u.Snapshot == "" {
+			t.Errorf("%s: %+v", name, u)
+		}
+		// The error's own words stay under Technical details.
+		if strings.Contains(u.Message, "connection refused") || (slices.Contains(tc.homes, 0) && !strings.Contains(u.Detail, "connection refused")) {
+			t.Errorf("%s: the error is in the wrong place: %+v", name, u)
+		}
+		if tc.status == "failed" && tc.step != "" && !strings.Contains(u.Message, "Restore the backup") && !strings.Contains(u.Message, "restore the backup") {
+			t.Errorf("%s does not offer the backup: %s", name, u.Message)
+		}
+	}
+}
+
+// While an update runs, the site is busy: no backup, restore or drill, and
+// so no nightly backup either, can start beside it.
+func TestWordPressUpdateHoldsTheSite(t *testing.T) {
+	b := &wpBroker{fakeBroker: &fakeBroker{configured: true}, hold: make(chan struct{})}
+	home, _ := homes(200)
+	m := updateManager(t, b, home)
+	a := site("a", "alpha", true)
+	if _, err := m.UpdateWordPress(a, parts, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	// Wait until the update itself has started, after its backup.
+	for {
+		b.mu.Lock()
+		n := len(b.updated)
+		b.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := m.BackUpNow(a, "admin"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("backup beside an update: %v", err)
+	}
+	if _, err := m.UpdateWordPress(a, parts, "admin"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a second update: %v", err)
+	}
+	close(b.hold)
+	m.Wait()
+	if m.Site(a.ID).Running != nil {
+		t.Fatal("the site stayed busy")
+	}
+}
+
+func TestWordPressUpdateNeedsANewerBroker(t *testing.T) {
+	m, _ := testManager(t, &fakeBroker{configured: true})
+	if _, err := m.UpdateWordPress(site("a", "alpha", true), parts, "admin"); !errors.Is(err, ErrNoWordPressUpdate) {
+		t.Fatalf("an old broker: %v", err)
+	}
+}
+
+// The home page is asked of this machine's web server with the site's name,
+// and a redirect is an answer, not followed.
+func TestLoopbackHomeAsksThisServer(t *testing.T) {
+	var host string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host = r.Host
+		http.Redirect(w, r, "https://"+r.Host+"/", http.StatusMovedPermanently)
+	}))
+	defer srv.Close()
+	status, err := LoopbackHome(srv.Listener.Addr().String())(context.Background(), "alpha.example")
+	if err != nil || status != 301 || host != "alpha.example" {
+		t.Fatalf("home: %d %v, asked for %q", status, err, host)
+	}
+	srv.Close()
+	if status, err = LoopbackHome(srv.Listener.Addr().String())(context.Background(), "alpha.example"); err == nil || homeUp(status, err) {
+		t.Fatalf("a closed server: %d %v", status, err)
+	}
+}

@@ -442,3 +442,36 @@ test("a cPanel backup file that could not be made: the server's reason and its n
   for (const bad of [42, null, "x".repeat(2001)]) assert.equal(api.parseSiteExport(siteExport({ state: "failed", problem: { ...problem, next: bad } })), undefined, JSON.stringify(bad).slice(0, 40));
   assert.equal("next" in api.parseSiteExport(siteExport({ state: "failed", problem: { ...problem, next: "" } })).problem, false);
 });
+
+test("a WordPress update sends the parts named and the page's revision, and its result reads back", async () => {
+  const { calls, mock } = server(() => json({ running: { kind: "update", started_at: "2026-11-24T10:00:00Z", actor: "local-operator" } }, 202));
+  await withFetch(mock, async () => {
+    const job = await api.startWordPressUpdate(accountId, 7, { core: true, plugins: ["akismet"], themes: [] });
+    assert.equal(job.kind, "update");
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, `/api/v1/websites/sites/${accountId}/wordpress-updates`);
+  assert.equal(calls[0].method, "POST");
+  // No empty list goes out: the server takes a part left out as not chosen.
+  assert.deepEqual(calls[0].body, { expected_revision: 7, core: true, plugins: ["akismet"] });
+  assert.match(api.runningLine({ kind: "update", started_at: "2026-11-24T10:00:00Z", actor: "local-operator" }, "UTC"), /^A WordPress update, with a backup first, is running/);
+
+  const update = { kind: "update", status: "failed", started_at: "2026-11-24T10:00:00Z", finished_at: "2026-11-24T10:03:00Z", actor: "local-operator", snapshot: snapshotId, version: "6.8.1", message: "WordPress was updated to 6.8.1, but the home page no longer answers (HTTP 500).", step: "home page", detail: "before the update: HTTP 200; after it: HTTP 500" };
+  const read = api.parseSiteBackups(site({ last_update: update }));
+  assert.equal(read.last_update.version, "6.8.1");
+  assert.equal(read.last_update.snapshot, snapshotId);
+  assert.equal(api.kindLabel[read.last_update.kind], "WordPress update");
+  // An older server sends no last_update; one of another kind is refused.
+  assert.equal("last_update" in api.parseSiteBackups(site()), false);
+  assert.equal(api.parseSiteBackups(site({ last_update: { ...update, kind: "backup" } })), undefined);
+});
+
+test("a WordPress update with nothing to update, or a name the check never listed, sends nothing", async () => {
+  const { calls, mock } = server(() => json({}, 500));
+  await withFetch(mock, async () => {
+    await assert.rejects(api.startWordPressUpdate(accountId, 7, { core: false, plugins: [], themes: [] }), /did not start/);
+    await assert.rejects(api.startWordPressUpdate(accountId, 7, { core: false, plugins: ["--all"], themes: [] }), (e) => e.why.includes("not one the update check listed"));
+    await assert.rejects(api.startWordPressUpdate("nope", 7, { core: true, plugins: [], themes: [] }), /did not start/);
+  });
+  assert.equal(calls.length, 0);
+});

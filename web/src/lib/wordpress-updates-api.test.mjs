@@ -87,3 +87,16 @@ test("a check that takes too long stops and says so", async () => {
   globalThis.fetch = (_url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
   await assert.rejects(api.checkWordPressUpdates(id, { timeoutMs: 20 }), (e) => e.status === 0 && e.why.includes("did not answer"));
 });
+
+test("Update all names every part the check listed, and says them plainly", () => {
+  const u = (core, plugins, themes) => ({
+    core: core.map((v) => ({ name: "wordpress", version: "6.7.2", update_version: v })),
+    plugins: plugins.map((name) => ({ name, version: "1.0", update_version: "1.1" })),
+    themes: themes.map((name) => ({ name, version: "1.0", update_version: "1.1" })),
+  });
+  assert.deepEqual(api.updateParts(u(["6.8.1"], ["akismet", "hello"], [])), { core: true, plugins: ["akismet", "hello"], themes: [] });
+  assert.deepEqual(api.updateParts(u([], [], ["twentytwentyfive"])), { core: false, plugins: [], themes: ["twentytwentyfive"] });
+  assert.equal(api.updateList(u(["6.7.3", "6.8.1"], ["a", "b"], ["t"])), "WordPress 6.8.1, 2 plugins and 1 theme");
+  assert.equal(api.updateList(u([], ["a"], [])), "1 plugin");
+  assert.equal(api.updateList(u(["6.8.1"], [], ["t", "u"])), "WordPress 6.8.1 and 2 themes");
+});

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/sitebackups"
@@ -142,6 +143,8 @@ func TestWebsiteWordPressUpdateBacksUpFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Wait)
+	// No web server here: the home page answers, before and after.
+	m.SetHomeCheck(func(context.Context, string) (int, error) { return 200, nil }, time.Millisecond)
 	f.handler = New(Options{Operator: f.manager, Accounts: wp, Wizard: runner, Backups: m, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	cookie, csrf := websiteSignIn(t, f)
 	path := sitePath(site, "wordpress-updates")
@@ -180,7 +183,7 @@ func TestWebsiteWordPressUpdateBacksUpFirst(t *testing.T) {
 	}
 	got := websiteRequest(f.handler, "GET", sitePath(site, "backups"), nil, cookie, "")
 	var view SiteBackups
-	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &view) != nil || view.LastUpdate == nil || view.LastUpdate.Status != "succeeded" || view.LastUpdate.Snapshot == "" || view.LastUpdate.Version != "6.8.1" {
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &view) != nil || view.LastUpdate == nil || view.LastUpdate.Status != "succeeded" || view.LastUpdate.Snapshot == "" || view.LastUpdate.Version != "6.8.1" || !strings.Contains(view.LastUpdate.Message, "answers as it did before") {
 		t.Fatalf("the result on the backups view: %d %s", got.Code, got.Body.String())
 	}
 }
@@ -205,4 +208,34 @@ func manyNames(n int) []string {
 		out[i] = fmt.Sprintf("plugin-%d", i)
 	}
 	return out
+}
+
+// The update's body is checked before the handler reads it: exact keys,
+// each once, of the right type, within 16 KiB; nothing reaches the broker.
+func TestWebsiteWordPressUpdateBodyIsStrict(t *testing.T) {
+	f, b, _, site := backupsFixture(t)
+	b.configured = true
+	cookie, csrf := websiteSignIn(t, f)
+	path := sitePath(site, "wordpress-updates")
+	rev := fmt.Sprint(site.Revision)
+	for name, body := range map[string]string{
+		"a key twice":           `{"expected_revision":` + rev + `,"core":true,"core":true}`,
+		"another case":          `{"expected_revision":` + rev + `,"Core":true}`,
+		"null":                  `{"expected_revision":` + rev + `,"plugins":null}`,
+		"an unknown key":        `{"expected_revision":` + rev + `,"core":true,"all":true}`,
+		"core as text":          `{"expected_revision":` + rev + `,"core":"yes"}`,
+		"names not text":        `{"expected_revision":` + rev + `,"plugins":[1]}`,
+		"a fractional revision": `{"expected_revision":1.5,"core":true}`,
+		"a revision too long":   `{"expected_revision":123456789012345678901,"core":true}`,
+		"no revision":           `{"core":true}`,
+		"not an object":         `[]`,
+		"too large":             `{"expected_revision":` + rev + `,"plugins":["` + strings.Repeat("a", 17<<10) + `"]}`,
+	} {
+		if w := websiteRequest(f.handler, "POST", path, body, cookie, csrf); w.Code < 400 || w.Code >= 500 {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if len(b.backups) != 0 {
+		t.Fatal("a refused body started a backup")
+	}
 }

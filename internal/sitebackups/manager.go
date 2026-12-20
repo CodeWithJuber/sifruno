@@ -173,7 +173,10 @@ type Manager struct {
 	// siteLimit is SiteLimit; a test shortens it.
 	siteLimit time.Duration
 	// home asks for a website's home page (LoopbackHome), and homeWait is
-	// the gap between its tries after an update; a test replaces both.
+	// the gap between its tries after an update; SetHomeCheck replaces both.
+	// shortcut: the web server is asked on 127.0.0.1:80, as the migration
+	// check asks it (cmd/sifruno); a server listening on one other address
+	// only gets "not compared" results until this comes from its config.
 	home     HomeCheck
 	homeWait time.Duration
 

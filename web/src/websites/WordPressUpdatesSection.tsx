@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusLight } from "@/components/ui/status-light";
 import { getSiteBackups, pollIntervalMs, startWordPressUpdate, whatFailed as backupWhatFailed } from "@/lib/site-backups-api";
-import type { JobResult } from "@/lib/site-backups-api";
+import type { JobResult, RunningJob } from "@/lib/site-backups-api";
 import { checkingLabel, checkWordPressUpdates, newestCore, updateList, updateParts, updatesSummary, updatingLabel, whatFailed } from "@/lib/wordpress-updates-api";
 import type { WordPressUpdate, WordPressUpdates } from "@/lib/wordpress-updates-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
@@ -119,6 +119,14 @@ export function WordPressUpdatesSection({ site, canUpdate }: { site: WebsiteDeta
   </section>;
 }
 
+const lostResult: Problem = {
+  what: "The update's result was not recorded.",
+  why: "The update stopped without a result, usually because the panel restarted while it ran. Some parts may have been updated.",
+  next: "Open the website to check it, then check for updates again. The backup taken just before the update is on the Backups tab.",
+  technical: "GET backups: running is empty and last_update is older than the job this page started",
+  status: 0,
+};
+
 // The update job: start it, then read the website's backups until the job
 // is done and its result is there.
 function useUpdate(site: WebsiteDetail, hostName: string | undefined) {
@@ -131,14 +139,18 @@ function useUpdate(site: WebsiteDetail, hostName: string | undefined) {
   useEffect(() => () => job.current?.abort(), []);
   useEffect(() => { job.current?.abort(); job.current = null; setPhase("idle"); setResult(undefined); setProblem(undefined); }, [site.account_id]);
 
-  const follow = async (signal: AbortSignal) => {
+  const follow = async (job: RunningJob, signal: AbortSignal) => {
     for (;;) {
       await new Promise((done) => setTimeout(done, pollIntervalMs));
       if (signal.aborted) return;
       const backups = await getSiteBackups(site.account_id, { signal });
       if (backups.running?.kind === "update") continue;
       setTimezone(backups.timezone);
-      if (backups.last_update) setResult(backups.last_update);
+      // A result older than this job is the last one's: the job ended
+      // without one (the panel restarted while it ran).
+      const last = backups.last_update;
+      if (last && Date.parse(last.started_at) >= Date.parse(job.started_at)) setResult(last);
+      else setProblem(lostResult);
       return;
     }
   };
@@ -150,10 +162,10 @@ function useUpdate(site: WebsiteDetail, hostName: string | undefined) {
     setConfirm(false); setPhase("starting"); setResult(undefined); setProblem(undefined);
     let started = false;
     try {
-      await startWordPressUpdate(site.account_id, site.revision, parts, { signal: controller.signal });
+      const running = await startWordPressUpdate(site.account_id, site.revision, parts, { signal: controller.signal });
       started = true;
       setPhase("running");
-      await follow(controller.signal);
+      await follow(running, controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
       // Once started, the job runs on whatever this page could read.

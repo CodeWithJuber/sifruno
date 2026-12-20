@@ -60,7 +60,7 @@ func updateManager(t *testing.T, b *wpBroker, home HomeCheck) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.home, m.homeWait = home, time.Millisecond
+	m.SetHomeCheck(home, time.Millisecond)
 	return m
 }
 
@@ -121,12 +121,12 @@ func TestWordPressUpdateFailures(t *testing.T) {
 		"the home page broke":  {nil, []int{200, 500}, "failed", "home page", "no longer answers (HTTP 500)"},
 		"the home page is off": {nil, []int{200, 0}, "failed", "home page", "no longer answers (no answer)"},
 		"maintenance, then up": {nil, []int{200, 503, 200}, "succeeded", "", "answers as it did before"},
-		"down before already":  {nil, []int{500}, "succeeded", "home page", "did not answer before the update either (HTTP 500)"},
+		"down before already":  {nil, []int{500, 200}, "succeeded", "home page", "did not answer before the update either (HTTP 500)"},
 		"off before already":   {nil, []int{0}, "succeeded", "home page", "did not answer before the update either (no answer)"},
 		"a redirect to https":  {nil, []int{301}, "succeeded", "", "answers as it did before"},
 	} {
 		b := &wpBroker{fakeBroker: &fakeBroker{configured: true}, updateErr: tc.err}
-		home, _ := homes(tc.homes...)
+		home, asked := homes(tc.homes...)
 		m := updateManager(t, b, home)
 		a := site("a", "alpha", true)
 		if _, err := m.UpdateWordPress(a, parts, "admin"); err != nil {
@@ -134,6 +134,10 @@ func TestWordPressUpdateFailures(t *testing.T) {
 		}
 		m.Wait()
 		u := m.Site(a.ID).LastUpdate
+		// A home page that did not answer before is not asked again.
+		if first := tc.homes[0]; tc.err == nil && (first == 0 || first >= 400) && *asked != 1 {
+			t.Errorf("%s: home asked %d times", name, *asked)
+		}
 		if u == nil || u.Status != tc.status || u.Step != tc.step || !strings.Contains(u.Message, tc.contains) || u.Snapshot == "" {
 			t.Errorf("%s: %+v", name, u)
 		}

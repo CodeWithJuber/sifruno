@@ -60,6 +60,12 @@ func LoopbackHome(connect string) HomeCheck {
 	}
 }
 
+// SetHomeCheck replaces how an update asks for a website's home page and
+// the wait between tries after it: for tests, which have no web server.
+func (m *Manager) SetHomeCheck(check HomeCheck, wait time.Duration) {
+	m.home, m.homeWait = check, wait
+}
+
 // homeUp is a home page that answers: a page or a redirect.
 func homeUp(status int, err error) bool { return err == nil && status >= 200 && status < 400 }
 
@@ -149,16 +155,19 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 	if got.Version != "" {
 		updated += " to " + got.Version
 	}
-	after, afterErr := m.homeAfter(ctx, a.Domain)
-	switch {
-	case !homeUp(before, beforeErr):
+	if !homeUp(before, beforeErr) {
+		// Nothing to compare with, so the home page is not asked again.
 		result.Status = "succeeded"
 		result.Message = updated + ". The home page did not answer before the update either (" + homeWords(before, beforeErr) + "), so it was not compared; open the website to check it."
 		result.Step, result.Detail = "home page", "before the update: "+homeDetail(before, beforeErr)
-	case homeUp(after, afterErr):
+		record()
+		return
+	}
+	after, afterErr := m.homeAfter(ctx, a.Domain)
+	if homeUp(after, afterErr) {
 		result.Status = "succeeded"
 		result.Message = updated + ", and the home page answers as it did before."
-	default:
+	} else {
 		result.Status = "failed"
 		result.Message = updated + ", but the home page no longer answers (" + homeWords(after, afterErr) + "). Restore the backup taken just before the update to put the website back as it was."
 		result.Step, result.Detail = "home page", "before the update: "+homeDetail(before, beforeErr)+"; after it: "+homeDetail(after, afterErr)

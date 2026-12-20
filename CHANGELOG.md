@@ -28,6 +28,17 @@
   lets the delete go ahead. New broker error codes: `dns_zone_hosted` (409)
   and `dns_unchecked` (503). Zone changes now wait for their turn before
   they read the account, as the delete does.
+- A website's Domains and SSL tab hosts its DNS zone, for an admin (#159,
+  part 3b): "Host DNS here" makes the zone with the panel's own name
+  servers (`--dns-ns1`, `--dns-ns2`) and address (`--dns-ip`), and says
+  why it cannot when the address is not a public IPv4 one. The zone's
+  records are listed with an edit and a remove each for A, AAAA, CNAME, MX
+  and TXT; a record is checked in the form before it is sent, and every
+  change names the zone serial the page showed. The section shows the name
+  servers to set at the registrar, the zone's recent changes, and "Turn off
+  DNS hosting" with a confirmation. New routes: GET
+  `/api/v1/websites/sites/{account_id}/dns` and POST `.../dns/enable`,
+  `.../dns/records` and `.../dns/disable`, admin only for now.
 - "Update all" after a WordPress update check: the panel backs the website
   up, updates every part the check listed with WP-CLI as the website's own
   user, then asks for the home page again. Nothing is updated when the

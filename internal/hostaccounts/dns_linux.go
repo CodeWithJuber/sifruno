@@ -62,9 +62,9 @@ func pdnsListenerOwned() error {
 // pdnsPeerOwned checks the connection made, before anything is sent on
 // it: the server's side must be the pdns user's. It closes the window
 // between pdnsListenerOwned and the dial, in which pdns could stop and
-// another user take the port. The server's side shows uid 0 until its
-// process accepts it (the uid is the accepting socket's), so it is read
-// again until it shows an owner; pdns never runs as root.
+// another user take the port. The server's side shows the listener's uid
+// (newer kernels) or 0 until its process accepts it (older ones), so it
+// is read again until it shows an owner; pdns never runs as root.
 func pdnsPeerOwned(clientPort uint16) error {
 	owner, err := pdnsUID()
 	if err != nil {

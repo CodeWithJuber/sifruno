@@ -112,8 +112,8 @@ func TestPDNSClientRefusesAConnectionPDNSDidNotAccept(t *testing.T) {
 	}
 }
 
-// The real table: the server's side of a loopback connection shows uid 0
-// until accepted, then the accepting process's uid.
+// The real table: the server's side of a loopback connection shows the
+// accepting process's uid once accepted; before, 0 or the listener's.
 func TestPeerUIDsFindTheAcceptedSocket(t *testing.T) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -137,8 +137,9 @@ func TestPeerUIDsFindTheAcceptedSocket(t *testing.T) {
 		}
 		return uids
 	}
-	// Not yet accepted: the server's side shows, with uid 0.
-	if uids := read(); len(uids) != 1 || uids[0] != 0 {
+	// Not yet accepted: the server's side shows with uid 0 on some kernels
+	// and with the listener's uid on newer ones.
+	if uids := read(); len(uids) != 1 || uids[0] != 0 && uids[0] != os.Getuid() {
 		t.Fatalf("before accept: %v", uids)
 	}
 	accepted, err := ln.Accept()

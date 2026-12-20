@@ -100,3 +100,30 @@ func (s *store) wordPressUpdates(ctx context.Context, id string, in WordPressUpd
 	defer cancel()
 	return s.native.WordPressUpdates(checkCtx, r)
 }
+
+// updateWordPress updates an account's live WordPress core, plugins or
+// themes with WP-CLI, as the account's user. It holds the account busy as
+// the install does, so it never runs beside an install, a check or another
+// update. Like the install it journals nothing: WP-CLI changes only the
+// tenant's own files, with the tenant's own rights, and the panel's job log
+// records who asked. The panel takes a backup before it asks.
+func (s *store) updateWordPress(ctx context.Context, id string, in UpdateWordPressInput, actor string) (UpdateWordPressResult, error) {
+	if snapshotReentry(ctx, s) {
+		return UpdateWordPressResult{}, ErrConflict
+	}
+	r, err := s.beginSiteRun(ctx, id, in.ExpectedRevision, actor, func(record) bool { return validUpdateWordPress(in) })
+	if err != nil {
+		return UpdateWordPressResult{}, err
+	}
+	defer s.endInstall(id)
+	started := time.Now()
+	updateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wordpressUpdateTimeout)
+	defer cancel()
+	result, err := s.native.UpdateWordPress(updateCtx, r, in)
+	// New plugin versions ship .htaccess files, as the install's do; a
+	// stopped update may have written some.
+	if !errors.Is(err, ErrUnavailable) {
+		s.refreshAfterInstall(r, started)
+	}
+	return result, err
+}

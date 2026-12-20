@@ -33,7 +33,7 @@ func (n *linuxSystem) UpdateWordPress(ctx context.Context, r record, in UpdateWo
 			return nil, -1, nil, e
 		}
 		if stdout.over && st.name == "version" {
-			return nil, 0, nil, &WordPressUpdateError{Step: st.name, Detail: "WP-CLI printed more than a version"}
+			return nil, 1, nil, nil
 		}
 		return stdout.b, code, stderr.b, nil
 	})

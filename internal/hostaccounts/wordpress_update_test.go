@@ -82,13 +82,13 @@ func TestWordPressUpdateRefusesOddInput(t *testing.T) {
 		"an empty name":    {ExpectedRevision: 1, Themes: []string{""}},
 		"a name twice":     {ExpectedRevision: 1, Plugins: []string{"akismet", "akismet"}},
 		"a shell metachar": {ExpectedRevision: 1, Plugins: []string{"a;rm"}},
-		"too many":         {ExpectedRevision: 1, Plugins: manyPlugins(maxWordPressListItems + 1)},
+		"too many":         {ExpectedRevision: 1, Plugins: manyPlugins(maxWordPressUpdateNames), Themes: []string{"one-more"}},
 	} {
 		if validUpdateWordPress(in) {
 			t.Errorf("%s passed", name)
 		}
 	}
-	if !validUpdateWordPress(everything) || !validUpdateWordPress(UpdateWordPressInput{Core: true}) || !validUpdateWordPress(UpdateWordPressInput{Plugins: manyPlugins(maxWordPressListItems)}) {
+	if !validUpdateWordPress(everything) || !validUpdateWordPress(UpdateWordPressInput{Core: true}) || !validUpdateWordPress(UpdateWordPressInput{Plugins: manyPlugins(maxWordPressUpdateNames)}) {
 		t.Fatal("a valid update was refused")
 	}
 }
@@ -121,6 +121,26 @@ func TestWordPressUpdateRunsTheSteps(t *testing.T) {
 	// It stops there: the themes are not touched after a failed plugin.
 	if !slices.Equal(ran, []string{"installed", "core", "database", "plugins"}) {
 		t.Fatalf("steps after a failure: %v", ran)
+	}
+	// A step stopped partway is reported by name: it may be half done.
+	stopped := errors.New("stopped")
+	_, err = runWordPressUpdate(everything, func(st wordPressCheckStep) ([]byte, int, []byte, error) {
+		if st.name == "core" {
+			return nil, -1, nil, stopped
+		}
+		return nil, 0, nil, nil
+	})
+	if !errors.As(err, &failed) || failed.Step != "core" {
+		t.Fatalf("a stopped step: %v", err)
+	}
+	// A run that could not start the first, read-only step is not a step.
+	if _, err = runWordPressUpdate(everything, func(wordPressCheckStep) ([]byte, int, []byte, error) { return nil, -1, nil, stopped }); !errors.Is(err, stopped) {
+		t.Fatalf("a check that could not start: %v", err)
+	}
+	// Every part updated, but the version unreadable: done, version unknown.
+	got, err = runWordPressUpdate(everything, run(map[string]int{"version": 1}))
+	if err != nil || got.Version != "" {
+		t.Fatalf("an unreadable version: %+v %v", got, err)
 	}
 }
 
@@ -165,6 +185,12 @@ func TestWordPressUpdateNeedsALiveSite(t *testing.T) {
 	if after := recordFor(t, s, a.ID); after != before || len(s.installing) != 0 || f.wpUpdates != 1 {
 		t.Fatal("an update changed the account record or left it busy")
 	}
+	// A failed update leaves the account free too.
+	f.failure = "wp-update-fail"
+	if _, err := s.updateWordPress(ctx, a.ID, in, "test operator"); err == nil || len(s.installing) != 0 {
+		t.Fatalf("a failed update: %v, busy %v", err, s.installing)
+	}
+	f.failure = ""
 	s.installing = map[string]bool{a.ID: true}
 	if _, err := s.updateWordPress(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("update while busy: %v", err)
@@ -192,6 +218,20 @@ func TestWordPressUpdateHTTPContract(t *testing.T) {
 	var result UpdateWordPressResult
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.Version != "6.8.1" {
 		t.Fatalf("update over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	// The largest update the broker takes fits in its request limit.
+	most := UpdateWordPressInput{ExpectedRevision: a.Revision, Core: true}
+	for _, name := range manyPlugins(maxWordPressUpdateNames) {
+		most.Plugins = append(most.Plugins, name+strings.Repeat("x", 100-len(name)))
+	}
+	largest, _ := json.Marshal(map[string]any{"actor": strings.Repeat("o", 120), "input": most})
+	if rec := post(string(largest)); rec.Code != 200 {
+		t.Fatalf("the largest update (%d bytes): %d %s", len(largest), rec.Code, rec.Body)
+	}
+	// Only core: the lists left out are not sent as null.
+	coreOnly, _ := json.Marshal(map[string]any{"actor": "test operator", "input": UpdateWordPressInput{ExpectedRevision: a.Revision, Core: true}})
+	if rec := post(string(coreOnly)); rec.Code != 200 || strings.Contains(string(coreOnly), "null") {
+		t.Fatalf("a core-only update %s: %d %s", coreOnly, rec.Code, rec.Body)
 	}
 	f.failure = "wp-update-fail"
 	rec = post(string(body))
@@ -227,7 +267,7 @@ func TestWordPressUpdateClientChecks(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}
-	if validWordPressUpdateStep("rm") || !validWordPressUpdateStep("themes") {
+	if validWordPressUpdateStep("rm") || validWordPressUpdateStep("installed") || !validWordPressUpdateStep("themes") {
 		t.Fatal("the client's step check")
 	}
 }

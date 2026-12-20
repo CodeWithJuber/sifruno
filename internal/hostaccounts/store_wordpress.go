@@ -121,8 +121,9 @@ func (s *store) updateWordPress(ctx context.Context, id string, in UpdateWordPre
 	defer cancel()
 	result, err := s.native.UpdateWordPress(updateCtx, r, in)
 	// New plugin versions ship .htaccess files, as the install's do; a
-	// stopped update may have written some.
-	if !errors.Is(err, ErrUnavailable) {
+	// stopped update may have written some. Nothing ran when the site's PHP
+	// or WP-CLI was missing, or WordPress is not installed.
+	if !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrNotWordPress) {
 		s.refreshAfterInstall(r, started)
 	}
 	return result, err

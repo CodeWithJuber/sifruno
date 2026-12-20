@@ -8,15 +8,17 @@ import (
 // UpdateWordPressInput asks to update parts of an account's live WordPress
 // site: its core (with the database upgrade that follows) and the plugins
 // and themes named, by their folder names. The revision is the one the
-// caller saw, as for the install and the check.
+// caller saw, as for the install and the check. A part left out is not
+// sent at all: the broker refuses a null value in its input.
 type UpdateWordPressInput struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
-	Core             bool     `json:"core"`
-	Plugins          []string `json:"plugins"`
-	Themes           []string `json:"themes"`
+	Core             bool     `json:"core,omitempty"`
+	Plugins          []string `json:"plugins,omitempty"`
+	Themes           []string `json:"themes,omitempty"`
 }
 
-// UpdateWordPressResult is the core version installed after the update.
+// UpdateWordPressResult is the core version installed after the update,
+// empty when every part was updated but the version could not be read.
 type UpdateWordPressResult struct {
 	Version string `json:"version"`
 }
@@ -41,8 +43,16 @@ type UpdateWordPressService interface {
 // client's slow limit and refreshAfterInstall cover it too.
 const wordpressUpdateTimeout = wordpressTimeout
 
+// maxWordPressUpdateNames bounds the plugins and themes one update names
+// together, so the largest request (100 names of 100 characters) stays
+// under MaxRequestBytes.
+const maxWordPressUpdateNames = 100
+
 // wordPressUpdateStepNames is every step an update may report, in order.
 var wordPressUpdateStepNames = []string{"installed", "core", "database", "plugins", "themes", "version"}
+
+// wordPressUpdateFailedSteps is every step whose failure the broker reports.
+var wordPressUpdateFailedSteps = []string{"core", "database", "plugins", "themes"}
 
 // validUpdateWordPress checks that an update names something to update and
 // only wordpress.org folder names, each once. A name cannot start with a
@@ -51,10 +61,10 @@ func validUpdateWordPress(in UpdateWordPressInput) bool {
 	if !in.Core && len(in.Plugins) == 0 && len(in.Themes) == 0 {
 		return false
 	}
+	if len(in.Plugins)+len(in.Themes) > maxWordPressUpdateNames {
+		return false
+	}
 	for _, names := range [][]string{in.Plugins, in.Themes} {
-		if len(names) > maxWordPressListItems {
-			return false
-		}
 		seen := map[string]bool{}
 		for _, name := range names {
 			if !wpSlugPattern.MatchString(name) || seen[name] {
@@ -87,33 +97,38 @@ func wordPressUpdateSteps(in UpdateWordPressInput) []wordPressCheckStep {
 }
 
 // runWordPressUpdate runs the update's steps in order with run, as
-// readWordPressUpdates does, and stops at the first that fails.
+// readWordPressUpdates does, and stops at the first that fails. A writing
+// step that could not finish (stopped at the limit, or its unit not
+// stopped cleanly) may be half done, so it is reported by name like a
+// failed one, never as an update that did not start. Once every part is
+// updated, a version that cannot be read leaves the result's version empty
+// instead of failing the update.
 func runWordPressUpdate(in UpdateWordPressInput, run func(wordPressCheckStep) (stdout []byte, code int, stderr []byte, err error)) (UpdateWordPressResult, error) {
-	var out UpdateWordPressResult
 	for _, st := range wordPressUpdateSteps(in) {
 		stdout, code, stderr, err := run(st)
-		if err != nil {
-			return UpdateWordPressResult{}, err
-		}
-		if code != 0 {
-			if st.name == "installed" {
-				return UpdateWordPressResult{}, ErrNotWordPress
+		switch {
+		case st.name == "version":
+			version := string(bytes.TrimSpace(stdout))
+			if err != nil || code != 0 || !wpVersionPattern.MatchString(version) {
+				return UpdateWordPressResult{}, nil
 			}
+			return UpdateWordPressResult{Version: version}, nil
+		case err != nil && st.name == "installed":
+			return UpdateWordPressResult{}, err
+		case err != nil:
+			return UpdateWordPressResult{}, &WordPressUpdateError{Step: st.name, Detail: "WP-CLI was stopped before it finished, so this step may be half done"}
+		case code != 0 && st.name == "installed":
+			return UpdateWordPressResult{}, ErrNotWordPress
+		case code != 0:
 			return UpdateWordPressResult{}, &WordPressUpdateError{Step: st.name, Detail: installDetail(stderr)}
 		}
-		if st.name == "version" {
-			out.Version = string(bytes.TrimSpace(stdout))
-			if !wpVersionPattern.MatchString(out.Version) {
-				return UpdateWordPressResult{}, &WordPressUpdateError{Step: st.name, Detail: "WP-CLI did not print a WordPress version"}
-			}
-		}
 	}
-	return out, nil
+	return UpdateWordPressResult{}, nil
 }
 
 // validWordPressUpdateStep is the client's check of a failure's step.
 func validWordPressUpdateStep(step string) bool {
-	for _, name := range wordPressUpdateStepNames {
+	for _, name := range wordPressUpdateFailedSteps {
 		if step == name {
 			return true
 		}

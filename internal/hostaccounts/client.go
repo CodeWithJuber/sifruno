@@ -288,7 +288,7 @@ func (c *client) UpdateWordPress(ctx context.Context, id string, in UpdateWordPr
 	if err != nil {
 		return UpdateWordPressResult{}, err
 	}
-	if !wpVersionPattern.MatchString(out.Version) {
+	if out.Version != "" && !wpVersionPattern.MatchString(out.Version) {
 		return UpdateWordPressResult{}, ErrUnavailable
 	}
 	return out, nil

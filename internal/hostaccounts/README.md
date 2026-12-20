@@ -1371,7 +1371,8 @@ the broker does not.
   the account is busy meanwhile, so an update never runs beside an install, a
   check or another update. Its limit is the install's ten minutes.
 - `plugins` and `themes` are lists of wordpress.org folder names
-  (`^[a-z0-9][a-z0-9._-]{0,99}$`), each at most 500 long, each name once. A
+  (`^[a-z0-9][a-z0-9._-]{0,99}$`), at most 100 names together (so the largest
+  request fits in the 16 KiB request limit), each name once. A
   name cannot start with a dash, so WP-CLI never reads one as an option, and
   `--all` cannot be sent. An update that names nothing is refused.
 - Steps, each run exactly as the check runs WP-CLI (the site's LSPHP CLI, the
@@ -1381,7 +1382,10 @@ the broker does not.
   `theme update <names>`, and `core version`, whose answer is the result.
 - The first step that fails stops the update and answers 422
   `wordpress_update_failed` with the step's name and the end of WP-CLI's error
-  stream. The steps before it are done. The client accepts only a known step
+  stream. The steps before it are done. A step that WP-CLI could not finish
+  (stopped at the limit) is reported the same way, by name, because it may be
+  half done. Once every part is updated, a version that cannot be read gives
+  an empty `version`, not a failure. The client accepts only a known step
   name.
 - Nothing is journaled: WP-CLI changes only the tenant's files, with the
   tenant's rights. The `.htaccess` rules are read again afterwards, as after

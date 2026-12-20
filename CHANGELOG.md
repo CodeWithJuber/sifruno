@@ -12,6 +12,15 @@
   runs. It stops before changing anything when another program holds port
   53. DNS is opt-in: install-options records `dns=yes`, so an update from
   the panel adds nothing to a server installed without `--dns`.
+- The broker hosts an account's DNS zone in PowerDNS (#159, part 2): it
+  reads the zone, makes it for the account's own domain (SOA, the server's
+  two name servers, and A for the domain and www), replaces or removes one
+  A, AAAA, CNAME, MX or TXT record set, and removes the zone. A change
+  names the zone serial it was made from, so two edits never overwrite each
+  other unseen. The zone is refused when PowerDNS has it, or a zone around
+  or inside it, or when another account's domain is under it. The broker
+  sends the API key only while the pdns user alone listens on the API's
+  port. The panel's page for it comes next.
 - "Update all" after a WordPress update check: the panel backs the website
   up, updates every part the check listed with WP-CLI as the website's own
   user, then asks for the home page again. Nothing is updated when the

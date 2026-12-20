@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type client struct {
@@ -334,6 +336,82 @@ func (c *client) InstallPHP(ctx context.Context, in PHPInstallInput, actor strin
 	return out, err
 }
 
+// DNSZone reads the account's zone. What comes back is checked again
+// here, as the WordPress check's is.
+func (c *client) DNSZone(ctx context.Context, id string) (DNSZone, error) {
+	if !idPattern.MatchString(id) {
+		return DNSZone{}, ErrInvalid
+	}
+	var out DNSZone
+	if err := c.send(ctx, c.slow, "GET", "/v1/accounts/"+id+"/dns", nil, &out, dnsResponseBytes); err != nil {
+		return DNSZone{}, err
+	}
+	return checkedDNSZone(out, id)
+}
+
+// EnableDNS makes the account's zone with its first records.
+func (c *client) EnableDNS(ctx context.Context, id string, in EnableDNSInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || !validEnableDNS(in, actor) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "enable", in, actor)
+}
+
+// SetDNSRecords replaces one record set of the account's zone, or with no
+// values removes it. The broker checks the set against the zone's domain.
+func (c *client) SetDNSRecords(ctx context.Context, id string, in DNSRecordsInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) || !slices.Contains(dnsTypes, in.Type) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "records", in, actor)
+}
+
+// DisableDNS removes the account's zone with every record in it.
+func (c *client) DisableDNS(ctx context.Context, id string, in DisableDNSInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "disable", in, actor)
+}
+
+func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor string) (DNSZone, error) {
+	var out DNSZone
+	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/dns/"+op, struct {
+		Input any    `json:"input"`
+		Actor string `json:"actor"`
+	}{in, actor}, &out, dnsResponseBytes)
+	if err != nil {
+		return DNSZone{}, err
+	}
+	return checkedDNSZone(out, id)
+}
+
+// checkedDNSZone refuses an answer the broker would not have given: a bad
+// domain, a name outside the zone, a value past the bounds, a journal row
+// of another account.
+func checkedDNSZone(z DNSZone, id string) (DNSZone, error) {
+	if !validDomain(z.Domain) || z.RecordSets == nil || z.Recent == nil || len(z.RecordSets) > maxDNSRecordSets ||
+		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) {
+		return DNSZone{}, ErrUnavailable
+	}
+	for _, set := range z.RecordSets {
+		if _, ok := dnsAbsolute(set.Name, z.Domain); !ok || set.Type == "" || len(set.Type) > 10 || len(set.Values) == 0 || len(set.Values) > maxDNSValues {
+			return DNSZone{}, ErrUnavailable
+		}
+		for _, v := range set.Values {
+			if v == "" || len(v) > maxDNSText*2 || !utf8.ValidString(v) {
+				return DNSZone{}, ErrUnavailable
+			}
+		}
+	}
+	for _, e := range z.Recent {
+		if !e.valid() || e.AccountID != id || e.Domain != z.Domain {
+			return DNSZone{}, ErrUnavailable
+		}
+	}
+	return z, nil
+}
+
 // UpdateStatus reads the running or last update of Sifruno.
 func (c *client) UpdateStatus(ctx context.Context) (UpdateStatus, error) {
 	var out UpdateStatus
@@ -574,6 +652,12 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrDeleteBusy
 		case "domain_taken":
 			return ErrDomainTaken
+		case "dns_zone_taken":
+			return ErrDNSZoneTaken
+		case "dns_name_taken":
+			return ErrDNSNameTaken
+		case "dns_off":
+			return ErrDNSOff
 		case "delete_stopped":
 			return ErrDeleteStopped
 		case "not_found":

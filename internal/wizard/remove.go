@@ -22,6 +22,7 @@ const (
 	removeLimit   = 10 * time.Minute
 	removeReason  = "Deleted from the website's page"
 	suspendReason = "Suspended to delete it from the website's page: its processes kept running"
+	turnOffDNS    = "Turn off DNS hosting on the website's Domains and SSL tab, then delete the website again."
 )
 
 // Removal is a finished site delete. Removed names what went, in order. Kept
@@ -336,6 +337,10 @@ func (r *Runner) suspendForDelete(ctx context.Context, accountID string, revisio
 // accountNotDeleted explains the broker's answer to a delete that failed.
 func accountNotDeleted(err error) (why string, unsure bool, reason error) {
 	switch {
+	case errors.Is(err, hostaccounts.ErrDNSZoneHosted):
+		return "This server still hosts the website's DNS zone, so the hosting account was not deleted: the zone would keep answering for the domain with nothing behind it. " + turnOffDNS, false, ErrConflict
+	case errors.Is(err, hostaccounts.ErrDNSUnchecked):
+		return "The DNS server did not answer, so the panel could not check whether it still hosts the website's DNS zone, and the hosting account was not deleted. Try the delete again in a minute.", false, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "The hosting account changed or was busy, so the account service did not delete it.", false, ErrConflict
 	case errors.Is(err, hostaccounts.ErrWebRejected):

@@ -375,8 +375,10 @@ it changed.
 On a server that hosts DNS, a delete first asks PowerDNS for the account's
 zone, before anything is journaled. While PowerDNS has the zone the delete
 answers 409 `dns_zone_hosted` (`ErrDNSZoneHosted`, a conflict); when
-PowerDNS does not answer, 503 `dns_unchecked` (`ErrDNSUnchecked`). Either
-way nothing changed: the zone would outlive the account and keep answering
+PowerDNS does not answer, 503 `dns_unchecked` (`ErrDNSUnchecked`), unless
+the account has no DNS journal rows: a zone is only made after its row is
+journaled, so such an account has none, and a create's rollback still goes
+while PowerDNS is down. Either way nothing changed: the zone would outlive the account and keep answering
 for its domain. Removing the zone first lets the delete go ahead. The delete
 holds the zone lock from that question to its end, and every zone change
 takes that lock before it reads the account, so no zone is made for an

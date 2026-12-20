@@ -866,8 +866,11 @@ func (s *store) dnsJournaled(e DNSEvent, change func() error) error {
 // the delete ends: nil when the server hosts no DNS or PowerDNS has no zone
 // for the account's domain (an account's domain never changes);
 // ErrDNSZoneHosted when it has one; ErrDNSUnchecked when PowerDNS did not
-// answer. An account that cannot be read is left to the delete, which
-// refuses it with its own error.
+// answer, unless the account has no DNS journal rows: a zone is only ever
+// made after its row is journaled (dnsJournaled), so such an account has
+// none, and a create's own rollback still goes while PowerDNS is down. An
+// account that cannot be read is left to the delete, which refuses it with
+// its own error.
 func (s *store) dnsZoneGone(ctx context.Context, id string) error {
 	if s.dns == nil {
 		return nil
@@ -883,6 +886,9 @@ func (s *store) dnsZoneGone(ctx context.Context, id string) error {
 	case errors.Is(err, ErrDNSOff):
 		return nil
 	case err != nil:
+		if events, e := s.dnsEvents(id); e == nil && len(events) == 0 {
+			return nil
+		}
 		return ErrDNSUnchecked
 	case hosted:
 		return ErrDNSZoneHosted

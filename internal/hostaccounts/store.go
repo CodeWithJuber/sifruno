@@ -1098,7 +1098,7 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	if snapshotReentry(ctx, s) {
 		return Account{}, ErrConflict
 	}
-	if !idPattern.MatchString(id) || !validDelete(in, actor) {
+	if ctx == nil || !idPattern.MatchString(id) || !validDelete(in, actor) {
 		return Account{}, ErrInvalid
 	}
 	// An account whose DNS zone is still hosted stays: the zone would

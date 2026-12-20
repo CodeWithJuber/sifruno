@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -670,6 +671,56 @@ func TestDeleteRefusedWhileTheZoneIsHosted(t *testing.T) {
 	}
 	if _, err := s.delete(ctx, a.ID, del, "test operator"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A delete PowerDNS cannot answer for goes ahead when the account never
+// had a zone change journaled (as a create's rollback), since zones are made
+// journal first; with any row it is refused.
+func TestDeleteWithPowerDNSDownNeedsAnEmptyDNSJournal(t *testing.T) {
+	s, f, a := dnsStore(t)
+	f.failZone = ErrUnavailable
+	if _, err := s.delete(context.Background(), a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Undo create"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	s, f, a = dnsStore(t)
+	z := enableFixture(t, s, a)
+	if _, err := s.disableDNS(context.Background(), a.ID, DisableDNSInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	f.failZone = ErrUnavailable
+	if _, err := s.delete(context.Background(), a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}, "test operator"); !errors.Is(err, ErrDNSUnchecked) {
+		t.Fatal(err)
+	}
+	if _, err := s.delete(nil, a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}, "test operator"); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+// Both refusals reach the panel as their own answers: 409 dns_zone_hosted
+// and 503 dns_unchecked on the socket, ErrDNSZoneHosted (a conflict) and
+// ErrDNSUnchecked (unavailable) from the client.
+func TestDeleteRefusalsKeepTheirCodesThroughTheClient(t *testing.T) {
+	s, f, a := dnsStore(t)
+	enableFixture(t, s, a)
+	h := handler(s)
+	var answers []string
+	c := &client{configured: true, slow: &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		answers = append(answers, fmt.Sprintf("%d %s", w.Code, strings.TrimSpace(w.Body.String())))
+		return w.Result(), nil
+	})}}
+	remove := func() error {
+		_, err := c.Delete(context.Background(), a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}, "test operator")
+		return err
+	}
+	if err := remove(); !errors.Is(err, ErrDNSZoneHosted) || !errors.Is(err, ErrConflict) || answers[0] != `409 {"error":"dns_zone_hosted"}` {
+		t.Fatalf("%v %q", err, answers)
+	}
+	f.failZone = ErrUnavailable
+	if err := remove(); !errors.Is(err, ErrDNSUnchecked) || !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConflict) || answers[1] != `503 {"error":"dns_unchecked"}` {
+		t.Fatalf("%v %q", err, answers)
 	}
 }
 

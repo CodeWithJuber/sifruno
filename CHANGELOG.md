@@ -21,6 +21,13 @@
   or inside it, or when another account's domain is under it. The broker
   sends the API key only while the pdns user alone listens on the API's
   port. The panel's page for it comes next.
+- The broker refuses to delete an account while PowerDNS still hosts its
+  DNS zone, or when PowerDNS does not answer whether it does, so no zone
+  outlives its account and keeps answering for the domain (#159, part 3a).
+  Nothing is removed and the account is unchanged; removing the zone first
+  lets the delete go ahead. New broker error codes: `dns_zone_hosted` (409)
+  and `dns_unchecked` (503). Zone changes now wait for their turn before
+  they read the account, as the delete does.
 - "Update all" after a WordPress update check: the panel backs the website
   up, updates every part the check listed with WP-CLI as the website's own
   user, then asks for the home page again. Nothing is updated when the

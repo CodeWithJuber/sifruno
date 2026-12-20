@@ -74,6 +74,9 @@ type Options struct {
 	// website's domains point at. A website's page shows it only when it
 	// is one visitors can reach (websitePointTo).
 	ServerAddress string
+	// DNSNameservers are the two name servers a website's new DNS zone
+	// names (--dns-ns1 and --dns-ns2); see website_dns.go.
+	DNSNameservers []string
 	// PhpMyAdmin opens phpMyAdmin for a website, on phpMyAdmin's own origin
 	// (internal/phpmyadmin): never this one. Nil answers 503 on the open
 	// route.
@@ -145,6 +148,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
 	registerWebsiteWordPressUpdates(api, o)
+	registerWebsiteDNS(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
 	registerSiteBackups(api, o)
@@ -355,7 +359,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -439,6 +443,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				}
 				if allowedWordPressUpdateMutation(r) {
 					prepare = prepareWordPressUpdateJSON
+				}
+				if allowedDNSMutation(r) {
+					prepare = prepareDNSJSON
 				}
 				if allowedSFTPKeysMutation(r) {
 					prepare = prepareSFTPKeysJSON

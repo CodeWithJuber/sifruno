@@ -105,6 +105,60 @@ test("install-options records --dns as dns=yes, and an update from the panel pas
   assert.match(no.stdout, /only dns=yes is written/);
 });
 
+// --dns-ns1 and --dns-ns2 name the name servers of the zones --dns hosts.
+// The panel takes them as its own --dns-ns1 and --dns-ns2 (without them it
+// names ns1.hostlelo.com and ns2.hostlelo.com), install-options keeps them,
+// and an update from the panel passes them on.
+test("--dns-ns1 and --dns-ns2 are taken only both, with --dns, as two lowercase host names", () => {
+  const take = (...args) => sh('parse_args "$@"; echo "[$DNS_NS1] [$DNS_NS2]"', { args });
+  const ok = take("--dns", "--dns-ns1", "ns1.example.com", "--dns-ns2", "ns2.example.com");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout, "[ns1.example.com] [ns2.example.com]\n");
+  assert.equal(take("--dns").stdout, "[] []\n");
+  for (const [args, words] of [
+    [["--dns-ns1", "a.example.com", "--dns-ns2", "b.example.com"], "without --dns"],
+    [["--dns", "--dns-ns1", "a.example.com"], "Only one of --dns-ns1 and --dns-ns2"],
+    [["--dns", "--dns-ns2", "b.example.com"], "Only one of --dns-ns1 and --dns-ns2"],
+    [["--dns", "--dns-ns1", "NS1.example.com", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "ns1.example.com.", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "ns1", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a.1", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "-a.example.com", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a_b.example.com", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a.example.com --listen 0.0.0.0:80", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a.example.com", "--dns-ns2", "a.example.com"], "the same name"],
+  ]) {
+    const out = take(...args);
+    assert.equal(out.status, 1, `${args.join(" ")}: ${out.stdout}`);
+    assert.match(out.stderr, new RegExp(words), args.join(" "));
+  }
+});
+
+test("the panel's unit names the name servers only when they were given", () => {
+  const unit = (...args) => sh('parse_args "$@"; panel_unit 990 | grep "^ExecStart="', { args }).stdout;
+  assert.match(unit("--dns", "--dns-ns1", "ns1.example.com", "--dns-ns2", "ns2.example.com"), / --dns-ns1 ns1\.example\.com --dns-ns2 ns2\.example\.com\n$/);
+  assert.doesNotMatch(unit("--dns"), /--dns-ns/);
+});
+
+test("install-options keeps the name servers, and an update from the panel passes them on", () => {
+  assert.match(source, /\n    \[ -z "\$DNS_NS1" \] \|\| printf 'dns_ns1=%s\\ndns_ns2=%s\\n' "\$DNS_NS1" "\$DNS_NS2"\n/);
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-dns-ns-"));
+  try {
+    const out = spawnSync("bash", ["-c", [
+      'printf \'%s\' "$1" > "$CASE/install-options"',
+      'OPTIONS="$CASE/install-options"',
+      "INSTALL_OPTIONS=()",
+      readOptions,
+      "read_options",
+      "printf '%s\\n' \"${INSTALL_OPTIONS[*]}\"",
+    ].join("\n"), "read-options", "dns=yes\ndns_ns1=ns1.example.com\ndns_ns2=ns2.example.com\n"], { encoding: "utf8", env: { ...process.env, CASE: dir } });
+    assert.equal(out.status, 0, out.stdout);
+    assert.equal(out.stdout, "--dns --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // A stand-in `ss` that answers for port 53 and for the API port 18053.
 const ssBy = (port53, port18053) => `case "$*" in *":53"*) ${port53} ;; *":18053"*) ${port18053} ;; esac`;
 // What ss -Hltne prints: the socket owner's uid; the pdns user is 998 here.

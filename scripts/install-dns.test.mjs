@@ -63,12 +63,12 @@ test("the API key's hash goes into PowerDNS's config as it is, $ signs and all, 
 
 test("preflight refuses --dns when another program holds port 53, and lets a PowerDNS an earlier run installed keep it", () => {
   const resolved = 'printf \'%s\\n\' \'udp UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=600,fd=13))\'';
-  const refused = sh('parse_args "$@"; preflight_dns; echo "REFUSALS=$REFUSALS"', { args: ["--dns"], ss: resolved });
+  const refused = sh('parse_args "$@"; preflight_dns; echo "REFUSALS=$REFUSALS"', { args: ["--dns"], ss: `case "$*" in *":53"*) ${resolved} ;; esac` });
   assert.match(refused.stdout, /^REFUSALS=1$/m);
   assert.match(refused.stderr, /^REFUSED: Another program listens on port 53: udp 127\.0\.0\.53%lo:53 users:\(\("systemd-resolve".*\.$/m);
   assert.match(refused.stderr, /DNSStubListener=no/);
-  const pdns = 'printf \'%s\\n\' \'udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("pdns_server",pid=700,fd=5))\'';
-  const ok = sh('parse_args "$@"; preflight_dns; echo "REFUSALS=$REFUSALS"', { args: ["--dns"], ss: pdns });
+  const pdns = 'printf \'%s\\n\' \'udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("pdns_server",pid=700,fd=5)) uid:998 ino:40 sk:1 cgroup:/ <->\'';
+  const ok = sh('id() { [ "$*" = "-u pdns" ] && echo 998; }; parse_args "$@"; preflight_dns; echo "REFUSALS=$REFUSALS"', { args: ["--dns"], ss: `case "$*" in *":53"*) ${pdns} ;; esac` });
   assert.equal(ok.stdout, "ok: port 53 is free for PowerDNS\nREFUSALS=0\n");
   const off = sh('parse_args "$@"; preflight_dns; echo "REFUSALS=$REFUSALS"', { ss: resolved });
   assert.equal(off.stdout, "DNS hosting: not installed (it needs --dns)\nREFUSALS=0\n");
@@ -103,4 +103,76 @@ test("install-options records --dns as dns=yes, and an update from the panel pas
   const no = read("dns=no\n");
   assert.equal(no.status, 1);
   assert.match(no.stdout, /only dns=yes is written/);
+});
+
+// A stand-in `ss` that answers for port 53 and for the API port 18053.
+const ssBy = (port53, port18053) => `case "$*" in *":53"*) ${port53} ;; *":18053"*) ${port18053} ;; esac`;
+// What ss -Hltne prints: the socket owner's uid; the pdns user is 998 here.
+const squatter = 'printf \'%s\\n\' \'LISTEN 0 5 127.0.0.1:18053 0.0.0.0:* uid:1000 ino:41 sk:3 cgroup:/ <->\'';
+const pdnsApi = 'printf \'%s\\n\' \'LISTEN 0 10 127.0.0.1:18053 0.0.0.0:* uid:998 ino:42 sk:2 cgroup:/ <->\'';
+const pdnsUser = 'id() { [ "$*" = "-u pdns" ] && echo 998; }; ';
+
+test("preflight refuses --dns when another program already listens on PowerDNS's API port", () => {
+  const out = sh('parse_args "$@"; preflight_dns; echo "REFUSALS=$REFUSALS"', { args: ["--dns"], ss: ssBy(":", squatter) });
+  assert.match(out.stdout, /^REFUSALS=1$/m);
+  assert.match(out.stderr, /^REFUSED: Another program listens on PowerDNS's API port 18053: 127\.0\.0\.1:18053 uid:1000\.$/m);
+});
+
+test("the API key is sent only while pdns_server alone listens on the API port", () => {
+  // curl stands in as a marker: it must not run unless pdns_server owns the port.
+  const probe = pdnsUser + 'curl() { echo CURL-RAN; cat >/dev/null; }; if pdns_api_answers 2>/dev/null; then echo ANSWERED; else echo "rc=$?"; fi';
+  const none = sh(probe, { ss: ssBy(":", ":") });
+  assert.equal(none.stdout, "rc=1\n", "nobody listens yet: no key sent");
+  const squat = sh(pdnsUser + 'curl() { echo CURL-RAN; }; pdns_api_answers', { ss: ssBy(":", `${squatter}; ${pdnsApi}`) });
+  assert.equal(squat.status, 1);
+  assert.equal(squat.stdout, "", "a second listener beside pdns_server: no key sent");
+  assert.match(squat.stderr, /so the key was not sent/);
+  const own = sh(probe, { ss: ssBy(":", pdnsApi) });
+  assert.equal(own.stdout, "CURL-RAN\nANSWERED\n");
+});
+
+// step_pdns_key on a copy of the installer whose key paths are in the
+// case's folder, with stand-ins: `pdnsutil` hashes what it reads on stdin
+// and records its arguments, `setsid -w` runs it, and `install` leaves out
+// the owner, which only root may set.
+test("the API key and its hash are made once, as a matching pair, and the key is never a command argument", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-dns-key-"));
+  try {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "pdnsutil"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${dir}/pdnsutil-args'\nread -r k\nprintf '$scrypt$ln=10,p=1,r=8$%s\\n' "$(printf '%s' "$k" | od -An -tx1 | tr -d ' \\n')"\n`);
+    writeFileSync(join(bin, "setsid"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${dir}/setsid-args'\n[ "$1" = -w ] && shift\nexec "$@"\n`);
+    chmodSync(join(bin, "pdnsutil"), 0o755);
+    chmodSync(join(bin, "setsid"), 0o755);
+    const copy = join(dir, "install.sh");
+    writeFileSync(copy, source
+      .replace("readonly PDNS_KEY=/etc/sifruno/pdns-api.key", `readonly PDNS_KEY='${dir}/pdns-api.key'`)
+      .replace("readonly PDNS_KEY_HASH=/etc/sifruno/pdns-api.hash", `readonly PDNS_KEY_HASH='${dir}/pdns-api.hash'`));
+    const once = [
+      'source "$1"',
+      "relabel() { :; }",
+      'install() { while [ "$1" = -o ] || [ "$1" = -g ]; do shift 2; done; command install "$@"; }',
+      'step_pdns_key; echo "changes=${#CHANGES[@]}"',
+    ].join("\n");
+    const run = () => spawnSync("bash", ["-c", once, "pdns-key", copy], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" },
+    });
+    const first = run();
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(first.stdout, /changes=1\n$/);
+    const key = readFileSync(join(dir, "pdns-api.key"), "utf8").trim();
+    const hash = readFileSync(join(dir, "pdns-api.hash"), "utf8").trim();
+    assert.match(key, /^[A-Za-z0-9]{40}$/);
+    assert.equal(hash, `$scrypt$ln=10,p=1,r=8$${Buffer.from(key).toString("hex")}`, "the hash is of the saved key");
+    assert.equal(readFileSync(join(dir, "pdnsutil-args"), "utf8"), "hash-password\n", "pdnsutil got the key on stdin, not as an argument");
+    assert.equal(readFileSync(join(dir, "setsid-args"), "utf8"), "-w pdnsutil hash-password\n", "pdnsutil runs without a terminal");
+    const second = run();
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stdout, /changes=0\n$/);
+    assert.equal(readFileSync(join(dir, "pdns-api.key"), "utf8").trim(), key, "a second run keeps the key");
+    assert.equal(readFileSync(join(dir, "pdnsutil-args"), "utf8"), "hash-password\n", "and does not hash again");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

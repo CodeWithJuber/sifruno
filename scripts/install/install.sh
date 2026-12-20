@@ -697,14 +697,27 @@ preflight_firewall() {
 
 # preflight_dns refuses a server where another program already listens on
 # port 53, such as systemd-resolved's stub or dnsmasq: PowerDNS could not
-# start there. A PowerDNS an earlier run installed may hold it.
+# start there. A PowerDNS an earlier run installed may hold it: sockets the
+# pdns user owns are its.
 preflight_dns() {
-  local holders
+  local holders uid
   if [ "$DNS" = no ]; then
     echo "DNS hosting: not installed (it needs --dns)"
     return 0
   fi
-  holders="$(ss -Hlnptu 'sport = :53' 2>/dev/null | grep -v '"pdns_server"' || true)"
+  if ! command -v ss >/dev/null; then
+    refuse "ss is missing, so the installer cannot tell whether port 53 is free." \
+      "PowerDNS needs port 53, and its API port must be its own; ss (from iproute) shows who listens on them." \
+      "Run dnf install iproute, then run this again; or leave out --dns."
+    return 0
+  fi
+  uid="$(id -u pdns 2>/dev/null)" || uid=none
+  holders="$(ss -Hlnptue 'sport = :53' 2>/dev/null | grep -v " uid:$uid " || true)"
+  if [ -n "$(pdns_api_squatters)" ]; then
+    refuse "Another program listens on PowerDNS's API port ${PDNS_API_LISTEN##*:}: $(pdns_api_squatters | awk '{print $4, $6}' | paste -sd ';' -)." \
+      "The installer and the broker send PowerDNS's API key to that port, so it must be PowerDNS's alone." \
+      "Stop that program or move it to another port, then run this again; or leave out --dns."
+  fi
   if [ -n "$holders" ]; then
     refuse "Another program listens on port 53: $(printf '%s\n' "$holders" | awk '{print $1, $5, $7}' | paste -sd ';' -)." \
       "PowerDNS answers DNS on port 53 on every address, and only one program can hold that port." \
@@ -855,9 +868,10 @@ REPO
 }
 
 # PowerDNS's repository for Authoritative 5.1, as its el-auth-51.repo file
-# has it (repo.powerdns.com), with its key saved beside LiteSpeed's.
-# includepkg keeps the repository to PowerDNS's own packages; EPEL, added
-# above, has what they need besides.
+# has it (repo.powerdns.com), with its key saved beside LiteSpeed's, and one
+# fix: that file says includepkg, which dnf ignores, so here it is
+# includepkgs, which keeps the repository to PowerDNS's own packages. EPEL,
+# added above, has what they need besides.
 pdns_repository() {
   [ ! -f "$PDNS_REPO" ] || return 0
   curl -fsS -o "$PDNS_GPG_KEY" https://repo.powerdns.com/FD380FBB-pub.asc
@@ -870,7 +884,7 @@ gpgcheck=1
 enabled=1
 priority=90
 module_hotfixes=1
-includepkg=pdns*
+includepkgs=pdns*
 REPO
   changed "PowerDNS repository added"
 }
@@ -1862,15 +1876,17 @@ SQL
 # scrypt hash, which is all PowerDNS's config holds. The hash is kept too,
 # as pdnsutil salts it afresh each time and a new one would rewrite the
 # config and restart PowerDNS on every run. The key reaches pdnsutil on
-# stdin only, never as a command argument.
+# stdin only, never as a command argument. pdnsutil reads from the terminal
+# when the session has one, as an admin's SSH session does, so setsid runs
+# it without one and it reads stdin instead.
 step_pdns_key() {
   local key hash
   if [ -s "$PDNS_KEY" ] && [ -s "$PDNS_KEY_HASH" ]; then
     stat -c 'PowerDNS API key file: %U %a %n' "$PDNS_KEY"
     return 0
   fi
-  key="$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n' | head -c 40)"
-  hash="$(printf '%s\n' "$key" | pdnsutil hash-password)" || hash=""
+  key="$(head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | head -c 40)"
+  hash="$(printf '%s\n' "$key" | setsid -w pdnsutil hash-password)" || hash=""
   [[ "$hash" =~ ^\$scrypt\$[^[:space:]]+$ ]] || die "pdnsutil hash-password did not give a scrypt hash for PowerDNS's API key." \
     "PowerDNS's config holds only the hash of its API key, which pdnsutil makes." \
     "Run pdnsutil hash-password by hand to see its message, put the cause right, then run this again."
@@ -1907,9 +1923,25 @@ CONF
   printf 'api-key=%s\n' "$1"
 }
 
-# pdns_api_answers: whether PowerDNS's API takes the saved key. curl reads
-# the header from stdin, so the key is never a command argument.
+# pdns_api_squatters: the TCP listeners on PowerDNS's API port whose socket
+# the pdns user does not own (all of them while there is no pdns user). Any
+# local user may listen on a port above 1024, and one that got there first
+# would be handed the key. ss -e gives each socket's owner from the kernel,
+# which ss -p's process names need more privilege to see.
+pdns_api_squatters() {
+  local uid
+  uid="$(id -u pdns 2>/dev/null)" || uid=none
+  ss -Hltne "sport = :${PDNS_API_LISTEN##*:}" 2>/dev/null | grep -v " uid:$uid " || true
+}
+
+# pdns_api_answers: whether PowerDNS's API takes the saved key. It sends the
+# key only once the pdns user, and nobody else, listens on the API port.
+# curl reads the header from stdin, so the key is never a command argument.
 pdns_api_answers() {
+  ss -Hltne "sport = :${PDNS_API_LISTEN##*:}" 2>/dev/null | grep -q " uid:$(id -u pdns) " || return 1
+  [ -z "$(pdns_api_squatters)" ] || die "Another program listens on PowerDNS's API port ${PDNS_API_LISTEN##*:}: $(pdns_api_squatters | awk '{print $4, $6}' | paste -sd ';' -)." \
+    "The installer sends PowerDNS's API key there only while the pdns user alone holds the port, so the key was not sent." \
+    "Stop that program, then run this again."
   printf 'header = "X-API-Key: %s"\n' "$(cat "$PDNS_KEY")" |
     curl -fsS -o /dev/null -K - "http://$PDNS_API_LISTEN/api/v1/servers/localhost" 2>/dev/null
 }
@@ -1926,14 +1958,21 @@ step_pdns() {
     else
       PDNS_CHANGE=created
     fi
-    put_file root pdns 0640 "$conf" "$PDNS_CONF" || true
+    if ! put_file root pdns 0640 "$conf" "$PDNS_CONF"; then :; fi
+    [ "$(cat "$PDNS_CONF")" = "$(cat "$conf")" ] || die "The installer could not write $PDNS_CONF." \
+      "Copying its new config into place failed (the message is above)." \
+      "Check that /etc/pdns exists and the disk has room, then run this again."
     relabel "$PDNS_CONF"
   fi
   rm -f -- "$conf"
   if ! runuser -u pdns -- /usr/sbin/pdns_server --config=check; then
-    [ -z "$PDNS_BACKUP" ] || cp -a -- "$PDNS_BACKUP" "$PDNS_CONF"
+    if [ -n "$PDNS_BACKUP" ]; then
+      cp -a -- "$PDNS_BACKUP" "$PDNS_CONF"
+    elif [ "$PDNS_CHANGE" = created ]; then
+      rm -f -- "$PDNS_CONF"
+    fi
     die "PowerDNS refused the config the installer wrote to $PDNS_CONF." \
-      "pdns_server --config=check failed (its message is above)${PDNS_BACKUP:+, so the earlier file was put back}." \
+      "pdns_server --config=check failed (its message is above), so the installer put back what was there before." \
       "Put right what it reports (dnf reinstall ${PDNS_PACKAGES[*]} if a backend is missing), then run this again."
   fi
   # PowerDNS reads its config at start only.

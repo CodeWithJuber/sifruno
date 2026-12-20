@@ -250,6 +250,11 @@ parse_args() {
       --dns) DNS=yes; shift ;;
       --dns-ns1 | --dns-ns2)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
+        # An empty value (an unset variable, say) would silently mean the
+        # panel's default name servers.
+        [ -n "$2" ] || die "$1 was given with no name." \
+          "It names one of the two name servers of the DNS zones this server hosts; an empty one would leave the panel's defaults, ns1.hostlelo.com and ns2.hostlelo.com." \
+          "Give both names, such as --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com, or leave both options out."
         if [ "$1" = --dns-ns1 ]; then DNS_NS1="$2"; else DNS_NS2="$2"; fi
         shift 2
         ;;
@@ -2359,6 +2364,18 @@ write_unit() { # write_unit NAME CONTENT
   UNITS_WRITTEN=yes
 }
 
+# install_options_text prints install-options' text for this run.
+install_options_text() {
+  echo "# Written by Sifruno's install.sh: the options of its last run. An update"
+  echo "# from the panel runs the next release's install.sh with the same ones."
+  [ -z "$PANEL_HOST" ] || printf 'panel_host=%s\n' "$PANEL_HOST"
+  [ -z "$ACME_EMAIL" ] || printf 'acme_email=%s\n' "$ACME_EMAIL"
+  [ "$PUBLIC_IP_FROM" != option ] || printf 'public_ip=%s\n' "$PUBLIC_IP"
+  [ "$FIREWALL" = yes ] || echo "firewall=no"
+  [ "$DNS" = no ] || echo "dns=yes"
+  [ -z "$DNS_NS1" ] || printf 'dns_ns1=%s\ndns_ns2=%s\n' "$DNS_NS1" "$DNS_NS2"
+}
+
 # write_install_options records the options this run was given, one
 # key=value line each, root's and 0600: an update from the panel
 # (sifruno-update) runs the next release's install.sh with the same ones, so
@@ -2367,16 +2384,7 @@ write_unit() { # write_unit NAME CONTENT
 # the address again.
 write_install_options() {
   local path="$INSTALL_OPTIONS"
-  {
-    echo "# Written by Sifruno's install.sh: the options of its last run. An update"
-    echo "# from the panel runs the next release's install.sh with the same ones."
-    [ -z "$PANEL_HOST" ] || printf 'panel_host=%s\n' "$PANEL_HOST"
-    [ -z "$ACME_EMAIL" ] || printf 'acme_email=%s\n' "$ACME_EMAIL"
-    [ "$PUBLIC_IP_FROM" != option ] || printf 'public_ip=%s\n' "$PUBLIC_IP"
-    [ "$FIREWALL" = yes ] || echo "firewall=no"
-    [ "$DNS" = no ] || echo "dns=yes"
-    [ -z "$DNS_NS1" ] || printf 'dns_ns1=%s\ndns_ns2=%s\n' "$DNS_NS1" "$DNS_NS2"
-  } > "$path.new"
+  install_options_text > "$path.new"
   chmod 0600 "$path.new"
   if cmp -s "$path.new" "$path" && [ "$(stat -c '%U:%G %a' "$path")" = "root:root 600" ]; then
     rm -f -- "$path.new"

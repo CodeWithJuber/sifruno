@@ -79,7 +79,8 @@ test("the plan has PowerDNS's steps only with --dns", () => {
 });
 
 test("install-options records --dns as dns=yes, and an update from the panel passes it on and refuses any other value", () => {
-  assert.match(source, /\n    \[ "\$DNS" = no \] \|\| echo "dns=yes"\n/);
+  assert.match(sh('parse_args "$@"; install_options_text', { args: ["--dns"] }).stdout, /\ndns=yes\n$/);
+  assert.doesNotMatch(sh("parse_args; install_options_text").stdout, /dns/);
   // sifruno-update's read_options alone: install.sh has a readonly
   // INSTALL_OPTIONS of its own (the file's path).
   const read = (text) => {
@@ -127,6 +128,8 @@ test("--dns-ns1 and --dns-ns2 are taken only both, with --dns, as two lowercase 
     [["--dns", "--dns-ns1", "a_b.example.com", "--dns-ns2", "b.example.com"], "not a name server host name"],
     [["--dns", "--dns-ns1", "a.example.com --listen 0.0.0.0:80", "--dns-ns2", "b.example.com"], "not a name server host name"],
     [["--dns", "--dns-ns1", "a.example.com", "--dns-ns2", "a.example.com"], "the same name"],
+    [["--dns", "--dns-ns1", "", "--dns-ns2", ""], "--dns-ns1 was given with no name"],
+    [["--dns-ns2", ""], "--dns-ns2 was given with no name"],
   ]) {
     const out = take(...args);
     assert.equal(out.status, 1, `${args.join(" ")}: ${out.stdout}`);
@@ -141,7 +144,10 @@ test("the panel's unit names the name servers only when they were given", () => 
 });
 
 test("install-options keeps the name servers, and an update from the panel passes them on", () => {
-  assert.match(source, /\n    \[ -z "\$DNS_NS1" \] \|\| printf 'dns_ns1=%s\\ndns_ns2=%s\\n' "\$DNS_NS1" "\$DNS_NS2"\n/);
+  // The text install.sh writes, read back as sifruno-update reads it.
+  const written = sh('parse_args "$@"; install_options_text', { args: ["--dns", "--dns-ns1", "ns1.example.com", "--dns-ns2", "ns2.example.com"] });
+  assert.equal(written.status, 0, written.stderr);
+  assert.match(written.stdout, /\ndns=yes\ndns_ns1=ns1\.example\.com\ndns_ns2=ns2\.example\.com\n$/);
   const dir = mkdtempSync(join(tmpdir(), "sifruno-dns-ns-"));
   try {
     const out = spawnSync("bash", ["-c", [
@@ -151,7 +157,7 @@ test("install-options keeps the name servers, and an update from the panel passe
       readOptions,
       "read_options",
       "printf '%s\\n' \"${INSTALL_OPTIONS[*]}\"",
-    ].join("\n"), "read-options", "dns=yes\ndns_ns1=ns1.example.com\ndns_ns2=ns2.example.com\n"], { encoding: "utf8", env: { ...process.env, CASE: dir } });
+    ].join("\n"), "read-options", written.stdout], { encoding: "utf8", env: { ...process.env, CASE: dir } });
     assert.equal(out.status, 0, out.stdout);
     assert.equal(out.stdout, "--dns --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com\n");
   } finally {

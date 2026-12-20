@@ -485,13 +485,18 @@ func validEnableDNS(in EnableDNSInput, actor string) bool {
 	if in.ExpectedRevision == 0 || !validText(actor, 120) || len(in.Nameservers) != 2 || in.Nameservers[0] == in.Nameservers[1] {
 		return false
 	}
-	for _, ns := range in.Nameservers {
-		if !validDNSHost(ns) {
-			return false
-		}
-	}
-	ip, err := netip.ParseAddr(in.Address)
-	return err == nil && ip.Is4() && ip.String() == in.Address && ip.IsGlobalUnicast() && !ip.IsPrivate() &&
+	return ValidDNSNameserver(in.Nameservers[0]) && ValidDNSNameserver(in.Nameservers[1]) && ValidDNSZoneAddress(in.Address)
+}
+
+// ValidDNSNameserver is whether EnableDNS takes h as one of the zone's name
+// servers. The panel asks it before it offers to turn DNS hosting on.
+func ValidDNSNameserver(h string) bool { return validDNSHost(h) }
+
+// ValidDNSZoneAddress is whether EnableDNS takes address for the zone's A
+// records: a public IPv4 address written as Go writes it.
+func ValidDNSZoneAddress(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	return err == nil && ip.Is4() && ip.String() == address && ip.IsGlobalUnicast() && !ip.IsPrivate() &&
 		!slices.ContainsFunc(nonPublicIPv4, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 

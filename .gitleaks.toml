@@ -31,6 +31,9 @@ regexes = [
   # The fake WHM SSH key ID in internal/whmsource/whmsource_test.go: the hex
   # digits 0 to f, twice.
   '''0123456789abcdef0123456789abcdef''',
+  # The second made-up API token ID in internal/operator/website_login_test.go:
+  # the hex digits f to 0, twice.
+  '''fedcba9876543210fedcba9876543210''',
   # Made-up PEM text in the migration tests (internal/whmsource/whmtest,
   # internal/cpsource): a private key block with a body of at most 16
   # characters, which no real key has.

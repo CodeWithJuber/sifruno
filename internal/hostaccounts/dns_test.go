@@ -465,7 +465,7 @@ func TestDNSNeverAnswersForAnotherAccountsNames(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"@", "www", "blog", "*.blog", "shopx"} {
+	for _, name := range []string{"@", "www", "blog", "*.blog", "shopx", "*.www"} {
 		in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: name, Type: "A", TTL: 300, Values: []string{"192.0.2.1"}}
 		var err error
 		if z, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); err != nil {
@@ -476,7 +476,7 @@ func TestDNSNeverAnswersForAnotherAccountsNames(t *testing.T) {
 	if _, err := s.setDNSRecords(ctx, a.ID, del, "test operator"); err != nil {
 		t.Fatalf("removing a set refused: %v", err)
 	}
-	if f.patches != 6 {
+	if f.patches != 7 {
 		t.Fatalf("%d patches", f.patches)
 	}
 }
@@ -504,32 +504,56 @@ func TestDNSZoneSizeIsBounded(t *testing.T) {
 	ctx := context.Background()
 	s, _, a := dnsStore(t)
 	z := enableFixture(t, s, a)
-	big := strings.Repeat("k", maxDNSText)
-	var err error
+	// Worst case: long names, and text of the characters JSON escapes.
+	text := strings.Repeat(`<"&\`, maxDNSText/4)
+	label := strings.Repeat("n", 60)
 	refused := false
-	for i := 0; i < 60; i++ {
-		in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: fmt.Sprintf("t%d", i), Type: "TXT", TTL: 300, Values: []string{big, big + "x", big + "y"}}
+	for i := 0; i < maxDNSRecordSets && !refused; i++ {
+		name := fmt.Sprintf("%s.%s.%s.t%d", label, label, label, i)
+		in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: name, Type: "TXT", TTL: 300, Values: []string{text[:1000] + fmt.Sprint(i)}}
 		next, err := s.setDNSRecords(ctx, a.ID, in, "test operator")
-		if errors.Is(err, ErrInvalid) {
+		switch {
+		case errors.Is(err, ErrInvalid):
 			refused = true
-			break
-		}
-		if err != nil {
+		case err != nil:
 			t.Fatal(err)
+		default:
+			z = next
 		}
-		z = next
 	}
 	if !refused {
-		t.Fatal("a zone grew past maxDNSZoneBytes")
+		t.Fatal("a zone grew past maxDNSZoneJSON")
 	}
-	raw, err := json.Marshal(z)
-	if err != nil || len(raw) > dnsResponseBytes {
-		t.Fatalf("the fullest zone is %d bytes, over the client's bound", len(raw))
+	// Fill the recent journal with rows of a full request's worth of values.
+	for i := 0; i < recentDNSEvents; i++ {
+		e := DNSEvent{AccountID: a.ID, Domain: a.Domain, Action: "set", Name: "big", Type: "TXT", Values: []string{text, text, text, text}, Actor: "test operator"}
+		if err := s.appendDNSEvent(e); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Replacing a set with a smaller one still fits.
-	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "t0", Type: "TXT", TTL: 300, Values: []string{"small"}}
+	full, err := s.dnsZone(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var size dnsByteCount
+	if err = encodeDNS(&size, full); err != nil || int(size) > dnsResponseBytes {
+		t.Fatalf("the fullest answer is %d bytes, over the client's %d", size, dnsResponseBytes)
+	}
+	t.Logf("fullest answer: %d bytes of %d, %d record sets", size, dnsResponseBytes, len(full.RecordSets))
+	// A smaller set in place of one still fits.
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "@", Type: "A", TTL: 300, Values: []string{"203.0.113.11"}}
 	if _, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDNSAnswersEscapeOnlyWhatJSONNeeds(t *testing.T) {
+	var b strings.Builder
+	if err := encodeDNS(&b, DNSRecordSet{Name: "@", Type: "TXT", TTL: 60, Values: []string{`<&>"\`}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), `"<&>\"\\"`) {
+		t.Fatal(b.String())
 	}
 }
 
@@ -590,5 +614,24 @@ func TestDNSJournalIsBoundedPerAccount(t *testing.T) {
 	})
 	if err != nil || kept != maxDNSEvents {
 		t.Fatalf("%d rows kept", kept)
+	}
+}
+
+func TestDNSNameAboveTheZoneTakesNothing(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := dnsStore(t) // fixture.test, an account above this one's domain
+	sub, err := s.create(ctx, CreateInput{Username: "subacct", Domain: "a.fixture.test", Reason: "Synthetic"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := s.enableDNS(ctx, sub.ID, EnableDNSInput{ExpectedRevision: sub.Revision, Nameservers: testNameservers, Address: "203.0.113.10"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"@", "www", "*", "mail"} {
+		in := DNSRecordsInput{ExpectedRevision: sub.Revision, ExpectedSerial: z.Serial, Name: name, Type: "A", TTL: 300, Values: []string{"192.0.2.7"}}
+		if z, err = s.setDNSRecords(ctx, sub.ID, in, "test operator"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }

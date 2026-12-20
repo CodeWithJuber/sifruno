@@ -409,7 +409,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				writeError(w, err)
 				return
 			}
-			json.NewEncoder(w).Encode(zone)
+			encodeDNS(w, zone)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/enable"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/enable")
 			var in struct {
@@ -425,7 +425,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				writeError(w, err)
 				return
 			}
-			json.NewEncoder(w).Encode(zone)
+			encodeDNS(w, zone)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/records"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/records")
 			var in struct {
@@ -441,7 +441,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				writeError(w, err)
 				return
 			}
-			json.NewEncoder(w).Encode(zone)
+			encodeDNS(w, zone)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/disable"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/disable")
 			var in struct {
@@ -457,7 +457,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				writeError(w, err)
 				return
 			}
-			json.NewEncoder(w).Encode(zone)
+			encodeDNS(w, zone)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/wordpress-updates"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/wordpress-updates")
 			if !idPattern.MatchString(id) {

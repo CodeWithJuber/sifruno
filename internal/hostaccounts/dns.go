@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -45,11 +46,12 @@ const (
 	maxDNSValues     = 100
 	// maxDNSText is a TXT value's longest text: a 4096-bit DKIM key fits.
 	maxDNSText = 4000
-	// maxDNSZoneBytes bounds what one zone holds, every record's content
-	// together, so a zone always reads back whole (dnsResponseBytes).
-	maxDNSZoneBytes = 128 << 10
-	// dnsResponseBytes is the client's bound on one answer: a full zone,
-	// its JSON quoting doubled, and recentDNSEvents rows of a full request.
+	// maxDNSZoneJSON bounds one zone's record sets as the broker answers
+	// them (encodeDNS), so a zone always reads back whole.
+	maxDNSZoneJSON = 512 << 10
+	// dnsResponseBytes is the client's bound on one answer: a full zone and
+	// recentDNSEvents rows, each at most twice a request (encodeDNS escapes
+	// only quotes, backslashes and control characters).
 	dnsResponseBytes = 1 << 20
 	// maxDNSEvents bounds each account's journal; its oldest rows go first.
 	maxDNSEvents    = 50
@@ -607,10 +609,15 @@ func dnsUnder(name, base string) bool {
 // base is at or above it (a wildcard answers for names without records of
 // their own). A zone made after such an account exists never reaches here
 // (dnsZoneTaken); one made before it does.
-func dnsNameTakenByOther(abs string, items []record, accountID string) bool {
+func dnsNameTakenByOther(abs, domain string, items []record, accountID string) bool {
 	name := strings.TrimSuffix(abs, ".")
 	base, wildcard := strings.CutPrefix(name, "*.")
 	return slices.ContainsFunc(otherAccountNames(items, accountID), func(n string) bool {
+		// A name above the zone (example.com over this a.example.com) owns
+		// nothing the zone's own names could take.
+		if n != domain && dnsUnder(domain, n) {
+			return false
+		}
 		return dnsUnder(name, n) || wildcard && dnsUnder(n, base)
 	})
 }
@@ -740,7 +747,7 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 		return DNSZone{}, ErrInvalid
 	}
 	// Removing a set never takes a name from anyone; setting one may.
-	if set.ChangeType == "REPLACE" && dnsNameTakenByOther(set.Name, items, id) {
+	if set.ChangeType == "REPLACE" && dnsNameTakenByOther(set.Name, domain, items, id) {
 		return DNSZone{}, ErrDNSZoneTaken
 	}
 	s.dnsMu.Lock()
@@ -754,7 +761,7 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	if dnsNameConflict(z, set) {
 		return DNSZone{}, ErrDNSNameTaken
 	}
-	if set.ChangeType == "REPLACE" && !dnsZoneFits(z, set) {
+	if set.ChangeType == "REPLACE" && !dnsZoneFits(z, set, domain) {
 		return DNSZone{}, ErrInvalid
 	}
 	event := DNSEvent{AccountID: id, Domain: domain, Action: "set", Name: in.Name, Type: in.Type, Values: slices.Clone(in.Values), Actor: actor}
@@ -764,24 +771,34 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	return s.readDNSZone(work, r)
 }
 
-// dnsZoneFits says whether z holds at most maxDNSRecordSets sets and
-// maxDNSZoneBytes of content once set replaces the set of its name and
-// type.
-func dnsZoneFits(z pdnsZone, set pdnsRRSet) bool {
-	sets, size := 1, 0
-	for _, r := range set.Records {
-		size += len(r.Content)
-	}
+// dnsZoneFits says whether z holds at most maxDNSRecordSets sets, and
+// its sets encode in at most maxDNSZoneJSON, once set replaces the set of
+// its name and type.
+func dnsZoneFits(z pdnsZone, set pdnsRRSet, domain string) bool {
+	after := pdnsZone{Name: z.Name, RRSets: []pdnsRRSet{set}}
 	for _, other := range z.RRSets {
-		if other.Name == set.Name && other.Type == set.Type {
-			continue
-		}
-		sets++
-		for _, r := range other.Records {
-			size += len(r.Content)
+		if other.Name != set.Name || other.Type != set.Type {
+			after.RRSets = append(after.RRSets, other)
 		}
 	}
-	return sets <= maxDNSRecordSets && size <= maxDNSZoneBytes
+	var size dnsByteCount
+	return len(after.RRSets) <= maxDNSRecordSets && encodeDNS(&size, dnsRecordSets(after, domain)) == nil && size <= maxDNSZoneJSON
+}
+
+type dnsByteCount int
+
+func (c *dnsByteCount) Write(p []byte) (int, error) {
+	*c += dnsByteCount(len(p))
+	return len(p), nil
+}
+
+// encodeDNS writes a DNS answer as JSON with only the escapes JSON needs:
+// the default's \u003c for <, > and & would make TXT text up to six times
+// its size, past what dnsZoneFits and the client allow.
+func encodeDNS(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
 }
 
 // disableDNS removes the account's zone. A suspended account's may go

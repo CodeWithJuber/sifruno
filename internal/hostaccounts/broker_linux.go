@@ -196,6 +196,9 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// Updates: the broker starts the installer's updater for one release in
 	// a transient unit and reads its state (update.go); it waits on nothing.
 	s.update = newLinuxUpdater()
+	// DNS zones: PowerDNS's API on loopback, with the installer's key
+	// (dns.go); without --dns there is no key and zones answer off.
+	s.dns = newLinuxDNS()
 	// "Always use HTTPS" stops at a certificate's NotAfter: with the web
 	// operation on, the expiry loop renders the config again then
 	// (https_expiry.go). Every journaled change wakes it from here on; it

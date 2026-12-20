@@ -266,6 +266,11 @@ type store struct {
 	// always sets it). updateRun lets one start run at a time, outside mu.
 	update    updateSystem
 	updateRun sync.Mutex
+	// dns is PowerDNS's API (dns.go; nil: off; the broker always sets it).
+	// dnsMu lets one zone change run at a time, outside mu, so its checks
+	// hold until PowerDNS has made it.
+	dns   dnsSystem
+	dnsMu sync.Mutex
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool

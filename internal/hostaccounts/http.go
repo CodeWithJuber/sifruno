@@ -397,6 +397,67 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns"):
+			// The account's zone (dns.go): PowerDNS's answer, typed.
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns")
+			if !idPattern.MatchString(id) || r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			zone, err := s.dnsZone(ctx, id)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(zone)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/enable"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/enable")
+			var in struct {
+				Input EnableDNSInput `json:"input"`
+				Actor string         `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "nameservers", "address"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			zone, err := s.enableDNS(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(zone)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/records"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/records")
+			var in struct {
+				Input DNSRecordsInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			zone, err := s.setDNSRecords(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(zone)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/disable"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/disable")
+			var in struct {
+				Input DisableDNSInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "expected_serial"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			zone, err := s.disableDNS(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(zone)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/wordpress-updates"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/wordpress-updates")
 			if !idPattern.MatchString(id) {
@@ -852,6 +913,12 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "delete_busy", 409
 	case errors.Is(err, ErrDomainTaken):
 		code, status = "domain_taken", 409
+	case errors.Is(err, ErrDNSZoneTaken):
+		code, status = "dns_zone_taken", 409
+	case errors.Is(err, ErrDNSNameTaken):
+		code, status = "dns_name_taken", 409
+	case errors.Is(err, ErrDNSOff):
+		code, status = "dns_off", 409
 	case errors.Is(err, ErrConflict):
 		code, status = "conflict", 409
 	case errors.Is(err, ErrNotFound):

@@ -273,6 +273,27 @@ func (c *client) WordPressUpdates(ctx context.Context, id string, in WordPressUp
 	return out, nil
 }
 
+// UpdateWordPress asks the broker to update the parts named in the
+// account's live WordPress site. The input is checked here too, so a bad
+// name never reaches the broker.
+func (c *client) UpdateWordPress(ctx context.Context, id string, in UpdateWordPressInput, actor string) (UpdateWordPressResult, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || !validText(actor, 120) || !validUpdateWordPress(in) {
+		return UpdateWordPressResult{}, ErrInvalid
+	}
+	var out UpdateWordPressResult
+	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/wordpress-update", struct {
+		Input UpdateWordPressInput `json:"input"`
+		Actor string               `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	if err != nil {
+		return UpdateWordPressResult{}, err
+	}
+	if out.Version != "" && !wpVersionPattern.MatchString(out.Version) {
+		return UpdateWordPressResult{}, ErrUnavailable
+	}
+	return out, nil
+}
+
 // InstallPlaceholder asks the broker to put the placeholder page into the
 // account's live site if its public_html is empty. A failed PHP run comes
 // back as an *InstallError for the "placeholder" step.
@@ -575,6 +596,11 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrNotWordPress
 		case "wordpress_check_failed":
 			return &WordPressCheckError{Detail: installDetail([]byte(failure.Detail))}
+		case "wordpress_update_failed":
+			if !validWordPressUpdateStep(failure.Step) {
+				return ErrUnavailable
+			}
+			return &WordPressUpdateError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail))}
 		case "install_failed":
 			return &InstallError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail)), Installed: failure.Installed}
 		case "backup_failed":

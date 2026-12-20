@@ -25,6 +25,10 @@ import (
 type fakeNative struct {
 	// wpChecks counts WordPress update checks (wordpress_updates_test.go).
 	wpChecks int
+	// wpUpdated is the last WordPress update asked for, and wpUpdates
+	// counts them (wordpress_update_test.go).
+	wpUpdated UpdateWordPressInput
+	wpUpdates int
 	// realms holds each site's realm user files as WriteSiteRealms left
 	// them; realmsRemoved lists the sites RemoveSiteRealms emptied.
 	realms        map[string]map[string][]byte

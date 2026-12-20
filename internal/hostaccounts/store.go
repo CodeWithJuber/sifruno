@@ -161,6 +161,9 @@ type nativeSystem interface {
 	// WordPressUpdates runs the WordPress update check in the live site as
 	// the account's user (readWordPressUpdates); it changes no file.
 	WordPressUpdates(context.Context, record) (WordPressUpdates, error)
+	// UpdateWordPress updates the parts named in the live site as the
+	// account's user (runWordPressUpdate).
+	UpdateWordPress(context.Context, record, UpdateWordPressInput) (UpdateWordPressResult, error)
 	// ApplyWeb sets the account's quota and installs the full site list:
 	// written, tested, reloaded. A failed test restores the old files and
 	// the previous quota and returns ErrWebRejected. It must be safe to

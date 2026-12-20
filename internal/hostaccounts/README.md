@@ -1360,6 +1360,37 @@ code and the caller cannot send one.
   error output (as `install_failed`). The answer is `version` and the lists
   `core`, `plugins` and `themes` of `name`, `version` and `update_version`.
 
+## WordPress update
+
+`UpdateWordPress` (`POST /v1/accounts/{id}/wordpress-update`, input
+`expected_revision`, `core`, `plugins`, `themes`) updates the parts named in a
+live site's WordPress. The panel takes a backup of the website before it asks;
+the broker does not.
+
+- The same checks as the install and the check, under the broker lock, and
+  the account is busy meanwhile, so an update never runs beside an install, a
+  check or another update. Its limit is the install's ten minutes.
+- `plugins` and `themes` are lists of wordpress.org folder names
+  (`^[a-z0-9][a-z0-9._-]{0,99}$`), at most 100 names together (so the largest
+  request fits in the 16 KiB request limit), each name once. A
+  name cannot start with a dash, so WP-CLI never reads one as an option, and
+  `--all` cannot be sent. An update that names nothing is refused.
+- Steps, each run exactly as the check runs WP-CLI (the site's LSPHP CLI, the
+  account's user, its slice, `--skip-plugins --skip-themes`): `core
+  is-installed` (a non-zero status answers 409 `not_wordpress`), then with
+  `core` `core update` and `core update-db`, then `plugin update <names>`,
+  `theme update <names>`, and `core version`, whose answer is the result.
+- The first step that fails stops the update and answers 422
+  `wordpress_update_failed` with the step's name and the end of WP-CLI's error
+  stream. The steps before it are done. A step that WP-CLI could not finish
+  (stopped at the limit) is reported the same way, by name, because it may be
+  half done. Once every part is updated, a version that cannot be read gives
+  an empty `version`, not a failure. The client accepts only a known step
+  name.
+- Nothing is journaled: WP-CLI changes only the tenant's files, with the
+  tenant's rights. The `.htaccess` rules are read again afterwards, as after
+  the install, because plugins ship their own.
+
 ## Placeholder page
 
 `InstallPlaceholder` (`POST /v1/accounts/{id}/placeholder`, input

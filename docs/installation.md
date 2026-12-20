@@ -201,6 +201,8 @@ When firewalld does not run, the installer says so and changes nothing. With `--
 
 With `--dns` the installer adds PowerDNS's repository for Authoritative 5.1 and installs `pdns` with its LMDB backend, which keeps the zones in `/var/lib/pdns`. PowerDNS answers DNS on port 53. It answers only for zones it hosts and never looks names up for others, so it is not an open resolver. Its HTTP API listens on `127.0.0.1:18053` only. The API key is made once, kept in `/etc/sifruno/pdns-api.key` (root's, 0600) for the broker, and `/etc/pdns/pdns.conf` holds only its scrypt hash. The installer stops before it changes anything when another program, such as systemd-resolved's stub, already listens on port 53.
 
+The broker hosts each account's zone through this API, always for the account's own domain. Before every connection it checks the kernel's socket table and sends the key only while the `pdns` user alone listens on port 18053, so a local program that takes the port first never receives it.
+
 Without `--dns` nothing about DNS is installed, and an update from the panel adds nothing either: it uses the options this server was installed with.
 
 ### Update Sifruno

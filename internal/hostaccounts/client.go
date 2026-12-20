@@ -652,6 +652,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrDeleteBusy
 		case "domain_taken":
 			return ErrDomainTaken
+		case "dns_zone_hosted":
+			return ErrDNSZoneHosted
+		case "dns_unchecked":
+			return ErrDNSUnchecked
 		case "dns_zone_taken":
 			return ErrDNSZoneTaken
 		case "dns_name_taken":

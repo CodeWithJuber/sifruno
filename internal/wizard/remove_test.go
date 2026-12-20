@@ -154,6 +154,31 @@ func TestRemoveSiteSaysWhenTheDeleteStoppedBeforeRemoving(t *testing.T) {
 	}
 }
 
+// A delete the broker refused because the website's DNS zone is still
+// hosted, or because PowerDNS did not say, removes nothing, never suspends
+// the site, and says what to do next.
+func TestRemoveSiteRefusedWhileItsDNSZoneIsHosted(t *testing.T) {
+	for _, c := range []struct {
+		err    error
+		reason error
+		says   string
+	}{
+		{hostaccounts.ErrDNSZoneHosted, ErrConflict, "Turn off DNS hosting on the website's Domains and SSL tab"},
+		{hostaccounts.ErrDNSUnchecked, ErrUnavailable, "Try the delete again in a minute"},
+	} {
+		f, _, a := removable(t)
+		f.acc.delErr = c.err
+		_, err := f.runner.RemoveSite(context.Background(), a.ID, "example.com", a.Revision, "local-operator")
+		failure := removeFailure(t, err, c.reason)
+		if !strings.Contains(failure.Why, c.says) || strings.Contains(failure.Why, "cannot tell") || len(failure.Removed) != 0 {
+			t.Fatalf("%v: %+v", c.err, failure)
+		}
+		if len(f.dbs.calls) != 0 || len(f.runner.Succeeded()) != 1 || f.runner.Succeeded()[0].Result.AccountID != a.ID {
+			t.Fatalf("%v: a refused delete went on: %q", c.err, f.dbs.calls)
+		}
+	}
+}
+
 // An active site whose delete is refused because its processes kept
 // running is suspended (that ends them and keeps the site off) and its
 // delete asked once more, at the revision the suspend left. The result

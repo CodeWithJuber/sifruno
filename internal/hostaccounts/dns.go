@@ -142,6 +142,15 @@ var ErrDNSZoneTaken = fmt.Errorf("%w: the zone or one around or inside it is tak
 // another record beside a CNAME: DNS allows a CNAME alone at its name.
 var ErrDNSNameTaken = fmt.Errorf("%w: a CNAME shares its name with nothing", ErrConflict)
 
+// ErrDNSZoneHosted refuses to delete an account whose zone PowerDNS still
+// has: the zone would outlive its account and keep answering for the
+// domain. Removing the zone first (disableDNS) lets the delete go ahead.
+var ErrDNSZoneHosted = fmt.Errorf("%w: the account's DNS zone is still hosted", ErrConflict)
+
+// ErrDNSUnchecked refuses to delete an account when PowerDNS did not say
+// whether it still has the account's zone.
+var ErrDNSUnchecked = fmt.Errorf("%w: PowerDNS did not say whether the account's zone is hosted", ErrUnavailable)
+
 // DNSService reads and changes account zones.
 type DNSService interface {
 	DNSZone(ctx context.Context, id string) (DNSZone, error)
@@ -705,12 +714,14 @@ func (s *store) enableDNS(ctx context.Context, id string, in EnableDNSInput, act
 	if s.dns == nil {
 		return DNSZone{}, ErrUnavailable
 	}
+	// dnsMu before the account, as in delete: an account deleted while
+	// this waited is not found, so no zone outlives its account.
+	s.dnsMu.Lock()
+	defer s.dnsMu.Unlock()
 	r, items, err := s.dnsAccount(ctx, id, in.ExpectedRevision, true, true)
 	if err != nil {
 		return DNSZone{}, err
 	}
-	s.dnsMu.Lock()
-	defer s.dnsMu.Unlock()
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pdnsTimeout*3)
 	defer cancel()
 	domain := r.Account.Domain
@@ -737,6 +748,8 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	if s.dns == nil {
 		return DNSZone{}, ErrUnavailable
 	}
+	s.dnsMu.Lock()
+	defer s.dnsMu.Unlock()
 	r, items, err := s.dnsAccount(ctx, id, in.ExpectedRevision, true, true)
 	if err != nil {
 		return DNSZone{}, err
@@ -750,8 +763,6 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	if set.ChangeType == "REPLACE" && dnsNameTakenByOther(set.Name, domain, items, id) {
 		return DNSZone{}, ErrDNSZoneTaken
 	}
-	s.dnsMu.Lock()
-	defer s.dnsMu.Unlock()
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pdnsTimeout*3)
 	defer cancel()
 	z, err := s.hostedZone(work, domain, in.ExpectedSerial)
@@ -810,12 +821,12 @@ func (s *store) disableDNS(ctx context.Context, id string, in DisableDNSInput, a
 	if s.dns == nil {
 		return DNSZone{}, ErrUnavailable
 	}
+	s.dnsMu.Lock()
+	defer s.dnsMu.Unlock()
 	r, _, err := s.dnsAccount(ctx, id, in.ExpectedRevision, true, false)
 	if err != nil {
 		return DNSZone{}, err
 	}
-	s.dnsMu.Lock()
-	defer s.dnsMu.Unlock()
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pdnsTimeout*3)
 	defer cancel()
 	domain := r.Account.Domain
@@ -848,6 +859,41 @@ func (s *store) dnsJournaled(e DNSEvent, change func() error) error {
 		return ErrUnavailable
 	}
 	return dnsError(err)
+}
+
+// dnsZoneGone is delete's check, made holding dnsMu and not s.mu, so no
+// network call waits under the account lock and no zone change runs until
+// the delete ends: nil when the server hosts no DNS or PowerDNS has no zone
+// for the account's domain (an account's domain never changes);
+// ErrDNSZoneHosted when it has one; ErrDNSUnchecked when PowerDNS did not
+// answer, unless the account has no DNS journal rows: a zone is only ever
+// made after its row is journaled (dnsJournaled), so such an account has
+// none, and a create's own rollback still goes while PowerDNS is down. An
+// account that cannot be read is left to the delete, which refuses it with
+// its own error.
+func (s *store) dnsZoneGone(ctx context.Context, id string) error {
+	if s.dns == nil {
+		return nil
+	}
+	r, _, err := s.dnsAccount(ctx, id, 0, false, false)
+	if err != nil {
+		return nil
+	}
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pdnsTimeout)
+	defer cancel()
+	_, hosted, err := s.dns.Zone(work, r.Account.Domain+".")
+	switch {
+	case errors.Is(err, ErrDNSOff):
+		return nil
+	case err != nil:
+		if events, e := s.dnsEvents(id); e == nil && len(events) == 0 {
+			return nil
+		}
+		return ErrDNSUnchecked
+	case hosted:
+		return ErrDNSZoneHosted
+	}
+	return nil
 }
 
 // hostedZone reads the account's zone for a change: one PowerDNS has

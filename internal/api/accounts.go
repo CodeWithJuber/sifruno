@@ -57,6 +57,10 @@ func accountError(err error) error {
 		return nil
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return huma.Error422UnprocessableEntity("Invalid native account request")
+	case errors.Is(err, hostaccounts.ErrDNSZoneHosted):
+		return huma.Error409Conflict("This server still hosts the account's DNS zone, so the account was not deleted. Turn off DNS hosting on its website's Domains and SSL tab, then delete it again")
+	case errors.Is(err, hostaccounts.ErrDNSUnchecked):
+		return huma.Error503ServiceUnavailable("The DNS server did not answer, so the broker could not check for the account's DNS zone and did not delete the account. Try again in a minute")
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict("Account identity, domain or revision changed; refresh and review before retrying")
 	case errors.Is(err, hostaccounts.ErrNotFound):

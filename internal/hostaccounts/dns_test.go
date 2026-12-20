@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -22,6 +24,7 @@ type fakeDNS struct {
 	zones     map[string]pdnsZone
 	patches   int
 	failPatch error
+	failZone  error
 }
 
 func (f *fakeDNS) Zones(context.Context) ([]string, error) {
@@ -42,6 +45,9 @@ func (f *fakeDNS) Zone(_ context.Context, name string) (pdnsZone, bool, error) {
 	defer f.mu.Unlock()
 	if f.off {
 		return pdnsZone{}, false, ErrDNSOff
+	}
+	if f.failZone != nil {
+		return pdnsZone{}, false, f.failZone
 	}
 	z, ok := f.zones[name]
 	return z, ok, nil
@@ -633,5 +639,126 @@ func TestDNSNameAboveTheZoneTakesNothing(t *testing.T) {
 		if z, err = s.setDNSRecords(ctx, sub.ID, in, "test operator"); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestDeleteRefusedWhileTheZoneIsHosted(t *testing.T) {
+	s, f, a := dnsStore(t)
+	ctx := context.Background()
+	z := enableFixture(t, s, a)
+	before := recordFor(t, s, a.ID)
+	del := DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}
+	unchanged := func(name string) {
+		t.Helper()
+		if after := recordFor(t, s, a.ID); after.HistorySequence != before.HistorySequence || after.Pending != nil || after.Account.Revision != a.Revision {
+			t.Fatalf("%s: %+v", name, after)
+		}
+	}
+	if _, err := s.delete(ctx, a.ID, del, "test operator"); !errors.Is(err, ErrDNSZoneHosted) {
+		t.Fatal(err)
+	}
+	unchanged("hosted")
+	// PowerDNS that does not answer leaves the account too: its zone may
+	// still be there.
+	f.failZone = ErrUnavailable
+	if _, err := s.delete(ctx, a.ID, del, "test operator"); !errors.Is(err, ErrDNSUnchecked) {
+		t.Fatal(err)
+	}
+	unchanged("unchecked")
+	f.failZone = nil
+	if _, err := s.disableDNS(ctx, a.ID, DisableDNSInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.delete(ctx, a.ID, del, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A delete PowerDNS cannot answer for goes ahead when the account never
+// had a zone change journaled (as a create's rollback), since zones are made
+// journal first; with any row it is refused.
+func TestDeleteWithPowerDNSDownNeedsAnEmptyDNSJournal(t *testing.T) {
+	s, f, a := dnsStore(t)
+	f.failZone = ErrUnavailable
+	if _, err := s.delete(context.Background(), a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Undo create"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	s, f, a = dnsStore(t)
+	z := enableFixture(t, s, a)
+	if _, err := s.disableDNS(context.Background(), a.ID, DisableDNSInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	f.failZone = ErrUnavailable
+	if _, err := s.delete(context.Background(), a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}, "test operator"); !errors.Is(err, ErrDNSUnchecked) {
+		t.Fatal(err)
+	}
+	if _, err := s.delete(nil, a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}, "test operator"); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+// Both refusals reach the panel as their own answers: 409 dns_zone_hosted
+// and 503 dns_unchecked on the socket, ErrDNSZoneHosted (a conflict) and
+// ErrDNSUnchecked (unavailable) from the client.
+func TestDeleteRefusalsKeepTheirCodesThroughTheClient(t *testing.T) {
+	s, f, a := dnsStore(t)
+	enableFixture(t, s, a)
+	h := handler(s)
+	var answers []string
+	c := &client{configured: true, slow: &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		answers = append(answers, fmt.Sprintf("%d %s", w.Code, strings.TrimSpace(w.Body.String())))
+		return w.Result(), nil
+	})}}
+	remove := func() error {
+		_, err := c.Delete(context.Background(), a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}, "test operator")
+		return err
+	}
+	if err := remove(); !errors.Is(err, ErrDNSZoneHosted) || !errors.Is(err, ErrConflict) || answers[0] != `409 {"error":"dns_zone_hosted"}` {
+		t.Fatalf("%v %q", err, answers)
+	}
+	f.failZone = ErrUnavailable
+	if err := remove(); !errors.Is(err, ErrDNSUnchecked) || !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConflict) || answers[1] != `503 {"error":"dns_unchecked"}` {
+		t.Fatalf("%v %q", err, answers)
+	}
+}
+
+func TestDeleteGoesAheadWithoutDNSHosting(t *testing.T) {
+	for name, off := range map[string]func(*store, *fakeDNS){
+		"no PowerDNS": func(s *store, _ *fakeDNS) { s.dns = nil },
+		"no API key":  func(_ *store, f *fakeDNS) { f.off = true },
+	} {
+		s, f, a := dnsStore(t)
+		off(s, f)
+		if _, err := s.delete(context.Background(), a.ID, DeleteInput{ExpectedRevision: a.Revision, Reason: "Remove"}, "test operator"); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+}
+
+// A zone change waits for dnsMu before it reads the account, as delete
+// does, so it sees the account as it is once its turn comes: a delete (or
+// any change) that ran meanwhile is not missed.
+func TestZoneChangesReadTheAccountAfterTheirTurn(t *testing.T) {
+	s, f, a := dnsStore(t)
+	ctx := context.Background()
+	s.dnsMu.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.enableDNS(ctx, a.ID, EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: testNameservers, Address: "203.0.113.10"}, "test operator")
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := s.setState(ctx, a.ID, StateInput{State: "suspended", ExpectedRevision: a.Revision, Reason: "Pause"}, "test operator"); err != nil {
+		s.dnsMu.Unlock()
+		t.Fatal(err)
+	}
+	s.dnsMu.Unlock()
+	if err := <-done; !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	if len(f.zones) != 0 {
+		t.Fatalf("%v", f.zones)
 	}
 }

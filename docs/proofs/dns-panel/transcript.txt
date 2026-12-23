@@ -1,0 +1,50 @@
+== 1440 off
+PASS 1440 off: the section offers to host DNS here
+PASS 1440 off: "Host DNS here" can be pressed
+PASS 1440 off: enable sends the CSRF token and only the revision ({"expected_revision":7})
+PASS 1440 off: the registrar's name servers are shown
+PASS 1440 off: the outcome is said
+PASS 1440 off: no horizontal overflow
+PASS 1440 off: no page errors, every request answered
+== 1440 not ready
+PASS 1440 not ready: the reason and the fix are shown
+PASS 1440 not ready: "Host DNS here" cannot be pressed
+PASS 1440 not ready: no page errors
+== 1440 hosted
+PASS 1440 hosted: the four record sets are listed (A @, NS @, SOA @, A www)
+PASS 1440 hosted: SOA and NS have no edit or remove button
+PASS 1440 hosted: an MX without a priority is refused in the form, nothing sent ("Enter a priority and a mail server, such as 10 mail.example.com.")
+PASS 1440 hosted: the MX is sent with the serial the page showed ({"expected_revision":7,"expected_serial":2026122002,"name":"@","type":"MX","ttl":3600,"values":["10 mail.example.com","20 backup.example.com"]})
+PASS 1440 hosted: the new MX is listed
+PASS 1440 hosted: a stale change says what happened and what to do
+PASS 1440 hosted: remove sends no values ({"expected_revision":7,"expected_serial":2026122003,"name":"www","type":"A"})
+PASS 1440 hosted: turning off says so and offers to host again
+PASS 1440 hosted: recent changes are listed
+PASS 1440 hosted: no horizontal overflow
+PASS 1440 hosted: no page errors, every request answered
+== 390 off
+PASS 390 off: the section offers to host DNS here
+PASS 390 off: "Host DNS here" can be pressed
+PASS 390 off: enable sends the CSRF token and only the revision ({"expected_revision":7})
+PASS 390 off: the registrar's name servers are shown
+PASS 390 off: the outcome is said
+PASS 390 off: no horizontal overflow
+PASS 390 off: no page errors, every request answered
+== 390 not ready
+PASS 390 not ready: the reason and the fix are shown
+PASS 390 not ready: "Host DNS here" cannot be pressed
+PASS 390 not ready: no page errors
+== 390 hosted
+PASS 390 hosted: the four record sets are listed (A @, NS @, SOA @, A www)
+PASS 390 hosted: SOA and NS have no edit or remove button
+PASS 390 hosted: an MX without a priority is refused in the form, nothing sent ("Enter a priority and a mail server, such as 10 mail.example.com.")
+PASS 390 hosted: the MX is sent with the serial the page showed ({"expected_revision":7,"expected_serial":2026122002,"name":"@","type":"MX","ttl":3600,"values":["10 mail.example.com","20 backup.example.com"]})
+PASS 390 hosted: the new MX is listed
+PASS 390 hosted: a stale change says what happened and what to do
+PASS 390 hosted: remove sends no values ({"expected_revision":7,"expected_serial":2026122003,"name":"www","type":"A"})
+PASS 390 hosted: turning off says so and offers to host again
+PASS 390 hosted: recent changes are listed
+PASS 390 hosted: no horizontal overflow
+PASS 390 hosted: no page errors, every request answered
+
+42 PASS, 0 FAIL

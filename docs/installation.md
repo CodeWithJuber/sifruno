@@ -203,6 +203,8 @@ With `--dns` the installer adds PowerDNS's repository for Authoritative 5.1 and 
 
 The broker hosts each account's zone through this API, always for the account's own domain. Before every connection it checks the kernel's socket table and sends the key only while the `pdns` user alone listens on port 18053, so a local program that takes the port first never receives it.
 
+An admin hosts a website's zone from its Domains and SSL tab, under DNS zone. "Host DNS here" makes the zone with the panel's name servers and its public address, then shows the two name servers to set at the domain's registrar; until they are set there, the zone is not what visitors see. Each name server's own name must resolve to this server (with both on one server, both names have A records for its address). The panel takes the name servers from its `--dns-ns1` and `--dns-ns2` options and the address from `--dns-ip`. The installer sets `--dns-ip` from `--public-ip` but does not set the name servers yet, so they stay at their defaults, `ns1.hostlelo.com` and `ns2.hostlelo.com`. The panel refuses to make a zone while `--dns-ip` is not a public IPv4 address, and says so on the tab. A website cannot be deleted while its zone is hosted: turn DNS hosting off on the tab first.
+
 Without `--dns` nothing about DNS is installed, and an update from the panel adds nothing either: it uses the options this server was installed with.
 
 ### Update Sifruno

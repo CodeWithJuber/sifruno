@@ -18,10 +18,10 @@
   },
   "devDependencies": {
     "@fontsource/inter": "5.3.2",
-    "@zip.js/zip.js": "2.26.0",
-    "lucide-static": "1.91.0",
+    "@zip.js/zip.js": "2.28.0",
+    "lucide-static": "1.94.0",
     "opentype.js": "2.0.2",
-    "playwright": "1.66.0",
+    "playwright": "1.66.1",
     "sharp": "0.35.6"
   }
 }

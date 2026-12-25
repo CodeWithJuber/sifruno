@@ -380,6 +380,9 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
     <PasskeyNote status={passkey.status} support={passkey.support} />
     <Problem error={error} what="You are not signed in" next="Check your username and password, enter the newest code from your authenticator app, then sign in again." />
     {!error && passkey.error && <div className="mt-4"><ProblemAlert problem={{ what: "Passkey sign-in did not work", why: passkey.error, next: "Try the passkey again, or sign in with your username, password and code.", technical: "", status: 0 }} testId="passkey-problem" /></div>}
+    {/* The same words whoever is typing, so they say nothing about which
+        usernames exist. An admin login has no reset yet. */}
+    <p className="mt-4 text-sm text-muted-foreground" data-testid="sign-in-lost">Lost your password or phone? Ask your host for a new setup link. If you run this server, an admin login cannot be reset yet{onThisServer() ? ", but the server's access key still signs you in" : ""}.</p>
     {onThisServer() && <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(true)}>Sign in with the server's access key instead</Button>}
   </section>;
 }

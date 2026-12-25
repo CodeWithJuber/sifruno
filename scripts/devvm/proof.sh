@@ -104,7 +104,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 limits, a DNS zone answered by PowerDNS (run dns first),
                 email on Stalwart (after email has set it up): turned on, a
                 mailbox made and its records written into that zone, a
-                message read with its password, turned off; customer logins, backup storage, a copy of the server's own
+                message read with its password, a forwarder and a catch-all
+                made and gone with their mailbox, turned off; customer logins, backup storage, a copy of the server's own
                 settings, a website deleted and brought back from its old
                 backup, Activity, and a new, empty panel that takes the
                 records from that copy. Needs Node and Playwright's Chromium
@@ -267,7 +268,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 deliver, send and read, with DKIM; relaying, a forged sender,
                 a wrong password and a mailbox past its size are refused; a
                 suspended website's mailboxes cannot sign in and keep taking
-                mail; a website's user reaches neither the keys, the mail
+                mail; a forwarder passes mail on to two websites' mailboxes,
+                a catch-all takes in mail for addresses that do not exist,
+                and deleting a mailbox takes it out of both; a website's user
+                reaches neither the keys, the mail
                 store nor the management port; the mail host's certificate is
                 replaced without a restart; and an account is not deleted
                 while its email is hosted or Stalwart is stopped.

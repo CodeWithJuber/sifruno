@@ -14,7 +14,7 @@ type emailOptions struct {
 	revision               uint64
 	allowanceMB, quotaMB   uint32
 	passwordFile, certFile string
-	keyFiles               []string
+	keyFiles, to           []string
 	actor                  string
 }
 
@@ -28,6 +28,9 @@ type emailService interface {
 	SetMailboxPassword(ctx context.Context, id string, in hostaccounts.MailboxPasswordInput, actor string) (hostaccounts.EmailDomain, error)
 	SetMailboxQuota(ctx context.Context, id string, in hostaccounts.MailboxQuotaInput, actor string) (hostaccounts.EmailDomain, error)
 	DeleteMailbox(ctx context.Context, id string, in hostaccounts.DeleteMailboxInput, actor string) (hostaccounts.EmailDomain, error)
+	SetForwarder(ctx context.Context, id string, in hostaccounts.ForwarderInput, actor string) (hostaccounts.EmailDomain, error)
+	DeleteForwarder(ctx context.Context, id string, in hostaccounts.DeleteForwarderInput, actor string) (hostaccounts.EmailDomain, error)
+	SetCatchAll(ctx context.Context, id string, in hostaccounts.CatchAllInput, actor string) (hostaccounts.EmailDomain, error)
 }
 
 var errNoEmail = errors.New("this client has no email surface")
@@ -83,6 +86,12 @@ func email(ctx context.Context, service hostaccounts.Service, command string, o 
 		return mail.SetMailboxQuota(ctx, o.id, hostaccounts.MailboxQuotaInput{ExpectedRevision: o.revision, Name: o.mailbox, QuotaMB: o.quotaMB}, o.actor)
 	case "mailbox-delete":
 		return mail.DeleteMailbox(ctx, o.id, hostaccounts.DeleteMailboxInput{ExpectedRevision: o.revision, Name: o.mailbox}, o.actor)
+	case "forwarder-create", "forwarder-change":
+		return mail.SetForwarder(ctx, o.id, hostaccounts.ForwarderInput{ExpectedRevision: o.revision, Name: o.mailbox, New: command == "forwarder-create", To: o.to}, o.actor)
+	case "forwarder-delete":
+		return mail.DeleteForwarder(ctx, o.id, hostaccounts.DeleteForwarderInput{ExpectedRevision: o.revision, Name: o.mailbox}, o.actor)
+	case "catch-all":
+		return mail.SetCatchAll(ctx, o.id, hostaccounts.CatchAllInput{ExpectedRevision: o.revision, Name: o.mailbox}, o.actor)
 	}
 	return nil, errors.New("not an email command: " + command)
 }

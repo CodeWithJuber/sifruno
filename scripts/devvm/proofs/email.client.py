@@ -41,6 +41,10 @@ p.add_argument("--headers", action="store_true")
 p = sub.add_parser("certificate", help="the certificate a port shows")
 p.add_argument("--port", type=int, default=993)
 sub.add_parser("before-tls", help="what 587 offers before TLS")
+p = sub.add_parser("expand", help="ask, signed in, where a forwarder's mail goes (EXPN)")
+p.add_argument("user")
+p.add_argument("password_file")
+p.add_argument("address")
 args = parser.parse_args()
 
 if args.ca:
@@ -113,8 +117,17 @@ def before_tls():
         return " ".join(sorted(s.esmtp_features))
 
 
+def expand():
+    with smtplib.SMTP_SSL(args.host, 465, timeout=60, context=tls) as s:
+        s.login(args.user, secret(args.password_file))
+        code, answer = s.docmd("EXPN", args.address)
+    if code != 250:
+        raise smtplib.SMTPResponseException(code, answer)
+    return answer.decode()
+
+
 try:
-    print({"deliver": deliver, "submit": submit, "read": read, "certificate": certificate, "before-tls": before_tls}[args.command]())
+    print({"deliver": deliver, "submit": submit, "read": read, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
 except smtplib.SMTPRecipientsRefused as e:
     print("; ".join(f"{code} {text.decode()}" for code, text in e.recipients.values()))
     sys.exit(1)

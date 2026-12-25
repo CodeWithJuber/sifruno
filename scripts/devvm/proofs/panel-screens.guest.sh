@@ -6,9 +6,10 @@
 #   panel-screens.guest.sh dig NAME TYPE       ask this server's PowerDNS
 #   panel-screens.guest.sh page DOMAIN         the website's home page over http
 #   panel-screens.guest.sh mail-host           the mail server's name, "" without one
-#   panel-screens.guest.sh mail ADDRESS        as another server and as a mail program:
-#                                              deliver a message and read it, with
-#                                              the mailbox's password from stdin
+#   panel-screens.guest.sh mail ADDRESS [TO]   as another server and as a mail program:
+#                                              deliver a message, to the forwarder TO
+#                                              when given, and read it in ADDRESS,
+#                                              with its password from stdin
 #   panel-screens.guest.sh rebuild DIR PORT    a new, empty panel takes the records
 #                                              from the server copy, as in
 #                                              docs/installation.md, "Rebuild on a
@@ -103,10 +104,11 @@ case "${1:-}" in
     trap 'rm -f -- "$secret"' EXIT
     cat > "$secret"
     client() { python3 "$BIN/email.client.py" --host "$(mail_host)" "$@"; }
-    client deliver someone@outside.example.org "$2" --subject "from outside" || exit 1
+    subject="from outside${3:+ to $3}"
+    client deliver someone@outside.example.org "${3:-$2}" --subject "$subject" || exit 1
     for _ in $(seq 20); do
       found="$(client read "$2" "$secret")"
-      case "$found" in *"from outside"*) break ;; esac
+      case "$found" in *"$subject"*) break ;; esac
       sleep 3
     done
     printf '%s\n' "$found"
@@ -142,7 +144,7 @@ case "${1:-}" in
     rm -rf -- "$STORE_HOME"/screens-* "$OLD" "$ASIDE"
     ;;
   *)
-    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | mail-host | mail ADDRESS | finish" >&2
+    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | mail-host | mail ADDRESS [TO] | finish" >&2
     exit 2
     ;;
 esac

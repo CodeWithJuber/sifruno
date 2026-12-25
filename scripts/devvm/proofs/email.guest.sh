@@ -249,7 +249,61 @@ a_rev="$(revision "$a_id")"
 check "and a resume opens them" arrives "sales@$A" "$WORK/sales" "while suspended"
 
 echo
-echo "## 5. What a website's own processes can reach"
+echo "## 5. Forwarders and the catch-all"
+# Both websites are on this server, so no mail leaves the VM here either.
+password box
+password temp
+mail_b email-enable --allowance-mib 50 >/dev/null || fail "the broker turns email on for B"
+mail_b mailbox-create --mailbox box --password-file "$WORK/box" --mailbox-mib 50 >/dev/null || fail "mailbox box is made for B"
+shown="$(mail_a forwarder-create --mailbox team --forward-to "info@$A" --forward-to "box@$B")" || fail "forwarder team is made"
+echo "  $(python3 -c 'import json,sys; print("; ".join(f["name"] + " to " + ", ".join(f["to"]) for f in json.load(sys.stdin)["forwarders"]))' <<<"$shown")"
+check "the website has the forwarder with both addresses" python3 -c 'import json,sys
+assert [(f["name"], sorted(f["to"])) for f in json.loads(sys.argv[1])["forwarders"]] == [("team", sorted(sys.argv[2:]))]' "$shown" "info@$A" "box@$B"
+check "mail to it from outside is accepted" client deliver "$OUTSIDE" "team@$A" --subject "for the team"
+check "and is in the website's mailbox" arrives "info@$A" "$WORK/new" "for the team"
+check "and in the other website's" arrives "box@$B" "$WORK/box" "for the team"
+refused "nobody signs in as a forwarder" "IMAP" client read "team@$A" "$WORK/new"
+refused "nor asks the mail server where it leads" "252" client expand "box@$B" "$WORK/box" "team@$A"
+refused "a mailbox under a forwarder's name" "the forwarder exists" mail_a mailbox-create --mailbox team --password-file "$WORK/temp" --mailbox-mib 50
+refused "a forwarder under a mailbox's name" "the mailbox exists" mail_a forwarder-create --mailbox info --forward-to "box@$B"
+refused "a second forwarder of the same name" "the forwarder exists" mail_a forwarder-create --mailbox team --forward-to "box@$B"
+refused "a forwarder to a misspelled address of the website" "does not exist" mail_a forwarder-create --mailbox typo --forward-to "inof@$A"
+refused "or of another website here" "does not exist" mail_a forwarder-create --mailbox typo --forward-to "bxo@$B"
+refused "a forwarder to itself" "invalid" mail_a forwarder-create --mailbox self --forward-to "self@$A"
+refused "an address that does not exist takes no mail" "550" client deliver "$OUTSIDE" "guess@$A"
+refused "a catch-all must be a mailbox of the website" "no such mailbox" mail_a catch-all --mailbox team
+mail_a catch-all --mailbox info >/dev/null || fail "the catch-all is set"
+check "with a catch-all it does" client deliver "$OUTSIDE" "guess@$A" --subject "for guess"
+check "and the mail is in that mailbox" arrives "info@$A" "$WORK/new" "for guess"
+mail_a mailbox-create --mailbox temp --password-file "$WORK/temp" --mailbox-mib 50 >/dev/null || fail "mailbox temp is made"
+mail_a forwarder-create --mailbox only --forward-to "temp@$A" >/dev/null || fail "forwarder only is made"
+mail_a forwarder-change --mailbox team --forward-to "temp@$A" --forward-to "box@$B" >/dev/null || fail "forwarder team is changed"
+mail_a catch-all --mailbox temp >/dev/null || fail "the catch-all is changed"
+shown="$(mail_a mailbox-delete --mailbox temp)" || fail "mailbox temp is deleted"
+last="$(python3 -c 'import json,sys; print(", ".join((e["action"] + " " + e.get("mailbox", "")).strip() for e in json.load(sys.stdin)["recent"][-4:]))' <<<"$shown")"
+echo "  the journal: $last"
+check "deleting a mailbox first takes it out of the catch-all and the forwarders" test "$last" = "catch_all_off, forwarder_changed team, forwarder_deleted only, mailbox_deleted temp"
+refused "so mail that led only there is refused, not lost" "550" client deliver "$OUTSIDE" "only@$A"
+refused "nor does an address that does not exist take mail" "550" client deliver "$OUTSIDE" "guess@$A"
+check "and the forwarder with another address goes on" client deliver "$OUTSIDE" "team@$A" --subject "after the delete"
+check "to that address" arrives "box@$B" "$WORK/box" "after the delete"
+suspended="$(drive state --id "$a_id" --revision "$a_rev" --state suspended --reason 'Email proof')" || fail "account A is suspended"
+a_rev="$(revision "$a_id")"
+check "a suspended website's forwarder still takes mail" client deliver "$OUTSIDE" "team@$A" --subject "forwarded while suspended"
+check "and passes it on" arrives "box@$B" "$WORK/box" "forwarded while suspended"
+refused "and cannot be changed" "conflict" mail_a forwarder-change --mailbox team --forward-to "info@$A"
+resumed="$(drive state --id "$a_id" --revision "$a_rev" --state active --reason 'Email proof')" || fail "account A is resumed"
+a_rev="$(revision "$a_id")"
+mail_a forwarder-delete --mailbox team >/dev/null || fail "forwarder team is deleted"
+refused "a deleted forwarder takes no mail" "550" client deliver "$OUTSIDE" "team@$A"
+mail_b forwarder-create --mailbox away --forward-to "$OUTSIDE" >/dev/null || fail "forwarder away is made for B"
+mail_b mailbox-delete --mailbox box >/dev/null || fail "mailbox box is deleted"
+refused "an account with only a forwarder left is not deleted" "still hosted" drive delete --id "$b_id" --revision "$b_rev" --reason 'Email proof'
+shown="$(mail_b email-disable --domain "$B")" || fail "email is turned off for B"
+check "turning email off takes the forwarder along" test "$(field '["hosted"]' <<<"$shown") $(field '["forwarders"]' <<<"$shown")" = "False []"
+
+echo
+echo "## 6. What a website's own processes can reach"
 for path in "$KEY" "$SECRETS/client.key" "$MAILPEM" /etc/stalwart/config.json /etc/stalwart/tls/mgmt.key; do
   check "the site's user cannot read $path" bash -c "[ -e '$path' ] && ! setpriv --reuid=$(id -u "$A_USER") --regid=$(id -g "$A_USER") --clear-groups -- cat '$path'"
 done
@@ -259,7 +313,7 @@ echo "  the management port says to it: $said"
 check "the management port refuses a caller without the broker's certificate" bash -c "grep -qiE 'certificate|alert' <<<\"\$0\"" "$said"
 
 echo
-echo "## 6. The mail host's certificate"
+echo "## 7. The mail host's certificate"
 cert="$(drive mail-certificate-show)"
 echo "  now: $(python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["host"], "self-signed" if c.get("self_signed") else "issued", c["fingerprint"])' <<<"$cert")"
 check "it is for $HOST" test "$(field '["host"]' <<<"$cert")" = "$HOST"
@@ -292,7 +346,7 @@ kept="$(installer 2>&1)"
 check "the installer run again keeps it" bash -c "[ \"\$(sha256sum <$MAILPEM)\" = \"\$(cat '$WORK/$HOST.pem' - <'$WORK/$HOST.key' | sha256sum)\" ] || ! grep '^  changed' <<<\"\$0\"" "$kept"
 
 echo
-echo "## 7. A restart, and deleting"
+echo "## 8. A restart, and deleting"
 systemctl restart stalwart
 answers 18054 && answers 993
 check "after a restart the mail is there" arrives "info@$A" "$WORK/new" "from outside"
@@ -316,7 +370,7 @@ check "the account can then be deleted" drive delete --id "$a_id" --revision "$a
 check "and the other one" drive delete --id "$b_id" --revision "$b_rev" --reason 'Email proof done'
 
 echo
-echo "## 8. SELinux and secrets"
+echo "## 9. SELinux and secrets"
 # shellcheck disable=SC2086 # a date and a time
 denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $STARTED 2>/dev/null | grep 'denied' | grep -E 'stalwart|sifruno|hostbroker' || true)"
 [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'

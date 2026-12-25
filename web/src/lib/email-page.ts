@@ -143,7 +143,7 @@ function customerPage(host: HostFacts): EmailPage {
           // (IPv4 only, so AAAA records go).
           { kind: "p", text: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only.", testId: "email-dns-a" },
           // zone.go NewDefaultZone: MX "0 <domain>.", SPF "+a +mx".
-          { kind: "p", text: "That change can also send your email here, because a domain's email record often names the domain itself. This server does not receive email, so mail sent to you would not arrive.", testId: "email-dns-risk" },
+          { kind: "p", text: "That change can also send your email here, because a domain's email record often names the domain itself. This server takes mail only for a website whose email is on here; otherwise mail sent to you would not arrive.", testId: "email-dns-risk" },
           { kind: "list", lead: "Before you change anything, look at your domain's MX record, or ask whoever manages your DNS to:", items: [
             "If the MX record names your email provider's own server (a name ending in your provider's domain), leave it as it is.",
             "If it names your domain itself (such as example.com), or a name that is an alias (CNAME) of it, first give your mail server a name of its own: for example mail.example.com, with an A record holding the address of the server your email is on now. Point the MX record at that name. Only then change the website's records.",
@@ -212,7 +212,7 @@ function adminPage(host: HostFacts): EmailPage {
         heading: "Before a domain points here",
         blocks: [
           // zone.go NewDefaultZone.
-          { kind: "p", text: "In a zone made the cPanel way, the MX record names the domain itself and SPF says +a +mx. Point that domain's A record here and its incoming email follows it to this server, where it is not received.", testId: "email-dns-cpanel-zone" },
+          { kind: "p", text: "In a zone made the cPanel way, the MX record names the domain itself and SPF says +a +mx. Point that domain's A record here and its incoming email follows it to this server, which takes it only once email is on for the website.", testId: "email-dns-cpanel-zone" },
           { kind: "p", text: "So before a domain points here, check where its MX record goes. If it names the domain, or an alias of it, give the mail server a name of its own with an A record holding the mail server's address, point the MX record at that name, and check SPF with whoever runs the mail. A name email programs use, such as mail or webmail, follows the domain too when it is an alias (CNAME) of it; it needs an A record with the mail server's address instead.", testId: "email-dns-admin-check" },
         ],
       },

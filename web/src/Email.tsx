@@ -8,6 +8,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Field, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { panel } from "@/email/parts";
 import { WebsiteEmailPanel } from "@/email/WebsiteEmailPanel";
 import { contactView, getHostContact, readRoute } from "@/lib/host-contact";
 import { emailPage, emailViewFor, hostFactsOf } from "@/lib/email-page";
@@ -68,20 +69,21 @@ function useContactRead(): ContactRead<ContactView> {
   return allowed ? own : { state: "failed" };
 }
 
-// The explaining page of a server that hosts no email.
-function Explaining() {
+// The explaining page of a server that hosts no email, or one section of it
+// (only) as a card.
+function Explaining({ only }: { only?: string }) {
   const { viewer } = useShell();
   const read = useContactRead();
   const page = emailPage(emailViewFor(viewer.restricted), hostFactsOf(read));
   const contact = read.state === "read" ? read.view : {};
   useHashScroll();
   return <div className="flex min-w-0 flex-col gap-8" data-testid="email-explaining">
-    <Alert variant="info" data-testid="email-lead">
+    {!only && <Alert variant="info" data-testid="email-lead">
       <Info aria-hidden="true" />
       <AlertTitle>{page.lead.title}</AlertTitle>
       <AlertDescription className="text-foreground">{page.lead.text}</AlertDescription>
-    </Alert>
-    {page.sections.map((section) => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-heading`} className="flex scroll-mt-20 flex-col gap-3" data-testid={section.id}>
+    </Alert>}
+    {page.sections.filter((section) => !only || section.id === only).map((section) => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-heading`} className={only ? panel : "flex scroll-mt-20 flex-col gap-3"} data-testid={section.id}>
       <h2 id={`${section.id}-heading`}>{section.heading}</h2>
       {section.blocks.map((block, i) => <Block key={i} block={block} contact={contact} />)}
     </section>)}
@@ -117,9 +119,16 @@ function ForWebsite({ accountId, chooser }: { accountId: string; chooser: ReactN
   </>;
 }
 
+// While a website's email is off, its mail lives elsewhere: how to keep it
+// arriving when the domain points here stays on the page, where the DNS help
+// on Domains and SSL links to it (lib/dns-help.ts).
 function Managed({ email, replace, reload }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void }) {
+  const { viewer } = useShell();
   useHashScroll();
-  return <WebsiteEmailPanel email={email} replace={replace} reload={reload} />;
+  return <>
+    <WebsiteEmailPanel email={email} replace={replace} reload={reload} />
+    {!email.hosted && <Explaining only={viewer.restricted ? "email-dns" : "email-dns-admin"} />}
+  </>;
 }
 
 export function Email({ site, onSite }: { site: string; onSite: (accountId: string) => void }) {

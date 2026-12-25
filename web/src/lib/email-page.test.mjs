@@ -163,7 +163,7 @@ test("what each kind of move leaves out, and what a cPanel zone does with MX", (
   for (const line of ["Email accounts and their mail stay with the old host", "Email forwarders and autoresponders are not carried.", "Mailing lists are not carried."]) assert.ok(cpmove.includes(line), line);
   assert.match(cpmove, /rd\.meta\["cron\/"\+rd\.user\]/, "a backup file's cron jobs are read");
   assert.ok(repo("internal/hostaccounts/migrate_server.go").includes("Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs."));
-  assert.match(read("./site-backups-api.ts"), /"Email accounts and mail: Sifruno does not host them/);
+  assert.match(read("./site-backups-api.ts"), /"Email accounts and mail: this file holds none/);
   // The cPanel-style default zone: MX at the domain itself, SPF +a +mx.
   const zone = repo("internal/dnshost/zone.go");
   assert.match(zone, /\{Name: "@", Type: "MX", Value: "0 " \+ d \+ "\."\}/);
@@ -218,4 +218,11 @@ test("search: what an admin and a customer get first for email words", () => {
   // A customer's "email" opens the page.
   assert.equal(first("customer", "email")?.to, "/email");
   assert.equal(first("customer", "mx")?.to, "/email");
+});
+
+test("a website whose email is off keeps the section the DNS help links to", () => {
+  const page = read("../Email.tsx");
+  assert.match(page, /!email\.hosted && <Explaining only=\{viewer\.restricted \? "email-dns" : "email-dns-admin"\} \/>/);
+  const ids = (view) => email.emailPage(view, { known: false }).sections.map((s) => s.id);
+  assert.ok(ids("customer").includes("email-dns") && ids("admin").includes("email-dns-admin"));
 });

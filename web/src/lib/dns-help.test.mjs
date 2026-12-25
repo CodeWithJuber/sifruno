@@ -43,8 +43,8 @@ const ipv6Customer = (host = "your host", start = "Your host") => ({ why: `${sta
 // server's own options, commands or installer.
 const serverWords = /install|--[a-z]|\bflags?\b|\boptions?\b|command|as root|on the server|whoever runs/i;
 const timing = "A change can take a few hours to reach everyone.";
-const customerEmail = { text: "Check your email first. If your domain's MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends your new email to this server, which does not receive email.", link: "What to check first, on the Email page", hash: "email-dns" };
-const adminEmail = { text: "Check the domain's email first. If its MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends the domain's new email to this server, which receives none.", link: "What to check first, on the Email page", hash: "email-dns-admin" };
+const customerEmail = { text: "Check your email first. If your domain's MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends your new email to this server, which takes it only if email is on for your website here.", link: "What to check first, on the Email page", hash: "email-dns" };
+const adminEmail = { text: "Check the domain's email first. If its MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends the domain's new email to this server, which takes it only if email is on for the website here.", link: "What to check first, on the Email page", hash: "email-dns-admin" };
 
 test("www gets a record only when it is one of the website's own names", () => {
   assert.deepEqual(dns.recordNames("example.com"), ["example.com"]);
@@ -519,9 +519,9 @@ test("the card agrees with the Email page and links to the section it means", ()
   assert.match(source, /id: "email-dns",\s*heading: "Before you point your domain here"/);
   assert.match(source, /id: "email-dns-admin",\s*heading: "Before a domain points here"/);
   // The page says the same: the MX record can name the domain or an alias
-  // (CNAME) of it, and this server does not receive email.
+  // (CNAME) of it, and this server takes mail only where email is on.
   assert.match(source, /names your domain itself \(such as example\.com\), or a name that is an alias \(CNAME\) of it/);
-  assert.match(source, /This server does not receive email/);
+  assert.match(source, /This server takes mail only for a website whose email is on here/);
   // The card leaves DKIM, DMARC and SPF to the Email page.
   for (const admin of [false, true]) assert.doesNotMatch(JSON.stringify(dns.emailCheck(admin)), /DKIM|DMARC|SPF/);
 });

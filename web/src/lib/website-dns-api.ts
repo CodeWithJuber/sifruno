@@ -35,6 +35,7 @@ export const maxTtl = 86400;
 const maxSets = 500;
 const maxValues = 100;
 const maxText = 4000;
+const maxSetBytes = 16 * 1024;
 const readTimeoutMs = 20000;
 const changeTimeoutMs = 60000;
 
@@ -171,6 +172,21 @@ function sendForm(type: DnsRecordType, value: string): string {
   }
 }
 
+// The size of a set's records in a DNS answer, as the broker counts it
+// (dnsSetBytes): 12 bytes a record and its data.
+export function setBytes(type: DnsRecordType, values: string[]): number {
+  const data = (v: string) => {
+    switch (type) {
+      case "A": return 4;
+      case "AAAA": return 16;
+      case "CNAME": return v.length + 2;
+      case "MX": return 2 + (v.split(" ")[1] ?? "").length + 2;
+      case "TXT": return v.length + Math.ceil(v.length / 255);
+    }
+  };
+  return values.reduce((sum, v) => sum + 12 + data(v), 0);
+}
+
 // The values typed one per line, checked: the list to send, or what is
 // wrong. A TXT line keeps its spaces; other values are trimmed.
 export function checkValues(type: DnsRecordType, input: string): { values: string[] } | { problem: string } {
@@ -186,6 +202,7 @@ export function checkValues(type: DnsRecordType, input: string): { values: strin
   }
   const sent = values.map((v) => sendForm(type, v));
   if (new Set(sent).size !== sent.length) return { problem: "A value is listed twice. List each value once." };
+  if (setBytes(type, sent) > maxSetBytes) return { problem: "These values are together too large for one DNS answer. Shorten them or remove some, so that they take less than about 16,000 characters in all." };
   return { values: sent };
 }
 

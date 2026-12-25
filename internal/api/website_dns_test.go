@@ -188,6 +188,7 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		"serial moved on": {hostaccounts.ErrConflict, "dns/records", set, 409, dnsStale},
 		"zone gone":       {hostaccounts.ErrNotFound, "dns/records", set, 409, dnsGone},
 		"record refused":  {hostaccounts.ErrInvalid, "dns/records", set, 422, dnsBadRecord},
+		"set too large":   {hostaccounts.ErrDNSSetTooLarge, "dns/records", set, 422, dnsSetTooLarge},
 		"start refused":   {hostaccounts.ErrInvalid, "dns/enable", enable, 422, dnsBadStart},
 		"PowerDNS silent": {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNoAnswer},
 	} {

@@ -105,6 +105,20 @@ test("values are sent in the exact form the broker takes and lists back", () => 
   for (const bad of ["1::2::3", "12345::", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "::ffff:1.2.3.4", "::ffff:102:304", "g::1"]) assert.equal(api.canonicalIPv6(bad), undefined, bad);
 });
 
+test("one record set is held to the broker's size before it is sent", () => {
+  const go = readFileSync(new URL("../../../internal/hostaccounts/dns.go", import.meta.url), "utf8");
+  const bound = 1024 * Number(/\tmaxDNSSetBytes = (\d+) << 10\n/.exec(go)[1]);
+  const texts = (...sizes) => sizes.map((n, i) => String.fromCharCode(97 + i) + "x".repeat(n - 1));
+  // The same set as TestDNSRecordSetSizeIsBounded: exactly the bound.
+  const full = texts(4000, 4000, 4000, 4000, 258);
+  assert.equal(api.setBytes("TXT", full), bound);
+  assert.deepEqual(api.checkValues("TXT", full.join("\n")), { values: full });
+  assert.match(api.checkValues("TXT", texts(4000, 4000, 4000, 4000, 259).join("\n")).problem, /too large for one DNS answer/);
+  const host = `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}`;
+  assert.match(api.checkValues("MX", Array.from({ length: 100 }, (_, i) => `${i} ${host}.m${i}.example.net`).join("\n")).problem, /too large/);
+  assert.ok("values" in api.checkValues("AAAA", Array.from({ length: 100 }, (_, i) => `2001:db8::${(i + 1).toString(16)}`).join("\n")));
+});
+
 test("a name the broker allows, ending in an underscore, is read", () => {
   const zone = api.parseWebsiteDns({ ...hosted, record_sets: [...hosted.record_sets, { name: "foo_", type: "TXT", ttl: 300, values: ["x"] }] });
   assert.ok(zone);

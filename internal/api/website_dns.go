@@ -64,7 +64,7 @@ type WebsiteDNSRecordsBody struct {
 	Name             string   `json:"name" doc:"The name relative to the domain: @ for the domain, www, or *.shop."`
 	Type             string   `json:"type" enum:"A,AAAA,CNAME,MX,TXT"`
 	TTL              uint32   `json:"ttl,omitempty" doc:"Seconds, 60 to 86400; omit to remove the set."`
-	Values           []string `json:"values,omitempty" doc:"The set's values; omit to remove the set. MX: priority then host, as 10 mail.example.com."`
+	Values           []string `json:"values,omitempty" doc:"The set's values, at most 100 and together at most 16 KiB; omit to remove the set. MX: priority then host, as 10 mail.example.com."`
 }
 
 // WebsiteDNSDisableBody turns DNS hosting off: the zone is removed.
@@ -90,7 +90,8 @@ type websiteDNSDisableInput struct {
 
 const (
 	dnsRoute = "/api/v1/websites/sites/{account_id}/dns"
-	// The broker's own bound for one change's body.
+	// A set of 100 values of 4,000 bytes is read whole, so that a set too
+	// large for a DNS answer gets that refusal (dnsSetTooLarge).
 	dnsBodyLimit = 512 << 10
 
 	dnsNotSetUp       = "This panel cannot manage DNS zones yet, so none are shown. Update Sifruno on the server, then try again."
@@ -103,6 +104,7 @@ const (
 	dnsStale          = "The DNS zone changed after the page loaded it, so nothing was changed. Reload the page to see the zone as it is now, then try again."
 	dnsGone           = "This server no longer hosts this website's DNS zone, so nothing was changed. Reload the page to see it as it is now."
 	dnsBadRecord      = "The server refused the record as it was written, or the zone would hold more than 500 record sets, so nothing was changed. Check the name, the time to live (60 to 86400 seconds) and each value, then try again."
+	dnsSetTooLarge    = "The values of this record are together larger than one DNS answer should carry (16 KiB), so nothing was changed. Shorten them or remove some, then try again."
 	dnsBadStart       = "The server refused the panel's name servers or address for a new zone, so DNS hosting was not turned on. Check --dns-ns1, --dns-ns2 and --dns-ip for the panel service, then restart it."
 	dnsRefused        = "The server refused the request as it was sent, so nothing was changed. Reload the page, then try again. If it happens again, the panel and the server may be different versions."
 	dnsNoSerial       = "The request did not name the zone's serial, so nothing was changed. Reload the page, then try again."
@@ -389,6 +391,8 @@ func websiteDNSError(err error, taken, invalid string) error {
 		return huma.Error409Conflict(dnsGone, technical)
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict(dnsStale, technical)
+	case errors.Is(err, hostaccounts.ErrDNSSetTooLarge):
+		return huma.Error422UnprocessableEntity(dnsSetTooLarge, technical)
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return huma.Error422UnprocessableEntity(invalid, technical)
 	case errors.Is(err, hostaccounts.ErrRecovery):

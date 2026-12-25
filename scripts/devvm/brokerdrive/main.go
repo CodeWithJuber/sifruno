@@ -33,7 +33,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-nameservers|dns-disable [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-nameservers|dns-disable [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -46,7 +46,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// A certificate is asked for, validated and installed: the issue
 		// alone may take three minutes, the install six.
 		timeout = 12 * time.Minute
-	case "create", "web", "certificate", "domains", "delete", "abandon-create", "finish-delete", "state", "plan", "backup-target", "backups":
+	case "create", "web", "temporary-https", "certificate", "domains", "delete", "abandon-create", "finish-delete", "state", "plan", "backup-target", "backups":
 		// A state change of a live site re-applies the site list too, and
 		// so does a plan change of its limits. A create writes the slice
 		// limits and may reload systemd first. An abandon of a create and a
@@ -252,6 +252,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		result, err = web.SetWeb(ctx, *id, hostaccounts.WebInput{PHPVersion: *php, QuotaMiB: *quota, ExpectedRevision: *revision, Reason: *reason}, *actor)
+	case "temporary-https":
+		temporary, ok := service.(hostaccounts.TemporaryHTTPSService)
+		if !ok {
+			fmt.Fprintln(stderr, "this client has no temporary https surface")
+			return 1
+		}
+		result, err = temporary.SetTemporaryHTTPS(ctx, *id, hostaccounts.TemporaryHTTPSInput{ExpectedRevision: *revision, Reason: *reason}, *actor)
 	case "certificate":
 		certs, ok := service.(hostaccounts.CertificateService)
 		if !ok {

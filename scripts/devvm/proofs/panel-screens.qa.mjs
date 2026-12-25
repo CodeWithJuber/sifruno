@@ -67,6 +67,7 @@ async function until(what, seconds, read) {
 async function shoot(name) {
   for (const [width, height] of [[390, 844], [1440, 900]]) {
     await page.setViewportSize({ width, height });
+    await page.evaluate(() => scrollTo(0, 0)); // or the sticky bar lands in the middle of the picture
     await sleep(600);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(`${name} fits at ${width} px`, wide <= 1, `${wide} px too wide`);
@@ -234,6 +235,14 @@ try {
   await shoot("activity");
 
   console.log("## A new, empty panel takes the records from the server copy");
+  // A new server has no websites when the records come in; they are made
+  // again afterwards (docs/installation.md, steps 4, 5 and 7).
+  const remove = async (site) => {
+    const removed = await call("POST", `/api/v1/websites/sites/${site.account_id}/delete`, { confirm_domain: site.domain, expected_revision: (await siteOf(site.account_id)).revision });
+    check(`${site.domain} is deleted`, removed.status < 300, `HTTP ${removed.status} ${removed.status < 300 ? "" : removed.text.slice(0, 200)}`);
+  };
+  await remove(again);
+  await remove(other);
   console.log(guest("rebuild").split("\n").filter((line) => line).join("\n"));
   await context.clearCookies();
   await page.goto(`${origin}/customers`);
@@ -249,8 +258,10 @@ try {
   await page.locator(`[data-testid="login-row"][data-username="${customer}"]`).waitFor();
   check("the customer login of the copy is back", true);
   await shoot("rebuilt-customers");
-  // The login came back with the deleted website's old id. The website made
-  // again has another, and an admin gives it back by hand.
+  // The login came back with the ids of websites that are gone. The website
+  // made again has another, and an admin gives it back by hand.
+  const last = await make(domain);
+  await page.reload();
   const row = page.locator(`[data-testid="login-row"][data-username="${customer}"]`);
   await row.getByTestId("login-actions").click();
   await page.getByRole("menuitem", { name: "Change websites" }).click();
@@ -259,13 +270,10 @@ try {
   await by("confirm-websites").click();
   await by("confirm-websites").waitFor({ state: "detached" });
   const given = (await call("GET", "/api/v1/session/customers")).text;
-  check("the customer has its website again, and not the lost id", given.includes(again.account_id) && given.includes(other.account_id) && !given.includes(id));
+  check("the customer has its website again, and none of the lost ids", given.includes(last.account_id) && ![id, again.account_id, other.account_id].some((lost) => given.includes(lost)));
 
   console.log("## Tidy up");
-  for (const s of [again, other]) {
-    const removed = await call("POST", `/api/v1/websites/sites/${s.account_id}/delete`, { confirm_domain: s.domain, expected_revision: (await siteOf(s.account_id)).revision });
-    check(`${s.domain} is deleted`, removed.status < 300, `HTTP ${removed.status}`);
-  }
+  await remove(last);
   check("no unexpected browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (error) {
   await page.screenshot({ path: join(outDir, "stopped-here.png"), fullPage: true, mask: [by("backup-password"), by("setup-secret")] }).catch(() => {});

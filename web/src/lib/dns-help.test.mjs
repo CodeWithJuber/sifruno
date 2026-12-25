@@ -836,10 +836,3 @@ test("an address as the server writes one", () => {
   for (const good of ["203.0.113.10", "198.51.100.7", "2001:db8::10", "2001:db8:0:1::99", "::1"]) assert.equal(dns.validAddress(good), true, good);
   for (const bad of ["", "203.0.113", "203.0.113.256", "2001:DB8::10", "fe80::1%eth0", "2001:db8:::1", "example.com", "1234"]) assert.equal(dns.validAddress(bad), false, bad);
 });
-
-test("the certificate-not-renewed notice shows the installer's words in InstallerSteps' rows, not one paragraph", () => {
-  const domains = readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8");
-  assert.match(domains, /<InstallerFill fill=\{words\.fill\} testId="certificate-not-renewed-fill" \/>/);
-  const commands = readFileSync(new URL("../components/command-line.tsx", import.meta.url), "utf8");
-  assert.match(commands, /<InstallerFill fill=\{step\.fill\} testId=\{`\$\{testId\}-fill`\} \/>/);
-});

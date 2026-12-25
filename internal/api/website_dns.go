@@ -181,7 +181,7 @@ func prepareDNSJSON(w http.ResponseWriter, r *http.Request) bool {
 	case "import/preview":
 		fields, limit = append(fields, wizardField{name: "text"}), dnsImportBodyLimit
 	case "import":
-		fields, limit = append(fields, serial, wizardField{name: "text"}, wizardField{name: "take", rows: true}), dnsImportBodyLimit
+		fields, limit = append(fields, serial, wizardField{name: "expected_plan"}, wizardField{name: "text"}, wizardField{name: "take", rows: true}), dnsImportBodyLimit
 	case "nameservers", "disable":
 		fields = append(fields, serial)
 	}

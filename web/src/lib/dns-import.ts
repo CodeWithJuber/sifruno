@@ -27,6 +27,12 @@ export function byReason(records: DnsImportRecord[]): { note: string; records: D
   for (const r of records) groups.set(r.note, [...(groups.get(r.note) ?? []), r]);
   return [...groups].map(([note, list]) => ({ note, records: list }));
 }
+// A file being imported and what the server made of it. look counts the
+// previews of it: each starts with its own ticks (ImportRecordsDialog), also
+// when neither the zone nor the number of rows changed since the last.
+export interface DnsImporting { text: string; preview: DnsImportPreview; look: number }
+export const lookedAt = (before: DnsImporting | undefined, text: string, preview: DnsImportPreview): DnsImporting => ({ text, preview, look: (before?.look ?? 0) + 1 });
+
 export const firstTicks = (records: DnsImportRecord[]): Set<string> => new Set(records.filter((r) => canTake(r) && r.take).map(importKey));
 
 // The lines under a row: what is there now, what it becomes, and the file's

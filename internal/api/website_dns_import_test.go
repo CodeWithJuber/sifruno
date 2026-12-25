@@ -37,7 +37,7 @@ func importBody(p WebsiteDNSImportPreview, text string, take ...string) map[stri
 		name, typ, _ := strings.Cut(one, " ")
 		rows = append(rows, map[string]string{"name": name, "type": typ})
 	}
-	return map[string]any{"expected_revision": p.Revision, "expected_serial": p.Serial, "text": text, "take": rows}
+	return map[string]any{"expected_revision": p.Revision, "expected_serial": p.Serial, "expected_plan": p.Plan, "text": text, "take": rows}
 }
 
 func previewImport(t *testing.T, f siteFixture, site Website, text string, cookie *http.Cookie, csrf string) WebsiteDNSImportPreview {
@@ -141,6 +141,40 @@ func TestWebsiteDNSImportTrustsNoPreview(t *testing.T) {
 	// The site's own csrf and origin rules hold here as on the other routes.
 	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(seen, importText1, "blog A"), cookie, ""); w.Code != 403 {
 		t.Errorf("without a CSRF token: %d", w.Code)
+	}
+}
+
+// What the panel would write can change while the zone and the website do
+// not, as when email is turned on: what the person saw is what is written,
+// or nothing is.
+func TestWebsiteDNSImportRefusesAPlanNobodySaw(t *testing.T) {
+	const text = "@ A 198.51.100.7\n@ TXT \"v=spf1 a mx ~all\"\n@ TXT keep=1\n"
+	f, b, site := importFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	seen := previewImport(t, f, site, text, cookie, csrf)
+	if again := previewImport(t, f, site, text, cookie, csrf); again.Plan != seen.Plan || len(seen.Plan) != 64 {
+		t.Fatalf("%q, then %q", seen.Plan, again.Plan)
+	}
+	refused := func(what string, p WebsiteDNSImportPreview, text string) {
+		t.Helper()
+		b.calls = nil
+		w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(p, text, "@ TXT"), cookie, csrf)
+		if w.Code != 422 || decodedDetail(w.Body.Bytes()) != dnsImportMoved || slices.ContainsFunc(b.calls, func(call string) bool { return strings.HasPrefix(call, "set ") }) {
+			t.Errorf("%s: %d %s %q", what, w.Code, w.Body.String(), b.calls)
+		}
+	}
+	unnamed := seen
+	unnamed.Plan = ""
+	refused("no plan", unnamed, text)
+	refused("the plan of another text", seen, text+"@ TXT more=1\n")
+	b.err = nil // email is turned on; the zone and the website stay as they are
+	now := previewImport(t, f, site, text, cookie, csrf)
+	if now.Serial != seen.Serial || now.Revision != seen.Revision || now.Plan == seen.Plan {
+		t.Fatalf("%+v\n%+v", seen, now)
+	}
+	refused("the plan from before", seen, text)
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(now, text, "@ TXT"), cookie, csrf); w.Code != 200 || !strings.Contains(b.calls[len(b.calls)-1], " @ TXT ttl=3600 keep=1 ") {
+		t.Errorf("the plan of now: %d %s %q", w.Code, w.Body.String(), b.calls)
 	}
 }
 

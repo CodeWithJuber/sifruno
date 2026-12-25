@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { disableDns, enableDns, getWebsiteDns, importDnsRecords, nameserverRepair, previewDnsImport, readOldZone, removeRecords, repairNameservers, saveRecords, zoneBehind } from "@/lib/website-dns-api";
-import { recordCount } from "@/lib/dns-import";
-import type { DnsImportPreview, DnsImportRecord, DnsOldZone, DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
+import { lookedAt, recordCount } from "@/lib/dns-import";
+import type { DnsImporting } from "@/lib/dns-import";
+import type { DnsImportRecord, DnsOldZone, DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
 import { useAnnouncer, useChange, useRead } from "./state";
 
 // A website's DNS zone on its Domains and SSL tab: one read, and the six
@@ -20,7 +21,7 @@ export function useWebsiteDns(accountId: string, revision: number) {
   const change = useChange<DnsChange>(announcer);
   const zone = read.data;
   const { retry } = read;
-  const [importing, setImporting] = useState<{ text: string; preview: DnsImportPreview }>();
+  const [importing, setImporting] = useState<DnsImporting>();
   const [old, setOld] = useState<DnsOldZone>();
   // Once for each pair of revisions, so an answer that is still behind is
   // not asked for in a loop.
@@ -43,7 +44,7 @@ export function useWebsiteDns(accountId: string, revision: number) {
       apply("save", "The record was not saved.", (z) => saveRecords(z, name, type, ttl, values), `Saved the ${type} record.`),
     importing, old, backToFile: () => setImporting(undefined), forgetImport: () => { setImporting(undefined); setOld(undefined); },
     preview: (text: string) => zone
-      ? change.run("preview", "The zone file was not read.", () => previewDnsImport(zone, text), (preview) => { setImporting({ text, preview }); return ""; })
+      ? change.run("preview", "The zone file was not read.", () => previewDnsImport(zone, text), (preview) => { setImporting((before) => lookedAt(before, text, preview)); return ""; })
       : Promise.resolve(false),
     // The old file stays when its preview is refused, so its text can be
     // corrected like a pasted one.
@@ -52,7 +53,7 @@ export function useWebsiteDns(accountId: string, revision: number) {
         const file = await readOldZone(zone.account_id);
         setOld(file);
         return { text: file.text, preview: await previewDnsImport(zone, file.text) };
-      }, (next) => { setImporting(next); return ""; })
+      }, (next) => { setImporting((before) => lookedAt(before, next.text, next.preview)); return ""; })
       : Promise.resolve(false),
     // A write that stopped half way left the zone changed: it is read again.
     take: (records: Pick<DnsImportRecord, "name" | "type">[]) => importing

@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -20,11 +23,11 @@ import (
 // nothing, and the write. Both read the pasted text (internal/zonefile) and
 // judge it (dns_import_plan.go) from the start, so the write trusts nothing
 // the preview answered: it takes the names and types the person ticked, and
-// only where the plan would offer them now. Each record set goes through
-// the broker's SetDNSRecords, one at a time, with the zone's serial from
-// the write before it. A website moved from cPanel keeps the zone file its
-// old server had (internal/wizard, zone.go); a third route reads it, for the
-// person to look at and import like any other.
+// only where the plan is still the one the person saw. Each record set goes
+// through the broker's SetDNSRecords, one at a time, with the zone's serial
+// from the write before it. A website moved from cPanel keeps the zone file
+// its old server had (internal/wizard, zone.go); a third route reads it,
+// for the person to look at and import like any other.
 
 // WebsiteDNSImportPreviewBody is a zone file to look at.
 type WebsiteDNSImportPreviewBody struct {
@@ -36,6 +39,7 @@ type WebsiteDNSImportPreviewBody struct {
 type WebsiteDNSImportBody struct {
 	ExpectedRevision uint64             `json:"expected_revision"`
 	ExpectedSerial   uint32             `json:"expected_serial" doc:"The zone serial the preview answered."`
+	ExpectedPlan     string             `json:"expected_plan" doc:"The plan the preview answered."`
 	Text             string             `json:"text" doc:"The same zone file the preview was given."`
 	Take             []WebsiteDNSImport `json:"take" doc:"The record sets to write, by the name and type the preview gave them."`
 }
@@ -52,9 +56,18 @@ type WebsiteDNSImportPreview struct {
 	Revision   uint64                   `json:"revision"`
 	Domain     string                   `json:"domain"`
 	Serial     uint32                   `json:"serial" doc:"The zone's serial, for expected_serial."`
+	Plan       string                   `json:"plan" doc:"What this answer says, as one short text, for expected_plan: what the panel would write can change while the zone and the website do not, as when email is turned on."`
 	Records    []WebsiteDNSImportRecord `json:"records" doc:"In the file's order."`
 	TTLLimited bool                     `json:"ttl_limited" doc:"The file gives a record a time to live outside 60 to 86400 seconds; it gets the nearest."`
 	HasMX      bool                     `json:"has_mx" doc:"The zone says where the domain's mail goes already, or this server takes it. When false and no MX record is taken, mail for the domain is sent to the website's server, which does not take it."`
+}
+
+// digest is p's Plan: another one for a preview that says anything else.
+func (p WebsiteDNSImportPreview) digest() string {
+	p.Plan = ""
+	raw, _ := json.Marshal(p) // of strings, numbers and booleans, which has no error
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 type websiteDNSImportPreviewInput struct {
@@ -90,7 +103,7 @@ const (
 	dnsImportDirective = "This zone file says $INCLUDE or $GENERATE, which read other files or make many records at once, so it was not read. Remove those lines, then try again."
 	dnsImportNoMail    = "The mail server did not answer, so the panel cannot tell which mail records belong to this server, and nothing was changed. Try again in a minute. If it keeps failing, whoever runs this server can check it."
 	dnsImportNoneTaken = "No record was ticked, so nothing was changed. Tick the records to take over, then try again."
-	dnsImportMoved     = "The panel would no longer take one of the ticked records, so nothing was changed. Look at the records again, then try again."
+	dnsImportMoved     = "Something these records depend on changed since you looked at them, so they would not be written as shown, and nothing was changed. Look at the records again, then try again."
 	dnsOldNone         = "No DNS records of the old server are kept for this website. Download the zone file from the domain's old DNS host and import that."
 	dnsOldUnread       = "The old server's DNS records are kept with this website's move, but could not be read. Reload the page and try again. If it keeps failing, download the zone file from the domain's old DNS host and import that."
 	dnsImportFull      = "With these records the zone would be larger than this server hosts (500 names and types, 512 KiB together), so nothing was changed. Tick fewer records, then try again."
@@ -207,6 +220,7 @@ func (d dnsImporting) plan(ctx context.Context, id string, revision uint64, text
 	preview.TTLLimited = slices.ContainsFunc(file, func(s zonefile.Set) bool {
 		return !s.Outside && hostaccounts.DNSTypeHosted(s.Type) && hostaccounts.DNSTTL(s.TTL) != s.TTL
 	})
+	preview.Plan = preview.digest()
 	return dnsImportPlan{account, service, z, facts, preview}, nil
 }
 
@@ -330,7 +344,7 @@ func registerDNSImport(a huma.API, d dnsImporting) {
 			return &websiteDNSImportPreviewOutput{Body: plan.preview}, nil
 		})
 	huma.Register(a, operation("import-website-dns-records", "/import", "Import records from a zone file into a website's DNS zone",
-		"Reads and judges the text again, then writes the record sets named in take, one at a time, MX last. The zone's serial must still be expected_serial. 422, with nothing written, when one of them would not be offered now, the zone would be too large, or an MX record would name a host without an address, or one of this server when it does not take the domain's mail and the preview did not say so. When a write fails, the answer names the records written before it. A customer's import counts as one change: it is refused with 429 and Retry-After while another runs or after 30 changes within 10 minutes."),
+		"Reads and judges the text again, then writes the record sets named in take, one at a time, MX last. The zone's serial must still be expected_serial, and what the text would do still expected_plan. 422, with nothing written, when the plan changed or does not offer one of them, the zone would be too large, or an MX record would name a host without an address, or one of this server when it does not take the domain's mail and the preview did not say so. When a write fails, the answer names the records written before it. A customer's import counts as one change: it is refused with 429 and Retry-After while another runs or after 30 changes within 10 minutes."),
 		func(ctx context.Context, in *websiteDNSImportInput) (*websiteDNSOutput, error) {
 			b := in.Body
 			if b.ExpectedSerial == 0 {
@@ -343,6 +357,9 @@ func registerDNSImport(a huma.API, d dnsImporting) {
 			account, z := plan.account, plan.zone
 			if z.Serial != b.ExpectedSerial {
 				return nil, huma.Error409Conflict(dnsStale)
+			}
+			if plan.preview.Plan != b.ExpectedPlan {
+				return nil, huma.Error422UnprocessableEntity(dnsImportMoved)
 			}
 			if len(b.Take) == 0 {
 				return nil, huma.Error422UnprocessableEntity(dnsImportNoneTaken)

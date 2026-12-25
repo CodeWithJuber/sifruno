@@ -102,7 +102,7 @@ export function DnsZoneSection({ accountId, revision, live, canCheck }: { accoun
     {zone.hosted && <RecordDialog zone={zone} editing={editing} busy={d.busy === "save"} problem={d.failed("save")}
       onClose={() => { if (!d.busy) setEditing(undefined); }} onSave={(name, type, ttl, values) => void d.save(name, type, ttl, values).then(back)} />}
 
-    {zone.hosted && <ImportRecordsDialog open={importing !== false} moved={importing === "old"} old={d.old} domain={zone.domain} preview={d.importing?.preview}
+    {zone.hosted && <ImportRecordsDialog open={importing !== false} moved={importing === "old"} old={d.old} domain={zone.domain} preview={d.importing?.preview} look={d.importing?.look ?? 0}
       reading={d.busy === "preview"} writing={d.busy === "import"} readProblem={d.failed("preview")} writeProblem={d.failed("import")}
       onClose={() => { if (d.busy !== "import") { setImporting(false); d.forgetImport(); } }} onBack={() => { d.reset(); d.backToFile(); }}
       onRead={(text) => void d.preview(text)} onTake={(records) => void d.take(records).then(back)} />}

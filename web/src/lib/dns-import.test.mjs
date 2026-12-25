@@ -1,7 +1,7 @@
 // Importing a zone file (dns-import.ts, and its requests in
 // website-dns-api.ts): the preview is read strictly, sorted into what is
 // ticked, what needs a decision and what is left out, and the write sends
-// the same text, serial and revision. The answers have the Go handler's
+// the same text, serial, revision and plan. The answers have the Go handler's
 // shape (internal/api/dns_import_plan.go). No browser, no server.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -25,7 +25,7 @@ const rows = [
   row({ name: "same", state: "same", current: ["198.51.100.7"], after: [], take: false }),
   row({ name: "other.test", outside: true, state: "left_out", after: [], take: false, note: "This name is not part of the website's domain." }),
 ];
-const preview = { $schema: "http://127.0.0.1/schemas/WebsiteDNSImportPreview.json", account_id: id, revision: 7, domain: "example.com", serial: 2026122501, records: rows, ttl_limited: false, has_mx: false };
+const preview = { $schema: "http://127.0.0.1/schemas/WebsiteDNSImportPreview.json", account_id: id, revision: 7, domain: "example.com", serial: 2026122501, plan: "5e".repeat(32), records: rows, ttl_limited: false, has_mx: false };
 const zone = { account_id: id, revision: 7, available: true, domain: "example.com", hosted: true, serial: 2026122501, record_sets: [], recent: [], nameservers: [], address: "", ready: false };
 
 function server(...answers) {
@@ -46,11 +46,12 @@ test("a preview sends the text and the website's revision, and reads every row",
   assert.deepEqual(JSON.parse(calls[1].init.body), { expected_revision: 7, text: "blog A 198.51.100.7\n" });
   assert.equal(got.records.length, 7);
   assert.equal(got.records[2].note, "");
+  assert.equal(got.plan, preview.plan);
 });
 
 test("a preview in another form is refused, and says that nothing was read", async () => {
   for (const bad of [
-    { ...preview, serial: 0 }, { ...preview, records: undefined }, { ...preview, has_mx: "no" }, { ...preview, account_id: "a".repeat(32) },
+    { ...preview, serial: 0 }, { ...preview, plan: undefined }, { ...preview, plan: "" }, { ...preview, plan: "5E".repeat(32) }, { ...preview, records: undefined }, { ...preview, has_mx: "no" }, { ...preview, account_id: "a".repeat(32) },
     ...[{ state: "gone" }, { take: "yes" }, { after: [] }, { state: "left_out" }, { type: "SRV" }, { name: "" }, { name: "a b" }, { outside: true }, { file: [1] }, { note: 3 }].map((over) => ({ ...preview, records: [row(over)] })),
   ]) {
     server([200, session], [200, bad]);
@@ -83,11 +84,11 @@ test("the old server's zone file is read for this website, and nothing else is t
   assert.match(di.oldZoneWords("Dec 25, 2026"), /old server's own DNS had on Dec 25, 2026.*another DNS host/);
 });
 
-test("the write names the preview's serial and revision, the same text and only names and types", async () => {
+test("the write names the preview's serial, revision and plan, the same text and only names and types", async () => {
   const calls = server([200, session], [200, { ...zone, serial: 2026122503 }]);
   const next = await api.importDnsRecords({ ...zone, serial: 1, revision: 3 }, preview, "the text", [rows[1], rows[2]]);
   assert.equal(calls[1].url, `/api/v1/websites/sites/${id}/dns/import`);
-  assert.deepEqual(JSON.parse(calls[1].init.body), { expected_revision: 7, expected_serial: 2026122501, text: "the text", take: [{ name: "@", type: "MX" }, { name: "blog", type: "A" }] });
+  assert.deepEqual(JSON.parse(calls[1].init.body), { expected_revision: 7, expected_serial: 2026122501, expected_plan: preview.plan, text: "the text", take: [{ name: "@", type: "MX" }, { name: "blog", type: "A" }] });
   assert.equal(next.serial, 2026122503);
 });
 
@@ -98,6 +99,14 @@ test("a write that stopped half way is not titled as if nothing was written", as
   server([200, session], [503, { title: "Service Unavailable", detail: `Not every record was written. Stopped at A of b.example.com: the DNS server did not confirm it, so the panel cannot tell whether it was written. Reload the page to see the records as they are now, then try again. Written: ${"A of a-long-name.example.com, ".repeat(40)}` }]);
   // What is longer than the page keeps is cut at the lists, not at why.
   await assert.rejects(api.importDnsRecords(zone, preview, "x", [rows[2]]), (error) => error.message === "The panel could not confirm the change." && error.why.length === 900 && error.why.includes("then try again. Written: A of a-long"));
+});
+
+test("each look at a file starts with its own ticks, also when the zone and the number of rows are the same", () => {
+  const first = di.lookedAt(undefined, "x", preview);
+  const again = di.lookedAt(first, "x", { ...preview, records: rows.map((r) => ({ ...r, take: false })) });
+  assert.deepEqual([first.text, first.preview, first.look], ["x", preview, 1]);
+  assert.equal(again.look, 2);
+  assert.equal(di.lookedAt(again, "y", preview).look, 3);
 });
 
 test("rows are sorted by what the person has to do, and stay there while ticked", () => {

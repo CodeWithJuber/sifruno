@@ -83,7 +83,7 @@ take() {
 import json, sys
 preview, revision, path, serial, named = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
 sets = [{'name': n, 'type': t} for n, t in zip(named[::2], named[1::2])] or [{'name': r['name'], 'type': r['type']} for r in preview['records'] if r['take']]
-print(json.dumps({'expected_revision': int(revision), 'expected_serial': int(serial), 'text': open(path).read(), 'take': sets}))
+print(json.dumps({'expected_revision': int(revision), 'expected_serial': int(serial), 'expected_plan': preview['plan'], 'text': open(path).read(), 'take': sets}))
 PY
   call POST "$SITE/dns/import" "$WORK/body.json"
 }
@@ -241,6 +241,9 @@ take "$WORK/cpanel.db" "$((serial - 1))" cpanel A
 refused "an import against an older serial" 409
 take "$WORK/cpanel.db" "$serial" @ A
 refused "a record the preview leaves out" 422
+printf 'other A 198.51.100.7\n' > "$WORK/other.db"
+take "$WORK/other.db" "$serial" other A
+refused "another file than the one looked at" 422
 # shellcheck disable=SC2016 # a zone file's own word
 printf '$INCLUDE /etc/passwd\n' > "$WORK/include.db"
 preview "$WORK/include.db"

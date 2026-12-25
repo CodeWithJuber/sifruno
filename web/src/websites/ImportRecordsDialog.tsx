@@ -26,8 +26,8 @@ import { BusyButton } from "./busy-button";
 // cPanel the file can be the old server's own (moved, old): it is read and
 // looked at right away, and Back shows its text.
 
-export function ImportRecordsDialog({ open, moved, old, domain, preview, reading, writing, readProblem, writeProblem, onClose, onBack, onRead, onTake }: {
-  open: boolean; moved: boolean; old?: DnsOldZone; domain: string; preview?: DnsImportPreview; reading: boolean; writing: boolean; readProblem?: Problem; writeProblem?: Problem;
+export function ImportRecordsDialog({ open, moved, old, domain, preview, look, reading, writing, readProblem, writeProblem, onClose, onBack, onRead, onTake }: {
+  open: boolean; moved: boolean; old?: DnsOldZone; domain: string; preview?: DnsImportPreview; look: number; reading: boolean; writing: boolean; readProblem?: Problem; writeProblem?: Problem;
   onClose: () => void; onBack: () => void; onRead: (text: string) => void; onTake: (records: DnsImportRecord[]) => void;
 }) {
   const [text, setText] = useState("");
@@ -35,14 +35,15 @@ export function ImportRecordsDialog({ open, moved, old, domain, preview, reading
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (!open) setText(""); }, [open]);
   useEffect(() => { if (old) setText(old.text); }, [old]);
-  // The second step takes the place of the first: the reader is told by the
-  // title, and starts there; Back starts at the file.
+  // The second step takes the place of the first, and another look at the
+  // file the place of the last: the reader is told by the title, and starts
+  // there; Back starts at the file. look is 0 while there is no preview.
   const step = preview !== undefined;
-  const shown = useRef(step);
+  const shown = useRef(look);
   useEffect(() => {
-    if (shown.current !== step && open) (step ? title : first).current?.focus();
-    shown.current = step;
-  }, [step, open]);
+    if (shown.current !== look && open) (look ? title : first).current?.focus();
+    shown.current = look;
+  }, [look, open]);
   return <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <DialogContent className="grid-cols-1 sm:max-w-2xl" initialFocus={moved ? title : first} showCloseButton={!writing} data-testid="import-dialog" data-step={step ? "choose" : "file"}>
       <DialogHeader>
@@ -54,7 +55,7 @@ export function ImportRecordsDialog({ open, moved, old, domain, preview, reading
         {old && text === old.text && <p className="text-sm text-foreground" data-testid="import-old">{oldZoneWords(dayLabel(old.read_at))}</p>}
       </DialogHeader>
       {preview
-        ? <Choose key={`${preview.serial} ${preview.records.length}`} preview={preview} busy={writing} problem={writeProblem ?? readProblem} onBack={onBack} onTake={onTake} onAgain={() => onRead(text)} again={reading} />
+        ? <Choose key={look} preview={preview} busy={writing} problem={writeProblem ?? readProblem} onBack={onBack} onTake={onTake} onAgain={() => onRead(text)} again={reading} />
         : moved && !old && !readProblem ? <div aria-busy="true"><span className="sr-only">Reading the old server's records…</span><Skeleton className="h-40 w-full" /></div>
         : <FileForm text={text} setText={setText} first={first} busy={reading} problem={readProblem} onRead={onRead} />}
     </DialogContent>

@@ -106,11 +106,11 @@ export function parseWebsiteDns(v: unknown): WebsiteDns | undefined {
 // (WebsiteDNSImportRecord in internal/api/dns_import_plan.go).
 export type DnsImportState = "new" | "adds" | "replaces" | "same" | "left_out";
 export interface DnsImportRecord { name: string; outside: boolean; type: string; ttl: number; state: DnsImportState; file: string[]; current: string[]; after: string[]; take: boolean; note: string }
-export interface DnsImportPreview { account_id: string; revision: number; domain: string; serial: number; records: DnsImportRecord[]; ttl_limited: boolean; has_mx: boolean }
+export interface DnsImportPreview { account_id: string; revision: number; domain: string; serial: number; plan: string; records: DnsImportRecord[]; ttl_limited: boolean; has_mx: boolean }
 
 const importStates = new Set(["new", "adds", "replaces", "same", "left_out"]);
 export function parseDnsImport(v: unknown): DnsImportPreview | undefined {
-  if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || !validDomain(v.domain) || !whole(v.serial) || v.serial === 0 || typeof v.ttl_limited !== "boolean" || typeof v.has_mx !== "boolean" || !Array.isArray(v.records) || v.records.length > maxZoneRecords + maxValues) return undefined;
+  if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || !validDomain(v.domain) || !whole(v.serial) || v.serial === 0 || !text(v.plan) || !/^[0-9a-f]{64}$/.test(v.plan) || typeof v.ttl_limited !== "boolean" || typeof v.has_mx !== "boolean" || !Array.isArray(v.records) || v.records.length > maxZoneRecords + maxValues) return undefined;
   const records: DnsImportRecord[] = [];
   for (const r of v.records) {
     // What is left out is the file's own words, which may be anything.
@@ -120,7 +120,7 @@ export function parseDnsImport(v: unknown): DnsImportPreview | undefined {
     if (can !== ((r.after as string[]).length > 0) || (r.take && !can) || (can && (r.outside || !validName(r.name) || !(editableTypes as string[]).includes(r.type)))) return undefined;
     records.push({ name: r.name, outside: r.outside, type: r.type, ttl: r.ttl, state: r.state as DnsImportState, file: [...(r.file as string[])], current: [...(r.current as string[])], after: [...(r.after as string[])], take: r.take, note: text(r.note) ? r.note : "" });
   }
-  return { account_id: v.account_id, revision: v.revision, domain: v.domain, serial: v.serial, records, ttl_limited: v.ttl_limited, has_mx: v.has_mx };
+  return { account_id: v.account_id, revision: v.revision, domain: v.domain, serial: v.serial, plan: v.plan, records, ttl_limited: v.ttl_limited, has_mx: v.has_mx };
 }
 
 // The zone file a website's move from cPanel read on the old server.
@@ -500,5 +500,5 @@ export async function readOldZone(accountId: string, options: { signal?: AbortSi
 }
 // The write names the zone and the website as the preview had them, and the
 // server judges the file again.
-export const importDnsRecords = (zone: WebsiteDns, preview: Pick<DnsImportPreview, "revision" | "serial">, file: string, take: Pick<DnsImportRecord, "name" | "type">[], options: { signal?: AbortSignal } = {}) =>
-  change("import", { ...zone, revision: preview.revision, serial: preview.serial }, "import", { expected_serial: preview.serial, text: file, take: take.map(({ name, type }) => ({ name, type })) }, options.signal);
+export const importDnsRecords = (zone: WebsiteDns, preview: Pick<DnsImportPreview, "revision" | "serial" | "plan">, file: string, take: Pick<DnsImportRecord, "name" | "type">[], options: { signal?: AbortSignal } = {}) =>
+  change("import", { ...zone, revision: preview.revision, serial: preview.serial }, "import", { expected_serial: preview.serial, expected_plan: preview.plan, text: file, take: take.map(({ name, type }) => ({ name, type })) }, options.signal);

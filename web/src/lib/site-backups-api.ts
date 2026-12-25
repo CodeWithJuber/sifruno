@@ -745,7 +745,10 @@ export function exportHolds(e: Pick<SiteExport, "has_certificate">, includeKey: 
   ];
 }
 export const exportLeaves = [
-  "Email accounts and mail, and the DNS zone: Sifruno does not host them, so manage them where they are now.",
+  "Email accounts and mail: Sifruno does not host them, so manage them where they are now.",
+  // The zone is PowerDNS's (internal/hostaccounts/dns.go), outside the
+  // website's backups; its page is DnsZoneSection on Domains and SSL.
+  "The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL tab, under DNS zone; if not, they are with the domain's DNS provider.",
   "Its SSH keys, backups and logs on this server.",
 ];
 

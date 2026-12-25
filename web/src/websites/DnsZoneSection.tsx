@@ -112,7 +112,7 @@ export function DnsZoneSection({ accountId, live, canCheck }: { accountId: strin
       <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="disable-dns-dialog">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere leading-snug">Turn off DNS hosting for <bdi translate="no">{zone.domain}</bdi>?</DialogTitle>
-          <DialogDescription>The zone and all its records are removed from this server. If the domain's name servers still point here, the domain stops working until they point at another DNS host.</DialogDescription>
+          <DialogDescription>The zone and all its records are removed from this server, and no backup holds them. Copy the records you still need first. If the domain's name servers still point here, the domain stops working until they point at another DNS host.</DialogDescription>
         </DialogHeader>
         {d.failed("disable") && <ProblemAlert problem={d.failed("disable")!} testId="disable-dns-problem" />}
         <DialogFooter>

@@ -653,8 +653,9 @@ function astrayName(name: CheckedName, domain: string, ours: string, admin: bool
 }
 
 // dsWrong: the same check found a DS record that does not fit this zone, and
-// the page says so above. It goes before any change of the name servers, and
-// it is why a DNS server that checks DNSSEC cannot give them.
+// the page says above to remove it (dsGoesFirst). It goes before any change
+// of the name servers, and it is why a DNS server that checks DNSSEC cannot
+// give them.
 export function nameServersResult(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string, dsWrong = false): NameServersResult {
   const result = nameServersAlone(servers, domain, pointTo, admin, hostName);
   if (!dsWrong || !result.next) return result;

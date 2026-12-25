@@ -17,7 +17,12 @@ const id = "0123456789abcdef0123456789abcdef";
 const off = {
   $schema: "http://127.0.0.1/schemas/WebsiteDNS.json",
   account_id: id, revision: 7, available: true, domain: "example.com", hosted: false, record_sets: [], recent: [],
-  nameservers: ["ns1.host.test", "ns2.host.test"], address: "203.0.113.10", ready: true,
+  nameservers: ["ns1.host.test", "ns2.host.test"], address: "203.0.113.10", ready: true, signed: false, keys: [],
+};
+// A key and its DS record as PowerDNS 5.1.8 made them for example.com.
+const key = {
+  key_tag: 46288, algorithm: 13, algorithm_name: "ECDSAP256SHA256", digest_type: 2, digest: "c2a774fc67f167b0e8d9df2fa46095ff819b462cfe856355726f0b2503cc2cb3",
+  flags: 257, public_key: "44AwtOe3b6DLzWmVxdKq8iXCDaP2SqFB4FJzytUgl3L1Bld6XiZI9+x9YyyCz2dpK71BiO2SXmYdiZU/kRPozA==",
 };
 const hosted = {
   ...off, hosted: true, serial: 2026122001,
@@ -77,9 +82,46 @@ test("an answer the panel does not expect is refused whole", () => {
     "a set with no values": { ...hosted, record_sets: [{ name: "@", type: "A", ttl: 60, values: [] }] },
     "an event of another domain": { ...hosted, recent: [{ ...hosted.recent[0], domain: "other.test" }] },
     "an unknown event": { ...hosted, recent: [{ ...hosted.recent[0], action: "deleted" }] },
+    "keys of a zone that is not signed": { ...hosted, keys: [key] },
+    "signed while not hosted": { ...off, signed: true },
+    "no word on signing": { ...hosted, signed: undefined },
+    "no keys": { ...hosted, signed: true, keys: undefined },
+    "a digest cut short": { ...hosted, signed: true, keys: [{ ...key, digest: key.digest.slice(2) }] },
+    "another digest type": { ...hosted, signed: true, keys: [{ ...key, digest_type: 4 }] },
+    "a public key that is none": { ...hosted, signed: true, keys: [{ ...key, public_key: "Private-key-format: v1.2" }] },
+    "a key tag too large": { ...hosted, signed: true, keys: [{ ...key, key_tag: 65536 }] },
     "three name servers": { ...off, nameservers: ["a.test", "b.test", "c.test"] },
   };
   for (const [why, answer] of Object.entries(bad)) assert.equal(api.parseWebsiteDns(answer), undefined, why);
+});
+
+test("a signed zone is read with its DS record, and one changed by hand without", () => {
+  const zone = api.parseWebsiteDns({ ...hosted, signed: true, keys: [{ ...key, private_key: "never" }] });
+  assert.equal(zone.signed, true);
+  assert.deepEqual(zone.keys, [key]);
+  assert.deepEqual(api.parseWebsiteDns({ ...hosted, signed: true }).keys, []);
+  assert.deepEqual([api.parseWebsiteDns(hosted).signed, api.parseWebsiteDns(hosted).keys], [false, []]);
+});
+
+// Stopping a signed zone, and removing one, first go without the domain; the
+// server's refusal marks that it has to be typed, and only then it is sent.
+test("signing names the serial, and stopping sends the domain only once it was typed", async () => {
+  const signed = { ...hosted, signed: true, keys: [key], serial: 2026122002 };
+  const calls = server([200, session], [200, signed], [200, session], [409, { title: "Conflict", status: 409, detail: "The domain's registrar has the DS record of this zone's key, so nothing was changed. Wait 2 hours, then try again.", errors: [{ message: "DS records at the registrar: 46288 13 2 c2a7", location: "body.confirm_domain" }] }], [200, session], [200, hosted], [200, session], [429, { title: "Too Many Requests", status: 429, detail: "Wait a few seconds, then try again." }], [200, session], [200, off]);
+  const zone = await api.signDns(api.parseWebsiteDns(hosted));
+  assert.equal(zone.keys.length, 1);
+  await assert.rejects(api.unsignDns(zone), (e) => e.typeDomain === true && e.message === "Signing was not stopped." && /^The domain's registrar has/.test(e.why) && e.next === "" && /46288 13 2 c2a7/.test(e.technical));
+  assert.equal((await api.unsignDns(zone, "example.com")).signed, false);
+  await assert.rejects(api.disableDns(zone), (e) => e.typeDomain === false && e.message === "DNS hosting was not turned off.");
+  await api.disableDns(zone, "example.com");
+  const sent = calls.filter((c) => c.init.method === "POST").map((c) => [c.url.split("/dns/")[1], JSON.parse(c.init.body)]);
+  assert.deepEqual(sent, [
+    ["sign", { expected_revision: 7, expected_serial: 2026122001 }],
+    ["unsign", { expected_revision: 7, expected_serial: 2026122002 }],
+    ["unsign", { expected_revision: 7, expected_serial: 2026122002, confirm_domain: "example.com" }],
+    ["disable", { expected_revision: 7, expected_serial: 2026122002 }],
+    ["disable", { expected_revision: 7, expected_serial: 2026122002, confirm_domain: "example.com" }],
+  ]);
 });
 
 test("the registrar's name servers are the zone's own, and an admin is told when the panel's differ", () => {
@@ -233,7 +275,7 @@ test("a change the server cannot vouch for is never called not made", async () =
   const go = readFileSync(new URL("../../../internal/api/website_dns.go", import.meta.url), "utf8");
   const detail = /\tdnsNotConfirmed +(?:= )"([^"]+)"/.exec(go)[1];
   const zone = api.parseWebsiteDns(hosted);
-  for (const change of [() => api.saveRecords(zone, "www", "A", 300, ["192.0.2.1"]), () => api.removeRecords(zone, { name: "www", type: "A" }), () => api.repairNameservers(zone), () => api.disableDns(zone), () => api.enableDns(api.parseWebsiteDns(off))]) {
+  for (const change of [() => api.saveRecords(zone, "www", "A", 300, ["192.0.2.1"]), () => api.removeRecords(zone, { name: "www", type: "A" }), () => api.repairNameservers(zone), () => api.disableDns(zone), () => api.signDns(zone), () => api.unsignDns(zone), () => api.enableDns(api.parseWebsiteDns(off))]) {
     server([200, session], [503, { title: "Service Unavailable", status: 503, detail, errors: [{ message: "hostaccounts: unavailable" }] }]);
     await assert.rejects(change(), (e) => e.status === 503 && e.message === "The panel could not confirm the change." && e.why === detail && e.technical.includes("hostaccounts: unavailable"));
     server([200, session], [502, undefined]);

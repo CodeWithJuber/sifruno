@@ -26,7 +26,7 @@ const rows = [
   row({ name: "other.test", outside: true, state: "left_out", after: [], take: false, note: "This name is not part of the website's domain." }),
 ];
 const preview = { $schema: "http://127.0.0.1/schemas/WebsiteDNSImportPreview.json", account_id: id, revision: 7, domain: "example.com", serial: 2026122501, plan: "5e".repeat(32), records: rows, ttl_limited: false, has_mx: false };
-const zone = { account_id: id, revision: 7, available: true, domain: "example.com", hosted: true, serial: 2026122501, record_sets: [], recent: [], nameservers: [], address: "", ready: false };
+const zone = { account_id: id, revision: 7, available: true, domain: "example.com", hosted: true, serial: 2026122501, record_sets: [], recent: [], nameservers: [], address: "", ready: false, signed: false, keys: [] };
 
 function server(...answers) {
   const calls = [];

@@ -166,7 +166,7 @@ func dnsStopWords(ds *WebsiteDNSDS) string {
 
 // dsKept is how long resolvers may keep a DS record after it is gone, in
 // words: the registry's own time to live, or two days when the answer did not
-// say, longer than any large registry sets.
+// say, twice what .com sets. The panel says the same (web/src/lib/dnssec.ts).
 func dsKept(ttl uint32) string {
 	n, one := (uint64(ttl)+3599)/3600, "hour"
 	switch {

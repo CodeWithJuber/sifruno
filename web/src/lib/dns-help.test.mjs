@@ -906,7 +906,8 @@ test("name servers: the page says whose view it is and that it can be old, and n
   const box = read("../websites/DnsZoneSection.tsx");
   assert.match(box, /checkedWhen\(formatDateTime\(dns\.check\.checked_at, "auto"\)\)\} \{nameServersTiming\}/);
   // Shown only while the zone is hosted here, and only on a press.
-  assert.match(box, /\{zone\.hosted && <>\s*<Nameservers /);
+  assert.match(box, /\{zone\.hosted && <>\s*<AtRegistrar /);
+  assert.equal(box.match(/<Nameservers /g).length, 1);
   assert.match(box, /onClick=\{\(\) => void dns\.run\(\)\}/);
 });
 

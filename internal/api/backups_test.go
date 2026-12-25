@@ -43,7 +43,16 @@ type backupBroker struct {
 	old         []hostaccounts.OldWebsite
 	oldErr      error
 	oldRestores []hostaccounts.OldRestoreInput
+	// A server copy waits for copyGate, when set, then answers copyErr.
+	copyGate chan struct{}
+	copyErr  error
 }
+
+// packedState stands in for the panel's own state (panelstate.State).
+type packedState struct{}
+
+func (packedState) Pack() error   { return nil }
+func (packedState) Remove() error { return nil }
 
 func (b *backupBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
 	b.bmu.Lock()
@@ -163,7 +172,13 @@ func (b *backupBroker) PruneBackups(context.Context, hostaccounts.PruneInput, st
 	return hostaccounts.PruneResult{}, nil
 }
 func (b *backupBroker) BackupServer(context.Context, hostaccounts.ServerCopyInput, string) (hostaccounts.ServerCopy, error) {
-	return hostaccounts.ServerCopy{}, nil
+	if b.copyGate != nil {
+		<-b.copyGate
+	}
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
+	return hostaccounts.ServerCopy{ID: strings.Repeat("c", 64), Bytes: 4096, ThisServer: true}, b.copyErr
 }
 
 // siteRegistry reads the wizard fake's databases as dbhost's registry.
@@ -459,5 +474,42 @@ func TestSiteBackupFailuresArePlainForBothReaders(t *testing.T) {
 	// answers.
 	if kept := m.Site(site.AccountID).LastBackup; kept == nil || !strings.Contains(kept.Message, "host key") {
 		t.Fatalf("the recorded backup changed: %+v", kept)
+	}
+}
+
+// A copy of the server's own settings is the admin's to start, one at a
+// time, and only its result is ever answered.
+func TestServerCopyIsStartedByAnAdmin(t *testing.T) {
+	const path = "/api/v1/websites/backup-storage/server-copy"
+	f, b, m, _ := backupsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	if err := m.SetServerState(packedState{}); err != nil {
+		t.Fatal(err)
+	}
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf); w.Code != 409 || problemDetail(t, w) != backupsNoStorage || b.restic != 0 {
+		t.Fatalf("with no storage: %d %s", w.Code, w.Body)
+	}
+	b.configured = true
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, ""); w.Code != 403 {
+		t.Fatalf("without CSRF: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{"path": "/etc"}, cookie, csrf); w.Code != 422 {
+		t.Fatalf("with a body: %d %s", w.Code, w.Body)
+	}
+	b.copyGate = make(chan struct{})
+	w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf)
+	var got BackupStorage
+	if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.ServerCopies.RunningSince == nil || got.ServerCopies.Last != nil {
+		t.Fatalf("start: %d %s", w.Code, w.Body)
+	}
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf); w.Code != 409 || problemDetail(t, w) != serverCopyBusy {
+		t.Fatalf("a second one: %d %s", w.Code, w.Body)
+	}
+	close(b.copyGate)
+	m.Wait()
+	w = websiteRequest(f.handler, "GET", "/api/v1/websites/backup-storage", nil, cookie, "")
+	got = BackupStorage{}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.ServerCopies.RunningSince != nil || got.ServerCopies.Last == nil || got.ServerCopies.Last.Status != "succeeded" || got.ServerCopies.LastGood.Bytes != 4096 {
+		t.Fatalf("after it: %d %s", w.Code, w.Body)
 	}
 }

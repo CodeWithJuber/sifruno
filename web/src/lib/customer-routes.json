@@ -122,6 +122,7 @@
   "POST /api/v1/websites/backup-storage/open": "adminOnly",
   "POST /api/v1/websites/backup-storage/password": "adminOnly",
   "POST /api/v1/websites/backup-storage/password-saved": "adminOnly",
+  "POST /api/v1/websites/backup-storage/server-copy": "adminOnly",
   "POST /api/v1/websites/migrations": "adminOnly",
   "POST /api/v1/websites/migrations/archive": "adminOnly",
   "POST /api/v1/websites/migrations/sources": "adminOnly",

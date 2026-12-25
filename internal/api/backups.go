@@ -28,6 +28,7 @@ type BackupStorage struct {
 	LastNightlyStartedAt   *time.Time                `json:"last_nightly_started_at" doc:"When the last nightly backup that ran with backup storage set up and finished began, RFC 3339: the moment it first listed the websites, at or after nightly_at on the server's clock that night. Null until such a night has finished: a night without backup storage backs up nothing. Whether a website waits for its first nightly backup is its own waits_first_nightly."`
 	LastDrill              *sitebackups.RestoreDrill `json:"last_drill"`
 	LastPrune              *sitebackups.BackupPrune  `json:"last_prune"`
+	ServerCopies           sitebackups.ServerCopies  `json:"server_copies" doc:"The copies of the server's own settings (its customers, sign-ins and settings, and the account service's records) in the backup storage."`
 	Websites               []WebsiteLastBackup       `json:"websites" nullable:"false" doc:"Each website with its last backup: failed first, then never backed up, then succeeded, each by domain. Read from the panel's own record of its backup jobs, never from the backup storage. Empty when websites_error says why the websites could not be read."`
 	WebsitesError          string                    `json:"websites_error" doc:"Why the websites could not be read, or not within 5 seconds, in plain words, or empty."`
 	WebsitesErrorTechnical string                    `json:"websites_error_technical,omitempty" doc:"What websites_error leaves out, for Technical details."`
@@ -154,6 +155,7 @@ const (
 	backupsBusy       = "This site already has a backup, restore or drill running. Wait for it to finish, then try again."
 	backupsNoAnswer   = "The server did not answer, so the panel cannot show the backups. Reload the page to try again."
 	backupStorageBusy = "A backup, restore or drill is running, so the backup storage was not changed. Try again when it has finished."
+	serverCopyBusy    = "A copy of the server's own settings is running already, so another was not started. Wait for it to finish, then reload the page."
 	backupNotFound    = "That backup was not found among this site's backups. It may have been removed by the weekly clean-up. Reload the page to see the backups there are now."
 	backupStorageRule = "Check the fields: the host is a DNS name or IP address, the port 1 to 65535, the user lowercase letters, digits, _ . or -, the folder an absolute path of letters, digits and . _ - /, and the host key one or more lines from ssh-keyscan for that host."
 	backupOpenRule    = "Check the fields: the password is the 43 characters the panel showed when those backups were set up. " + backupStorageRule
@@ -183,7 +185,7 @@ func backupMutationKeys(r *http.Request) (fields []wizardField, ok bool) {
 		return []wizardField{{name: "host"}, {name: "port", whole: true}, {name: "user"}, {name: "path"}, {name: "known_hosts"}, {name: "password"}, {name: "replace", flag: true}}, true
 	case "/api/v1/websites/backup-storage/old-websites/restore":
 		return []wizardField{{name: "old_account_id"}, {name: "snapshot"}, {name: "account_id"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}}, true
-	case "/api/v1/websites/backup-storage/password", "/api/v1/websites/backup-storage/password-saved":
+	case "/api/v1/websites/backup-storage/password", "/api/v1/websites/backup-storage/password-saved", "/api/v1/websites/backup-storage/server-copy":
 		return []wizardField{}, true
 	}
 	rest, found := strings.CutPrefix(r.URL.Path, "/api/v1/websites/sites/")
@@ -244,7 +246,7 @@ func registerSiteBackups(a huma.API, o Options) {
 			return BackupStorage{}, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
 		}
 		server := o.Backups.Server()
-		out := BackupStorage{Ready: status.Ready, PublicKey: status.PublicKey, Configured: status.Configured, PasswordSaved: status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune}
+		out := BackupStorage{Ready: status.Ready, PublicKey: status.PublicKey, Configured: status.Configured, PasswordSaved: status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune, ServerCopies: server.ServerCopies}
 		if t := status.Target; t != nil {
 			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}
 		}
@@ -281,7 +283,7 @@ func registerSiteBackups(a huma.API, o Options) {
 			// panel's own schedule and results (no last nightly here would
 			// read as none yet).
 			server := o.Backups.Server()
-			out = BackupStorage{Ready: res.Status.Ready, PublicKey: res.Status.PublicKey, Configured: true, PasswordSaved: res.Status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune}
+			out = BackupStorage{Ready: res.Status.Ready, PublicKey: res.Status.PublicKey, Configured: true, PasswordSaved: res.Status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune, ServerCopies: server.ServerCopies}
 			out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
 		}
 		if t := res.Status.Target; t != nil {
@@ -290,6 +292,31 @@ func registerSiteBackups(a huma.API, o Options) {
 		return &backupStorageSavedOutput{Body: BackupStorageSaved{BackupStorage: out, Initialized: res.Initialized, Password: res.Password}}, nil
 	})
 	registerOldWebsites(a, o, op, storage)
+	// The copy holds every customer's sign-in and the panel's own keys, so
+	// only an admin starts one, and no answer carries any of it.
+	huma.Register(a, op("copy-server-settings", http.MethodPost, "/api/v1/websites/backup-storage/server-copy", http.StatusAccepted), func(ctx context.Context, _ *struct{}) (*backupStorageOutput, error) {
+		if o.Backups == nil {
+			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp)
+		}
+		status, err := o.Backups.Status(ctx)
+		if err != nil {
+			return nil, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
+		}
+		if !status.Configured {
+			return nil, huma.Error409Conflict(backupsNoStorage)
+		}
+		switch err := o.Backups.CopyServerNow(siteActor(ctx)); {
+		case errors.Is(err, sitebackups.ErrBusy):
+			return nil, huma.Error409Conflict(serverCopyBusy)
+		case err != nil:
+			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp, err)
+		}
+		out, err := storage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &backupStorageOutput{Body: out}, nil
+	})
 	// The password again, for a signed-in admin only (the token fence
 	// refuses everything under backup-storage), until they confirm saving
 	// it. A POST, so Origin and CSRF are checked and nothing caches it.

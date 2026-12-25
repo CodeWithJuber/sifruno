@@ -684,7 +684,7 @@ func TestDNSCheckSaysWhatDSRecordTheRegistrarHas(t *testing.T) {
 		{"the old host's, on a zone that is not signed", &fakeAnswer{ds: []string{old}, ttl: 86400},
 			WebsiteDNSDS{State: "does_not_fit", TTL: 86400, Found: []WebsiteDNSDSRecord{{KeyTag: 12345, Algorithm: 13, DigestType: 2, Digest: digest}}}},
 		{"two, without their time", &fakeAnswer{ds: []string{old, "7 8 1 0000000000000000000000000000000000000001"}},
-			WebsiteDNSDS{State: "does_not_fit", Found: []WebsiteDNSDSRecord{{KeyTag: 7, Algorithm: 8, DigestType: 1, Digest: "0000000000000000000000000000000000000001"}, {KeyTag: 12345, Algorithm: 13, DigestType: 2, Digest: digest}}}},
+			WebsiteDNSDS{State: "does_not_fit", Found: []WebsiteDNSDSRecord{{KeyTag: 12345, Algorithm: 13, DigestType: 2, Digest: digest}, {KeyTag: 7, Algorithm: 8, DigestType: 1, Digest: "0000000000000000000000000000000000000001", Ignored: true}}}},
 		{"a failure", &fakeAnswer{err: &net.DNSError{Err: "SERVFAIL", Name: "example.com.", Server: testResolver}},
 			WebsiteDNSDS{State: "not_checked", Found: []WebsiteDNSDSRecord{}, Problem: "failed", Technical: "DS record: lookup example.com. on 192.0.2.53:53: SERVFAIL"}},
 	} {
@@ -701,42 +701,54 @@ func TestDNSCheckSaysWhatDSRecordTheRegistrarHas(t *testing.T) {
 	}
 
 	// Once the zone is signed, the DS record of its own key fits, whatever
-	// digest it was made with, and one that fits is enough.
+	// digest it was made with, and one that fits is enough. SHA-1 does not
+	// count beside a stronger digest (RFC 4509), and what decides is first.
 	b.zone.Signed, b.zone.Keys = true, []hostaccounts.DNSKey{labKey}
+	const oldSHA1 = "12345 13 1 0000000000000000000000000000000000000001"
 	for _, c := range []struct {
 		name, state string
 		ds          []string
-		fits        []uint16
+		found       []string
 	}{
-		{"SHA-256", "fits", []string{labDS}, []uint16{46288}},
-		{"SHA-384", "fits", []string{labDS384}, []uint16{46288}},
-		{"with the old host's", "fits", []string{old, labDS}, []uint16{46288}},
-		{"the old host's alone", "does_not_fit", []string{old}, nil},
-		{"the right number, another digest", "does_not_fit", []string{"46288 13 2 2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881"}, nil},
+		{"SHA-256", "fits", []string{labDS}, []string{"46288/2 fits"}},
+		{"SHA-384", "fits", []string{labDS384}, []string{"46288/4 fits"}},
+		{"SHA-1 alone", "fits", []string{labDS1}, []string{"46288/1 fits"}},
+		{"with the old host's", "fits", []string{old, labDS}, []string{"46288/2 fits", "12345/2"}},
+		{"the old host's alone", "does_not_fit", []string{old}, []string{"12345/2"}},
+		{"the right number, another digest", "does_not_fit", []string{"46288 13 2 2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881"}, []string{"46288/2"}},
+		{"SHA-1 fits, SHA-256 does not", "does_not_fit", []string{labDS1, old}, []string{"12345/2", "46288/1 fits ignored"}},
+		{"SHA-1 fits, SHA-384 does not", "does_not_fit", []string{labDS1, strings.Replace(labDS384, " c4", " d4", 1)}, []string{"46288/4", "46288/1 fits ignored"}},
+		{"the key's own in SHA-1 and SHA-256", "fits", []string{labDS1, labDS}, []string{"46288/2 fits", "46288/1 fits ignored"}},
+		{"SHA-256 fits, SHA-1 does not", "fits", []string{oldSHA1, labDS}, []string{"46288/2 fits", "12345/1 ignored"}},
+		{"two in SHA-1", "fits", []string{oldSHA1, labDS1}, []string{"46288/1 fits", "12345/1"}},
 		{"none", "none", nil, nil},
 	} {
 		dns.set(map[string]fakeAnswer{"ds example.com.": {ds: c.ds}})
 		clock.add(time.Minute)
 		got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, "")).DS
-		var fits []uint16
-		for i, r := range got.Found {
+		var found []string
+		for _, r := range got.Found {
+			words := fmt.Sprintf("%d/%d", r.KeyTag, r.DigestType)
 			if r.Fits {
-				fits = append(fits, r.KeyTag)
-				if i != 0 {
-					t.Errorf("%s: the one that fits is not first", c.name)
-				}
+				words += " fits"
 			}
+			if r.Ignored {
+				words += " ignored"
+			}
+			found = append(found, words)
 		}
-		if got.State != c.state || len(got.Found) != len(c.ds) || !slices.Equal(fits, c.fits) {
-			t.Errorf("%s: %+v", c.name, got)
+		if got.State != c.state || !slices.Equal(found, c.found) {
+			t.Errorf("%s: %s %q", c.name, got.State, found)
 		}
 	}
 }
 
 // labKey is a key a real PowerDNS 5.1.8 made for example.com, and labDS and
-// labDS384 the DS records it gave for it.
+// labDS384 the DS records it gave for it. labDS1 is the same key's in SHA-1,
+// which PowerDNS no longer gives, worked out by hand (RFC 4034, 5.1.4).
 const (
 	labDS    = "46288 13 2 c2a774fc67f167b0e8d9df2fa46095ff819b462cfe856355726f0b2503cc2cb3"
+	labDS1   = "46288 13 1 2a68e51755b4c3beee57b5a25b85c3a475c59c74"
 	labDS384 = "46288 13 4 c427a7fb25b2ee1e1ec1972dd091fc0f03248f18c04da7e71fa4cb042b3d3239b1c0bc1ef76cac8f1b7593d24ace3536"
 )
 

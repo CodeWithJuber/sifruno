@@ -92,6 +92,7 @@ test("the DS records at the registrar are read in every state, and only when the
     "one that does not fit": { state: "does_not_fit", found: [oldDs], ttl: 86400 },
     "without its time": { state: "does_not_fit", found: [oldDs, { ...oldDs, algorithm: 8, digest_type: 1 }] },
     "one that fits, and an old one": { state: "fits", found: [ourDs, oldDs], ttl: 3600 },
+    "one that fits and does not count": { state: "does_not_fit", found: [oldDs, { ...ourDs, digest_type: 1, ignored: true }], ttl: 3600 },
     "no answer": { state: "not_checked", found: [], problem: "failed", technical: "DS record: lookup example.com.: SERVFAIL" },
   };
   for (const [name, ds] of Object.entries(good)) assert.deepEqual(api.parseDnsCheck(withDs(ds)), withDs(ds), name);
@@ -100,6 +101,8 @@ test("the DS records at the registrar are read in every state, and only when the
     "none with one": { state: "none", found: [oldDs] },
     "a misfit that fits": { state: "does_not_fit", found: [ourDs] },
     "a fit that does not": { state: "fits", found: [oldDs] },
+    "a fit that does not count": { state: "fits", found: [oldDs, { ...ourDs, ignored: true }] },
+    "ignored that is no mark": { state: "does_not_fit", found: [{ ...oldDs, ignored: "yes" }] },
     "a misfit without records": { state: "does_not_fit", found: [] },
     "seventeen": { state: "does_not_fit", found: Array(17).fill(oldDs) },
     "a digest that is none": { state: "does_not_fit", found: [{ ...oldDs, digest: "<b>" }] },
@@ -252,7 +255,7 @@ test("the panel and the Go handler agree on the answer", () => {
   assert.match(source, /`json:"ds,omitempty"/);
   const ds = readFileSync(new URL("../../../internal/api/dns_ds.go", import.meta.url), "utf8");
   assert.match(ds, /`json:"state" enum:"none,fits,does_not_fit,not_checked"/);
-  for (const key of ["found", "ttl,omitempty", "key_tag", "algorithm", "digest_type", "digest", "fits"]) assert.ok(ds.includes(`json:"${key}"`), key);
+  for (const key of ["found", "ttl,omitempty", "key_tag", "algorithm", "digest_type", "digest", "fits", "ignored,omitempty"]) assert.ok(ds.includes(`json:"${key}"`), key);
   for (const key of ["expected", "found"]) assert.match(source, new RegExp(`\\[\\]string +\`json:"${key}"`));
   assert.match(source, /Addresses \[\]WebsiteDNSName `json:"addresses"/);
   assert.equal([...source.matchAll(/`json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked"/g)].length, 2);

@@ -13,7 +13,7 @@ import type { DnsKey } from "./website-dns-api";
 // ---- What the check found (WebsiteDNSDS in internal/api/dns_ds.go) --------------
 
 export type DsState = "none" | "fits" | "does_not_fit" | "not_checked";
-export interface DsRecord { key_tag: number; algorithm: number; digest_type: number; digest: string; fits: boolean }
+export interface DsRecord { key_tag: number; algorithm: number; digest_type: number; digest: string; fits: boolean; ignored?: true }
 export interface CheckedDs { state: DsState; found: DsRecord[]; ttl?: number; problem?: CheckProblem; technical?: string }
 
 // The answer as the zone's box shows it. danger is an alert: the domain is

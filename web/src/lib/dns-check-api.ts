@@ -124,10 +124,10 @@ export function parseDs(v: unknown): CheckedDs | undefined {
   const state = v.state as DsState;
   const found: DsRecord[] = [];
   for (const r of v.found) {
-    if (!object(r) || !whole(r.key_tag, 65535) || !whole(r.algorithm, 255) || !whole(r.digest_type, 255) || !text(r.digest) || !/^([0-9a-f]{2}){1,512}$/.test(r.digest) || typeof r.fits !== "boolean") return undefined;
-    found.push({ key_tag: r.key_tag, algorithm: r.algorithm, digest_type: r.digest_type, digest: r.digest, fits: r.fits });
+    if (!object(r) || !whole(r.key_tag, 65535) || !whole(r.algorithm, 255) || !whole(r.digest_type, 255) || !text(r.digest) || !/^([0-9a-f]{2}){1,512}$/.test(r.digest) || typeof r.fits !== "boolean" || (r.ignored !== undefined && r.ignored !== true)) return undefined;
+    found.push({ key_tag: r.key_tag, algorithm: r.algorithm, digest_type: r.digest_type, digest: r.digest, fits: r.fits, ...(r.ignored ? { ignored: true } : {}) });
   }
-  if ((state === "fits") !== found.some((r) => r.fits) || (state === "does_not_fit" || state === "fits") !== found.length > 0) return undefined;
+  if ((state === "fits") !== found.some((r) => r.fits && !r.ignored) || (state === "does_not_fit" || state === "fits") !== found.length > 0) return undefined;
   if (v.ttl !== undefined && (!whole(v.ttl, 2 ** 32 - 1) || v.ttl === 0 || found.length === 0)) return undefined;
   if (state === "not_checked") {
     if (!problems.includes(v.problem as CheckProblem) || !text(v.technical)) return undefined;

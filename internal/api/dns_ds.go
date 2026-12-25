@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -34,7 +35,7 @@ const (
 // WebsiteDNSDS is what DNS said about the DS records of a hosted zone's
 // domain.
 type WebsiteDNSDS struct {
-	State string               `json:"state" enum:"none,fits,does_not_fit,not_checked" doc:"none: the domain has no DS record. fits: at least one of its DS records belongs to a key this zone is signed with, which is enough. does_not_fit: it has DS records and none belongs to such a key, so resolvers that check DNSSEC refuse this zone's answers. not_checked: the lookup did not answer in time or failed, or the resolver did not prove that there is none; problem says which. This is what this server's resolver sees, and it may hold an answer from before a change at the registrar."`
+	State string               `json:"state" enum:"none,fits,does_not_fit,not_checked" doc:"none: the domain has no DS record. fits: at least one of its DS records that count belongs to a key this zone is signed with; another that does not should still be removed, since some resolvers go by that one alone. does_not_fit: it has DS records and none that counts belongs to such a key, so resolvers that check DNSSEC refuse this zone's answers. not_checked: the lookup did not answer in time or failed, or the resolver did not prove that there is none; problem says which. This is what this server's resolver sees, and it may hold an answer from before a change at the registrar."`
 	Found []WebsiteDNSDSRecord `json:"found" doc:"The domain's DS records as this server's resolver gave them, at most 16."`
 	// Only the registry's own time to live is given: a resolver's own
 	// counts down from it, and would tell people to wait too little.
@@ -50,6 +51,7 @@ type WebsiteDNSDSRecord struct {
 	DigestType uint8  `json:"digest_type" doc:"How the digest was made: 2 is SHA-256."`
 	Digest     string `json:"digest" doc:"The key's digest, in lowercase hexadecimal."`
 	Fits       bool   `json:"fits" doc:"It belongs to a key this zone is signed with."`
+	Ignored    bool   `json:"ignored,omitempty" doc:"It does not count, whether it fits or not: its digest is SHA-1 (digest type 1), and one with SHA-256 or SHA-384 is there, which resolvers use instead (RFC 4509)."`
 }
 
 // dsRecords are a name's DS records and how long resolvers may keep them,
@@ -214,21 +216,26 @@ func checkDS(ctx context.Context, lookup DNSLookup, domain string, keys []*dns.D
 		out.State, out.Problem, out.Technical = dnsNotChecked, why, "DS record: "+dnsErrorText(err, admin)
 		return out
 	}
+	stronger := slices.ContainsFunc(found.records, func(ds *dns.DS) bool { return ds.DigestType == dns.SHA256 || ds.DigestType == dns.SHA384 })
 	fits := false
 	for _, ds := range found.records {
-		r := WebsiteDNSDSRecord{KeyTag: ds.KeyTag, Algorithm: ds.Algorithm, DigestType: ds.DigestType, Digest: strings.ToLower(ds.Digest), Fits: dsFits(ds, keys)}
-		fits = fits || r.Fits
+		r := WebsiteDNSDSRecord{KeyTag: ds.KeyTag, Algorithm: ds.Algorithm, DigestType: ds.DigestType, Digest: strings.ToLower(ds.Digest), Fits: dsFits(ds, keys), Ignored: stronger && ds.DigestType == dns.SHA1}
+		fits = fits || r.Fits && !r.Ignored
 		out.Found = append(out.Found, r)
 	}
-	// Those that fit come first, so the bound never hides them.
-	slices.SortStableFunc(out.Found, func(a, b WebsiteDNSDSRecord) int {
+	// Those that count and fit come first and those that do not count last,
+	// so the bound never hides what the state says.
+	rank := func(r WebsiteDNSDSRecord) int {
 		switch {
-		case a.Fits == b.Fits:
-			return int(a.KeyTag) - int(b.KeyTag)
-		case a.Fits:
-			return -1
+		case r.Ignored:
+			return 2
+		case r.Fits:
+			return 0
 		}
 		return 1
+	}
+	slices.SortStableFunc(out.Found, func(a, b WebsiteDNSDSRecord) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.KeyTag, b.KeyTag))
 	})
 	out.Found = out.Found[:min(len(out.Found), dnsCheckAddresses)]
 	switch {

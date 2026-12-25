@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
+	"sort"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -49,12 +51,14 @@ type backupEngine interface {
 	Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, old *oldBackup, l backupLeftover) (string, error)
 	Drill(ctx context.Context, t BackupTarget, r record, l backupLeftover, now time.Time) (DrillResult, error)
 	Prune(ctx context.Context, t BackupTarget) (PruneResult, error)
+	// BackupServer copies the panel's packed state and the broker's own.
+	BackupServer(ctx context.Context, t BackupTarget, state serverState) (ServerCopy, error)
 	// Cleanup drops the leftover's temporary MariaDB users, takes its
 	// temporary password off the account's own, and removes its staging
 	// folder; it must be safe to repeat.
 	Cleanup(ctx context.Context, l backupLeftover) error
-	// SweepDumps removes the database dumps an interrupted backup left in
-	// the broker's state. Called at start, before any backup runs.
+	// SweepDumps removes the database dumps and the server copy an
+	// interrupted backup left in the broker's state. Called at start, before any backup runs.
 	SweepDumps() error
 }
 
@@ -854,4 +858,69 @@ func (s *store) pruneBackups(ctx context.Context, in PruneInput, actor string) (
 		return PruneResult{}, err
 	}
 	return s.backup.Prune(work, t)
+}
+
+// backupServer copies the panel's and the broker's state to the storage.
+func (s *store) backupServer(ctx context.Context, in ServerCopyInput, actor string) (ServerCopy, error) {
+	if ctx == nil || !validServerCopy(in, actor) {
+		return ServerCopy{}, ErrInvalid
+	}
+	if s.backup == nil {
+		return ServerCopy{}, ErrUnavailable
+	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+	work, cancel := backupContext(ctx, backupTimeout)
+	defer cancel()
+	t, err := s.configuredTarget()
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	if err = s.cleanBackupLeftovers(work); err != nil {
+		return ServerCopy{}, err
+	}
+	accounts, err := s.serverCopyAccounts(work)
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	return s.backup.BackupServer(work, t, serverState{panelUID: s.opts.ControllerUID, accounts: accounts,
+		broker: func(take func(io.WriterTo, int64) error) error {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.healthy() != nil {
+				return ErrUnavailable
+			}
+			return s.db.View(func(tx *bolt.Tx) error { return take(tx, tx.Size()) })
+		}})
+}
+
+// serverCopyAccounts writes down every website, by user name, for the admin
+// who makes them again on a new server.
+func (s *store) serverCopyAccounts(ctx context.Context) ([]byte, error) {
+	if snapshotReentry(ctx, s) {
+		return nil, ErrConflict
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Err() != nil || s.healthy() != nil {
+		return nil, ErrUnavailable
+	}
+	items, err := s.records()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]serverCopyAccount, 0, len(items))
+	for _, r := range items {
+		a := serverCopyAccount{Username: r.Account.Username, Domain: r.Account.Domain, State: r.Account.State, Plan: r.Account.Plan, Limits: limitsOf(r.Account),
+			PHPVersion: r.Web.PHPVersion, QuotaMiB: r.Web.QuotaMiB, PlainHTTP: r.Account.PlainHTTP, SSHKeys: splitSSHKeys(r.SSHKeys)}
+		if d, ok := decodeSiteDomains(r.Domains); ok {
+			a.Aliases, a.Redirects = d.Aliases, d.Redirects
+		}
+		if a.Cron, err = s.cronJobs(r.Account.ID, r.Cron); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Username < out[j].Username })
+	return json.MarshalIndent(out, "", "  ")
 }

@@ -68,11 +68,15 @@ type resticEngine struct {
 	// space reads the free and total bytes and the block size of the
 	// filesystem holding a folder.
 	space func(dir string) (avail, total, block uint64, err error)
+	// panel is the panel's state folder and options the installer's options
+	// file, both for a server copy.
+	panel, options string
 }
 
 func newResticEngine(stateDir string) *resticEngine {
 	e := &resticEngine{dir: stateDir + "/backup", stage: restoreRoot, run: runBackupCommand, tools: checkBackupTools, owner: 0,
-		chown: func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }, lchown: os.Lchown, chmod: os.Chmod, space: diskSpace}
+		chown: func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }, lchown: os.Lchown, chmod: os.Chmod, space: diskSpace,
+		panel: PanelStatePath, options: installOptionsPath}
 	e.prepare = e.prepareDirs
 	return e
 }
@@ -1024,9 +1028,10 @@ func (e *resticEngine) dropRestoreUser(user string) error {
 // state (root 0700, which no tenant can reach). Each backup makes its folder
 // and removes it when it ends, so at start, before any backup runs, whatever
 // is there was left by a broker stopped mid-dump. RemoveAll does not follow
-// links. A password that was still being tried goes too.
+// links. A password that was still being tried and an unfinished server copy
+// go too.
 func (e *resticEngine) SweepDumps() error {
-	failed := false
+	failed := os.RemoveAll(filepath.Join(e.dir, "server")) != nil
 	if err := os.Remove(filepath.Join(e.dir, passwordNext)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		failed = true
 	}

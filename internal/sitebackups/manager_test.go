@@ -113,6 +113,9 @@ func (b *fakeBroker) PruneBackups(context.Context, hostaccounts.PruneInput, stri
 	b.record("prune")
 	return hostaccounts.PruneResult{Removed: 3}, nil
 }
+func (b *fakeBroker) BackupServer(context.Context, hostaccounts.ServerCopyInput, string) (hostaccounts.ServerCopy, error) {
+	return hostaccounts.ServerCopy{}, nil
+}
 
 type fakeRegistry map[string][]string
 

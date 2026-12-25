@@ -852,6 +852,20 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			}
 			result, err := s.pruneBackups(ctx, in.Input, in.Actor)
 			answerBackup(w, result, err)
+		case r.Method == "POST" && r.URL.Path == "/v1/backup/server":
+			var in struct {
+				Input ServerCopyInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTimeout) {
+				return
+			}
+			result, err := s.backupServer(ctx, in.Input, in.Actor)
+			answerBackup(w, result, err)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/backup"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/backup")
 			if !idPattern.MatchString(id) {

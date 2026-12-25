@@ -1,9 +1,12 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -306,6 +309,14 @@ type fakeBackup struct {
 	failOpen    error
 	here        []string   // the accounts OldWebsites was told are here
 	old         *oldBackup // what the last Restore read from
+	copies      []copiedState
+}
+
+// copiedState is what a server copy was given.
+type copiedState struct {
+	panelUID uint32
+	accounts string
+	database []byte
 }
 
 func (f *fakeBackup) Status(context.Context) (string, bool, error) {
@@ -363,6 +374,20 @@ func (f *fakeBackup) Drill(_ context.Context, _ BackupTarget, r record, _ backup
 }
 func (f *fakeBackup) Prune(context.Context, BackupTarget) (PruneResult, error) {
 	return PruneResult{Removed: 2}, nil
+}
+func (f *fakeBackup) BackupServer(_ context.Context, _ BackupTarget, state serverState) (ServerCopy, error) {
+	var database bytes.Buffer
+	err := state.broker(func(from io.WriterTo, size int64) error {
+		if n, err := from.WriteTo(&database); err != nil || n != size {
+			return fmt.Errorf("wrote %d of %d: %v", n, size, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	f.copies = append(f.copies, copiedState{state.panelUID, string(state.accounts), database.Bytes()})
+	return ServerCopy{ID: strings.Repeat("c", 64), Files: 5, Bytes: 4096, ThisServer: true}, nil
 }
 func (f *fakeBackup) Cleanup(_ context.Context, l backupLeftover) error {
 	f.mu.Lock()
@@ -907,6 +932,13 @@ func TestBackupHTTPContract(t *testing.T) {
 	prune, _ := json.Marshal(map[string]any{"actor": "scheduler", "input": PruneInput{Reason: "Weekly prune"}})
 	if rec := call("POST", "/v1/backup/prune", string(prune)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"removed":2`) {
 		t.Fatalf("prune over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	server, _ := json.Marshal(map[string]any{"actor": "scheduler", "input": ServerCopyInput{Reason: "Nightly copy"}})
+	if rec := call("POST", "/v1/backup/server", string(server)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"this_server":true`) || len(f.copies) != 1 {
+		t.Fatalf("server copy over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call("POST", "/v1/backup/server", `{"actor":"scheduler","input":{"reason":"Nightly copy","path":"/etc"}}`); rec.Code != 400 || len(f.copies) != 1 {
+		t.Fatalf("a server copy of a named folder: %d %s", rec.Code, rec.Body)
 	}
 }
 

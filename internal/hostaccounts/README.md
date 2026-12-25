@@ -1628,7 +1628,8 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps 7 daily and 4 weekly snapshots per site. |
+| `POST /v1/backup/prune` | `reason`. Keeps 7 daily and 4 weekly snapshots per site, and of each server's own copies. |
+| `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long
 backup holds no other account; another account's unfinished operation does
@@ -1637,8 +1638,8 @@ never waits for a running operation, and a target change during one is
 refused (409) rather than queued.
 
 A failed step answers 422 `backup_failed` with the step (`target`,
-`in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`, `backup`,
-`snapshot`, `restore`, `copy`, `import`, `objects`, `config`, `compare`,
+`in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`,
+`state`, `backup`, `snapshot`, `restore`, `copy`, `import`, `objects`, `config`, `compare`,
 `check`, `prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
 Secrets stay with the broker, in `<state>/backup/` (root, 0700):
@@ -1832,6 +1833,32 @@ in the steps above, with these differences:
 `SIFRUNO_TEST_RESTIC=<restic> SIFRUNO_TEST_MARIADB_SOCKET=<socket> go test
 ./internal/hostaccounts -run TestAnotherServer` runs this from one server's
 backup to another's restore, with both programs.
+
+Server copies (`backup_server.go`): `POST /v1/backup/server` puts the
+panel's and the broker's own state into the same repository, for the day the
+server is lost. One snapshot, tagged `server-state`, of one folder:
+
+- `panel-state.tar`: the panel packs its own state into
+  `/var/lib/sifpanel/state/server-copy.tar` first (internal/panelstate) and
+  removes it afterwards. The broker reads that one file and no other of the
+  panel's: a regular file of the panel user's, with one name, through no
+  link, 1 GiB at most, or it is refused (`state`). Root never walks or
+  unpacks anything the panel's user can change.
+- `broker/`: `hostaccounts.db` as one read transaction writes it while the
+  broker runs (`Tx.WriteTo`, under the broker lock, to local disk), and the
+  marker files.
+- `accounts.json`: each website's user name, address, plan, limits, PHP
+  version, other addresses, redirects, SFTP keys and scheduled jobs, for a
+  person to read.
+- `install-options`: the installer's, when it saved any.
+
+The folder, `<state>/backup/server/<id>` (root, 0700), is made for the copy,
+needs its size free beyond the margin, and is removed afterwards or at the
+next start. `<id>` is the start of the SHA-256 of the server's own SSH key,
+so the retention rule counts each server's copies by themselves, and a
+rebuilt server never pushes the lost one's out. The repository password and
+the SSH key are not in it: the password is what opens the copy, so the admin
+keeps it somewhere else.
 
 Nothing is written to the accounts' journal: a nightly backup would take two
 rows a night, and soon the last rows compaction keeps would hold nothing but

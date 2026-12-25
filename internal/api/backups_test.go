@@ -162,6 +162,9 @@ func (b *backupBroker) PruneBackups(context.Context, hostaccounts.PruneInput, st
 	b.restic++
 	return hostaccounts.PruneResult{}, nil
 }
+func (b *backupBroker) BackupServer(context.Context, hostaccounts.ServerCopyInput, string) (hostaccounts.ServerCopy, error) {
+	return hostaccounts.ServerCopy{}, nil
+}
 
 // siteRegistry reads the wizard fake's databases as dbhost's registry.
 type siteRegistry struct{ d *sitesDatabases }

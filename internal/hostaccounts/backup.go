@@ -104,7 +104,7 @@ func (e *BackupError) Error() string        { return "backup " + e.Step + " fail
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
 // The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune"}
+var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
@@ -258,6 +258,7 @@ type BackupService interface {
 	RestoreOldWebsite(ctx context.Context, id string, in OldRestoreInput, actor string) (OldRestoreResult, error)
 	DrillAccount(ctx context.Context, id string, in DrillInput, actor string) (DrillResult, error)
 	PruneBackups(ctx context.Context, in PruneInput, actor string) (PruneResult, error)
+	BackupServer(ctx context.Context, in ServerCopyInput, actor string) (ServerCopy, error)
 }
 
 var (

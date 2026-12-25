@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -74,6 +75,7 @@ type fakeTools struct {
 	failSQL   string // a statement prefix that fails
 	missingDB bool   // the database a restore names is gone
 	failCopy  bool
+	leftOut   uint64 // files of a server copy restic does not store
 	// realCopy runs cp and the mode fix (xargs, chmod) for real, as the
 	// test's own user, to see the modes a copy leaves; restoredModes are
 	// the modes restic restores entries with (default 0600 and 0700).
@@ -166,7 +168,13 @@ func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
 		io.WriteString(c.stdout, f.snapshots)
 		return nil, 0, nil
 	case "backup":
-		return []byte(`{"message_type":"summary","snapshot_id":"` + strings.Repeat("e", 64) + `","backup_start":"2026-11-24T01:00:00Z","total_files_processed":2,"total_bytes_processed":99}`), 0, nil
+		// A server copy is counted as restic counts it.
+		files, size := uint64(2), uint64(99)
+		if folder := args[len(args)-1]; strings.Contains(folder, "/server/") {
+			files, size, _ = filesIn(folder)
+			files -= f.leftOut
+		}
+		return []byte(fmt.Sprintf(`{"message_type":"summary","snapshot_id":"%s","backup_start":"2026-11-24T01:00:00Z","total_files_processed":%d,"total_bytes_processed":%d}`, strings.Repeat("e", 64), files, size)), 0, nil
 	case "restore":
 		target := args[slices.Index(args, "--target")+1]
 		if err := os.MkdirAll(target, 0700); err != nil {
@@ -243,7 +251,8 @@ func testEngine(t *testing.T) (*resticEngine, *fakeTools, *[]chownCall) {
 		},
 		chmod: os.Chmod,
 		// A roomy disk unless a test says otherwise.
-		space: func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil }}
+		space: func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil },
+		panel: base + "/panel", options: base + "/install-options"}
 	e.prepare = func() error {
 		for _, d := range []string{e.dir, e.dir + "/cache", e.dir + "/tmp", e.dir + "/dump"} {
 			if err := os.MkdirAll(d, 0700); err != nil {
@@ -1005,6 +1014,10 @@ func TestSweepDumpsRemovesLeftDumps(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(state, "backup", "dump", "link")); err != nil {
 		t.Fatal(err)
 	}
+	unfinished := filepath.Join(state, "backup", "server", strings.Repeat("0", 16))
+	if err := os.MkdirAll(unfinished, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.SweepDumps(); err != nil {
 		t.Fatal(err)
 	}
@@ -1014,5 +1027,8 @@ func TestSweepDumpsRemovesLeftDumps(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatalf("the sweep followed a link: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(unfinished)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an unfinished server copy after the sweep: %v", err)
 	}
 }

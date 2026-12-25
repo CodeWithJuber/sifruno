@@ -183,10 +183,22 @@ try {
     const warned = await by("forward-elsewhere").innerText();
     check("before a forwarder to another provider is saved, the page says what may happen", /spam or refuse it/.test(warned) && /Nobody is told/.test(warned), warned);
     await shoot("email-new-forwarder");
+    await by("forwarder-to").fill("someone@outside.example.con");
+    await by("forwarder-dialog-confirm").click();
+    const ending = await by("forwarder-dialog-problem").innerText();
+    check("an ending the mail server does not know is named, and nothing is saved", ending.includes("someone@outside.example.con, so nothing was saved") && (await by("forwarder").count()) === 0, ending);
+    await shoot("email-forwarder-refused");
     // Only addresses of this website are saved: no mail leaves the VM.
     await by("forwarder-to").fill(`info@${domain}`);
     await by("forwarder-dialog-confirm").click();
     await page.locator('[data-testid="forwarder"][data-name="sales"]').waitFor();
+    await by("open-new-forwarder").click();
+    await by("forwarder-name").fill("chain");
+    await by("forwarder-to").fill(`sales@${domain}`);
+    await by("forwarder-dialog-confirm").click();
+    const chain = await by("forwarder-to-error").innerText();
+    check("a forwarder to a forwarder is refused", chain.includes(`sales@${domain} is a forwarder itself`), chain);
+    await by("forwarder-dialog").getByRole("button", { name: "Cancel" }).click();
     await by("open-catch-all").click();
     await by("catch-all-mailbox").selectOption("info");
     await shoot("email-catch-all");
@@ -195,6 +207,28 @@ try {
     await shoot("email-forwarders");
     const passedOn = guestReads(mailPassword, "mail", `info@${domain}`, `sales@${domain}`);
     check("a message to the forwarder is read in the mailbox", passedOn.includes(`from outside to sales@${domain}`), passedOn);
+    // Someone else changes the catch-all while a dialog is open.
+    await by("open-delete-mailbox").click();
+    const now = (await call("GET", `/api/v1/websites/sites/${id}/email`)).json;
+    const crossed = await call("POST", `/api/v1/websites/sites/${id}/email/forwarders`, { expected_revision: now.revision, name: "extra", to: [`info@${domain}`] });
+    await by("delete-mailbox-dialog-confirm").click();
+    const stale = await by("delete-mailbox-dialog-problem").innerText();
+    check("a deletion for an older page is refused, and nothing is deleted", crossed.status === 200 && stale.includes("changed after you opened the page") && (await by("mailbox").count()) === 1, `${crossed.status} ${stale}`);
+    await shoot("email-changed-meanwhile");
+    await by("delete-mailbox-dialog").getByRole("button", { name: "Keep it" }).click();
+    // A suspended website's forwarders go on, and the admin may stop them.
+    const state = async (to) => call("POST", `/api/v1/websites/sites/${id}/state`, { state: to, expected_revision: (await siteOf(id)).revision });
+    const suspended = await state("suspended");
+    await page.reload();
+    await by("email-not-live").waitFor();
+    await shoot("email-suspended");
+    await page.locator('[data-testid="forwarder"][data-name="extra"]').getByTestId("open-delete-forwarder").click();
+    await by("delete-forwarder-dialog-confirm").click();
+    await page.locator('[data-testid="forwarder"][data-name="extra"]').waitFor({ state: "detached" });
+    check("while the website is suspended the admin deletes a forwarder, and can only turn the catch-all off besides", suspended.status === 200 && (await by("open-change-forwarder").count()) + (await by("open-new-forwarder").count()) === 0 && (await by("open-catch-all").innerText()) === "Turn off", `HTTP ${suspended.status}`);
+    const resumed = await state("active");
+    check("the website is resumed", resumed.status === 200, `HTTP ${resumed.status} ${resumed.text.slice(0, 200)}`);
+    await page.reload();
     await by("open-delete-mailbox").click();
     const goesToo = await by("goes-too").innerText();
     check("deleting the mailbox names the catch-all and the forwarder that go with it", goesToo.includes("catch-all is turned off") && goesToo.includes(`sales@${domain}`), goesToo);

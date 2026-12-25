@@ -88,6 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	mailbox := command.String("mailbox", "", "Mailbox or forwarder name, the part before the @ (mailbox-*, forwarder-*, catch-all; there none turns it off)")
 	var forwardTo multiFlag
 	command.Var(&forwardTo, "forward-to", "Whole address a forwarder passes its mail on to (forwarder-create, forwarder-change); repeat for several")
+	emailVersion := command.String("email-version", "", "Email version the change is for, as email-show said (mailbox-delete, forwarder-change, forwarder-delete, catch-all); the one of now without it")
 	allowanceMiB := command.Uint("allowance-mib", 0, "Space for all of the website's mailboxes in MiB (email-enable, email-allowance)")
 	mailboxMiB := command.Uint("mailbox-mib", 0, "Space for one mailbox in MiB (mailbox-create, mailbox-quota)")
 	ioMiB := command.Int("io-mib", 0, "Disk limit in MiB a second, for reads and for writes; 0 keeps it (plan)")
@@ -232,7 +233,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "the sizes are too large")
 			return 2
 		}
-		result, err = email(ctx, service, global.Arg(0), emailOptions{id: *id, domain: *domain, mailbox: *mailbox, revision: *revision, allowanceMB: uint32(*allowanceMiB), quotaMB: uint32(*mailboxMiB), passwordFile: *repositoryPasswordFile, certFile: *certFile, keyFiles: keyFiles, to: forwardTo, actor: *actor})
+		result, err = email(ctx, service, global.Arg(0), emailOptions{id: *id, domain: *domain, mailbox: *mailbox, version: *emailVersion, revision: *revision, allowanceMB: uint32(*allowanceMiB), quotaMB: uint32(*mailboxMiB), passwordFile: *repositoryPasswordFile, certFile: *certFile, keyFiles: keyFiles, to: forwardTo, actor: *actor})
 	case "public-html":
 		folders, ok := service.(hostaccounts.SiteFolderService)
 		if !ok {

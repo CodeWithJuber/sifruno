@@ -270,6 +270,9 @@ refused "a second forwarder of the same name" "the forwarder exists" mail_a forw
 refused "a forwarder to a misspelled address of the website" "does not exist" mail_a forwarder-create --mailbox typo --forward-to "inof@$A"
 refused "or of another website here" "does not exist" mail_a forwarder-create --mailbox typo --forward-to "bxo@$B"
 refused "a forwarder to itself" "invalid" mail_a forwarder-create --mailbox self --forward-to "self@$A"
+refused "a forwarder to a forwarder" "the address is a forwarder" mail_a forwarder-create --mailbox chain --forward-to "team@$A"
+refused "or to another website's, which is not told" "does not exist" mail_b forwarder-create --mailbox chain --forward-to "team@$A"
+refused "an address with an ending the mail server does not know" "(anna@outside.example.con)" mail_a forwarder-create --mailbox typo --forward-to "info@$A" --forward-to anna@outside.example.con
 refused "an address that does not exist takes no mail" "550" client deliver "$OUTSIDE" "guess@$A"
 refused "a catch-all must be a mailbox of the website" "no such mailbox" mail_a catch-all --mailbox team
 mail_a catch-all --mailbox info >/dev/null || fail "the catch-all is set"
@@ -278,22 +281,49 @@ check "and the mail is in that mailbox" arrives "info@$A" "$WORK/new" "for guess
 mail_a mailbox-create --mailbox temp --password-file "$WORK/temp" --mailbox-mib 50 >/dev/null || fail "mailbox temp is made"
 mail_a forwarder-create --mailbox only --forward-to "temp@$A" >/dev/null || fail "forwarder only is made"
 mail_a forwarder-change --mailbox team --forward-to "temp@$A" --forward-to "box@$B" >/dev/null || fail "forwarder team is changed"
+seen="$(drive email-show --id "$a_id" | field '["version"]')"
 mail_a catch-all --mailbox temp >/dev/null || fail "the catch-all is changed"
+refused "a change for what was there before that" "changed since it was read" mail_a mailbox-delete --mailbox temp --email-version "$seen"
 shown="$(mail_a mailbox-delete --mailbox temp)" || fail "mailbox temp is deleted"
 last="$(python3 -c 'import json,sys; print(", ".join((e["action"] + " " + e.get("mailbox", "")).strip() for e in json.load(sys.stdin)["recent"][-4:]))' <<<"$shown")"
 echo "  the journal: $last"
-check "deleting a mailbox first takes it out of the catch-all and the forwarders" test "$last" = "catch_all_off, forwarder_changed team, forwarder_deleted only, mailbox_deleted temp"
+check "deleting a mailbox first takes it out of the catch-all and the forwarders" test "$last" = "catch_all_off, forwarder_deleted only, forwarder_changed team, mailbox_deleted temp"
 refused "so mail that led only there is refused, not lost" "550" client deliver "$OUTSIDE" "only@$A"
 refused "nor does an address that does not exist take mail" "550" client deliver "$OUTSIDE" "guess@$A"
 check "and the forwarder with another address goes on" client deliver "$OUTSIDE" "team@$A" --subject "after the delete"
 check "to that address" arrives "box@$B" "$WORK/box" "after the delete"
+mail_a forwarder-create --mailbox extra --forward-to "box@$B" >/dev/null || fail "forwarder extra is made"
+mail_a catch-all --mailbox info >/dev/null || fail "the catch-all is set again"
 suspended="$(drive state --id "$a_id" --revision "$a_rev" --state suspended --reason 'Email proof')" || fail "account A is suspended"
 a_rev="$(revision "$a_id")"
 check "a suspended website's forwarder still takes mail" client deliver "$OUTSIDE" "team@$A" --subject "forwarded while suspended"
 check "and passes it on" arrives "box@$B" "$WORK/box" "forwarded while suspended"
 refused "and cannot be changed" "conflict" mail_a forwarder-change --mailbox team --forward-to "info@$A"
+check "but a forwarder can be deleted" mail_a forwarder-delete --mailbox extra
+check "and the catch-all turned off" mail_a catch-all
+refused "after which they take no mail" "550" client deliver "$OUTSIDE" "extra@$A"
 resumed="$(drive state --id "$a_id" --revision "$a_rev" --state active --reason 'Email proof')" || fail "account A is resumed"
 a_rev="$(revision "$a_id")"
+# told LOST MISSING: the addresses website A's forwarder team loses mail to,
+# and those that website B's email names as missing.
+told() {
+  local lost missing
+  lost="$(drive email-show --id "$a_id" | python3 -c 'import json,sys; print(" ".join(next(f for f in json.load(sys.stdin)["forwarders"] if f["name"] == "team").get("lost", [])))')"
+  missing="$(drive email-show --id "$b_id" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin).get("missing", [])))')"
+  [ "$lost|$missing" = "$1|$2" ]
+}
+check "neither website is told of a lost address while all exist" told "" ""
+mail_b mailbox-delete --mailbox box >/dev/null || fail "mailbox box is deleted"
+check "after B deletes its mailbox, A is told which mail is lost and B which address is missing" told "box@$B" "box@$B"
+refused "a forwarder of B under that name" "another forwarder leads to the address" mail_b forwarder-create --mailbox box --forward-to "$OUTSIDE"
+mail_b email-disable --domain "$B" >/dev/null || fail "email is turned off for B"
+check "with B's email off its mail goes elsewhere, and B is still told" told "" "box@$B"
+mail_b email-enable --allowance-mib 50 >/dev/null || fail "email is on for B again"
+check "from the moment it is on that mail is lost, and both are told" told "box@$B" "box@$B"
+mail_b mailbox-create --mailbox box --password-file "$WORK/box" --mailbox-mib 50 >/dev/null || fail "mailbox box is made again"
+check "until B makes the mailbox" told "" ""
+check "which then gets the forwarder's mail" client deliver "$OUTSIDE" "team@$A" --subject "box again"
+check "as before" arrives "box@$B" "$WORK/box" "box again"
 mail_a forwarder-delete --mailbox team >/dev/null || fail "forwarder team is deleted"
 refused "a deleted forwarder takes no mail" "550" client deliver "$OUTSIDE" "team@$A"
 mail_b forwarder-create --mailbox away --forward-to "$OUTSIDE" >/dev/null || fail "forwarder away is made for B"

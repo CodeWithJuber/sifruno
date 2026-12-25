@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 
 	"sifruno/internal/hostaccounts"
 )
@@ -11,6 +13,7 @@ import (
 // emailOptions are the flags the email commands read.
 type emailOptions struct {
 	id, domain, mailbox    string
+	version                string
 	revision               uint64
 	allowanceMB, quotaMB   uint32
 	passwordFile, certFile string
@@ -35,8 +38,18 @@ type emailService interface {
 
 var errNoEmail = errors.New("this client has no email surface")
 
-// email runs one of the email commands, as the panel would.
+// email runs one of the email commands, as the panel would, and names the
+// address a forwarder was refused for.
 func email(ctx context.Context, service hostaccounts.Service, command string, o emailOptions) (any, error) {
+	result, err := emailCommand(ctx, service, command, o)
+	var refused *hostaccounts.ForwardAddressError
+	if errors.As(err, &refused) && refused.Address != "" {
+		err = fmt.Errorf("%w (%s)", err, refused.Address)
+	}
+	return result, err
+}
+
+func emailCommand(ctx context.Context, service hostaccounts.Service, command string, o emailOptions) (any, error) {
 	if command == "mail-certificate-show" || command == "mail-certificate" {
 		certificates, ok := service.(hostaccounts.MailCertificateService)
 		if !ok {
@@ -69,6 +82,15 @@ func email(ctx context.Context, service hostaccounts.Service, command string, o 
 			return nil, err
 		}
 	}
+	// These are for the email as it is now, unless --email-version says what
+	// it was when someone looked.
+	if slices.Contains([]string{"mailbox-delete", "forwarder-change", "forwarder-delete", "catch-all"}, command) && o.version == "" {
+		now, err := mail.Email(ctx, o.id)
+		if err != nil {
+			return nil, err
+		}
+		o.version = now.Version
+	}
 	switch command {
 	case "email-show":
 		return mail.Email(ctx, o.id)
@@ -85,13 +107,15 @@ func email(ctx context.Context, service hostaccounts.Service, command string, o 
 	case "mailbox-quota":
 		return mail.SetMailboxQuota(ctx, o.id, hostaccounts.MailboxQuotaInput{ExpectedRevision: o.revision, Name: o.mailbox, QuotaMB: o.quotaMB}, o.actor)
 	case "mailbox-delete":
-		return mail.DeleteMailbox(ctx, o.id, hostaccounts.DeleteMailboxInput{ExpectedRevision: o.revision, Name: o.mailbox}, o.actor)
-	case "forwarder-create", "forwarder-change":
-		return mail.SetForwarder(ctx, o.id, hostaccounts.ForwarderInput{ExpectedRevision: o.revision, Name: o.mailbox, New: command == "forwarder-create", To: o.to}, o.actor)
+		return mail.DeleteMailbox(ctx, o.id, hostaccounts.DeleteMailboxInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox}, o.actor)
+	case "forwarder-create":
+		return mail.SetForwarder(ctx, o.id, hostaccounts.ForwarderInput{ExpectedRevision: o.revision, Name: o.mailbox, New: true, To: o.to}, o.actor)
+	case "forwarder-change":
+		return mail.SetForwarder(ctx, o.id, hostaccounts.ForwarderInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox, To: o.to}, o.actor)
 	case "forwarder-delete":
-		return mail.DeleteForwarder(ctx, o.id, hostaccounts.DeleteForwarderInput{ExpectedRevision: o.revision, Name: o.mailbox}, o.actor)
+		return mail.DeleteForwarder(ctx, o.id, hostaccounts.DeleteForwarderInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox}, o.actor)
 	case "catch-all":
-		return mail.SetCatchAll(ctx, o.id, hostaccounts.CatchAllInput{ExpectedRevision: o.revision, Name: o.mailbox}, o.actor)
+		return mail.SetCatchAll(ctx, o.id, hostaccounts.CatchAllInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox}, o.actor)
 	}
 	return nil, errors.New("not an email command: " + command)
 }

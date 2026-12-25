@@ -1,5 +1,5 @@
 // Client for a website's email on the Email page:
-// GET /api/v1/websites/sites/{account_id}/email and its eight changes
+// GET /api/v1/websites/sites/{account_id}/email and its changes
 // (internal/api/website_email.go), which reach Stalwart and the website's
 // DNS zone through the root broker. This module reads every answer
 // strictly, checks what a person typed before it is sent, makes passwords,
@@ -10,9 +10,12 @@ import { validSession } from "./sites-api";
 import { hostLabel } from "./your-host";
 
 export interface Mailbox { name: string; quota_mb: number; used_bytes: number; created_at: string }
+// An address without a mailbox that passes its mail on: name is the part
+// before the @, to the whole addresses it goes to.
+export interface Forwarder { name: string; to: string[] }
 export type RecordState = "ok" | "missing" | "different" | "unknown";
 export interface EmailRecord { name: string; type: "MX" | "TXT"; value: string; state: RecordState; current: string[]; after: string[]; blocked: string }
-export type EmailAction = "enabled" | "disabled" | "allowance" | "mailbox_created" | "mailbox_password" | "mailbox_quota" | "mailbox_deleted" | "refused" | "failed";
+export type EmailAction = "enabled" | "disabled" | "allowance" | "mailbox_created" | "mailbox_password" | "mailbox_quota" | "mailbox_deleted" | "forwarder_created" | "forwarder_changed" | "forwarder_deleted" | "catch_all_set" | "catch_all_off" | "refused" | "failed";
 export interface EmailEvent { sequence: number; action: EmailAction; mailbox: string; size_mb: number; actor: string; recorded_at: string }
 export interface WebsiteEmail {
   account_id: string;
@@ -24,6 +27,12 @@ export interface WebsiteEmail {
   mail_host: string;
   allowance_mb: number;
   mailboxes: Mailbox[];
+  forwarders: Forwarder[];
+  // The whole address that gets the mail for addresses that do not exist,
+  // or "" while that mail is refused.
+  catch_all: string;
+  // The mail server was set up by a release without forwarders.
+  forwarders_off: boolean;
   records: EmailRecord[];
   dns: { state: "hosted" | "elsewhere" | "unread"; serial: number };
   recent: EmailEvent[];
@@ -35,6 +44,8 @@ export const minMailboxMb = 50;
 export const maxMailboxMb = 50 * 1024;
 export const maxAllowanceMb = 1024 * 1024;
 export const maxMailboxes = 100;
+export const maxForwarders = 50;
+export const maxForwardTo = 10;
 const maxRecords = 12;
 const readTimeoutMs = 30000;
 // The DNS action writes up to a handful of sets, one after another.
@@ -58,6 +69,17 @@ const optionalList = (v: unknown) => (v === undefined ? [] : textList(v) ? [...v
 const namePattern = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
 const validName = (v: unknown): v is string => text(v) && namePattern.test(v) && !v.includes("..");
 
+// A whole address as the broker takes it (validForwardAddress): lowercase
+// ASCII, because the mail server loses mail to others without a word. The
+// broker also refuses a bare IP address and the panel's own domain.
+const localPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+function validAddress(v: unknown): v is string {
+  if (!text(v) || v.length > 254) return false;
+  const at = v.indexOf("@"), local = v.slice(0, at), domain = v.slice(at + 1);
+  return at > 0 && at <= 64 && localPattern.test(local) && domainPattern.test(domain);
+}
+
 function parseList<T>(v: unknown, max: number, one: (item: ObjectValue) => T | undefined): T[] | undefined {
   if (!Array.isArray(v) || v.length > max) return undefined;
   const out: T[] = [];
@@ -70,7 +92,7 @@ function parseList<T>(v: unknown, max: number, one: (item: ObjectValue) => T | u
 }
 
 const states = new Set(["ok", "missing", "different", "unknown"]);
-const actions = new Set(["enabled", "disabled", "allowance", "mailbox_created", "mailbox_password", "mailbox_quota", "mailbox_deleted", "refused", "failed"]);
+const actions = new Set(["enabled", "disabled", "allowance", "mailbox_created", "mailbox_password", "mailbox_quota", "mailbox_deleted", "forwarder_created", "forwarder_changed", "forwarder_deleted", "catch_all_set", "catch_all_off", "refused", "failed"]);
 
 export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.live !== "boolean" || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || !hostName(v.domain)) return undefined;
@@ -78,6 +100,10 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!text(mailHost) || !whole(allowance) || (v.hosted && (!v.available || !hostName(mailHost) || allowance === 0))) return undefined;
   const mailboxes = parseList(v.mailboxes, maxMailboxes, (m): Mailbox | undefined =>
     validName(m.name) && whole(m.quota_mb) && m.quota_mb > 0 && whole(m.used_bytes) && text(m.created_at) ? { name: m.name, quota_mb: m.quota_mb, used_bytes: m.used_bytes, created_at: m.created_at } : undefined);
+  const forwarders = parseList(v.forwarders, maxForwarders, (f): Forwarder | undefined =>
+    validName(f.name) && Array.isArray(f.to) && f.to.length > 0 && f.to.length <= maxForwardTo && f.to.every(validAddress) ? { name: f.name, to: [...f.to] } : undefined);
+  const catchAll = v.catch_all ?? "", forwardersOff = v.forwarders_off ?? false;
+  if (!(catchAll === "" || validAddress(catchAll)) || typeof forwardersOff !== "boolean") return undefined;
   const records = parseList(v.records, maxRecords, (r): EmailRecord | undefined => {
     const current = optionalList(r.current), after = optionalList(r.after), blocked = r.blocked ?? "";
     if (!text(r.name) || !(r.type === "MX" || r.type === "TXT") || !text(r.value) || !r.value || !text(r.state) || !states.has(r.state) || !current || !after || !text(blocked)) return undefined;
@@ -90,12 +116,12 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   });
   const written = v.written === undefined ? [] : parseList(v.written, maxRecords, (w) => (text(w.name) && text(w.type) ? { name: w.name, type: w.type } : undefined));
   const dns = v.dns;
-  if (!mailboxes || !records || !recent || !written || !object(dns) || !(dns.state === "hosted" || dns.state === "elsewhere" || dns.state === "unread")) return undefined;
+  if (!mailboxes || !forwarders || !records || !recent || !written || !object(dns) || !(dns.state === "hosted" || dns.state === "elsewhere" || dns.state === "unread")) return undefined;
   const serial = dns.serial ?? 0;
-  if (!whole(serial) || (dns.state === "hosted" && serial === 0) || (!v.hosted && (mailboxes.length > 0 || records.length > 0))) return undefined;
+  if (!whole(serial) || (dns.state === "hosted" && serial === 0) || (!v.hosted && (mailboxes.length > 0 || forwarders.length > 0 || catchAll !== "" || records.length > 0)) || (forwardersOff && forwarders.length > 0)) return undefined;
   return {
     account_id: v.account_id, revision: v.revision, live: v.live, available: v.available, domain: v.domain, hosted: v.hosted, mail_host: mailHost, allowance_mb: allowance,
-    mailboxes, records, dns: { state: dns.state, serial }, recent, written,
+    mailboxes, forwarders, catch_all: catchAll, forwarders_off: forwardersOff, records, dns: { state: dns.state, serial }, recent, written,
   };
 }
 
@@ -111,12 +137,58 @@ export function mailboxName(input: string, domain: string): string {
   return n.endsWith(`@${domain}`) ? n.slice(0, -(domain.length + 1)) : n;
 }
 
-export function checkMailboxName(input: string, domain: string, taken: readonly Pick<Mailbox, "name">[] = []): string | undefined {
+export function checkMailboxName(input: string, domain: string, taken: readonly Pick<Mailbox, "name">[] = [], forwarders: readonly Pick<Forwarder, "name">[] = []): string | undefined {
   const n = mailboxName(input, domain);
   if (!n) return "Enter the part of the address before the @, such as info.";
   if (!validName(n)) return "Use lowercase letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit, at most 64 characters, and no two dots together.";
-  if (taken.some((m) => m.name === n)) return `${address(n, domain)} exists already. Choose another name.`;
+  if (taken.some((m) => m.name === n)) return `${address(n, domain)} exists already, as a mailbox. Choose another name.`;
+  if (forwarders.some((f) => f.name === n)) return `${address(n, domain)} exists already, as a forwarder. Choose another name, or change or delete that forwarder.`;
   return undefined;
+}
+
+// The name an address of the domain leads to, "" for another domain's: mail
+// for info+shop@ goes to info@.
+export function localName(whole: string, domain: string): string {
+  const at = whole.lastIndexOf("@");
+  return whole.slice(at + 1) === domain ? whole.slice(0, at).split("+")[0] : "";
+}
+
+// The addresses typed into a forwarder's field: one a line, or with commas
+// or spaces between them; each once, in lowercase as the mail server keeps them.
+export const forwardAddresses = (input: string): string[] => [...new Set(input.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+
+// The addresses of other providers, whose rules this server does not make.
+export const elsewhere = (to: readonly string[], domain: string) => to.filter((a) => validAddress(a) && !a.endsWith(`@${domain}`));
+
+export function checkForwardTo(to: readonly string[], name: string, email: Pick<WebsiteEmail, "domain" | "mailboxes" | "forwarders">): string | undefined {
+  if (to.length === 0) return "Enter at least one whole address, such as name@example.net.";
+  const wrong = to.find((a) => !validAddress(a));
+  if (wrong) return /[^\x20-\x7e]/.test(wrong) ? `${wrong} has a letter that mail servers may not know. Use an address in plain letters a to z.` : `${wrong} is not a whole address, such as name@example.net.`;
+  if (to.length > maxForwardTo) return `Enter at most ${maxForwardTo} addresses. There are ${to.length} here.`;
+  const own = to.map((a) => ({ whole: a, name: localName(a, email.domain) })).filter((a) => a.name);
+  const self = own.find((a) => a.name === name);
+  if (self) return `${self.whole} is this forwarder's own address. Enter where its mail should go.`;
+  const missing = own.find((a) => !email.mailboxes.some((m) => m.name === a.name) && !email.forwarders.some((f) => f.name === a.name));
+  if (missing) return `${missing.whole} does not exist: this website has no such mailbox or forwarder. Check its spelling, or make the mailbox first.`;
+  return undefined;
+}
+
+// What goes with a mailbox or forwarder that is deleted, as the broker does
+// it (detachAddress): its address comes out of the forwarders, one left with
+// no address is deleted, and a catch-all that leads there is turned off.
+export interface GoesToo { catchAll: boolean; changed: string[]; deleted: string[] }
+export function goesToo(email: Pick<WebsiteEmail, "domain" | "forwarders" | "catch_all">, name: string): GoesToo {
+  const gone = new Set([name]);
+  const left = (f: Forwarder) => f.to.filter((a) => !gone.has(localName(a, email.domain)));
+  for (let before = 0; before !== gone.size;) {
+    before = gone.size;
+    for (const f of email.forwarders) if (left(f).length === 0) gone.add(f.name);
+  }
+  return {
+    catchAll: gone.has(localName(email.catch_all, email.domain)),
+    changed: email.forwarders.filter((f) => !gone.has(f.name) && left(f).length < f.to.length).map((f) => f.name),
+    deleted: email.forwarders.filter((f) => f.name !== name && gone.has(f.name)).map((f) => f.name),
+  };
 }
 
 export function checkPassword(password: string): string | undefined {
@@ -192,6 +264,11 @@ function changeWords(e: EmailEvent, domain: string, size: (mb: number) => string
     case "mailbox_password": return words("Gave", "give", `${box} a new password`);
     case "mailbox_quota": return words("Changed", "change", `the size of ${box} to ${size(e.size_mb)}`);
     case "mailbox_deleted": return words("Deleted", "delete", box);
+    case "forwarder_created": return words("Made", "make", `the forwarder ${box}`);
+    case "forwarder_changed": return words("Changed", "change", `where the forwarder ${box} passes mail on to`);
+    case "forwarder_deleted": return words("Deleted", "delete", `the forwarder ${box}`);
+    case "catch_all_set": return words("Made", "make", `${box} the catch-all`);
+    case "catch_all_off": return words("Turned off", "turn off", "the catch-all");
     // Their change is older than the rows shown, or "failed" is a suspend's.
     case "refused": return words("The mail server refused", "make", box ? `a change to ${box}` : "a change");
     case "failed": return words("The mail server did not confirm", "make", box ? `a change to ${box}` : "a change");
@@ -230,7 +307,7 @@ export function actorWords(actor: string, customer: boolean, host?: string): str
 
 // ---- Errors -------------------------------------------------------------------
 
-export type Operation = "read" | "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "dns";
+export type Operation = "read" | "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "forward" | "forward-change" | "forward-delete" | "catch-all" | "dns";
 export const whatFailed: Record<Operation, string> = {
   read: "This website's email could not be loaded.",
   enable: "Email was not turned on.",
@@ -240,6 +317,10 @@ export const whatFailed: Record<Operation, string> = {
   password: "The password was not changed.",
   quota: "The size was not changed.",
   delete: "The mailbox was not deleted.",
+  forward: "The forwarder was not made.",
+  "forward-change": "The forwarder was not changed.",
+  "forward-delete": "The forwarder was not deleted.",
+  "catch-all": "The catch-all was not changed.",
   dns: "The DNS records were not all written.",
 };
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
@@ -379,4 +460,9 @@ export const createMailbox = (email: WebsiteEmail, name: string, password: strin
 export const setMailboxPassword = (email: WebsiteEmail, name: string, password: string) => change("password", email, "mailboxes/password", { name, password });
 export const setMailboxQuota = (email: WebsiteEmail, name: string, quotaMb: number) => change("quota", email, "mailboxes/quota", { name, quota_mb: quotaMb });
 export const deleteMailbox = (email: WebsiteEmail, name: string) => change("delete", email, "mailboxes/delete", { name });
+export const createForwarder = (email: WebsiteEmail, name: string, to: string[]) => change("forward", email, "forwarders", { name: mailboxName(name, email.domain), to });
+export const changeForwarder = (email: WebsiteEmail, name: string, to: string[]) => change("forward-change", email, "forwarders/change", { name, to });
+export const deleteForwarder = (email: WebsiteEmail, name: string) => change("forward-delete", email, "forwarders/delete", { name });
+// An empty name turns the catch-all off.
+export const setCatchAll = (email: WebsiteEmail, name: string) => change("catch-all", email, "catch-all", { name });
 export const writeEmailDns = (email: WebsiteEmail) => change("dns", email, "dns", { expected_serial: email.dns.serial });

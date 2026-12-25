@@ -93,8 +93,9 @@ try {
   check("the admin is signed in", true);
 
   const make = async (name) => {
-    const started = await call("POST", "/api/v1/websites/php", { domain: name, php_version: "8.3", database: "create" });
+    const started = await call("POST", "/api/v1/websites/php", { domain: name, php_version: "8.3", database: "create", database_password: `qa db ${randomBytes(12).toString("hex")}` });
     const job = started.json?.job;
+    if (!job) throw new Error(`the panel did not start making ${name}: HTTP ${started.status} ${started.text.slice(0, 300)}`);
     let state;
     await until(`${name} to be made`, 900, async () => { state = (await call("GET", `/api/v1/websites/jobs/${job?.id}`)).json?.job?.state; return state === "succeeded" || state === "failed"; });
     check(`the website ${name} is made`, state === "succeeded", `${started.status} ${state}`);
@@ -140,8 +141,8 @@ try {
   console.log("## Its customers, from the website's own page");
   const customer = `qacust${run}`;
   const other = await make(`other-${domain}`);
-  const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [other.account_id], note: "" });
-  check("a customer login for another website is made", login.status < 300, `HTTP ${login.status}`);
+  const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [other.account_id] });
+  check("a customer login for another website is made", login.status < 300, `HTTP ${login.status} ${login.status < 300 ? "" : login.text.slice(0, 200)}`);
   await page.goto(`${origin}/websites/sites/${id}`);
   await by("change-customers").click();
   const pick = page.locator(`[data-testid="pick-customer"][data-username="${customer}"]`);

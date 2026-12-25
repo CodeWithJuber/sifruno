@@ -122,13 +122,18 @@ const (
 
 var dnsCheckNoAddressNote = errors.New("the panel's --dns-ip is not an address visitors can reach (loopback, private, unspecified or not set); on the server, as root, run install.sh again with --public-ip and the server's public address")
 
-// dnsCheckLimiter holds the limits: the websites being checked, when each
+// dnsCheckLimiter holds the limits, which the look before a signed zone stops
+// (dnsStopping) shares: the websites being checked, when each
 // website checked last may be checked again, and how many checks run.
 type dnsCheckLimiter struct {
 	mu      sync.Mutex
 	running map[string]bool
 	next    map[string]time.Time
 	count   int
+}
+
+func newDNSCheckLimiter() *dnsCheckLimiter {
+	return &dnsCheckLimiter{running: map[string]bool{}, next: map[string]time.Time{}}
 }
 
 // start admits a check of a website, or says why not and how long to wait.
@@ -177,8 +182,7 @@ func retryAfter(wait time.Duration) string {
 // running on the server. Its OpenAPI description is the website routes'
 // shared one (documentOperator); the summary and the answer's schema are its
 // own.
-func registerDNSCheck(a huma.API, o Options) {
-	limits := &dnsCheckLimiter{running: map[string]bool{}, next: map[string]time.Time{}}
+func registerDNSCheck(a huma.API, o Options, limits *dnsCheckLimiter) {
 	lookup := dnsLookup
 	huma.Register(a, huma.Operation{OperationID: "check-website-dns", Method: http.MethodGet, Path: "/api/v1/websites/sites/{account_id}/dns-check", SkipValidateParams: true,
 		Summary: "What DNS says now about a website's domain, its www and, while its zone is hosted here, its name servers and its DS records"},

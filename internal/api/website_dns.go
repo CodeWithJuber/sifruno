@@ -101,6 +101,7 @@ type WebsiteDNSRecordsBody struct {
 type WebsiteDNSDisableBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
 	ExpectedSerial   uint32 `json:"expected_serial"`
+	ConfirmDomain    string `json:"confirm_domain,omitempty" maxLength:"253" doc:"For a signed zone only, as for unsign: the website's domain, typed by the person to accept that it may stop working."`
 }
 
 // WebsiteDNSNameserversBody makes the zone name the panel's name servers.
@@ -177,9 +178,9 @@ func dnsNote(err error, step string) error { return errors.New(err.Error() + "; 
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|sign|disable)$`)
+var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|sign|unsign|disable)$`)
 
-// allowedDNSMutation is one of the zone's seven POSTs.
+// allowedDNSMutation is one of the zone's eight POSTs.
 func allowedDNSMutation(r *http.Request) bool {
 	return r.Method == http.MethodPost && dnsMutationPath.MatchString(r.URL.Path)
 }
@@ -196,8 +197,10 @@ func prepareDNSJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields, limit = append(fields, wizardField{name: "text"}), dnsImportBodyLimit
 	case "import":
 		fields, limit = append(fields, serial, wizardField{name: "expected_plan"}, wizardField{name: "text"}, wizardField{name: "take", rows: true}), dnsImportBodyLimit
-	case "nameservers", "sign", "disable":
+	case "nameservers", "sign":
 		fields = append(fields, serial)
+	case "unsign", "disable":
+		fields = append(fields, serial, wizardField{name: "confirm_domain"})
 	}
 	if !prepareStrictJSONWithin(w, r, fields, limit) {
 		return false
@@ -454,7 +457,7 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 
 // registerWebsiteDNS adds the zone's routes; the import's are in
 // website_dns_import.go and DNSSEC's in website_dns_sign.go.
-func registerWebsiteDNS(a huma.API, o Options) {
+func registerWebsiteDNS(a huma.API, o Options, checks *dnsCheckLimiter) {
 	changes := &dnsChangeLimiter{running: map[string]bool{}, began: map[string][]time.Time{}}
 	answer := func(ctx context.Context, account hostaccounts.Account, z hostaccounts.DNSZone) *websiteDNSOutput {
 		notReady := dnsReadiness(o.DNSNameservers, o.ServerAddress)
@@ -502,6 +505,8 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: dnsRoute + path, MaxBodyBytes: dnsBodyLimit, BodyReadTimeout: 30 * time.Second,
 			SkipValidateBody: true, SkipValidateParams: true, Summary: summary, Description: description}
 	}
+
+	stopping := dnsStopping{limits: checks, lookup: dnsLookup}
 
 	huma.Register(a, huma.Operation{OperationID: "get-website-dns", Method: http.MethodGet, Path: dnsRoute, SkipValidateParams: true,
 		Summary:     "Read a website's DNS zone",
@@ -605,7 +610,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			return answer(ctx, account, z), nil
 		})
 	huma.Register(a, mutation("disable-website-dns", "/disable", "Stop hosting a website's DNS zone on this server",
-		"Removes the zone; this server stops answering for the domain. The zone's serial must still be expected_serial."),
+		"Removes the zone; this server stops answering for the domain. The zone's serial must still be expected_serial. A signed zone's keys go too, so its DS record is looked up first, as for unsign."),
 		func(ctx context.Context, in *websiteDNSDisableInput) (*websiteDNSOutput, error) {
 			account, service, err := zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -614,13 +619,16 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			if in.Body.ExpectedSerial == 0 {
 				return nil, huma.Error422UnprocessableEntity(dnsNoSerial)
 			}
+			if err := stopping.allow(ctx, service, account, in.Body.ExpectedSerial, in.Body.ConfirmDomain); err != nil {
+				return nil, err
+			}
 			z, err := service.DisableDNS(ctx, account.ID, hostaccounts.DisableDNSInput{ExpectedRevision: account.Revision, ExpectedSerial: in.Body.ExpectedSerial}, siteActor(ctx))
 			if err != nil {
 				return nil, websiteDNSError(err, "", dnsRefused)
 			}
 			return answer(ctx, account, z), nil
 		})
-	registerDNSSigning(a, dnsSigning{zoneSite: zoneSite, answer: answer, mutation: mutation})
+	registerDNSSigning(a, dnsSigning{zoneSite: zoneSite, answer: answer, mutation: mutation, stopping: stopping})
 	registerDNSImport(a, dnsImporting{o: o, changes: changes, zoneSite: zoneSite, answer: answer})
 }
 

@@ -145,6 +145,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/dns/import":                      ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/dns/nameservers":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/sign":                        adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/dns/unsign":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/disable":                     adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/email":                            ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/enable":                    adminOnly,

@@ -160,6 +160,7 @@
   "POST /api/v1/websites/sites/{account_id}/dns/nameservers": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/dns/records": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/dns/sign": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/dns/unsign": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/domain-add": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/domain-remove": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/email/allowance": "adminOnly",

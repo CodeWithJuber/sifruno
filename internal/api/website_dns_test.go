@@ -17,20 +17,23 @@ import (
 )
 
 // dnsBroker adds the broker's DNS operations to the sites fake: one zone,
-// err the answer of the next operation when set, calls each one asked.
+// err the answer of the next operation when set (of a change only, with
+// changesOnly), calls each one asked.
 type dnsBroker struct {
 	*sitesBroker
 	mu    sync.Mutex
 	err   error
 	zone  hostaccounts.DNSZone
 	calls []string
+
+	changesOnly bool
 }
 
 func (b *dnsBroker) answer(call string) (hostaccounts.DNSZone, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls = append(b.calls, call)
-	if b.err != nil {
+	if b.err != nil && !(b.changesOnly && strings.HasPrefix(call, "read ")) {
 		return hostaccounts.DNSZone{}, b.err
 	}
 	return b.zone, nil
@@ -257,6 +260,7 @@ func TestWebsiteDNSRecordsAndDisableNameTheSerial(t *testing.T) {
 	}
 	want := []string{
 		fmt.Sprintf("set %s rev=%d serial=2026122001 _dmarc TXT ttl=300 v=DMARC1; p=none actor=local-operator", site.AccountID, site.Revision),
+		"read " + site.AccountID,
 		fmt.Sprintf("disable %s rev=%d serial=2026122002 actor=local-operator", site.AccountID, site.Revision),
 	}
 	if strings.Join(b.calls, "\n") != strings.Join(want, "\n") {
@@ -325,7 +329,7 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		"end not confirmed":             {hostaccounts.ErrUnavailable, "dns/disable", serial, 503, dnsNotConfirmed},
 	} {
 		b.mu.Lock()
-		b.err = tc.err
+		b.err, b.changesOnly = tc.err, true
 		b.mu.Unlock()
 		w := websiteRequest(f.handler, "POST", sitePath(site, tc.path), tc.body, cookie, csrf)
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.words) {
@@ -340,11 +344,12 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 func TestWebsiteDNSNeverSaysAnUnconfirmedChangeChangedNothing(t *testing.T) {
 	f, b, site := dnsFixture(t, "203.0.113.10")
 	cookie, csrf := websiteSignIn(t, f)
-	b.err = hostaccounts.ErrUnavailable
+	b.err, b.changesOnly = hostaccounts.ErrUnavailable, true
 	for path, body := range map[string]string{
 		"dns/enable":      fmt.Sprintf(`{"expected_revision":%d}`, site.Revision),
 		"dns/records":     fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"a","type":"A"}`, site.Revision),
 		"dns/nameservers": fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
+		"dns/unsign":      fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
 		"dns/disable":     fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
 	} {
 		w := websiteRequest(f.handler, "POST", sitePath(site, path), body, cookie, csrf)
@@ -352,6 +357,7 @@ func TestWebsiteDNSNeverSaysAnUnconfirmedChangeChangedNothing(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
 	}
+	b.changesOnly = false
 	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 503 || problemDetail(t, w) != dnsNoAnswer || strings.Contains(dnsNoAnswer, "changed") {
 		t.Fatalf("read: %d %s", w.Code, w.Body.String())
 	}
@@ -486,7 +492,7 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), strings.Replace(record, `"name"`, `"customer":false,"name"`, 1), cookie, csrf); w.Code != 422 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	for _, path := range []string{"dns/enable", "dns/nameservers", "dns/sign", "dns/disable"} {
+	for _, path := range []string{"dns/enable", "dns/nameservers", "dns/sign", "dns/unsign", "dns/disable"} {
 		if w = websiteRequest(f.handler, "POST", sitePath(site, path), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 403 || problem(w) != "customer_not_allowed" {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
@@ -774,7 +780,7 @@ func TestWebsiteDNSRefusesAnAPIToken(t *testing.T) {
 		t.Fatalf("token %d %s", w.Code, w.Body.String())
 	}
 	revision := map[string]any{"expected_revision": site.Revision, "expected_serial": 1}
-	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"GET", "dns/import/old"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/sign"}, {"POST", "dns/disable"}} {
+	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"GET", "dns/import/old"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/sign"}, {"POST", "dns/unsign"}, {"POST", "dns/disable"}} {
 		var body any
 		if call.method == "POST" {
 			body = revision

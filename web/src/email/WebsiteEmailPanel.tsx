@@ -28,7 +28,7 @@ type Open = { kind: "allowance" | "disable" | "create" } | { kind: "password" | 
 
 const route = (action: string) => `POST /api/v1/websites/sites/{account_id}/email/${action}`;
 
-export function WebsiteEmailPanel({ email, replace }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void }) {
+export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void }) {
   const { viewer } = useShell();
   const view: EmailView = viewer.restricted ? "customer" : "admin";
   const hostName = useHostName();
@@ -43,6 +43,9 @@ export function WebsiteEmailPanel({ email, replace }: { email: WebsiteEmail; rep
   const apply = (name: Change, failed: string, work: () => Promise<WebsiteEmail>, done: string) =>
     change.run(name, failed, work, (next) => { replace(next); return done; }).then((ok) => {
       if (ok) { setOpen(undefined); window.requestAnimationFrame(() => heading.current?.focus()); }
+      // A refusal often means the page is behind, and a DNS write that
+      // stopped midway has changed some records: read it again.
+      else reload();
       return ok;
     });
   const admin = allows("enable") || allows("disable");
@@ -122,7 +125,7 @@ export function WebsiteEmailPanel({ email, replace }: { email: WebsiteEmail; rep
           {email.mailboxes[0] && <CopyValue value={address(email.mailboxes[0].name, email.domain)} label="user name" testId="user-name" />}
         </dd>
       </dl>
-      <p className="text-sm text-muted-foreground">If your mail program warns about the server's certificate, do not accept it; {view === "customer" ? `tell ${hostName ?? "your host"}.` : "the server does not have a certificate for this name yet."}</p>
+      <p className="text-sm text-muted-foreground">If your mail program warns about the server's certificate, do not accept it; {view === "customer" ? `tell ${hostName ?? "your host"}.` : "the server may not have a certificate for this name yet."}</p>
     </section>}
 
     {!off && <Alert variant="info" data-testid="email-arrival">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Info } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -104,18 +105,21 @@ const loading = <div aria-busy="true" className="flex flex-col gap-3" data-testi
 
 // One website's email: read here, keyed by the website so that nothing of
 // one website is shown under another.
-function ForWebsite({ accountId }: { accountId: string }) {
+// chooser is left out where the server hosts no email: there the page is
+// about the server, not one website.
+function ForWebsite({ accountId, chooser }: { accountId: string; chooser: ReactNode }) {
   const read = useRead<WebsiteEmail>("email", (signal) => getWebsiteEmail(accountId, { signal }), "This website's email could not be loaded.");
   if (read.data && !read.data.available) return <Explaining />;
   return <>
+    {(read.data || read.problem) && chooser}
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="email-problem" />}
-    {read.data ? <Managed email={read.data} replace={read.replace} /> : !read.problem && loading}
+    {read.data ? <Managed email={read.data} replace={read.replace} reload={read.retry} /> : !read.problem && loading}
   </>;
 }
 
-function Managed({ email, replace }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void }) {
+function Managed({ email, replace, reload }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void }) {
   useHashScroll();
-  return <WebsiteEmailPanel email={email} replace={replace} />;
+  return <WebsiteEmailPanel email={email} replace={replace} reload={reload} />;
 }
 
 export function Email({ site, onSite }: { site: string; onSite: (accountId: string) => void }) {
@@ -134,12 +138,11 @@ export function Email({ site, onSite }: { site: string; onSite: (accountId: stri
       </EmptyHeader>
       {!viewer.restricted && <Link to="/websites/new" className="text-sm font-medium text-primary underline-offset-4 hover:underline">New website</Link>}
     </Empty>}
-    {list && list.length > 1 && chosen && <Field className="max-w-sm">
+    {chosen && <ForWebsite key={chosen.account_id} accountId={chosen.account_id} chooser={list && list.length > 1 && <Field className="max-w-sm">
       <FieldLabel htmlFor="email-site">Website</FieldLabel>
       <NativeSelect id="email-site" className="w-full" value={chosen.account_id} onChange={(e) => onSite(e.target.value)} data-testid="email-site">
         {list.map((w) => <NativeSelectOption key={w.account_id} value={w.account_id}>{w.domain}</NativeSelectOption>)}
       </NativeSelect>
-    </Field>}
-    {chosen && <ForWebsite key={chosen.account_id} accountId={chosen.account_id} />}
+    </Field>} />}
   </div>;
 }

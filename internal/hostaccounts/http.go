@@ -998,11 +998,13 @@ func strictObject(d *json.Decoder, allowed map[string]bool, requireAll bool, nes
 				return ErrInvalid
 			}
 		} else if key == "limits" && nested == nil {
-			// A plan's limits inside the input: all three keys, each once,
-			// in bounds. All zeros would decode as limits left out.
+			// A plan's limits inside the input, in bounds. All zeros would
+			// decode as limits left out.
 			var raw json.RawMessage
-			var limits AccountLimits
-			if d.Decode(&raw) != nil || strictObject(json.NewDecoder(bytes.NewReader(raw)), map[string]bool{"processes": true, "memory_mib": true, "cpu_percent": true}, true, nil, false) != nil || json.Unmarshal(raw, &limits) != nil || !validLimits(limits) {
+			if d.Decode(&raw) != nil {
+				return ErrInvalid
+			}
+			if _, err := decodeLimits(raw); err != nil {
 				return ErrInvalid
 			}
 		} else if key == "redirects" && nested == nil {

@@ -397,8 +397,8 @@ A tenant whose processes fork faster than the kill passes end them could
 keep refusing the delete of an active site. The account's process limit
 (Resource limits) bounds how many it can have: 100 tasks by default, in its
 user slice and, for PAM sessions, as RLIMIT_NPROC, so the passes catch up.
-`scripts/devvm/proofs/account-limits.guest.sh` is the proof to run on the
-dev VM; it has not run yet. Suspending first still makes the operator's
+`docs/proofs/real-server-2026-11-25/account-limits.txt`, section 7, shows a
+delete that wins against a fork loop. Suspending first still makes the operator's
 intent win: a suspension stands even when processes survive it, so the site
 is off and no login, cron job or PHP request starts for the account while
 the delete is asked again.
@@ -450,17 +450,25 @@ other account waits for it (Jev, `detach_then_delete` 0.99; forge D-0001).
 ## Resource limits
 
 Every account has limits on all of its processes together (`limits` on the
-account: `processes`, `memory_mib`, `cpu_percent`). A new account gets
-`DefaultLimits`: 100 tasks, 1024 MiB, 100% (one CPU). `SetPlan` changes
-them (`POST /v1/accounts/{id}/plan`, input `plan`, optional `limits` with
-all three keys, `expected_revision`, `reason`); left out, they stay. Bounds:
-32 to 4096 tasks, 256 to 65536 MiB, 10 to 6400%.
+account: `processes`, `memory_mib`, `cpu_percent`, `io_mib_per_second`,
+`iops`). A new account gets `DefaultLimits`: 100 tasks, 1024 MiB, 100% (one
+CPU), and on each disk 50 MiB a second and 2000 operations a second for
+reads and as much again for writes. They are caps, not reservations.
+`SetPlan` changes them (`POST /v1/accounts/{id}/plan`, input `plan`,
+optional `limits`, `expected_revision`, `reason`); left out, they stay.
+`limits` needs its first three keys; the two disk limits may be left out,
+one or both, and then stay as they are. Bounds: 32 to 4096 tasks, 256 to
+65536 MiB, 10 to 6400%, 1 to 10240 MiB a second, 100 to 1000000 operations
+a second. The disk limits came later: an account recorded without them has
+the default ones, and because they may be left out, a panel that does not
+know them yet still changes the other three.
 
 Where they apply:
 
 - User slice. The broker writes
   `/etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf`
-  (`[Slice]` `TasksMax=`, `MemoryMax=<n>M`, `CPUQuota=<n>%`; root, 0644)
+  (`[Slice]` `TasksMax=`, `MemoryMax=<n>M`, `CPUQuota=<n>%` and the disk
+  limits below; root, 0644)
   and, when the slice is loaded, runs `/usr/bin/systemctl daemon-reload`
   (below). pam_systemd puts every PAM
   session of the user (SFTP, cron, `runuser`) in a scope under
@@ -482,9 +490,26 @@ Where they apply:
   create's root steps (the drop-in, the reload, useradd and the home) run
   on the web operation's own four-minute limit, not the request's 45
   seconds, as a plan change does.
-- PHP. Read from the OpenLiteSpeed 1.9.4 source, not yet run (the
-  account-limits proof, section 6, checks it): OpenLiteSpeed can put lsphp
-  in the user's slice. The server's `cgroups` in `CGIRLimit` is 0
+- Disks. The same file holds `IOReadBandwidthMax=`, `IOWriteBandwidthMax=`,
+  `IOReadIOPSMax=` and `IOWriteIOPSMax=`, once for `/` (where `/tmp` and
+  `/var/tmp` usually are) and once for the homes directory. They are the
+  kernel's `io.max`, which works on any disk; `IOWeight=` needs the bfq
+  scheduler or a tuned io.cost, which many servers do not have, so it stays
+  at its default. Each takes a path and systemd finds the disk under its
+  filesystem itself, each time it applies the slice
+  (systemd.resource-control(5) and `cgroup.c`, `blockdev.c`, v252): the
+  whole disk under a partition or under an LVM or LUKS volume on one disk,
+  the volume itself when it spans several, so NVMe and virtio names need no
+  handling here. When `/` and the homes are on one disk it gets the same
+  numbers twice, which is once. Where systemd finds no disk (homes on NFS or
+  tmpfs) it logs a warning and skips those lines; the account is made and
+  every other limit holds. A homes path with a character systemd reads as
+  syntax (a space, a quote, `%`) is left out of the lines for the same
+  reason. The numbers are written in bytes, because systemd's `M` is 1000
+  x 1000 here.
+- PHP. Read from the OpenLiteSpeed 1.9.4 source, and seen running
+  (`docs/proofs/real-server-2026-11-25/account-limits.txt`, section 6):
+  OpenLiteSpeed can put lsphp in the user's slice. The server's `cgroups` in `CGIRLimit` is 0
   disallowed (its default), 1 allowed and off unless a vhost turns it on, 2
   allowed and on (`src/http/serverprocessconfig.h:48-50`,
   `src/extensions/cgi/cgidworker.cpp:409-416`); a vhost's `cgroups` is 1
@@ -499,9 +524,10 @@ Where they apply:
   memory, as each process's RLIMIT_AS) and `procSoftLimit`/`procHardLimit`
   (the plan's processes as RLIMIT_NPROC, raised to the floor OpenLiteSpeed
   keeps, 496 for 4 children and 8 workers, `olsweb.ProcessFloor`). Read
-  from the 1.9.4 source, not run: OpenLiteSpeed sets those rlimits on the
-  path without its namespace container, and none in the container's path
-  (`ns.c`), which broker sites use; there the slice is the bound.
+  from the 1.9.4 source: OpenLiteSpeed sets those rlimits on the path
+  without its namespace container, and none in the container's path
+  (`ns.c`), which broker sites use (the same proof shows lsphp without
+  them); there the slice is the bound.
 - Every PAM session, as a backstop. The installer's
   `/etc/security/limits.d/90-sifruno-accounts.conf` sets nproc 4096 (soft
   and hard), the largest plan, for UIDs 20000 to 60000. The per-plan bound
@@ -528,22 +554,30 @@ its test stays pending like any web change; the next start finishes it.
 Delete removes the drop-in once the user is gone; if that fails the delete
 still succeeds. At every start, before the socket accepts requests, the
 broker writes every account's recorded limits (the defaults for an account
-made before limits were) and removes drop-ins of account-range UIDs no
+made before limits were, and for the disk limits of one made before those)
+and removes drop-ins of account-range UIDs no
 account holds, then reloads once. A failure there is reported on stderr and
 the broker starts anyway. The account list and the journal's rows show the
 limits; an unchanged plan is a no-op only while the drop-in still holds
 them.
 
-Limits for now (not yet run on the dev VM):
+Limits for now:
 
 - That `daemon-reload` applies a changed drop-in to an active slice at once
-  is inferred, not documented: `systemctl set-property` is the documented
-  runtime path. The dev VM proof reads `pids.max` after a change.
-- Read from the OpenLiteSpeed 1.9.4 source, not yet run: OpenLiteSpeed
-  writes into the slice's cgroup directory itself, outside systemd's
-  knowledge (`lscgid.cpp:479-509`); how systemd treats that scope when the
-  slice stops is not checked.
-- No IO limit: IOWeight stays at its default, 100, for every account.
+  is not documented: `systemctl set-property` is the documented runtime
+  path. The account-limits proof (section 4) saw `pids.max` and `memory.max`
+  change with it on systemd 252.
+- Read from the OpenLiteSpeed 1.9.4 source: OpenLiteSpeed writes into the
+  slice's cgroup directory itself, outside systemd's knowledge
+  (`lscgid.cpp:479-509`); how systemd treats that scope when the slice stops
+  is not checked.
+- The disk limits have not run on a server yet (the account-limits proof,
+  section 9, checks them). They hold what the account's own processes read
+  and write, cached writes included when the kernel flushes them (cgroup v2
+  writeback, which XFS and ext4 support). They do not hold work done for
+  the account elsewhere: MariaDB's, a backup's, or the filesystem's own
+  journal. `/var/tmp` on a disk of its own, apart from `/` and the homes,
+  has no limit.
 - systemctl is pinned at start like the other fixed utilities, so after a
   systemd package update creates and plan changes answer 503 until the
   broker restarts.

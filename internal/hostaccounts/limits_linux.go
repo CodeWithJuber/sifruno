@@ -96,7 +96,7 @@ func (n *linuxSystem) writeLimits(units *os.File, uid int, l AccountLimits) (boo
 	if e := n.limitsUID(uid); e != nil {
 		return false, e
 	}
-	want, e := renderSliceLimits(l)
+	want, e := renderSliceLimits(l, n.opts.HomesDir)
 	if e != nil {
 		return false, e
 	}
@@ -214,7 +214,7 @@ func (n *linuxSystem) VerifyLimits(uid int, l AccountLimits) error {
 	if e := n.limitsUID(uid); e != nil {
 		return e
 	}
-	want, e := renderSliceLimits(l)
+	want, e := renderSliceLimits(l, n.opts.HomesDir)
 	if e != nil {
 		return e
 	}

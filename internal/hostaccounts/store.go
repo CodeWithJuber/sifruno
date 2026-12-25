@@ -499,7 +499,7 @@ func (s *store) records() ([]record, error) {
 			if (r.TLS.installed() && !validCertificateState(r.TLS)) || (!r.TLS.installed() && r.TLS != CertificateState{}) || r.Account.Certificate != r.TLS || (r.TLSNext != CertificateState{} && (r.Pending == nil || r.Pending.Action != "certificate")) {
 				return ErrRecovery
 			}
-			if (r.Account.Limits.given() && !validLimits(r.Account.Limits)) || (r.LimitsNext.given() && (!validLimits(r.LimitsNext) || r.Pending == nil || r.Pending.Action != "plan")) {
+			if (r.Account.Limits.given() && !validGivenLimits(r.Account.Limits)) || (r.LimitsNext.given() && (!validGivenLimits(r.LimitsNext) || r.Pending == nil || r.Pending.Action != "plan")) {
 				return ErrRecovery
 			}
 			if r.Cron != "" && (!cronDigestPattern.MatchString(r.Cron) || r.Cron == emptyCronDigest) {
@@ -728,7 +728,7 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				}
 				r.Account.Plan = operation.Target
 				if r.LimitsNext.given() {
-					r.Account.Limits = r.LimitsNext
+					r.Account.Limits = recordLimits(r)
 				}
 				r.LimitsNext = AccountLimits{}
 				r.Account.Revision++
@@ -1021,7 +1021,7 @@ func (s *store) setPlan(ctx context.Context, id string, in PlanInput, actor stri
 	old := limitsOf(r.Account)
 	next := old
 	if in.Limits.given() {
-		next = in.Limits
+		next = in.Limits.withIO(old)
 	}
 	// An unchanged plan is a no-op only while the slice drop-in still holds
 	// its limits. A drop-in edited or removed outside the broker, or an

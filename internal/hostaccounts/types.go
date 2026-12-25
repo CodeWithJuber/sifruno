@@ -69,7 +69,7 @@ type Account struct {
 	// is none. It always equals the record's TLS, so the account list shows
 	// it and the journal's before and after rows record it.
 	Certificate CertificateState `json:"certificate,omitzero"`
-	// Limits are the account's process, memory and CPU limits; the stored
+	// Limits are the account's process, memory, CPU and disk limits; the stored
 	// account and the journal's rows carry them, so every plan change that
 	// sets them is recorded. An account made before limits were recorded has
 	// none stored and runs with DefaultLimits; the account list shows the
@@ -117,7 +117,8 @@ type StateInput struct {
 }
 type PlanInput struct {
 	Plan string `json:"plan"`
-	// Limits, when given, replace the account's limits; left out, they stay.
+	// Limits, when given, replace the account's limits; left out, they stay,
+	// as does each disk limit left out of them.
 	Limits           AccountLimits `json:"limits,omitzero"`
 	ExpectedRevision uint64        `json:"expected_revision"`
 	Reason           string        `json:"reason"`
@@ -182,7 +183,7 @@ func validState(in StateInput, actor string) bool {
 	return (in.State == "active" || in.State == "suspended") && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)
 }
 func validPlan(in PlanInput, actor string) bool {
-	return validText(in.Plan, 64) && (!in.Limits.given() || validLimits(in.Limits)) && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)
+	return validText(in.Plan, 64) && (!in.Limits.given() || validGivenLimits(in.Limits)) && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)
 }
 func validDelete(in DeleteInput, actor string) bool {
 	return in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)

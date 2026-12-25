@@ -33,7 +33,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-nameservers|dns-disable [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-nameservers|dns-disable [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -46,14 +46,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// A certificate is asked for, validated and installed: the issue
 		// alone may take three minutes, the install six.
 		timeout = 12 * time.Minute
-	case "create", "web", "temporary-https", "certificate", "domains", "delete", "abandon-create", "finish-delete", "state", "plan", "backup-target", "backups":
+	case "create", "web", "temporary-https", "certificate", "domains", "delete", "abandon-create", "finish-delete", "state", "plan", "backup-target", "backup-open", "backups", "old-websites":
 		// A state change of a live site re-applies the site list too, and
 		// so does a plan change of its limits. A create writes the slice
 		// limits and may reload systemd first. An abandon of a create and a
 		// finish of a delete run userdel and groupdel on the broker's
 		// four-minute limit.
 		timeout = 6 * time.Minute
-	case "backup", "restore", "drill", "prune":
+	case "backup", "restore", "restore-old", "server-copy", "drill", "prune":
 		timeout = 125 * time.Minute
 	case "files-list", "files-read", "files-write", "files-mkdir", "files-rename", "files-delete", "files-mode":
 		timeout = 3 * time.Minute
@@ -107,10 +107,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// The repository password is shown until it is confirmed saved; it goes
 	// to this file, never to the output.
 	passwordOut := command.String("password-out", "", "File (0600) that receives the repository password when it is shown (backup-target, backup-password)")
-	snapshot := command.String("snapshot", "", "Snapshot ID (restore)")
+	repositoryPasswordFile := command.String("password-file", "", "File holding the saved repository password (backup-open)")
+	replace := command.Bool("replace", false, "Use this storage in place of the one set up with another password (backup-open)")
+	oldID := command.String("old-id", "", "Account ID the old website had (restore-old)")
+	snapshot := command.String("snapshot", "", "Snapshot ID (restore, restore-old)")
 	files := command.Bool("files", false, "Restore the files (restore)")
 	var databases multiFlag
-	command.Var(&databases, "db", "Database to back up or restore; repeat for several (backup, restore)")
+	command.Var(&databases, "db", "Database to back up or restore; repeat for several (backup, restore); with restore-old OLD=NEW")
 	kind := command.String("kind", "access", "access or error (log)")
 	var jobs multiFlag
 	command.Var(&jobs, "job", "A job as five cron fields, a space and the command (set-cron); repeat for several, omit all to remove every job")
@@ -330,7 +333,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		result = installed
-	case "backup-status", "backup-target", "backup-password", "backup-password-saved", "backup", "backups", "restore", "drill", "prune":
+	case "backup-status", "backup-target", "backup-open", "backup-password", "backup-password-saved", "backup", "backups", "old-websites", "restore", "restore-old", "server-copy", "drill", "prune":
 		backups, ok := service.(hostaccounts.BackupService)
 		if !ok {
 			fmt.Fprintln(stderr, "this client has no backup surface")
@@ -360,6 +363,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 				saved.Password = ""
 			}
 			result = saved
+		case "backup-open":
+			known, readErr := os.ReadFile(*knownHostsFile)
+			password, passwordErr := os.ReadFile(*repositoryPasswordFile)
+			if readErr != nil || passwordErr != nil {
+				fmt.Fprintln(stderr, "backup-open needs --known-hosts-file and --password-file")
+				return 2
+			}
+			result, err = backups.OpenBackupTarget(ctx, hostaccounts.BackupOpenInput{Host: *host, Port: *port, User: *user, Path: *path, KnownHosts: string(known), Password: strings.TrimSpace(string(password)), Replace: *replace, Reason: *reason}, *actor)
+		case "old-websites":
+			result, err = backups.OldWebsites(ctx)
+		case "restore-old":
+			old := hostaccounts.OldRestoreInput{ExpectedRevision: *revision, AccountID: *oldID, Snapshot: *snapshot, Databases: []hostaccounts.OldDatabase{}, Reason: *reason}
+			for _, pair := range dbs {
+				from, to, _ := strings.Cut(pair, "=")
+				old.Databases = append(old.Databases, hostaccounts.OldDatabase{From: from, To: to})
+			}
+			result, err = backups.RestoreOldWebsite(ctx, *id, old, *actor)
+		case "server-copy":
+			result, err = backups.BackupServer(ctx, hostaccounts.ServerCopyInput{Reason: *reason}, *actor)
 		case "backup-password":
 			if *passwordOut == "" {
 				fmt.Fprintln(stderr, "backup-password needs --password-out")

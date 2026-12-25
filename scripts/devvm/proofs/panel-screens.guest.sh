@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Runs inside the dev VM as root (proof.sh panel-screens copies it in).
+#   panel-screens.guest.sh start DIR PORT      start the broker and the panel
+#   panel-screens.guest.sh storage KEY         let the broker's KEY sign in to the
+#                                              stand-in storage; prints its host key
+#   panel-screens.guest.sh dig NAME TYPE       ask this server's PowerDNS
+#   panel-screens.guest.sh page DOMAIN         the website's home page over http
+#   panel-screens.guest.sh rebuild DIR PORT    a new, empty panel takes the records
+#                                              from the server copy, as in
+#                                              docs/installation.md, "Rebuild on a
+#                                              new server", steps 3 and 4
+#   panel-screens.guest.sh finish              stop both and put the panel's state back
+# The panel runs as sifpanel in the installer's state folder, where the
+# broker reads the panel's packed state for the server copy; the state that
+# is there is set aside until finish. It binds 127.0.0.1:PORT only.
+set -uo pipefail
+
+BIN=/opt/sifruno-proof
+SOCKET=/run/sifruno-broker/control.sock
+STATE=/var/lib/sifruno-broker
+LSWS=/usr/local/lsws
+PANEL_STATE=/var/lib/sifpanel/state
+KEPT=/var/lib/sifpanel/state.before-panel-screens
+STORE_USER=sifbackup
+STORE_HOME=/srv/sifruno-backup-target
+OLD=/root/old-server-screens
+ASIDE=/root/new-server-state-screens
+
+pass() { printf 'PASS  %s\n' "$1"; }
+fail() { printf 'FAIL  %s\n' "$1"; exit 1; }
+put_back() {
+  [ -d "$KEPT" ] || return 0
+  rm -rf -- "$PANEL_STATE"
+  mv -- "$KEPT" "$PANEL_STATE"
+}
+start_broker() {
+  local ols_user
+  ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
+  systemctl stop sifruno-broker-proof 2>/dev/null
+  systemctl reset-failed sifruno-broker-proof 2>/dev/null
+  systemd-run --quiet --unit sifruno-broker-proof --collect \
+    "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
+  for _ in $(seq 1 120); do [ -S "$SOCKET" ] && break; sleep 1; done
+  [ -S "$SOCKET" ] || fail "the broker runs"
+}
+start_panel() { # start_panel DIR PORT
+  runuser -u sifpanel -- sh -c "cd $1 && nohup ./sifruno --listen 127.0.0.1:$2 --sites-listen '' --state $PANEL_STATE --ui ./dist \
+    --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf \
+    --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 >> panel.log 2>&1 &"
+  for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$2/" && return 0; sleep 2; done
+  tail -5 "$1/panel.log"
+  fail "the panel answers"
+}
+stop_panel() {
+  pkill -x sifruno
+  for _ in $(seq 1 60); do pgrep -x sifruno >/dev/null || return 0; sleep 1; done
+}
+
+case "${1:-}" in
+  start)
+    dir="$2"
+    port="$3"
+    echo "# guest: $(cat /etc/almalinux-release), $(rpm -q openlitespeed pdns | paste -sd ' '), SELinux $(getenforce)"
+    systemctl is-active --quiet pdns || fail "PowerDNS runs: run proof.sh dns first, it installs it"
+    start_broker
+    put_back
+    if [ -d "$PANEL_STATE" ]; then mv -- "$PANEL_STATE" "$KEPT"; else install -d -m 0700 "$KEPT"; fi
+    cd "$dir" || exit 1
+    tar -xzf dist.tgz && tar -xzf state.tgz && mv state "$PANEL_STATE"
+    chown -R sifpanel:sifpanel "$dir" "$PANEL_STATE"
+    chmod 0755 sifruno
+    restorecon -R "$dir" "$PANEL_STATE" 2>/dev/null
+    start_panel "$dir" "$port"
+    pass "the broker and the panel run, the panel as $(ps -o user= -p "$(pgrep -x sifruno | head -1)")"
+    ;;
+  storage)
+    id "$STORE_USER" >/dev/null 2>&1 || useradd --home-dir "$STORE_HOME" --create-home --shell /sbin/nologin "$STORE_USER"
+    chmod 0700 "$STORE_HOME"
+    [[ "$2" == ssh-ed25519\ * ]] || exit 2
+    file="/etc/sifruno/ssh/authorized_keys/$STORE_USER"
+    printf 'restrict %s\n' "$2" > "$file"
+    chown "root:$STORE_USER" "$file"
+    chmod 0640 "$file"
+    restorecon "$file" 2>/dev/null
+    ssh-keyscan -t ed25519 -p 22 127.0.0.1 2>/dev/null
+    ;;
+  dig) dig +short +time=5 @127.0.0.1 "$2" "$3" ;;
+  page) curl -s --max-time 20 -H "Host: $2" http://127.0.0.1/ ;;
+  rebuild)
+    stop_panel
+    systemctl stop sifruno-broker-proof
+    id="$("$BIN/hostbroker" --list-server-copies --state "$STATE" | awk 'NR==1{print $1}')"
+    "$BIN/hostbroker" --fetch-server-copy "$id" --to "$OLD" --state "$STATE" || fail "the copy of the server's settings is fetched"
+    # A new server's panel: an empty folder and its first start.
+    rm -rf -- "$PANEL_STATE"
+    install -d -o sifpanel -g sifpanel -m 0700 "$PANEL_STATE"
+    start_broker
+    start_panel "$2" "$3"
+    before="$(sha256sum < "$PANEL_STATE/operator/access.key")"
+    stop_panel
+    mkdir -m 0700 "$ASIDE"
+    cd "$PANEL_STATE" || exit 1
+    for name in operator host-contact alerts activity packages.json; do
+      tar -tf "$OLD/panel-state.tar" "$name" >/dev/null 2>&1 || continue
+      [ ! -e "$name" ] || mv -- "$name" "$ASIDE/"
+      runuser -u sifpanel -- tar -xpf - -C "$PANEL_STATE" "$name" < "$OLD/panel-state.tar"
+      echo "  brought back: $name"
+    done
+    start_panel "$2" "$3"
+    [ "$(sha256sum < "$PANEL_STATE/operator/access.key")" != "$before" ] || fail "the access key is the lost server's"
+    pass "a new panel starts with the records of the copy, and the access key is the lost server's again"
+    ;;
+  finish)
+    stop_panel
+    systemctl stop sifruno-broker-proof 2>/dev/null
+    put_back
+    rm -rf -- "$STORE_HOME"/screens-* "$OLD" "$ASIDE"
+    ;;
+  *)
+    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | finish" >&2
+    exit 2
+    ;;
+esac

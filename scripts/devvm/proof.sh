@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -93,6 +93,19 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 deleted and a table dropped, both restored, the site serves
                 its title again, the restore drill passes, and no password
                 is in any process's arguments.
+  lost-server   Losing the server: an old server (a broker with its own
+                state folder) backs up a WordPress site whose database has a
+                view, trigger, function, procedure and event, and copies its
+                own settings to the storage; it is removed, and a new empty
+                one opens the storage with the saved password, restores the
+                site into a new account and fetches the copy.
+  panel-screens The panel's newer screens in a browser against the real
+                broker, at desktop and phone width: disk and connection
+                limits, a DNS zone answered by PowerDNS (run dns first),
+                customer logins, backup storage, a copy of the server's own
+                settings, a website deleted and brought back from its old
+                backup, Activity, and a new, empty panel that takes the
+                records from that copy.
   broker-isolation
                 A tenant renames its own public_html: only its account is
                 marked; another account still changes PHP (8.4, installed if
@@ -680,6 +693,27 @@ case "${1:-}" in
     echo "Transcript: $transcript"
     exit "$status"
     ;;
+  lost-server)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    build "$stage/dbdrive" ./scripts/devvm/dbdrive
+    # Stop a broker an earlier proof left running before its binary is
+    # replaced. Its state stays on disk.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive dbdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/lost-server.guest.sh" /opt/sifruno-proof/lost-server.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/dbdrive /opt/sifruno-proof/lost-server.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/lost-server-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/lost-server.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
   wordpress-wizard)
     stage="$(mktemp -d)"
     tunnel=""
@@ -906,6 +940,48 @@ print(*[x.getsockname()[1] for x in s])')
     } | tee "$transcript" || status=$?
     echo "Transcript: $transcript (screenshots in $run/)"
     exit "$status"
+    ;;
+  panel-screens)
+    stage="$(mktemp -d)"
+    tunnel=""
+    trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh finish" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/screens-$stamp"
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its access key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno sifruno-broker sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    "$HERE/vm.sh" put "$stage/hostbroker" /opt/sifruno-proof/hostbroker
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/panel-screens.guest.sh" /opt/sifruno-proof/panel-screens.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panel-screens.guest.sh; restorecon -R /opt/sifruno-proof'
+    # The words the browser script gives become one quoted command in the VM.
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+[ "\$1" != rebuild ] || set -- rebuild "$guest" "$port"
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh\$(printf ' %q' "\$@")"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/panel-screens-$stamp"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel=$!
+    {
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh start $guest $port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      (cd "$REPO" && node scripts/devvm/proofs/panel-screens.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
+        "ps$(date +%s | tail -c 6).proof.test" "$stage/guest") || touch "$stage/failed"
+    } 2>&1 | tee "$run.txt"
+    echo "Transcript: $run.txt (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
     ;;
   *)
     usage

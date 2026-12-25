@@ -252,7 +252,7 @@ func TestWebsiteSuspendAndResume(t *testing.T) {
 
 	broker.changeErr = hostaccounts.ErrWebRejected
 	w := websiteRequest(f.handler, "POST", sitePath(site, "state"), map[string]any{"state": "suspended", "expected_revision": resumed.Revision}, cookie, csrf)
-	if w.Code != 422 || !strings.HasPrefix(problemDetail(t, w), "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed.") {
+	if w.Code != 422 || !strings.HasPrefix(problemDetail(t, w), "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed.") || !strings.Contains(problemDetail(t, w), "openlitespeed -t") {
 		t.Fatalf("rejected suspend %d: %s", w.Code, w.Body.String())
 	}
 	broker.changeErr = nil

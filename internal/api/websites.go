@@ -420,16 +420,16 @@ func registerWebsites(a huma.API, o Options) {
 		if site.State == partlyDeleted {
 			return nil, huma.Error409Conflict(websitePartly)
 		}
-		reason, rejected := websiteSuspended, "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Check the web server's error log (/usr/local/lsws/logs/error.log), then try again."
+		reason, rejected := websiteSuspended, "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
 		switch {
 		case in.Body.State == "active":
-			reason, rejected = websiteResumed, "The web server's configuration test failed with the site resumed, so the site stays suspended and nothing changed. Check the web server's error log (/usr/local/lsws/logs/error.log), then try again."
+			reason, rejected = websiteResumed, "The web server's configuration test failed with the site resumed, so the site stays suspended and nothing changed. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
 		case in.Body.State != "suspended":
 			return nil, huma.Error422UnprocessableEntity("state must be active or suspended.")
 		case account.State == "suspended":
 			// A suspend of a suspended site installs its suspended web server
 			// settings again, journaled like any change.
-			reason, rejected = websiteResuspended, "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended. Check the web server's error log (/usr/local/lsws/logs/error.log), then try again."
+			reason, rejected = websiteResuspended, "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
 		}
 		// The customer's reason is checked before anything changes. It is
 		// never the account service's Reason, which stays the journal's own

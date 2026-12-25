@@ -72,7 +72,7 @@ const (
 	phpSettingsUnreadable  = "The server did not answer with this website's PHP settings, so they cannot be shown. Reload the page to try again."
 	phpSettingsUnchecked   = "The server did not answer with this website's PHP settings, so nothing changed. Reload the page and try again."
 	phpSettingsRecovery    = "The server has an unfinished change to check first, so this website's PHP settings cannot be shown. Whoever runs this server can check the hosting account."
-	phpSettingsRejected    = "The web server's configuration test failed with these PHP settings, so nothing changed. Check the web server's error log (/usr/local/lsws/logs/error.log), then try again."
+	phpSettingsRejected    = "The web server's configuration test failed with these PHP settings, so nothing changed. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
 	websitePHPSettingsSet  = "PHP settings changed on the website's page"
 	phpSettingsBodyLimit   = 4096
 	phpSettingsRoute       = "/api/v1/websites/sites/{account_id}/php-settings"

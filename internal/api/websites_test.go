@@ -1182,6 +1182,15 @@ func TestWebsiteMoveFollowsTheMovePage(t *testing.T) {
 	}
 }
 
+// A refused configuration test is put back before anyone reads about it, and
+// OpenLiteSpeed's test mode deletes its own log, so error.log has nothing: the
+// step is to run the test, as the wizard says.
+func TestARejectedWebConfigPointsAtTheConfigTest(t *testing.T) {
+	if !strings.Contains(phpSettingsRejected, "/usr/local/lsws/bin/openlitespeed -t") || strings.Contains(phpSettingsRejected, "error.log") {
+		t.Errorf("phpSettingsRejected: %s", phpSettingsRejected)
+	}
+}
+
 // Sentences only an admin reads give the step itself, not "ask whoever runs
 // this server", which is the reader.
 func TestAdminOnlySentencesDoNotSendTheAdminToSomeoneElse(t *testing.T) {

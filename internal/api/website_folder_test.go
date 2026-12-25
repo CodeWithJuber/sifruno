@@ -152,7 +152,7 @@ func TestWebsiteSuspensionAppliedAgain(t *testing.T) {
 	}
 	broker.changeErr = hostaccounts.ErrWebRejected
 	w := websiteRequest(f.handler, "POST", sitePath(site, "state"), map[string]any{"state": "suspended", "expected_revision": again.Revision}, cookie, csrf)
-	if w.Code != 422 || !strings.HasPrefix(problemDetail(t, w), "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended.") {
+	if w.Code != 422 || !strings.HasPrefix(problemDetail(t, w), "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended.") || !strings.Contains(problemDetail(t, w), "openlitespeed -t") {
 		t.Fatalf("rejected %d: %s", w.Code, w.Body.String())
 	}
 }

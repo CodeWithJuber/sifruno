@@ -1136,9 +1136,7 @@ func (j *run) certificateSkipped(ctx context.Context, i int, res hostaccounts.Mi
 		}
 	}
 	// The reason is cut, never the sentence about https.
-	if room := technicalLimit - len(state); len(why) > room {
-		why = why[:room]
-	}
+	why = cutTo(why, technicalLimit-len(state))
 	j.job.Migration.Certificate = &MigrationCertificate{Why: why + state}
 	j.skip(i, clip(why+next))
 }

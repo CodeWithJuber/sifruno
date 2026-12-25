@@ -784,6 +784,23 @@ func TestVerifyLinesKeepTheSiteWords(t *testing.T) {
 	}
 }
 
+// A long reason in another language is cut between two characters, in the
+// step's message and in the move's record.
+func TestLongCertificateReasonIsCutBetweenCharacters(t *testing.T) {
+	for _, start := range []string{"", "x"} { // "é" is two bytes: one of the two cuts lands inside it
+		f := newMigrationFixture(t)
+		withCertificates(t, f.fixture, fakeIssuer{}, fakeInstaller{acc: f.acc})
+		f.broker.certificate = hostaccounts.MigrateCertificateResult{Refused: "unusable", Detail: start + strings.Repeat("é", 400)}
+		job := f.migrate(t)
+		message := job.Steps[slices.IndexFunc(job.Steps, func(s Step) bool { return s.Name == StepSSL })].Message
+		for _, text := range []string{message, job.Migration.Certificate.Why} {
+			if strings.ContainsRune(text, utf8.RuneError) || len(text) > technicalLimit || len(text) < technicalLimit-1 || !strings.HasSuffix(strings.TrimSpace(text), "é"+overTemporaryHTTPS) {
+				t.Errorf("start %q: %d bytes, %q", start, len(text), text)
+			}
+		}
+	}
+}
+
 func TestScrubLineClipsBetweenCharacters(t *testing.T) {
 	long := strings.Repeat("é", technicalLimit) // two bytes each
 	got := scrubLine(long)

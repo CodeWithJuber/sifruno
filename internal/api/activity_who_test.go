@@ -24,6 +24,24 @@ func TestActivitySaysWhichAdminOrToken(t *testing.T) {
 	websiteRequest(a.handler, "POST", sitePath(site, "state"), change, keyCookie, keyCSRF)
 	check("access key", a.newest(t), "", true, "", "")
 
+	// Viewing as a customer is still the same session.
+	viewing := func(who, admin string, key bool) {
+		t.Helper()
+		websiteRequest(a.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "bakery"}, keyCookie, keyCSRF)
+		websiteRequest(a.handler, "POST", sitePath(site, "state"), change, keyCookie, keyCSRF)
+		e := a.newest(t)
+		actor := admin
+		if actor == "" {
+			actor = "local-operator"
+		}
+		if e.Actor != "admin:"+actor+" as customer:bakery" || e.Admin != admin || e.AccessKey != key {
+			t.Fatalf("%s viewing: %+v", who, e)
+		}
+		websiteRequest(a.handler, "POST", "/api/v1/session/view-as/end", map[string]any{}, keyCookie, keyCSRF)
+	}
+	customerSession(t, a.siteFixture, keyCookie, keyCSRF, "bakery", loopback(a.siteFixture), site.AccountID)
+	viewing("access key", "", true)
+
 	w := websiteRequest(a.handler, "POST", "/api/v1/session/setup/totp", map[string]string{"username": "admin"}, keyCookie, keyCSRF)
 	var secret struct {
 		Secret string `json:"secret"`
@@ -38,6 +56,7 @@ func TestActivitySaysWhichAdminOrToken(t *testing.T) {
 	// The session is now the admin's.
 	websiteRequest(a.handler, "POST", sitePath(site, "state"), change, keyCookie, keyCSRF)
 	check("admin", a.newest(t), "admin", false, "", "")
+	viewing("admin", "admin", false)
 
 	token := createToken(t, a.handler, keyCookie, keyCSRF, "Billing")
 	check("token creation", a.newest(t), "admin", false, "", "")

@@ -18,6 +18,7 @@ test("who made a change, in a person's words", () => {
   assert.equal(aw.who(entry({ actor: "customer:bakery" })), "Customer bakery");
   assert.equal(aw.who(entry({ actor: "admin:local-operator as customer:bakery" })), "Admin, viewing as bakery");
   assert.equal(aw.who(entry({ actor: "admin:jev as customer:bakery" })), "Admin jev, viewing as bakery");
+  assert.equal(aw.who(entry({ actor: "admin:local-operator as customer:bakery", access_key: true })), "Access key, viewing as bakery");
   assert.equal(aw.who(entry({ actor: "admin:jev" })), "Admin jev");
   assert.equal(aw.who(entry({ token: true })), "An API token");
   // "An API token" only when a token acted as the admin; otherwise the actor.

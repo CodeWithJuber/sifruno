@@ -195,7 +195,10 @@ export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access
     return e.access_key ? "Access key" : "Admin";
   }
   const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
-  if (viewing) return viewing[1] === "local-operator" ? `Admin, viewing as ${viewing[2]}` : `Admin ${viewing[1]}, viewing as ${viewing[2]}`;
+  if (viewing) {
+    const admin = viewing[1] !== "local-operator" ? `Admin ${viewing[1]}` : e.access_key ? "Access key" : "Admin";
+    return `${admin}, viewing as ${viewing[2]}`;
+  }
   if (e.actor.startsWith("customer:")) return `Customer ${e.actor.slice("customer:".length)}`;
   if (e.actor.startsWith("admin:")) return `Admin ${e.actor.slice("admin:".length)}`;
   return e.actor;

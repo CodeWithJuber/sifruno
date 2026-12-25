@@ -48,7 +48,7 @@ type ActivityEntry struct {
 	At        time.Time         `json:"at" doc:"When the panel answered, in UTC."`
 	Actor     string            `json:"actor" doc:"Who: local-operator (an admin, or an API token), customer:<name>, or admin:<name> as customer:<name>."`
 	Token     bool              `json:"token" doc:"Whether the change came with an API token rather than a signed-in session."`
-	Admin     string            `json:"admin" doc:"The signed-in admin's username; empty for the access key, a token, a customer, and entries made before admins were named."`
+	Admin     string            `json:"admin" doc:"The signed-in admin's username, also while viewing as a customer; empty for the access key, a token, a customer, and entries made before admins were named."`
 	AccessKey bool              `json:"access_key" doc:"Whether the session was opened with the server's access key, which names nobody."`
 	TokenID   string            `json:"token_id" doc:"The API token's ID (never the token); empty otherwise."`
 	TokenName string            `json:"token_name" doc:"The API token's name when the change was made; empty otherwise."`

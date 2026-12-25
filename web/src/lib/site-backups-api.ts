@@ -6,7 +6,9 @@ import { validSession } from "./sites-api";
 // every rule; the checks here mirror it so a form can say what is wrong
 // before anything is sent. The repository password arrives in the answer
 // to a save, or when the admin asks to see it again, until they confirm it
-// is saved; it is never stored, logged or put in an error.
+// is saved; it is never stored, logged or put in an error. The saved
+// password of an old server's backups goes the other way, once, in the
+// request that opens them.
 
 // update: a WordPress update from a website's Overview, which backs the
 // website up first (wordpress-updates-api.ts).
@@ -77,6 +79,15 @@ export interface SiteBackups {
   snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
 export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string }
+
+// Backups in the storage of websites that are not on this server: a lost
+// server's, once its storage is open here, or a website deleted here.
+// domain is missing for backups made before the server wrote the address on
+// them; username is then what tells them apart. websites are the ones here
+// a backup can go into.
+export interface OldWebsite { account_id: string; username: string; domain?: string; snapshots: Snapshot[] }
+export interface OldWebsiteTarget { account_id: string; domain: string; username: string; revision: number }
+export interface OldWebsites { old_websites: OldWebsite[]; websites: OldWebsiteTarget[] }
 
 export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the snapshot list
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
@@ -172,6 +183,13 @@ export function targetBody(form: TargetForm): { body: { host: string; port: numb
   return { body: { host: trimmed.host, port: Number(trimmed.port), user: trimmed.user, path: trimmed.path, known_hosts: trimmed.known_hosts.replace(/\r\n?/g, "\n") } };
 }
 
+// The saved password as the server makes it: 43 letters, digits, - and _.
+export function checkBackupPassword(value: string): string | undefined {
+  if (!value) return "Enter the backup password you saved for that folder.";
+  if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return "That is not a whole backup password. It has 43 letters, digits, - and _, with no spaces.";
+  return undefined;
+}
+
 // A form filled from the saved target, so a change keeps what is there.
 export function formFromTarget(target: BackupTarget | null): TargetForm {
   if (!target) return { host: "", port: "22", user: "", path: "", known_hosts: "" };
@@ -190,6 +208,27 @@ export function restoreBody(site: Pick<SiteBackups, "domain" | "revision">, snap
   const problem = checkConfirmDomain(site.domain, typed);
   if (problem) return { problem };
   return { body: { snapshot: snapshot.id, what, confirm_domain: typed, expected_revision: site.revision } };
+}
+
+// Which website here an old one's backup most likely goes into: the one with
+// its address, which the admin made again.
+export const sameWebsite = (old: OldWebsite, websites: OldWebsiteTarget[]): OldWebsiteTarget | undefined =>
+  old.domain ? websites.find((site) => site.domain === old.domain) : undefined;
+
+export function oldRestoreBody(old: OldWebsite, snapshot: Snapshot, target: OldWebsiteTarget | undefined, typed: string): { body: { old_account_id: string; snapshot: string; account_id: string; confirm_domain: string; expected_revision: number } } | { field: "target" | "confirm"; problem: string } {
+  if (!target) return { field: "target", problem: "Choose the website the backup goes into." };
+  const problem = checkConfirmDomain(target.domain, typed);
+  if (problem) return { field: "confirm", problem };
+  return { body: { old_account_id: old.account_id, snapshot: snapshot.id, account_id: target.account_id, confirm_domain: typed, expected_revision: target.revision } };
+}
+
+// What it changes, and what it leaves to the admin: the address inside a
+// WordPress database is not rewritten.
+export function oldRestoreEffect(old: OldWebsite, snapshot: Snapshot, target: OldWebsiteTarget | undefined): string {
+  const files = "The website's files are replaced by the backup's copies. Files that are not in the backup stay.";
+  const database = snapshot.databases.length ? ` ${snapshot.databases.length === 1 ? "Its database is" : "Its databases are"} replaced by the backup's.` : " The backup holds no database.";
+  const address = target && old.domain && old.domain !== target.domain ? ` If it is a WordPress website, its database keeps the old address, ${old.domain}: change it there afterwards.` : "";
+  return `${files}${database}${address}`;
 }
 
 // What a restore changes, said before the person confirms it.
@@ -427,13 +466,35 @@ export function parseStarted(v: unknown): RunningJob | undefined {
   return parseRunning(v.running) ?? undefined;
 }
 
+function parseOldWebsite(v: unknown): OldWebsite | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !text(v.username) || !/^[a-z][a-z0-9_]{2,31}$/.test(v.username) || !optionalText(v.domain, 253) || !Array.isArray(v.snapshots) || v.snapshots.length > 1000) return undefined;
+  const snapshots = (v.snapshots as unknown[]).map(parseSnapshot);
+  if (snapshots.length === 0 || snapshots.some((s) => s === undefined)) return undefined;
+  return { account_id: v.account_id, username: v.username, ...(text(v.domain) && v.domain ? { domain: v.domain } : {}), snapshots: snapshots as Snapshot[] };
+}
+
+function parseOldTarget(v: unknown): OldWebsiteTarget | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !v.domain || v.domain.length > 253 || !text(v.username) || !count(v.revision)) return undefined;
+  return { account_id: v.account_id, domain: v.domain, username: v.username, revision: v.revision };
+}
+
+export function parseOldWebsites(v: unknown): OldWebsites | undefined {
+  if (!object(v) || !Array.isArray(v.old_websites) || !Array.isArray(v.websites) || v.old_websites.length > 20000 || v.websites.length > 5000) return undefined;
+  const old = (v.old_websites as unknown[]).map(parseOldWebsite), websites = (v.websites as unknown[]).map(parseOldTarget);
+  if (old.some((w) => w === undefined) || websites.some((w) => w === undefined)) return undefined;
+  return { old_websites: old as OldWebsite[], websites: websites as OldWebsiteTarget[] };
+}
+
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
   saveStorage: "The backup storage was not saved.",
+  openStorage: "The old backups were not opened.",
+  oldWebsites: "The old websites could not be listed.",
+  restoreOld: "The restore did not start.",
   showPassword: "The backup password could not be shown.",
   confirmPassword: "The backup password was not marked as saved.",
   list: "The backups could not be loaded.",
@@ -477,15 +538,19 @@ function serverTechnical(problem: ObjectValue): string {
 // next step only where the server gave none. internal: a name the words
 // leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
-  const read = operation === "storage" || operation === "list" || operation === "exportStatus";
+  const read = operation === "storage" || operation === "list" || operation === "oldWebsites" || operation === "exportStatus";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 404: return { why: detail || "The website or backup was not found.", next: "Go back to Websites and open the website again." };
+    case 404:
+      if (operation === "restoreOld") return { why: detail || "The backup or the website was not found.", next: "Close this, find the old websites again, then choose the backup there." };
+      return { why: detail || "The website or backup was not found.", next: "Go back to Websites and open the website again." };
     case 409:
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
       return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
-    case 422: return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
+    case 422:
+      if (operation === "restoreOld" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
+      return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return {
       why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
@@ -586,6 +651,34 @@ export async function saveBackupStorage(form: TargetForm, options: { signal?: Ab
   const value = parseBackupStorageSaved(await request("saveStorage", storageURL, { method: "POST", body: checked.body, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
   if (!value) throw unexpected("saveStorage", `POST ${storageURL}`);
   return value;
+}
+
+// Opens storage that already holds backups, with the password saved when
+// they were set up. The answer never carries the password, and nothing here
+// keeps it. replace is needed when this server has storage of its own.
+export async function openBackupStorage(form: TargetForm, password: string, replace: boolean, options: { signal?: AbortSignal } = {}): Promise<BackupStorage> {
+  const url = `${storageURL}/open`;
+  const checked = targetBody(form);
+  if ("problem" in checked) throw notSent("openStorage", checked.problem, `the ${checked.field} field failed the panel's checks`);
+  const secret = password.trim(), problem = checkBackupPassword(secret);
+  if (problem) throw notSent("openStorage", problem, "the password failed the panel's checks");
+  const csrf = await csrfToken("openStorage", options.signal);
+  const value = parseBackupStorage(await request("openStorage", url, { method: "POST", body: { ...checked.body, password: secret, replace }, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("openStorage", `POST ${url}`);
+  return value;
+}
+
+export async function getOldWebsites(options: { signal?: AbortSignal } = {}): Promise<OldWebsites> {
+  const url = `${storageURL}/old-websites`;
+  const value = parseOldWebsites(await request("oldWebsites", url, { timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("oldWebsites", `GET ${url}`);
+  return value;
+}
+
+export async function startOldRestore(old: OldWebsite, snapshot: Snapshot, target: OldWebsiteTarget | undefined, typed: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
+  const checked = oldRestoreBody(old, snapshot, target, typed);
+  if ("problem" in checked) throw notSent("restoreOld", checked.problem, "the restore form failed the panel's checks");
+  return start("restoreOld", `${storageURL}/old-websites/restore`, checked.body, options.signal);
 }
 
 // The password again, until the admin confirms it is saved. A POST, so the

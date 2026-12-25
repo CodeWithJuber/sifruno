@@ -200,6 +200,67 @@ test("saving the target sends the CSRF token and the exact body, and returns the
   assert.deepEqual(calls[0].body, { host: "backup.example.test", port: 2222, user: "sifbackup", path: "/srv/backups/web1", known_hosts: hostKey });
 });
 
+const savedPassword = "Ab3_-".repeat(8) + "xyz";
+const form = { host: " backup.example.test ", port: "22", user: "sifbackup", path: "/srv/backups/web1", known_hosts: hostKey };
+
+test("old backups open with the saved password, which goes out once and is in no error", async () => {
+  const { calls, mock } = server(() => json(storage({ password_saved: true })));
+  await withFetch(mock, async () => {
+    const opened = await api.openBackupStorage(form, ` ${savedPassword}\n`, true);
+    assert.equal(opened.configured, true);
+    assert.deepEqual(calls, [{ url: "/api/v1/websites/backup-storage/open", method: "POST", headers: calls[0].headers, body: { host: "backup.example.test", port: 22, user: "sifbackup", path: "/srv/backups/web1", known_hosts: hostKey, password: savedPassword, replace: true } }]);
+    assert.equal(calls[0].headers["X-CSRF-Token"], session.csrf_token);
+    for (const bad of ["", savedPassword.slice(1), `${savedPassword}x`, savedPassword.replace("_", " ")]) {
+      await assert.rejects(api.openBackupStorage(form, bad, false), (error) => error.status === 422 && !JSON.stringify([error.message, error.why, error.next, error.technical]).includes(bad || savedPassword));
+    }
+    assert.equal(calls.length, 1);
+  });
+  const refused = server(() => problem(422, "The password you gave does not open the backups in that folder, so nothing changed.", [{ message: "step: password" }]));
+  await withFetch(refused.mock, async () => {
+    await assert.rejects(api.openBackupStorage(form, savedPassword, false), (error) => error.message === "The old backups were not opened." && error.why.includes("does not open") && error.technical.includes("step: password") && !error.technical.includes(savedPassword));
+  });
+});
+
+const oldId = "9".repeat(32);
+const oldWebsite = (extra = {}) => ({ account_id: oldId, username: "olduser", domain: "old.example.test", snapshots: [snapshot()], ...extra });
+const oldTarget = (extra = {}) => ({ account_id: accountId, domain: "old.example.test", username: "newuser", revision: 4, ...extra });
+
+test("old websites are read strictly, and one without its address keeps its user name", async () => {
+  const { calls, mock } = server(() => json({ $schema: "x", old_websites: [oldWebsite(), { account_id: accountId, username: "plain", snapshots: [snapshot()] }], websites: [oldTarget()] }));
+  await withFetch(mock, async () => {
+    const got = await api.getOldWebsites();
+    assert.equal(calls[0].url, "/api/v1/websites/backup-storage/old-websites");
+    assert.equal(got.old_websites[0].domain, "old.example.test");
+    assert.equal("domain" in got.old_websites[1], false);
+    assert.deepEqual(got.websites, [oldTarget()]);
+  });
+  for (const bad of [undefined, {}, { old_websites: null, websites: [] }, { old_websites: [oldWebsite({ snapshots: [] })], websites: [] }, { old_websites: [oldWebsite({ username: "../x" })], websites: [] }, { old_websites: [], websites: [oldTarget({ revision: "4" })] }]) assert.equal(api.parseOldWebsites(bad), undefined, JSON.stringify(bad));
+});
+
+test("an old website goes into the one here with its address, once that address is typed", async () => {
+  const old = oldWebsite(), other = oldTarget({ account_id: "8".repeat(32), domain: "other.example.test" });
+  assert.equal(api.sameWebsite(old, [other, oldTarget()]).account_id, accountId);
+  assert.equal(api.sameWebsite(old, [other]), undefined);
+  assert.equal(api.sameWebsite(oldWebsite({ domain: undefined }), [oldTarget({ domain: "" })]), undefined);
+  assert.equal(api.oldRestoreBody(old, snapshot(), undefined, "").field, "target");
+  assert.equal(api.oldRestoreBody(old, snapshot(), other, "old.example.test").field, "confirm");
+  assert.match(api.oldRestoreEffect(old, snapshot(), other), /keeps the old address, old\.example\.test/);
+  assert.doesNotMatch(api.oldRestoreEffect(old, snapshot(), oldTarget()), /old address/);
+  assert.match(api.oldRestoreEffect(old, snapshot(snapshotId, { databases: [] }), oldTarget()), /holds no database/);
+  const { calls, mock } = server(() => json({ running: { kind: "restore", started_at: "2026-11-24T08:00:00Z", actor: "local-operator" } }, 202));
+  await withFetch(mock, async () => {
+    assert.equal((await api.startOldRestore(old, snapshot(), oldTarget(), "old.example.test")).kind, "restore");
+    assert.equal(calls[0].url, "/api/v1/websites/backup-storage/old-websites/restore");
+    assert.deepEqual(calls[0].body, { old_account_id: oldId, snapshot: snapshotId, account_id: accountId, confirm_domain: "old.example.test", expected_revision: 4 });
+    await assert.rejects(api.startOldRestore(old, snapshot(), oldTarget(), "old.example"), (error) => error.status === 422);
+    assert.equal(calls.length, 1);
+  });
+  const refused = server(() => problem(422, "The backup holds a database that old.example.test does not have yet, so nothing was restored."));
+  await withFetch(refused.mock, async () => {
+    await assert.rejects(api.startOldRestore(old, snapshot(), oldTarget(), "old.example.test"), (error) => error.why.includes("does not have yet") && error.next === "Put right what the message names, then try again.");
+  });
+});
+
 test("the password is shown again and confirmed saved with the CSRF token and an empty body", async () => {
   const { calls, mock } = server((url) => url.endsWith("/password") ? json({ password: "p".repeat(43) }) : json(storage({ password_saved: true })));
   await withFetch(mock, async () => {

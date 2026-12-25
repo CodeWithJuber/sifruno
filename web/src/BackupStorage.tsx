@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { CircleAlert, CircleCheck, HardDrive, KeyRound, LoaderCircle, Pencil, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArchiveRestore, CircleAlert, CircleCheck, HardDrive, KeyRound, LoaderCircle, Pencil, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,12 +19,13 @@ import type { BackupStatus, FailedBackup, NamedLine } from "@/lib/backup-status"
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { nightlyInstant } from "@/lib/people";
-import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackupStorage, getSiteBackups, passwordFrom, pollIntervalMs, retention, saveBackupStorage, showBackupPassword, startDrill, targetChecks } from "@/lib/site-backups-api";
+import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackupStorage, getSiteBackups, openBackupStorage, passwordFrom, pollIntervalMs, retention, saveBackupStorage, showBackupPassword, startDrill, targetChecks, checkBackupPassword } from "@/lib/site-backups-api";
 import type { BackupStorage as Storage, DrillRecord, TargetField, TargetForm } from "@/lib/site-backups-api";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { CopyButton, panel, problemFrom, PruneSummary, TechnicalDetails } from "@/BackupParts";
 import { ProblemAlert } from "@/components/problem-alert";
+import { OldWebsites } from "@/OldWebsites";
 import type { Problem } from "@/BackupParts";
 import { resultTechnical } from "@/lib/site-backups-api";
 import { useShell } from "@/shell/context";
@@ -38,7 +39,12 @@ import { useShell } from "@/shell/context";
 // storage is a dialog with the server's key as its first step. The password arrives in the answer to
 // a save, and can be shown again, until the admin confirms it is saved: the
 // dialog stays until the server has recorded that, and the page keeps the
-// password only while it is open.
+// password only while it is open. The same dialog opens storage that already
+// holds a lost server's backups, with the password saved for it; its
+// websites are then restored from the section under the storage
+// (OldWebsites.tsx).
+
+interface Saved { initialized: boolean; opened?: boolean; path: string; password?: string; storage: Storage }
 
 // ---- Behaviour --------------------------------------------------------------
 
@@ -78,9 +84,9 @@ function useBackupStorage() {
     catch (error) { setRevealProblem(problemFrom(error, "The backup password could not be shown.")); }
     finally { setRevealing(false); }
   };
-  const saved = (result: { initialized: boolean; path: string; password?: string; storage: Storage }) => {
+  const saved = (result: Saved) => {
     setStorage(result.storage);
-    setNotice(result.initialized ? `Saved. Backups go to ${result.path}.` : `Saved. The backups already in ${result.path} open with this server's password.`);
+    setNotice(result.opened ? `The backups in ${result.path} are open. This server's own backups go there too from now on.` : result.initialized ? `Saved. Backups go to ${result.path}.` : `Saved. The backups already in ${result.path} open with this server's password.`);
     if (result.password) setPassword(result.password);
   };
   const passwordSaved = (confirmed: Storage) => {
@@ -220,8 +226,18 @@ const order: TargetField[] = ["host", "port", "user", "path", "known_hosts"];
 // the storage server before the check can sign in), then where to sign in.
 // Checks run when a field is left and on save; focus goes to the first
 // problem. The form keeps its values while the dialog is open.
-function StorageForm({ storage, onSaved, onCancel, onDirty }: { storage: Storage; onSaved: (saved: { initialized: boolean; path: string; password?: string; storage: Storage }) => void; onCancel: () => void; onDirty: () => void }) {
-  const [values, setValues] = useState<TargetForm>(() => formFromTarget(storage.target));
+//
+// opening: storage that already holds backups, such as a lost server's. It
+// asks for the password saved for them too, starts empty, and when this
+// server has storage of its own, for a yes to leaving that one.
+function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: { storage: Storage; opening?: boolean; onSaved: (saved: Saved) => void; onCancel: () => void; onDirty: () => void }) {
+  const [values, setValues] = useState<TargetForm>(() => formFromTarget(opening ? null : storage.target));
+  const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string>();
+  const [replace, setReplace] = useState(false);
+  const [replaceError, setReplaceError] = useState<string>();
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const replacing = opening && storage.configured;
   const [errors, setErrors] = useState<Partial<Record<TargetField, string>>>({});
   const touched = useRef(new Set<TargetField>());
   const [busy, setBusy] = useState(false);
@@ -244,14 +260,24 @@ function StorageForm({ storage, onSaved, onCancel, onDirty }: { storage: Storage
     const found: Partial<Record<TargetField, string>> = {};
     for (const field of order) found[field] = check(field, values[field]);
     setErrors(found);
+    const badPassword = opening ? checkBackupPassword(password.trim()) : undefined;
+    const notReplacing = replacing && !replace ? "Tick this to go on, or cancel to keep the storage as it is." : undefined;
+    setPasswordError(badPassword); setReplaceError(notReplacing);
     const first = order.find((field) => found[field]);
     if (first) { fields.current[first]?.focus(); return; }
+    if (badPassword) { passwordRef.current?.focus(); return; }
+    if (notReplacing) { document.getElementById("backup-open-replace")?.focus(); return; }
     setBusy(true); setProblem(undefined);
     try {
+      if (opening) {
+        const opened = await openBackupStorage(values, password, replacing && replace);
+        onSaved({ initialized: false, opened: true, path: opened.target?.path ?? values.path.trim(), storage: opened });
+        return;
+      }
       const saved = await saveBackupStorage(values);
       onSaved({ initialized: saved.initialized, path: saved.target?.path ?? values.path.trim(), password: passwordFrom(saved), storage: saved });
     } catch (error) {
-      setProblem(problemFrom(error, "The backup storage was not saved."));
+      setProblem(problemFrom(error, opening ? "The old backups were not opened." : "The backup storage was not saved."));
       setBusy(false);
     }
   };
@@ -269,8 +295,8 @@ function StorageForm({ storage, onSaved, onCancel, onDirty }: { storage: Storage
 
   return <form method="post" noValidate aria-labelledby="backup-target-heading" onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="backup-target-form">
     <DialogHeader>
-      <DialogTitle id="backup-target-heading">{storage.configured ? "Change backup storage" : "Set up backup storage"}</DialogTitle>
-      <DialogDescription className="text-start">An SSH server other than this one, so the backups outlive it.</DialogDescription>
+      <DialogTitle id="backup-target-heading">{opening ? "Open old backups" : storage.configured ? "Change backup storage" : "Set up backup storage"}</DialogTitle>
+      <DialogDescription className="text-start">{opening ? "The storage where a lost server kept its backups, and the backup password you saved then." : "An SSH server other than this one, so the backups outlive it."}</DialogDescription>
     </DialogHeader>
     <section className="flex flex-col gap-2" aria-labelledby="backup-key-heading">
       <h3 id="backup-key-heading" className="flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4" aria-hidden="true" />1. Add this key on the storage server</h3>
@@ -282,7 +308,7 @@ function StorageForm({ storage, onSaved, onCancel, onDirty }: { storage: Storage
       </details>
     </section>
     <FieldGroup className="gap-4">
-      <h3 className="text-sm font-medium">2. Where the backups go</h3>
+      <h3 className="text-sm font-medium">{opening ? "2. Where the old backups are" : "2. Where the backups go"}</h3>
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
         <Field data-invalid={errors.host ? true : undefined}>
           <FieldLabel htmlFor="backup-target-host">Storage server</FieldLabel>
@@ -307,7 +333,7 @@ function StorageForm({ storage, onSaved, onCancel, onDirty }: { storage: Storage
         <Field data-invalid={errors.path ? true : undefined}>
           <FieldLabel htmlFor="backup-target-path">Folder</FieldLabel>
           <Input {...bind("path")} {...identifier} className="font-mono" type="text" enterKeyHint="next" placeholder="/srv/backups/this-server…" value={values.path} onChange={(e) => set("path", e.target.value)} />
-          <FieldDescription id="backup-target-path-hint" className="sr-only">An empty folder, or the one this server's backups are in.</FieldDescription>
+          <FieldDescription id="backup-target-path-hint" className="sr-only">{opening ? "The folder the old server kept its backups in." : "An empty folder, or the one this server's backups are in."}</FieldDescription>
           <FieldProblem id="backup-target-path-error" message={errors.path} />
         </Field>
       </div>
@@ -319,12 +345,30 @@ function StorageForm({ storage, onSaved, onCancel, onDirty }: { storage: Storage
         <FieldProblem id="backup-target-known_hosts-error" message={errors.known_hosts} />
       </Field>
     </FieldGroup>
+    {opening && <FieldGroup className="gap-4">
+      <h3 className="text-sm font-medium">3. The backup password</h3>
+      <Field data-invalid={passwordError ? true : undefined}>
+        <FieldLabel htmlFor="backup-open-password">Saved backup password</FieldLabel>
+        <Input ref={passwordRef} id="backup-open-password" {...identifier} type="password" translate="no" dir="ltr" className="font-mono" required enterKeyHint="done" value={password}
+          aria-invalid={passwordError ? true : undefined} aria-describedby={passwordError ? "backup-open-password-hint backup-open-password-error" : "backup-open-password-hint"}
+          onChange={(e) => { onDirty(); setPassword(e.target.value); if (passwordError) setPasswordError(checkBackupPassword(e.target.value.trim())); }} data-testid="backup-open-password" />
+        <FieldDescription id="backup-open-password-hint" className="text-start">The one the old server's Backups page asked you to save. The panel checks it before it changes anything.</FieldDescription>
+        <FieldProblem id="backup-open-password-error" message={passwordError} />
+      </Field>
+      {replacing && <Field data-invalid={replaceError ? true : undefined}>
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox id="backup-open-replace" className="translate-y-0.5" checked={replace} onCheckedChange={(checked) => { onDirty(); setReplace(checked); if (checked) setReplaceError(undefined); }} aria-describedby={replaceError ? "backup-open-replace-error" : undefined} data-testid="backup-open-replace" />
+          <span className="min-w-0 wrap-anywhere">Use it in place of <code translate="no">{storage.target?.host}:{storage.target?.path}</code>. The backups there stay, and only its own saved password opens them.</span>
+        </label>
+        <FieldProblem id="backup-open-replace-error" message={replaceError} />
+      </Field>}
+    </FieldGroup>}
     {problem && <ProblemAlert problem={problem} testId="backup-target-problem" />}
     <span className="text-sm text-muted-foreground" role="status">{busy ? "Signing in to the storage server and opening the folder… This can take 3 minutes." : ""}</span>
     <DialogFooter>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
       <Button type="submit" disabled={busy} data-testid="save-backup-target">
-        {busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Checking…" : "Save and check"}
+        {busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Checking…" : opening ? "Check and open" : "Save and check"}
       </Button>
     </DialogFooter>
   </form>;
@@ -382,11 +426,12 @@ export function BackupStorage() {
   const { storage, problem, loading, notice, password } = model;
   const test = useRestoreTest(model.reload, storage?.last_drill?.account_id);
   const [formOpen, setFormOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [formDirty, setFormDirty] = useState(false);
   const [formRound, setFormRound] = useState(0);
-  useLeaveGuard(formOpen && formDirty, "Leave this page? The backup storage you typed is not saved.");
+  useLeaveGuard(formOpen && formDirty, "Leave this page? What you typed about the backup storage is not saved.");
   const noticeRef = useRef<HTMLDivElement>(null);
-  const openForm = () => { setFormDirty(false); setFormRound((value) => value + 1); setFormOpen(true); };
+  const openForm = (old: boolean) => { setOpening(old); setFormDirty(false); setFormRound((value) => value + 1); setFormOpen(true); };
 
   if (!storage) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage">
     {problem
@@ -421,8 +466,8 @@ export function BackupStorage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="backup-storage-heading" className="flex items-center gap-2"><HardDrive className="size-5 text-muted-foreground" aria-hidden="true" />Storage</h2>
           {storage.configured
-            ? <Button variant="outline" onClick={openForm} data-testid="change-storage"><Pencil aria-hidden="true" data-icon="inline-start" />Change</Button>
-            : <Button onClick={openForm} disabled={!storage.ready} data-testid="set-up-storage">Set up backup storage</Button>}
+            ? <Button variant="outline" onClick={() => openForm(false)} data-testid="change-storage"><Pencil aria-hidden="true" data-icon="inline-start" />Change</Button>
+            : <Button onClick={() => openForm(false)} disabled={!storage.ready} data-testid="set-up-storage">Set up backup storage</Button>}
         </div>
         <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="backup-facts">
           <dt className="text-muted-foreground">Goes to</dt>
@@ -465,6 +510,8 @@ export function BackupStorage() {
       </section>
     </div>
 
+    <OldWebsites configured={storage.configured} round={formRound} openButton={<Button type="button" variant="outline" disabled={!storage.ready} onClick={() => openForm(true)} data-testid="open-old-backups"><ArchiveRestore aria-hidden="true" data-icon="inline-start" />Open old backups</Button>} />
+
     <details className={`${panel} p-4 text-sm md:px-6`} data-testid="backup-how">
       <summary className="w-fit cursor-pointer font-medium text-foreground">How backups work</summary>
       <div className="mt-3 flex flex-col gap-2 text-muted-foreground">
@@ -476,7 +523,7 @@ export function BackupStorage() {
 
     <Dialog open={formOpen} disablePointerDismissal onOpenChange={(next) => { if (!next) setFormOpen(false); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-xl" data-testid="backup-storage-dialog">
-        <StorageForm key={formRound} storage={storage} onCancel={() => setFormOpen(false)} onDirty={() => setFormDirty(true)} onSaved={(result) => {
+        <StorageForm key={formRound} storage={storage} opening={opening} onCancel={() => setFormOpen(false)} onDirty={() => setFormDirty(true)} onSaved={(result) => {
           setFormOpen(false); setFormDirty(false);
           model.saved(result);
           if (!result.password) window.requestAnimationFrame(() => noticeRef.current?.focus());

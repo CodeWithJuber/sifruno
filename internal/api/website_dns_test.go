@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -93,6 +94,33 @@ func TestWebsiteDNSReadsTheZoneAndWhatANewOneUses(t *testing.T) {
 	}
 	if len(b.calls) != 1 || b.calls[0] != "read "+site.AccountID {
 		t.Fatalf("%q", b.calls)
+	}
+}
+
+// A signed zone's DS record and DNSKEY are read by an admin and a customer
+// alike; a zone that is not signed has neither.
+func TestWebsiteDNSShowsTheDSRecordOfASignedZone(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	b.zone.Hosted, b.zone.Serial = true, 7
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	for _, who := range []*http.Cookie{adminCookie, cookie} {
+		b.zone.Signed, b.zone.Keys = false, nil
+		w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, who, "")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"signed":false,"keys":[]`) {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		b.zone.Signed, b.zone.Keys = true, []hostaccounts.DNSKey{labKey, {KeyTag: 1, Algorithm: 250, Flags: 257, PublicKey: "AAAA", Digest: strings.Repeat("0", 64)}}
+		var got WebsiteDNS
+		if w = websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, who, ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Signed || len(got.Keys) != 2 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		if want := (WebsiteDNSKey{KeyTag: 46288, Algorithm: 13, AlgorithmName: "ECDSAP256SHA256", DigestType: 2, Digest: labKey.Digest, Flags: 257, PublicKey: labKey.PublicKey}); got.Keys[0] != want {
+			t.Fatalf("%+v", got.Keys[0])
+		}
+		if got.Keys[1].AlgorithmName != "algorithm 250" {
+			t.Fatalf("%+v", got.Keys[1])
+		}
 	}
 }
 

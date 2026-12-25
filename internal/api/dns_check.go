@@ -206,8 +206,9 @@ func registerDNSCheck(a huma.API, o Options) {
 			var ds *WebsiteDNSDS
 			var wg sync.WaitGroup
 			wg.Go(func() {
-				if expected := zoneNameServers(checkCtx, o, site.AccountID); len(expected) > 0 {
-					wg.Go(func() { ds = checkDS(checkCtx, lookup, site.Domain, nil, admin) })
+				zone := checkedZone(checkCtx, o, site.AccountID)
+				if expected := zoneNameServers(zone); len(expected) > 0 {
+					wg.Go(func() { ds = checkDS(checkCtx, lookup, site.Domain, zoneDNSKeys(zone), admin) })
 					servers = checkNameServers(checkCtx, lookup, site.Domain, expected, *pointTo, admin)
 				}
 			})
@@ -217,20 +218,25 @@ func registerDNSCheck(a huma.API, o Options) {
 		})
 }
 
-// zoneNameServers are the name servers of the zone this server hosts for the
-// website, as the zone itself names them: the panel's options may have
-// changed since it was made. None when it hosts no zone, or when the account
-// service or PowerDNS did not say within the check's time: the check of the
-// website's addresses stands without them.
-func zoneNameServers(ctx context.Context, o Options, accountID string) []string {
+// checkedZone is the zone this server hosts for the website, or an empty one
+// when it hosts none, or when the account service or PowerDNS did not say
+// within the check's time: the check of the website's addresses stands
+// without it.
+func checkedZone(ctx context.Context, o Options, accountID string) hostaccounts.DNSZone {
 	service, ok := o.Accounts.(hostaccounts.DNSService)
 	if !ok {
-		return nil
+		return hostaccounts.DNSZone{}
 	}
 	zone, err := service.DNSZone(ctx, accountID)
 	if err != nil || !zone.Hosted {
-		return nil
+		return hostaccounts.DNSZone{}
 	}
+	return zone
+}
+
+// zoneNameServers are a zone's name servers, as the zone itself names them:
+// the panel's options may have changed since it was made.
+func zoneNameServers(zone hostaccounts.DNSZone) []string {
 	for _, set := range zone.RecordSets {
 		if set.Name == "@" && set.Type == "NS" {
 			names := dnsNameServerNames(set.Values)

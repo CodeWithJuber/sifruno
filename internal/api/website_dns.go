@@ -55,6 +55,8 @@ type WebsiteDNS struct {
 	Address     string                  `json:"address" doc:"The address a new zone's A records point at, from the panel's --dns-ip; empty for a customer."`
 	Ready       bool                    `json:"ready" doc:"The name servers and address can make a zone; when false, not_ready says why. Always false for a customer, who cannot make one."`
 	NotReady    string                  `json:"not_ready,omitempty"`
+	Signed      bool                    `json:"signed" doc:"The zone is signed with DNSSEC. Resolvers check that only once the domain's registrar has its DS record (keys)."`
+	Keys        []WebsiteDNSKey         `json:"keys" doc:"The zone's public keys with the DS record each needs at the registrar; empty while it is not signed. One of them there is enough. There is more than one only when someone changed them by hand."`
 	OldRecords  string                  `json:"old_records,omitempty" doc:"When the move that made this website read its domain's DNS zone on the old server, RFC 3339; GET dns/import/old answers that zone file. Absent when none is kept."`
 }
 
@@ -63,6 +65,18 @@ type WebsiteDNS struct {
 type WebsiteDNSRecordSet struct {
 	hostaccounts.DNSRecordSet
 	Kept string `json:"kept,omitempty" enum:"website,server,answer" doc:"For a customer only: the host keeps this record, so a change to it is refused. website: the website's address at a name it serves. server: a name server's or the panel's own name, or the zone's own SOA and NS. answer: it decides what one of those names answers, such as a wildcard."`
+}
+
+// WebsiteDNSKey is one of a signed zone's keys: the DS record for the
+// domain's registrar, and the DNSKEY for one that asks for that instead.
+type WebsiteDNSKey struct {
+	KeyTag        uint16 `json:"key_tag"`
+	Algorithm     uint8  `json:"algorithm" doc:"The algorithm's number: 13 is ECDSA P-256 with SHA-256."`
+	AlgorithmName string `json:"algorithm_name" doc:"The algorithm's name as DNS software writes it, such as ECDSAP256SHA256."`
+	DigestType    uint8  `json:"digest_type" doc:"Always 2, SHA-256."`
+	Digest        string `json:"digest" doc:"In lowercase hexadecimal."`
+	Flags         uint16 `json:"flags" doc:"The DNSKEY's flags: 257 for a key a DS record names."`
+	PublicKey     string `json:"public_key" doc:"The DNSKEY's public key, in base64."`
 }
 
 type websiteDNSOutput struct{ Body WebsiteDNS }
@@ -419,7 +433,8 @@ func dnsActorFor(own, actor string) string {
 
 // customerDNS is the zone as a customer reads it: which rows the host
 // keeps, by the broker's own rule, and none of the panel's own settings or
-// anyone else's name. server are the server's own names in the zone: the
+// anyone else's name. The DS record stays: it is public, and the domain's
+// registrar is often the customer's. server are the server's own names in the zone: the
 // panel's and its name servers.
 func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string, customer string) WebsiteDNS {
 	sets := make([]hostaccounts.DNSRecordSet, len(body.RecordSets))
@@ -446,7 +461,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		body := WebsiteDNS{
 			AccountID: account.ID, Revision: account.Revision, Available: z.Available, Domain: z.Domain, Hosted: z.Hosted, Serial: z.Serial,
 			RecordSets: make([]WebsiteDNSRecordSet, len(z.RecordSets)), Recent: z.Recent, Nameservers: append([]string{}, o.DNSNameservers...), Address: o.ServerAddress,
-			Ready: notReady == "", NotReady: notReady,
+			Ready: notReady == "", NotReady: notReady, Signed: z.Signed, Keys: websiteDNSKeys(z),
 		}
 		for i, set := range z.RecordSets {
 			body.RecordSets[i].DNSRecordSet = set

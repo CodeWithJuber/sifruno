@@ -671,7 +671,7 @@ func TestDNSCheckOfNameServersEndsInAFewSecondsForACustomer(t *testing.T) {
 // the domain, also while the zone is not signed, so the check says so: which
 // ones there are, whether one fits, and how long they are kept.
 func TestDNSCheckSaysWhatDSRecordTheRegistrarHas(t *testing.T) {
-	f, _, dns, clock, site := zoneCheckFixture(t)
+	f, b, dns, clock, site := zoneCheckFixture(t)
 	cookie, _ := websiteSignIn(t, f)
 	const old = "12345 13 2 2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881"
 	digest := "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
@@ -699,7 +699,49 @@ func TestDNSCheckSaysWhatDSRecordTheRegistrarHas(t *testing.T) {
 			t.Fatalf("%s:\n got %+v\nwant %+v", c.name, got.DS, c.want)
 		}
 	}
+
+	// Once the zone is signed, the DS record of its own key fits, whatever
+	// digest it was made with, and one that fits is enough.
+	b.zone.Signed, b.zone.Keys = true, []hostaccounts.DNSKey{labKey}
+	for _, c := range []struct {
+		name, state string
+		ds          []string
+		fits        []uint16
+	}{
+		{"SHA-256", "fits", []string{labDS}, []uint16{46288}},
+		{"SHA-384", "fits", []string{labDS384}, []uint16{46288}},
+		{"with the old host's", "fits", []string{old, labDS}, []uint16{46288}},
+		{"the old host's alone", "does_not_fit", []string{old}, nil},
+		{"the right number, another digest", "does_not_fit", []string{"46288 13 2 2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881"}, nil},
+		{"none", "none", nil, nil},
+	} {
+		dns.set(map[string]fakeAnswer{"ds example.com.": {ds: c.ds}})
+		clock.add(time.Minute)
+		got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, "")).DS
+		var fits []uint16
+		for i, r := range got.Found {
+			if r.Fits {
+				fits = append(fits, r.KeyTag)
+				if i != 0 {
+					t.Errorf("%s: the one that fits is not first", c.name)
+				}
+			}
+		}
+		if got.State != c.state || len(got.Found) != len(c.ds) || !slices.Equal(fits, c.fits) {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
 }
+
+// labKey is a key a real PowerDNS 5.1.8 made for example.com, and labDS and
+// labDS384 the DS records it gave for it.
+const (
+	labDS    = "46288 13 2 c2a774fc67f167b0e8d9df2fa46095ff819b462cfe856355726f0b2503cc2cb3"
+	labDS384 = "46288 13 4 c427a7fb25b2ee1e1ec1972dd091fc0f03248f18c04da7e71fa4cb042b3d3239b1c0bc1ef76cac8f1b7593d24ace3536"
+)
+
+var labKey = hostaccounts.DNSKey{KeyTag: 46288, Algorithm: 13, Flags: 257, Digest: strings.Fields(labDS)[3],
+	PublicKey: "44AwtOe3b6DLzWmVxdKq8iXCDaP2SqFB4FJzytUgl3L1Bld6XiZI9+x9YyyCz2dpK71BiO2SXmYdiZU/kRPozA=="}
 
 // The check only reads: a change method is refused before any handler,
 // and a check changes nothing in the account service.

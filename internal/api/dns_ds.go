@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/miekg/dns"
+	"sifruno/internal/hostaccounts"
 )
 
 // The DS record is DNSSEC's half at the registrar: it tells every resolver
@@ -178,6 +180,29 @@ func askDS(ctx context.Context, server, name string) (dsRecords, error) {
 		}
 	}
 	return fail(errDSNoProof)
+}
+
+// websiteDNSKeys are a zone's keys as the page shows them.
+func websiteDNSKeys(z hostaccounts.DNSZone) []WebsiteDNSKey {
+	keys := make([]WebsiteDNSKey, 0, len(z.Keys))
+	for _, k := range z.Keys {
+		name := dns.AlgorithmToString[k.Algorithm]
+		if name == "" {
+			name = "algorithm " + strconv.Itoa(int(k.Algorithm))
+		}
+		keys = append(keys, WebsiteDNSKey{KeyTag: k.KeyTag, Algorithm: k.Algorithm, AlgorithmName: name, DigestType: dns.SHA256, Digest: k.Digest, Flags: k.Flags, PublicKey: k.PublicKey})
+	}
+	return keys
+}
+
+// zoneDNSKeys are a zone's keys as DNSKEY records, to make a DS record from.
+// None for a zone that is not signed.
+func zoneDNSKeys(z hostaccounts.DNSZone) []*dns.DNSKEY {
+	keys := make([]*dns.DNSKEY, 0, len(z.Keys))
+	for _, k := range z.Keys {
+		keys = append(keys, &dns.DNSKEY{Hdr: dns.RR_Header{Name: z.Domain + ".", Rrtype: dns.TypeDNSKEY, Class: dns.ClassINET}, Flags: k.Flags, Protocol: 3, Algorithm: k.Algorithm, PublicKey: k.PublicKey})
+	}
+	return keys
 }
 
 // checkDS says what the domain's DS records mean for a zone signed with

@@ -759,4 +759,10 @@ Run 2026-12-25 with `scripts/devvm/proof.sh temporary-https` on the same VM (Ope
 
 Not run: a real move that ends on temporary https, and a proxy such as Cloudflare in front of it.
 
-All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on.
+## Website backups and restore, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh backups` on the same VM, with restic 0.20.0 over SFTP to a storage user on the VM itself. Storage with a wrong host key was refused and nothing was made there. The backup password was shown again after a lost answer and no longer after the admin confirmed it. A WordPress website with a 1 GiB sparse file and its database were backed up in 58 seconds; its files were deleted and `wp_options` was dropped; the restore took 78 seconds and brought both back, with the owner, the modes and the sparse file as before. The restore drill compared 5,081 entries and passed. No password was in 154 samples of the processes' arguments. 50 checks passed, none failed: [transcript.txt](backups-vm/transcript.txt).
+
+Not run: a storage server on another machine.
+
+All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

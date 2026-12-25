@@ -404,7 +404,7 @@ func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor str
 // of another account.
 func checkedDNSZone(z DNSZone, id string) (DNSZone, error) {
 	if !validDomain(z.Domain) || z.RecordSets == nil || z.Recent == nil || len(z.RecordSets) > maxDNSRecordSets ||
-		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) {
+		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) || z.Unanswered && z.Hosted {
 		return DNSZone{}, ErrUnavailable
 	}
 	for _, set := range z.RecordSets {

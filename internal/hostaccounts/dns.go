@@ -89,7 +89,9 @@ type DNSRecordSet struct {
 // DNS hosting (installed without --dns); Hosted says whether PowerDNS has a
 // zone for the domain. Serial is the zone's SOA serial, which a change must
 // name (DNSRecordsInput). Recent is the account's newest journal rows,
-// oldest first.
+// oldest first. Unanswered says that PowerDNS did not answer a read, and
+// that Hosted is false by the journal alone: the account never had a zone
+// here, or its zone was turned off.
 type DNSZone struct {
 	Available  bool           `json:"available"`
 	Domain     string         `json:"domain"`
@@ -97,6 +99,7 @@ type DNSZone struct {
 	Serial     uint32         `json:"serial,omitempty"`
 	RecordSets []DNSRecordSet `json:"record_sets"`
 	Recent     []DNSEvent     `json:"recent"`
+	Unanswered bool           `json:"unanswered,omitempty"`
 }
 
 // EnableDNSInput makes the account's zone: the server's two name servers,
@@ -851,6 +854,13 @@ func (s *store) dnsAccount(ctx context.Context, id string, revision uint64, chan
 	return record{}, nil, ErrNotFound
 }
 
+// dnsZone reads the account's zone. While PowerDNS does not answer, an
+// account whose journal says it has no zone is answered so (Unanswered): a
+// zone is only ever made after its row is journaled (dnsJournaled), and a
+// "disabled" row that nothing follows is a zone that PowerDNS removed. Only
+// a broker stopped between that row and the removal leaves such a zone, and
+// it shows again once PowerDNS answers. A delete needs more
+// (dnsZoneGone), and a change's own re-read keeps its error.
 func (s *store) dnsZone(ctx context.Context, id string) (DNSZone, error) {
 	if ctx == nil {
 		return DNSZone{}, ErrInvalid
@@ -862,7 +872,14 @@ func (s *store) dnsZone(ctx context.Context, id string) (DNSZone, error) {
 	if err != nil {
 		return DNSZone{}, err
 	}
-	return s.readDNSZone(ctx, r)
+	z, err := s.readDNSZone(ctx, r)
+	if err != nil {
+		if events, e := s.dnsEvents(id); e == nil && (len(events) == 0 || events[len(events)-1].Action == "disabled") {
+			return DNSZone{Available: true, Domain: r.Account.Domain, RecordSets: []DNSRecordSet{}, Recent: events, Unanswered: true}, nil
+		}
+		return DNSZone{}, err
+	}
+	return z, nil
 }
 
 // readDNSZone reads the account's zone and its journal rows.

@@ -485,6 +485,50 @@ func TestDNSOffWithoutPowerDNS(t *testing.T) {
 	}
 }
 
+// While PowerDNS does not answer, an account that never had a zone, or
+// whose zone was turned off, is answered so from its journal; one that may
+// have a zone is not guessed at. The client takes the answer as it is.
+func TestDNSZoneWhilePowerDNSDoesNotAnswer(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	h := handler(s)
+	c := &client{configured: true, slow: &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result(), nil
+	})}}
+	down := func() (DNSZone, error) {
+		f.failZone = ErrUnavailable
+		defer func() { f.failZone = nil }()
+		return c.DNSZone(ctx, a.ID)
+	}
+	if z, err := down(); err != nil || !z.Unanswered || !z.Available || z.Hosted || z.Domain != a.Domain || len(z.Recent) != 0 {
+		t.Fatalf("never hosted: %+v %v", z, err)
+	}
+	if z, err := c.DNSZone(ctx, a.ID); err != nil || z.Unanswered {
+		t.Fatalf("PowerDNS answers: %+v %v", z, err)
+	}
+	z := enableFixture(t, s, a)
+	if z, err := down(); !errors.Is(err, ErrUnavailable) || z.Domain != "" {
+		t.Fatalf("hosted: %+v %v", z, err)
+	}
+	if _, err := s.disableDNS(ctx, a.ID, DisableDNSInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if z, err := down(); err != nil || !z.Unanswered || z.Hosted || len(z.Recent) != 2 {
+		t.Fatalf("turned off: %+v %v", z, err)
+	}
+	if err := s.appendDNSEvent(DNSEvent{AccountID: a.ID, Domain: a.Domain, Action: "failed", Actor: "test operator"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := down(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a removal PowerDNS did not confirm: %v", err)
+	}
+	if _, err := checkedDNSZone(DNSZone{Available: true, Domain: a.Domain, Hosted: true, Serial: 1, RecordSets: []DNSRecordSet{}, Recent: []DNSEvent{}, Unanswered: true}, a.ID); err == nil {
+		t.Fatal("the client took a hosted zone that PowerDNS did not answer for")
+	}
+}
+
 func TestDNSRoutes(t *testing.T) {
 	s, _, a := dnsStore(t)
 	h := handler(s)

@@ -1,0 +1,101 @@
+# Losing the server: backups opened and restored on a new one
+# 2026-12-25T10:08:47Z  openlitespeed-1.9.6-2.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64  SELinux Enforcing
+# website lost-93326.proof.test, account lso93326 on the old server, lsn93326 on the new one
+
+## 1. The old server: a website, and its storage
+PASS  the old server's broker starts
+PASS  the admin saved the backup password (43 characters)
+PASS  the website serves its title
+  event tidy root@localhost
+  function shout root@localhost
+  procedure add_note root@localhost
+  trigger note_log root@localhost
+  view loud_notes root@localhost
+PASS  they work before the backup
+
+## 2. Backed up and restored on the same server
+  snapshot ab8eb5baeb8d
+PASS  all five are gone
+  event tidy lso93326_wp@localhost
+  function shout lso93326_wp@localhost
+  procedure add_note lso93326_wp@localhost
+  trigger note_log lso93326_wp@localhost
+  view loud_notes lso93326_wp@localhost
+PASS  all five are back, and run as the website's own database user, not as root
+PASS  the row of the backup is back
+PASS  they work
+PASS  the database user has its one password again
+PASS  and the website still signs in with it
+PASS  no temporary restore user is left
+
+## 3. A copy of the server's own settings
+  answered: broker refused: backup state step failed: The panel did not pack its state into server-copy.tar first.
+PASS  without the panel's packed state there is no copy
+  answered: broker refused: backup state step failed: The panel did not pack its state into server-copy.tar first.
+PASS  a link in its place is not followed
+  copy 38f829b3fb6a, 7 files, 47697 bytes
+PASS  it is in the storage
+PASS  nothing of it is left on the server
+
+## 4. The server is lost
+PASS  its user, database and state are gone
+
+## 5. A new server opens the storage with the saved password
+PASS  the new server's broker starts
+  answered: broker refused: backup password step failed: The password does not open the backup repository in that storage folder.
+PASS  a wrong password does not open it
+PASS  and nothing is set up
+PASS  the storage is set up, and its password counts as saved
+PASS  the answer holds no password
+PASS  the broker's password file is root's, 0600
+   lost-93326.proof.test lso93326 1 backup(s), databases ['lso93326_wp']
+PASS  it lists the lost website by its domain
+
+## 6. The website comes back in a new account
+PASS  it does not serve the old title yet
+  {
+    "snapshot": "ab8eb5baeb8d63e3aca066c3ff61cd20246c7580c7f1689a77de41d113ef3e3c",
+    "databases": [
+      {
+        "from": "lso93326_wp",
+        "to": "lsn93326_site"
+      }
+    ],
+    "config": "wordpress"
+  }
+PASS  it found the WordPress configuration and pointed it at the new database
+PASS  the website serves its old title
+PASS  its files belong to the new account
+PASS  wp-config.php is the account's alone, 0600, and names the new database
+  event tidy lsn93326_site@localhost
+  function shout lsn93326_site@localhost
+  procedure add_note lsn93326_site@localhost
+  trigger note_log lsn93326_site@localhost
+  view loud_notes lsn93326_site@localhost
+PASS  the view, trigger, function, procedure and event run as the new database user
+PASS  they work
+PASS  the trigger and the view name the new database, not the old one
+PASS  the database user has one password
+  answered: broker refused: native account identity or revision conflict
+PASS  a website that is here is not restored into another this way
+
+## 7. The copy of the old server's settings
+  answered: The broker is running. Stop it first: systemctl stop sifruno sifruno-broker
+PASS  while the broker runs its state is not opened
+  38f829b3fb6a  2026-12-25T10:14:55Z  47697 bytes  another server
+PASS  the copy is listed, as another server's
+  The copy is in /root/old-server-93326.
+  accounts.json broker install-options panel-state.tar; broker: hostaccounts.db owners .sifruno-hostbroker .sifruno-state
+PASS  the folder is root's alone
+PASS  accounts.json names the lost website, its PHP version and disk quota
+PASS  the panel's state came back unchanged
+PASS  the broker's records are there
+PASS  no backup password and no private key is in it
+  answered: Give the copy's whole ID, and a folder that does not exist yet, inside one that only root can change (such as /root/old-server).
+PASS  a folder that exists is not written into
+
+## 8. Clean up
+PASS  the new broker starts again
+PASS  the Linux user is gone
+
+All checks passed.

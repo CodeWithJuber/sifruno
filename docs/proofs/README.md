@@ -765,4 +765,10 @@ Run 2026-12-25 with `scripts/devvm/proof.sh backups` on the same VM, with restic
 
 Not run: a storage server on another machine.
 
+## A lost server's website on a new one, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh lost-server` on the same VM; one VM played both servers, one after the other. The old one backed up a WordPress website whose database has a view, trigger, function, procedure and event, and copied its own settings to the storage. A restore on that server brought all five back, running as the website's own database user instead of root. Then its website, database and state were deleted. The new, empty server refused a wrong backup password, opened the storage with the saved one and listed the lost website by its domain. The website came back in a new account with a database of another name: it served its old title, its files belonged to the new account, and the five objects worked and named the new database. The copy of the old server's settings was fetched with no backup password and no private key in it. 43 checks passed, none failed: [transcript.txt](lost-server-vm/transcript.txt). The earlier tries stopped for reasons of the test's own (other proofs' websites in `/home`, a proxy certificate WP-CLI did not trust); the broker was not changed.
+
+Not run: a second machine as the new server, and a storage server on another machine.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

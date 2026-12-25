@@ -219,7 +219,7 @@ function NewUserDialog({ open, onOpenChange, username, databases, busy, problem,
     {!viewer.restricted && <Field data-invalid={errors.connections ? true : undefined}>
       <FieldLabel htmlFor={fieldId("connections")}>Connection limit (optional)</FieldLabel>
       <Input {...bind("connections")} inputMode="numeric" autoComplete="off" value={values.connections} onChange={(event) => change("connections", event.target.value)} />
-      <Hint id={fieldId("connections")}>How many connections this user may hold at once, from 1 to 1000. Leave blank for 25.</Hint>
+      <Hint id={fieldId("connections")}>How many connections this user may hold at once, from 1 to 1000. Leave blank for the default: 25, or the database server's own limit if it has one.</Hint>
       <FieldProblem id={fieldId("connections")} message={errors.connections} />
     </Field>}
   </FormDialog>;

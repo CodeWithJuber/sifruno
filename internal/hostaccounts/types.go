@@ -108,6 +108,12 @@ type Account struct {
 	// never carry it, so a pointer keeps Account comparable while they
 	// compare it.
 	SiteDomains *SiteDomainsSummary `json:"site_domains,omitempty"`
+	// MailboxesPending says in a state change's answer alone that the state
+	// changed but the account's mailboxes do not follow it yet, because the
+	// mail server did not answer; the broker tries again every minute
+	// (emailFollower). The stored account and the journal's rows never
+	// carry it.
+	MailboxesPending bool `json:"mailboxes_pending,omitempty"`
 }
 type CreateInput struct {
 	Username string `json:"username"`

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,7 +135,7 @@ func TestEmailThroughTheRoutes(t *testing.T) {
 	if _, ok, err := s.emailAllowance(a.ID); ok || err != nil {
 		t.Fatal("the allowance outlived the domain", err)
 	}
-	want := []string{"enabled", "mailbox_created info", "mailbox_created sales", "mailbox_password info", "failed info", "mailbox_password info", "mailbox_quota info", "allowance", "mailbox_deleted sales", "disabled"}
+	want := []string{"enabled", "mailbox_created info", "mailbox_created sales", "mailbox_password info", "refused info", "mailbox_password info", "mailbox_quota info", "allowance", "mailbox_deleted sales", "disabled"}
 	if got := emailActionsOf(t, s, a.ID); !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
@@ -524,14 +526,16 @@ func TestEmailFollowsSuspendAndResume(t *testing.T) {
 		}
 		return names
 	}
-	set := func(state string) error {
+	set := func(state string, pending bool) {
 		t.Helper()
 		accounts, err := s.list(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = s.setState(ctx, a.ID, StateInput{state, accounts[0].Revision, "Synthetic"}, "test operator")
-		return err
+		got, err := s.setState(ctx, a.ID, StateInput{state, accounts[0].Revision, "Synthetic"}, "test operator")
+		if err != nil || got.State != state || got.MailboxesPending != pending {
+			t.Fatalf("%+v %v", got, err)
+		}
 	}
 	stored := func() string {
 		accounts, err := s.list(ctx)
@@ -540,18 +544,20 @@ func TestEmailFollowsSuspendAndResume(t *testing.T) {
 		}
 		return accounts[0].State
 	}
-	// Stalwart silent: the account is suspended, and no success is claimed.
+	// Stalwart silent: the account is suspended, and the answer says that
+	// its mailboxes are not.
 	f.down = true
-	if err := set("suspended"); err != ErrUnavailable || stored() != "suspended" || len(suspended()) != 0 {
-		t.Fatal(err, stored(), suspended())
+	set("suspended", true)
+	if stored() != "suspended" || len(suspended()) != 0 {
+		t.Fatal(stored(), suspended())
 	}
 	if got := emailActionsOf(t, s, a.ID); got[len(got)-1] != "failed" {
 		t.Fatal(got)
 	}
 	f.down = false
 	// The same suspend again repeats the step.
-	if err := set("suspended"); err != nil || !slices.Equal(suspended(), []string{"info", "unlimited"}) || other.suspended {
-		t.Fatal(err, suspended())
+	if set("suspended", false); !slices.Equal(suspended(), []string{"info", "unlimited"}) || other.suspended {
+		t.Fatal(suspended())
 	}
 	// A resume that Stalwart refuses says so; again, it restores them.
 	f.hook = func(method string, _ map[string]any) (string, any, bool) {
@@ -560,12 +566,12 @@ func TestEmailFollowsSuspendAndResume(t *testing.T) {
 		}
 		return "", nil, false
 	}
-	if err := set("active"); err != ErrUnavailable || stored() != "active" || len(suspended()) != 2 {
-		t.Fatal(err, stored(), suspended())
+	if set("active", true); stored() != "active" || len(suspended()) != 2 {
+		t.Fatal(stored(), suspended())
 	}
 	f.hook = nil
-	if err := set("active"); err != nil || len(suspended()) != 0 {
-		t.Fatal(err, suspended())
+	if set("active", false); len(suspended()) != 0 {
+		t.Fatal(suspended())
 	}
 }
 
@@ -599,8 +605,8 @@ func TestEmailFollowerPutsMailboxesRight(t *testing.T) {
 		t.Fatal("nothing to put right was not right")
 	}
 	f.down = true
-	if _, err := s.setState(ctx, a.ID, StateInput{"suspended", a.Revision, "Synthetic"}, "test operator"); err != ErrUnavailable {
-		t.Fatal(err)
+	if got, err := s.setState(ctx, a.ID, StateInput{"suspended", a.Revision, "Synthetic"}, "test operator"); err != nil || !got.MailboxesPending {
+		t.Fatal(got, err)
 	}
 	select {
 	case <-follower.wakeup:
@@ -649,4 +655,151 @@ func TestEmailFollowerPutsMailboxesRight(t *testing.T) {
 	}
 	stop()
 	<-done
+}
+
+// One website whose mailboxes cannot be changed keeps no other suspended
+// website's open.
+func TestEmailFollowerGoesOnPastAFailure(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := emailTestStore(t)
+	b, err := s.create(ctx, CreateInput{Username: "otheracct", Domain: "other.test", Reason: "Synthetic"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	captureRecoveryLog(t)
+	for _, x := range []Account{a, b} {
+		enableEmailFixture(t, s, x, 100)
+		createBox(t, s, x, "info", 50)
+		if _, err = s.setAccountState(ctx, x.ID, StateInput{"suspended", x.Revision, "Synthetic"}, "test operator"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Whichever comes first is refused, and only that one.
+	refused := ""
+	f.hook = func(method string, args map[string]any) (string, any, bool) {
+		if method != "x:Account/set" {
+			return "", nil, false
+		}
+		for id := range args["update"].(map[string]any) {
+			if refused == "" {
+				refused = id
+			}
+			if id == refused {
+				return method, map[string]any{"notUpdated": map[string]any{id: map[string]any{"type": "forbidden"}}}, true
+			}
+		}
+		return "", nil, false
+	}
+	if newEmailFollower().follow(ctx, s) {
+		t.Fatal("done with one refused")
+	}
+	for _, box := range f.accounts {
+		if box.suspended == (box.id == refused) {
+			t.Fatalf("%s of %s: suspended %v", box.name, f.domains[box.domain], box.suspended)
+		}
+	}
+}
+
+// A suspend that ends in recovery stops the mailboxes all the same.
+func TestEmailFollowsASuspendInRecovery(t *testing.T) {
+	ctx := context.Background()
+	s, native, _ := setupStore(t)
+	p, f := stalwartFixture(t)
+	s.mail = p
+	a := createFixture(t, s)
+	enableEmailFixture(t, s, a, 100)
+	createBox(t, s, a, "info", 50)
+	captureRecoveryLog(t)
+	native.failure = "state-after"
+	if _, err := s.setState(ctx, a.ID, StateInput{"suspended", a.Revision, "Synthetic"}, "test operator"); err != ErrRecovery {
+		t.Fatal(err)
+	}
+	if !f.named("info").suspended {
+		t.Fatal("the mailbox is still open")
+	}
+}
+
+// Email turned off is as good as never on: a suspend does not wait for a
+// Stalwart that is stopped, and writes nothing.
+func TestEmailSuspendAfterEmailWasTurnedOff(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := emailTestStore(t)
+	enableEmailFixture(t, s, a, 100)
+	if _, err := s.disableEmail(ctx, a.ID, DisableEmailInput{a.Revision, a.Domain}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	f.down = true
+	got, err := s.setState(ctx, a.ID, StateInput{"suspended", a.Revision, "Synthetic"}, "test operator")
+	if err != nil || got.MailboxesPending {
+		t.Fatal(got, err)
+	}
+	if rows := emailActionsOf(t, s, a.ID); rows[len(rows)-1] != "disabled" {
+		t.Fatal(rows)
+	}
+	if e, err := s.email(ctx, a.ID); err != nil || e.Hosted || !e.Unanswered {
+		t.Fatal(e, err)
+	}
+}
+
+// What Stalwart refused changed nothing, and the journal says so.
+func TestEmailJournalSaysWhatWasRefused(t *testing.T) {
+	ctx := context.Background()
+	s, _, a := emailTestStore(t)
+	enableEmailFixture(t, s, a, 100)
+	if _, err := s.createMailbox(ctx, a.ID, CreateMailboxInput{a.Revision, "info", "password1234", 50}, "test operator"); err != ErrMailboxPasswordWeak {
+		t.Fatal(err)
+	}
+	if rows := emailActionsOf(t, s, a.ID); !slices.Equal(rows[len(rows)-2:], []string{"mailbox_created info", "refused info"}) {
+		t.Fatal(rows)
+	}
+}
+
+// countingMail counts the reads that ask Stalwart at the same time.
+type countingMail struct {
+	mailSystem
+	now, most atomic.Int32
+}
+
+func (c *countingMail) Accounts(ctx context.Context, domainID string) ([]stalwartAccount, error) {
+	n := c.now.Add(1)
+	defer c.now.Add(-1)
+	for {
+		most := c.most.Load()
+		if n <= most || c.most.CompareAndSwap(most, n) {
+			break
+		}
+	}
+	time.Sleep(5 * time.Millisecond)
+	return c.mailSystem.Accounts(ctx, domainID)
+}
+
+// Stalwart refuses a fifth request at once, so reads leave room for a
+// suspend however many there are.
+func TestEmailReadsLeaveRoomForChanges(t *testing.T) {
+	ctx := context.Background()
+	s, _, a := emailTestStore(t)
+	enableEmailFixture(t, s, a, 100)
+	counting := &countingMail{mailSystem: s.mail}
+	s.mail = counting
+	var reads sync.WaitGroup
+	for range 20 {
+		reads.Go(func() {
+			if _, err := s.email(ctx, a.ID); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	reads.Wait()
+	if most := counting.most.Load(); most != maxEmailReads {
+		t.Fatalf("%d reads at once", most)
+	}
+	// One that gives up while it waits holds nothing.
+	for range maxEmailReads {
+		s.emailReads <- struct{}{}
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.email(gone, a.ID); err != ErrUnavailable {
+		t.Fatal(err)
+	}
 }

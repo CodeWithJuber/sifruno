@@ -126,11 +126,22 @@ func mailboxTotalMB(boxes []stalwartAccount) uint64 {
 // account whose journal says its email is off is answered so (Unanswered),
 // for dnsZone's reasons: a domain is only ever made after its row is
 // journaled (emailJournaled).
+//
+// Stalwart answers four requests of the broker's at once and refuses a
+// fifth. Reads wait for one of maxEmailReads slots, so however many pages
+// are open, a change (one at a time, under emailMu) and a certificate's
+// reload always have theirs, and a suspend reaches the mailboxes.
 func (s *store) email(ctx context.Context, id string) (EmailDomain, error) {
 	if ctx == nil {
 		return EmailDomain{}, ErrInvalid
 	}
 	if s.mail == nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	select {
+	case s.emailReads <- struct{}{}:
+		defer func() { <-s.emailReads }()
+	case <-ctx.Done():
 		return EmailDomain{}, ErrUnavailable
 	}
 	r, _, err := s.dnsAccount(ctx, id, 0, false, false)
@@ -139,12 +150,18 @@ func (s *store) email(ctx context.Context, id string) (EmailDomain, error) {
 	}
 	out, err := s.readEmail(ctx, r)
 	if err != nil {
-		if events, e := s.emailEvents(id); e == nil && (len(events) == 0 || events[len(events)-1].Action == "disabled") {
+		if events, e := s.emailEvents(id); e == nil && emailOffByJournal(events) {
 			return EmailDomain{Available: true, Domain: r.Account.Domain, Mailboxes: []Mailbox{}, Records: []DNSRecordSet{}, Recent: events, Unanswered: true}, nil
 		}
 		return EmailDomain{}, err
 	}
 	return out, nil
+}
+
+// emailOffByJournal is whether the journal's last word is that the account
+// has no email here.
+func emailOffByJournal(events []EmailEvent) bool {
+	return len(events) == 0 || events[len(events)-1].Action == "disabled"
 }
 
 // readEmail reads the account's domain, mailboxes and journal rows. A
@@ -611,8 +628,9 @@ func (s *store) emailGone(ctx context.Context, id string) error {
 // and applies the account's state as it is then, so no email change and no
 // other state change crosses it. ErrUnavailable means the mailboxes do not
 // match the account yet: the same suspend or resume again repeats this
-// step, and the follower does without being asked. An account that never
-// had email does not depend on Stalwart being up.
+// step, and the follower does without being asked. An account whose email is
+// off by the journal does not depend on Stalwart being up; the follower
+// still looks, in case the broker stopped while it was turned off.
 func (s *store) emailFollowsState(ctx context.Context, id, actor string) error {
 	if s.mail == nil {
 		return nil
@@ -623,18 +641,23 @@ func (s *store) emailFollowsState(ctx context.Context, id, actor string) error {
 	if err == nil {
 		return nil
 	}
+	if s.emailWake != nil {
+		s.emailWake()
+	}
+	if events, e := s.emailEvents(id); e == nil && emailOffByJournal(events) {
+		return nil
+	}
 	if domain != "" {
 		// The journal says why the mailboxes and the account may differ.
 		s.appendEmailEvent(EmailEvent{AccountID: id, Domain: domain, Action: "failed", Actor: actor})
-	}
-	if s.emailWake != nil {
-		s.emailWake()
 	}
 	return ErrUnavailable
 }
 
 // mailboxesFollow gives the account's mailboxes the account's state, with
-// emailMu held; the domain is the account's, once it was read.
+// emailMu held; the domain is the account's, once it was read. A suspension
+// that ended in recovery counts as one: the website may still serve, but
+// its mailboxes stop.
 func (s *store) mailboxesFollow(ctx context.Context, id string) (string, error) {
 	r, _, err := s.dnsAccount(ctx, id, 0, false, false)
 	if errors.Is(err, ErrNotFound) {
@@ -643,7 +666,7 @@ func (s *store) mailboxesFollow(ctx context.Context, id string) (string, error) 
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	suspended := r.Account.State == "suspended"
+	suspended := r.Account.State == "suspended" || r.Pending != nil && r.Pending.Action == "state" && r.Pending.Target == "suspended"
 	if !suspended && r.Account.State != "active" {
 		return "", nil
 	}
@@ -722,22 +745,26 @@ func (f *emailFollower) run(ctx context.Context, s *store) {
 }
 
 // follow goes over the accounts once, and says whether all of their
-// mailboxes match them. It stops at the first that does not: the next is
-// asked of the same Stalwart.
+// mailboxes match them. One that does not keeps no other from its turn.
 func (f *emailFollower) follow(ctx context.Context, s *store) bool {
 	s.mu.Lock()
 	items, err := s.records()
 	s.mu.Unlock()
 	id := "-"
-	for i := 0; err == nil && i < len(items) && ctx.Err() == nil; i++ {
-		id = items[i].Account.ID
-		var events []EmailEvent
-		if events, err = s.emailEvents(id); err != nil || len(events) == 0 {
+	for i := 0; i < len(items) && ctx.Err() == nil; i++ {
+		one := items[i].Account.ID
+		events, e := s.emailEvents(one)
+		if e == nil && len(events) == 0 {
 			continue
 		}
-		s.emailMu.Lock()
-		_, err = s.mailboxesFollow(ctx, id)
-		s.emailMu.Unlock()
+		if e == nil {
+			s.emailMu.Lock()
+			_, e = s.mailboxesFollow(ctx, one)
+			s.emailMu.Unlock()
+		}
+		if e != nil && err == nil {
+			id, err = one, e
+		}
 	}
 	switch {
 	case ctx.Err() != nil:
@@ -753,8 +780,9 @@ func (f *emailFollower) follow(ctx context.Context, s *store) bool {
 // ---- Journaled changes ------------------------------------------------------
 
 // emailJournaled journals a change, then makes it: a change that cannot be
-// journaled is not made. One Stalwart did not confirm is followed by a
-// "failed" row; Stalwart may still have made it when the answer was lost.
+// journaled is not made. One Stalwart refused is followed by a "refused"
+// row, and nothing was changed; one it did not confirm by a "failed" row,
+// and it may still have made it when the answer was lost.
 // No row holds a password.
 func (s *store) emailJournaled(e EmailEvent, change func() error) error {
 	if s.appendEmailEvent(e) != nil {
@@ -764,11 +792,15 @@ func (s *store) emailJournaled(e EmailEvent, change func() error) error {
 	if err == nil {
 		return nil
 	}
-	failed := EmailEvent{AccountID: e.AccountID, Domain: e.Domain, Action: "failed", Mailbox: e.Mailbox, Actor: e.Actor}
-	if s.appendEmailEvent(failed) != nil {
+	why := emailError(err)
+	ended := EmailEvent{AccountID: e.AccountID, Domain: e.Domain, Action: "failed", Mailbox: e.Mailbox, Actor: e.Actor}
+	if why == ErrEmailDomainTaken || why == ErrMailboxTaken || why == ErrMailboxPasswordWeak {
+		ended.Action = "refused"
+	}
+	if s.appendEmailEvent(ended) != nil {
 		return ErrUnavailable
 	}
-	return emailError(err)
+	return why
 }
 
 // ---- The journal and the allowance ---------------------------------------

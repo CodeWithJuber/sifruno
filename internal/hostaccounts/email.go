@@ -37,6 +37,9 @@ const (
 	// maxEmailEvents bounds each account's journal; its oldest rows go first.
 	maxEmailEvents    = 50
 	recentEmailEvents = 10
+	// maxEmailReads is how many reads of accounts' email ask Stalwart at
+	// once (store.email).
+	maxEmailReads = 2
 	// maxEmailRecords bounds the DNS records a domain's email needs: MX,
 	// SPF, DMARC and its DKIM keys, two of which rotate at a time.
 	maxEmailRecords = 12
@@ -74,8 +77,9 @@ type EmailDomain struct {
 
 // EmailEvent is one journal row. Action is "enabled", "disabled",
 // "allowance", "mailbox_created", "mailbox_password", "mailbox_quota" or
-// "mailbox_deleted"; and "failed" after one Stalwart did not confirm,
-// naming the mailbox when it was one's. SizeMB is the allowance or the
+// "mailbox_deleted"; then "refused" after one Stalwart refused, which
+// changed nothing, or "failed" after one it did not confirm, naming the
+// mailbox when it was one's. SizeMB is the allowance or the
 // mailbox's size after the change.
 type EmailEvent struct {
 	Sequence   uint64    `json:"sequence"`
@@ -211,7 +215,7 @@ func (e EmailEvent) valid() bool {
 	if e.Sequence == 0 || !idPattern.MatchString(e.AccountID) || !validDomain(e.Domain) || !validText(e.Actor, 120) || e.RecordedAt.IsZero() {
 		return false
 	}
-	if e.Action == "failed" {
+	if e.Action == "failed" || e.Action == "refused" {
 		return e.SizeMB == 0 && (e.Mailbox == "" || validMailboxName(e.Mailbox))
 	}
 	want, ok := emailActions[e.Action]

@@ -301,6 +301,8 @@ type store struct {
 	// emailWake asks the follower to put mailboxes right (emailFollower;
 	// nil: none runs).
 	emailWake func()
+	// emailReads holds a slot for each read of an account's email.
+	emailReads chan struct{}
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool
@@ -386,7 +388,7 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt}
+	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt, emailReads: make(chan struct{}, maxEmailReads)}
 	ok := false
 	defer func() {
 		if !ok {
@@ -523,7 +525,7 @@ func (s *store) records() ([]record, error) {
 			if !canonicalSSHKeys(r.SSHKeys) || (r.SSHKeysNext != "" && (r.Pending == nil || r.Pending.Action != "ssh_keys")) {
 				return ErrRecovery
 			}
-			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged || r.Account.TemporaryHTTPS {
+			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged || r.Account.TemporaryHTTPS || r.Account.MailboxesPending {
 				return ErrRecovery
 			}
 			if (r.TLS.installed() && !validCertificateState(r.TLS)) || (!r.TLS.installed() && r.TLS != CertificateState{}) || r.Account.Certificate != r.TLS || (r.TLSNext != CertificateState{} && (r.Pending == nil || r.Pending.Action != "certificate")) {
@@ -1616,14 +1618,17 @@ func (s *store) create(ctx context.Context, in CreateInput, actor string) (Accou
 
 // setState suspends or resumes the account, then its mailboxes. They follow
 // also when the account's own change ended unavailable (its processes did
-// not end): the state it has then is what they take.
+// not end) or in recovery: the state it has then, or a suspension it is
+// still being given, is what they take. A state change that was made stays
+// made when the mailboxes did not follow: the answer says so
+// (MailboxesPending).
 func (s *store) setState(ctx context.Context, id string, in StateInput, actor string) (Account, error) {
 	a, err := s.setAccountState(ctx, id, in, actor)
-	if err != nil && !errors.Is(err, ErrUnavailable) {
+	if err != nil && !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrRecovery) {
 		return Account{}, err
 	}
-	if mailErr := s.emailFollowsState(ctx, id, actor); mailErr != nil {
-		return Account{}, mailErr
+	if s.emailFollowsState(ctx, id, actor) != nil && err == nil {
+		a.MailboxesPending = true
 	}
 	return a, err
 }

@@ -374,3 +374,22 @@ linux("a failed start says to go back with the records it replaced", t => {
   const output = rollback(["--restore-state", name], false);
   assert.match(output, /Retry with --restore-state [0-9-]+ to go back\./);
 });
+
+linux("an older rollback command is not put back, so undoing a state restore works", t => {
+  const { root, install, keep, rollback, names, write } = fixture(t);
+  const command = "/usr/local/lib/sifruno/bin/sifruno-rollback";
+  install("v1.0.0");
+  write(command, "#!/bin/bash\nexit 9\n", 0o755);
+  keep();
+  install("v2.0.0");
+  rollback(["--restore-state", names()[0]]);
+  assert.equal(read(root + broker), "v1.0.0");
+  assert.equal(read(root + command), read(root + "/bin/sifruno-rollback"));
+  // One that can is put back as it was kept.
+  write(command, "#!/bin/bash\n# knows --rebind-state\n", 0o755);
+  keep();
+  const kept = names().at(-1);
+  write(command, read(root + "/bin/sifruno-rollback"), 0o755);
+  rollback([kept]);
+  assert.equal(read(root + command), "#!/bin/bash\n# knows --rebind-state\n");
+});

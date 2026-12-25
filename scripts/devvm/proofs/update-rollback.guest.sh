@@ -42,7 +42,9 @@ remove() {
 }
 kept() { find "$STORE" -mindepth 1 -maxdepth 1 -name '2*' -printf '%f\n' | sort; }
 newest() { kept | tail -1; }
-sums() { (cd "$INSTALLED" && find bin ui -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
+# The rollback command is left out: it stays this one when the older release's
+# cannot restore records.
+sums() { (cd "$INSTALLED" && find bin ui -type f ! -name sifruno-rollback -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
 
 exec 2>&1
 echo "# Going back after an update"

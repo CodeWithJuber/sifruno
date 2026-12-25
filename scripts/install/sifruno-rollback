@@ -158,8 +158,9 @@ rb_stage() {
   stages+=("$stage")
   if [[ -e $source ]]; then
     /usr/bin/cp -a -- "$source" "$stage/new"
-    # The first kept version may predate this command. Keep undo available.
-    if [[ $path == "$RB_BIN" && ! -e "$stage/new/sifruno-rollback" ]]; then
+    # The kept version may predate this command, or have the one that could
+    # not make restored records work. Keep undo available: keep this one.
+    if [[ $path == "$RB_BIN" ]] && ! /usr/bin/grep -qs -- '--rebind-state' "$stage/new/sifruno-rollback"; then
       /usr/bin/install -m 0755 -- "${BASH_SOURCE[0]}" "$stage/new/sifruno-rollback"
     fi
   fi

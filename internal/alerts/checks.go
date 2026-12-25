@@ -259,11 +259,19 @@ type Backups interface {
 	Site(id string) sitebackups.Site
 }
 
+// ServerCopies is the last copy of the server's own settings
+// (sitebackups.Manager).
+type ServerCopies interface {
+	Server() sitebackups.Server
+}
+
 // BackupCheck finds each website whose last backup failed, a suspended one
-// too: the nightly backup backs it up.
+// too: the nightly backup backs it up. It also finds a failed copy of the
+// server's own settings, when Copies is set.
 type BackupCheck struct {
 	Websites Websites
 	Backups  Backups
+	Copies   ServerCopies
 }
 
 func (BackupCheck) Kind() string { return KindBackup }
@@ -292,6 +300,28 @@ func (c BackupCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 			Key: KindBackup + ":" + w.ID, Kind: KindBackup, Website: w.ID,
 			Title:  fmt.Sprintf("The last backup of %s failed", w.Domain),
 			Detail: detail + " Open the website's Backups tab to see why, then back it up again.",
+		})
+	}
+	if c.Copies == nil {
+		return out, nil
+	}
+	copies := c.Copies.Server().ServerCopies
+	if last := copies.Last; last != nil && last.Status == "failed" {
+		detail := fmt.Sprintf("The copy that ended at %s (UTC) failed", last.FinishedAt.UTC().Format("15:04 on 2 January 2006"))
+		if m := clip(last.Message, maxMessageBytes); m != "" {
+			detail += ": " + m
+		} else {
+			detail += "."
+		}
+		if good := copies.LastGood; good != nil {
+			detail += fmt.Sprintf(" The last good copy is from %s (UTC).", good.FinishedAt.UTC().Format("15:04 on 2 January 2006"))
+		} else {
+			detail += " There is no good copy yet."
+		}
+		out = append(out, Finding{
+			Key: KindBackup + ":server", Kind: KindBackup,
+			Title:  "The last copy of the server's own settings failed",
+			Detail: detail + " Without one, a lost server's customers, sign-ins and settings have to be set up again by hand. Open Server, Backups to see why, put it right, then choose Copy now.",
 		})
 	}
 	return out, nil

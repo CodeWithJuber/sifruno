@@ -223,6 +223,36 @@ func TestBackupCheck(t *testing.T) {
 	}
 }
 
+type fakeServerCopies sitebackups.ServerCopies
+
+func (f *fakeServerCopies) Server() sitebackups.Server {
+	return sitebackups.Server{ServerCopies: sitebackups.ServerCopies(*f)}
+}
+
+// A failed copy of the server's own settings is a finding until one
+// succeeds, beside the websites' own.
+func TestServerCopyIsCheckedWithTheBackups(t *testing.T) {
+	src := &fakeWebsites{sites: []Website{{ID: "a1", Domain: "shop.example.com"}}}
+	copies := &fakeServerCopies{}
+	c := BackupCheck{Websites: src, Backups: fakeBackups{"a1": &sitebackups.BackupResult{Status: "failed", FinishedAt: now}}, Copies: copies}
+	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 1 {
+		t.Fatalf("never copied: %+v %v", got, err)
+	}
+	copies.Last = &sitebackups.ServerCopy{Status: "failed", FinishedAt: now, Message: "The panel could not reach the backup storage server, so nothing was copied."}
+	got, err := c.Run(context.Background(), now)
+	if err != nil || len(got) != 2 || got[1].Key != "backup:server" || got[1].Kind != KindBackup || got[1].Website != "" || !strings.Contains(got[1].Detail, "so nothing was copied. There is no good copy yet.") {
+		t.Fatalf("failed: %+v %v", got, err)
+	}
+	copies.LastGood = &sitebackups.ServerCopy{Status: "succeeded", FinishedAt: now.Add(-24 * time.Hour)}
+	if got, _ := c.Run(context.Background(), now); len(got) != 2 || !strings.Contains(got[1].Detail, "The last good copy is from ") {
+		t.Fatalf("failed after a good one: %+v", got)
+	}
+	copies.Last = copies.LastGood
+	if got, _ := c.Run(context.Background(), now); len(got) != 1 || got[0].Website != "a1" {
+		t.Fatalf("cleared: %+v", got)
+	}
+}
+
 // The nightly backup backs up a suspended website too (sitebackups'
 // liveSites), so a failed backup of one is a finding. Its certificate is
 // not renewed on purpose (the account service renews an active website's

@@ -2,8 +2,10 @@
 // does the work (restic, the database tools, the restore); this package
 // decides when: a nightly backup of every live site at a fixed time in the
 // server's timezone, a weekly prune and a weekly restore drill of one site
-// in turn. It also runs the jobs a person starts (back up now, restore,
-// drill now), one job per site at a time, and keeps the last results.
+// in turn. The night begins with a copy of the server's own settings
+// (server_copy.go). It also runs the jobs a person starts (back up now,
+// restore, drill now), one job per site at a time, and keeps the last
+// results.
 package sitebackups
 
 import (
@@ -128,13 +130,18 @@ type state struct {
 	// NoStorageNight is the last night that found no backup storage set
 	// up, until backup storage is set up (SetTarget) or a night finds it
 	// set up. Until then no night backs anything up.
-	NoStorageNight string                `json:"no_storage_night,omitempty"`
-	LastPruneWeek  string                `json:"last_prune_week"`
-	LastDrillWeek  string                `json:"last_drill_week"`
-	DrillAfter     string                `json:"drill_after"`
-	LastDrill      *RestoreDrill         `json:"last_drill,omitempty"`
-	LastPrune      *BackupPrune          `json:"last_prune,omitempty"`
-	Sites          map[string]*siteState `json:"sites"`
+	NoStorageNight string `json:"no_storage_night,omitempty"`
+	// ServerCopyNight is the last night whose copy of the server's own
+	// settings has ended, whether it succeeded or not.
+	ServerCopyNight string                `json:"server_copy_night,omitempty"`
+	ServerCopy      *ServerCopy           `json:"server_copy,omitempty"`
+	GoodServerCopy  *ServerCopy           `json:"good_server_copy,omitempty"`
+	LastPruneWeek   string                `json:"last_prune_week"`
+	LastDrillWeek   string                `json:"last_drill_week"`
+	DrillAfter      string                `json:"drill_after"`
+	LastDrill       *RestoreDrill         `json:"last_drill,omitempty"`
+	LastPrune       *BackupPrune          `json:"last_prune,omitempty"`
+	Sites           map[string]*siteState `json:"sites"`
 }
 
 // Site is what a site's Backups section shows besides its snapshots.
@@ -153,6 +160,7 @@ type Server struct {
 	LastNightlyStartedAt *time.Time    `json:"last_nightly_started_at" doc:"When the last nightly backup that ran with backup storage set up and ended began: the instant it first listed the websites, RFC 3339. Null before one has."`
 	LastDrill            *RestoreDrill `json:"last_drill"`
 	LastPrune            *BackupPrune  `json:"last_prune"`
+	ServerCopies         ServerCopies  `json:"server_copies"`
 }
 
 var (
@@ -167,9 +175,11 @@ var (
 type Manager struct {
 	broker Broker
 	dbs    Databases
-	path   string
-	now    func() time.Time
-	loc    *time.Location
+	// own packs the panel's state for a server copy (SetServerState).
+	own  ServerState
+	path string
+	now  func() time.Time
+	loc  *time.Location
 	// siteLimit is SiteLimit; a test shortens it.
 	siteLimit time.Duration
 	// home asks for a website's home page (LoopbackHome), and homeWait is
@@ -295,7 +305,7 @@ func (m *Manager) Server() Server {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	at, zone := m.Schedule()
-	return Server{NightlyAt: at, Timezone: zone, LastNightlyStartedAt: m.lastNightlyStart(), LastDrill: m.st.LastDrill, LastPrune: m.st.LastPrune}
+	return Server{NightlyAt: at, Timezone: zone, LastNightlyStartedAt: m.lastNightlyStart(), LastDrill: m.st.LastDrill, LastPrune: m.st.LastPrune, ServerCopies: m.serverCopies()}
 }
 
 // lastNightlyStart is when the last night that ran with backup storage set
@@ -631,7 +641,8 @@ func (m *Manager) nightlyOrder(sites []hostaccounts.Account, night string) []hos
 	return out
 }
 
-// RunDue runs the nightly backups once a day after 02:30 server time, then,
+// RunDue runs the nightly backups once a day after 02:30 server time, the
+// copy of the server's own settings first, then,
 // once per ISO week, the prune and a drill of the next site in turn. A site
 // counts as done for the night when its backup has ended, failed or not,
 // and the night when every site has: a panel restarted mid-run goes on with
@@ -675,6 +686,9 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 		_ = m.save()
 	}
 	m.mu.Unlock()
+	if !m.nightlyServerCopy(ctx, today) {
+		return
+	}
 	sites := liveSites(accounts)
 	for _, a := range m.nightlyOrder(sites, today) {
 		if ctx.Err() != nil {

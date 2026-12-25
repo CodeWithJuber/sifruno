@@ -34,8 +34,11 @@ type fakeBroker struct {
 	oldIn   []hostaccounts.OldRestoreInput
 	oldErr  error
 	config  string
+	// copyErr is a server copy's answer.
+	copyErr error
 	// hang names a site (by its id's first letter) whose backup waits until
-	// its context ends; during runs before a backup is answered.
+	// its context ends, or "server" for the server copy; during runs before
+	// a backup is answered.
 	hang   string
 	during func(id string)
 }
@@ -113,8 +116,21 @@ func (b *fakeBroker) PruneBackups(context.Context, hostaccounts.PruneInput, stri
 	b.record("prune")
 	return hostaccounts.PruneResult{Removed: 3}, nil
 }
-func (b *fakeBroker) BackupServer(context.Context, hostaccounts.ServerCopyInput, string) (hostaccounts.ServerCopy, error) {
-	return hostaccounts.ServerCopy{}, nil
+func (b *fakeBroker) BackupServer(ctx context.Context, _ hostaccounts.ServerCopyInput, actor string) (hostaccounts.ServerCopy, error) {
+	b.record("server copy " + actor)
+	if b.during != nil {
+		b.during("server")
+	}
+	if b.hang == "server" {
+		<-ctx.Done()
+	}
+	if ctx.Err() != nil {
+		return hostaccounts.ServerCopy{}, ctx.Err()
+	}
+	if b.copyErr != nil {
+		return hostaccounts.ServerCopy{}, b.copyErr
+	}
+	return hostaccounts.ServerCopy{ID: strings.Repeat("c", 64), Bytes: 4096, ThisServer: true}, nil
 }
 
 type fakeRegistry map[string][]string

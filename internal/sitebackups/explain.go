@@ -17,7 +17,8 @@ func (e *registryError) Unwrap() error { return e.err }
 // Explain turns a failed backup, restore, drill or prune into a message that
 // says what happened, why and what to do next, with the step and the
 // broker's own words for "Technical details". kind is backup, restore,
-// drill, prune, list, or open (opening backups made with a saved password).
+// drill, prune, list, open (opening backups made with a saved password), or
+// server (a copy of the server's own settings).
 // A list's message is the reason a website's Backups
 // tab shows to its customer as well as to an admin (ExplainList); that tab
 // shows a failed backup or restore in JobFailure's words, made from the
@@ -31,6 +32,8 @@ func Explain(err error, kind string) (message, step, detail string) {
 	switch {
 	case errors.As(err, &failed):
 		return stepMessage(failed.Step, failed.Detail, kind), failed.Step, failed.Detail
+	case kind == "server" && (errors.Is(err, hostaccounts.ErrConflict) || errors.Is(err, hostaccounts.ErrInvalid) || errors.Is(err, hostaccounts.ErrNotFound)):
+		return "The account service refused to copy the server's own settings, so nothing was copied. It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
 	case errors.As(err, &registry):
 		return "The panel could not read this site's databases from its registry, so nothing was backed up. Check that MariaDB is running, then try again.", "registry", technical(registry.err.Error())
 	case errors.Is(err, hostaccounts.ErrConflict):
@@ -283,7 +286,7 @@ func jobFailure(err error, kind string) (reason, details string) {
 }
 
 func stepMessage(step, detail, kind string) string {
-	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed"}[kind]
+	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "server": "nothing was copied"}[kind]
 	if done == "" {
 		done = "nothing changed"
 	}
@@ -322,6 +325,8 @@ func stepMessage(step, detail, kind string) string {
 		return "There is not enough free disk space on this server, so " + done + ". Free up disk space on the server, then try again."
 	case "dump":
 		return "MariaDB could not dump this site's database, so nothing was backed up. Check that MariaDB is running, then try again."
+	case "state":
+		return "The panel's own settings could not be read for the copy, so nothing was copied. Open Technical details for what stopped it, then try again."
 	case "backup":
 		return "restic could not finish the backup, so no new backup was made. The storage server may be full or out of reach. Open Technical details for restic's message."
 	case "snapshot":

@@ -36,6 +36,7 @@ import (
 	"sifruno/internal/migrateverify"
 	"sifruno/internal/operator"
 	"sifruno/internal/panelcert"
+	"sifruno/internal/panelstate"
 	"sifruno/internal/phpmyadmin"
 	"sifruno/internal/securestate"
 	"sifruno/internal/serverinfo"
@@ -362,6 +363,12 @@ func run() error {
 		if siteBackups, err = sitebackups.Open(sitebackups.StatePath(dir), backupBroker, dbSvc); err != nil {
 			return err
 		}
+		// The panel's own state goes to the same storage each night. The
+		// broker reads it only from the installer's folder
+		// (hostaccounts.PanelStatePath).
+		if err := siteBackups.SetServerState(panelstate.New(dir, websiteStore)); err != nil {
+			return err
+		}
 	}
 	var remoteServer *http.Server
 	var remoteListener net.Listener
@@ -509,6 +516,7 @@ func run() error {
 	var alertAccounts alerts.Accounts
 	var alertJobs alerts.Jobs
 	var alertRestoreTests alerts.RestoreTests
+	var alertServerCopies alerts.ServerCopies
 	if *accountsSocket != "" {
 		// Every hosting account, for the recovery check; the websites, their
 		// disk use and their certificates only where websites are set up.
@@ -525,6 +533,7 @@ func run() error {
 	if siteBackups != nil {
 		alertBackups = siteBackups
 		alertRestoreTests = siteBackups
+		alertServerCopies = siteBackups
 	}
 	serverName, _ := os.Hostname()
 	if serverName == "" {
@@ -533,7 +542,7 @@ func run() error {
 	checks := []alerts.Check{
 		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage},
 		alerts.CertificateCheck{Websites: alertWebsites, CertificatesOff: certificates == nil},
-		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups},
+		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups, Copies: alertServerCopies},
 		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},
 	}
 	checks = append(checks, alerts.ServiceChecks(monitor)...)

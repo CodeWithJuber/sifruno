@@ -189,10 +189,11 @@ customer() {
 }
 # kept WHAT NAME TYPE VALUES...: the same, and the host keeps the record.
 kept() {
-  local what="$1" name="$2" type="$3" args=() v
+  local what="$1" name="$2" type="$3" ttl=300 args=() v
   shift 3
+  [ $# -gt 0 ] || ttl=0 # no values: the record set is removed
   for v in "$@"; do args+=(--value "$v"); done
-  refused "$what" "the host keeps this record" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" "${as_customer[@]}" --name "$name" --type "$type" --ttl 300 ${args[@]+"${args[@]}"}
+  refused "$what" "the host keeps this record" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" "${as_customer[@]}" --name "$name" --type "$type" --ttl "$ttl" ${args[@]+"${args[@]}"}
 }
 customer shop A 198.51.100.20
 customer _dmarc TXT 'v=DMARC1; p=none'

@@ -266,3 +266,53 @@ func TestDNSImportOfTheLargestFileIsQuick(t *testing.T) {
 		t.Logf("%d rows in %v", len(rows), took)
 	}
 }
+
+// A customer imports into its own website's zone only, as it changes one
+// record: nothing the host keeps, each write marked as a customer's, and
+// within the same limit, where an import counts as one change.
+func TestWebsiteDNSImportForACustomer(t *testing.T) {
+	f, b, site := importFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	b.zone.RecordSets[1].Values = []string{"ns1.example.com", "ns2.host.test"}
+	text := importText1 + "ns1 A 198.51.100.7\n* A 198.51.100.7\n"
+	got := previewImport(t, f, site, text, cookie, csrf)
+	rows := rowsOf(got.Records)
+	for _, want := range []string{"[ ] @ A left_out ; " + importWebsite, "[ ] ns1 A left_out ; " + importKept, "[ ] * A left_out ; " + importKeptAnswer, "[x] blog A new 198.51.100.7;", "[x] mail A new 198.51.100.7;"} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("no %q in\n%s", want, rows)
+		}
+	}
+	b.calls = nil
+	for _, kept := range []string{"ns1 A", "* A", "@ A", "@ NS"} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(site, 7, text, "blog A", kept), cookie, csrf); w.Code != 422 || !strings.Contains(w.Body.String(), dnsImportMoved) {
+			t.Errorf("%s: %d %s", kept, w.Code, w.Body.String())
+		}
+	}
+	if slices.ContainsFunc(b.calls, func(call string) bool { return strings.HasPrefix(call, "set ") }) {
+		t.Fatalf("%q", b.calls)
+	}
+	b.calls = nil
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(site, 7, text, "blog A", "mail A"), cookie, csrf); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if len(b.calls) != 3 || !strings.HasSuffix(b.calls[1], " customer=true panel= ns= addr=203.0.113.10 actor=customer:alice") || !strings.HasSuffix(b.calls[2], " customer=true panel= ns= addr=203.0.113.10 actor=customer:alice") {
+		t.Fatalf("%q", b.calls)
+	}
+	// Two sets were one change; the count of the records route goes on.
+	for i := range dnsChangeCount - 1 {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), map[string]any{"expected_revision": site.Revision, "expected_serial": b.zone.Serial, "name": "x", "type": "TXT", "ttl": 300, "values": []string{fmt.Sprint(i)}}, cookie, csrf); w.Code != 200 {
+			t.Fatalf("change %d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(site, b.zone.Serial, "new A 192.0.2.1", "new A"), cookie, csrf)
+	if w.Code != 429 || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), dnsTooManyChanges) {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"dns/import/preview", "dns/import"} {
+		other := "/api/v1/websites/sites/" + strings.Repeat("a", 32) + "/" + path
+		if w := websiteRequest(f.handler, "POST", other, importBody(site, 7, "a A 192.0.2.1", "a A"), cookie, csrf); w.Code != 404 {
+			t.Errorf("another website, %s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+}

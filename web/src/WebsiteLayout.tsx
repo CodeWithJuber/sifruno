@@ -352,6 +352,7 @@ export function WebsiteOverviewTab() {
   const canFiles = siteTab("files").needs.every(viewer.can);
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles));
   const disk = usage ? diskUse(usage) : undefined;
+  const diskSpeed = site.limits && diskSpeedSummary(site.limits);
   // Whoever may change the limits gets a link from the line that states them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
   // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
@@ -399,8 +400,9 @@ export function WebsiteOverviewTab() {
           {site.limits && <>
             <dt className="text-muted-foreground">Limits</dt>
             <dd className="text-foreground">
-              <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs. {diskSpeedSummary(site.limits)}</span>
-              {canLimits && <> <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
+              <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>
+              {diskSpeed && <>. <span data-testid="usage-disk-speed">{diskSpeed}</span></>}
+              {canLimits && <>{diskSpeed ? " " : ". "}<Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
             </dd>
           </>}
         </dl> : <div className="text-sm text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "The usage could not be read." : "Reading the usage…"}</div>}

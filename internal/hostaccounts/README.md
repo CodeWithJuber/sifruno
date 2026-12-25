@@ -1307,7 +1307,7 @@ database would not.
   --no-new-privs --inh-caps=-all --bounding-set=-all --pdeathsig=keep --
   /usr/bin/env -i --chdir=<public_html> -- PATH=... HOME=... <program>
   <arguments>`. systemd-run puts itself in a transient scope under the
-  account's user slice, so the plan's task, memory and CPU limits cover the
+  account's user slice, so the plan's task, memory, CPU and disk limits cover the
   step and every process it starts, and then executes setpriv itself: the
   program's input and output are the broker's own pipes, and its exit
   status comes back directly (`start_transient_scope` in `src/run/run.c` at

@@ -110,7 +110,7 @@ export function DnsZoneSection({ accountId, live }: { accountId: string; live: b
 function NotHosted({ zone, live, busy, onEnable }: { zone: WebsiteDns; live: boolean; busy: boolean; onEnable: () => void }) {
   return <div className="flex flex-col gap-3 text-sm" data-testid="dns-not-hosted">
     <p className="text-muted-foreground">
-      Host this website's DNS on this server. The zone starts with this server's name servers and points <bdi translate="no">{zone.domain}</bdi> and its www at <span translate="no" className="font-mono">{zone.address || "the server"}</span>. You can add mail and other records after.
+      Host this website's DNS on this server. The zone starts with this server's name servers and points <bdi translate="no">{zone.domain}</bdi>, its www and every other name in it that already works here at <span translate="no" className="font-mono">{zone.address || "the server"}</span>. Mail and other records do not come along: add them before you change the domain's name servers.
     </p>
     {!zone.ready && <p className="text-foreground" data-testid="dns-not-ready">{zone.not_ready}</p>}
     {!live && <p className="text-foreground" data-testid="dns-not-live">The website must be live to turn DNS hosting on.</p>}

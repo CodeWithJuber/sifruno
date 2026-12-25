@@ -240,6 +240,19 @@ func dnsReadiness(nameservers []string, address string) string {
 	return ""
 }
 
+// dnsPanelHosts are the panel's own host names (--panel-host) that lie in
+// domain's zone: the names the broker keeps pointing at this server. An IP
+// address, or a name of another domain, is never one.
+func dnsPanelHosts(hosts []string, domain string) []string {
+	var in []string
+	for _, h := range hosts {
+		if h == domain || strings.HasSuffix(h, "."+domain) {
+			in = append(in, h)
+		}
+	}
+	return in
+}
+
 // tokenRefusedDNS is true on a website's DNS routes, which an API token may
 // neither read nor change.
 func tokenRefusedDNS(p string) bool {
@@ -302,7 +315,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		return answer(account, z), nil
 	})
 	huma.Register(a, mutation("enable-website-dns", "/enable", "Host a website's DNS zone on this server",
-		"Makes the zone for the website's domain: SOA, the panel's two name servers, and A records for the domain and www pointing at the panel's server address. 409 when the server does not host DNS, the website is not live, or the zone or one around or inside it is taken."),
+		"Makes the zone for the website's domain: SOA, the panel's two name servers, and A records pointing at the panel's server address for the domain, www, and each name in the domain that already works here: the website's other domains, the name servers and the panel's own address. 409 when the server does not host DNS, the website is not live, or the zone or one around or inside it is taken."),
 		func(ctx context.Context, in *websiteDNSEnableInput) (*websiteDNSOutput, error) {
 			account, service, err := zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -314,7 +327,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			if why := dnsReadiness(o.DNSNameservers, o.ServerAddress); why != "" {
 				return nil, huma.Error409Conflict(why)
 			}
-			z, err := service.EnableDNS(ctx, account.ID, hostaccounts.EnableDNSInput{ExpectedRevision: account.Revision, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress}, siteActor(ctx))
+			z, err := service.EnableDNS(ctx, account.ID, hostaccounts.EnableDNSInput{ExpectedRevision: account.Revision, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress, PanelHosts: dnsPanelHosts(o.PanelHosts, account.Domain)}, siteActor(ctx))
 			if err != nil {
 				return nil, websiteDNSError(err, dnsZoneTaken, dnsBadStart)
 			}

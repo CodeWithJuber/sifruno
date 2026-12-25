@@ -37,7 +37,11 @@ func (b *dnsBroker) DNSZone(_ context.Context, id string) (hostaccounts.DNSZone,
 }
 
 func (b *dnsBroker) EnableDNS(_ context.Context, id string, in hostaccounts.EnableDNSInput, actor string) (hostaccounts.DNSZone, error) {
-	return b.answer(fmt.Sprintf("enable %s rev=%d ns=%s addr=%s actor=%s", id, in.ExpectedRevision, strings.Join(in.Nameservers, ","), in.Address, actor))
+	panel := ""
+	if in.PanelHosts != nil {
+		panel = " panel=" + strings.Join(in.PanelHosts, ",")
+	}
+	return b.answer(fmt.Sprintf("enable %s rev=%d ns=%s addr=%s%s actor=%s", id, in.ExpectedRevision, strings.Join(in.Nameservers, ","), in.Address, panel, actor))
 }
 
 func (b *dnsBroker) SetDNSRecords(_ context.Context, id string, in hostaccounts.DNSRecordsInput, actor string) (hostaccounts.DNSZone, error) {
@@ -95,6 +99,23 @@ func TestWebsiteDNSEnableUsesThePanelsNameServersAndAddress(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 	if want := fmt.Sprintf("enable %s rev=%d ns=ns1.host.test,ns2.host.test addr=203.0.113.10 actor=local-operator", site.AccountID, site.Revision); len(b.calls) != 1 || b.calls[0] != want {
+		t.Fatalf("%q, want %q", b.calls, want)
+	}
+}
+
+// The panel's own names inside the domain go to the broker, so the panel
+// stays reachable once the zone answers; its other names and its IP address
+// do not.
+func TestWebsiteDNSEnableSendsThePanelsNamesInTheZone(t *testing.T) {
+	f, runner, broker, _, site := actionsFixture(t)
+	b := &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Domain: "example.com", RecordSets: []hostaccounts.DNSRecordSet{}, Recent: []hostaccounts.DNSEvent{}}}
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", DNSNameservers: []string{"ns1.example.com", "ns2.example.com"},
+		PanelHosts: []string{"203.0.113.10", "panel.example.com", "panel.host.test", "evilexample.com"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, csrf := websiteSignIn(t, f)
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/enable"), fmt.Sprintf(`{"expected_revision":%d}`, site.Revision), cookie, csrf); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if want := fmt.Sprintf("enable %s rev=%d ns=ns1.example.com,ns2.example.com addr=203.0.113.10 panel=panel.example.com actor=local-operator", site.AccountID, site.Revision); len(b.calls) != 1 || b.calls[0] != want {
 		t.Fatalf("%q, want %q", b.calls, want)
 	}
 }

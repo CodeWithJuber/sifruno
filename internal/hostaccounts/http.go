@@ -432,7 +432,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input DNSRecordsInput `json:"input"`
 				Actor string          `json:"actor"`
 			}
-			if !idPattern.MatchString(id) || decodeBodyWithin(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values"}, maxDNSRecordsRequestBytes) != nil {
+			if !idPattern.MatchString(id) || decodeBodyWithin(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values", "customer", "panel_hosts"}, maxDNSRecordsRequestBytes) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
@@ -939,6 +939,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "dns_zone_taken", 409
 	case errors.Is(err, ErrDNSNameTaken):
 		code, status = "dns_name_taken", 409
+	case errors.Is(err, ErrDNSNameKept):
+		code, status = "dns_name_kept", 409
 	case errors.Is(err, ErrDNSOff):
 		code, status = "dns_off", 409
 	case errors.Is(err, ErrConflict):

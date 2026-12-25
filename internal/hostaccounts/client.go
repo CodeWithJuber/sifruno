@@ -360,7 +360,7 @@ func (c *client) EnableDNS(ctx context.Context, id string, in EnableDNSInput, ac
 // SetDNSRecords replaces one record set of the account's zone, or with no
 // values removes it. The broker checks the set against the zone's domain.
 func (c *client) SetDNSRecords(ctx context.Context, id string, in DNSRecordsInput, actor string) (DNSZone, error) {
-	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) || !slices.Contains(dnsTypes, in.Type) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) || !slices.Contains(dnsTypes, in.Type) || !validDNSRecordsCustomer(in) {
 		return DNSZone{}, ErrInvalid
 	}
 	// Checked here as well as in the broker: a set far over the bound is
@@ -673,6 +673,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrDNSZoneTaken
 		case "dns_name_taken":
 			return ErrDNSNameTaken
+		case "dns_name_kept":
+			return ErrDNSNameKept
 		case "dns_set_too_large":
 			return ErrDNSSetTooLarge
 		case "dns_off":

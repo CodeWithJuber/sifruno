@@ -113,6 +113,10 @@ type EnableDNSInput struct {
 // DNSRecordsInput replaces one record set, or with no values removes it.
 // The serial is the one the caller saw: a zone changed since is a
 // conflict, so two people editing never overwrite each other unseen.
+// Customer says the change is a customer's, or an admin's viewing as one:
+// the names the host keeps are then refused (DNSKept), with PanelHosts the
+// panel's own names (--panel-host) that lie in the zone. PanelHosts goes
+// only with Customer.
 type DNSRecordsInput struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
 	ExpectedSerial   uint32   `json:"expected_serial"`
@@ -120,6 +124,8 @@ type DNSRecordsInput struct {
 	Type             string   `json:"type"`
 	TTL              uint32   `json:"ttl,omitempty"`
 	Values           []string `json:"values,omitempty"`
+	Customer         bool     `json:"customer,omitempty"`
+	PanelHosts       []string `json:"panel_hosts,omitempty"`
 }
 
 // DNSNameserversInput makes the zone name the server's two name servers as
@@ -167,6 +173,10 @@ var ErrDNSZoneTaken = fmt.Errorf("%w: the zone or one around or inside it is tak
 // ErrDNSNameTaken refuses a CNAME beside other records of its name, or
 // another record beside a CNAME: DNS allows a CNAME alone at its name.
 var ErrDNSNameTaken = fmt.Errorf("%w: a CNAME shares its name with nothing", ErrConflict)
+
+// ErrDNSNameKept refuses a customer's change to a record the host keeps
+// (DNSKept).
+var ErrDNSNameKept = fmt.Errorf("%w: the host keeps this record", ErrConflict)
 
 // ErrDNSSetTooLarge refuses a record set whose values together are larger
 // than maxDNSSetBytes. It is an invalid input too: errors.Is(err,
@@ -544,6 +554,12 @@ func validDNSPanelHosts(hosts []string) bool {
 	return true
 }
 
+// validDNSRecordsCustomer checks who a record change is for: the panel's
+// names are well formed, and come only with a customer's change.
+func validDNSRecordsCustomer(in DNSRecordsInput) bool {
+	return validDNSPanelHosts(in.PanelHosts) && (in.Customer || len(in.PanelHosts) == 0)
+}
+
 // dnsPanelHostsIn is whether every one of the panel's names in a request is
 // the zone's domain or inside it, as the panel sends them.
 func dnsPanelHostsIn(hosts []string, domain string) bool {
@@ -918,13 +934,14 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	}
 	domain := r.Account.Domain
 	set, ok := dnsRecordsChange(in, actor, domain)
-	if !ok {
+	if !ok || !validDNSRecordsCustomer(in) || !dnsPanelHostsIn(in.PanelHosts, domain) {
 		return DNSZone{}, ErrInvalid
 	}
 	if dnsSetBytes(in.Type, in.Values) > maxDNSSetBytes {
 		return DNSZone{}, ErrDNSSetTooLarge
 	}
-	// Removing a set never takes a name from anyone; setting one may.
+	// Setting a record may take another account's name; removing one never
+	// does, but a customer may not remove what such a name answers with.
 	if set.ChangeType == "REPLACE" && dnsNameTakenByOther(set.Name, domain, items, id) {
 		return DNSZone{}, ErrDNSZoneTaken
 	}
@@ -933,6 +950,15 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	z, err := s.hostedZone(work, domain, in.ExpectedSerial)
 	if err != nil {
 		return DNSZone{}, err
+	}
+	if in.Customer {
+		sets, change := dnsRecordSets(z, domain), DNSRecordSet{Name: in.Name, Type: in.Type, TTL: in.TTL, Values: in.Values}
+		if dnsOthersKept(sets, domain, otherAccountNames(items, id), change) {
+			return DNSZone{}, ErrDNSZoneTaken
+		}
+		if DNSKept(sets, domain, recordSiteDomains(r).Aliases, in.PanelHosts, change) != "" {
+			return DNSZone{}, ErrDNSNameKept
+		}
 	}
 	if dnsNameConflict(z, set) {
 		return DNSZone{}, ErrDNSNameTaken

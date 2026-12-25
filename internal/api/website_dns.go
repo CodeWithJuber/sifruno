@@ -433,7 +433,7 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 	for i := range body.Recent {
 		body.Recent[i].Actor = dnsActorFor("customer:"+customer, body.Recent[i].Actor)
 	}
-	body.Nameservers, body.Address, body.Ready, body.NotReady, body.OldRecords = []string{}, "", false, "", ""
+	body.Nameservers, body.Address, body.Ready, body.NotReady = []string{}, "", false, ""
 	return body
 }
 

@@ -388,3 +388,25 @@ func TestWebsiteDNSOldZone(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
+
+// A customer reads the old zone of its own website only, as it reads the
+// zone: another website's is not there for it, kept or not.
+func TestWebsiteDNSOldZoneForACustomer(t *testing.T) {
+	f, b, site, at := movedFixture(t, importText1)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	zone, old := readOldZone(t, f, site, cookie)
+	if zone.OldRecords != at || old.Text != importText1 {
+		t.Fatalf("%q %+v", zone.OldRecords, old)
+	}
+	if got := previewImport(t, f, site, old.Text, cookie, csrf); len(got.Records) != 7 {
+		t.Fatalf("%s", rowsOf(got.Records))
+	}
+	second := b.accounts[0]
+	second.ID, second.Username, second.Domain = strings.Repeat("a", 32), "second", "second.example.test"
+	b.accounts = append(b.accounts, second)
+	other, _ := customerSession(t, f, adminCookie, adminCSRF, "bob", loopback(f), second.ID)
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns/import/old"), nil, other, ""); w.Code != 404 || strings.Contains(w.Body.String(), "198.51.100.7") || strings.Contains(w.Body.String(), dnsOldNone) {
+		t.Fatalf("another customer: %d %s", w.Code, w.Body.String())
+	}
+}

@@ -387,6 +387,7 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
   ]);
   assert.deepEqual(list("MtaInboundThrottle").map((t) => [Object.keys(t.key), t.match.else, t.rate.count, t.rate.period]), [
     [["rcpt", "remoteIp"], "local_port == 25", 200, 3600000],
+    [["rcptDomain", "remoteIp"], "local_port == 25 && contains(rcpt, '+')", 200, 3600000],
   ], "never by the address alone: anyone could then hold up a mailbox's mail");
 
   const own = list("Domain").find((d) => d.name === "panel.sifruno.internal");
@@ -459,12 +460,12 @@ print(json.dumps({"new": new[1], "older": said(), "again": said(), "kept": key =
                   "has": sorted(p for p in role["enabledPermissions"] if "MailingList" in p),
                   "expn": fake.kinds["MtaExtensions"]["singleton"]["expn"], "limits": [len(fake.kinds[k]) for k in ("MtaOutboundThrottle", "MtaInboundThrottle")]}))`);
   assert.doesNotMatch(out.new, /role/, "a new server's role is not reported as a change");
-  assert.deepEqual(out.older, [[[], 4], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
+  assert.deepEqual(out.older, [[[], 5], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
   assert.deepEqual(out.again, [[[], 0], ""], "a second run changes nothing");
   assert.equal(out.kept, true, "the broker's key stays");
   assert.deepEqual(out.has, ["Create", "Destroy", "Get", "Query", "Update"].map((verb) => `sysMailingList${verb}`));
   assert.deepEqual(out.expn, { match: {}, else: "false" });
-  assert.deepEqual(out.limits, [2, 1]);
+  assert.deepEqual(out.limits, [2, 2]);
 });
 
 test("setup stops at a change Stalwart refuses, although the answer is HTTP 200", () => {

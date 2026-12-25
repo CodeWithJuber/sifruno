@@ -52,6 +52,7 @@ KEY_DESCRIPTION = "sifruno broker"
 THROTTLE = "Sifruno: messages an hour from one sending domain"
 FORWARDED = "Sifruno: messages an hour from outside passed on to one receiving domain"
 FLOOD = "Sifruno: messages an hour from one server outside to one address"
+TAGGED = "Sifruno: messages an hour from one server outside to the +word addresses of one domain"
 RECOVERY_PORT = 18099
 HOUR = 3600 * 1000
 DAY = 24 * HOUR
@@ -296,11 +297,14 @@ def converge(jmap, options):
     # an hour. Above that it is told to come back later. Stalwart cannot tell
     # a forwarder from a mailbox here, and it counts an address that is named
     # without any mail sent. Without the sending server in the key, anyone
-    # could therefore hold up all mail for any mailbox.
+    # could therefore hold up all mail for any mailbox. Mail for team+word@
+    # reaches team@, and each word would count as an address of its own, so
+    # those are counted together for a domain.
     throttles = [
         ("MtaOutboundThrottle", THROTTLE, ("senderDomain",), "source == 'authenticated'", 300),
         ("MtaOutboundThrottle", FORWARDED, ("rcptDomain",), "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000),
         ("MtaInboundThrottle", FLOOD, ("rcpt", "remoteIp"), "local_port == 25", 200),
+        ("MtaInboundThrottle", TAGGED, ("rcptDomain", "remoteIp"), "local_port == 25 && contains(rcpt, '+')", 200),
     ]
     for kind, description, keys, match, count in throttles:
         throttle = {

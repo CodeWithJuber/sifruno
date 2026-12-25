@@ -17,7 +17,8 @@ func (e *registryError) Unwrap() error { return e.err }
 // Explain turns a failed backup, restore, drill or prune into a message that
 // says what happened, why and what to do next, with the step and the
 // broker's own words for "Technical details". kind is backup, restore,
-// drill, prune or list. A list's message is the reason a website's Backups
+// drill, prune, list, or open (opening backups made with a saved password).
+// A list's message is the reason a website's Backups
 // tab shows to its customer as well as to an admin (ExplainList); that tab
 // shows a failed backup or restore in JobFailure's words, made from the
 // step and detail given here.
@@ -260,6 +261,8 @@ func jobFailure(err error, kind string) (reason, details string) {
 				return "One of the backup's databases could not be restored into this website" + end, said
 			}
 			return "The database's tables were restored, but not all of its views, triggers, routines and events.", lines("fix the cause, then restore the database again", said)
+		case "config":
+			return "The files and databases were restored, but the website cannot sign in to its database yet, because the password in its settings is not the one set here.", said
 		}
 		return "A " + noun + " step failed" + end, lines(adminStepFailed, said)
 	case errors.As(err, &registry):
@@ -285,6 +288,18 @@ func stepMessage(step, detail, kind string) string {
 		done = "nothing changed"
 	}
 	person := human(detail)
+	if kind == "open" {
+		switch step {
+		case "connect":
+			return "The panel could not reach the backup storage server, so nothing changed. Check its address, user and host key, and that this server's backup key, not the old server's, is installed for that user, then try again."
+		case "password":
+			return "The password you gave does not open the backups in that folder, so nothing changed. Check that you copied all of it, and that it is the one saved for that folder, then try again."
+		case "repository":
+			return "There are no backups in that folder that the panel can open, so nothing changed. Check the folder: it is the one the old server kept its backups in."
+		case "in_use":
+			return detail + " Nothing changed."
+		}
+	}
 	switch step {
 	case "target":
 		return "Backup storage is not set up, so " + done + ". Set it up under Backups, then try again."
@@ -328,6 +343,8 @@ func stepMessage(step, detail, kind string) string {
 			return detail
 		}
 		return "The database's tables were restored, but not all of its views, triggers, routines and events. Open Technical details for what stopped it, fix the cause, then restore the database again."
+	case "config":
+		return detail
 	case "compare":
 		return "The drill restored the latest backup, but it did not match the backup's own file list, so the backup may be damaged. Make a new backup now and run the drill again."
 	case "check":

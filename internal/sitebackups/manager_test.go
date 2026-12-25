@@ -29,6 +29,11 @@ type fakeBroker struct {
 	backupErr error
 	drill     hostaccounts.DrillResult
 	restoreIn []hostaccounts.RestoreInput
+	// What opening storage and restoring an old website's backup answer.
+	openErr error
+	oldIn   []hostaccounts.OldRestoreInput
+	oldErr  error
+	config  string
 	// hang names a site (by its id's first letter) whose backup waits until
 	// its context ends; during runs before a backup is answered.
 	hang   string
@@ -50,13 +55,21 @@ func (b *fakeBroker) SetBackupTarget(context.Context, hostaccounts.BackupTargetI
 	return hostaccounts.BackupTargetResult{}, nil
 }
 func (b *fakeBroker) OpenBackupTarget(context.Context, hostaccounts.BackupOpenInput, string) (hostaccounts.BackupStatus, error) {
+	if b.openErr != nil {
+		return hostaccounts.BackupStatus{}, b.openErr
+	}
+	b.configured = true
 	return hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: true}, nil
 }
 func (b *fakeBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
 	return nil, nil
 }
-func (b *fakeBroker) RestoreOldWebsite(context.Context, string, hostaccounts.OldRestoreInput, string) (hostaccounts.OldRestoreResult, error) {
-	return hostaccounts.OldRestoreResult{}, nil
+func (b *fakeBroker) RestoreOldWebsite(_ context.Context, id string, in hostaccounts.OldRestoreInput, _ string) (hostaccounts.OldRestoreResult, error) {
+	b.record("restore-old " + id[:1])
+	b.mu.Lock()
+	b.oldIn = append(b.oldIn, in)
+	b.mu.Unlock()
+	return hostaccounts.OldRestoreResult{Snapshot: in.Snapshot, Databases: in.Databases, Config: b.config}, b.oldErr
 }
 func (b *fakeBroker) ShowBackupPassword(context.Context, hostaccounts.BackupPasswordInput, string) (hostaccounts.BackupPassword, error) {
 	return hostaccounts.BackupPassword{}, hostaccounts.ErrConflict

@@ -21,7 +21,7 @@ func jobErrors() []error {
 		fmt.Errorf("broker call: %w", hostaccounts.ErrRecovery),
 		errors.New("context deadline exceeded"),
 	}
-	for _, step := range []string{"target", "connect", "password", "repository", "space", "database", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "check", "prune"} {
+	for _, step := range []string{"target", "connect", "password", "repository", "space", "database", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "check", "prune"} {
 		errs = append(errs,
 			&hostaccounts.BackupError{Step: step, Detail: "restic: Fatal: unable to open repository at sftp:backup@backup.example.com:/srv/backups"},
 			&hostaccounts.BackupError{Step: step, Detail: "The database alpha_wp has triggers, which run as a named MariaDB user. Free up disk space on the server, then try again, or ask whoever runs this server to check the broker."})

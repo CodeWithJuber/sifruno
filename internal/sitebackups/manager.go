@@ -245,12 +245,7 @@ func (m *Manager) Status(ctx context.Context) (hostaccounts.BackupStatus, error)
 func (m *Manager) SetTarget(ctx context.Context, in hostaccounts.BackupTargetInput, actor string) (hostaccounts.BackupTargetResult, error) {
 	res, err := m.broker.SetBackupTarget(ctx, in, actor)
 	if err == nil {
-		m.mu.Lock()
-		if m.st.NoStorageNight != "" {
-			m.st.NoStorageNight = ""
-			_ = m.save()
-		}
-		m.mu.Unlock()
+		m.storageSetUp()
 	}
 	return res, err
 }

@@ -1857,7 +1857,7 @@ while read -r job; do
   echo "  job $job: key step $last"
 done < "$WORK/move-jobs.txt"
 moves="$(wc -l < "$WORK/key-steps.txt")"
-proved="$(grep -c "^done The old server removed the migration key: root's authorized_keys there no longer holds it\." "$WORK/key-steps.txt")"
+proved="$(grep -c "^done The old server removed the move key: root's authorized_keys there no longer holds it\." "$WORK/key-steps.txt")"
 echo "  key steps that report the key proved gone in the sign-in that removed it: $proved of $moves"
 check "every move's key step, after a success or a failure, reports the key proved gone ($proved of $moves)" test "$moves" -ge 7 -a "$proved" = "$moves"
 echo "  the stand-in's sshd accepted $(in_ctr "grep -c 'Accepted publickey for root' /var/log/sshd-proof.log") sign-ins from this server; its lines about penalties and dropped connections:"

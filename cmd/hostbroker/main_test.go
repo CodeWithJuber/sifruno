@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"sifruno/internal/hostaccounts"
 	"strings"
 	"testing"
@@ -194,6 +195,38 @@ func TestServingOptionsAndGenericRefusalPreserved(t *testing.T) {
 		}
 		if code != wantCode || calls != 1 || out.Len() != 0 || errOut.String() != wantError {
 			t.Fatalf("code %d calls %d stdout %q stderr %q", code, calls, out.String(), errOut.String())
+		}
+	}
+}
+
+func TestRestoredStateAnswers(t *testing.T) {
+	var asked []any
+	answer := func(problems []string, err error) func(string, string, bool) ([]string, error) {
+		return func(dir, homes string, rebind bool) ([]string, error) {
+			asked = []any{dir, homes, rebind}
+			return problems, err
+		}
+	}
+	for _, c := range []struct {
+		args     []string
+		problems []string
+		err      error
+		code     int
+		asked    []any
+		out      string
+	}{
+		{args: []string{"--check-state", "/copy", "--homes", "/home"}, asked: []any{"/copy", "/home", false}},
+		{args: []string{"--rebind-state", "/copy", "--homes", "/home"}, asked: []any{"/copy", "/home", true}},
+		{args: []string{"--check-state", "/copy", "--homes", "/home"}, problems: []string{"a: one", "b: two"}, code: 3, asked: []any{"/copy", "/home", false}, out: "a: one\nb: two\n"},
+		{args: []string{"--check-state", "/copy", "--homes", "/home"}, err: errors.New("no"), code: 1, asked: []any{"/copy", "/home", false}},
+		// What a release from before these options answers.
+		{args: []string{"--check-state", "/copy"}, code: 2},
+		{args: []string{"--check-state", "/copy", "--state", "/x"}, code: 2},
+	} {
+		asked = nil
+		var out, errs strings.Builder
+		if code := restoredState(c.args, &out, &errs, answer(c.problems, c.err)); code != c.code || out.String() != c.out || !reflect.DeepEqual(asked, c.asked) {
+			t.Errorf("%v: %d %q %q, asked %v", c.args, code, out.String(), errs.String(), asked)
 		}
 	}
 }

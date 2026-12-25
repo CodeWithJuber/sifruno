@@ -22,7 +22,36 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && (args[0] == "--check-state" || args[0] == "--rebind-state") {
+		return restoredState(args, stdout, stderr, hostaccounts.CheckRestoredState)
+	}
 	return runWithPreviewServices(args, stdout, stderr, hostaccounts.CheckHostPolicy, hostaccounts.CheckBrokerAdmission, serveBroker)
+}
+
+// restoredState serves sifruno-rollback --restore-state, with no broker
+// running on the folder: --check-state DIR --homes DIR says whether a copy of
+// the broker's state fits this server's accounts and changes nothing;
+// --rebind-state also makes the copy ready to serve them. It answers 0 when
+// it fits, 3 with one line an account when it does not, 1 when it cannot
+// tell. A hostbroker from before these options answers 2 to them, as this one
+// does to anything it does not know.
+func restoredState(args []string, stdout, stderr io.Writer, check func(dir, homes string, rebind bool) ([]string, error)) int {
+	if len(args) != 4 || args[2] != "--homes" {
+		fmt.Fprintln(stderr, "Invalid native broker configuration")
+		return 2
+	}
+	problems, err := check(args[1], args[3], args[0] == "--rebind-state")
+	if err != nil {
+		fmt.Fprintln(stderr, "The saved broker state could not be read or changed: "+err.Error())
+		return 1
+	}
+	if len(problems) != 0 {
+		for _, line := range problems {
+			fmt.Fprintln(stdout, line)
+		}
+		return 3
+	}
+	return 0
 }
 
 // features are the opt-ins that are not part of the pinned broker options.

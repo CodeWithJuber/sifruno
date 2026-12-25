@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Runs inside the dev VM as root (proof.sh account-limits copies it in).
-# Proves the per-account process, memory and CPU limits: the installer's
+# Proves the per-account process, memory, CPU and disk limits: the installer's
 # pam_limits file and OpenLiteSpeed cgroups setting, the broker's slice
 # drop-in at create and plan change, a login session (pam_systemd, as for
 # SFTP and cron) in the user slice, a tenant's fork loop stopping at the
 # limit, the site's lsphp process held by the slice, the delete of an
 # active site while a fork loop runs, and a WordPress install step whose tenant wp-cli.yml starts a
 # fork loop: held in its own unit in the account's slice, the broker still
-# answering, nothing left after the step. Prints PASS/FAIL per check, and
-# what it read.
+# answering, nothing left after the step. Last, the slice's io.max and a
+# tenant's dd held to it, before and after a broker restart. Prints
+# PASS/FAIL per check, and what it read.
 # shellcheck disable=SC2317 # the helpers are called through check
 set -uo pipefail
 
@@ -31,6 +32,8 @@ A_USER="lma${RUNID}"
 B_USER="lmb${RUNID}"
 A_DOMAIN="${A_USER}.proof.test"
 B_DOMAIN="${B_USER}.proof.test"
+C_USER="lmc${RUNID}"
+C_DOMAIN="${C_USER}.proof.test"
 fails=0
 
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -92,8 +95,35 @@ show() { systemctl show -P "$2" "user-$1.slice"; }
 slice_has() { # slice_has UID TASKSMAX MEMORYMAX_BYTES CPUQUOTA_PER_SEC
   [ "$(show "$1" TasksMax)" = "$2" ] && [ "$(show "$1" MemoryMax)" = "$3" ] && [ "$(show "$1" CPUQuotaPerSecUSec)" = "$4" ]
 }
-has_limits() { # has_limits JSON PROCESSES MEMORY_MIB CPU_PERCENT
-  printf '%s' "$1" | python3 -c "import json,sys; d=json.load(sys.stdin); l=d.get('account', d).get('limits'); sys.exit(0 if l == {'processes': $2, 'memory_mib': $3, 'cpu_percent': $4} else 1)"
+has_limits() { # has_limits JSON PROCESSES MEMORY_MIB CPU_PERCENT IO_MIB_PER_SECOND IOPS
+  printf '%s' "$1" | python3 -c "import json,sys; d=json.load(sys.stdin); l=d.get('account', d).get('limits'); sys.exit(0 if l == {'processes': $2, 'memory_mib': $3, 'cpu_percent': $4, 'io_mib_per_second': $5, 'iops': $6} else 1)"
+}
+start_broker() {
+  systemctl stop sifruno-broker-proof 2>/dev/null
+  systemctl reset-failed sifruno-broker-proof 2>/dev/null
+  systemd-run --quiet --unit sifruno-broker-proof --collect \
+    "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"
+  for _ in $(seq 1 60); do [ -S "$SOCKET" ] && break; sleep 1; done
+}
+# The whole disk under a path's filesystem, as MAJ:MIN: down through an LVM
+# or LUKS volume that is on one disk, then from a partition to its disk.
+disk_of() { # disk_of PATH
+  local sys slaves
+  sys="$(readlink -f "/sys/dev/block/$(findmnt -n -o MAJ:MIN -T "$1" | tail -1 | tr -d ' ')")"
+  while slaves=("$sys"/slaves/*) && [ "${#slaves[@]}" -eq 1 ] && [ -e "${slaves[0]}" ]; do sys="$(readlink -f "${slaves[0]}")"; done
+  [ -e "$sys/partition" ] && sys="$(dirname "$sys")"
+  cat "$sys/dev"
+}
+io_max_is() { # io_max_is UID PATH BYTES_PER_SECOND IOPS
+  grep -qxF "$(disk_of "$2") rbps=$3 wbps=$3 riops=$4 wiops=$4" "$(slice_dir "$1")/io.max"
+}
+# dd's own seconds, run by the tenant in a login session.
+tenant_dd() { # tenant_dd USER DD_ARGUMENTS...
+  tenant_session "$1" /usr/bin/env LC_ALL=C /bin/sh -c 'dd "$@" 2>&1' dd "${@:2}" | sed -nE 's/.* copied, ([0-9.e-]+) s, .*/\1/p'
+}
+# At least MIN seconds, and at least twice the time without the limit.
+slowed() { # slowed SECONDS MIN UNLIMITED_SECONDS
+  python3 -c "import sys; t, least, free = map(float, sys.argv[1:]); sys.exit(0 if t >= least and t >= 2 * free else 1)" "$1" "$2" "$3"
 }
 between() { [ "${1:-0}" -ge "$2" ] && [ "${1:-0}" -le "$3" ]; }
 ols_cgroups() { awk '/^CGIRLimit/{b=1} b&&$1=="cgroups"{print $2; exit}' "$LSWS/conf/httpd_config.conf"; }
@@ -130,9 +160,9 @@ while True:
         time.sleep(0.01)
 '
 
-echo "# Per-account process, memory and CPU limits"
+echo "# Per-account process, memory, CPU and disk limits"
 echo "# $(date -u +%FT%TZ)  $(rpm -q openlitespeed lsphp83 systemd pam | paste -sd ' ')  SELinux $(getenforce)  cgroup fs $(stat -fc %T /sys/fs/cgroup)"
-echo "# account A $A_USER ($A_DOMAIN), account B $B_USER ($B_DOMAIN)"
+echo "# account A $A_USER ($A_DOMAIN), account B $B_USER ($B_DOMAIN), account C $C_USER ($C_DOMAIN)"
 
 echo
 echo "## 1. The installer's three steps"
@@ -155,11 +185,7 @@ echo
 echo "## 2. The broker writes each account's slice limits"
 ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
-systemctl stop sifruno-broker-proof 2>/dev/null
-systemctl reset-failed sifruno-broker-proof 2>/dev/null
-systemd-run --quiet --unit sifruno-broker-proof --collect \
-  "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"
-for _ in $(seq 1 60); do [ -S "$SOCKET" ] && break; sleep 1; done
+start_broker
 check "the broker started with --web-user $ols_user" test -S "$SOCKET"
 a="$(drive create --username "$A_USER" --domain "$A_DOMAIN" --reason 'Limits proof, account A')" || fail "broker creates account A"
 b="$(drive create --username "$B_USER" --domain "$B_DOMAIN" --reason 'Limits proof, account B')" || fail "broker creates account B"
@@ -171,7 +197,7 @@ a_uid="$(id -u "$A_USER")"
 dropin="$UNITS/user-$a_uid.slice.d/50-sifruno-limits.conf"
 echo "  $dropin:"
 sed 's/^/    /' "$dropin"
-check "A's answer carries the default limits" has_limits "$a" 100 1024 100
+check "A's answer carries the default limits" has_limits "$a" 100 1024 100 50 2000
 check "A's drop-in is root's, 0644" test "$(stat -c '%U:%G %a' "$dropin")" = "root:root 644"
 check "systemd loaded it: TasksMax 100, MemoryMax 1 GiB, CPUQuota 100%" slice_has "$a_uid" 100 1073741824 1s
 
@@ -195,7 +221,7 @@ echo
 echo "## 4. A plan change moves the limits, also of the active slice"
 planned="$(drive plan --id "$a_id" --revision "$a_rev" --plan larger --processes 120 --memory-mib 2048 --cpu-percent 200 --reason 'Larger plan')" || fail "A's plan changes to 120 tasks, 2 GiB, two CPUs"
 a_rev="$(printf '%s' "$planned" | revision)"
-check "the answer carries the new limits" has_limits "$planned" 120 2048 200
+check "the answer carries the new limits" has_limits "$planned" 120 2048 200 50 2000
 check "the drop-in says TasksMax=120" grep -qx 'TasksMax=120' "$dropin"
 check "systemd loaded it: TasksMax 120, MemoryMax 2 GiB, CPUQuota 200%" slice_has "$a_uid" 120 2147483648 2s
 echo "  after the change: pids.max $(cat "$(slice_dir "$a_uid")/pids.max" 2>&1), memory.max $(cat "$(slice_dir "$a_uid")/memory.max" 2>&1), cpu.max $(cat "$(slice_dir "$a_uid")/cpu.max" 2>&1)"
@@ -355,6 +381,80 @@ check "B's Linux user is gone" bash -c "! getent passwd $B_USER"
 check "B's cache store is gone" test ! -e "$b_store"
 check "OpenLiteSpeed is still running" systemctl is-active --quiet lsws
 rm -rf "$WORK" "$PANEL"
+
+echo
+echo "## 9. Disk limits: io.max of the slice, a tenant's dd, a broker restart"
+c="$(drive create --username "$C_USER" --domain "$C_DOMAIN" --reason 'Limits proof, account C')" || fail "broker creates account C"
+c_id="$(printf '%s' "$c" | field '["id"]')"
+c_rev="$(printf '%s' "$c" | revision)"
+c_uid="$(id -u "$C_USER")"
+c_dropin="$UNITS/user-$c_uid.slice.d/50-sifruno-limits.conf"
+echo "  /home is $(findmnt -n -o FSTYPE,SOURCE -T /home | tail -1) on disk $(disk_of /home), / is $(findmnt -n -o FSTYPE,SOURCE -T / | tail -1) on disk $(disk_of /)"
+grep '^IO' "$c_dropin" | sed 's/^/    /'
+check "C's drop-in limits the disk of /home" grep -qx 'IOWriteBandwidthMax=/home 52428800' "$c_dropin"
+# A session that stays open, so the slice stays active throughout.
+tenant_session_bg "limits-proof-io-$RUNID" "$C_USER" /usr/bin/sleep 3600
+for _ in $(seq 1 90); do [ -e "$(slice_dir "$c_uid")/io.max" ] && pgrep -u "$c_uid" -x sleep >/dev/null && break; sleep 1; done
+sed 's/^/  io.max: /' "$(slice_dir "$c_uid")/io.max"
+check "the active slice's io.max holds 50 MiB and 2000 operations a second for the disk of /home" io_max_is "$c_uid" /home 52428800 2000
+check "and for the disk of /" io_max_is "$c_uid" / 52428800 2000
+file="/home/$C_USER/public_html/io-proof"
+free_write="$(tenant_dd "$C_USER" if=/dev/zero "of=$file" bs=1M count=20 oflag=direct)"
+free_read="$(tenant_dd "$C_USER" "if=$file" of=/dev/null bs=1M iflag=direct)"
+free_small="$(tenant_dd "$C_USER" if=/dev/zero "of=$file.small" bs=4k count=800 oflag=direct)"
+echo "  with the defaults: 20 MiB written in $free_write s, read in $free_read s; 800 writes of 4 KiB in $free_small s"
+
+slow="$(drive plan --id "$c_id" --revision "$c_rev" --plan slow --processes 100 --memory-mib 1024 --cpu-percent 100 --io-mib 2 --iops 100 --reason 'A slow disk')" || fail "C's plan changes to 2 MiB and 100 operations a second"
+c_rev="$(printf '%s' "$slow" | revision)"
+check "the answer carries the new disk limits" has_limits "$slow" 100 1024 100 2 100
+sed 's/^/  io.max: /' "$(slice_dir "$c_uid")/io.max"
+check "daemon-reload applied them to the active slice's io.max" io_max_is "$c_uid" /home 2097152 100
+seconds="$(tenant_dd "$C_USER" if=/dev/zero "of=$file" bs=1M count=20 oflag=direct)"
+echo "  20 MiB written in $seconds s"
+check "a tenant's dd of 20 MiB is held to 2 MiB a second when it writes" slowed "$seconds" 8 "$free_write"
+seconds="$(tenant_dd "$C_USER" "if=$file" of=/dev/null bs=1M iflag=direct)"
+echo "  20 MiB read in $seconds s"
+check "and when it reads" slowed "$seconds" 8 "$free_read"
+seconds="$(tenant_dd "$C_USER" if=/dev/zero "of=$file" bs=1M count=20 conv=fsync)"
+echo "  20 MiB written through the page cache and synced in $seconds s"
+check "and when it writes through the page cache" slowed "$seconds" 8 "$free_write"
+seconds="$(tenant_dd "$C_USER" if=/dev/zero "of=$file.small" bs=4k count=800 oflag=direct)"
+echo "  800 writes of 4 KiB in $seconds s"
+check "800 writes of 4 KiB are held to 100 a second" slowed "$seconds" 6 "$free_small"
+seconds="$(LC_ALL=C dd if=/dev/zero of=/home/io-proof-root bs=1M count=20 oflag=direct 2>&1 | sed -nE 's/.* copied, ([0-9.e-]+) s, .*/\1/p')"
+rm -f /home/io-proof-root
+echo "  the same 20 MiB written by root, outside the account: $seconds s"
+check "root's own writes are not held" bash -c "python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) < 8 else 1)' '$seconds'"
+
+# An update from a broker without disk limits: its drop-in has none.
+systemctl stop sifruno-broker-proof
+sed -i '/^IO/d' "$c_dropin"
+systemctl daemon-reload
+echo "  a drop-in as an earlier broker wrote it, io.max: $(paste -sd ' ' "$(slice_dir "$c_uid")/io.max")"
+start_broker
+check "the broker started again" systemctl is-active --quiet sifruno-broker-proof
+check "its start put the disk limits back into the drop-in" grep -qx 'IOWriteBandwidthMax=/home 2097152' "$c_dropin"
+sed 's/^/  io.max: /' "$(slice_dir "$c_uid")/io.max"
+check "and into the active slice's io.max" io_max_is "$c_uid" /home 2097152 100
+seconds="$(tenant_dd "$C_USER" if=/dev/zero "of=$file" bs=1M count=20 oflag=direct)"
+echo "  20 MiB written in $seconds s after the broker's restart"
+check "the tenant's dd is still held after the broker's restart" slowed "$seconds" 8 "$free_write"
+
+# systemd finds no disk under a memory filesystem, as under homes on NFS: it
+# skips that line and keeps the rest.
+printf '[Slice]\nTasksMax=77\nMemoryMax=64M\nIOWriteBandwidthMax=/dev/shm 1048576\n' > "/run/systemd/system/sifrunoproof$RUNID.slice"
+systemctl daemon-reload
+systemctl start "sifrunoproof$RUNID.slice"
+echo "  a slice with an IO limit on a memory filesystem: pids.max $(cat "/sys/fs/cgroup/sifrunoproof$RUNID.slice/pids.max" 2>&1), memory.max $(cat "/sys/fs/cgroup/sifrunoproof$RUNID.slice/memory.max" 2>&1)"
+check "a path without a disk does not stop a slice" systemctl is-active --quiet "sifrunoproof$RUNID.slice"
+check "and does not cost it its other limits" test "$(cat "/sys/fs/cgroup/sifrunoproof$RUNID.slice/pids.max") $(cat "/sys/fs/cgroup/sifrunoproof$RUNID.slice/memory.max")" = "77 67108864"
+systemctl stop "sifrunoproof$RUNID.slice"
+rm -f "/run/systemd/system/sifrunoproof$RUNID.slice"
+systemctl daemon-reload
+
+systemctl stop "limits-proof-io-$RUNID" 2>/dev/null
+drive delete --id "$c_id" --revision "$c_rev" --reason 'Remove C' >/dev/null || fail "the operator deletes C"
+check "C's drop-in is gone" test ! -e "$c_dropin"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: $fails check(s) failed"; fi

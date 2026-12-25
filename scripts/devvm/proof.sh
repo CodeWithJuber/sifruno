@@ -101,14 +101,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 (403), uses its new public_html (a link is refused), resumes
                 it, and deletes it after the tenant changed its home's mode.
   account-limits
-                Per-account process, memory and CPU limits: this release's
+                Per-account process, memory, CPU and disk limits: this release's
                 installer steps (pam_limits nproc for the account UIDs,
                 OpenLiteSpeed cgroups 1), the broker's slice drop-in at
                 create and plan change (also of an active slice), a runuser
                 session in the user slice with TasksMax set, a tenant's fork
                 loop stopping at the limit, the site's lsphp in its slice
-                with its rlimits read from /proc, and the delete of an
-                active site while a fork loop runs.
+                with its rlimits read from /proc, the delete of an active
+                site while a fork loop runs, and a tenant's dd held to the
+                slice's io.max, also after the broker restarts.
   site-tools    A site's scheduled jobs, logs and usage at the broker: a job
                 the broker writes runs as the site's user, in its user slice,
                 under the limits.d nproc, within two minutes, and a job with

@@ -83,6 +83,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var nameservers, values multiFlag
 	command.Var(&nameservers, "ns", "Name server of the zone (dns-enable); give two")
 	command.Var(&values, "value", "Record value (dns-set); repeat for several, omit all to remove the set")
+	ioMiB := command.Int("io-mib", 0, "Disk limit in MiB a second, for reads and for writes; 0 keeps it (plan)")
+	iops := command.Int("iops", 0, "Disk limit in operations a second, for reads and for writes; 0 keeps it (plan)")
 	php := command.String("php", "8.3", "PHP version for the site (web)")
 	quota := command.Int("quota-mib", 0, "Disk quota in MiB (web)")
 	title := command.String("title", "", "Site title (wordpress)")
@@ -143,7 +145,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "state":
 		result, err = service.SetState(ctx, *id, hostaccounts.StateInput{State: *state, ExpectedRevision: *revision, Reason: *reason}, *actor)
 	case "plan":
-		limits := hostaccounts.AccountLimits{Processes: *processes, MemoryMiB: *memoryMiB, CPUPercent: *cpuPercent}
+		limits := hostaccounts.AccountLimits{Processes: *processes, MemoryMiB: *memoryMiB, CPUPercent: *cpuPercent, IOMiBPerSecond: *ioMiB, IOPS: *iops}
 		result, err = service.SetPlan(ctx, *id, hostaccounts.PlanInput{Plan: *plan, Limits: limits, ExpectedRevision: *revision, Reason: *reason}, *actor)
 	case "delete":
 		result, err = service.Delete(ctx, *id, hostaccounts.DeleteInput{ExpectedRevision: *revision, Reason: *reason}, *actor)

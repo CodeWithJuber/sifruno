@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload | dns
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | update-rollback
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -209,6 +209,14 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 its statistics pages nor a whole zone; an account is not
                 deleted while its zone is hosted or PowerDNS is stopped; and
                 no SELinux denial is logged.
+  update-rollback
+                Going back after an update with the real units: install.sh of
+                the release in artifacts/release (or SIFRUNO_RELEASE) updates
+                the installed one and keeps it, sifruno-rollback puts it back
+                byte for byte and undoes that, the records made since stay
+                unless --restore-state asks for the old ones, and a kept
+                release whose broker cannot start names the way out. It
+                leaves the VM on the newer release with both units stopped.
 USAGE
 }
 
@@ -512,6 +520,29 @@ case "${1:-}" in
     transcript="$OUT/dns-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/dns.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  update-rollback)
+    # The release to update to: this checkout's, or SIFRUNO_RELEASE. It must
+    # be another version than the installed one.
+    RELEASE="${SIFRUNO_RELEASE:-$REPO/artifacts/release/sifruno-linux-amd64.tar.gz}"
+    if [ ! -f "$RELEASE" ]; then
+      echo "proof.sh: no release at $RELEASE; build it with scripts/install/build-release.sh" >&2
+      exit 1
+    fi
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    "$HERE/vm.sh" ssh 'rm -rf /opt/sifruno-proof/release; install -d -m 0755 /opt/sifruno-proof /opt/sifruno-proof/release'
+    "$HERE/vm.sh" put "$stage/brokerdrive" /opt/sifruno-proof/brokerdrive
+    "$HERE/vm.sh" put "$RELEASE" /opt/sifruno-proof/release.tar.gz
+    "$HERE/vm.sh" put "$HERE/proofs/update-rollback.guest.sh" /opt/sifruno-proof/update-rollback.guest.sh
+    "$HERE/vm.sh" ssh 'tar -xzf /opt/sifruno-proof/release.tar.gz -C /opt/sifruno-proof/release --no-same-owner && chmod 0755 /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/update-rollback.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/update-rollback-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/update-rollback.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

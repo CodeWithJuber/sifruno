@@ -371,6 +371,14 @@ func (c *client) SetDNSRecords(ctx context.Context, id string, in DNSRecordsInpu
 	return c.dnsChange(ctx, id, "records", in, actor, maxDNSRecordsRequestBytes)
 }
 
+// SetDNSNameservers makes the account's zone name the two name servers.
+func (c *client) SetDNSNameservers(ctx context.Context, id string, in DNSNameserversInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || !validDNSNameserversInput(in, actor) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "nameservers", in, actor, MaxRequestBytes)
+}
+
 // DisableDNS removes the account's zone with every record in it.
 func (c *client) DisableDNS(ctx context.Context, id string, in DisableDNSInput, actor string) (DNSZone, error) {
 	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {

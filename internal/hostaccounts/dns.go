@@ -20,7 +20,7 @@ import (
 // DNS zones (issue #159). With --dns the installer runs PowerDNS
 // Authoritative with its HTTP API on pdnsAPIAddress and the API's key in
 // pdnsKeyPath (root's, 0600). The broker is the key's only reader: the
-// panel asks for one of four operations on one account's zone, whose name
+// panel asks for one of five operations on one account's zone, whose name
 // is always the account's own domain, never one the request names. A
 // record set is typed (A, AAAA, CNAME, MX, TXT) and the broker writes
 // PowerDNS's content strings itself. Each change is journaled in its own
@@ -122,6 +122,17 @@ type DNSRecordsInput struct {
 	Values           []string `json:"values,omitempty"`
 }
 
+// DNSNameserversInput makes the zone name the server's two name servers as
+// a new zone would: its NS set, its SOA's first name server, and the
+// address of a name server inside the zone that has no A record. Nothing
+// else in the zone changes.
+type DNSNameserversInput struct {
+	ExpectedRevision uint64   `json:"expected_revision"`
+	ExpectedSerial   uint32   `json:"expected_serial"`
+	Nameservers      []string `json:"nameservers"`
+	Address          string   `json:"address"`
+}
+
 // DisableDNSInput removes the account's zone with every record in it.
 type DisableDNSInput struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
@@ -130,8 +141,9 @@ type DisableDNSInput struct {
 
 // DNSEvent is one journal row, written before PowerDNS is asked:
 // "enabled", "set" (the values after the change; none when the set was
-// removed) or "disabled"; and "failed" after one PowerDNS did not confirm,
-// naming the set when it was a "set".
+// removed), "nameservers" (the values are the two name servers) or
+// "disabled"; and "failed" after one PowerDNS did not confirm, naming the
+// set when it was a "set".
 type DNSEvent struct {
 	Sequence   uint64    `json:"sequence"`
 	AccountID  string    `json:"account_id"`
@@ -175,6 +187,7 @@ type DNSService interface {
 	DNSZone(ctx context.Context, id string) (DNSZone, error)
 	EnableDNS(ctx context.Context, id string, in EnableDNSInput, actor string) (DNSZone, error)
 	SetDNSRecords(ctx context.Context, id string, in DNSRecordsInput, actor string) (DNSZone, error)
+	SetDNSNameservers(ctx context.Context, id string, in DNSNameserversInput, actor string) (DNSZone, error)
 	DisableDNS(ctx context.Context, id string, in DisableDNSInput, actor string) (DNSZone, error)
 }
 
@@ -503,10 +516,18 @@ func dnsRecordSets(z pdnsZone, domain string) []DNSRecordSet {
 // Whether those lie in the zone is checked once its domain is known
 // (dnsPanelHostsIn).
 func validEnableDNS(in EnableDNSInput, actor string) bool {
-	if in.ExpectedRevision == 0 || !validText(actor, 120) || len(in.Nameservers) != 2 || in.Nameservers[0] == in.Nameservers[1] || !validDNSPanelHosts(in.PanelHosts) {
-		return false
-	}
-	return ValidDNSNameserver(in.Nameservers[0]) && ValidDNSNameserver(in.Nameservers[1]) && ValidDNSZoneAddress(in.Address)
+	return in.ExpectedRevision != 0 && validText(actor, 120) && validDNSNameservers(in.Nameservers) && ValidDNSZoneAddress(in.Address) && validDNSPanelHosts(in.PanelHosts)
+}
+
+// validDNSNameserversInput checks a zone's name servers as validEnableDNS
+// does a new one's.
+func validDNSNameserversInput(in DNSNameserversInput, actor string) bool {
+	return in.ExpectedRevision != 0 && in.ExpectedSerial != 0 && validText(actor, 120) && validDNSNameservers(in.Nameservers) && ValidDNSZoneAddress(in.Address)
+}
+
+// validDNSNameservers is a zone's two different name servers.
+func validDNSNameservers(names []string) bool {
+	return len(names) == 2 && names[0] != names[1] && ValidDNSNameserver(names[0]) && ValidDNSNameserver(names[1])
 }
 
 // validDNSPanelHosts checks the panel's own names in a request: at most
@@ -656,6 +677,53 @@ func dnsNewZone(domain string, in EnableDNSInput, aliases []string) pdnsZone {
 		z.RRSets = append(z.RRSets, set(name+".", "A", in.Address))
 	}
 	return z
+}
+
+// dnsNameserverSets are the sets that make z name the two name servers,
+// and none when it does already: the NS set (its time to live kept), the
+// SOA with only its first field changed (PowerDNS raises the serial it
+// holds), and an A record at address for a name server inside the zone that
+// has none. false for a zone whose SOA is not in the form a zone here has.
+func dnsNameserverSets(z pdnsZone, domain string, in DNSNameserversInput) ([]pdnsRRSet, bool) {
+	zone := domain + "."
+	find := func(name, typ string) (pdnsRRSet, bool) {
+		i := slices.IndexFunc(z.RRSets, func(s pdnsRRSet) bool { return s.Name == name && s.Type == typ })
+		if i < 0 {
+			return pdnsRRSet{Name: name, Type: typ, TTL: dnsDefaultTTL}, false
+		}
+		return z.RRSets[i], true
+	}
+	replace := func(set pdnsRRSet, contents ...string) pdnsRRSet {
+		out := pdnsRRSet{Name: set.Name, Type: set.Type, TTL: set.TTL, ChangeType: "REPLACE"}
+		for _, c := range contents {
+			out.Records = append(out.Records, pdnsRecord{Content: c})
+		}
+		return out
+	}
+	soa, _ := find(zone, "SOA")
+	if len(soa.Records) != 1 {
+		return nil, false
+	}
+	fields := strings.Fields(soa.Records[0].Content)
+	if len(fields) != 7 {
+		return nil, false
+	}
+	var sets []pdnsRRSet
+	first, second := in.Nameservers[0]+".", in.Nameservers[1]+"."
+	if fields[0] != first {
+		fields[0] = first
+		sets = append(sets, replace(soa, strings.Join(fields, " ")))
+	}
+	named := func(r pdnsRecord) bool { return !r.Disabled && (r.Content == first || r.Content == second) }
+	if ns, _ := find(zone, "NS"); len(ns.Records) != 2 || !named(ns.Records[0]) || !named(ns.Records[1]) || ns.Records[0].Content == ns.Records[1].Content {
+		sets = append(sets, replace(ns, first, second))
+	}
+	for _, n := range in.Nameservers {
+		if a, has := find(n+".", "A"); !has && dnsUnder(n, domain) {
+			sets = append(sets, replace(a, in.Address))
+		}
+	}
+	return sets, true
 }
 
 // dnsZoneTaken says whether zone is, or is inside or around, a zone
@@ -869,7 +937,7 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	if dnsNameConflict(z, set) {
 		return DNSZone{}, ErrDNSNameTaken
 	}
-	if set.ChangeType == "REPLACE" && !dnsZoneFits(z, set, domain) {
+	if set.ChangeType == "REPLACE" && !dnsZoneFits(z, domain, set) {
 		return DNSZone{}, ErrInvalid
 	}
 	event := DNSEvent{AccountID: id, Domain: domain, Action: "set", Name: in.Name, Type: in.Type, Values: slices.Clone(in.Values), Actor: actor}
@@ -879,13 +947,60 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	return s.readDNSZone(work, r)
 }
 
+// setDNSNameservers makes the zone name the server's two name servers
+// again, when the zone's serial is still the caller's. A suspended
+// account's zone may be repaired too: it still answers for its domain, and
+// its name servers serve no website. A zone that names them already is
+// answered as it is, with no change and no journal row.
+func (s *store) setDNSNameservers(ctx context.Context, id string, in DNSNameserversInput, actor string) (DNSZone, error) {
+	if ctx == nil || !validDNSNameserversInput(in, actor) {
+		return DNSZone{}, ErrInvalid
+	}
+	if s.dns == nil {
+		return DNSZone{}, ErrUnavailable
+	}
+	s.dnsMu.Lock()
+	defer s.dnsMu.Unlock()
+	r, items, err := s.dnsAccount(ctx, id, in.ExpectedRevision, true, false)
+	if err != nil {
+		return DNSZone{}, err
+	}
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pdnsTimeout*3)
+	defer cancel()
+	domain := r.Account.Domain
+	z, err := s.hostedZone(work, domain, in.ExpectedSerial)
+	if err != nil {
+		return DNSZone{}, err
+	}
+	sets, ok := dnsNameserverSets(z, domain, in)
+	if !ok || !dnsZoneFits(z, domain, sets...) {
+		return DNSZone{}, ErrInvalid
+	}
+	if len(sets) == 0 {
+		return s.readDNSZone(work, r)
+	}
+	for _, set := range sets {
+		if set.Type == "A" && dnsNameTakenByOther(set.Name, domain, items, id) {
+			return DNSZone{}, ErrDNSZoneTaken
+		}
+		if dnsNameConflict(z, set) {
+			return DNSZone{}, ErrDNSNameTaken
+		}
+	}
+	event := DNSEvent{AccountID: id, Domain: domain, Action: "nameservers", Values: slices.Clone(in.Nameservers), Actor: actor}
+	if err = s.dnsJournaled(event, func() error { return s.dns.PatchZone(work, domain+".", sets) }); err != nil {
+		return DNSZone{}, err
+	}
+	return s.readDNSZone(work, r)
+}
+
 // dnsZoneFits says whether z holds at most maxDNSRecordSets sets, and
-// its sets encode in at most maxDNSZoneJSON, once set replaces the set of
-// its name and type.
-func dnsZoneFits(z pdnsZone, set pdnsRRSet, domain string) bool {
-	after := pdnsZone{Name: z.Name, RRSets: []pdnsRRSet{set}}
+// its sets encode in at most maxDNSZoneJSON, once each of sets replaces the
+// set of its name and type.
+func dnsZoneFits(z pdnsZone, domain string, sets ...pdnsRRSet) bool {
+	after := pdnsZone{Name: z.Name, RRSets: slices.Clone(sets)}
 	for _, other := range z.RRSets {
-		if other.Name != set.Name || other.Type != set.Type {
+		if !slices.ContainsFunc(sets, func(set pdnsRRSet) bool { return other.Name == set.Name && other.Type == set.Type }) {
 			after.RRSets = append(after.RRSets, other)
 		}
 	}
@@ -1039,6 +1154,8 @@ func (e DNSEvent) valid() bool {
 	switch e.Action {
 	case "enabled", "disabled":
 		return e.Name == "" && e.Type == "" && e.Values == nil
+	case "nameservers":
+		return e.Name == "" && e.Type == "" && validDNSNameservers(e.Values)
 	case "failed":
 		_, named := dnsAbsolute(e.Name, e.Domain)
 		return e.Values == nil && (e.Name == "" && e.Type == "" || named && slices.Contains(dnsTypes, e.Type))

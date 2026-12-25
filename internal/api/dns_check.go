@@ -250,7 +250,11 @@ func dnsNameServerNames(names []string) []string {
 // checkNameServers asks which name servers the domain has, and where each
 // expected one's own A record leads, all at once. LookupNS may give names
 // beside an error (one it could not read): they are listed, and the state
-// stays not_checked.
+// stays not_checked. A resolver mostly answers with the NS records the
+// domain's current name servers give, not with the registrar's own list. So
+// a registrar still pointing elsewhere shows as that, but one that names
+// only one of the zone's servers can read as points_here, since that server
+// answers with the whole zone's.
 func checkNameServers(ctx context.Context, lookup DNSLookup, domain string, expected []string, pointTo WebsitePointTo, admin bool) *WebsiteDNSNameServers {
 	out := &WebsiteDNSNameServers{Expected: expected, Addresses: []WebsiteDNSName{}}
 	var wg sync.WaitGroup

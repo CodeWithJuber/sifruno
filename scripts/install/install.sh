@@ -154,6 +154,7 @@ DNS_NS1=""
 DNS_NS2=""
 PDNS_BACKUP=""
 PDNS_CHANGE=unchanged
+PDNS_RESTART=no
 # firewalld as the installer found it: on (it runs), off (it does not) or
 # skipped (--no-firewall); and the zone it opened the ports in.
 FIREWALL_STATE=""
@@ -1955,6 +1956,10 @@ step_pdns_key() {
 # pdns_conf HASH: PowerDNS's whole config. Zones live in LMDB, whose default
 # sync mode is the crash-safe one; the API answers on loopback only and
 # admits loopback callers only; and PowerDNS does not say its version.
+# Loopback is shared with every website's own processes, so two defaults are
+# not kept: PowerDNS would give a whole zone to any loopback caller that asks
+# for a transfer (disable-axfr), and webserver=yes would add its statistics
+# pages, which ask for no key. api=yes starts the API without them.
 pdns_conf() {
   cat <<CONF
 # Written by Sifruno's install.sh (--dns). The installer writes this file
@@ -1964,14 +1969,33 @@ setgid=pdns
 launch=lmdb
 lmdb-filename=/var/lib/pdns/pdns.lmdb
 api=yes
-webserver=yes
 webserver-address=${PDNS_API_LISTEN%:*}
 webserver-port=${PDNS_API_LISTEN##*:}
 webserver-allow-from=127.0.0.1,::1
+disable-axfr=yes
 version-string=anonymous
 CONF
   # The hash holds $ signs, so it is printed, not put in the here-document.
   printf 'api-key=%s\n' "$1"
+}
+
+# label_pdns_port lets PowerDNS open its API port under SELinux. EL9's policy
+# has PowerDNS (pdns_t) listen on DNS ports and on ports of the type
+# transproxy_port_t only, which is 8081, PowerDNS's own default for the API,
+# so its attempt at another port is denied; PowerDNS logs that and carries on
+# without an API. The port gets that same type, once. PowerDNS opens the port
+# at its start only, so one that runs already is restarted.
+label_pdns_port() {
+  local port="${PDNS_API_LISTEN##*:}"
+  command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled || return 0
+  if ! semanage port -l -C 2>/dev/null | awk -v p="$port" '$1 == "transproxy_port_t" && $2 == "tcp" { for (i = 3; i <= NF; i++) { gsub(",", "", $i); if ($i == p) found = 1 } } END { exit !found }'; then
+    semanage port -a -t transproxy_port_t -p tcp "$port" ||
+      die "SELinux did not take TCP port $port as PowerDNS's API port." \
+        "semanage failed (its message is above). Without that, SELinux keeps PowerDNS from opening its API, which the broker manages zones through." \
+        "If semanage port -l -C shows port $port under another type, remove that line with semanage port -d -p tcp $port, then run this again."
+    PDNS_RESTART=yes
+    changed "SELinux port type transproxy_port_t recorded for TCP $port, PowerDNS's API"
+  fi
 }
 
 # pdns_api_squatters: the TCP listeners on PowerDNS's API port whose socket
@@ -2026,8 +2050,9 @@ step_pdns() {
       "pdns_server --config=check failed (its message is above), so the installer put back what was there before." \
       "Put right what it reports (dnf reinstall ${PDNS_PACKAGES[*]} if a backend is missing), then run this again."
   fi
-  # PowerDNS reads its config at start only.
-  if [ "$PDNS_CHANGE" != unchanged ] && systemctl is-active --quiet pdns; then
+  label_pdns_port
+  # PowerDNS reads its config, and opens its API port, at start only.
+  if { [ "$PDNS_CHANGE" != unchanged ] || [ "$PDNS_RESTART" = yes ]; } && systemctl is-active --quiet pdns; then
     systemctl restart pdns
   fi
   if ! systemctl is-enabled --quiet pdns 2>/dev/null || ! systemctl is-active --quiet pdns; then
@@ -2036,9 +2061,14 @@ step_pdns() {
   fi
   for try in 1 2 3 4 5 6 7 8 9 10; do
     pdns_api_answers && break
-    [ "$try" = 10 ] && die "PowerDNS's API on $PDNS_API_LISTEN does not take the key in $PDNS_KEY." \
-      "The broker manages zones through that API with that key, and after 10 seconds the API still refused it or did not answer." \
-      "Read journalctl -u pdns. If the key and its hash no longer match, remove $PDNS_KEY and $PDNS_KEY_HASH, then run this again to make a new pair."
+    if [ "$try" = 10 ]; then
+      [ -n "$(ss -Hltn "sport = :${PDNS_API_LISTEN##*:}" 2>/dev/null)" ] || die "PowerDNS runs, but its API does not listen on $PDNS_API_LISTEN." \
+        "The broker manages zones through that API. PowerDNS keeps answering DNS when it cannot open the API's port, and says why only in its log." \
+        "Read journalctl -u pdns, and ausearch -m AVC -c pdns_server for a refusal by SELinux, put the cause right, then run this again."
+      die "PowerDNS's API on $PDNS_API_LISTEN does not take the key in $PDNS_KEY." \
+        "The broker manages zones through that API with that key, and after 10 seconds the API still refused it." \
+        "Read journalctl -u pdns. If the key and its hash no longer match, remove $PDNS_KEY and $PDNS_KEY_HASH, then run this again to make a new pair."
+    fi
     sleep 1
   done
   [ "$PDNS_CHANGE" = unchanged ] || changed "PowerDNS: $PDNS_CONF $PDNS_CHANGE${PDNS_BACKUP:+ (backup: $PDNS_BACKUP)}"
@@ -2685,6 +2715,7 @@ print_pdns_rollback() {
      repository. Its zones stay in /var/lib/pdns.
        systemctl disable --now pdns
        rm $PDNS_KEY $PDNS_KEY_HASH $PDNS_REPO $PDNS_GPG_KEY
+       semanage port -d -p tcp ${PDNS_API_LISTEN##*:}   # where SELinux is on
 TEXT
   if [ -n "$backup" ]; then
     echo "     The config it replaced: cp -a $backup $PDNS_CONF"

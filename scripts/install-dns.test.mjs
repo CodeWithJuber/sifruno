@@ -55,10 +55,12 @@ test("the API key's hash goes into PowerDNS's config as it is, $ signs and all, 
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.split("\n");
   assert.ok(lines.includes(`api-key=${hash}`), out.stdout);
-  for (const line of ["launch=lmdb", "api=yes", "webserver-address=127.0.0.1", "webserver-port=18053", "webserver-allow-from=127.0.0.1,::1", "version-string=anonymous"]) {
+  for (const line of ["launch=lmdb", "api=yes", "webserver-address=127.0.0.1", "webserver-port=18053", "webserver-allow-from=127.0.0.1,::1", "disable-axfr=yes", "version-string=anonymous"]) {
     assert.ok(lines.includes(line), `${line} in ${out.stdout}`);
   }
   assert.ok(!lines.some((line) => /^(local-port|webserver-address=0|api-key=.*[^=]\$$)/.test(line)));
+  // Its statistics pages ask for no key, and every website's processes share loopback.
+  assert.ok(!lines.some((line) => /^webserver=/.test(line)), out.stdout);
 });
 
 test("preflight refuses --dns when another program holds port 53, and lets a PowerDNS an earlier run installed keep it", () => {
@@ -189,6 +191,39 @@ test("the API key is sent only while pdns_server alone listens on the API port",
   assert.match(squat.stderr, /so the key was not sent/);
   const own = sh(probe, { ss: ssBy(":", pdnsApi) });
   assert.equal(own.stdout, "CURL-RAN\nANSWERED\n");
+});
+
+// semanage as a stand-in that keeps its local ports in a file, as
+// `semanage port -l -C` prints them, and records what it was asked.
+const semanage = [
+  "semanage() {",
+  '  printf "%s\\n" "$*" >> "$CASE/semanage-args"',
+  '  case "$2" in',
+  '    -l) [ ! -f "$CASE/ports" ] || { printf "SELinux Port Type              Proto    Port Number\\n\\n"; cat "$CASE/ports"; } ;;',
+  '    -a) [ -z "${REFUSE:-}" ] || { echo "ValueError: Port tcp/18053 already defined" >&2; return 1; }; printf "%s              tcp      %s\\n" "$4" "$7" > "$CASE/ports" ;;',
+  "  esac",
+  "}; ",
+].join("\n");
+const labelled = 'echo "restart=$PDNS_RESTART changes=${#CHANGES[@]}"; ';
+
+test("under SELinux the API's port gets the type PowerDNS may listen on, once, and a running PowerDNS restarts for it", () => {
+  const out = sh(`${semanage}selinuxenabled() { :; }; label_pdns_port; ${labelled}PDNS_RESTART=no; label_pdns_port; ${labelled}grep -c -- "-a -t" "$CASE/semanage-args"; cat "$CASE/ports"`);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^restart=yes changes=1$[^]*^restart=no changes=1$/m);
+  assert.match(out.stdout, /^1\ntransproxy_port_t +tcp +18053$/m, "added once, and only once");
+  // A line that only holds the digits, or the other protocol, is not this port.
+  const other = sh(`${semanage}selinuxenabled() { :; }; printf 'transproxy_port_t tcp 1805, 118053\\ntransproxy_port_t udp 18053\\n' > "$CASE/ports"; label_pdns_port; ${labelled}`);
+  assert.match(other.stdout, /^restart=yes changes=1$/m);
+});
+
+test("without SELinux no port is labelled, and a refused label stops the installer with what to do", () => {
+  const off = sh(`${semanage}selinuxenabled() { return 1; }; label_pdns_port; ${labelled}ls "$CASE"`);
+  assert.equal(off.stdout, "restart=no changes=0\n");
+  const refused = sh(`${semanage}REFUSE=1; selinuxenabled() { :; }; label_pdns_port; echo GOES-ON`);
+  assert.equal(refused.status, 1);
+  assert.doesNotMatch(refused.stdout, /GOES-ON/);
+  assert.match(refused.stderr, /SELinux did not take TCP port 18053/);
+  assert.match(refused.stderr, /semanage port -d -p tcp 18053/);
 });
 
 // step_pdns_key on a copy of the installer whose key paths are in the

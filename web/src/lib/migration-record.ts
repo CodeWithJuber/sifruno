@@ -102,15 +102,16 @@ export function parseMigration(v: unknown): MigrationRecord | null | undefined {
 }
 
 // What the cutover step says about https once the DNS records point here:
-// the copied certificate and its date, or why there is none yet.
+// the copied certificate and its date, or why there is none. The server's
+// why also says what https does meanwhile.
 export function certificateNote(m: Pick<MigrationRecord, "certificate">, locale?: string): string {
-  const follows = "Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server. Until then the website uses http.";
+  const follows = "Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server.";
   const c = m.certificate;
   if (c?.copied) {
     const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(c.not_after));
     return `The website already answers https on this server, with the certificate copied from the old server, valid until ${date}. Once these records point here, the panel replaces it with a Let's Encrypt certificate before it runs out.`;
   }
-  return c?.why ? `${c.why} ${follows}` : follows;
+  return c?.why ? `${c.why} ${follows}` : `${follows} Until then the website uses http.`;
 }
 
 // The line a person adds to their computer's hosts file to see the copy

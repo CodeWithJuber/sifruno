@@ -30,7 +30,7 @@ test("the certificate step's outcome is read, and the cutover says when https co
 
   const refused = record.parseMigration(migration({ certificate: { copied: false, why: "The old server's certificate was not copied. It expired on 2026-10-01." } }));
   assert.equal(record.certificateNote(refused, "en-GB"),
-    "The old server's certificate was not copied. It expired on 2026-10-01. Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server. Until then the website uses http.");
+    "The old server's certificate was not copied. It expired on 2026-10-01. Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server.");
 
   // A move from before the step has no outcome: the general words.
   const older = record.parseMigration(migration());

@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -32,7 +33,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-disable [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -74,6 +75,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	processes := command.Int("processes", 0, "Process limit of the account; with --memory-mib and --cpu-percent, or none to keep the limits (plan)")
 	memoryMiB := command.Int("memory-mib", 0, "Memory limit of the account in MiB (plan)")
 	cpuPercent := command.Int("cpu-percent", 0, "CPU limit of the account, 100 is one CPU (plan)")
+	serial := command.Uint("serial", 0, "The zone serial the change was made against (dns-set, dns-disable)")
+	recordName := command.String("name", "", "Record name inside the zone, @ for the domain itself (dns-set)")
+	recordType := command.String("type", "", "Record type (dns-set)")
+	recordTTL := command.Uint("ttl", 0, "Record TTL in seconds, 0 for the default (dns-set)")
+	address := command.String("address", "", "Public IPv4 address the zone points at (dns-enable)")
+	var nameservers, values multiFlag
+	command.Var(&nameservers, "ns", "Name server of the zone (dns-enable); give two")
+	command.Var(&values, "value", "Record value (dns-set); repeat for several, omit all to remove the set")
 	php := command.String("php", "8.3", "PHP version for the site (web)")
 	quota := command.Int("quota-mib", 0, "Disk quota in MiB (web)")
 	title := command.String("title", "", "Site title (wordpress)")
@@ -178,6 +187,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 			result, err = tools.SiteUsage(ctx, *id)
 		case "usage-all":
 			result, err = tools.UsageAll(ctx)
+		}
+	case "dns-show", "dns-enable", "dns-set", "dns-disable":
+		zones, ok := service.(hostaccounts.DNSService)
+		if !ok {
+			fmt.Fprintln(stderr, "this client has no DNS surface")
+			return 1
+		}
+		if *serial > math.MaxUint32 || *recordTTL > math.MaxUint32 {
+			fmt.Fprintln(stderr, "a serial and a TTL are 32-bit numbers")
+			return 2
+		}
+		switch global.Arg(0) {
+		case "dns-show":
+			result, err = zones.DNSZone(ctx, *id)
+		case "dns-enable":
+			result, err = zones.EnableDNS(ctx, *id, hostaccounts.EnableDNSInput{ExpectedRevision: *revision, Nameservers: nameservers, Address: *address}, *actor)
+		case "dns-set":
+			result, err = zones.SetDNSRecords(ctx, *id, hostaccounts.DNSRecordsInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial), Name: *recordName, Type: *recordType, TTL: uint32(*recordTTL), Values: values}, *actor)
+		case "dns-disable":
+			result, err = zones.DisableDNS(ctx, *id, hostaccounts.DisableDNSInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial)}, *actor)
 		}
 	case "public-html":
 		folders, ok := service.(hostaccounts.SiteFolderService)

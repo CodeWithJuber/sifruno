@@ -727,6 +727,26 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrDNSSetTooLarge
 		case "dns_off":
 			return ErrDNSOff
+		case "email_off":
+			return ErrEmailOff
+		case "email_not_hosted":
+			return ErrEmailNotHosted
+		case "email_domain_taken":
+			return ErrEmailDomainTaken
+		case "mailbox_taken":
+			return ErrMailboxTaken
+		case "mailbox_not_found":
+			return ErrMailboxNotFound
+		case "mailbox_limit":
+			return ErrMailboxLimit
+		case "email_allowance":
+			return ErrEmailAllowance
+		case "mailbox_password_weak":
+			return ErrMailboxPasswordWeak
+		case "email_hosted":
+			return ErrEmailHosted
+		case "email_unchecked":
+			return ErrEmailUnchecked
 		case "delete_stopped":
 			return ErrDeleteStopped
 		case "not_found":

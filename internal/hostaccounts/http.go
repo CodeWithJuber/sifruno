@@ -1007,6 +1007,26 @@ func answerBackup(w http.ResponseWriter, result any, err error) {
 func writeError(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
+	case errors.Is(err, ErrEmailOff):
+		code, status = "email_off", 409
+	case errors.Is(err, ErrEmailNotHosted):
+		code, status = "email_not_hosted", 409
+	case errors.Is(err, ErrEmailDomainTaken):
+		code, status = "email_domain_taken", 409
+	case errors.Is(err, ErrMailboxTaken):
+		code, status = "mailbox_taken", 409
+	case errors.Is(err, ErrMailboxNotFound):
+		code, status = "mailbox_not_found", 404
+	case errors.Is(err, ErrMailboxLimit):
+		code, status = "mailbox_limit", 409
+	case errors.Is(err, ErrEmailAllowance):
+		code, status = "email_allowance", 409
+	case errors.Is(err, ErrMailboxPasswordWeak):
+		code, status = "mailbox_password_weak", 422
+	case errors.Is(err, ErrEmailHosted):
+		code, status = "email_hosted", 409
+	case errors.Is(err, ErrEmailUnchecked):
+		code, status = "email_unchecked", 503
 	case errors.Is(err, ErrDNSSetTooLarge):
 		code, status = "dns_set_too_large", 422
 	case errors.Is(err, ErrInvalid):

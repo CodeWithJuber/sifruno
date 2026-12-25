@@ -22,7 +22,7 @@ const hosted = {
   ...off, hosted: true, serial: 2026122001,
   record_sets: [
     { name: "@", type: "A", ttl: 3600, values: ["203.0.113.10"] },
-    { name: "@", type: "NS", ttl: 3600, values: ["ns1.host.test.", "ns2.host.test."] },
+    { name: "@", type: "NS", ttl: 3600, values: ["ns1.host.test", "ns2.host.test"] },
     { name: "@", type: "SOA", ttl: 3600, values: ["ns1.host.test. hostmaster.example.com. 2026122001 10800 3600 604800 3600"] },
     { name: "www", type: "A", ttl: 3600, values: ["203.0.113.10"] },
   ],
@@ -79,6 +79,26 @@ test("an answer the panel does not expect is refused whole", () => {
     "three name servers": { ...off, nameservers: ["a.test", "b.test", "c.test"] },
   };
   for (const [why, answer] of Object.entries(bad)) assert.equal(api.parseWebsiteDns(answer), undefined, why);
+});
+
+test("the registrar's name servers are the zone's own, and an admin is told when the panel's differ", () => {
+  const made = { ...hosted, record_sets: hosted.record_sets.map((s) => (s.type === "NS" ? { ...s, values: ["ns1.old.test", "ns2.old.test"] } : s)) };
+  const zone = api.parseWebsiteDns(made);
+  assert.deepEqual(api.zoneNameservers(zone), ["ns1.old.test", "ns2.old.test"]);
+  assert.deepEqual(api.nameserverRepair(zone), { other: true, noAddress: [] });
+  // The same two, in either order, are the same.
+  assert.equal(api.nameserverRepair(api.parseWebsiteDns({ ...hosted, nameservers: ["ns2.host.test", "ns1.host.test"] })), undefined);
+  // A panel with no name servers of its own has nothing to change it to.
+  assert.equal(api.nameserverRepair(api.parseWebsiteDns({ ...made, nameservers: [], ready: false, not_ready: "Set them." })), undefined);
+  assert.equal(api.nameserverRepair(api.parseWebsiteDns(off)), undefined);
+  // Name servers inside the zone need an address there.
+  const inside = { ...hosted, nameservers: ["ns1.example.com", "ns2.example.com"], record_sets: [
+    { name: "@", type: "NS", ttl: 3600, values: ["ns1.example.com", "ns2.example.com"] }, { name: "ns1", type: "A", ttl: 3600, values: ["203.0.113.10"] },
+  ] };
+  assert.deepEqual(api.nameserverRepair(api.parseWebsiteDns(inside)), { other: false, noAddress: ["ns2.example.com"] });
+  // The page shows the zone's own, never the panel's options.
+  const page = readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8");
+  assert.match(page, /At the domain's registrar, set its name servers to:<\/span>\s*<ul[^>]*>\{zoneNameservers\(zone\)\.map/);
 });
 
 test("a record is checked before it is sent", () => {
@@ -156,6 +176,10 @@ test("a change sends the session's CSRF token, the revision and the serial", asy
   const enabled = server([200, session], [200, hosted]);
   await api.enableDns(api.parseWebsiteDns(off));
   assert.deepEqual(JSON.parse(enabled[1].init.body), { expected_revision: 7 });
+  const repaired = server([200, session], [200, next]);
+  await api.repairNameservers(zone);
+  assert.equal(repaired[1].url, `/api/v1/websites/sites/${id}/dns/nameservers`);
+  assert.deepEqual(JSON.parse(repaired[1].init.body), { expected_revision: 7, expected_serial: 2026122001 });
   const disabled = server([200, session], [200, off]);
   await api.disableDns(zone);
   assert.deepEqual(JSON.parse(disabled[1].init.body), { expected_revision: 7, expected_serial: 2026122001 });

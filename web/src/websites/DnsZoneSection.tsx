@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { canEdit, checkName, checkTtl, checkValues, defaultTtl, displayName, editableTypes, eventWords, relativeName } from "@/lib/website-dns-api";
+import { canEdit, checkName, checkTtl, checkValues, defaultTtl, displayName, editableTypes, eventWords, nameserverRepair, relativeName, zoneNameservers } from "@/lib/website-dns-api";
 import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
 import { dayLabel } from "@/lib/websites-api";
 import { BusyButton } from "./busy-button";
@@ -67,6 +67,8 @@ export function DnsZoneSection({ accountId, live }: { accountId: string; live: b
     {zone.available && !zone.hosted && <NotHosted zone={zone} live={live} busy={d.busy === "enable"} onEnable={() => void d.enable().then(back)} />}
     {zone.hosted && <>
       <Nameservers zone={zone} />
+      <NameserverRepair zone={zone} busy={d.busy === "nameservers"} disabled={Boolean(d.busy)} onRepair={() => { d.reset(); void d.repair().then(back); }} />
+      {d.failed("nameservers") && <ProblemAlert problem={d.failed("nameservers")!} testId="dns-nameservers-problem" />}
       <RecordList zone={zone} live={live} busy={Boolean(d.busy)} onEdit={(set) => { d.reset(); setEditing(set); }} onRemove={(set) => { d.reset(); setRemoving(set); }} />
       {live && <div><Button variant="ghost" className="text-destructive" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setTurningOff(true); }} data-testid="open-disable-dns">Turn off DNS hosting</Button></div>}
     </>}
@@ -118,11 +120,30 @@ function NotHosted({ zone, live, busy, onEnable }: { zone: WebsiteDns; live: boo
   </div>;
 }
 
+// The zone's own name servers, not the panel's options: a zone keeps the
+// ones it was made with, and the registrar must name those.
 function Nameservers({ zone }: { zone: WebsiteDns }) {
   return <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm" data-testid="dns-nameservers">
     <span className="text-foreground">At the domain's registrar, set its name servers to:</span>
-    <ul role="list" className="font-mono" translate="no">{zone.nameservers.map((ns) => <li key={ns} className="wrap-anywhere">{ns}</li>)}</ul>
+    <ul role="list" className="font-mono" translate="no">{zoneNameservers(zone).map((ns) => <li key={ns} className="wrap-anywhere">{ns}</li>)}</ul>
     <span className="text-muted-foreground">Until then, this zone is not what visitors see.</span>
+  </div>;
+}
+
+// For an admin, when the zone and the panel's options name different name
+// servers, or one inside the zone has no address: what is wrong, and one
+// button that rewrites only those records.
+function NameserverRepair({ zone, busy, disabled, onRepair }: { zone: WebsiteDns; busy: boolean; disabled: boolean; onRepair: () => void }) {
+  const wrong = nameserverRepair(zone);
+  if (!wrong) return null;
+  const names = <span translate="no" className="font-mono wrap-anywhere">{zone.nameservers.join(" and ")}</span>;
+  return <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid="dns-nameservers-differ">
+    {wrong.other
+      ? <p className="text-foreground">This zone was made with other name servers than this panel has now: {names}. Change the zone only when both names already lead to this server, then set them at the domain's registrar.</p>
+      : <p className="text-foreground"><span translate="no" className="font-mono wrap-anywhere">{wrong.noAddress.join(" and ")}</span> {wrong.noAddress.length === 1 ? "is a name in this zone with no address" : "are names in this zone with no address"}, so nobody can look this domain up. Adding it points {wrong.noAddress.length === 1 ? "the name" : "both names"} at <span translate="no" className="font-mono">{zone.address}</span>.</p>}
+    <p className="text-muted-foreground">Only the zone's name servers change. Every other record stays as it is.</p>
+    {!zone.ready && <p className="text-foreground" data-testid="dns-repair-not-ready">{zone.not_ready}</p>}
+    <div><BusyButton variant="outline" busy={busy} busyLabel="Changing…" disabled={!zone.ready || disabled} onClick={onRepair} data-testid="repair-nameservers">{wrong.other ? "Use this panel's name servers" : "Add the missing address"}</BusyButton></div>
   </div>;
 }
 

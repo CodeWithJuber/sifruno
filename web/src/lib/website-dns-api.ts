@@ -1,5 +1,5 @@
 // Client for a website's DNS zone on its Domains and SSL tab:
-// GET /api/v1/websites/sites/{account_id}/dns and its three changes
+// GET /api/v1/websites/sites/{account_id}/dns and its four changes
 // (internal/api/website_dns.go), which reach PowerDNS through the root
 // broker. The name servers and the address a new zone uses are the panel's
 // own; a change names the zone serial the page showed, so two edits never
@@ -206,6 +206,23 @@ export function checkValues(type: DnsRecordType, input: string): { values: strin
   return { values: sent };
 }
 
+// The name servers the zone itself names (its NS set): what the domain's
+// registrar must be set to, whatever the panel's own options say now.
+export const zoneNameservers = (zone: Pick<WebsiteDns, "record_sets">): string[] => zone.record_sets.find((s) => s.name === "@" && s.type === "NS")?.values ?? [];
+
+// What the panel's two name servers would put right in a hosted zone: other
+// is true when the zone names other ones, and noAddress are the panel's
+// names inside the zone that have no address record there, so that nobody
+// can look them up. undefined when nothing is wrong or the panel has none.
+export function nameserverRepair(zone: Pick<WebsiteDns, "hosted" | "domain" | "record_sets" | "nameservers">): { other: boolean; noAddress: string[] } | undefined {
+  if (!zone.hosted || zone.nameservers.length !== 2) return undefined;
+  const own = zoneNameservers(zone);
+  const other = own.length !== 2 || !zone.nameservers.every((ns) => own.includes(ns));
+  const inside = (ns: string) => ns === zone.domain || ns.endsWith(`.${zone.domain}`);
+  const noAddress = zone.nameservers.filter((ns) => inside(ns) && !zone.record_sets.some((s) => s.type === "A" && s.name === relativeName(ns, zone.domain)));
+  return other || noAddress.length > 0 ? { other, noAddress } : undefined;
+}
+
 export const canEdit = (set: Pick<DnsRecordSet, "type">) => (editableTypes as string[]).includes(set.type);
 export const displayName = (name: string, domain: string) => (name === "@" ? domain : `${name}.${domain}`);
 
@@ -223,12 +240,13 @@ export function eventWords(e: DnsEvent): string {
 
 // ---- Errors -------------------------------------------------------------------
 
-export type Operation = "read" | "enable" | "save" | "remove" | "disable";
+export type Operation = "read" | "enable" | "save" | "remove" | "nameservers" | "disable";
 export const whatFailed: Record<Operation, string> = {
   read: "This website's DNS zone could not be loaded.",
   enable: "DNS hosting was not turned on.",
   save: "The record was not saved.",
   remove: "The record was not removed.",
+  nameservers: "The zone's name servers were not changed.",
   disable: "DNS hosting was not turned off.",
 };
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
@@ -346,7 +364,7 @@ async function csrfToken(operation: Operation, signal?: AbortSignal): Promise<st
   return value.csrf_token;
 }
 
-async function change(operation: Operation, zone: WebsiteDns, action: "enable" | "records" | "disable", body: Record<string, unknown>, signal?: AbortSignal): Promise<WebsiteDns> {
+async function change(operation: Operation, zone: WebsiteDns, action: "enable" | "records" | "nameservers" | "disable", body: Record<string, unknown>, signal?: AbortSignal): Promise<WebsiteDns> {
   if (!validAccountId(zone.account_id)) throw notAWebsite(operation);
   const csrf = await csrfToken(operation, signal);
   const url = `/api/v1/websites/sites/${zone.account_id}/dns/${action}`;
@@ -358,6 +376,7 @@ async function change(operation: Operation, zone: WebsiteDns, action: "enable" |
 
 export const enableDns = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("enable", zone, "enable", {}, options.signal);
 export const disableDns = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("disable", zone, "disable", { expected_serial: zone.serial }, options.signal);
+export const repairNameservers = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("nameservers", zone, "nameservers", { expected_serial: zone.serial }, options.signal);
 export const saveRecords = (zone: WebsiteDns, name: string, type: DnsRecordType, ttl: number, values: string[], options: { signal?: AbortSignal } = {}) =>
   change("save", zone, "records", { expected_serial: zone.serial, name: relativeName(name, zone.domain), type, ttl, values }, options.signal);
 export const removeRecords = (zone: WebsiteDns, set: Pick<DnsRecordSet, "name" | "type">, options: { signal?: AbortSignal } = {}) =>

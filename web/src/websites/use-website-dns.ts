@@ -1,12 +1,12 @@
-import { disableDns, enableDns, getWebsiteDns, removeRecords, saveRecords } from "@/lib/website-dns-api";
+import { disableDns, enableDns, getWebsiteDns, removeRecords, repairNameservers, saveRecords } from "@/lib/website-dns-api";
 import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
 import { useAnnouncer, useChange, useRead } from "./state";
 
-// A website's DNS zone on its Domains and SSL tab: one read, and the four
+// A website's DNS zone on its Domains and SSL tab: one read, and the five
 // changes, each answering with the zone as it is now, which becomes the
 // section's read.
 
-export type DnsChange = "enable" | "disable" | "save" | `remove:${string}`;
+export type DnsChange = "enable" | "disable" | "nameservers" | "save" | `remove:${string}`;
 export const removeKey = (set: Pick<DnsRecordSet, "name" | "type">) => `remove:${set.type} ${set.name}` as const;
 
 export function useWebsiteDns(accountId: string) {
@@ -22,6 +22,7 @@ export function useWebsiteDns(accountId: string) {
     zone, problem: read.problem, loading: read.loading, reload: read.retry, announcement, ...change,
     enable: () => apply("enable", "DNS hosting was not turned on.", (z) => enableDns(z), "DNS hosting is on. Set the domain's name servers at its registrar next."),
     disable: () => apply("disable", "DNS hosting was not turned off.", (z) => disableDns(z), "DNS hosting is off. This server no longer answers for the domain."),
+    repair: () => apply("nameservers", "The zone's name servers were not changed.", (z) => repairNameservers(z), "The zone has its name servers. Check that the domain's registrar names the same two."),
     save: (name: string, type: DnsRecordType, ttl: number, values: string[]) =>
       apply("save", "The record was not saved.", (z) => saveRecords(z, name, type, ttl, values), `Saved the ${type} record.`),
     remove: (set: DnsRecordSet) => apply(removeKey(set), "The record was not removed.", (z) => removeRecords(z, set), `Removed the ${set.type} record.`),

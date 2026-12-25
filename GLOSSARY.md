@@ -120,6 +120,10 @@ _Avoid_: archive restore, rollback
 Restoring a **Backup** into a throwaway place, never over the live **Website**, to prove the **Backup** works.
 _Avoid_: restore drill, drill
 
+**Copy of the server's settings**:
+The panel's own records (customers, sign-ins, settings) and its account records, copied to **Backup storage** each night so a new **Server** can be set up from them. It holds no **Website**.
+_Avoid_: server backup, state copy, server snapshot
+
 ## Signing in
 
 **Access key**:

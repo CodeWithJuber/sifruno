@@ -1860,6 +1860,10 @@ rebuilt server never pushes the lost one's out. The repository password and
 the SSH key are not in it: the password is what opens the copy, so the admin
 keeps it somewhere else.
 
+The folder holds only what the broker put there, so restic's own count of the
+files and bytes it stored must equal it: a copy that lacks a file has failed,
+because nobody looks into one before the day it is needed.
+
 A copy comes back by hand, with both services stopped (docs/installation.md,
 "Rebuild on a new server"). `hostbroker --list-server-copies --state DIR`
 lists the copies in the storage that state folder is set up with and which
@@ -1936,6 +1940,12 @@ Limits for now:
 - `restic forget` keeps the last 7 daily and 4 weekly snapshots of a
   deleted site, or of one from another server, until they are removed by
   hand.
+- The server copy goes to the same storage as the websites' backups, so
+  whoever can delete there deletes both, and one password opens both.
+- A server copy comes back by hand and brings back the panel's state only.
+  The broker's is there to look something up: websites are made again and
+  restored from their own backups. PowerDNS's zones and its key, mail and
+  the rest of `/etc` are in no copy.
 - A website restored into another account keeps what its files and database
   say about the old one: a web address or a home path that has changed is
   not rewritten, and other database users of the old account are not made.

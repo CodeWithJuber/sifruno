@@ -246,7 +246,7 @@ With sudo, keep the SSH connection's details for the check above: `sudo --preser
 
 Before replacing an installed release, the installer checks free space and briefly stops the panel and broker so neither writes during the copy. Schedule a quiet period. It keeps the last three complete copies in `/var/lib/sifruno-rollback/`, named by UTC date and time. The store and each copy are root-only (0700). They contain private keys and account records. Keep them private.
 
-Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup.** Websites, homes, databases, mail and backups are not copied. Going back does not undo package upgrades, host configuration or changes to Linux users.
+Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup**, and it is lost with the server: see [Rebuild on a new server](#rebuild-on-a-new-server) for the copy that is not. Websites, homes, databases, mail and backups are not copied. Going back does not undo package upgrades, host configuration or changes to Linux users.
 
 Wait for the update to finish. As root, list the copies, replace `NAME` with the exact name from the first column, preview, then run:
 
@@ -264,6 +264,69 @@ If an interrupted update left the UI folder missing, rollback still saves the su
 **Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, open its link and finish the setup before going back to a release without that command: while a reset is pending, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
+
+### Rebuild on a new server
+
+Do this when the old server is lost. It needs backup storage that the old server was set up with (**Server > Backups**) and three things you keep somewhere else: the storage's address and folder, a way to add an SSH key there, and **the backup password**. Without the password nothing in the storage can be read, by you or by anyone else. The panel shows it once, when storage is set up, and asks you to save it; it is in no copy.
+
+Each night, before the websites, the panel copies the server's own settings to the same storage. **Server > Backups > This server's own settings** shows the last copy, its size and why one failed, and **Copy now** makes one. A failed copy is also among the alerts. Old copies are removed by the same rule as website backups: 7 daily and 4 weekly are kept, for each server by itself.
+
+| What | How it comes back |
+|---|---|
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, the alert address, the activity log, hosting plans | From the copy, in step 4 |
+| Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
+| Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
+| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys and cron jobs | By hand. `accounts.json` in the copy lists them |
+
+**Not brought back:** DNS zones and the PowerDNS key, mail, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
+
+**The old broker state cannot be put into service on a new server.** Each hosting account's record names the exact folders of its home on the old disk, and the broker refuses an account whose folders are not those. The copy holds that state (`broker/`) so that you can look something up. Do not copy it into `/var/lib/sifruno-broker`.
+
+Run the commands as root, on the new server:
+
+1. [Install](#install) Sifruno, with the options the old server had. If you do not have them, install with the ones you know: `install-options` in the copy lists them, and you can run the installer again with them after step 4.
+
+2. Sign in with the new server's access key. Open **Server > Backups** and choose **Open old backups**. Add the key it shows on the storage server, then give the storage's address, its folder and the saved password. The panel checks the password with the storage before it saves anything. From now on this server's own backups go there too, beside the old ones.
+
+3. Stop both services, list the copies and fetch the lost server's newest. Replace `ID` with the 64 characters at the start of its line, the one that ends in `another server`:
+
+   ```bash
+   systemctl stop sifruno sifruno-broker
+   cd /usr/local/lib/sifruno
+   bin/hostbroker --list-server-copies --state /var/lib/sifruno-broker
+   bin/hostbroker --fetch-server-copy ID --to /root/old-server --state /var/lib/sifruno-broker
+   ```
+
+   The folder must not exist yet. It holds private keys and password hashes: only root can read it, and it should not leave the server.
+
+4. Put the old panel's records in place of the new ones, and start the services. The new ones are kept in `/root/new-server-state`:
+
+   ```bash
+   mkdir -m 0700 /root/new-server-state
+   cd /var/lib/sifpanel/state
+   for name in operator host-contact alerts activity packages.json; do
+     tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
+     [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
+     runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar
+   done
+   systemctl start sifruno-broker sifruno
+   ```
+
+   If the old server had websites under **Static sites (old)**, add `sites trail` after `packages.json`, always both. Take nothing else from the file: the rest names hosting accounts and databases that are not on this server.
+
+   Sign in as you did on the old server. The new server's access key no longer works. If the panel does not start, `journalctl -u sifruno` says why; move the folder it names back from `/root/new-server-state`.
+
+5. Make each website again with **New website**, with its old address and the same kind: WordPress for a WordPress website, so that it has a database for the backup's to go into. For a PHP website that had databases, make them on its Databases tab, with the same names after the user name. `less /root/old-server/accounts.json` shows each website's address, plan, limits and the rest of the table above. It does not list databases: a restore that lacks one says which before it changes anything.
+
+6. On **Server > Backups**, choose **Find old websites**, then **Restore** beside each one. The backup's files and databases replace the new website's, and a WordPress website's settings file is pointed at its new database. For another PHP website, put the new database's name, user and password into the website's own settings. If you gave the website another address, change it inside WordPress afterwards.
+
+7. On **Customers**, use **Change websites** in each customer's menu to give them their websites again.
+
+8. Point DNS at the new server. When the websites answer, choose **Copy now** on **Server > Backups**, then remove what is left:
+
+   ```bash
+   rm -rI -- /root/old-server /root/new-server-state
+   ```
 
 ### Uninstall Sifruno and keep the data
 

@@ -757,7 +757,7 @@ Not run: a real domain delegated to the server, a query from another machine, an
 
 Run 2026-12-25 with `scripts/devvm/proof.sh temporary-https` on the same VM (OpenLiteSpeed 1.9.6, SELinux enforcing). A website without a certificate did not answer on https; after the broker's temporary-https operation it did, with its own page and the listener's self-signed certificate, which a client that checks certificates refused. Plain http went on answering, a second website stayed without https, and suspend, resume and an added domain followed. A certificate of its own then took over and http began to redirect. Deleting the website removed its vhost folder, logs and cache and left the other website's alone; with a file of the operator's in the log folder, the folder stayed with that file and the broker's log named it. 30 checks passed, none failed: [transcript.txt](temporary-https-vm/transcript.txt). Two runs before it failed one check each because the script read the certificate's state under a wrong name; the script was corrected, the broker was not changed.
 
-Not run: a real move that ends on temporary https, and a proxy such as Cloudflare in front of it.
+Not run here: a move that ends on temporary https (one from the cPanel stand-in did, in the certificate run below), and a proxy such as Cloudflare in front of it.
 
 ## Website backups and restore, on the dev VM
 
@@ -778,5 +778,13 @@ Run 2026-12-25 with `scripts/devvm/proof.sh panel-screens` on the same VM: Chrom
 Earlier runs stopped on mistakes of the script's own, which were corrected. They also showed that Activity called a deleted website only "a deleted website"; the panel was changed to name it.
 
 The websites, the first customer login, the deletes and turning DNS hosting off went through the panel's API, not its forms. Not run: a browser other than Chromium, a right-to-left language, the first set-up of the backup storage with its password (an earlier proof had left storage set up), and a panel behind https.
+
+## A moved website keeps its certificate from a slow server, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh migrate-cpanel cert` on the same VM, against the cPanel stand-in in Podman (not cPanel) with a certificate authority made for the run. An earlier run that day found a bug: reading the old server and installing its certificate shared one limit of 45 seconds, so on this slow VM the certificate was read but not installed. Installing now has its own limit. In this run a WordPress website moved over SSH and another with the WHM login, and each copy served the old website's own certificate at once; the key was only in the broker's certificate path. A third website's certificate had expired: it was not copied, the move finished, and the copy answered https with the temporary certificate while plain http went on without a redirect. All three comparisons found no difference: the WordPress website's 10 pages and 10 closed addresses matched. 96 checks passed, none failed: [transcript.txt](migrate-cert-vm/transcript.txt).
+
+The run before it had one page fail: the copy's home page did not answer within the comparison's 20 seconds. The panel kept cutover locked, but the script accepted the red line as if it were a note. Measured afterwards on the idle VM, that page took about 9 seconds. The script now presses Compare again, as the panel says to, and accepts no difference; this run did not need it, so pressing it after a slow page was not shown.
+
+Not run: a real cPanel or WHM server, a public certificate authority, and the DNS change after a move.
 
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

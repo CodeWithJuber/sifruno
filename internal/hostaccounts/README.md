@@ -1341,8 +1341,10 @@ the old home page redirects http to https, it follows that to the copy,
 whose https pages then all fail; the result says why, and the pages have
 to be checked by hand and the red lines accepted.
 
-`scripts/devvm/proof.sh temporary-https` shows this on a server; a move
-that ends on temporary https has not run on one yet.
+`scripts/devvm/proof.sh temporary-https` shows this on a server, and
+`proof.sh migrate-cpanel cert` a move from the cPanel stand-in that ends on
+temporary https because the old certificate expired. A move from a real
+cPanel server has not ended that way yet.
 
 ## WordPress
 

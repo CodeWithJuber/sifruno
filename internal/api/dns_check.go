@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/hostaccounts"
 )
 
 // "Check now" on a website's Domains and SSL tab: what DNS says right now
@@ -23,15 +24,19 @@ import (
 // www.<domain> when that is one of the website's own domains, as the card
 // lists them (recordNames in web/src/lib/dns-help.ts). Each name is asked
 // for its A and AAAA records with this server's resolver, all within a few
-// seconds. So that nobody can make the server hammer DNS, a website has one
+// seconds. While this server hosts the domain's zone, the check also asks
+// which name servers the domain has, and compares them with the zone's own,
+// so the page can say whether the registrar points here yet. So that nobody can make the server hammer DNS, a website has one
 // check at a time and a few seconds between checks, and the server runs a
 // few checks at once in all; a check asked for too soon gets 429 with
 // Retry-After.
 
-// DNSLookup asks DNS for a name's addresses: *net.Resolver's LookupNetIP,
-// with network "ip4" (A records) or "ip6" (AAAA records).
+// DNSLookup asks DNS for a name's addresses and name servers: *net.Resolver's
+// LookupNetIP, with network "ip4" (A records) or "ip6" (AAAA records), and
+// its LookupNS (NS records).
 type DNSLookup interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+	LookupNS(ctx context.Context, name string) ([]*net.NS, error)
 }
 
 var (
@@ -52,8 +57,8 @@ var (
 	dnsCheckNow = time.Now
 )
 
-// dnsCheckAddresses is the most addresses an answer lists for one name;
-// the state is decided on all of them.
+// dnsCheckAddresses is the most addresses an answer lists for one name, and
+// the most name servers for a domain; the state is decided on all of them.
 const dnsCheckAddresses = 16
 
 // The states of a name, and why one could not be checked.
@@ -73,7 +78,21 @@ const (
 type WebsiteDNSCheck struct {
 	CheckedAt string           `json:"checked_at" doc:"When this server finished looking the names up, RFC 3339 in UTC."`
 	PointTo   WebsitePointTo   `json:"point_to" doc:"The address the names were compared with: this server's public address and its record type, as the website's read gives it."`
-	Names     []WebsiteDNSName `json:"names" doc:"One entry per name the website's Main domain card lists: its domain, then www.<domain> when that is one of the website's own domains. No other name is ever looked up."`
+	Names     []WebsiteDNSName `json:"names" doc:"One entry per name the website's Main domain card lists: its domain, then www.<domain> when that is one of the website's own domains. Apart from name_servers, no other name is ever looked up."`
+	// The page shows this under the zone, so an answer without it changes
+	// nothing else on the page.
+	NameServers *WebsiteDNSNameServers `json:"name_servers,omitempty" doc:"The name servers DNS gives for the domain, compared with those of the zone this server hosts for it. Absent when this server hosts no zone for the domain, or could not read the zone in the check's few seconds."`
+}
+
+// WebsiteDNSNameServers is what DNS said about a hosted zone's domain: which
+// name servers it has, and whether the zone's own lead to this server.
+type WebsiteDNSNameServers struct {
+	State     string           `json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked" doc:"points_here: the domain has exactly the zone's name servers. partly_here: it has some of them and others, or not all of them. points_elsewhere: it has none of them. no_record: DNS gives no name server for the domain. not_checked: the lookup did not answer in time or failed; problem says which. This is what this server's resolver sees, and it may hold an answer from before a change at the registrar."`
+	Expected  []string         `json:"expected" doc:"The hosted zone's own name servers, which the domain's registrar must name, at most 16."`
+	Found     []string         `json:"found" doc:"The domain's name servers as this server's resolver gave them, lowercase, without the final dot, sorted, at most 16."`
+	Addresses []WebsiteDNSName `json:"addresses" doc:"One entry per expected name server: where its own A record leads, compared with point_to. A name server that does not lead to this server cannot answer from this zone. Empty when point_to is not an IPv4 address."`
+	Problem   string           `json:"problem,omitempty" enum:"timeout,failed" doc:"With not_checked only, as for a name."`
+	Technical string           `json:"technical,omitempty" doc:"With not_checked only, as for a name."`
 }
 
 // WebsiteDNSName is one name's answer.
@@ -158,7 +177,7 @@ func registerDNSCheck(a huma.API, o Options) {
 	limits := &dnsCheckLimiter{running: map[string]bool{}, next: map[string]time.Time{}}
 	lookup := dnsLookup
 	huma.Register(a, huma.Operation{OperationID: "check-website-dns", Method: http.MethodGet, Path: "/api/v1/websites/sites/{account_id}/dns-check", SkipValidateParams: true,
-		Summary: "What DNS says now about a website's domain and its www"},
+		Summary: "What DNS says now about a website's domain, its www and, while its zone is hosted here, its name servers"},
 		func(ctx context.Context, in *websiteInput) (*websiteDNSCheckOutput, error) {
 			site, _, err := findWebsite(ctx, o, in.AccountID)
 			if err != nil {
@@ -178,9 +197,88 @@ func registerDNSCheck(a huma.API, o Options) {
 			defer func() { limits.done(site.AccountID, dnsCheckNow()) }()
 			checkCtx, cancel := context.WithTimeout(ctx, dnsCheckLimit)
 			defer cancel()
-			names := checkDNSNames(checkCtx, lookup, dnsCheckNames(site), *pointTo, mayNameOthers(ctx))
-			return &websiteDNSCheckOutput{Body: WebsiteDNSCheck{CheckedAt: dnsCheckNow().UTC().Format(time.RFC3339), PointTo: *pointTo, Names: names}}, nil
+			admin := mayNameOthers(ctx)
+			var servers *WebsiteDNSNameServers
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				if expected := zoneNameServers(checkCtx, o, site.AccountID); len(expected) > 0 {
+					servers = checkNameServers(checkCtx, lookup, site.Domain, expected, *pointTo, admin)
+				}
+			})
+			names := checkDNSNames(checkCtx, lookup, dnsCheckNames(site), []string{"A", "AAAA"}, *pointTo, admin)
+			wg.Wait()
+			return &websiteDNSCheckOutput{Body: WebsiteDNSCheck{CheckedAt: dnsCheckNow().UTC().Format(time.RFC3339), PointTo: *pointTo, Names: names, NameServers: servers}}, nil
 		})
+}
+
+// zoneNameServers are the name servers of the zone this server hosts for the
+// website, as the zone itself names them: the panel's options may have
+// changed since it was made. None when it hosts no zone, or when the account
+// service or PowerDNS did not say within the check's time: the check of the
+// website's addresses stands without them.
+func zoneNameServers(ctx context.Context, o Options, accountID string) []string {
+	service, ok := o.Accounts.(hostaccounts.DNSService)
+	if !ok {
+		return nil
+	}
+	zone, err := service.DNSZone(ctx, accountID)
+	if err != nil || !zone.Hosted {
+		return nil
+	}
+	for _, set := range zone.RecordSets {
+		if set.Name == "@" && set.Type == "NS" {
+			names := dnsNameServerNames(set.Values)
+			return names[:min(len(names), dnsCheckAddresses)]
+		}
+	}
+	return nil
+}
+
+// dnsNameServerNames puts name servers in one form, to compare and to show:
+// lowercase, without the final dot, sorted, each once.
+func dnsNameServerNames(names []string) []string {
+	out := []string{}
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSuffix(n, ".")); n != "" {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// checkNameServers asks which name servers the domain has, and where each
+// expected one's own A record leads, all at once. LookupNS may give names
+// beside an error (one it could not read): they are listed, and the state
+// stays not_checked.
+func checkNameServers(ctx context.Context, lookup DNSLookup, domain string, expected []string, pointTo WebsitePointTo, admin bool) *WebsiteDNSNameServers {
+	out := &WebsiteDNSNameServers{Expected: expected, Addresses: []WebsiteDNSName{}}
+	var wg sync.WaitGroup
+	if pointTo.Type == "A" {
+		wg.Go(func() { out.Addresses = checkDNSNames(ctx, lookup, expected, []string{"A"}, pointTo, admin) })
+	}
+	records, err := lookup.LookupNS(ctx, domain+".")
+	wg.Wait()
+	names := make([]string, 0, len(records))
+	for _, r := range records {
+		names = append(names, r.Host)
+	}
+	found := dnsNameServerNames(names)
+	out.Found = found[:min(len(found), dnsCheckAddresses)]
+	ours := func(n string) bool { return slices.Contains(expected, n) }
+	switch why := dnsProblem(err); {
+	case why != "":
+		out.State, out.Problem, out.Technical = dnsNotChecked, why, "NS record: "+dnsErrorText(err, admin)
+	case len(found) == 0:
+		out.State = dnsNoRecord
+	case slices.Equal(found, expected):
+		out.State = dnsPointsHere
+	case slices.ContainsFunc(found, ours):
+		out.State = dnsPartlyHere
+	default:
+		out.State = dnsPointsElsewhere
+	}
+	return out
 }
 
 // dnsCheckNames are the names the Main domain's card lists: the domain, and
@@ -199,19 +297,21 @@ type dnsAnswer struct {
 	err   error
 }
 
-// checkDNSNames asks for each name's A and AAAA records at once, and says
-// what each name's answers mean against this server's address. A name is
-// asked as rooted (a final dot), so the resolver's search domains are
-// never added to it. admin: the answer may name the resolver.
-func checkDNSNames(ctx context.Context, lookup DNSLookup, names []string, pointTo WebsitePointTo, admin bool) []WebsiteDNSName {
-	networks, kinds := []string{"ip4", "ip6"}, []string{"A", "AAAA"}
+// dnsNetworks is LookupNetIP's word for each record type.
+var dnsNetworks = map[string]string{"A": "ip4", "AAAA": "ip6"}
+
+// checkDNSNames asks for each name's records of the kinds given (A, AAAA)
+// at once, and says what each name's answers mean against this server's
+// address. A name is asked as rooted (a final dot), so the resolver's search
+// domains are never added to it. admin: the answer may name the resolver.
+func checkDNSNames(ctx context.Context, lookup DNSLookup, names, kinds []string, pointTo WebsitePointTo, admin bool) []WebsiteDNSName {
 	answers := make([][]dnsAnswer, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
-		answers[i] = make([]dnsAnswer, len(networks))
-		for j, network := range networks {
+		answers[i] = make([]dnsAnswer, len(kinds))
+		for j, kind := range kinds {
 			wg.Go(func() {
-				addrs, err := lookup.LookupNetIP(ctx, network, name+".")
+				addrs, err := lookup.LookupNetIP(ctx, dnsNetworks[kind], name+".")
 				answers[i][j] = dnsAnswer{addrs: addrs, err: err}
 			})
 		}
@@ -262,7 +362,7 @@ func checkDNSNames(ctx context.Context, lookup DNSLookup, names []string, pointT
 
 // dnsProblem says why a lookup gave no answer to go on: "" for an answer
 // (records, or none: NXDOMAIN and a name without that record type are the
-// same to the card), timeout, or failed.
+// same to the page), timeout, or failed.
 func dnsProblem(err error) string {
 	var dnsErr *net.DNSError
 	switch {

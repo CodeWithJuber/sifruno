@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
 )
 
@@ -27,8 +28,8 @@ func init() {
 	dnsLookup = &fakeDNS{refuse: true}
 }
 
-// fakeDNS answers lookups from a table, keyed "ip4 example.com.", and
-// records each one asked. A name not in the table does not exist. While
+// fakeDNS answers lookups from a table, keyed "ip4 example.com." or, for
+// name servers, "ns example.com.", and records each one asked. A name not in the table does not exist. While
 // block is set, every lookup waits for it to close, or gives up when the
 // check's time is up, as Go's resolver does.
 type fakeDNS struct {
@@ -40,43 +41,59 @@ type fakeDNS struct {
 	refuse  bool
 }
 
+// names are an NS answer's, given beside err as LookupNS may.
 type fakeAnswer struct {
 	addrs []string
+	names []string
 	err   error
 }
 
 const testResolver = "192.0.2.53:53"
 
-func (f *fakeDNS) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+func (f *fakeDNS) answer(ctx context.Context, kind, host string) (fakeAnswer, error) {
 	f.mu.Lock()
-	f.asked = append(f.asked, network+" "+host)
-	answer, known := f.answers[network+" "+host]
+	f.asked = append(f.asked, kind+" "+host)
+	answer, known := f.answers[kind+" "+host]
 	block, started, refuse := f.block, f.started, f.refuse
 	f.mu.Unlock()
 	if refuse {
-		return nil, errors.New("tests do not ask the network")
+		return fakeAnswer{}, errors.New("tests do not ask the network")
 	}
 	if started != nil {
-		started <- network + " " + host
+		started <- kind + " " + host
 	}
 	if block != nil {
 		select {
 		case <-block:
 		case <-ctx.Done():
-			return nil, &net.DNSError{Err: "i/o timeout", Name: host, Server: testResolver, IsTimeout: true}
+			return fakeAnswer{}, &net.DNSError{Err: "i/o timeout", Name: host, Server: testResolver, IsTimeout: true}
 		}
 	}
 	if !known {
-		return nil, &net.DNSError{Err: "no such host", Name: host, Server: testResolver, IsNotFound: true}
+		return fakeAnswer{}, &net.DNSError{Err: "no such host", Name: host, Server: testResolver, IsNotFound: true}
 	}
-	if answer.err != nil {
-		return nil, answer.err
+	return answer, answer.err
+}
+
+func (f *fakeDNS) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	answer, err := f.answer(ctx, network, host)
+	if err != nil {
+		return nil, err
 	}
 	var out []netip.Addr
 	for _, a := range answer.addrs {
 		out = append(out, netip.MustParseAddr(a))
 	}
 	return out, nil
+}
+
+func (f *fakeDNS) LookupNS(ctx context.Context, name string) ([]*net.NS, error) {
+	answer, err := f.answer(ctx, "ns", name)
+	var out []*net.NS
+	for _, n := range answer.names {
+		out = append(out, &net.NS{Host: n})
+	}
+	return out, err
 }
 
 func (f *fakeDNS) set(answers map[string]fakeAnswer) {
@@ -111,10 +128,9 @@ func (c *testClock) add(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// dnsCheckFixture is domainsFixtureAt with the test's resolver and clock,
-// and the databases fake for a partly deleted website: example.com (the
-// first website) and other.example, with --dns-ip address.
-func dnsCheckFixture(t *testing.T, address string) (siteFixture, *domainsBroker, *sitesDatabases, *fakeDNS, *testClock, Website, Website) {
+// fakeLookups puts the test's resolver and clock in place of the server's,
+// until the test ends.
+func fakeLookups(t *testing.T) (*fakeDNS, *testClock) {
 	t.Helper()
 	dns := &fakeDNS{answers: map[string]fakeAnswer{}}
 	clock := &testClock{now: time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)}
@@ -123,6 +139,15 @@ func dnsCheckFixture(t *testing.T, address string) (siteFixture, *domainsBroker,
 		dnsLookup, dnsCheckNow, dnsCheckLimit, dnsCheckInterval, dnsCheckRunning = oldLookup, oldNow, oldLimit, oldInterval, oldRunning
 	})
 	dnsLookup, dnsCheckNow = dns, clock.read
+	return dns, clock
+}
+
+// dnsCheckFixture is domainsFixtureAt with the test's resolver and clock,
+// and the databases fake for a partly deleted website: example.com (the
+// first website) and other.example, with --dns-ip address.
+func dnsCheckFixture(t *testing.T, address string) (siteFixture, *domainsBroker, *sitesDatabases, *fakeDNS, *testClock, Website, Website) {
+	t.Helper()
+	dns, clock := fakeLookups(t)
 	f, runner, broker, databases, site := actionsFixture(t)
 	other := makeSite(t, runner, "other.example", "8.3")
 	d := &domainsBroker{sitesBroker: broker}
@@ -144,7 +169,11 @@ func decodeDNSCheck(t *testing.T, w *httptest.ResponseRecorder) WebsiteDNSCheck 
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &raw) != nil {
 		t.Fatalf("dns check %d: %s", w.Code, w.Body.String())
 	}
-	if keys := slices.Sorted(maps.Keys(withoutSchema(raw))); !slices.Equal(keys, []string{"checked_at", "names", "point_to"}) {
+	want := []string{"checked_at", "names", "point_to"}
+	if raw["name_servers"] != nil {
+		want = []string{"checked_at", "name_servers", "names", "point_to"}
+	}
+	if keys := slices.Sorted(maps.Keys(withoutSchema(raw))); !slices.Equal(keys, want) {
 		t.Fatalf("dns check keys %v", keys)
 	}
 	var names []map[string]json.RawMessage
@@ -486,6 +515,130 @@ func TestDNSCheckForACustomer(t *testing.T) {
 	// No session, no check.
 	if w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, nil, ""); w.Code != 401 {
 		t.Fatalf("no session: %d", w.Code)
+	}
+}
+
+// zoneCheckFixture is a server that hosts example.com's zone, which names
+// ns1 and ns2 of host.test, with the test's resolver and clock.
+func zoneCheckFixture(t *testing.T) (siteFixture, *dnsBroker, *fakeDNS, *testClock, Website) {
+	t.Helper()
+	dns, clock := fakeLookups(t)
+	f, runner, broker, _, site := actionsFixture(t)
+	b := &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Hosted: true, Serial: 7, Domain: "example.com", RecordSets: []hostaccounts.DNSRecordSet{
+		{Name: "@", Type: "A", TTL: 3600, Values: []string{"203.0.113.10"}},
+		{Name: "@", Type: "NS", TTL: 3600, Values: []string{"ns2.host.test", "NS1.host.test"}},
+		{Name: "sub", Type: "NS", TTL: 3600, Values: []string{"ns9.example.net"}},
+	}}}
+	// The panel's own options name others: only the zone's count.
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", DNSNameservers: []string{"ns1.new.test", "ns2.new.test"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	return f, b, dns, clock, site
+}
+
+// While the zone is hosted here, the check says whether the domain has the
+// zone's own name servers, and whether each of those leads to this server.
+func TestDNSCheckSaysWhetherTheRegistrarPointsHere(t *testing.T) {
+	f, _, dns, clock, site := zoneCheckFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	here := fakeAnswer{addrs: []string{"203.0.113.10"}}
+	base := map[string]fakeAnswer{"ip4 example.com.": here, "ip4 ns1.host.test.": here, "ip4 ns2.host.test.": here}
+	expected := []string{"ns1.host.test", "ns2.host.test"}
+	both := []WebsiteDNSName{{Name: "ns1.host.test", State: "points_here", Addresses: []string{"203.0.113.10"}}, {Name: "ns2.host.test", State: "points_here", Addresses: []string{"203.0.113.10"}}}
+	twenty, sixteen := []string{}, []string{}
+	for i := range 20 {
+		twenty = append(twenty, fmt.Sprintf("n%02d.old.example.", 19-i))
+		if i < 16 {
+			sixteen = append(sixteen, fmt.Sprintf("n%02d.old.example", i))
+		}
+	}
+	for _, c := range []struct {
+		name string
+		more map[string]fakeAnswer
+		want WebsiteDNSNameServers
+	}{
+		{"exactly the zone's, in any order and case", map[string]fakeAnswer{"ns example.com.": {names: []string{"NS2.Host.Test.", "ns1.host.test."}}},
+			WebsiteDNSNameServers{State: "points_here", Found: expected, Addresses: both}},
+		{"one of them and another", map[string]fakeAnswer{"ns example.com.": {names: []string{"ns1.host.test.", "ns1.old.example."}}},
+			WebsiteDNSNameServers{State: "partly_here", Found: []string{"ns1.host.test", "ns1.old.example"}, Addresses: both}},
+		{"one of them only", map[string]fakeAnswer{"ns example.com.": {names: []string{"ns2.host.test."}}},
+			WebsiteDNSNameServers{State: "partly_here", Found: []string{"ns2.host.test"}, Addresses: both}},
+		{"others, the list cut at 16", map[string]fakeAnswer{"ns example.com.": {names: append(twenty, "n00.old.example.")}},
+			WebsiteDNSNameServers{State: "points_elsewhere", Found: sixteen, Addresses: both}},
+		{"none", nil, WebsiteDNSNameServers{State: "no_record", Found: []string{}, Addresses: both}},
+		{"a timeout", map[string]fakeAnswer{"ns example.com.": {err: &net.DNSError{Err: "i/o timeout", Name: "example.com.", Server: testResolver, IsTimeout: true}}},
+			WebsiteDNSNameServers{State: "not_checked", Found: []string{}, Addresses: both, Problem: "timeout", Technical: "NS record: lookup example.com. on 192.0.2.53:53: i/o timeout"}},
+		{"names beside one that cannot be read", map[string]fakeAnswer{"ns example.com.": {names: []string{"ns1.host.test.", "ns2.host.test."}, err: &net.DNSError{Err: "DNS response contained records which contain invalid names", Name: "example.com."}}},
+			WebsiteDNSNameServers{State: "not_checked", Found: expected, Addresses: both, Problem: "failed", Technical: "NS record: lookup example.com.: DNS response contained records which contain invalid names"}},
+		{"name servers that do not lead here", map[string]fakeAnswer{"ns example.com.": {names: []string{"ns1.host.test.", "ns2.host.test."}}, "ip4 ns1.host.test.": {addrs: []string{"198.51.100.7"}}, "ip4 ns2.host.test.": {err: notFound}},
+			WebsiteDNSNameServers{State: "points_here", Found: expected, Addresses: []WebsiteDNSName{{Name: "ns1.host.test", State: "points_elsewhere", Addresses: []string{"198.51.100.7"}}, {Name: "ns2.host.test", State: "no_record", Addresses: []string{}}}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answers := maps.Clone(base)
+			maps.Copy(answers, c.more)
+			dns.set(answers)
+			clock.add(time.Minute)
+			got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
+			c.want.Expected = expected
+			if got.NameServers == nil || !reflect.DeepEqual(*got.NameServers, c.want) {
+				t.Fatalf("name servers\n got %+v\nwant %+v", got.NameServers, c.want)
+			}
+			if len(got.Names) != 1 || got.Names[0].State != "points_here" {
+				t.Fatalf("names %+v", got.Names)
+			}
+			// The domain's name servers and the zone's own names, nothing else.
+			if asked := dns.lookups(); !slices.Equal(asked, []string{"ip4 example.com.", "ip4 ns1.host.test.", "ip4 ns2.host.test.", "ip6 example.com.", "ns example.com."}) {
+				t.Fatalf("asked %q", asked)
+			}
+		})
+	}
+}
+
+// Without a zone here, or when nobody says in time whether there is one, no
+// name server is asked for and the rest of the check stands.
+func TestDNSCheckSkipsNameServersWithoutAZoneHere(t *testing.T) {
+	f, b, dns, clock, site := zoneCheckFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	hosted := b.zone
+	for name, arrange := range map[string]func(){
+		"not hosted":        func() { b.zone.Hosted, b.zone.RecordSets = false, nil },
+		"no DNS here":       func() { b.zone = hostaccounts.DNSZone{Domain: "example.com"} },
+		"no answer":         func() { b.err = hostaccounts.ErrUnavailable },
+		"no NS in the zone": func() { b.zone.RecordSets = hosted.RecordSets[:1] },
+	} {
+		b.zone, b.err = hosted, nil
+		arrange()
+		dns.set(map[string]fakeAnswer{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}})
+		clock.add(time.Minute)
+		got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
+		if got.NameServers != nil || len(got.Names) != 1 || got.Names[0].State != "points_here" {
+			t.Fatalf("%s: %+v", name, got)
+		}
+		if asked := dns.lookups(); !slices.Equal(asked, []string{"ip4 example.com.", "ip6 example.com."}) {
+			t.Fatalf("%s asked %q", name, asked)
+		}
+	}
+}
+
+// The name servers share the check's time: a resolver that does not answer
+// ends it within the limit, and a customer is not told which resolver.
+func TestDNSCheckOfNameServersEndsInAFewSecondsForACustomer(t *testing.T) {
+	f, _, dns, _, site := zoneCheckFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "bakery", loopback(f), site.AccountID)
+	dnsCheckLimit = 300 * time.Millisecond
+	dns.mu.Lock()
+	dns.block = make(chan struct{}) // never answers
+	dns.mu.Unlock()
+	start := time.Now()
+	w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, "")
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("the check took %v", took)
+	}
+	got := decodeDNSCheck(t, w).NameServers
+	if got == nil || got.State != "not_checked" || got.Problem != "timeout" || got.Technical != "NS record: lookup example.com.: i/o timeout" || len(got.Addresses) != 2 || got.Addresses[0].State != "not_checked" {
+		t.Fatalf("%+v", got)
+	}
+	if strings.Contains(w.Body.String(), "192.0.2.53") {
+		t.Fatalf("a customer reads the resolver: %s", w.Body.String())
 	}
 }
 

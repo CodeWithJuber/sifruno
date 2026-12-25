@@ -305,6 +305,7 @@ func OpenStore(dir string) (*Store, error) {
 			return nil, err
 		}
 	}
+	s.sweepZonesLocked()
 	return s, nil
 }
 
@@ -465,8 +466,12 @@ func (s *Store) putLocked(j Job) error {
 	if !replaced {
 		s.jobs = append(s.jobs, j)
 	}
-	s.trimLocked()
-	return s.writeLocked()
+	dropped := s.trimLocked()
+	err := s.writeLocked()
+	if dropped || j.State == StateFailed {
+		s.sweepZonesLocked()
+	}
+	return err
 }
 
 // trimLocked drops the oldest jobs past the limits and reports whether it
@@ -518,7 +523,9 @@ func (s *Store) markRemoved(accountID, at string) error {
 		return nil
 	}
 	s.trimLocked()
-	return s.writeLocked()
+	err := s.writeLocked()
+	s.sweepZonesLocked()
+	return err
 }
 
 // markDeleting records, before the account service is asked to delete the
@@ -590,8 +597,7 @@ func (s *Store) List(limit int) []Job {
 	return out
 }
 
-// writeLocked replaces the file atomically: a private temporary file in the
-// same directory, synced, renamed over the old one, then the directory synced.
+// writeLocked saves the jobs.
 func (s *Store) writeLocked() error {
 	jobs := s.jobs
 	if jobs == nil {
@@ -608,14 +614,21 @@ func (s *Store) writeLocked() error {
 	if err = securestate.CheckPath(path); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.dir, "."+storeFile+".tmp-")
+	return replaceFile(path, append(raw, '\n'))
+}
+
+// replaceFile replaces a file atomically: a private temporary file in the
+// same directory, synced, renamed over the old one, then the directory synced.
+func replaceFile(path string, raw []byte) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-")
 	if err != nil {
 		return err
 	}
 	name := f.Name()
 	err = f.Chmod(storeFileMode)
 	if err == nil {
-		_, err = f.Write(append(raw, '\n'))
+		_, err = f.Write(raw)
 	}
 	if err == nil {
 		err = f.Sync()
@@ -630,7 +643,7 @@ func (s *Store) writeLocked() error {
 		_ = os.Remove(name)
 		return err
 	}
-	syncDir(s.dir)
+	syncDir(dir)
 	return nil
 }
 

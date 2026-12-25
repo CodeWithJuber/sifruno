@@ -44,8 +44,12 @@ func cpanelSite(plan hostaccounts.MigrationPlan, source, php string, exact bool)
 		s.Skip("rule", r, "")
 	}
 	// The broker's plan says itself what else does not move: what a
-	// backup file holds, and links the move leaves out.
+	// backup file holds, and links the move leaves out. What it says as
+	// information only, the DNS zone it keeps, the source step says itself.
 	for _, item := range plan.NotCarried {
+		if item.Part == "info" {
+			continue
+		}
 		s.Skip(item.Part, item.Text, item.Where)
 	}
 	return s

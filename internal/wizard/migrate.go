@@ -22,7 +22,8 @@ import (
 // name. The broker does every root step; this job orders them, undoes what
 // it made when a step fails, compares the copy with the old site, and holds
 // the cutover gate. Mail and DNS stay where they are: cutover here means the
-// site is marked ready and the panel names the DNS records to change.
+// site is marked ready and the panel names the DNS records to change. The
+// old DNS zone's text is kept for a person to import from later (zone.go).
 
 // KindMigration is a website moved from another server.
 const KindMigration = "migration"
@@ -736,7 +737,7 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	if len(plan.Converted) > 0 {
 		converted = fmt.Sprintf(" %d .htaccess rule(s) are converted into the web server's config: %s.", len(plan.Converted), folderPaths(plan.Converted))
 	}
-	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), %s, .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), phpOfMove(plan.PHPSource, want, exact, php), converted), nil
+	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), %s, .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), phpOfMove(plan.PHPSource, want, exact, php), converted+j.keepZone(ctx)), nil
 }
 
 // phpOfMove says which PHP the old site runs and which the copy runs, for

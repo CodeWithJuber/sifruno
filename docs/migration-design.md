@@ -692,8 +692,13 @@ website's Domains and SSL page, once this server hosts the domain's DNS
   with a field it does not know. It is deleted with the website, with the
   job, and when the move fails. The broker keeps no copy.
 - **When it cannot be had** (an older server, the DNS role off, a zone past
-  the bound), the move goes on. A note says why and what to do, and keeps
-  the cutover gate closed until someone accepts it, as every note does.
+  the bound or empty), the move goes on. A note says why and what to do, and
+  keeps the cutover gate closed until someone accepts it, as every note does.
+- **When a backup file holds none for the domain**, nothing went wrong:
+  cPanel's `pkgacct` leaves zones out when asked to (`--skipdnszones`), and
+  Sifruno's own export has none. The page says so under "What will not move,
+  or moves differently", with where to get the zone file instead, and the
+  move's first step says it too. It is no note, so the gate can open.
 - **Taking records over.** "Records from the old server" shows the kept
   text in the same preview as any zone file: what is new, there already,
   replaces something or is left out, and why. The server judges the text

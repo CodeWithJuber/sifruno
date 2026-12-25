@@ -262,8 +262,8 @@ func TestReadCPanelBackup(t *testing.T) {
 }
 
 // The main domain's zone file is kept as text, wherever it stands in the
-// archive, and one that cannot be kept never stops the read: the model says
-// why.
+// archive. One that cannot be kept never stops the read: the model says why.
+// A backup without one is an ordinary backup, so that is told, not noted.
 func TestReadKeepsTheMainDomainsZone(t *testing.T) {
 	const zone = "$TTL 14400\n@ IN SOA ns1.example.net. root.example.net. 1 2 3 4 5\nmail IN A 192.0.2.10\n"
 	account := []syntheticEntry{file("cpmove-shop/cp/shop", "DNS=example.com\n"), file("cpmove-shop/userdata/main", "main_domain: example.com\n")}
@@ -287,9 +287,10 @@ func TestReadKeepsTheMainDomainsZone(t *testing.T) {
 		{"behind the zones of many domains", append(append(many, db(zone)), account...), "", "dns: The old DNS zone's records are not kept with this move: it is larger than 256 KiB."},
 		{"with a byte that is not text", append([]syntheticEntry{db("a TXT \"\xff\"\n")}, account...), "a TXT \"\uFFFD\"\n", "info: " + cpsource.ZoneKept},
 		{"empty", append([]syntheticEntry{db(" \n")}, account...), "", "dns: The old DNS zone's records are not kept with this move: the zone file in the backup is empty."},
-		{"another domain's", append([]syntheticEntry{other}, account...), "", "dns: The old DNS zone's records are not kept with this move: the backup file has no zone file for example.com."},
-		{"a link", append([]syntheticEntry{link("cpmove-shop/dnszones/example.com.db", "/etc/shadow")}, account...), "", "dns: The old DNS zone's records are not kept with this move: the backup file has no zone file"},
-		{"none", account, "", ""},
+		{"another domain's", append([]syntheticEntry{other}, account...), "", "info: " + cpsource.ZoneNone},
+		{"a link", append([]syntheticEntry{link("cpmove-shop/dnszones/example.com.db", "/etc/shadow")}, account...), "", "info: " + cpsource.ZoneNone},
+		{"an empty folder", append([]syntheticEntry{dir("cpmove-shop/dnszones/")}, account...), "", "info: " + cpsource.ZoneNone},
+		{"no folder", account, "", "info: " + cpsource.ZoneNone},
 	} {
 		a, err := Read(context.Background(), bytes.NewReader(tarOf(t, c.entries...)), DefaultLimits(), newMemSink(t))
 		if err != nil {
@@ -300,7 +301,7 @@ func TestReadKeepsTheMainDomainsZone(t *testing.T) {
 		for _, item := range a.Site.NotCarried {
 			note += item.Part + ": " + item.Text
 		}
-		if a.Zone != c.want || !strings.HasPrefix(note, c.note) || (c.note == "") != (note == "") {
+		if a.Zone != c.want || !strings.HasPrefix(note, c.note) {
 			t.Errorf("%s: zone of %d bytes, note %q", c.name, len(a.Zone), note)
 		}
 	}

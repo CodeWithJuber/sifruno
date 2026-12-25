@@ -78,6 +78,12 @@ func ZoneText(b []byte) (string, error) {
 // ZoneKept is what a move says of a zone it keeps, before it runs.
 const ZoneKept = "The move changes no DNS record. It keeps the old DNS zone's records, to take over on the website's Domains and SSL page if this server is to host the domain's DNS."
 
+// ZoneNone is what a move from a backup file says when the file holds no zone
+// of the website's domain: pkgacct leaves zones out when asked to
+// (--skipdnszones), and Sifruno's own export has none. Nothing went wrong, so
+// it is no note, which would close the cutover gate.
+const ZoneNone = "The backup file holds no DNS zone for this domain, so there are no old records to take over later. The move changes no DNS record. If this server is to host the domain's DNS, download the zone file from the domain's DNS host and import it on the website's Domains and SSL page."
+
 // ZoneNotKept is a move's note about a zone it could not keep, and what to do
 // instead. why is a clause without a full stop.
 func ZoneNotKept(why string) string {

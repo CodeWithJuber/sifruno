@@ -13,6 +13,7 @@ import (
 	"sifruno/internal/cpsource"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/securestate"
+	"sifruno/internal/sitemodel"
 )
 
 // The old server's DNS zone of a moved website (issue #159). A move from
@@ -28,11 +29,15 @@ const (
 
 	// zoneKept ends the source step's words when the zone is kept.
 	zoneKept = " The old DNS zone's records are kept too: take over the ones you need on the website's Domains and SSL page, if this server is to host the domain's DNS."
+
+	// zoneNone ends them when the backup file never held one.
+	zoneNone = " The backup file holds no DNS zone for this domain."
 )
 
 // keepZone keeps the zone the plan or WHM gave with the job, and answers
-// what the step says of it. One that could not be had or saved is a note:
-// the website moves all the same.
+// what the step says of it. One that could not be had or saved is a note,
+// but a backup file that never held one is not: the website moves all the
+// same.
 func (j *run) keepZone(ctx context.Context) string {
 	m, mr := j.job.Migration, j.migration
 	text := mr.plan.DNSZone
@@ -44,7 +49,10 @@ func (j *run) keepZone(ctx context.Context) string {
 		}
 	}
 	if text == "" {
-		return "" // the plan says why
+		if slices.ContainsFunc(mr.plan.NotCarried, func(i sitemodel.Item) bool { return i.Part == "info" && i.Text == cpsource.ZoneNone }) {
+			return zoneNone
+		}
+		return "" // a note of the plan says why
 	}
 	if err := j.runner.store.keepZone(j.job.ID, text); err != nil {
 		fmt.Fprintf(logOutput, "website job %s: saving the old DNS zone failed: %v\n", j.job.ID, err)

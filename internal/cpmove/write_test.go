@@ -10,12 +10,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/sitemodel"
 )
 
 // exportHome makes a Sifruno home on disk: public_html with a link, an
@@ -85,7 +87,9 @@ func TestExportReadsBackAsTheSameWebsite(t *testing.T) {
 			t.Fatalf("%s was exported", name)
 		}
 	}
-	if len(s.NotCarried) != 0 {
+	// An export has no DNS zone, which is told as information, and all else
+	// moves.
+	if !slices.Equal(s.NotCarried, []sitemodel.Item{{Part: "info", Text: cpsource.ZoneNone}}) {
 		t.Fatalf("an export reads back with things that do not move: %+v", s.NotCarried)
 	}
 }

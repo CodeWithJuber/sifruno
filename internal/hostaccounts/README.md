@@ -2175,8 +2175,10 @@ root step. The design, with the owner's choices recorded from Jev on
   no record from it: the panel keeps it with the move and offers its
   records later, through `SetDNSRecords` like any other import. A zone that
   cannot be had (an old server from before cPanel's function or without
-  its DNS role, a zone that is too large, a file without one) never stops
-  the plan: `dns_zone` is empty and `not_carried` says why.
+  its DNS role, a zone that is too large or empty) never stops the plan:
+  `dns_zone` is empty and a `dns` item in `not_carried` says why. A backup
+  file that never held one says so in an `info` item, which keeps no
+  cutover gate closed.
 - Tier (Jev: refuse what is not Native, 0.96; then D-0003, 0.93: build a
   fail-closed converter first). Only OpenLiteSpeed serves hosted accounts
   today. Native means rewrite rules, access rules the converter

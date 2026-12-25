@@ -93,6 +93,14 @@ func TestMoveWithoutTheOldZone(t *testing.T) {
 		t.Fatalf("not had: %s %q %q", job.State, job.Migration.Notes, job.Steps[0].Message)
 	}
 
+	// A backup file that never held one: told, and nothing to accept.
+	f = newMigrationFixture(t)
+	f.broker.plan.NotCarried = []sitemodel.Item{{Part: "info", Text: cpsource.ZoneNone}}
+	job = f.migrate(t)
+	if job.State != StateSucceeded || job.Migration.Gate != GateOpen || len(job.Migration.Notes) != 0 || !strings.HasSuffix(job.Steps[0].Message, zoneNone) || len(f.zoneFiles(t)) != 0 {
+		t.Fatalf("none in the backup: %s gate %s notes %q source %q", job.State, job.Migration.Gate, job.Migration.Notes, job.Steps[0].Message)
+	}
+
 	// The folder is a file: the zone cannot be saved.
 	f = newMigrationFixture(t)
 	f.broker.plan.DNSZone = oldZone

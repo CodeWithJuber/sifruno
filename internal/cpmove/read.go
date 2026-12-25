@@ -322,11 +322,12 @@ func (rd *reader) zone(domain string, size int64, body io.Reader) error {
 }
 
 // mainZone puts the main domain's zone file in the archive, and says in the
-// model what the move does with it.
+// model what the move does with it. A backup that never held one is told as
+// information; one the file holds and the move cannot keep is a note.
 func (rd *reader) mainZone(a *Archive, s *sitemodel.Site) {
 	data, ok := rd.zones[s.Domain]
 	if !ok {
-		s.Skip("dns", cpsource.ZoneNotKept("the backup file has no zone file for "+s.Domain), "dnszones/")
+		s.Skip("info", cpsource.ZoneNone, "")
 		return
 	}
 	text, err := "", error(cpsource.ErrZoneTooLarge)
@@ -584,9 +585,7 @@ func (rd *reader) archive() (*Archive, error) {
 			s.Skip(p.part, p.text, "")
 		}
 	}
-	if rd.present["dnszones"] {
-		rd.mainZone(a, s)
-	}
+	rd.mainZone(a, s)
 	if err := s.Check(); err != nil {
 		return nil, err
 	}

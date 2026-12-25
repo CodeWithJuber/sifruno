@@ -103,9 +103,7 @@ type dnsImporter struct {
 	old  []string // the addresses the domain has in the file, none of them here
 }
 
-// planDNSImport says of each of the file's sets what taking it would do, in
-// the file's order.
-func planDNSImport(file []zonefile.Set, facts dnsImportFacts) []WebsiteDNSImportRecord {
+func newDNSImporter(facts dnsImportFacts) *dnsImporter {
 	p := &dnsImporter{dnsImportFacts: facts}
 	if facts.keep.Address != "" {
 		p.here = append(p.here, facts.keep.Address)
@@ -113,6 +111,13 @@ func planDNSImport(file []zonefile.Set, facts dnsImportFacts) []WebsiteDNSImport
 	if set, ok := p.there("@", "A"); ok {
 		p.here = append(p.here, set.Values...)
 	}
+	return p
+}
+
+// planDNSImport says of each of the file's sets what taking it would do, in
+// the file's order.
+func planDNSImport(file []zonefile.Set, facts dnsImportFacts) []WebsiteDNSImportRecord {
+	p := newDNSImporter(facts)
 	for _, set := range file {
 		p.sets = append(p.sets, dnsImportSet{Set: set, file: set.Values})
 	}
@@ -233,22 +238,70 @@ func (p *dnsImporter) leadsHere(host string) bool {
 			return true
 		}
 		// What the zone has comes first: it stays unless someone ticks
-		// otherwise.
+		// otherwise, and its CNAME keeps any address for that name out.
 		if a, ok := p.there(name, "A"); ok {
-			return p.anyHere(a.Values)
-		}
-		if a, ok := p.find(name, "A"); ok {
 			return p.anyHere(a.Values)
 		}
 		if c, ok := p.there(name, "CNAME"); ok {
 			host = strings.ToLower(c.Values[0])
-		} else if c, ok := p.find(name, "CNAME"); ok {
-			host = c.Values[0]
-		} else {
+			continue
+		}
+		if a, ok := p.find(name, "A"); ok {
+			return p.anyHere(a.Values)
+		}
+		c, ok := p.find(name, "CNAME")
+		if !ok {
 			return false
 		}
+		host = c.Values[0]
 	}
 	return false
+}
+
+// reaches says where mail for host arrives by the zone alone: whether host
+// has an address, and whether that is this server's. A host outside the
+// domain counts as having one elsewhere.
+func (p *dnsImporter) reaches(host string) (address, here bool) {
+	for range maxCNAMEs {
+		name, ok := p.inZone(host)
+		if !ok {
+			return true, false
+		}
+		name = p.answering(name)
+		if a, ok := p.there(name, "A"); ok {
+			return true, p.website(name) || p.anyHere(a.Values)
+		}
+		if _, ok := p.there(name, "AAAA"); ok {
+			return true, p.website(name)
+		}
+		c, ok := p.there(name, "CNAME")
+		if !ok {
+			return false, false
+		}
+		host = strings.ToLower(c.Values[0])
+	}
+	return false, false
+}
+
+// answering is the name whose records the zone answers name with: its own
+// or, when nothing stands there, those of the wildcard above it.
+func (p *dnsImporter) answering(name string) string {
+	stands := func(name string) bool {
+		return slices.ContainsFunc(p.zone, func(s hostaccounts.DNSRecordSet) bool {
+			at := strings.ToLower(s.Name)
+			return at == name || strings.HasSuffix(at, "."+name)
+		})
+	}
+	up, more := name, true
+	for !stands(up) {
+		if _, up, more = strings.Cut(up, "."); !more {
+			return "*"
+		}
+		if stands("*." + up) {
+			return "*." + up
+		}
+	}
+	return name
 }
 
 func (p *dnsImporter) anyHere(values []string) bool {
@@ -318,6 +371,9 @@ func (p *dnsImporter) mailName(old []string) string {
 		return ""
 	}
 	for _, name := range []string{"mail", "oldmail"} {
+		if _, ok := p.there(name, "CNAME"); ok {
+			continue // it leads where the zone says, whatever the file has
+		}
 		if a, ok := p.there(name, "A"); ok {
 			if sameValues("A", a.Values, old) {
 				return name
@@ -330,9 +386,8 @@ func (p *dnsImporter) mailName(old []string) string {
 			}
 			continue
 		}
-		used := func(typ string) bool { _, ok := p.there(name, typ); return ok }
 		full := name + "." + p.domain
-		if used("CNAME") || p.website(name) || hostaccounts.DNSNameOfOther(name, p.domain, p.others) ||
+		if p.website(name) || hostaccounts.DNSNameOfOther(name, p.domain, p.others) ||
 			slices.ContainsFunc(p.keep.Server, func(n string) bool { return n == full || strings.HasSuffix(full, "."+n) }) {
 			continue
 		}

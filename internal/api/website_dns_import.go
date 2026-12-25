@@ -113,6 +113,10 @@ func dnsImportUnnamed(host, record string) string {
 	return "The record " + record + " sends mail to " + host + ", which would have no address in the zone, so nothing was changed. Tick the record that gives " + host + " its address too, or leave the MX record out."
 }
 
+func dnsImportMailHere(host, record string) string {
+	return "The record " + record + " sends mail to " + host + ", which would lead to this server, and it does not take the domain's mail, so nothing was changed. Tick the record that gives " + host + " the old mail server's address too, or leave the MX record out."
+}
+
 // dnsImportError says why a text was not read.
 func dnsImportError(err error, domain string) error {
 	var syntax *zonefile.SyntaxError
@@ -147,13 +151,20 @@ type dnsImporting struct {
 	answer   func(ctx context.Context, account hostaccounts.Account, z hostaccounts.DNSZone) *websiteDNSOutput
 }
 
+// dnsImportPlan is what a text would do to a website's zone, and what that
+// was judged by.
+type dnsImportPlan struct {
+	account hostaccounts.Account
+	service hostaccounts.DNSService
+	zone    hostaccounts.DNSZone
+	facts   dnsImportFacts
+	preview WebsiteDNSImportPreview
+}
+
 // plan reads the website, its zone and the text, and says what each of the
 // file's records would do.
-func (d dnsImporting) plan(ctx context.Context, id string, revision uint64, text string) (hostaccounts.Account, hostaccounts.DNSService, hostaccounts.DNSZone, WebsiteDNSImportPreview, error) {
-	var preview WebsiteDNSImportPreview
-	fail := func(err error) (hostaccounts.Account, hostaccounts.DNSService, hostaccounts.DNSZone, WebsiteDNSImportPreview, error) {
-		return hostaccounts.Account{}, nil, hostaccounts.DNSZone{}, preview, err
-	}
+func (d dnsImporting) plan(ctx context.Context, id string, revision uint64, text string) (dnsImportPlan, error) {
+	fail := func(err error) (dnsImportPlan, error) { return dnsImportPlan{}, err }
 	account, service, err := d.zoneSite(ctx, id, revision, true)
 	switch {
 	case err != nil:
@@ -191,12 +202,12 @@ func (d dnsImporting) plan(ctx context.Context, id string, revision uint64, text
 		}
 		facts.hosted, facts.mail = err == nil && e.Hosted, e.Records
 	}
-	preview = WebsiteDNSImportPreview{AccountID: account.ID, Revision: account.Revision, Domain: account.Domain, Serial: z.Serial, Records: planDNSImport(file, facts)}
+	preview := WebsiteDNSImportPreview{AccountID: account.ID, Revision: account.Revision, Domain: account.Domain, Serial: z.Serial, Records: planDNSImport(file, facts)}
 	preview.HasMX = facts.hosted || slices.ContainsFunc(z.RecordSets, func(s hostaccounts.DNSRecordSet) bool { return s.Name == "@" && s.Type == "MX" })
 	preview.TTLLimited = slices.ContainsFunc(file, func(s zonefile.Set) bool {
 		return !s.Outside && hostaccounts.DNSTypeHosted(s.Type) && hostaccounts.DNSTTL(s.TTL) != s.TTL
 	})
-	return account, service, z, preview, nil
+	return dnsImportPlan{account, service, z, facts, preview}, nil
 }
 
 // otherNames are the names inside the website's domain that other accounts
@@ -255,36 +266,31 @@ func dnsImportResult(zone []hostaccounts.DNSRecordSet, write []emailDNSSet) []ho
 	return out
 }
 
-// dnsImportNoHost is the host inside the domain that an MX record of write
-// names and that has no address in zone, "" when there is none: mail to it
-// would be lost.
-func dnsImportNoHost(domain string, zone []hostaccounts.DNSRecordSet, write []emailDNSSet) (host, record string) {
-	leads := map[string]bool{}
-	for _, s := range zone {
-		if s.Type == "A" || s.Type == "AAAA" || s.Type == "CNAME" {
-			leads[strings.ToLower(s.Name)] = true
-		}
-	}
-	answers := func(name string) bool {
-		if leads[name] || leads["*"] {
-			return true
-		}
-		for _, up, more := strings.Cut(name, "."); more; _, up, more = strings.Cut(up, ".") {
-			if leads["*."+up] {
-				return true
-			}
-		}
-		return false
-	}
+// dnsImportNoHost says why an MX record of write would lose mail in zone, ""
+// when none would: a host inside the domain has no address there, or it is
+// this server, which takes no mail for the domain, and records, the preview,
+// did not say so.
+func dnsImportNoHost(facts dnsImportFacts, zone []hostaccounts.DNSRecordSet, records []WebsiteDNSImportRecord, write []emailDNSSet) string {
+	facts.zone = zone
+	p := newDNSImporter(facts)
 	for _, w := range write {
+		if w.typ != "MX" {
+			continue
+		}
+		known := facts.hosted || slices.ContainsFunc(records, func(r WebsiteDNSImportRecord) bool {
+			return r.Name == w.name && r.Type == w.typ && r.Note == importMXHere
+		})
 		for _, v := range w.values {
 			_, host, _ := strings.Cut(v, " ")
-			if name, inside := strings.CutSuffix(strings.ToLower(host), "."+domain); w.typ == "MX" && inside && !answers(name) {
-				return host, emailSetName(domain, w)
+			switch address, here := p.reaches(strings.ToLower(host)); {
+			case !address:
+				return dnsImportUnnamed(host, emailSetName(facts.domain, w))
+			case here && !known:
+				return dnsImportMailHere(host, emailSetName(facts.domain, w))
 			}
 		}
 	}
-	return "", ""
+	return ""
 }
 
 func registerDNSImport(a huma.API, d dnsImporting) {
@@ -317,30 +323,31 @@ func registerDNSImport(a huma.API, d dnsImporting) {
 	huma.Register(a, operation("preview-website-dns-import", "/import/preview", "Preview importing a zone file into a website's DNS zone",
 		"Reads the text and says for each record set whether it is new, there already, joins or replaces what is there, or is left out and why. Changes nothing. 422 names the first line that is not a record."),
 		func(ctx context.Context, in *websiteDNSImportPreviewInput) (*websiteDNSImportPreviewOutput, error) {
-			_, _, _, preview, err := d.plan(ctx, in.AccountID, in.Body.ExpectedRevision, in.Body.Text)
+			plan, err := d.plan(ctx, in.AccountID, in.Body.ExpectedRevision, in.Body.Text)
 			if err != nil {
 				return nil, err
 			}
-			return &websiteDNSImportPreviewOutput{Body: preview}, nil
+			return &websiteDNSImportPreviewOutput{Body: plan.preview}, nil
 		})
 	huma.Register(a, operation("import-website-dns-records", "/import", "Import records from a zone file into a website's DNS zone",
-		"Reads and judges the text again, then writes the record sets named in take, one at a time, MX last. The zone's serial must still be expected_serial. 422, with nothing written, when one of them would not be offered now, the zone would be too large, or an MX record would name a host without an address. When a write fails, the answer names the records written before it. A customer's import counts as one change: it is refused with 429 and Retry-After while another runs or after 30 changes within 10 minutes."),
+		"Reads and judges the text again, then writes the record sets named in take, one at a time, MX last. The zone's serial must still be expected_serial. 422, with nothing written, when one of them would not be offered now, the zone would be too large, or an MX record would name a host without an address, or one of this server when it does not take the domain's mail and the preview did not say so. When a write fails, the answer names the records written before it. A customer's import counts as one change: it is refused with 429 and Retry-After while another runs or after 30 changes within 10 minutes."),
 		func(ctx context.Context, in *websiteDNSImportInput) (*websiteDNSOutput, error) {
 			b := in.Body
 			if b.ExpectedSerial == 0 {
 				return nil, huma.Error422UnprocessableEntity(dnsNoSerial)
 			}
-			account, service, z, preview, err := d.plan(ctx, in.AccountID, b.ExpectedRevision, b.Text)
+			plan, err := d.plan(ctx, in.AccountID, b.ExpectedRevision, b.Text)
 			if err != nil {
 				return nil, err
 			}
+			account, z := plan.account, plan.zone
 			if z.Serial != b.ExpectedSerial {
 				return nil, huma.Error409Conflict(dnsStale)
 			}
 			if len(b.Take) == 0 {
 				return nil, huma.Error422UnprocessableEntity(dnsImportNoneTaken)
 			}
-			write, ok := dnsImportTaken(preview.Records, b.Take)
+			write, ok := dnsImportTaken(plan.preview.Records, b.Take)
 			if !ok {
 				return nil, huma.Error422UnprocessableEntity(dnsImportMoved)
 			}
@@ -348,8 +355,8 @@ func registerDNSImport(a huma.API, d dnsImporting) {
 			if !hostaccounts.DNSSetsFit(after) {
 				return nil, huma.Error422UnprocessableEntity(dnsImportFull)
 			}
-			if host, record := dnsImportNoHost(account.Domain, after, write); host != "" {
-				return nil, huma.Error422UnprocessableEntity(dnsImportUnnamed(host, record))
+			if why := dnsImportNoHost(plan.facts, after, plan.preview.Records, write); why != "" {
+				return nil, huma.Error422UnprocessableEntity(why)
 			}
 			// Whose change it is comes from the session, as on the records
 			// route.
@@ -370,7 +377,7 @@ func registerDNSImport(a huma.API, d dnsImporting) {
 					input.Customer, input.PanelHosts = true, dnsPanelHosts(ownHosts(d.o), account.Domain)
 					input.Nameservers, input.Address = dnsZoneNameservers(d.o.DNSNameservers, account.Domain), dnsCustomerAddress(d.o.ServerAddress)
 				}
-				next, err := service.SetDNSRecords(work, account.ID, input, siteActor(ctx))
+				next, err := plan.service.SetDNSRecords(work, account.ID, input, siteActor(ctx))
 				if err != nil {
 					return nil, dnsWriteFailed(err, "record", account.Domain, write[:i], write[i:])
 				}

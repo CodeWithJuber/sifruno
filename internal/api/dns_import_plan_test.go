@@ -120,6 +120,14 @@ func TestDNSImportPlan(t *testing.T) {
 			"[ ] @ A left_out ; " + importWebsite, "[x] @ MX new 0 mail.example.com; " + importMX, "[x] mail A new 198.51.100.7; " + importMXName}},
 		"mail at www, beside a backup": {old + "www CNAME @\n@ MX 0 www\n@ MX 10 backup.example.net.\nmail A 198.51.100.8", newZone(), []string{
 			"[ ] @ A left_out ; " + importWebsite, "[ ] www CNAME left_out ; " + importWebsite, "[x] @ MX new 0 oldmail.example.com|10 backup.example.net; " + importMX, "[x] mail A new 198.51.100.8;", "[x] oldmail A new 198.51.100.7; " + importMXName}},
+		"mail is a CNAME of the domain here, the file has its address": {old + "mail A 198.51.100.7\n@ MX 0 @", newZone(dnsSet("mail", "CNAME", "example.com")), []string{
+			"[ ] @ A left_out ; " + importWebsite, "[ ] mail A left_out ; " + importCNAMEThere, "[x] @ MX new 0 oldmail.example.com; " + importMX, "[x] oldmail A new 198.51.100.7; " + importMXName}},
+		"the same, and the MX record names it": {old + "mail A 198.51.100.7\n@ MX 0 mail", newZone(dnsSet("mail", "CNAME", "EXAMPLE.com")), []string{
+			"[ ] @ A left_out ; " + importWebsite, "[ ] mail A left_out ; " + importCNAMEThere, "[x] @ MX new 0 oldmail.example.com; " + importMX, "[x] oldmail A new 198.51.100.7; " + importMXName}},
+		"mail is a CNAME of the domain here and in the file": {old + "mail CNAME @\n@ MX 0 @", newZone(dnsSet("mail", "CNAME", "example.com")), []string{
+			"[ ] @ A left_out ; " + importWebsite, "[ ] mail A left_out ; " + importCNAMEThere, "[x] @ MX new 0 oldmail.example.com; " + importMX, "[x] oldmail A new 198.51.100.7; " + importMXName}},
+		"mail and oldmail are both CNAMEs here": {old + "mail A 198.51.100.7\n@ MX 0 mail", newZone(dnsSet("mail", "CNAME", "example.com"), dnsSet("oldmail", "CNAME", "example.com")), []string{
+			"[ ] @ A left_out ; " + importWebsite, "[ ] mail A left_out ; " + importCNAMEThere, "[ ] @ MX new 0 mail.example.com; " + importMXHere}},
 		"the domain's old address is not in the file": {"@ MX 0 example.com.\nmail CNAME example.com.\npop CNAME mail\n@ TXT \"v=spf1 a mx ~all\"", newZone(), []string{
 			"[ ] @ MX new 0 example.com; " + importMXHere, "[ ] mail CNAME new example.com; " + importFollowsHere, "[ ] pop CNAME new mail.example.com; " + importFollowsHere, "[ ] @ TXT new v=spf1 a mx ~all; " + importSPFHere}},
 		"the file is of this server already": {"@ A 203.0.113.10\n@ MX 0 @\nmail CNAME @\n@ TXT \"v=spf1 a mx ~all\"\nwww A 203.0.113.10", newZone(), []string{

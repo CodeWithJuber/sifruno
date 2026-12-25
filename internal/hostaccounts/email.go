@@ -191,9 +191,15 @@ func validMailboxName(name string) bool {
 }
 
 // validMailboxPassword bounds a password as Stalwart does and refuses
-// characters a mail program cannot type or send.
+// characters a mail program cannot type or send. It refuses one that begins
+// with "$" or "{" too: Stalwart takes a complete hash, such as $6$... or
+// {SSHA}..., as the stored form of another password, without looking at how
+// easy it is to guess, and calls other values that begin so malformed.
 func validMailboxPassword(password string) bool {
 	if !utf8.ValidString(password) || len(password) > maxMailboxPassword || utf8.RuneCountInString(password) < minMailboxPassword {
+		return false
+	}
+	if password[0] == '$' || password[0] == '{' {
 		return false
 	}
 	return strings.IndexFunc(password, func(r rune) bool { return !unicode.IsPrint(r) }) < 0

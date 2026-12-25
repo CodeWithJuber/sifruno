@@ -123,6 +123,8 @@ export function checkPassword(password: string): string | undefined {
   if ([...password].length < 8) return "Enter at least 8 characters, or generate a password.";
   if (new TextEncoder().encode(password).length > 128) return "Use at most 128 characters (fewer with accented or non-Latin letters).";
   if (/[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u.test(password)) return "Use only characters that can be typed on a keyboard.";
+  // The mail server takes these for the start of an already scrambled password.
+  if (/^[${]/.test(password)) return "Begin the password with something other than $ or {.";
   return undefined;
 }
 

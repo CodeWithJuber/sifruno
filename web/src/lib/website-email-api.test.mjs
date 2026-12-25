@@ -60,7 +60,7 @@ test("names, passwords and sizes are checked as the broker checks them", () => {
   for (const bad of ["", ".a", "a.", "a..b", "a b", "a+b", "x".repeat(65), "info@other.test"]) assert.ok(api.checkMailboxName(bad, "example.com"), bad);
   assert.match(api.checkMailboxName("info", "example.com", on.mailboxes), /info@example\.com exists already/);
   assert.equal(api.checkPassword("correct horse"), undefined);
-  for (const bad of ["short", "x".repeat(129), "tab\there now", "non\u00a0breaking"]) assert.ok(api.checkPassword(bad), bad);
+  for (const bad of ["short", "x".repeat(129), "tab\there now", "non\u00a0breaking", "$ecret horses", "{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g="]) assert.ok(api.checkPassword(bad), bad);
   assert.deepEqual(api.checkSize("1.5", "GiB"), { mb: 1536 });
   assert.deepEqual(api.checkSize("50", "MiB"), { mb: 50 });
   for (const [value, unit] of [["49", "MiB"], ["51", "GiB"], ["", "GiB"], ["1e3", "MiB"], ["-1", "GiB"]]) assert.ok(api.checkSize(value, unit).problem, `${value} ${unit}`);

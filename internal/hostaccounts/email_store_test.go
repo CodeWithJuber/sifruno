@@ -163,6 +163,9 @@ func TestEmailRoutesTakeOnlyTheirForm(t *testing.T) {
 		"no revision":           {"POST", base + "/mailbox-delete", `{"input":{"name":"info"},"actor":"x"}`},
 		"a small allowance":     {"POST", base + "/enable", `{"input":{"expected_revision":1,"allowance_mb":1},"actor":"x"}`},
 		"a plus in a name":      {"POST", base + "/mailbox-create", `{"input":{"expected_revision":1,"name":"a+b","password":"Correct-horse-77-staple","quota_mb":50},"actor":"x"}`},
+		// Stalwart would store these as they are, as another password's hash.
+		"a $ hash for a password":  {"POST", base + "/mailbox-create", `{"input":{"expected_revision":1,"name":"info","password":"$1$saltsalt$qjXMvbEw8oaL.CzflDtaK/","quota_mb":50},"actor":"x"}`},
+		"a {} hash for a password": {"POST", base + "/mailbox-password", `{"input":{"expected_revision":1,"name":"info","password":"{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g="},"actor":"x"}`},
 	} {
 		r := httptest.NewRequest(request.method, "http://unix"+request.path, strings.NewReader(request.body))
 		r.Host = "unix"

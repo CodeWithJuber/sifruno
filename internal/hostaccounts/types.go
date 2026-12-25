@@ -133,8 +133,8 @@ type Service interface {
 	Create(context.Context, CreateInput, string) (Account, error)
 	SetState(context.Context, string, StateInput, string) (Account, error)
 	// SetPlan updates the plan name and, when given, the account's process,
-	// memory and CPU limits, which the broker applies to the account's user
-	// slice and its site's PHP (README, Resource limits).
+	// memory, CPU and disk limits, which the broker applies to the account's
+	// user slice and its site's PHP (README, Resource limits).
 	SetPlan(context.Context, string, PlanInput, string) (Account, error)
 	// Delete permanently removes the managed identity after ownership
 	// verification. There is no undo; the operation is journaled.

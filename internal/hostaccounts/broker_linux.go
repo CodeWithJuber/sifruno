@@ -260,7 +260,7 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// account's drop-in again.
 	syncing, cancelSyncing := context.WithTimeout(ctx, 2*time.Minute)
 	if s.syncLimitsAtStart(syncing) != nil {
-		fmt.Fprintln(os.Stderr, "sifruno broker: the accounts' process, memory and CPU limits could not all be written to their systemd slices at start; a plan change of an account writes its limits again")
+		fmt.Fprintln(os.Stderr, "sifruno broker: the accounts' process, memory, CPU and disk limits could not all be written to their systemd slices at start; a plan change of an account writes its limits again")
 	}
 	cancelSyncing()
 	// The panel's own names are served on port 80 for its certificate

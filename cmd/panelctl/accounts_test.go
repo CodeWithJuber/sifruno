@@ -91,6 +91,10 @@ func TestAccountsCLIResourceRequests(t *testing.T) {
 			`{"plan":"gold","expected_revision":7,"reason":"resize","limits":{"processes":32,"memory_mib":256,"cpu_percent":10}}`, 200},
 		{"maximum limits", "plan --plan gold --reason resize --processes=4096 --memory=65536 --cpu=6400", planPath,
 			`{"plan":"gold","expected_revision":7,"reason":"resize","limits":{"processes":4096,"memory_mib":65536,"cpu_percent":6400}}`, 200},
+		{"disk limits", "plan --plan gold --reason resize --processes 100 --memory 1024 --cpu 100 --io 1 --iops=1000000", planPath,
+			`{"plan":"gold","expected_revision":7,"reason":"resize","limits":{"processes":100,"memory_mib":1024,"cpu_percent":100,"io_mib_per_second":1,"iops":1000000}}`, 200},
+		{"one disk limit", "plan --plan gold --reason resize --processes 100 --memory 1024 --cpu 100 --iops 100", planPath,
+			`{"plan":"gold","expected_revision":7,"reason":"resize","limits":{"processes":100,"memory_mib":1024,"cpu_percent":100,"iops":100}}`, 200},
 		{"disk total", "disk --disk 1048576", diskPath, `{"quota_mib":1048576,"expected_revision":7}`, 200},
 		{"disk did not increase", "disk --disk 64", diskPath, `{"quota_mib":64,"expected_revision":7}`, 422},
 		{"stale revision", "disk --disk 2048", diskPath, `{"quota_mib":2048,"expected_revision":7}`, 409},
@@ -168,6 +172,9 @@ func TestAccountsCLIRejectsInvalidResourceFlagsBeforeLogin(t *testing.T) {
 		plan + "--processes 100 --memory 255 --cpu 100", plan + "--processes 100 --memory 65537 --cpu 100",
 		plan + "--processes 100 --memory 1024 --cpu 9", plan + "--processes 100 --memory 1024 --cpu 6401",
 		plan + "--processes 100 --memory 1024 --cpu 10.5", plan + "--processes 100 --memory 1024 --cpu 0x64",
+		plan + limits + " --io 0", plan + limits + " --io 10241", plan + limits + " --io 1.5", plan + limits + " --io=50MB",
+		plan + limits + " --iops 99", plan + limits + " --iops 1000001", plan + limits + " --iops=", plan + limits + " --iops 100 --iops 200",
+		plan + "--io 50", plan + "--iops 2000", plan + "--io 50 --iops 2000", disk + "--disk 2048 --iops 2000",
 		plan + limits + " --cpu=200", plan + "--disk 2048", plan + limits + " --disk 2048",
 		"plan --id " + id + " --revision 7 --reason resize " + limits,
 		"plan --id " + id + " --plan gold --reason resize " + limits,
@@ -231,7 +238,7 @@ func TestAccountsCLIResourceHelp(t *testing.T) {
 	}
 	for _, text := range []string{
 		"accounts plan --id ID --plan NAME --revision N --reason TEXT",
-		"[--processes TASKS --memory MiB --cpu PERCENT]",
+		"[--processes TASKS --memory MiB --cpu PERCENT [--io MiB] [--iops N]]",
 		"accounts disk --id ID --revision N --disk MiB",
 	} {
 		if !strings.Contains(out.String(), text) {

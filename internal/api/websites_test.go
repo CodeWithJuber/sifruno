@@ -200,15 +200,16 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 		delete(item, "usage")
 	}
 	// limits are there when the account service reports them, with exactly
-	// their three whole numbers.
+	// their whole numbers: three, or five with the disk limits.
 	if raw, ok := item["limits"]; ok {
 		var limits map[string]json.Number
 		dec := json.NewDecoder(strings.NewReader(string(raw)))
 		dec.UseNumber()
-		if dec.Decode(&limits) != nil || len(limits) != 3 {
+		if dec.Decode(&limits) != nil || len(limits) != 3 && len(limits) != 5 {
 			t.Fatalf("limits %s", raw)
 		}
-		for _, key := range []string{"processes", "memory_mib", "cpu_percent"} {
+		keys := []string{"processes", "memory_mib", "cpu_percent", "io_mib_per_second", "iops"}
+		for _, key := range keys[:len(limits)] {
 			if _, err := limits[key].Int64(); err != nil {
 				t.Fatalf("limits.%s %s", key, raw)
 			}
@@ -592,6 +593,12 @@ func TestWebsiteShowsAccountLimits(t *testing.T) {
 	var got Website
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Limits == nil || *got.Limits != (WebsiteLimits{Processes: 100, MemoryMiB: 1024, CPUPercent: 100}) {
 		t.Fatalf("decoded %+v", got)
+	}
+	// The disk limits are there when the broker reports them.
+	broker.change(limited.Result.AccountID, func(a *hostaccounts.Account) { a.Limits = hostaccounts.DefaultLimits })
+	w = websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+limited.Result.AccountID, nil, cookie, "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"limits":{"processes":100,"memory_mib":1024,"cpu_percent":100,"io_mib_per_second":50,"iops":2000}`) {
+		t.Fatalf("site with disk limits %d: %s", w.Code, w.Body.String())
 	}
 	w = websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+plain.Result.AccountID, nil, cookie, "")
 	if w.Code != 200 || strings.Contains(w.Body.String(), `"limits"`) {

@@ -92,6 +92,10 @@ type WebsiteLimits struct {
 	Processes  int `json:"processes" doc:"Processes and threads the account may run at once."`
 	MemoryMiB  int `json:"memory_mib" doc:"Memory the account may use, in MiB, file cache included."`
 	CPUPercent int `json:"cpu_percent" doc:"CPU time the account may use; 100 is one CPU."`
+	// Left out when the account service does not report them (a broker
+	// before disk limits): it would refuse a change of them.
+	IOMiBPerSecond int `json:"io_mib_per_second,omitempty" doc:"Data the account may read from a disk each second, in MiB, and as much again it may write. Left out by a server that does not limit it."`
+	IOPS           int `json:"iops,omitempty" doc:"Read operations the account may make on a disk each second, and as many write operations. Left out by a server that does not limit them."`
 }
 
 // WebsiteHTTPS says whether the account has a certificate installed, and
@@ -843,7 +847,7 @@ func websiteLimits(l hostaccounts.AccountLimits) *WebsiteLimits {
 	if l == (hostaccounts.AccountLimits{}) {
 		return nil
 	}
-	return &WebsiteLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent}
+	return &WebsiteLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent, IOMiBPerSecond: l.IOMiBPerSecond, IOPS: l.IOPS}
 }
 
 // websitesListFailed tells a broker that refuses to list (it waits for a

@@ -9,6 +9,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -336,25 +337,34 @@ func isPlanPath(p string) bool {
 	return ok && len(parts) == 2 && parts[0] != "" && parts[1] == "plan"
 }
 
-// strictLimits admits a plan change's limits only as an object of exactly
-// the three keys, spelled as the schema spells them, each once, each a
-// whole number (wholeNumber: no sign, fraction, exponent, quotes or null).
-// Their bounds are the broker's (validLimits).
+// strictLimits admits a plan change's limits only as an object of the three
+// keys it always had and, if given, the two disk limits, spelled as the
+// schema spells them, each once, each a whole number (wholeNumber: no sign,
+// fraction, exponent, quotes or null). A disk limit of 0 is refused here,
+// because it would reach the broker as left out. The other bounds are the
+// broker's (validLimits).
 func strictLimits(raw json.RawMessage) bool {
-	if operator.DecodeObject(raw, &hostaccounts.AccountLimits{}) != nil {
+	var limits hostaccounts.AccountLimits
+	if operator.DecodeObject(raw, &limits) != nil {
 		return false
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || len(fields) != 3 {
+	if json.Unmarshal(raw, &fields) != nil {
 		return false
 	}
-	for _, key := range []string{"processes", "memory_mib", "cpu_percent"} {
-		value, ok := fields[key]
-		if !ok || !wholeNumber.Match(bytes.TrimSpace(value)) {
+	for key, value := range fields {
+		if !slices.Contains([]string{"processes", "memory_mib", "cpu_percent", "io_mib_per_second", "iops"}, key) || !wholeNumber.Match(bytes.TrimSpace(value)) {
 			return false
 		}
 	}
-	return true
+	for _, key := range []string{"processes", "memory_mib", "cpu_percent"} {
+		if _, ok := fields[key]; !ok {
+			return false
+		}
+	}
+	_, bandwidth := fields["io_mib_per_second"]
+	_, operations := fields["iops"]
+	return !(bandwidth && limits.IOMiBPerSecond == 0) && !(operations && limits.IOPS == 0)
 }
 
 // isFinishDeletePath is an admin's finish of an unfinished delete.

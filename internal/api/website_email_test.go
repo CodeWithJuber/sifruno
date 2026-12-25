@@ -440,8 +440,9 @@ func TestWebsiteEmailChangesGoToTheBroker(t *testing.T) {
 	}
 }
 
-// A suspended website's email is read only, but it can be turned off, so
-// that the website can be deleted.
+// A suspended website's email is read only, but the admin can turn it off,
+// so that the website can be deleted, and can stop what goes on: a forwarder
+// and the catch-all.
 func TestWebsiteEmailOfASuspendedWebsite(t *testing.T) {
 	f, b, site := emailFixture(t)
 	cookie, csrf := websiteSignIn(t, f)
@@ -452,10 +453,29 @@ func TestWebsiteEmailOfASuspendedWebsite(t *testing.T) {
 	if got := readEmail(t, websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, "")); got.Live {
 		t.Fatalf("%+v", got)
 	}
-	for _, action := range []string{"enable", "allowance", "mailboxes", "mailboxes/password", "mailboxes/quota", "mailboxes/delete", "forwarders", "forwarders/change", "forwarders/delete", "catch-all"} {
+	for _, action := range []string{"enable", "allowance", "mailboxes", "mailboxes/password", "mailboxes/quota", "mailboxes/delete", "forwarders", "forwarders/change"} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), fmt.Sprintf(`{"expected_revision":%d}`, rev), cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), "suspended") {
 			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
 		}
+	}
+	remove, off, choose := fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"sales"}`, rev), fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":""}`, rev), fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"info"}`, rev)
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/catch-all"), choose, cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), "suspended") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	b.asked = nil
+	for action, body := range map[string]string{"forwarders/delete": remove, "catch-all": off} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), body, customer, customerCSRF); w.Code != 409 || !strings.Contains(w.Body.String(), "suspended") || len(b.asked) != 0 {
+			t.Fatalf("a customer's %s: %d %s %q", action, w.Code, w.Body.String(), b.asked)
+		}
+	}
+	for action, body := range map[string]string{"forwarders/delete": remove, "catch-all": off} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), body, cookie, csrf); w.Code != 200 {
+			t.Fatalf("the admin's %s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	if len(b.asked) != 2 {
+		t.Fatalf("%q", b.asked)
 	}
 	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, rev), cookie, csrf); w.Code != 409 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())

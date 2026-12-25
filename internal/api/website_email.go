@@ -907,17 +907,20 @@ func registerWebsiteEmail(a huma.API, o Options) {
 				return s.SetForwarder(ctx, account.ID, hostaccounts.ForwarderInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name, To: b.To}, siteActor(ctx))
 			})
 		})
-	huma.Register(a, mutation("delete-website-forwarder", "/forwarders/delete", "Delete a forwarder", "Mail to its address is refused from then on, or goes to the catch-all."+limited),
+	// A suspended website's forwarders and catch-all go on. The admin's own
+	// session may stop them; its customer changes nothing until it is resumed.
+	const suspended = " While the website is suspended, only the admin may do this."
+	huma.Register(a, mutation("delete-website-forwarder", "/forwarders/delete", "Delete a forwarder", "Mail to its address is refused from then on, or goes to the catch-all."+suspended+limited),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderDeleteBody]) (*websiteEmailOutput, error) {
 			b := in.Body
-			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+			return change(ctx, in.AccountID, b.ExpectedRevision, mayNameOthers(ctx), true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
 				return s.DeleteForwarder(ctx, account.ID, hostaccounts.DeleteForwarderInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name}, siteActor(ctx))
 			})
 		})
-	huma.Register(a, mutation("set-website-catch-all", "/catch-all", "Choose the mailbox for addresses that do not exist", "The mailbox gets all mail for addresses of the domain that are neither a mailbox nor a forwarder. An empty name turns that off, and such mail is refused."+limited),
+	huma.Register(a, mutation("set-website-catch-all", "/catch-all", "Choose the mailbox for addresses that do not exist", "The mailbox gets all mail for addresses of the domain that are neither a mailbox nor a forwarder. An empty name turns that off, and such mail is refused. While the website is suspended, only the admin may turn it off, and nobody may choose a mailbox."+limited),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteCatchAllBody]) (*websiteEmailOutput, error) {
 			b := in.Body
-			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+			return change(ctx, in.AccountID, b.ExpectedRevision, b.Name == "" && mayNameOthers(ctx), true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
 				return s.SetCatchAll(ctx, account.ID, hostaccounts.CatchAllInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name}, siteActor(ctx))
 			})
 		})

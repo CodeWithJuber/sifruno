@@ -59,11 +59,12 @@ const wizardUnavailable = "Website creation is not set up on this server"
 
 // wizardFields are each POST's keys under /api/v1/websites, exactly as the
 // contract spells them and in its order: the wizard's request, and the site
-// page's changes by action. A key is text unless it is whole or a flag.
+// page's changes by action. A key is text unless it is whole, a flag or rows.
 type wizardField struct {
 	name          string
 	whole         bool // a whole number, as a revision is
 	flag          bool // true or false, as a switch is
+	rows          bool // a list of objects that hold text only
 	optionalLimit bool // a positive integer with a default only when omitted
 }
 
@@ -307,6 +308,14 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 		if field.flag {
 			if string(v) != "true" && string(v) != "false" {
 				operator.WriteError(w, 422, "invalid_request", key+" must be true or false.")
+				return false
+			}
+			continue
+		}
+		if field.rows {
+			var rows []map[string]string
+			if v[0] != '[' || json.Unmarshal(v, &rows) != nil {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a list of objects that hold text.")
 				return false
 			}
 			continue

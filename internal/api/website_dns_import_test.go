@@ -1,0 +1,268 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"sifruno/internal/hostaccounts"
+	"sifruno/internal/zonefile"
+)
+
+const importText1 = "$TTL 14400\n@ IN SOA ns1.old.test. root.old.test. 1 2 3 4 5\n@ A 198.51.100.7\nwww CNAME @\n@ MX 0 @\nblog A 198.51.100.7\n@ TXT \"v=spf1 a mx ~all\"\n"
+
+// importFixture is a zone as enabling it makes it, on a server without a
+// mail server, whose broker writes into the fake zone.
+func importFixture(t *testing.T) (siteFixture, *emailBroker, Website) {
+	t.Helper()
+	f, b, site := emailFixture(t)
+	b.err = hostaccounts.ErrEmailOff
+	b.zone.RecordSets = newZone().zone
+	return f, b, site
+}
+
+func importBody(site Website, serial uint32, text string, take ...string) map[string]any {
+	rows := []map[string]string{}
+	for _, one := range take {
+		name, typ, _ := strings.Cut(one, " ")
+		rows = append(rows, map[string]string{"name": name, "type": typ})
+	}
+	return map[string]any{"expected_revision": site.Revision, "expected_serial": serial, "text": text, "take": rows}
+}
+
+func previewImport(t *testing.T, f siteFixture, site Website, text string, cookie *http.Cookie, csrf string) WebsiteDNSImportPreview {
+	t.Helper()
+	w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import/preview"), map[string]any{"expected_revision": site.Revision, "text": text}, cookie, csrf)
+	var got WebsiteDNSImportPreview
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	return got
+}
+
+// The preview changes nothing; the write then writes what it offered, one
+// set at a time with the serial of the write before, and MX last.
+func TestWebsiteDNSImport(t *testing.T) {
+	f, b, site := importFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	got := previewImport(t, f, site, importText1, cookie, csrf)
+	if want := strings.Join([]string{
+		"[ ] @ SOA left_out ; " + importSOA, "[ ] @ A left_out ; " + importWebsite, "[ ] www CNAME left_out ; " + importWebsite, "[x] @ MX new 0 mail.example.com; " + importMX,
+		"[x] blog A new 198.51.100.7; " + importOldServer, "[x] @ TXT new v=spf1 ip4:198.51.100.7 a mx ~all; " + importSPF, "[x] mail A new 198.51.100.7; " + importMXName,
+	}, "\n"); rowsOf(got.Records) != want {
+		t.Fatalf("%s", rowsOf(got.Records))
+	}
+	if got.Serial != 7 || got.Revision != site.Revision || got.Domain != "example.com" || got.HasMX || got.TTLLimited {
+		t.Fatalf("%+v", got)
+	}
+	if !slices.Equal(b.calls, []string{"read " + site.AccountID}) {
+		t.Fatalf("%q", b.calls)
+	}
+	b.calls = nil
+	w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(site, 7, importText1, "@ MX", "@ TXT", "mail A", "mail A"), cookie, csrf)
+	var zone WebsiteDNS
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &zone) != nil {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	set := func(serial int, rest string) string {
+		return fmt.Sprintf("set %s rev=%d serial=%d %s actor=local-operator", site.AccountID, site.Revision, serial, rest)
+	}
+	if want := []string{"read " + site.AccountID, set(7, "@ TXT ttl=14400 v=spf1 ip4:198.51.100.7 a mx ~all"), set(8, "mail A ttl=3600 198.51.100.7"), set(9, "@ MX ttl=14400 0 mail.example.com")}; !slices.Equal(b.calls, want) {
+		t.Fatalf("got %q\nwant %q", b.calls, want)
+	}
+	if zone.Serial != 10 || len(zone.RecordSets) != 7 {
+		t.Fatalf("%+v", zone)
+	}
+	// Once more: all of it is there, so nothing of it can be taken.
+	again := previewImport(t, f, site, importText1, cookie, csrf)
+	if !again.HasMX || again.Serial != 10 {
+		t.Fatalf("%+v", again)
+	}
+	for _, r := range again.Records {
+		if r.Name != "blog" && (r.Take || len(r.After) > 0) {
+			t.Errorf("%+v", r)
+		}
+	}
+}
+
+// The write judges the text itself: what the preview would not offer now is
+// refused whole, before anything is written.
+func TestWebsiteDNSImportTrustsNoPreview(t *testing.T) {
+	f, b, site := importFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	many := ""
+	var all []string
+	for i := range 500 {
+		many += fmt.Sprintf("r%d A 192.0.2.1\n", i)
+		all = append(all, fmt.Sprintf("r%d A", i))
+	}
+	for name, c := range map[string]struct {
+		body any
+		code int
+		says string
+	}{
+		"a row left out":              {importBody(site, 7, importText1, "blog A", "@ A"), 422, dnsImportMoved},
+		"a row not in the file":       {importBody(site, 7, importText1, "other A"), 422, dnsImportMoved},
+		"nothing ticked":              {importBody(site, 7, importText1), 422, dnsImportNoneTaken},
+		"mail to a name with nothing": {importBody(site, 7, importText1, "@ MX", "@ TXT"), 422, "The record MX of example.com sends mail to mail.example.com, which would have no address in the zone, so nothing was changed. Tick the record that gives mail.example.com its address too"},
+		"too much for one zone":       {importBody(site, 7, many, all...), 422, dnsImportFull},
+		"an older zone":               {importBody(site, 6, importText1, "blog A"), 409, dnsStale},
+		"no serial":                   {importBody(site, 0, importText1, "blog A"), 422, dnsNoSerial},
+		"an older website":            {map[string]any{"expected_revision": site.Revision + 1, "expected_serial": 7, "text": importText1, "take": []any{}}, 409, websiteStale},
+		"a file with an error":        {importBody(site, 7, "blog A 192.0.2.1\nnot a record", "blog A"), 422, `Line 2 of this text is not a DNS record, near "record", so nothing was read. Correct or remove that line, then try again.`},
+		"take that is no list":        {map[string]any{"expected_revision": site.Revision, "expected_serial": 7, "text": importText1, "take": "blog"}, 422, "take must be a list"},
+		"take of numbers":             {map[string]any{"expected_revision": site.Revision, "expected_serial": 7, "text": importText1, "take": []any{map[string]any{"name": 1}}}, 422, "take must be a list"},
+		"another field":               {map[string]any{"expected_revision": site.Revision, "customer": false}, 422, "a field this form does not use"},
+		"a serial too large":          {map[string]any{"expected_revision": site.Revision, "expected_serial": 1 << 33, "text": importText1, "take": []any{}}, 422, "32 bits"},
+		"a body too large":            {importBody(site, 7, strings.Repeat("x", 1<<20), "blog A"), 413, "larger than 1 MiB"},
+	} {
+		b.calls = nil
+		w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), c.body, cookie, csrf)
+		if w.Code != c.code || !strings.Contains(decodedDetail(w.Body.Bytes()), c.says) {
+			t.Errorf("%s: %d %.400s", name, w.Code, w.Body.String())
+		}
+		if slices.ContainsFunc(b.calls, func(call string) bool { return strings.HasPrefix(call, "set ") }) {
+			t.Errorf("%s: written: %q", name, b.calls)
+		}
+	}
+	// The site's own csrf and origin rules hold here as on the other routes.
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(site, 7, importText1, "blog A"), cookie, ""); w.Code != 403 {
+		t.Errorf("without a CSRF token: %d", w.Code)
+	}
+}
+
+// decodedDetail is a problem's words, or the raw answer when it has none.
+func decodedDetail(raw []byte) string {
+	var p struct{ Detail, Message string }
+	if json.Unmarshal(raw, &p) == nil && p.Detail+p.Message != "" {
+		return p.Detail + p.Message
+	}
+	return string(raw)
+}
+
+func TestWebsiteDNSImportSaysWhatIsWrongWithAText(t *testing.T) {
+	f, b, site := importFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	for text, want := range map[string]string{
+		"":                             dnsImportNoText,
+		"; only words":                 dnsImportEmpty,
+		"$GENERATE 1-9 h$ A 192.0.2.1": dnsImportDirective,
+		strings.Repeat("; 7\n", zonefile.MaxBytes/4) + ";": dnsImportTooLarge,
+		strings.Repeat("a A 192.0.2.1\n", 2001):            dnsImportTooMany,
+		"other.test. IN SOA a.test. b.test. 1 2 3 4 5":     dnsImportOtherZone("other.test", "example.com"),
+		"a A 1.2.3": dnsImportSyntax(&zonefile.SyntaxError{Line: 1, Near: "1.2.3"}),
+	} {
+		w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import/preview"), map[string]any{"expected_revision": site.Revision, "text": text}, cookie, csrf)
+		if w.Code != 422 || decodedDetail(w.Body.Bytes()) != want {
+			t.Errorf("%.30q: %d %s", text, w.Code, w.Body.String())
+		}
+	}
+	if len(b.calls) != 0 {
+		t.Errorf("%q", b.calls)
+	}
+}
+
+// A write that fails half way names what was written, where it stopped and
+// what is left.
+func TestWebsiteDNSImportStopsAndSaysWhere(t *testing.T) {
+	text := "a A 192.0.2.1\nb A 192.0.2.1\nc A 192.0.2.1\n"
+	for err, why := range map[error]string{
+		hostaccounts.ErrConflict: "the DNS zone changed meanwhile", hostaccounts.ErrDNSZoneTaken: "another website on this server uses that name", hostaccounts.ErrInvalid: "the server refused the record",
+		hostaccounts.ErrUnavailable: "the DNS server did not confirm it, so the panel cannot tell whether it was written",
+	} {
+		f, b, site := importFixture(t)
+		cookie, csrf := websiteSignIn(t, f)
+		b.setFail, b.setErr = 2, err
+		w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(site, 7, text, "a A", "b A", "c A"), cookie, csrf)
+		want := "Not every record was written. Written: A of a.example.com. Stopped at A of b.example.com: " + why + ". Not tried: A of c.example.com. Reload the page to see the records as they are now, then try again."
+		if w.Code < 409 || decodedDetail(w.Body.Bytes()) != want {
+			t.Errorf("%v: %d %s", err, w.Code, w.Body.String())
+		}
+	}
+	var sets []emailDNSSet
+	for i := range 40 {
+		sets = append(sets, emailDNSSet{name: fmt.Sprintf("r%d", i), typ: "A"})
+	}
+	if got := dnsWriteFailed(hostaccounts.ErrInvalid, "record", "example.com", sets[:20], sets[20:]).Error(); !strings.Contains(got, "A of r9.example.com and 10 more. Stopped at") || !strings.Contains(got, "A of r30.example.com and 9 more.") {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestWebsiteDNSImportNeedsALiveHostedZone(t *testing.T) {
+	f, b, site := importFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	ask := func(path string) (int, string) {
+		w := websiteRequest(f.handler, "POST", sitePath(site, path), importBody(site, 7, importText1, "blog A"), cookie, csrf)
+		if path == "dns/import/preview" {
+			w = websiteRequest(f.handler, "POST", sitePath(site, path), map[string]any{"expected_revision": site.Revision, "text": importText1}, cookie, csrf)
+		}
+		return w.Code, w.Body.String()
+	}
+	both := func(what string, code int, says string) {
+		t.Helper()
+		for _, path := range []string{"dns/import/preview", "dns/import"} {
+			if got, body := ask(path); got != code || !strings.Contains(body, says) {
+				t.Errorf("%s, %s: %d %s", what, path, got, body)
+			}
+		}
+	}
+	b.err = hostaccounts.ErrUnavailable
+	both("the mail server does not answer", 503, dnsImportNoMail)
+	b.err = hostaccounts.ErrEmailOff
+	b.zone.Hosted = false
+	both("no zone here", 409, dnsGone)
+	b.zone.Hosted, b.dnsBroker.err = true, hostaccounts.ErrDNSOff
+	both("no DNS here", 409, dnsOff)
+	b.dnsBroker.err = hostaccounts.ErrUnavailable
+	both("PowerDNS does not answer", 503, dnsNoAnswer)
+	b.dnsBroker.err = nil
+	for i := range b.sitesBroker.accounts {
+		b.sitesBroker.accounts[i].State = "suspended"
+	}
+	both("a suspended website", 409, dnsRecordsNotLive)
+}
+
+func TestWebsiteDNSImportWhereEmailIsHosted(t *testing.T) {
+	f, b, site := importFixture(t)
+	b.err = nil // emailFixture's domain with email on
+	cookie, csrf := websiteSignIn(t, f)
+	got := previewImport(t, f, site, "@ MX 5 mx.example.net.\nsel._domainkey TXT \"v=DKIM1; p=old\"", cookie, csrf)
+	if !got.HasMX || rowsOf(got.Records) != "[ ] @ MX new 5 mx.example.net; "+importMXHosted+"\n[ ] sel._domainkey TXT left_out ; "+importDKIMHosted {
+		t.Fatalf("%t %s", got.HasMX, rowsOf(got.Records))
+	}
+}
+
+func TestDNSImportNoHost(t *testing.T) {
+	zone := []hostaccounts.DNSRecordSet{dnsSet("a", "A", "192.0.2.1"), dnsSet("*.w", "A", "192.0.2.1"), dnsSet("t", "TXT", "x")}
+	for host, lost := range map[string]bool{"a.example.com": false, "A.example.com": false, "x.w.example.com": false, "y.x.w.example.com": false, "mx.example.net": false, "example.com": false,
+		"t.example.com": true, "w.example.com": true, "b.example.com": true} {
+		if got, _ := dnsImportNoHost("example.com", zone, []emailDNSSet{{"@", "MX", 300, []string{"5 " + host}}}); (got != "") != lost {
+			t.Errorf("%s: %q", host, got)
+		}
+	}
+}
+
+// The largest text, all of it in rows that need every rule, is judged fast.
+func TestDNSImportOfTheLargestFileIsQuick(t *testing.T) {
+	var text strings.Builder
+	text.WriteString("@ A 198.51.100.7\n")
+	for i := range zonefile.MaxRecords - 1 {
+		fmt.Fprintf(&text, "n%d.a.b.c CNAME @\n", i)
+	}
+	facts := newZone()
+	for i := range 495 {
+		facts.zone = append(facts.zone, dnsSet(fmt.Sprintf("z%d.a.b", i), "CNAME", "www.example.com"))
+	}
+	facts.customer, facts.keep.Server, facts.others = true, []string{"ns1.example.com", "panel.example.com"}, []string{"x.example.com"}
+	began := time.Now()
+	rows := planOf(t, text.String(), facts)
+	if took := time.Since(began); took > 3*time.Second || len(rows) != zonefile.MaxRecords {
+		t.Errorf("%d rows in %v", len(rows), took)
+	} else {
+		t.Logf("%d rows in %v", len(rows), took)
+	}
+}

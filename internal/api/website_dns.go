@@ -162,9 +162,9 @@ func dnsNote(err error, step string) error { return errors.New(err.Error() + "; 
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|nameservers|disable)$`)
+var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|disable)$`)
 
-// allowedDNSMutation is one of the zone's four POSTs.
+// allowedDNSMutation is one of the zone's six POSTs.
 func allowedDNSMutation(r *http.Request) bool {
 	return r.Method == http.MethodPost && dnsMutationPath.MatchString(r.URL.Path)
 }
@@ -173,14 +173,18 @@ func allowedDNSMutation(r *http.Request) bool {
 // decodes it: only the change's own keys, each of its kind.
 func prepareDNSJSON(w http.ResponseWriter, r *http.Request) bool {
 	revision, serial := wizardField{name: "expected_revision", whole: true}, wizardField{name: "expected_serial", whole: true}
-	fields := []wizardField{revision}
+	fields, limit := []wizardField{revision}, int64(4<<10)
 	switch m := dnsMutationPath.FindStringSubmatch(r.URL.Path); m[1] {
 	case "records":
 		return prepareDNSRecordsJSON(w, r)
+	case "import/preview":
+		fields, limit = append(fields, wizardField{name: "text"}), dnsImportBodyLimit
+	case "import":
+		fields, limit = append(fields, serial, wizardField{name: "text"}, wizardField{name: "take", rows: true}), dnsImportBodyLimit
 	case "nameservers", "disable":
 		fields = append(fields, serial)
 	}
-	if !prepareStrictJSONWithin(w, r, fields, 4<<10) {
+	if !prepareStrictJSONWithin(w, r, fields, limit) {
 		return false
 	}
 	return dnsSerialFits(w, r)
@@ -432,6 +436,8 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 	return body
 }
 
+// registerWebsiteDNS adds the zone's routes; the import's are in
+// website_dns_import.go.
 func registerWebsiteDNS(a huma.API, o Options) {
 	changes := &dnsChangeLimiter{running: map[string]bool{}, began: map[string][]time.Time{}}
 	answer := func(ctx context.Context, account hostaccounts.Account, z hostaccounts.DNSZone) *websiteDNSOutput {
@@ -595,6 +601,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			}
 			return answer(ctx, account, z), nil
 		})
+	registerDNSImport(a, dnsImporting{o: o, changes: changes, zoneSite: zoneSite, answer: answer})
 }
 
 // websiteDNSError says what a refused zone read or change means. taken is

@@ -494,15 +494,21 @@ func emailSetName(domain string, s emailDNSSet) string {
 	return s.typ + " of " + s.name + "." + domain
 }
 
-// emailWriteFailed says which sets were written before one was not, why that
-// one was not, and which were not tried.
-func emailWriteFailed(err error, domain string, written, rest []emailDNSSet) error {
+// dnsWriteFailed says which sets of a write of several were written before
+// one was not, why that one was not, and which were not tried. what is one
+// of them, as "email record".
+func dnsWriteFailed(err error, what, domain string, written, rest []emailDNSSet) error {
 	names := func(sets []emailDNSSet) string {
+		more := ""
+		if len(sets) > 12 {
+			more = " and " + strconv.Itoa(len(sets)-10) + " more"
+			sets = sets[:10]
+		}
 		out := make([]string, len(sets))
 		for i, s := range sets {
 			out[i] = emailSetName(domain, s)
 		}
-		return strings.Join(out, ", ")
+		return strings.Join(out, ", ") + more
 	}
 	why, status := "the DNS server did not confirm it, so the panel cannot tell whether it was written", http.StatusServiceUnavailable
 	switch {
@@ -510,6 +516,8 @@ func emailWriteFailed(err error, domain string, written, rest []emailDNSSet) err
 		why, status = "your host keeps that name", http.StatusConflict
 	case errors.Is(err, hostaccounts.ErrDNSNameTaken):
 		why, status = "a CNAME record stands at that name", http.StatusConflict
+	case errors.Is(err, hostaccounts.ErrDNSZoneTaken):
+		why, status = "another website on this server uses that name", http.StatusConflict
 	case errors.Is(err, hostaccounts.ErrConflict), errors.Is(err, hostaccounts.ErrNotFound):
 		why, status = "the DNS zone changed meanwhile", http.StatusConflict
 	case errors.Is(err, hostaccounts.ErrInvalid):
@@ -519,9 +527,9 @@ func emailWriteFailed(err error, domain string, written, rest []emailDNSSet) err
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		why = "the hosting account has an unfinished change"
 	}
-	message := "No email record was written."
+	message := "No " + what + " was written."
 	if len(written) > 0 {
-		message = "Not every email record was written. Written: " + names(written) + "."
+		message = "Not every " + what + " was written. Written: " + names(written) + "."
 	}
 	message += " Stopped at " + emailSetName(domain, rest[0]) + ": " + why + "."
 	if len(rest) > 1 {
@@ -834,7 +842,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 				}
 				z, err := dnsService.SetDNSRecords(ctx, account.ID, input, siteActor(ctx))
 				if err != nil {
-					return nil, emailWriteFailed(err, account.Domain, written, write[i:])
+					return nil, dnsWriteFailed(err, "email record", account.Domain, written, write[i:])
 				}
 				serial, sets = z.Serial, z.RecordSets
 				written = append(written, set)

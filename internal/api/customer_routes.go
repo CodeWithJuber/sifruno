@@ -139,6 +139,8 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/wordpress-updates":               adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/enable":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/records":                     ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/dns/import/preview":              adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/dns/import":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/nameservers":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/disable":                     adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/email":                            ownWebsite,

@@ -561,6 +561,13 @@ func TestCustomerDNSSentencesUsePlainWords(t *testing.T) {
 		"dnsNotSetUp": dnsNotSetUp, "dnsOff": dnsOff, "dnsNoAnswer": dnsNoAnswer, "dnsRefused": dnsRefused, "dnsGone": dnsGone, "dnsStale": dnsStale, "dnsNoSerial": dnsNoSerial,
 		"dnsRecordsNotLive": dnsRecordsNotLive, "dnsNameTaken": dnsNameTaken, "dnsNameKept": dnsNameKept, "dnsAddressKept": dnsAddressKept, "dnsWildcardKept": dnsWildcardKept, "dnsCNAMEAlone": dnsCNAMEAlone, "dnsBadRecord": dnsBadRecord,
 		"dnsSetTooLarge": dnsSetTooLarge, "dnsNotConfirmed": dnsNotConfirmed, "dnsChangeStillOn": dnsChangeStillOn, "dnsTooManyChanges": dnsTooManyChanges,
+		"dnsImportNoText": dnsImportNoText, "dnsImportEmpty": dnsImportEmpty, "dnsImportTooLarge": dnsImportTooLarge, "dnsImportTooMany": dnsImportTooMany, "dnsImportDirective": dnsImportDirective, "dnsImportNoMail": dnsImportNoMail,
+		"dnsImportNoneTaken": dnsImportNoneTaken, "dnsImportMoved": dnsImportMoved, "dnsImportFull": dnsImportFull, "dnsImportOtherZone": dnsImportOtherZone("other.test", "example.com"), "dnsImportUnnamed": dnsImportUnnamed("mail.example.com", "MX of example.com"),
+		"importOutside": importOutside, "importSOA": importSOA, "importNS": importNS, "importNSBelow": importNSBelow, "importNoType": importNoType, "importCPanelSRV": importCPanelSRV, "importCPanel": importCPanel, "importProof": importProof,
+		"importName": importName, "importDot": importDot, "importNoMail": importNoMail, "importText": importText, "importValue": importValue, "importTooLarge": importTooLarge, "importCNAMEFile": importCNAMEFile, "importCNAMEThere": importCNAMEThere,
+		"importOthersThere": importOthersThere, "importNameTaken": importNameTaken, "importWebsite": importWebsite, "importWebsiteSix": importWebsiteSix, "importKept": importKept, "importKeptAnswer": importKeptAnswer,
+		"importReplaces": importReplaces, "importOldServer": importOldServer, "importFollows": importFollows, "importFollowsHere": importFollowsHere, "importMX": importMX, "importMXHere": importMXHere, "importMXName": importMXName, "importMXHosted": importMXHosted,
+		"importSPF": importSPF, "importSPFHere": importSPFHere, "importSPFHosted": importSPFHosted, "importDKIMHosted": importDKIMHosted, "importMailHosted": importMailHosted,
 	} {
 		if m := internal.FindString(text); m != "" {
 			t.Errorf("%s names %q, which belongs under Technical details: %q", name, m, text)
@@ -684,7 +691,7 @@ func TestWebsiteDNSRefusesAnAPIToken(t *testing.T) {
 		t.Fatalf("token %d %s", w.Code, w.Body.String())
 	}
 	revision := map[string]any{"expected_revision": site.Revision, "expected_serial": 1}
-	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"POST", "dns/nameservers"}, {"POST", "dns/disable"}} {
+	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/disable"}} {
 		var body any
 		if call.method == "POST" {
 			body = revision

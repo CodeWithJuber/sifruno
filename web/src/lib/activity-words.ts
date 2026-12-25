@@ -80,6 +80,8 @@ export const sentences: Readonly<Record<string, string>> = {
   // DNS
   "enable-website-dns": "Turned on DNS hosting for a website",
   "set-website-dns-records": "Changed a website's DNS records",
+  "preview-website-dns-import": "Previewed importing DNS records into a website's zone",
+  "import-website-dns-records": "Imported DNS records into a website's zone",
   "set-website-dns-nameservers": "Set the name servers of a website's DNS zone",
   "disable-website-dns": "Turned off DNS hosting for a website",
   // Email

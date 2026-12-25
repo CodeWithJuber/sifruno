@@ -475,7 +475,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			// site action waits for the broker, whose web change takes minutes
 			// on a busy host.
 			wait := 60 * time.Second
-			if mutation && (websiteAction(r.URL.Path) != "" || allowedPHPSettingsMutation(r) || allowedEmailMutation(r) || r.URL.Path == phpInstallPath) {
+			if mutation && (websiteAction(r.URL.Path) != "" || allowedPHPSettingsMutation(r) || allowedEmailMutation(r) || allowedDNSImport(r) || r.URL.Path == phpInstallPath) {
 				wait = websiteActionWait
 			}
 			if mutation && allowedBackupMutation(r) {

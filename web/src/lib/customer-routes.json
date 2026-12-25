@@ -154,6 +154,8 @@
   "POST /api/v1/websites/sites/{account_id}/disk": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/dns/disable": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/dns/enable": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/dns/import": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/dns/import/preview": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/dns/nameservers": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/dns/records": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/domain-add": "ownWebsite",

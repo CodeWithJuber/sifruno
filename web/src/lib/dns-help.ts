@@ -628,7 +628,7 @@ export interface NameServersResult {
 }
 
 export const nameServersCheckLabel = "Check the name servers";
-export const nameServersCheckIntro = "See whether the domain uses them yet.";
+export const nameServersCheckIntro = "See whether the domain uses them yet, and whether a DS record (DNSSEC) is in the way.";
 // The answer comes from the DNS this server asks, which keeps answers.
 export const nameServersTiming = "This is what DNS tells this server. After a change at the registrar, it can keep telling the older answer for up to two days.";
 // Said when the answer has no name servers: the zone could not be read in
@@ -652,7 +652,17 @@ function astrayName(name: CheckedName, domain: string, ours: string, admin: bool
   return { name: name.name, what, next };
 }
 
-export function nameServersResult(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string): NameServersResult {
+// dsWrong: the same check found a DS record that does not fit this zone, and
+// the page says so above. It goes before any change of the name servers, and
+// it is why a DNS server that checks DNSSEC cannot give them.
+export function nameServersResult(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string, dsWrong = false): NameServersResult {
+  const result = nameServersAlone(servers, domain, pointTo, admin, hostName);
+  if (!dsWrong || !result.next) return result;
+  if (servers.state === "not_checked") return { ...result, why: "The DS record above is the likely reason.", next: "Remove it first, then check again." };
+  return { ...result, next: `First remove the DS record, as said above. ${result.next}` };
+}
+
+function nameServersAlone(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string): NameServersResult {
   const astray = servers.addresses.filter((name) => name.state !== "points_here").map((name) => astrayName(name, domain, pointTo.address, admin, hostName));
   const base = { foundLead: "", found: [], why: "", next: "", astray };
   const gave = { foundLead: "DNS gave:", found: servers.found };

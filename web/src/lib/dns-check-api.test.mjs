@@ -37,7 +37,11 @@ const strip = ({ $schema, ...rest }) => rest;
 // The same with the hosted zone's name servers (WebsiteDNSNameServers).
 const leadsHere = (name) => ({ name, state: "points_here", addresses: ["203.0.113.10"] });
 const nameServers = { state: "points_here", expected: ["ns1.host.test", "ns2.host.test"], found: ["ns1.host.test", "ns2.host.test"], addresses: [leadsHere("ns1.host.test"), leadsHere("ns2.host.test")] };
-const withServers = (change) => ({ ...strip(go.allHere), name_servers: { ...nameServers, ...change } });
+// And with them the DS records at the registrar (WebsiteDNSDS).
+const noDs = { state: "none", found: [] };
+const oldDs = { key_tag: 12345, algorithm: 13, digest_type: 2, digest: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", fits: false };
+const withServers = (change) => ({ ...strip(go.allHere), name_servers: { ...nameServers, ...change }, ds: noDs });
+const withDs = (ds) => ({ ...withServers({}), ds });
 
 test("every state the server sends is read as it is", () => {
   for (const [name, answer] of Object.entries(go).filter(([name]) => !["tooSoon", "noAddress", "notFound"].includes(name))) {
@@ -78,7 +82,36 @@ test("the hosted zone's name servers are read in every state, and only when thei
     "a problem beside an answer": { problem: "failed", technical: "x" },
   };
   for (const [name, change] of Object.entries(bad)) assert.equal(api.parseDnsCheck(withServers(change)), undefined, name);
-  assert.equal(api.parseDnsCheck({ ...strip(go.allHere), name_servers: null }), undefined);
+  assert.equal(api.parseDnsCheck({ ...strip(go.allHere), name_servers: null, ds: noDs }), undefined);
+});
+
+test("the DS records at the registrar are read in every state, and only when their parts agree", () => {
+  const ourDs = { ...oldDs, key_tag: 7, fits: true };
+  const good = {
+    none: noDs,
+    "one that does not fit": { state: "does_not_fit", found: [oldDs], ttl: 86400 },
+    "without its time": { state: "does_not_fit", found: [oldDs, { ...oldDs, algorithm: 8, digest_type: 1 }] },
+    "one that fits, and an old one": { state: "fits", found: [ourDs, oldDs], ttl: 3600 },
+    "no answer": { state: "not_checked", found: [], problem: "failed", technical: "DS record: lookup example.com.: SERVFAIL" },
+  };
+  for (const [name, ds] of Object.entries(good)) assert.deepEqual(api.parseDnsCheck(withDs(ds)), withDs(ds), name);
+  const bad = {
+    "an unknown state": { state: "maybe", found: [] },
+    "none with one": { state: "none", found: [oldDs] },
+    "a misfit that fits": { state: "does_not_fit", found: [ourDs] },
+    "a fit that does not": { state: "fits", found: [oldDs] },
+    "a misfit without records": { state: "does_not_fit", found: [] },
+    "seventeen": { state: "does_not_fit", found: Array(17).fill(oldDs) },
+    "a digest that is none": { state: "does_not_fit", found: [{ ...oldDs, digest: "<b>" }] },
+    "a key tag too large": { state: "does_not_fit", found: [{ ...oldDs, key_tag: 65536 }] },
+    "a time of none": { state: "none", found: [], ttl: 60 },
+    "a time of zero": { state: "does_not_fit", found: [oldDs], ttl: 0 },
+    "not checked without why": { state: "not_checked", found: [] },
+    "a problem beside an answer": { ...noDs, problem: "failed", technical: "x" },
+    "missing beside the name servers": undefined,
+  };
+  for (const [name, ds] of Object.entries(bad)) assert.equal(api.parseDnsCheck(withDs(ds)), undefined, name);
+  assert.equal(api.parseDnsCheck({ ...strip(go.allHere), ds: noDs }), undefined, "without the name servers");
 });
 
 test("an answer whose parts do not agree is not read", () => {
@@ -216,6 +249,10 @@ test("the panel and the Go handler agree on the answer", () => {
   assert.match(source, /`json:"point_to"/);
   assert.match(source, /`json:"names"/);
   assert.match(source, /`json:"name_servers,omitempty"/);
+  assert.match(source, /`json:"ds,omitempty"/);
+  const ds = readFileSync(new URL("../../../internal/api/dns_ds.go", import.meta.url), "utf8");
+  assert.match(ds, /`json:"state" enum:"none,fits,does_not_fit,not_checked"/);
+  for (const key of ["found", "ttl,omitempty", "key_tag", "algorithm", "digest_type", "digest", "fits"]) assert.ok(ds.includes(`json:"${key}"`), key);
   for (const key of ["expected", "found"]) assert.match(source, new RegExp(`\\[\\]string +\`json:"${key}"`));
   assert.match(source, /Addresses \[\]WebsiteDNSName `json:"addresses"/);
   assert.equal([...source.matchAll(/`json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked"/g)].length, 2);

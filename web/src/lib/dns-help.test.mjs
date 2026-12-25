@@ -868,6 +868,16 @@ test("name servers: each state says what DNS gives, why it matters and what to s
   assert.match(result(nsStates[3]).next, /email \(MX\)[^]*Then set the name servers above/);
 });
 
+test("name servers: a DS record that does not fit goes first, and is why they could not be looked up", () => {
+  const next = (s) => dns.nameServersResult(s, "example.com", ours, true, undefined, true).next;
+  for (const s of nsStates.slice(1, 5)) assert.equal(next(s), `First remove the DS record, as said above. ${dns.nameServersResult(s, "example.com", ours, true).next}`);
+  assert.equal(next(nsStates[0]), "");
+  for (const s of nsStates.slice(5)) {
+    const r = dns.nameServersResult(s, "example.com", ours, false, "HostLelo", true);
+    assert.deepEqual([r.why, r.next, r.technical], ["The DS record above is the likely reason.", "Remove it first, then check again.", s.technical]);
+  }
+});
+
 test("name servers: one that does not lead to this server is named, with who can fix it", () => {
   const astray = (name, admin, domain = "example.com") => dns.nameServersResult({ ...zoneNs, addresses: [name, nsHere("ns2.host.test")] }, domain, ours, admin, "HostLelo").astray[0];
   assert.deepEqual(nsAstray.map((n) => dns.plain(astray(n, true).what)), [

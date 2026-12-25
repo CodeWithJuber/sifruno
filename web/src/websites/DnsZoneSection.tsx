@@ -14,6 +14,7 @@ import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-
 import { DnsWords, useDnsCheck } from "@/components/dns-help";
 import { StatusLight } from "@/components/ui/status-light";
 import { checkedWhen, checkingLabel, nameServersChanged, nameServersCheckIntro, nameServersCheckLabel, nameServersNotRead, nameServersResult, nameServersSummary, nameServersTiming } from "@/lib/dns-help";
+import { dsFirst, dsResult } from "@/lib/dnssec";
 import { formatDateTime } from "@/lib/format";
 import { dayLabel } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
@@ -157,11 +158,16 @@ function Nameservers({ zone, canCheck, admin, hostName }: { zone: WebsiteDns; ca
   const servers = dns.check?.name_servers;
   const own = zoneNameservers(zone);
   const changed = servers !== undefined && (servers.expected.length !== own.length || !servers.expected.every((ns) => own.includes(ns)));
-  const result = dns.check && servers && !changed ? nameServersResult(servers, zone.domain, dns.check.point_to, admin, hostName) : undefined;
+  const found = dns.check?.ds;
+  const ds = found && servers && !changed ? dsResult(found, servers.state) : undefined;
+  const result = dns.check && servers && !changed ? nameServersResult(servers, zone.domain, dns.check.point_to, admin, hostName, ds?.tone === "danger") : undefined;
+  // An alert speaks for itself; any other answer is said with the rest.
+  const said = result && [nameServersSummary(result), ds && ds.tone !== "danger" ? `${ds.label}.` : ""].filter(Boolean).join(" ");
   return <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm" data-testid="dns-nameservers">
     <span className="text-foreground">At the domain's registrar, set its name servers to:</span>
     <ul role="list" className="font-mono" translate="no">{zoneNameservers(zone).map((ns) => <li key={ns} className="wrap-anywhere">{ns}</li>)}</ul>
     <span className="text-muted-foreground">Until then, this zone is not what visitors see.</span>
+    {!ds && <span className="text-foreground" data-testid="ds-first">{dsFirst}</span>}
     {canCheck && <div className="mt-2 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <BusyButton type="button" variant="outline" size="sm" busy={dns.busy} busyLabel={checkingLabel} onClick={() => void dns.run()} aria-describedby="dns-nameservers-check-intro" className="pointer-coarse:min-h-11" data-testid="check-nameservers">
@@ -171,6 +177,7 @@ function Nameservers({ zone, canCheck, admin, hostName }: { zone: WebsiteDns; ca
       </div>
       {dns.check && !servers && <p className="text-foreground" data-testid="nameservers-not-read">{nameServersNotRead}</p>}
       {changed && <p className="text-foreground" data-testid="nameservers-changed">{nameServersChanged}</p>}
+      {ds?.tone === "danger" && <ProblemAlert problem={{ what: ds.label, why: ds.why, next: ds.next, technical: ds.technical ?? "", status: 0 }} testId="ds-problem" />}
       {result && <div className="flex min-w-0 flex-col gap-1" data-testid="nameservers-result" data-state={servers?.state}>
         <StatusLight tone={result.tone} label={result.label} />
         {result.found.length > 0 && <p className="text-muted-foreground" data-testid="nameservers-found">{result.foundLead} <code className="font-mono text-xs wrap-anywhere text-foreground" dir="ltr" translate="no">{result.found.join(", ")}</code></p>}
@@ -180,14 +187,19 @@ function Nameservers({ zone, canCheck, admin, hostName }: { zone: WebsiteDns; ca
           <p className="text-foreground"><DnsWords words={name.what} /></p>
           <p className="text-muted-foreground">{name.next}</p>
         </div>)}
-        {(result.technical || result.astray.some((name) => name.technical)) && <details data-testid="nameservers-technical">
+        {ds && ds.tone !== "danger" && <div className="mt-1 flex flex-col gap-1" data-testid="ds-result" data-state={found?.state}>
+          <StatusLight tone={ds.tone} label={ds.label} />
+          {ds.why && <p className="text-foreground" data-testid="ds-why">{ds.why}</p>}
+          {ds.next && <p className="text-muted-foreground" data-testid="ds-next">{ds.next}</p>}
+        </div>}
+        {(result.technical || ds?.tone === "neutral" || result.astray.some((name) => name.technical)) && <details data-testid="nameservers-technical">
           <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>
-          <div translate="no" className="mt-2 rounded-lg border border-border bg-background p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{[result.technical, ...result.astray.map((name) => name.technical)].filter(Boolean).join("\n")}</div>
+          <div translate="no" className="mt-2 rounded-lg border border-border bg-background p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{[result.technical, ds?.tone === "neutral" && ds.technical, ...result.astray.map((name) => name.technical)].filter(Boolean).join("\n")}</div>
         </details>}
         <p className="mt-1 text-muted-foreground" data-testid="nameservers-timing">{dns.check && checkedWhen(formatDateTime(dns.check.checked_at, "auto"))} {nameServersTiming}</p>
       </div>}
       {dns.problem && <ProblemAlert problem={dns.problem} testId="nameservers-check-problem" />}
-      <div role="status" className="sr-only" data-testid="nameservers-announcer">{dns.busy || !dns.said ? dns.said : result ? nameServersSummary(result) : changed ? nameServersChanged : nameServersNotRead}</div>
+      <div role="status" className="sr-only" data-testid="nameservers-announcer">{dns.busy || !dns.said ? dns.said : said ? said : changed ? nameServersChanged : nameServersNotRead}</div>
     </div>}
   </div>;
 }

@@ -1,5 +1,6 @@
 import { parsePointTo, validAddress } from "./dns-help";
 import type { CheckedName, CheckedNameServers, CheckProblem, CheckState, PointTo } from "./dns-help";
+import type { CheckedDs, DsRecord, DsState } from "./dnssec";
 
 // Client for "Check now" on a website's Main domain card (Domains and SSL):
 // GET /api/v1/websites/sites/{account_id}/dns-check, which asks DNS, from
@@ -18,10 +19,12 @@ export interface DnsCheck {
   // The domain's name servers against the hosted zone's own; only while this
   // server hosts the domain's zone and could read it.
   name_servers?: CheckedNameServers;
+  // The DS records at the domain's registrar, against the same zone.
+  ds?: CheckedDs;
 }
 
 // The server lists at most this many addresses for a name, and name servers
-// for a domain.
+// and DS records for a domain.
 export const maxAddresses = 16;
 // The server answers within a few seconds (its lookups stop after 4); this
 // leaves room for a slow network.
@@ -112,6 +115,28 @@ export function parseNameServers(v: unknown, ours: string): CheckedNameServers |
   return answer;
 }
 
+const whole = (v: unknown, most: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
+const dsStates: readonly DsState[] = ["none", "fits", "does_not_fit", "not_checked"];
+
+// The DS records' part, or undefined when its parts do not agree.
+export function parseDs(v: unknown): CheckedDs | undefined {
+  if (!object(v) || !dsStates.includes(v.state as DsState) || !Array.isArray(v.found) || v.found.length > maxAddresses) return undefined;
+  const state = v.state as DsState;
+  const found: DsRecord[] = [];
+  for (const r of v.found) {
+    if (!object(r) || !whole(r.key_tag, 65535) || !whole(r.algorithm, 255) || !whole(r.digest_type, 255) || !text(r.digest) || !/^([0-9a-f]{2}){1,512}$/.test(r.digest) || typeof r.fits !== "boolean") return undefined;
+    found.push({ key_tag: r.key_tag, algorithm: r.algorithm, digest_type: r.digest_type, digest: r.digest, fits: r.fits });
+  }
+  if ((state === "fits") !== found.some((r) => r.fits) || (state === "does_not_fit" || state === "fits") !== found.length > 0) return undefined;
+  if (v.ttl !== undefined && (!whole(v.ttl, 2 ** 32 - 1) || v.ttl === 0 || found.length === 0)) return undefined;
+  if (state === "not_checked") {
+    if (!problems.includes(v.problem as CheckProblem) || !text(v.technical)) return undefined;
+    return { state, found, problem: v.problem as CheckProblem, technical: serverText(v.technical) };
+  }
+  if (v.problem !== undefined || v.technical !== undefined) return undefined;
+  return { state, found, ...(v.ttl === undefined ? {} : { ttl: v.ttl as number }) };
+}
+
 export function parseDnsCheck(v: unknown): DnsCheck | undefined {
   if (!object(v) || !text(v.checked_at) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v.checked_at) || Number.isNaN(new Date(v.checked_at).getTime())) return undefined;
   const pointTo = parsePointTo(v.point_to);
@@ -122,9 +147,12 @@ export function parseDnsCheck(v: unknown): DnsCheck | undefined {
     if (!name || names.some((n) => n.name === name.name)) return undefined;
     names.push(name);
   }
+  // Both come with a zone hosted here, and neither without one.
+  if ((v.name_servers === undefined) !== (v.ds === undefined)) return undefined;
   if (v.name_servers === undefined) return { checked_at: v.checked_at, point_to: pointTo, names };
   const servers = parseNameServers(v.name_servers, pointTo.address);
-  return servers && { checked_at: v.checked_at, point_to: pointTo, names, name_servers: servers };
+  const ds = parseDs(v.ds);
+  return servers && ds && { checked_at: v.checked_at, point_to: pointTo, names, name_servers: servers, ds };
 }
 
 // ---- Errors -------------------------------------------------------------------

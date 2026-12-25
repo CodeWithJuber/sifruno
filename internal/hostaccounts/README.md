@@ -1321,19 +1321,20 @@ listener's self-signed certificate (above). Browsers warn about it, and one
 that was told to use HSTS for the domain still refuses until the real
 certificate is installed; Cloudflare's "Full (strict)" refuses it too.
 
-The input is exactly `expected_revision` and `reason`: the names mapped are
-the site's domain and aliases from the broker's own record at each render.
-It is refused (409) unless the site is active and live with no certificate.
-No certificate or key is made for the site. The one thing it may write is
-the listener's own self-signed pair, when that is missing (above).
-`certificate` stays empty, so the panel, alerts and renewals treat the
-site as having none, and no http request is redirected. The record's `temporary_https` is set only after the config
-passed its test; the account and its revision do not change, so the journal
-has no row. The account list shows `temporary_https` while there is no
-certificate. The first certificate installed takes over in the same render;
-suspend, resume, alias changes, delete and the start render the site from
-the record like any other. A broker from before it ignores the field and
-serves the site on http.
+The input is exactly `expected_revision` and `reason`: the names mapped
+are the site's domain and aliases from the broker's own record at each
+render. It is refused (409) unless the site is active and live with no
+certificate. No certificate or key is made for the site. The one thing
+it may write is the listener's own self-signed pair, when that is
+missing (above). `certificate` stays empty, so the panel, alerts and
+renewals treat the site as having none, and no http request is
+redirected. The record's `temporary_https` is set only after the config
+passed its test; the account and its revision do not change, so the
+journal has no row. The account list shows `temporary_https` while there
+is no certificate. The first certificate installed takes over in the
+same render; suspend, resume, alias changes, delete and the start render
+the site from the record like any other. A broker from before it ignores
+the field and serves the site on http.
 
 The comparison after a move does not trust the temporary certificate. When
 the old home page redirects http to https, it follows that to the copy,

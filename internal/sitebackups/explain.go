@@ -94,6 +94,12 @@ func human(detail string) bool {
 	return strings.HasPrefix(detail, "The ") || strings.HasPrefix(detail, "That ") || strings.HasPrefix(detail, "This ")
 }
 
+// unrestored is whether the broker refused a database's views, triggers,
+// routines and events before it changed anything, which it says itself.
+func unrestored(detail string) bool {
+	return human(detail) && strings.Contains(detail, "so nothing was restored.")
+}
+
 // explainList is ExplainList as Explain answers it: the reason, the step,
 // and the admin's step with the internal names and the broker's words.
 func explainList(err error) (reason, step, detail string) {
@@ -249,6 +255,11 @@ func jobFailure(err error, kind string) (reason, details string) {
 			return "Copying the backup's files into this website stopped partway, so some files may already be restored.", lines("fix the cause, then restore the files again", said)
 		case "import":
 			return "The database could not be loaded from the backup, so it may be partly restored.", lines("fix the cause, then restore the database again", said)
+		case "objects":
+			if unrestored(failed.Detail) {
+				return "One of the backup's databases could not be restored into this website" + end, said
+			}
+			return "The database's tables were restored, but not all of its views, triggers, routines and events.", lines("fix the cause, then restore the database again", said)
 		}
 		return "A " + noun + " step failed" + end, lines(adminStepFailed, said)
 	case errors.As(err, &registry):
@@ -312,6 +323,11 @@ func stepMessage(step, detail, kind string) string {
 		return "The backup was restored to a staging folder, but copying the files into the site stopped partway, so some files may already be restored. Open Technical details, fix the cause, then restore the files again."
 	case "import":
 		return "The database could not be loaded from the backup, so it may be partly restored. Open Technical details, fix the cause, then restore the database again."
+	case "objects":
+		if unrestored(detail) {
+			return detail
+		}
+		return "The database's tables were restored, but not all of its views, triggers, routines and events. Open Technical details for what stopped it, fix the cause, then restore the database again."
 	case "compare":
 		return "The drill restored the latest backup, but it did not match the backup's own file list, so the backup may be damaged. Make a new backup now and run the drill again."
 	case "check":

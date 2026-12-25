@@ -21,7 +21,7 @@ func jobErrors() []error {
 		fmt.Errorf("broker call: %w", hostaccounts.ErrRecovery),
 		errors.New("context deadline exceeded"),
 	}
-	for _, step := range []string{"target", "connect", "password", "repository", "space", "database", "dump", "backup", "snapshot", "restore", "copy", "import", "check", "prune"} {
+	for _, step := range []string{"target", "connect", "password", "repository", "space", "database", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "check", "prune"} {
 		errs = append(errs,
 			&hostaccounts.BackupError{Step: step, Detail: "restic: Fatal: unable to open repository at sftp:backup@backup.example.com:/srv/backups"},
 			&hostaccounts.BackupError{Step: step, Detail: "The database alpha_wp has triggers, which run as a named MariaDB user. Free up disk space on the server, then try again, or ask whoever runs this server to check the broker."})
@@ -85,9 +85,11 @@ func TestJobFailureIsPlainForBothReaders(t *testing.T) {
 		{"backup", "target", "no backup storage is set up", "Backup storage is not set up, so nothing was backed up.", []string{adminSetUpStorage, "no backup storage is set up"}},
 		{"backup", "connect", "ssh: connect to host backup.example.com port 22: Connection refused", "The backup storage server could not be reached, so nothing was backed up.", []string{"host key under Backups", "Connection refused"}},
 		{"restore", "space", "The backup needs up to 3.0 GiB of disk to restore. Free up disk space on the server, then try again.", "There is not enough free disk space on this server, so the website was not changed.", []string{adminFreeSpace, "3.0 GiB"}},
-		{"backup", "database", "The database alpha_wp has triggers, which run as a named MariaDB user.", "One of this website's databases could not be copied into the backup, so nothing was backed up.", []string{"alpha_wp has triggers"}},
+		{"backup", "database", "The database alpha_wp has an Oracle-mode package, \"pk\", which a backup cannot bring back.", "One of this website's databases could not be copied into the backup, so nothing was backed up.", []string{"alpha_wp has an Oracle-mode package"}},
 		{"backup", "database", "ERROR 2002 (HY000): Can't connect", "The database server did not answer, so nothing was backed up.", []string{"MariaDB is running", "ERROR 2002"}},
 		{"restore", "import", "ERROR 1064 (42000) at line 3", "The database could not be loaded from the backup, so it may be partly restored.", []string{"restore the database again", "ERROR 1064"}},
+		{"restore", "objects", "The database alpha_wp has triggers or stored functions, and MariaDB on this server lets only an administrator make those, because it writes a binary log, so nothing was restored. Set log_bin_trust_function_creators=1.", "One of the backup's databases could not be restored into this website, so the website was not changed.", []string{"log_bin_trust_function_creators=1"}},
+		{"restore", "objects", "The tables of the database alpha_wp were restored, but not all of its views, triggers, routines and events. view \"v\": ERROR 1064", "The database's tables were restored, but not all of its views, triggers, routines and events.", []string{"restore the database again", "ERROR 1064"}},
 		{"restore", "copy", "The files were restored, but the web server's access to the website's folders could not be set again.", "The files were restored, but their access rights could not all be set as they should be.", []string{"access to the website's folders"}},
 		{"backup", "", "account service: native account recovery required", "This website's hosting account has an unfinished change that must be checked first, so nothing was backed up.", []string{"account service: native account recovery required", "journalctl -u sifruno-broker"}},
 		{"backup", "", "account service: native account service unavailable", "The server's backup tools could not run, so nothing was backed up.", []string{"run the installer again"}},

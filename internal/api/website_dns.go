@@ -22,7 +22,7 @@ import (
 
 // A website's DNS zone, on its Domains and SSL tab: the zone this server
 // hosts in PowerDNS for the website's own domain, through the root broker's
-// four DNS operations (internal/hostaccounts/dns.go). The name servers and
+// five DNS operations (internal/hostaccounts/dns.go). The name servers and
 // the address the zone starts with come from the panel's own flags
 // (--dns-ns1, --dns-ns2 and --dns-ip), never from the request. The routes
 // sit under /api/v1/websites/, so the wizard's admission applies: a
@@ -73,6 +73,12 @@ type WebsiteDNSDisableBody struct {
 	ExpectedSerial   uint32 `json:"expected_serial"`
 }
 
+// WebsiteDNSNameserversBody makes the zone name the panel's name servers.
+type WebsiteDNSNameserversBody struct {
+	ExpectedRevision uint64 `json:"expected_revision"`
+	ExpectedSerial   uint32 `json:"expected_serial" doc:"The zone serial the page showed."`
+}
+
 type websiteDNSEnableInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsiteDNSEnableBody
@@ -81,6 +87,11 @@ type websiteDNSEnableInput struct {
 type websiteDNSRecordsInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsiteDNSRecordsBody
+}
+
+type websiteDNSNameserversInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteDNSNameserversBody
 }
 
 type websiteDNSDisableInput struct {
@@ -106,6 +117,10 @@ const (
 	dnsBadRecord      = "The server refused the record as it was written, or the zone would hold more than 500 record sets, so nothing was changed. Check the name, the time to live (60 to 86400 seconds) and each value, then try again."
 	dnsSetTooLarge    = "The values of this record are together larger than one DNS answer should carry (16 KiB), so nothing was changed. Shorten them or remove some, then try again."
 	dnsBadStart       = "The server refused the panel's name servers or address for a new zone, so DNS hosting was not turned on. Check --dns-ns1, --dns-ns2 and --dns-ip for the panel service, then restart it."
+	dnsNSNotReady     = "The panel has no two different name servers or no public IPv4 address set, so the zone's name servers were not changed. Set --dns-ns1, --dns-ns2 and --dns-ip for the panel service, then restart it."
+	dnsNSTaken        = "Another website on this server uses one of the name servers' names, so the zone's name servers were not changed. Check --dns-ns1 and --dns-ns2 for the panel service."
+	dnsNSCNAME        = "A CNAME record stands at the name of one of the name servers, which needs an address record, so nothing was changed. Remove that CNAME record, then try again."
+	dnsNSRefused      = "The server refused to change the zone's name servers, so nothing was changed. The zone may hold 500 record sets already: remove one, then try again."
 	dnsRefused        = "The server refused the request as it was sent, so nothing was changed. Reload the page, then try again. If it happens again, the panel and the server may be different versions."
 	dnsNoSerial       = "The request did not name the zone's serial, so nothing was changed. Reload the page, then try again."
 	dnsNoAnswer       = "The DNS server did not answer, so nothing is shown or changed. Try again in a minute. If it keeps failing, check the pdns service on this server."
@@ -115,9 +130,9 @@ const (
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|disable)$`)
+var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|nameservers|disable)$`)
 
-// allowedDNSMutation is one of the zone's three POSTs.
+// allowedDNSMutation is one of the zone's four POSTs.
 func allowedDNSMutation(r *http.Request) bool {
 	return r.Method == http.MethodPost && dnsMutationPath.MatchString(r.URL.Path)
 }
@@ -130,7 +145,7 @@ func prepareDNSJSON(w http.ResponseWriter, r *http.Request) bool {
 	switch m := dnsMutationPath.FindStringSubmatch(r.URL.Path); m[1] {
 	case "records":
 		return prepareDNSRecordsJSON(w, r)
-	case "disable":
+	case "nameservers", "disable":
 		fields = append(fields, serial)
 	}
 	if !prepareStrictJSONWithin(w, r, fields, 4<<10) {
@@ -353,6 +368,28 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			z, err := service.SetDNSRecords(ctx, account.ID, hostaccounts.DNSRecordsInput{ExpectedRevision: account.Revision, ExpectedSerial: b.ExpectedSerial, Name: b.Name, Type: b.Type, TTL: b.TTL, Values: b.Values}, siteActor(ctx))
 			if err != nil {
 				return nil, websiteDNSError(err, dnsNameTaken, dnsBadRecord)
+			}
+			return answer(account, z), nil
+		})
+	huma.Register(a, mutation("set-website-dns-nameservers", "/nameservers", "Make a website's DNS zone name the panel's name servers",
+		"For a zone made with other name servers: rewrites its NS set, the first name server in its SOA, and an A record at the panel's server address for a name server inside the zone that has none. Every other record stays. The names and the address come from the panel's own options. The zone's serial must still be expected_serial."),
+		func(ctx context.Context, in *websiteDNSNameserversInput) (*websiteDNSOutput, error) {
+			account, service, err := zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
+			if err != nil {
+				return nil, err
+			}
+			if in.Body.ExpectedSerial == 0 {
+				return nil, huma.Error422UnprocessableEntity(dnsNoSerial)
+			}
+			if dnsReadiness(o.DNSNameservers, o.ServerAddress) != "" {
+				return nil, huma.Error409Conflict(dnsNSNotReady)
+			}
+			z, err := service.SetDNSNameservers(ctx, account.ID, hostaccounts.DNSNameserversInput{ExpectedRevision: account.Revision, ExpectedSerial: in.Body.ExpectedSerial, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress}, siteActor(ctx))
+			if errors.Is(err, hostaccounts.ErrDNSNameTaken) {
+				return nil, huma.Error409Conflict(dnsNSCNAME, err)
+			}
+			if err != nil {
+				return nil, websiteDNSError(err, dnsNSTaken, dnsNSRefused)
 			}
 			return answer(account, z), nil
 		})

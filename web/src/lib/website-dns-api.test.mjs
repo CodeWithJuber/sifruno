@@ -51,6 +51,21 @@ test("a read asks for the website's zone by its id and reads it", async () => {
   assert.deepEqual(api.parseWebsiteDns(off).serial, 0);
 });
 
+test("every change the broker journals is read, and has words", () => {
+  const go = readFileSync(new URL("../../../internal/hostaccounts/dns.go", import.meta.url), "utf8");
+  const valid = /\nfunc \(e DNSEvent\) valid\(\) bool \{\n([\s\S]*?)\n\}\n/.exec(go)[1];
+  const actions = [...valid.matchAll(/\tcase ([^\n]+):\n/g)].flatMap((m) => [...m[1].matchAll(/"([a-z]+)"/g)].map((a) => a[1]));
+  assert.ok(actions.length >= 5, actions.join());
+  for (const action of actions) {
+    const about = { set: { name: "www", type: "A", values: ["192.0.2.1"] }, nameservers: { values: ["ns1.host.test", "ns2.host.test"] } };
+    const event = { ...hosted.recent[0], action, ...about[action] };
+    const zone = api.parseWebsiteDns({ ...hosted, recent: [event] });
+    assert.ok(zone, action);
+    assert.ok(api.eventWords(zone.recent[0]).length > 10, action);
+  }
+  assert.equal(api.eventWords({ action: "nameservers", values: ["ns1.host.test", "ns2.host.test"] }), "Set the zone's name servers to ns1.host.test and ns2.host.test");
+});
+
 test("an answer the panel does not expect is refused whole", () => {
   const bad = {
     "another account": { ...hosted, account_id: "x" },

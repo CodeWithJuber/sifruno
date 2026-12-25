@@ -10,7 +10,7 @@ import { validSession } from "./sites-api";
 
 export type DnsRecordType = "A" | "AAAA" | "CNAME" | "MX" | "TXT";
 export interface DnsRecordSet { name: string; type: string; ttl: number; values: string[] }
-export interface DnsEvent { sequence: number; action: "enabled" | "set" | "disabled" | "failed"; name?: string; type?: string; values?: string[]; actor: string; recorded_at: string }
+export interface DnsEvent { sequence: number; action: "enabled" | "set" | "nameservers" | "disabled" | "failed"; name?: string; type?: string; values?: string[]; actor: string; recorded_at: string }
 export interface WebsiteDns {
   account_id: string;
   revision: number;
@@ -64,7 +64,7 @@ function parseSets(v: unknown): DnsRecordSet[] | undefined {
   return out;
 }
 
-const actions = new Set(["enabled", "set", "disabled", "failed"]);
+const actions = new Set(["enabled", "set", "nameservers", "disabled", "failed"]);
 function parseEvents(v: unknown, domain: string): DnsEvent[] | undefined {
   if (!Array.isArray(v) || v.length > 50) return undefined;
   const out: DnsEvent[] = [];
@@ -216,6 +216,7 @@ export function eventWords(e: DnsEvent): string {
     case "enabled": return "Turned on DNS hosting";
     case "disabled": return "Turned off DNS hosting";
     case "set": return e.values && e.values.length > 0 ? `Saved ${what}` : `Removed ${what}`;
+    case "nameservers": return `Set the zone's name servers to ${(e.values ?? []).join(" and ")}`;
     case "failed": return what ? `A change to ${what} was not confirmed by the DNS server` : "A change was not confirmed by the DNS server";
   }
 }

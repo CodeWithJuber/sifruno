@@ -48,6 +48,10 @@ func (b *dnsBroker) SetDNSRecords(_ context.Context, id string, in hostaccounts.
 	return b.answer(fmt.Sprintf("set %s rev=%d serial=%d %s %s ttl=%d %s actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, in.Name, in.Type, in.TTL, strings.Join(in.Values, "|"), actor))
 }
 
+func (b *dnsBroker) SetDNSNameservers(_ context.Context, id string, in hostaccounts.DNSNameserversInput, actor string) (hostaccounts.DNSZone, error) {
+	return b.answer(fmt.Sprintf("nameservers %s rev=%d serial=%d ns=%s addr=%s actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, strings.Join(in.Nameservers, ","), in.Address, actor))
+}
+
 func (b *dnsBroker) DisableDNS(_ context.Context, id string, in hostaccounts.DisableDNSInput, actor string) (hostaccounts.DNSZone, error) {
 	return b.answer(fmt.Sprintf("disable %s rev=%d serial=%d actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, actor))
 }
@@ -170,27 +174,61 @@ func TestWebsiteDNSRecordsAndDisableNameTheSerial(t *testing.T) {
 	}
 }
 
+// Repairing the zone's name servers takes them and the address from the
+// panel's flags, as turning hosting on does, and names the serial; a panel
+// without them asks the broker nothing.
+func TestWebsiteDNSNameserversComeFromThePanel(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	path := sitePath(site, "dns/nameservers")
+	for name, body := range map[string]string{
+		"names in the request": fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7,"nameservers":["ns1.evil.test","ns2.evil.test"]}`, site.Revision),
+		"no serial":            fmt.Sprintf(`{"expected_revision":%d}`, site.Revision),
+		"an oversized serial":  fmt.Sprintf(`{"expected_revision":%d,"expected_serial":4294967296}`, site.Revision),
+	} {
+		if w := websiteRequest(f.handler, "POST", path, body, cookie, csrf); w.Code != 422 {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	body := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision)
+	if w := websiteRequest(f.handler, "POST", path, body, cookie, csrf); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if want := fmt.Sprintf("nameservers %s rev=%d serial=7 ns=ns1.host.test,ns2.host.test addr=203.0.113.10 actor=local-operator", site.AccountID, site.Revision); len(b.calls) != 1 || b.calls[0] != want {
+		t.Fatalf("%q, want %q", b.calls, want)
+	}
+	f, b, site = dnsFixture(t, "127.0.0.1")
+	cookie, csrf = websiteSignIn(t, f)
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/nameservers"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), "--dns-ip") || len(b.calls) != 0 {
+		t.Fatalf("%d %s %q", w.Code, w.Body.String(), b.calls)
+	}
+}
+
 func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 	f, b, site := dnsFixture(t, "203.0.113.10")
 	cookie, csrf := websiteSignIn(t, f)
 	set := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"www","type":"CNAME","ttl":300,"values":["shop.example.net"]}`, site.Revision)
 	enable := fmt.Sprintf(`{"expected_revision":%d}`, site.Revision)
+	serial := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision)
 	for name, tc := range map[string]struct {
 		err        error
 		path, body string
 		status     int
 		words      string
 	}{
-		"no DNS hosting":  {hostaccounts.ErrDNSOff, "dns/enable", enable, 409, dnsOff},
-		"zone taken":      {hostaccounts.ErrDNSZoneTaken, "dns/enable", enable, 409, dnsZoneTaken},
-		"name of another": {hostaccounts.ErrDNSZoneTaken, "dns/records", set, 409, dnsNameTaken},
-		"CNAME not alone": {hostaccounts.ErrDNSNameTaken, "dns/records", set, 409, dnsCNAMEAlone},
-		"serial moved on": {hostaccounts.ErrConflict, "dns/records", set, 409, dnsStale},
-		"zone gone":       {hostaccounts.ErrNotFound, "dns/records", set, 409, dnsGone},
-		"record refused":  {hostaccounts.ErrInvalid, "dns/records", set, 422, dnsBadRecord},
-		"set too large":   {hostaccounts.ErrDNSSetTooLarge, "dns/records", set, 422, dnsSetTooLarge},
-		"start refused":   {hostaccounts.ErrInvalid, "dns/enable", enable, 422, dnsBadStart},
-		"PowerDNS silent": {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNoAnswer},
+		"no DNS hosting":                {hostaccounts.ErrDNSOff, "dns/enable", enable, 409, dnsOff},
+		"zone taken":                    {hostaccounts.ErrDNSZoneTaken, "dns/enable", enable, 409, dnsZoneTaken},
+		"name of another":               {hostaccounts.ErrDNSZoneTaken, "dns/records", set, 409, dnsNameTaken},
+		"CNAME not alone":               {hostaccounts.ErrDNSNameTaken, "dns/records", set, 409, dnsCNAMEAlone},
+		"serial moved on":               {hostaccounts.ErrConflict, "dns/records", set, 409, dnsStale},
+		"zone gone":                     {hostaccounts.ErrNotFound, "dns/records", set, 409, dnsGone},
+		"record refused":                {hostaccounts.ErrInvalid, "dns/records", set, 422, dnsBadRecord},
+		"set too large":                 {hostaccounts.ErrDNSSetTooLarge, "dns/records", set, 422, dnsSetTooLarge},
+		"start refused":                 {hostaccounts.ErrInvalid, "dns/enable", enable, 422, dnsBadStart},
+		"name server's name of another": {hostaccounts.ErrDNSZoneTaken, "dns/nameservers", serial, 409, dnsNSTaken},
+		"CNAME at a name server":        {hostaccounts.ErrDNSNameTaken, "dns/nameservers", serial, 409, dnsNSCNAME},
+		"name servers refused":          {hostaccounts.ErrInvalid, "dns/nameservers", serial, 422, dnsNSRefused},
+		"PowerDNS silent":               {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNoAnswer},
 	} {
 		b.mu.Lock()
 		b.err = tc.err
@@ -289,7 +327,7 @@ func TestWebsiteDNSRefusesAnAPIToken(t *testing.T) {
 		t.Fatalf("token %d %s", w.Code, w.Body.String())
 	}
 	revision := map[string]any{"expected_revision": site.Revision, "expected_serial": 1}
-	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"POST", "dns/disable"}} {
+	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"POST", "dns/nameservers"}, {"POST", "dns/disable"}} {
 		var body any
 		if call.method == "POST" {
 			body = revision

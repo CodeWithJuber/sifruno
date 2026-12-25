@@ -102,6 +102,8 @@ Each of these runs on an AlmaLinux 9 server today. The scripts that prove them a
 - **New website wizard.** It makes a WordPress site, installed and ready to sign in to, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
 - **A page per website.** Tabs for Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and Settings.
 - **Domains:** other domains and redirects for a website.
+- **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel.
+- **Email** (`--email`): mailboxes for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. No webmail yet.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
 - **Files:** a file manager in the browser, and SFTP with keys.
 - **Cron jobs, logs and usage** for each website.
@@ -128,7 +130,7 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 - **The panel** (`sifruno`) runs as an unprivileged user.
 - **The root broker** (`hostbroker`) makes every change to the host. It accepts only a fixed list of typed operations over a local socket: create an account, give a site its web server configuration, install WordPress, back up and restore, and so on. The panel and its API reach the host only through that list.
 - **Websites** run on OpenLiteSpeed with LSPHP, each under its own Linux user with an XFS disk quota.
-- **Databases** are MariaDB. **Backups** use restic.
+- **Databases** are MariaDB. **Backups** use restic. **DNS** is PowerDNS and **email** is Stalwart, each installed only when you ask for it.
 
 ## Documentation
 

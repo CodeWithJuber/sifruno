@@ -130,7 +130,7 @@ func TestRestoreOldSaysWhatIsLeft(t *testing.T) {
 	}
 	m.Wait()
 	last := m.Site(strings.Repeat("a", 32)).LastRestore
-	if last.Status != "failed" || !strings.Contains(last.Message, "alpha_wp") || !strings.Contains(WebsiteResult(last).Message, "cannot sign in to its database yet") {
+	if last.Status != "failed" || !last.Old || !WebsiteResult(last).Old || !strings.Contains(last.Message, "alpha_wp") || !strings.Contains(WebsiteResult(last).Message, "cannot sign in to its database yet") {
 		t.Fatalf("%+v", last)
 	}
 }

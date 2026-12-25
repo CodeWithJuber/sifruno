@@ -36,8 +36,9 @@ type backupBroker struct {
 	restic int
 	// statuses and lists count BackupStatus and ListBackups: a read that
 	// must not ask the broker for the backups leaves them as they were.
-	statuses int
-	lists    int
+	statuses  int
+	statusErr error // answered by BackupStatus when set
+	lists     int
 	// Opening storage with a saved password, and old websites' backups.
 	opened      []hostaccounts.BackupOpenInput
 	openErr     error
@@ -59,12 +60,18 @@ func (b *backupBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus,
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
 	b.statuses++
+	if b.statusErr != nil {
+		return hostaccounts.BackupStatus{}, b.statusErr
+	}
+	return b.status(), nil
+}
+func (b *backupBroker) status() hostaccounts.BackupStatus {
 	s := hostaccounts.BackupStatus{Ready: true, PublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup", Configured: b.configured}
 	if b.configured {
 		s.Target = &hostaccounts.BackupTarget{Host: "backup.example.test", Port: 22, User: "sifbackup", Path: "/srv/restic", HostKeys: []string{"ssh-ed25519 AAAA"}}
 	}
 	s.PasswordSaved = b.saved
-	return s, nil
+	return s
 }
 func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.BackupTargetInput, _ string) (hostaccounts.BackupTargetResult, error) {
 	b.bmu.Lock()
@@ -81,18 +88,15 @@ func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.Backup
 	return res, nil
 }
 
-func (b *backupBroker) OpenBackupTarget(ctx context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
+func (b *backupBroker) OpenBackupTarget(_ context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
 	b.bmu.Lock()
+	defer b.bmu.Unlock()
 	b.opened = append(b.opened, in)
-	err := b.openErr
-	if err == nil {
-		b.configured, b.saved = true, true
+	if b.openErr != nil {
+		return hostaccounts.BackupStatus{}, b.openErr
 	}
-	b.bmu.Unlock()
-	if err != nil {
-		return hostaccounts.BackupStatus{}, err
-	}
-	return b.BackupStatus(ctx)
+	b.configured, b.saved = true, true
+	return b.status(), nil
 }
 func (b *backupBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
 	b.bmu.Lock()

@@ -70,6 +70,7 @@ type BackupResult struct {
 	Message    string    `json:"message"`
 	Step       string    `json:"step,omitempty"`
 	Detail     string    `json:"detail,omitempty"`
+	Old        bool      `json:"old,omitempty" doc:"For a restore: of a backup of a website that is not on this server, which is not in this website's list."`
 }
 
 // RestoreDrill is the server's last restore drill.

@@ -154,7 +154,7 @@ const (
 	backupsNoStorage  = "Backup storage is not set up, so nothing was started. Set it up under Backups first."
 	backupsBusy       = "This site already has a backup, restore or drill running. Wait for it to finish, then try again."
 	backupsNoAnswer   = "The server did not answer, so the panel cannot show the backups. Reload the page to try again."
-	backupStorageBusy = "A backup, restore or drill is running, so the backup storage was not changed. Try again when it has finished."
+	backupStorageBusy = "A backup, restore, drill or copy of the server's own settings is running, so the backup storage was not changed. Try again when it has finished."
 	serverCopyBusy    = "A copy of the server's own settings is running already, so another was not started. Wait for it to finish, then reload the page."
 	backupNotFound    = "That backup was not found among this site's backups. It may have been removed by the weekly clean-up. Reload the page to see the backups there are now."
 	backupStorageRule = "Check the fields: the host is a DNS name or IP address, the port 1 to 65535, the user lowercase letters, digits, _ . or -, the folder an absolute path of letters, digits and . _ - /, and the host key one or more lines from ssh-keyscan for that host."
@@ -253,18 +253,21 @@ func registerSiteBackups(a huma.API, o Options) {
 	op := func(id, method, path string, status int) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, DefaultStatus: status, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
-	storage := func(ctx context.Context) (BackupStorage, error) {
-		status, err := o.Backups.Status(ctx)
-		if err != nil {
-			return BackupStorage{}, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
-		}
+	page := func(ctx context.Context, status hostaccounts.BackupStatus) BackupStorage {
 		server := o.Backups.Server()
 		out := BackupStorage{Ready: status.Ready, PublicKey: status.PublicKey, Configured: status.Configured, PasswordSaved: status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune, ServerCopies: server.ServerCopies}
 		if t := status.Target; t != nil {
 			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}
 		}
 		out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
-		return out, nil
+		return out
+	}
+	storage := func(ctx context.Context) (BackupStorage, error) {
+		status, err := o.Backups.Status(ctx)
+		if err != nil {
+			return BackupStorage{}, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
+		}
+		return page(ctx, status), nil
 	}
 	huma.Register(a, op("get-backup-storage", http.MethodGet, "/api/v1/websites/backup-storage", http.StatusOK), func(ctx context.Context, _ *struct{}) (*backupStorageOutput, error) {
 		if o.Backups == nil {
@@ -295,16 +298,15 @@ func registerSiteBackups(a huma.API, o Options) {
 			// The target is saved; show what the broker answered, and the
 			// panel's own schedule and results (no last nightly here would
 			// read as none yet).
-			server := o.Backups.Server()
-			out = BackupStorage{Ready: res.Status.Ready, PublicKey: res.Status.PublicKey, Configured: true, PasswordSaved: res.Status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune, ServerCopies: server.ServerCopies}
-			out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
+			out = page(ctx, res.Status)
+			out.Configured = true
 		}
 		if t := res.Status.Target; t != nil {
 			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}
 		}
 		return &backupStorageSavedOutput{Body: BackupStorageSaved{BackupStorage: out, Initialized: res.Initialized, Password: res.Password}}, nil
 	})
-	registerOldWebsites(a, o, op, storage)
+	registerOldWebsites(a, o, op, page)
 	// The copy holds every customer's sign-in and the panel's own keys, so
 	// only an admin starts one, and no answer carries any of it.
 	huma.Register(a, op("copy-server-settings", http.MethodPost, "/api/v1/websites/backup-storage/server-copy", http.StatusAccepted), func(ctx context.Context, _ *struct{}) (*backupStorageOutput, error) {
@@ -324,11 +326,8 @@ func registerSiteBackups(a huma.API, o Options) {
 		case err != nil:
 			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp, err)
 		}
-		out, err := storage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return &backupStorageOutput{Body: out}, nil
+		// The copy runs now, whatever a second look at the storage would say.
+		return &backupStorageOutput{Body: page(ctx, status)}, nil
 	})
 	// The password again, for a signed-in admin only (the token fence
 	// refuses everything under backup-storage), until they confirm saving

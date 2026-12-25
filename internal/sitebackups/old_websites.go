@@ -90,7 +90,7 @@ func (m *Manager) RestoreOld(ctx context.Context, a hostaccounts.Account, from h
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		result := BackupResult{Kind: "restore", StartedAt: started.StartedAt, Actor: actor, Snapshot: snap.ID, What: what}
+		result := BackupResult{Kind: "restore", StartedAt: started.StartedAt, Actor: actor, Snapshot: snap.ID, What: what, Old: true}
 		got, err := m.broker.RestoreOldWebsite(context.Background(), a.ID, in, actor)
 		result.FinishedAt = m.now().UTC()
 		if err != nil {

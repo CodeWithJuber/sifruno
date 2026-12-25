@@ -18,7 +18,7 @@ import (
 // that are not here, and the restore of one into a website here. All of it
 // is the admin's alone (customer_routes.go), and no API token reaches it
 // (tokenRefused in sites.go).
-func registerOldWebsites(a huma.API, o Options, op func(id, method, path string, status int) huma.Operation, storage func(context.Context) (BackupStorage, error)) {
+func registerOldWebsites(a huma.API, o Options, op func(id, method, path string, status int) huma.Operation, page func(context.Context, hostaccounts.BackupStatus) BackupStorage) {
 	huma.Register(a, op("open-backup-storage", http.MethodPost, "/api/v1/websites/backup-storage/open", http.StatusOK), func(ctx context.Context, in *backupStorageOpenInput) (*backupStorageOutput, error) {
 		if o.Backups == nil {
 			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp)
@@ -26,18 +26,14 @@ func registerOldWebsites(a huma.API, o Options, op func(id, method, path string,
 		b := in.Body
 		ctx, cancel := context.WithTimeout(ctx, backupStorageWait-30*time.Second)
 		defer cancel()
-		_, err := o.Backups.OpenTarget(ctx, hostaccounts.BackupOpenInput{Host: strings.TrimSpace(b.Host), Port: b.Port, User: strings.TrimSpace(b.User), Path: strings.TrimSpace(b.Path), KnownHosts: b.KnownHosts, Password: strings.TrimSpace(b.Password), Replace: b.Replace, Reason: "Old backups opened on the Backup storage page"}, siteActor(ctx))
+		status, err := o.Backups.OpenTarget(ctx, hostaccounts.BackupOpenInput{Host: strings.TrimSpace(b.Host), Port: b.Port, User: strings.TrimSpace(b.User), Path: strings.TrimSpace(b.Path), KnownHosts: b.KnownHosts, Password: strings.TrimSpace(b.Password), Replace: b.Replace, Reason: "Old backups opened on the Backup storage page"}, siteActor(ctx))
 		if errors.Is(err, hostaccounts.ErrConflict) {
 			return nil, huma.Error409Conflict(backupStorageBusy, errors.New("account service: "+err.Error()))
 		}
 		if err != nil {
 			return nil, backupError(err, "open", backupOpenRule)
 		}
-		out, err := storage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return &backupStorageOutput{Body: out}, nil
+		return &backupStorageOutput{Body: page(ctx, status)}, nil
 	})
 	huma.Register(a, op("list-old-websites", http.MethodGet, "/api/v1/websites/backup-storage/old-websites", http.StatusOK), func(ctx context.Context, _ *struct{}) (*oldWebsitesOutput, error) {
 		if o.Backups == nil {

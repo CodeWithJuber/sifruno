@@ -67,6 +67,13 @@ func TestOpenBackupStorageWithASavedPassword(t *testing.T) {
 	if in := b.opened[len(b.opened)-1]; in.Password != secret || !in.Replace || in.Host != "backup.example.test" || in.Port != 22 || in.Reason == "" {
 		t.Fatalf("the account service got another request")
 	}
+	// The storage is open even when the account service then stops answering.
+	b.statusErr = hostaccounts.ErrUnavailable
+	got = BackupStorage{}
+	if w := websiteRequest(f.handler, "POST", path, body, cookie, csrf); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Configured || got.Target == nil {
+		t.Fatalf("open without a second answer %d: %s", w.Code, w.Body)
+	}
+	b.statusErr = nil
 	if w := websiteRequest(f.handler, "GET", "/api/v1/websites/backup-storage", nil, cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), secret) {
 		t.Fatalf("the page %d", w.Code)
 	}

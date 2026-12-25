@@ -1733,6 +1733,10 @@ as the account's own database user, so MariaDB records that user:
   that needs them is then refused (`objects`) before it changes anything;
   the setting is the administrator's to change, because it is about what
   replicas may rely on.
+- An event keeps the time zone it was made in. MariaDB knows a zone by name
+  only once its time zone tables are filled (`mariadb-tzinfo-to-sql`), which
+  a new server's are not, so a restore asks MariaDB first and is refused
+  (`objects`) with the event, the zone and the command to run.
 
 `SIFRUNO_TEST_MARIADB_SOCKET=<socket> go test ./internal/hostaccounts -run
 Object` runs the round trip against a throwaway MariaDB that lets root in
@@ -1815,6 +1819,16 @@ in the steps above, with these differences:
   restore from. The files always come back, with the databases named, each
   into the one here it is given (`from`, `to`), which must exist and be this
   account's.
+- MariaDB keeps a trigger, routine or event as it was typed, and prints the
+  database before a function a view calls when it was typed there. Where the
+  database here has another name, its old name is changed to the new one in
+  those definitions (`renameDatabases`), before anything of the website
+  changes. Only the old name with a dot after it, outside strings and
+  comments, is changed. If it stands anywhere else, as a table, a column or
+  an alias, or the text is in a character set whose letters can hold a
+  backquote, that object is left out and the rest is made; the restore then
+  ends as failed (`objects`) with its name, for a person to make it by hand.
+  A name inside a string, such as a statement a procedure prepares, stays.
 - While the staging folder is still root's alone, the broker reads
   `wp-config.php` in public_html, or else the one above it, as a move from
   another server does, without running it. When it names one of the restored

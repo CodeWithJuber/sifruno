@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -49,18 +50,21 @@ func (e *resticEngine) rootSQLInto(ctx context.Context, stdout io.Writer, args [
 	return e.run(ctx, backupCommand{path: mariadbPath, args: args, env: []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + e.dir}, dir: e.dir, stdin: strings.NewReader(sql), stdout: stdout, limit: time.Minute})
 }
 
-// stagedObject is one database whose objects a restore will make, and the
-// account's own database user that will own them.
+// stagedObject is one database whose objects a restore will make, the
+// account's own database user that will own them, and those that file lacks
+// because their database's old name could not be changed in them.
 type stagedObject struct {
 	db, owner, hash string
 	file            []byte
+	left            []string
 }
 
 // stagedObjects reads the staged objects files and picks, for each
 // database, the user that makes them. It changes nothing: a database with
 // no such user, or a server that lets only an administrator make triggers
-// and functions, is refused here. A backup without such a file, made before
-// Sifruno kept them or of tables alone, has none to make.
+// and functions or lacks an event's time zone, is refused here. A backup
+// without such a file, made before Sifruno kept them or of tables alone, has
+// none to make.
 func (e *resticEngine) stagedObjects(ctx context.Context, r record, others []string, stage *os.File, dbs []string, old *oldBackup) ([]stagedObject, error) {
 	staged := []stagedObject{}
 	for _, db := range dbs {
@@ -84,6 +88,19 @@ func (e *resticEngine) stagedObjects(ctx context.Context, r record, others []str
 				return nil, &BackupError{Step: "objects", Detail: "The database " + db + " has triggers or stored functions, and MariaDB on this server lets only an administrator make those, because it writes a binary log, so nothing was restored. Set log_bin_trust_function_creators=1 in MariaDB's configuration, or turn its binary log off, then restore again."}
 			}
 		}
+		file, zones, left := objectsHere(file, old.renamed())
+		if len(zones) > 0 {
+			out, code, err := e.rootSQL(ctx, unknownZonesSQL(zones))
+			if err != nil || code != 0 {
+				return nil, backupFailed("objects", out)
+			}
+			unknown, _, _ := strings.Cut(string(out), "\n")
+			for _, z := range zones {
+				if z.zone == unknown {
+					return nil, &BackupError{Step: "objects", Detail: "The " + z.event + " runs in the time zone " + z.zone + ", which MariaDB on this server does not know, so nothing was restored. Its time zone tables may be empty: as root, run mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb mysql, then restore again."}
+				}
+			}
+		}
 		out, code, err := e.rootSQL(ctx, exportUsersSQL(r.Account.Username))
 		if err != nil || code != 0 {
 			return nil, backupFailed("objects", out)
@@ -92,7 +109,7 @@ func (e *resticEngine) stagedObjects(ctx context.Context, r record, others []str
 		if !ok {
 			return nil, &BackupError{Step: "objects", Detail: "The database users of this website could not be read, so nothing was restored."}
 		}
-		s := stagedObject{db: db, file: file}
+		s := stagedObject{db: db, file: file, left: left}
 		for _, user := range objectOwners(users, db, kinds) {
 			out, code, err := e.rootSQL(ctx, userSignInSQL(user))
 			if err != nil || code != 0 {
@@ -163,9 +180,30 @@ func (e *resticEngine) makeObjects(ctx context.Context, r record, stage *os.File
 	}
 	out, code, err = e.run(ctx, backupCommand{path: mariadbPath, args: importArgs(stagePath+"/"+cnf, o.db), env: siteEnv(r), dir: r.Account.Home, stdin: bytes.NewReader(o.file), uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 	if err != nil || code != 0 {
-		return &BackupError{Step: "objects", Detail: "The tables of the database " + o.db + " were restored, but not all of its views, triggers, routines and events. " + objectsFailure(o.file, out, l.secret)}
+		return &BackupError{Step: "objects", Detail: notAllObjects(o.db) + o.leftOut() + objectsFailure(o.file, out, l.secret)}
+	}
+	if len(o.left) > 0 {
+		return &BackupError{Step: "objects", Detail: strings.TrimSpace(notAllObjects(o.db) + o.leftOut())}
 	}
 	return nil
+}
+
+func notAllObjects(db string) string {
+	return "The tables of the database " + db + " were restored, but not all of its views, triggers, routines and events. "
+}
+
+// leftOut names what the file lacks, and says what to do about it.
+func (o stagedObject) leftOut() string {
+	const why = " left out: the old database's name is used there in a way Sifruno cannot change to the new one. "
+	const how = " by hand, signed in as the website's database user. "
+	switch n := len(o.left); n {
+	case 0:
+		return ""
+	case 1:
+		return "The " + o.left[0] + " was" + why + "Make it" + how
+	default:
+		return fmt.Sprintf("The %s and %d more were", o.left[0], n-1) + why + "Make them" + how
+	}
 }
 
 // removeSignIns takes the temporary password off every user that has it.

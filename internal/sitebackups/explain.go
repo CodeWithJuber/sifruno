@@ -263,7 +263,7 @@ func jobFailure(err error, kind string) (reason, details string) {
 			if unrestored(failed.Detail) {
 				return "One of the backup's databases could not be restored into this website" + end, said
 			}
-			return "The database's tables were restored, but not all of its views, triggers, routines and events.", lines("fix the cause, then restore the database again", said)
+			return "The database's tables were restored, but not all of its views, triggers, routines and events.", lines("fix the cause, then restore the database again, or make them by hand", said)
 		case "config":
 			return "The files and databases were restored, but the website cannot sign in to its database yet, because the password in its settings is not the one set here.", said
 		}
@@ -347,7 +347,7 @@ func stepMessage(step, detail, kind string) string {
 		if unrestored(detail) {
 			return detail
 		}
-		return "The database's tables were restored, but not all of its views, triggers, routines and events. Open Technical details for what stopped it, fix the cause, then restore the database again."
+		return "The database's tables were restored, but not all of its views, triggers, routines and events. Open Technical details for what stopped it. Fix the cause and restore the database again, or make them by hand."
 	case "config":
 		return detail
 	case "compare":

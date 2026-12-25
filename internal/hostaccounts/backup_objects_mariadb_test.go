@@ -273,6 +273,45 @@ func TestObjectsFileCannotRaiseRights(t *testing.T) {
 	}
 }
 
+// An event in a time zone MariaDB has no table for is refused before the
+// tables are loaded, as a new server's MariaDB would refuse it afterwards.
+func TestObjectsNeedTheTimeZone(t *testing.T) {
+	d := newRealDatabase(t)
+	ctx := context.Background()
+	if d.sql(unknownZonesSQL([]eventZone{{"", "Europe/Berlin"}})) == "" {
+		t.Skip("this MariaDB has its time zone tables")
+	}
+	d.sql(fixtureUsers)
+	d.sql("CREATE TABLE fixtureacct_wp.t (a int);")
+	if _, err := d.e.Backup(ctx, engineTarget(t), d.r, []string{"fixtureacct_wp"}); err != nil {
+		t.Fatal(err)
+	}
+	d.sql("DROP TABLE fixtureacct_wp.t;")
+	event := databaseObject{objectName: objectName{"event", "nightly"}, create: []byte("CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO SET @a=1"), charset: "utf8mb4", collation: "utf8mb4_unicode_ci", timeZone: "Europe/Berlin"}
+	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
+	l := engineLeftover()
+	l.secret = strings.Repeat("5", 32)
+	l.SignIn = nativePasswordHash(l.secret)
+	d.kept[objectsName("fixtureacct_wp")] = string(objectsFile([]databaseObject{event}))
+	_, err := d.e.Restore(ctx, engineTarget(t), d.r, nil, in, nil, l)
+	if detail := errorDetail(err); !strings.HasPrefix(detail, `objects: The event "nightly" runs in the time zone Europe/Berlin`) {
+		t.Fatalf("an unknown time zone: %s", detail)
+	}
+	if got := d.sql("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='fixtureacct_wp'"); got != "0\n" {
+		t.Fatalf("%s tables were loaded", got)
+	}
+	// One it knows without them is made.
+	event.timeZone = "+02:00"
+	d.kept[objectsName("fixtureacct_wp")] = string(objectsFile([]databaseObject{event}))
+	l.Op = strings.Repeat("c", 32)
+	if _, err := d.e.Restore(ctx, engineTarget(t), d.r, nil, in, nil, l); err != nil {
+		t.Fatal(errorDetail(err))
+	}
+	if got := d.sql("SELECT TIME_ZONE FROM information_schema.EVENTS WHERE EVENT_SCHEMA='fixtureacct_wp'"); got != "+02:00\n" {
+		t.Fatalf("the event runs in %s", got)
+	}
+}
+
 // A password the panel sets while the objects are made is not put back, and
 // a broker that stops in between leaves nothing Cleanup does not remove.
 func TestObjectsSignInKeepsAChangedPassword(t *testing.T) {
@@ -352,7 +391,9 @@ func TestAnotherServerBringsAWebsiteBack(t *testing.T) {
 	os.WriteFile(filepath.Join(public, "wp-config.php"), []byte(oldConfigFile), 0600)
 	os.WriteFile(filepath.Join(public, "index.php"), []byte("old"), 0644)
 	d.sql("CREATE DATABASE olduser_wp CHARACTER SET utf8mb4; CREATE USER 'olduser_wp'@'localhost' IDENTIFIED BY 'fixture-old'; GRANT ALL PRIVILEGES ON `olduser\\_wp`.* TO 'olduser_wp'@'localhost';")
-	d.load("utf8mb4", "olduser_wp", "CREATE TABLE t (a INT); INSERT INTO t VALUES (7); CREATE VIEW v AS SELECT a+1 AS b FROM t; CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW SET NEW.a=NEW.a*2;\n")
+	// The names of its own database, which the new server's is not called.
+	d.load("utf8mb4", "olduser_wp", "CREATE TABLE t (a INT); CREATE TABLE log (a INT); INSERT INTO t VALUES (7); CREATE FUNCTION f(x INT) RETURNS INT DETERMINISTIC RETURN x+1; CREATE VIEW v AS SELECT olduser_wp.f(a) AS b FROM t;\n"+
+		"DELIMITER //\nCREATE TRIGGER olduser_wp.tr BEFORE INSERT ON `olduser_wp`.t FOR EACH ROW BEGIN SET NEW.a=NEW.a*2; INSERT INTO olduser_wp.log VALUES (NEW.a); END//\nDELIMITER ;\n")
 	if _, _, err := was.Status(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -407,9 +448,9 @@ func TestAnotherServerBringsAWebsiteBack(t *testing.T) {
 	}
 	// The website signs in with the password in its file, and its trigger
 	// and view work there.
-	out, code, err := d.e.run(ctx, backupCommand{path: mariadbPath, dir: "/", limit: time.Minute, stdin: strings.NewReader("INSERT INTO t VALUES (1); SELECT * FROM t; SELECT * FROM v; SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_NAME='v';"),
+	out, code, err := d.e.run(ctx, backupCommand{path: mariadbPath, dir: "/", limit: time.Minute, stdin: strings.NewReader("INSERT INTO t VALUES (1); SELECT * FROM t; SELECT * FROM log; SELECT * FROM v; SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_NAME='v';"),
 		args: []string{"--no-defaults", "--socket=" + d.socket, "--user=fixtureacct_wp", "--password=fixture-old", "--batch", "--skip-column-names", "fixtureacct_wp"}})
-	if err != nil || code != 0 || string(out) != "7\n2\n8\n3\nfixtureacct_wp@localhost\n" {
+	if err != nil || code != 0 || string(out) != "7\n2\n2\n8\n3\nfixtureacct_wp@localhost\n" {
 		t.Fatalf("the website's database: %d %s", code, out)
 	}
 	if got, err := e.Snapshots(ctx, target, r); err != nil || len(got) != 0 {

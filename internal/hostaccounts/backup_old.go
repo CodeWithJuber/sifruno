@@ -91,6 +91,20 @@ func (o *oldBackup) name(db string) string {
 	return o.names[db]
 }
 
+// renamed gives the new name of each database that is called something else
+// here, by its name in the backup.
+func (o *oldBackup) renamed() map[string]string {
+	names := map[string]string{}
+	if o != nil {
+		for db, name := range o.names {
+			if name != db {
+				names[name] = db
+			}
+		}
+	}
+	return names
+}
+
 // siteTag carries the website's address on its snapshots, so an admin can
 // find them when the account is gone.
 func siteTag(domain string) string { return "site-" + domain }

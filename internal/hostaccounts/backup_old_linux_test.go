@@ -155,11 +155,26 @@ func TestRestoreOldBackupSignsInWhenADatabaseFails(t *testing.T) {
 			}
 		})
 	}
+	// A view that cannot follow its database to another name is left out and
+	// named; the other one is made, and the website signs in.
+	left, tools, r, old, l := oldRestoreFixture(t)
+	view := func(name, text string) databaseObject {
+		return databaseObject{objectName: objectName{"view", name}, create: []byte(text), charset: "utf8mb4", collation: "utf8mb4_bin"}
+	}
+	tools.restored["olduser_wp.objects.sql"] = string(objectsFile([]databaseObject{view("v", "CREATE VIEW v AS SELECT olduser_wp.a FROM t olduser_wp"), view("w", "CREATE VIEW w AS SELECT olduser_wp.f(1)")}))
+	_, err := left.Restore(context.Background(), engineTarget(t), r, engineNames, oldRestoreInput, old, l)
+	var failed *BackupError
+	if !errors.As(err, &failed) || failed.Step != "objects" || !strings.Contains(failed.Detail, `The view "v" was left out`) || len(failed.Detail) > 512 {
+		t.Fatalf("%s", errorDetail(err))
+	}
+	want, _, _ := objectsHere([]byte(tools.restored["olduser_wp.objects.sql"]), map[string]string{"olduser_wp": "fixtureacct_wp"})
+	if last := tools.sql[len(tools.sql)-1]; last != password || !slices.ContainsFunc(tools.ran, func(c ranCommand) bool { return c.uid == r.Account.UID && c.stdin == string(want) }) {
+		t.Fatalf("the other view was not made, or the password not set: %s", last)
+	}
 	// Both fail: the answer says both.
 	e, tools, r, old, l := oldRestoreFixture(t)
 	tools.failLoad, tools.answers["SET @sifruno="] = true, ""
-	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, oldRestoreInput, old, l)
-	var failed *BackupError
+	_, err = e.Restore(context.Background(), engineTarget(t), r, engineNames, oldRestoreInput, old, l)
 	if !errors.As(err, &failed) || failed.Step != "import" || !strings.Contains(failed.Detail, "ERROR 1064") || !strings.Contains(failed.Detail, "Also: the database user fixtureacct_wp could not be given the password") {
 		t.Fatalf("%s", errorDetail(err))
 	}

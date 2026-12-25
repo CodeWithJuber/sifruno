@@ -376,6 +376,208 @@ func objectsFileKinds(file []byte) ([]string, bool) {
 	return strings.Fields(string(m[1])), true
 }
 
+var (
+	objectLabelLine    = regexp.MustCompile(`^-- ((?:function|procedure|view|trigger|event) "[ -~]{1,1000}")$`)
+	objectSettingsLine = regexp.MustCompile(`^SET character_set_client=([a-z0-9_]{1,64}), collation_connection=[a-z0-9_]{1,64}, sql_mode='([A-Z0-9_,]{0,1000})'(?:, time_zone='([A-Za-z0-9_+:/-]{1,64})')?;$`)
+	objectCreateLine   = regexp.MustCompile(`^EXECUTE IMMEDIATE 0x((?:[0-9a-f]{2})+);$`)
+)
+
+// eventZone is a time zone by name that an event in a backup runs in.
+type eventZone struct{ event, zone string }
+
+// objectsHere is a backup's objects file as a database here takes it, and
+// the named time zones its events run in. names gives the new name of each
+// restored database that is called something else here: MariaDB keeps a
+// trigger, routine or event as it was typed, and prints the name before a
+// function a view calls, so a definition may name the old database, where
+// the user that makes it has no right. left names each one that cannot
+// follow for certain (renameDatabases), which the file then lacks: made as
+// it is, a trigger would stop every change to its table.
+func objectsHere(file []byte, names map[string]string) (here []byte, zones []eventZone, left []string) {
+	lines := bytes.Split(file, []byte("\n"))
+	label := "first definition"
+	for i, line := range lines {
+		if m := objectLabelLine.FindSubmatch(line); m != nil {
+			// A long name written in escapes would fill the message.
+			if label = string(m[1]); len(label) > 100 {
+				label = label[:97] + "..."
+			}
+			continue
+		}
+		set := objectSettingsLine.FindSubmatch(line)
+		if set == nil {
+			continue
+		}
+		if zone := string(set[3]); zone != "" && zone != "SYSTEM" && zone[0] != '+' && zone[0] != '-' {
+			zones = append(zones, eventZone{label, zone})
+		}
+		if len(names) == 0 {
+			continue
+		}
+		var create []byte
+		if i+1 < len(lines) {
+			if m := objectCreateLine.FindSubmatch(lines[i+1]); m != nil {
+				create, _ = hex.DecodeString(string(m[1]))
+			}
+		}
+		renamed, ok := renameDatabases(create, string(set[1]), string(set[2]), names)
+		if len(create) > 0 && ok {
+			lines[i+1] = []byte(immediate(renamed) + ";")
+			continue
+		}
+		// Neither made nor, on the line before its settings, dropped.
+		left = append(left, label)
+		for _, j := range []int{i - 1, i + 1} {
+			if j >= 0 && j < len(lines) {
+				lines[j] = nil
+			}
+		}
+	}
+	return bytes.Join(lines, []byte("\n")), zones, left
+}
+
+// plainCharsets are the client character sets whose every byte below 0x80
+// is the ASCII character. In others, such as sjis and gbk, a backquote or
+// backslash can be half of a letter.
+var plainCharsets = []string{"ascii", "binary", "utf8", "utf8mb3", "utf8mb4", "latin1", "latin2", "latin5", "latin7", "cp850", "cp852", "cp866", "cp1250", "cp1251", "cp1256", "cp1257", "greek", "hebrew", "koi8r", "koi8u"}
+
+// renameDatabases gives a definition the new names of the databases it
+// names (names: old to new). Only a name that a dot follows is changed, so
+// the text of a string or comment stays. The old name in any other place, as
+// a table, a column or an alias, would make that ambiguous: ok is then
+// false, as it is for text this cannot read for certain.
+func renameDatabases(text []byte, charset, sqlMode string, names map[string]string) (renamed []byte, ok bool) {
+	named := false
+	for old := range names {
+		named = named || bytes.Contains(text, []byte(old))
+	}
+	if !named {
+		return text, true
+	}
+	if !slices.Contains(plainCharsets, charset) {
+		return nil, false
+	}
+	modes := strings.Split(sqlMode, ",")
+	ansi, plainBackslash := slices.Contains(modes, "ANSI_QUOTES"), slices.Contains(modes, "NO_BACKSLASH_ESCAPES")
+	out := make([]byte, 0, len(text)+64)
+	afterDot := false
+	for i := 0; i < len(text); {
+		start := i
+		if i, ok = skipBlank(text, i); !ok {
+			return nil, false
+		} else if i > start {
+			out = append(out, text[start:i]...)
+			continue
+		}
+		name := ""
+		switch c := text[i]; {
+		case c == '`' || c == '"' && ansi:
+			if name, i, ok = quotedText(text, i, false); !ok {
+				return nil, false
+			}
+		case c == '\'' || c == '"':
+			if _, i, ok = quotedText(text, i, !plainBackslash); !ok {
+				return nil, false
+			}
+		case c == '@':
+			// A variable's name may hold dots: @olduser_wp.x is one name.
+			for i < len(text) && (text[i] == '@' || text[i] == '.' || wordByte(text[i])) {
+				i++
+			}
+			if i < len(text) && i == start+1 && (text[i] == '`' || text[i] == '"' || text[i] == '\'') {
+				if _, i, ok = quotedText(text, i, text[i] != '`' && !plainBackslash); !ok {
+					return nil, false
+				}
+			}
+		case wordByte(c):
+			for i < len(text) && wordByte(text[i]) {
+				i++
+			}
+			name = string(text[start:i])
+		default:
+			i++
+		}
+		if to := names[name]; to != "" {
+			next := i
+			for more := true; more; {
+				before := next
+				if next, ok = skipBlank(text, next); !ok {
+					return nil, false
+				}
+				more = next > before
+			}
+			if afterDot || next == len(text) || text[next] != '.' {
+				return nil, false
+			}
+			out = append(out, quoteIdentifier(to)...)
+		} else {
+			out = append(out, text[start:i]...)
+		}
+		afterDot = text[start] == '.'
+	}
+	return out, true
+}
+
+// wordByte is a byte of a name or keyword written without quotes.
+func wordByte(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '$' || c >= 0x80
+}
+
+// skipBlank goes past the white space or the one comment at i. ok is false
+// for a comment that MariaDB runs, or that does not end.
+func skipBlank(text []byte, i int) (next int, ok bool) {
+	if i >= len(text) {
+		return i, true
+	}
+	rest := text[i:]
+	switch {
+	case rest[0] <= ' ':
+		return i + 1, true
+	case bytes.HasPrefix(rest, []byte("/*!")), bytes.HasPrefix(rest, []byte("/*M!")):
+		return i, false
+	case bytes.HasPrefix(rest, []byte("/*")):
+		end := bytes.Index(rest[2:], []byte("*/"))
+		return i + end + 4, end >= 0
+	case rest[0] == '#', bytes.HasPrefix(rest, []byte("--")) && (len(rest) == 2 || rest[2] <= ' '):
+		if end := bytes.IndexByte(rest, '\n'); end >= 0 {
+			return i + end + 1, true
+		}
+		return len(text), true
+	}
+	return i, true
+}
+
+// quotedText reads the string or quoted name at i: its text, with a doubled
+// quote as one, and where it ends.
+func quotedText(text []byte, i int, backslash bool) (value string, next int, ok bool) {
+	quote := text[i]
+	var b []byte
+	for i++; i < len(text); i++ {
+		switch {
+		case text[i] == '\\' && backslash:
+			i++
+		case text[i] != quote:
+			b = append(b, text[i])
+		case i+1 < len(text) && text[i+1] == quote:
+			b = append(b, quote)
+			i++
+		default:
+			return string(b), i + 1, true
+		}
+	}
+	return "", i, false
+}
+
+// unknownZonesSQL lists the time zones MariaDB does not know: all of them
+// while its time zone tables are empty, as on a new server.
+func unknownZonesSQL(zones []eventZone) string {
+	var b strings.Builder
+	for _, z := range zones {
+		b.WriteString("SELECT " + sqlString(z.zone) + " FROM DUAL WHERE CONVERT_TZ('2000-01-01 00:00:00', '+00:00', " + sqlString(z.zone) + ") IS NULL;\n")
+	}
+	return b.String()
+}
+
 var clientErrorPattern = regexp.MustCompile(`ERROR [0-9]+ \([0-9A-Z]+\) at line ([0-9]+): [^\n]*`)
 
 // objectsFailure is what the client said about the file: the statement it

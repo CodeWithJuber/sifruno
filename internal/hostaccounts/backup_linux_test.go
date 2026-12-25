@@ -565,8 +565,15 @@ func TestRestoreRefusesObjectsItCannotMake(t *testing.T) {
 		change func(*fakeTools)
 		want   string
 	}{
-		"a newer file":     {func(f *fakeTools) { f.restored["fixtureacct_wp.objects.sql"] = "-- Sifruno database objects 2: view\n" }, "update Sifruno"},
-		"a binary log":     {func(f *fakeTools) { f.answers["log_bin_trust_function_creators"] = "administrators\n" }, "log_bin_trust_function_creators=1"},
+		"a newer file": {func(f *fakeTools) { f.restored["fixtureacct_wp.objects.sql"] = "-- Sifruno database objects 2: view\n" }, "update Sifruno"},
+		"a binary log": {func(f *fakeTools) { f.answers["log_bin_trust_function_creators"] = "administrators\n" }, "log_bin_trust_function_creators=1"},
+		"a time zone it does not know": {func(f *fakeTools) {
+			f.restored["fixtureacct_wp.objects.sql"] = string(objectsFile([]databaseObject{
+				{objectName: objectName{"event", "first"}, create: []byte("CREATE EVENT first"), charset: "utf8mb4", collation: "utf8mb4_bin", timeZone: "UTC"},
+				{objectName: objectName{"event", "nightly"}, create: []byte("CREATE EVENT nightly"), charset: "utf8mb4", collation: "utf8mb4_bin", timeZone: "Europe/Berlin"},
+			}))
+			f.answers["CONVERT_TZ('2000-01-01 00:00:00', '+00:00', 'Europe/Berlin')"] = "Europe/Berlin\n"
+		}, `event "nightly" runs in the time zone Europe/Berlin`},
 		"no database user": {func(f *fakeTools) { f.answers["SELECT 'user', User"] = "" }, "every privilege on fixtureacct_wp"},
 		"only reading": {func(f *fakeTools) {
 			f.answers["SELECT 'user', User"] = strings.Replace(f.answers["SELECT 'user', User"], strings.Repeat("\tY", len(exportPrivileges)), "\tY"+strings.Repeat("\tN", len(exportPrivileges)-1), 1)

@@ -1,6 +1,7 @@
 package hostaccounts
 
 import (
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strconv"
@@ -147,6 +148,69 @@ EXECUTE IMMEDIATE 0x435245415445204556454e542065;
 	out := "--------------\nEXECUTE IMMEDIATE 0x4352\n--------------\n\nERROR 1146 (42S02) at line " + line + ": Table 'x.y' doesn't exist"
 	if got := objectsFailure(file, []byte(out)); got != `trigger "x\n\\! id; \u00e9": ERROR 1146 (42S02) at line `+line+`: Table 'x.y' doesn't exist` {
 		t.Errorf("failure: %s", got)
+	}
+}
+
+// A definition follows its database to another name: only where the old name
+// stands for the database, and only when that is certain.
+func TestRenameDatabases(t *testing.T) {
+	names := map[string]string{"old_wp": "new_wp", "old_shop": "new_shop"}
+	for name, c := range map[string]struct{ text, charset, mode, want string }{
+		"a trigger's own name":   {"CREATE trigger if not exists old_wp.tr BEFORE INSERT ON old_wp . t FOR EACH ROW SET NEW.a=1", "utf8mb4", "", "CREATE trigger if not exists `new_wp`.tr BEFORE INSERT ON `new_wp` . t FOR EACH ROW SET NEW.a=1"},
+		"in backquotes":          {"CREATE TRIGGER `old_wp`.`tr` AFTER INSERT ON`old_wp`.`t` FOR EACH ROW INSERT INTO old_shop.log VALUES (1)", "utf8mb4", "", "CREATE TRIGGER `new_wp`.`tr` AFTER INSERT ON`new_wp`.`t` FOR EACH ROW INSERT INTO `new_shop`.log VALUES (1)"},
+		"a view's function":      {"CREATE VIEW `v` AS select `old_wp`.`f`(`t`.`id`) AS `a`,'it\\'s \\\\ old_wp.x' AS `s` from `t`", "latin1", "", "CREATE VIEW `v` AS select `new_wp`.`f`(`t`.`id`) AS `a`,'it\\'s \\\\ old_wp.x' AS `s` from `t`"},
+		"a comment between":      {"SELECT * FROM old_wp /* old_wp. */ -- old_wp.\n.t # old_wp.t", "utf8mb4", "", "SELECT * FROM `new_wp` /* old_wp. */ -- old_wp.\n.t # old_wp.t"},
+		"text and variables":     {"SET @old_wp.x='old_wp.t', @'old_wp'=\"old_wp.t\", @@a=1--1, @b='a''old_wp.'", "utf8mb4", "", "SET @old_wp.x='old_wp.t', @'old_wp'=\"old_wp.t\", @@a=1--1, @b='a''old_wp.'"},
+		"quoted as a name":       {`SELECT "old_wp"."t", 'back\' FROM "old_wp"."t"`, "utf8mb4", "ANSI_QUOTES,NO_BACKSLASH_ESCAPES", "SELECT `new_wp`.\"t\", 'back\\' FROM `new_wp`.\"t\""},
+		"part of another name":   {"SELECT * FROM old_wp2.t, my_old_wp.t, `old_wp.t`, `a``old_wp`", "utf8mb4", "", "SELECT * FROM old_wp2.t, my_old_wp.t, `old_wp.t`, `a``old_wp`"},
+		"nothing to change":      {"CREATE TRIGGER tr /* never ends", "sjis", "", "CREATE TRIGGER tr /* never ends"},
+		"text of any letters":    {"SELECT 'gr\xf6\xdfe', old_wp.f(1)", "latin1", "", "SELECT 'gr\xf6\xdfe', `new_wp`.f(1)"},
+		"an alias of that name":  {"SELECT old_wp.a FROM v old_wp", "utf8mb4", "", ""},
+		"a table of that name":   {"SELECT * FROM old_wp.old_wp", "utf8mb4", "", ""},
+		"a column of that name":  {"SELECT t.old_wp FROM t", "utf8mb4", "", ""},
+		"half letters":           {"SELECT old_wp.f(1)", "sjis", "", ""},
+		"a comment MariaDB runs": {"SELECT /*!50003 old_wp.*/ 1", "utf8mb4", "", ""},
+		"and one for it alone":   {"SELECT old_wp /*M! .t */", "utf8mb4", "", ""},
+		"a string without end":   {"SELECT old_wp.t, 'x\\'", "utf8mb4", "", ""},
+		"a comment without end":  {"SELECT old_wp.t /* x", "utf8mb4", "", ""},
+	} {
+		got, ok := renameDatabases([]byte(c.text), c.charset, c.mode, names)
+		if ok != (c.want != "") || string(got) != c.want {
+			t.Errorf("%s: %v\n%s", name, ok, got)
+		}
+	}
+	// Two databases that trade names stay two.
+	if got, ok := renameDatabases([]byte("a_x.t b_x.t"), "utf8mb4", "", map[string]string{"a_x": "b_x", "b_x": "a_x"}); !ok || string(got) != "`b_x`.t `a_x`.t" {
+		t.Errorf("traded names: %v %s", ok, got)
+	}
+}
+
+func TestObjectsHere(t *testing.T) {
+	object := func(kind, name, create, zone string) databaseObject {
+		return databaseObject{objectName: objectName{kind, name}, create: []byte(create), charset: "utf8mb4", collation: "utf8mb4_bin", sqlMode: "ANSI_QUOTES", timeZone: zone}
+	}
+	was := objectsFile([]databaseObject{object("trigger", "tr", `CREATE TRIGGER old_wp.tr BEFORE INSERT ON "old_wp".t`, ""), object("event", "a", "CREATE EVENT a", "SYSTEM"), object("event", "b", "CREATE EVENT b", "+05:30"), object("event", "c", "CREATE EVENT c", "Europe/Berlin")})
+	// Under the same name nothing is read into the definitions, nor changed.
+	got, zones, left := objectsHere(was, nil)
+	if len(left) != 0 || string(got) != string(was) || !slices.Equal(zones, []eventZone{{`event "c"`, "Europe/Berlin"}}) {
+		t.Fatalf("%v %v\n%s", zones, left, got)
+	}
+	names := map[string]string{"old_wp": "new_wp"}
+	want := objectsFile([]databaseObject{object("trigger", "tr", "CREATE TRIGGER `new_wp`.tr BEFORE INSERT ON `new_wp`.t", ""), object("event", "a", "CREATE EVENT a", "SYSTEM"), object("event", "b", "CREATE EVENT b", "+05:30"), object("event", "c", "CREATE EVENT c", "Europe/Berlin")})
+	if got, _, left := objectsHere(was, names); len(left) != 0 || string(got) != string(want) {
+		t.Fatalf("%v\n%s", left, got)
+	}
+	// One that cannot follow is neither made nor dropped, and named; the
+	// others are made.
+	long := strings.Repeat("é", 64)
+	got, _, left = objectsHere(objectsFile([]databaseObject{object("view", long, "CREATE VIEW v AS SELECT old_wp.a FROM t old_wp", ""), object("view", "w", "CREATE VIEW w AS SELECT old_wp.f(1)", "")}), names)
+	if len(left) != 1 || !strings.HasPrefix(left[0], `view "\u00e9`) || len(left[0]) > 100 || strings.Contains(string(got), hex.EncodeToString([]byte(long))) ||
+		strings.Contains(string(got), hex.EncodeToString([]byte("CREATE VIEW v"))) || !strings.Contains(string(got), hex.EncodeToString([]byte("CREATE VIEW w AS SELECT `new_wp`.f(1)"))) {
+		t.Fatalf("%q\n%s", left, got)
+	}
+	broken := strings.Replace(string(was), "EXECUTE IMMEDIATE 0x"+hex.EncodeToString([]byte("CREATE EVENT a")), "SELECT 1", 1)
+	if got, _, left := objectsHere([]byte(broken), names); !slices.Equal(left, []string{`event "a"`}) || strings.Contains(string(got), "SELECT 1;") {
+		t.Fatalf("a definition that is not where it belongs: %q\n%s", left, got)
 	}
 }
 

@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | update-rollback
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -218,6 +218,11 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 unless --restore-state asks for the old ones, and a kept
                 release whose broker cannot start names the way out. It
                 leaves the VM on the newer release with both units stopped.
+  admin-reset   An admin who lost the authenticator app, on the installed
+                release: root runs panelctl admin reset, the old login and
+                its sessions end, the one-time link sets it up again, and
+                Activity names the access key, the admin and the API token.
+                The panel's logins from before are put back.
 USAGE
 }
 
@@ -521,6 +526,16 @@ case "${1:-}" in
     transcript="$OUT/dns-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/dns.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  admin-reset)
+    "$HERE/vm.sh" ssh 'install -d -m 0755 /opt/sifruno-proof'
+    "$HERE/vm.sh" put "$HERE/proofs/admin-reset.guest.sh" /opt/sifruno-proof/admin-reset.guest.sh
+    mkdir -p "$OUT"
+    transcript="$OUT/admin-reset-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh 'bash /opt/sifruno-proof/admin-reset.guest.sh' | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

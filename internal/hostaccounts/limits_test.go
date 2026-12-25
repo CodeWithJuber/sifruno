@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -74,6 +75,26 @@ func (f *fakeNative) RemoveSiteCache(_ context.Context, id string) error {
 		return ErrUnavailable
 	}
 	f.cachesRemoved = append(f.cachesRemoved, id)
+	return nil
+}
+func (f *fakeNative) RemoveSiteVhost(_ context.Context, id string) error {
+	if !idPattern.MatchString(id) {
+		return ErrInvalid
+	}
+	if f.failure == "files-remove" {
+		return ErrUnavailable
+	}
+	f.vhostsRemoved = append(f.vhostsRemoved, id)
+	return nil
+}
+func (f *fakeNative) RemoveSiteLogs(_ context.Context, id string) error {
+	if !idPattern.MatchString(id) {
+		return ErrInvalid
+	}
+	if f.failure == "files-remove" {
+		return syscall.ENOTEMPTY
+	}
+	f.logsRemoved = append(f.logsRemoved, id)
 	return nil
 }
 func (f *fakeNative) WriteSiteRealms(_ context.Context, site string, files map[string][]byte) error {
@@ -505,6 +526,88 @@ func TestDeleteRemovesTheSiteCache(t *testing.T) {
 	if len(g.cachesRemoved) != 0 {
 		t.Fatalf("a broker without the web operation removed a store: %q", g.cachesRemoved)
 	}
+}
+
+// A delete takes the site's vhost directory and logs with it. One that
+// cannot is logged with the path and the delete stands; a broker without the
+// web operation made neither.
+func TestDeleteRemovesTheSiteFiles(t *testing.T) {
+	logged := captureRecoveryLog(t)
+	s, f := webStore(t)
+	ctx := context.Background()
+	a := liveFixture(t, s)
+	if _, err := s.delete(ctx, a.Account.ID, DeleteInput{ExpectedRevision: a.Account.Revision, Reason: "Remove"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.vhostsRemoved, []string{a.Account.ID}) || !slices.Equal(f.logsRemoved, []string{a.Account.ID}) {
+		t.Fatalf("removed: %q %q", f.vhostsRemoved, f.logsRemoved)
+	}
+	b := liveAccount(t, s, "secondacct", "second.test")
+	f.failure = "files-remove"
+	if _, err := s.delete(ctx, b.Account.ID, DeleteInput{ExpectedRevision: b.Account.Revision, Reason: "Remove"}, "test operator"); err != nil {
+		t.Fatalf("delete with a failed removal: %v", err)
+	}
+	if len(listedIDs(t, s)) != 0 {
+		t.Fatalf("the account is still there: %q", listedIDs(t, s))
+	}
+	name := "u" + b.Account.ID[:31]
+	want := "sifruno broker: cleanup: account=" + b.Account.ID + ` step="remove the site's web server directory ` +
+		olsweb.ServerRoot + "/conf/vhosts/sifruno-" + name + `" error="unavailable"` + "\n" +
+		"sifruno broker: cleanup: account=" + b.Account.ID + ` step="remove the site's logs ` +
+		olsweb.LogRoot + "/" + name + `" error="directory not empty"` + "\n"
+	if logged.String() != want {
+		t.Fatalf("log:\n%s\nwant:\n%s", logged, want)
+	}
+
+	plain, g, _ := setupStore(t)
+	c := createFixture(t, plain)
+	if _, err := plain.delete(ctx, c.ID, DeleteInput{ExpectedRevision: c.Revision, Reason: "Remove"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.vhostsRemoved)+len(g.logsRemoved) != 0 {
+		t.Fatalf("a broker without the web operation removed files: %q %q", g.vhostsRemoved, g.logsRemoved)
+	}
+}
+
+// The broker finishes an interrupted delete while it starts, before it turns
+// the web operation on: the record says the site was live.
+func TestDeleteFinishedAtStartRemovesTheSiteFiles(t *testing.T) {
+	captureRecoveryLog(t)
+	s, f, opts := setupStore(t)
+	s.web = &WebOptions{ServerUser: "nobody"}
+	ctx := context.Background()
+	a := liveFixture(t, s)
+	f.failure = "after-userdel"
+	if _, err := s.delete(ctx, a.Account.ID, DeleteInput{ExpectedRevision: a.Account.Revision, Reason: "Remove"}, "test operator"); err != ErrRecovery {
+		t.Fatalf("a delete stopped after userdel: %v", err)
+	}
+	if len(f.vhostsRemoved)+len(f.logsRemoved)+len(f.cachesRemoved) != 0 {
+		t.Fatal("removed before the delete ended")
+	}
+	s.close()
+	f.failure = ""
+	reopened, err := openStore(ctx, opts, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	want := []string{a.Account.ID}
+	if !slices.Equal(f.vhostsRemoved, want) || !slices.Equal(f.logsRemoved, want) || !slices.Equal(f.cachesRemoved, want) {
+		t.Fatalf("removed: %q %q %q", f.vhostsRemoved, f.logsRemoved, f.cachesRemoved)
+	}
+}
+
+func listedIDs(t *testing.T, s *store) []string {
+	t.Helper()
+	accounts, err := s.list(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, a := range accounts {
+		ids = append(ids, a.ID)
+	}
+	return ids
 }
 
 // At start every account gets its recorded limits, and one recorded before

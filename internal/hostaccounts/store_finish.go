@@ -96,8 +96,9 @@ func (s *store) finishDelete(ctx context.Context, id string, in FinishDeleteInpu
 		return Account{}, ErrRecovery
 	}
 	s.removeLimits(ctx, r.Account.UID)
-	s.removeSiteCache(ctx, r.Account.ID)
+	s.removeSiteCache(ctx, r)
 	s.removeSiteRealms(ctx, r.Account.ID)
+	s.removeSiteFiles(ctx, r)
 	if s.endDelete(r, operation, finishedStatus, actor, in.Reason) != nil {
 		return Account{}, ErrRecovery
 	}

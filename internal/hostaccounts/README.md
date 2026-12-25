@@ -411,6 +411,22 @@ either way; if a process outlived the last pass the answer is 503
 site, ends its processes again. A suspend the next start finishes does not
 end them: suspend again.
 
+## Deleting a site's files
+
+Once a deleted site has left OpenLiteSpeed's config and its user is gone,
+the broker removes `conf/vhosts/sifruno-u<id>` and `logs/sifruno/u<id>`
+under `/usr/local/lsws`, also for a delete it finishes at start
+(`sitefiles_linux.go`). It removes only the names it knows: `vhconf.conf`
+and its temporary name, and `access.log` and `error.log` with their rotated
+copies (`.YYYY_MM_DD`, `.NN`, `.gz`). It works by directory handle and
+follows no link; anything else stays, keeps the directory, and is logged in
+a `sifruno broker: cleanup:` line with the path. That never changes the
+delete's answer. The logs are not kept: they hold visitors' addresses, and
+OpenLiteSpeed prunes only the logs of a vhost it still runs, so they would
+stay for good. An old OpenLiteSpeed worker that is still finishing requests
+could write a log again before the directory goes; it is then logged. This
+has not run on a server yet.
+
 ## Deleted homes
 
 A delete detaches the home instead of removing its files under the store
@@ -671,7 +687,8 @@ broker.
   followed. If that fails the delete still succeeds; what is left is cached
   pages under a name no new account gets, and the broker logs a
   `sifruno broker: cleanup:` line with the store's path and the error's
-  class. The site's logs stay.
+  class. The site's vhost and log directories go too (Deleting a site's
+  files, below).
 - One invalid vhost at a restart: OpenLiteSpeed 1.9.4 configures each vhost
   on its own, at start and at a graceful restart, which starts a new
   instance (`configVHosts` in `src/main/httpserver.cpp`). A vhost whose
@@ -752,8 +769,9 @@ Limits for now:
 - Delete of an account with a live site is rejected while OpenLiteSpeed's
   config is broken outside the tenants' sites, or the `include` line is
   missing: the site cannot be taken out, so the user stays.
-- Delete removes the vhost's `vhconf.conf` but leaves its empty directory and
-  the site's logs under `/usr/local/lsws/logs/sifruno`.
+- Deleting a website removes its logs with it, and no copy is kept: copy
+  `/usr/local/lsws/logs/sifruno/u<id>` first if you need them. Directories
+  left by sites deleted with an earlier release stay.
 - A state change of an account with a live site needs the web operation on,
   as its delete does, and is refused (503) before anything is journaled
   without it.

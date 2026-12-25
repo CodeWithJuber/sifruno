@@ -118,6 +118,10 @@ type fakeNative struct {
 	// cachesRemoved lists the IDs whose LSCache store RemoveSiteCache took
 	// away; failure "cache-remove" makes it fail instead.
 	cachesRemoved []string
+	// vhostsRemoved and logsRemoved list the IDs whose vhost and log
+	// directories were taken away; failure "files-remove" makes both fail.
+	vhostsRemoved []string
+	logsRemoved   []string
 	// limitsDelay makes every ApplyLimits take this long, as a slow reload.
 	limitsDelay time.Duration
 	// siteTools models crontabs, logs, quotas and traffic counters

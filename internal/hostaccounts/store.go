@@ -223,6 +223,13 @@ type nativeSystem interface {
 	// in it, without following a link. A store that is not there is no
 	// error.
 	RemoveSiteCache(ctx context.Context, id string) error
+	// RemoveSiteVhost removes a deleted site's vhost directory in
+	// OpenLiteSpeed's config, and RemoveSiteLogs its log directory with the
+	// access and error logs and their rotated copies. Each removes only
+	// those names, follows no link, and answers an error when anything else
+	// keeps the directory. A directory that is not there is no error.
+	RemoveSiteVhost(ctx context.Context, id string) error
+	RemoveSiteLogs(ctx context.Context, id string) error
 	// WriteSiteRealms makes the site's directory in olsweb.RealmRoot hold
 	// exactly these realm user files (path: bytes), root's own and readable
 	// by the web server user alone, written without following a link.
@@ -1224,8 +1231,9 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 		return Account{}, ErrRecovery
 	}
 	s.removeLimits(ctx, r.Account.UID)
-	s.removeSiteCache(ctx, r.Account.ID)
+	s.removeSiteCache(ctx, r)
 	s.removeSiteRealms(ctx, r.Account.ID)
+	s.removeSiteFiles(ctx, r)
 	operation := *r.Pending
 	if e := s.endDelete(r, operation, "succeeded", operation.Actor, operation.Reason); e != nil {
 		return Account{}, ErrRecovery
@@ -1317,8 +1325,9 @@ func (s *store) finishDeleteAtStart(ctx context.Context, items []record, i int, 
 		return nil
 	}
 	s.removeLimits(ctx, r.Account.UID)
-	s.removeSiteCache(ctx, r.Account.ID)
+	s.removeSiteCache(ctx, r)
 	s.removeSiteRealms(ctx, r.Account.ID)
+	s.removeSiteFiles(ctx, r)
 	if s.endDelete(r, operation, "reconciled", operation.Actor, operation.Reason) != nil {
 		return ErrRecovery
 	}
@@ -1337,14 +1346,20 @@ func (s *store) removeLimits(ctx context.Context, uid int) {
 	_ = s.native.RemoveLimits(removeCtx, uid)
 }
 
-// removeSiteCache takes a deleted site's LSCache store away, with the web
-// operation on, once the site has left OpenLiteSpeed's config and its user
+// hadSite reports whether a deleted account may have left files under
+// OpenLiteSpeed's names: the web operation is on, or the record says the site
+// went live. The record decides while the broker starts, which finishes an
+// interrupted delete before it turns the web operation on.
+func (s *store) hadSite(r record) bool { return s.web != nil || r.Web.enabled() }
+
+// removeSiteCache takes a deleted site's LSCache store away once the site has left OpenLiteSpeed's config and its user
 // is gone. Like removeLimits it cannot change the delete's answer: a store
 // left behind holds only cached pages of a site no config names, under a
 // name no new account gets, since account IDs are random. A failure is
 // logged with the store's path, so the operator can remove it.
-func (s *store) removeSiteCache(ctx context.Context, id string) {
-	if s.web == nil {
+func (s *store) removeSiteCache(ctx context.Context, r record) {
+	id := r.Account.ID
+	if !s.hadSite(r) {
 		return
 	}
 	removeCtx, cancel := webContext(ctx)
@@ -1355,6 +1370,27 @@ func (s *store) removeSiteCache(ctx context.Context, id string) {
 			step += " " + olsweb.CacheRoot + "/" + olsweb.NamePrefix + siteName(id)
 		}
 		logCleanup(id, step, e)
+	}
+}
+
+// removeSiteFiles takes a deleted site's vhost directory and logs away, once
+// the site has left OpenLiteSpeed's config and its user is gone. The logs go
+// with the site: they hold its visitors' addresses, and OpenLiteSpeed prunes
+// only the logs of a vhost it runs, so they would otherwise stay for good.
+// Like removeSiteCache it cannot change the delete's answer: what is left is
+// logged with its path, for the operator.
+func (s *store) removeSiteFiles(ctx context.Context, r record) {
+	id := r.Account.ID
+	if !s.hadSite(r) || !idPattern.MatchString(id) {
+		return
+	}
+	removeCtx, cancel := webContext(ctx)
+	defer cancel()
+	if e := s.native.RemoveSiteVhost(removeCtx, id); e != nil {
+		logCleanup(id, "remove the site's web server directory "+olsweb.ServerRoot+"/conf/vhosts/"+olsweb.NamePrefix+siteName(id), e)
+	}
+	if e := s.native.RemoveSiteLogs(removeCtx, id); e != nil {
+		logCleanup(id, "remove the site's logs "+olsweb.LogRoot+"/"+siteName(id), e)
 	}
 }
 func (s *store) capability(ctx context.Context) (Capability, error) {

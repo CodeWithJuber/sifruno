@@ -187,7 +187,7 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
   --dns-ns1 NAME      with --dns, the two name servers the zones name, such
   --dns-ns2 NAME      as ns1.example.com and ns2.example.com: give both, and
                       point both names at this server. Without them the
-                      zones name ns1.hostlelo.com and ns2.hostlelo.com.
+                      panel hosts no zone until both are given.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -251,10 +251,10 @@ parse_args() {
       --dns) DNS=yes; shift ;;
       --dns-ns1 | --dns-ns2)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
-        # An empty value (an unset variable, say) would silently mean the
-        # panel's default name servers.
+        # An empty value (an unset variable, say) would silently leave
+        # the server without its own name servers, and the panel hosts no zone.
         [ -n "$2" ] || die "$1 was given with no name." \
-          "It names one of the two name servers of the DNS zones this server hosts; an empty one would leave the panel's defaults, ns1.hostlelo.com and ns2.hostlelo.com." \
+          "It names one of the two name servers of the DNS zones this server hosts; without both, the panel hosts no zone." \
           "Give both names, such as --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com, or leave both options out."
         if [ "$1" = --dns-ns1 ]; then DNS_NS1="$2"; else DNS_NS2="$2"; fi
         shift 2
@@ -2611,7 +2611,7 @@ print_dns_nameservers() {
   if [ -n "$DNS_NS1" ]; then
     printf '\nDNS name servers: %s and %s (from --dns-ns1 and --dns-ns2). Point both names at this server.\n' "$DNS_NS1" "$DNS_NS2"
   else
-    printf '\nDNS name servers: ns1.hostlelo.com and ns2.hostlelo.com, the panel'"'"'s defaults. To name your own,\n  run install.sh again with --dns-ns1 and --dns-ns2.\n'
+    printf '\nDNS name servers: none given, so the panel hosts no DNS zone yet. To host zones,\n  run install.sh again with --dns, --dns-ns1 and --dns-ns2.\n'
   fi
 }
 

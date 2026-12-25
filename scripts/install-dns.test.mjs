@@ -110,7 +110,7 @@ test("install-options records --dns as dns=yes, and an update from the panel pas
 
 // --dns-ns1 and --dns-ns2 name the name servers of the zones --dns hosts.
 // The panel takes them as its own --dns-ns1 and --dns-ns2 (without them it
-// names ns1.hostlelo.com and ns2.hostlelo.com), install-options keeps them,
+// hosts no new zone), install-options keeps them,
 // and an update from the panel passes them on.
 test("--dns-ns1 and --dns-ns2 are taken only both, with --dns, as two lowercase host names", () => {
   const take = (...args) => sh('parse_args "$@"; echo "[$DNS_NS1] [$DNS_NS2]"', { args });

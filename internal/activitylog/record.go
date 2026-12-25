@@ -1,6 +1,9 @@
 package activitylog
 
 import (
+	"encoding/base64"
+	"maps"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,12 +29,12 @@ type Entry struct {
 	// Which admin or token is behind "local-operator": the signed-in admin's
 	// username, or AccessKey for a session opened with the access key, or the
 	// API token's ID and its name as it was then (never the token or any part
-	// of it). Entries written before these have none. A panel from before
-	// them reads unknown fields as a damaged line and leaves it out.
-	Admin     string `json:"admin,omitempty"`
-	AccessKey bool   `json:"access_key,omitempty"`
-	TokenID   string `json:"token_id,omitempty"`
-	TokenName string `json:"token_name,omitempty"`
+	// of it). Entries written before these have none. In the file they are
+	// ids under reserved names (toLine), not fields of their own.
+	Admin     string `json:"-"`
+	AccessKey bool   `json:"-"`
+	TokenID   string `json:"-"`
+	TokenName string `json:"-"`
 	// Operation is the route's operation id, or its method and pattern
 	// ("POST /api/v1/session/customers") when it has none.
 	Operation string `json:"operation"`
@@ -188,7 +191,7 @@ func Clean(e Entry) Entry {
 		if len(out.IDs) >= maxIDs {
 			break
 		}
-		if v := CleanID(value); cleanName(name) && v != "" {
+		if v := CleanID(value); cleanName(name) && !strings.HasPrefix(name, whoPrefix) && v != "" {
 			if out.IDs == nil {
 				out.IDs = map[string]string{}
 			}
@@ -196,6 +199,82 @@ func Clean(e Entry) Entry {
 		}
 	}
 	return out
+}
+
+// A line of the file keeps who made the change among its ids, under names
+// that start with whoPrefix, which no other id may use. A release from
+// before these refuses a line with a field it does not know, and after a
+// rollback would hide the change and give its number to another, which
+// the next upgrade then shows only one of. It reads any id, so the line
+// stays one it can read: within maxIDs, values as CleanID keeps them. A
+// token's name is free text, so it is kept as base64url, cut into values
+// of at most maxIDValue.
+const (
+	whoPrefix    = "by_"
+	whoAdmin     = whoPrefix + "admin"
+	whoAccessKey = whoPrefix + "access_key"
+	whoTokenID   = whoPrefix + "token"
+	whoTokenName = whoPrefix + "token_name" // then "2", "3"
+)
+
+// toLine returns a cleaned entry as its line holds it. A token's name that
+// does not fit beside the other ids is left out; its ID stays.
+func toLine(e Entry) Entry {
+	who := map[string]string{}
+	if e.Admin != "" {
+		who[whoAdmin] = e.Admin
+	}
+	if e.AccessKey {
+		who[whoAccessKey] = "true"
+	}
+	if e.TokenID != "" {
+		who[whoTokenID] = e.TokenID
+	}
+	if len(e.IDs)+len(who) > maxIDs {
+		return e
+	}
+	name := map[string]string{}
+	for rest, n := base64.RawURLEncoding.EncodeToString([]byte(e.TokenName)), 1; rest != ""; n++ {
+		size := min(len(rest), maxIDValue)
+		name[tokenNamePart(n)], rest = rest[:size], rest[size:]
+	}
+	if len(e.IDs)+len(who)+len(name) <= maxIDs {
+		maps.Copy(who, name)
+	}
+	if len(who) > 0 {
+		maps.Copy(who, e.IDs)
+		e.IDs = who
+	}
+	return e
+}
+
+// fromLine takes who made the change back out of a line's ids. ok is false
+// when what is there is not what toLine writes.
+func fromLine(e Entry) (Entry, bool) {
+	var encoded strings.Builder
+	for n := 1; e.IDs[tokenNamePart(n)] != ""; n++ {
+		encoded.WriteString(e.IDs[tokenNamePart(n)])
+		delete(e.IDs, tokenNamePart(n))
+	}
+	name, err := base64.RawURLEncoding.DecodeString(encoded.String())
+	if err != nil {
+		return e, false
+	}
+	e.Admin, e.AccessKey, e.TokenID, e.TokenName = e.IDs[whoAdmin], e.IDs[whoAccessKey] == "true", e.IDs[whoTokenID], string(name)
+	delete(e.IDs, whoAdmin)
+	delete(e.IDs, whoAccessKey)
+	delete(e.IDs, whoTokenID)
+	if len(e.IDs) == 0 {
+		e.IDs = nil
+	}
+	return e, true
+}
+
+func tokenNamePart(n int) string {
+	if n == 1 {
+		return whoTokenName
+	}
+	return whoTokenName + strconv.Itoa(n)
 }
 
 // valid is what a line read back must be; anything else is a damaged line

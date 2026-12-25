@@ -124,7 +124,8 @@ func TestWhichAdminOrTokenIsKept(t *testing.T) {
 	var old Entry
 	dec := json.NewDecoder(strings.NewReader(`{"seq":1,"at":"2026-12-25T09:00:00Z","actor":"local-operator","operation":"op","method":"POST","route":"/r","status":200}`))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&old); err != nil || !valid(old) || !same(old, base) {
+	err := dec.Decode(&old)
+	if old, ok := fromLine(old); err != nil || !ok || !valid(old) || !same(old, base) {
 		t.Fatalf("an older line: %+v %v", old, err)
 	}
 }

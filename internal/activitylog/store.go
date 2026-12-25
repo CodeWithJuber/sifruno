@@ -294,7 +294,7 @@ func (s *Store) fold(e Entry, b *budget) (bool, error) {
 	if b != nil {
 		next.Skipped += b.skipped
 	}
-	line, err := json.Marshal(next)
+	line, err := json.Marshal(toLine(next))
 	if err != nil {
 		return false, err
 	}
@@ -305,7 +305,7 @@ func (s *Store) fold(e Entry, b *budget) (bool, error) {
 	if err != nil {
 		// Put the old line back when that still works, so only this
 		// repeat is lost; either way the next append starts a new line.
-		if old, merr := json.Marshal(s.last); merr == nil {
+		if old, merr := json.Marshal(toLine(s.last)); merr == nil {
 			if _, werr := s.writeAt(f, append(old, '\n'), s.lastAt); werr == nil {
 				_ = f.Truncate(s.end)
 			}
@@ -376,7 +376,7 @@ func (s *Store) append(e Entry) error {
 		s.lines, s.lastOK = 0, false
 	}
 	e.Seq = s.seq + 1
-	line, err := json.Marshal(e)
+	line, err := json.Marshal(toLine(e))
 	if err != nil {
 		return err
 	}
@@ -443,7 +443,11 @@ func (s *Store) scan(name string, each func(Entry, bool)) error {
 			var e Entry
 			d := json.NewDecoder(bytes.NewReader(line))
 			d.DisallowUnknownFields()
-			ok := d.Decode(&e) == nil && !d.More() && valid(e)
+			ok := d.Decode(&e) == nil && !d.More()
+			if ok {
+				e, ok = fromLine(e)
+			}
+			ok = ok && valid(e)
 			each(e, ok)
 		}
 		if err == io.EOF {

@@ -103,6 +103,14 @@ test("websites the list does not have are counted, not named", () => {
   assert.deepEqual(people.loginWebsites([], siteOf), { sites: [], missing: 0, diskBytes: 0, diskReported: 0 });
 });
 
+test("a login's websites are changed without the ones no list shows", () => {
+  const listed = [{ account_id: id("a") }, { account_id: id("b") }];
+  assert.deepEqual(people.changeableWebsites([id("a"), id("d")], listed), [id("a")]);
+  assert.deepEqual(people.changeableWebsites([id("d")], listed), []);
+  // The websites list could not be read, so none can be called gone.
+  assert.deepEqual(people.changeableWebsites([id("a"), id("d")], undefined), [id("a"), id("d")]);
+});
+
 test("a count of websites is written out", () => {
   assert.equal(people.websitesCount(0), "0 websites");
   assert.equal(people.websitesCount(1), "1 website");

@@ -93,6 +93,14 @@ export function loginWebsites(ids: readonly string[], siteOf: (id: string) => Li
   };
 }
 
+// The websites of a login that are ticked when its list is changed. One that
+// is not in the websites list has no box to untick, so it is left out: a
+// website of a server that was lost, say. The list could not be read
+// (undefined): all stay, and the server drops those that are gone.
+export function changeableWebsites(ids: readonly string[], listed: readonly { account_id: string }[] | undefined): string[] {
+  return listed ? ids.filter((id) => listed.some((site) => site.account_id === id)) : [...ids];
+}
+
 // "3 websites", for a count beside the names.
 export function websitesCount(count: number): string {
   return count === 1 ? "1 website" : `${count} websites`;

@@ -320,7 +320,7 @@ Run the commands as root, on the new server:
 
 6. On **Server > Backups**, choose **Find old websites**, then **Restore** beside each one. The backup's files and databases replace the new website's, and a WordPress website's settings file is pointed at its new database. For another PHP website, put the new database's name, user and password into the website's own settings. If you gave the website another address, change it inside WordPress afterwards.
 
-7. On **Customers**, use **Change websites** in each customer's menu to give them their websites again.
+7. On **Customers**, use **Change websites** in each customer's menu to give them their websites again. The list to choose from has this server's websites only. The lost server's, which the page counts as deleted, leave the login when you save.
 
 8. Point DNS at the new server. When the websites answer, choose **Copy now** on **Server > Backups**, then remove what is left:
 

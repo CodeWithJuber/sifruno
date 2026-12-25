@@ -24,7 +24,7 @@ import { choiceNote, createFailure, deadEndWords, givenMeanwhile, madeByThisRequ
 import type { WebsiteChoice } from "@/lib/new-customer";
 import { copyOutcome, setupMessage } from "@/lib/setup-welcome";
 import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
-import { customerFieldFor, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary } from "@/lib/people";
+import { changeableWebsites, customerFieldFor, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary } from "@/lib/people";
 import type { LoginWebsites } from "@/lib/people";
 import { searchFromRows, stateFact } from "@/lib/website-view";
 import { listWebsites, WebsitesApiError } from "@/lib/websites-api";
@@ -597,7 +597,7 @@ function ChangeForm({ change, sites, info, sitesRead, unowned, apply, onDone, on
   onDone: (result: CustomerLogin | CustomerSetupLink) => void; onCancel: () => void;
 }) {
   const { kind, login } = change;
-  const [picked, setPicked] = useState<string[]>(login.websites);
+  const [picked, setPicked] = useState<string[]>(() => changeableWebsites(login.websites, sitesRead ? sites : undefined));
   const [sitesError, setSitesError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();

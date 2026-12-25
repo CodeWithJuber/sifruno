@@ -70,7 +70,28 @@ func randomID() (string, error) {
 func eventKey(id string, sequence uint64) []byte {
 	return []byte(fmt.Sprintf("%s/%020d", id, sequence))
 }
-func sameAccount(a, b Account) bool { return a == b }
+
+// sameAccount reports whether two rows, or a row and the record, hold the
+// same account. A release from before the disk limits leaves both out of
+// every row and record it writes (sifruno-rollback, then an update back
+// here), so one that is 0, which no plan can set (validLimits), says nothing
+// and is not compared. A field added to Account needs the same, or the
+// broker does not start on such a history.
+func sameAccount(a, b Account) bool {
+	if a.Limits.IOMiBPerSecond == 0 || b.Limits.IOMiBPerSecond == 0 {
+		a.Limits.IOMiBPerSecond, b.Limits.IOMiBPerSecond = 0, 0
+	}
+	if a.Limits.IOPS == 0 || b.Limits.IOPS == 0 {
+		a.Limits.IOPS, b.Limits.IOPS = 0, 0
+	}
+	return a == b
+}
+
+// sameBefore is sameAccount for the accounts two rows of one operation
+// changed, which a create's rows leave out.
+func sameBefore(a, b *Account) bool {
+	return a == nil && b == nil || a != nil && b != nil && sameAccount(*a, *b)
+}
 func sameIdentity(a, b Account) bool {
 	return a.ID == b.ID && a.Username == b.Username && a.Domain == b.Domain && a.Home == b.Home && a.PublicHTML == b.PublicHTML && a.UID == b.UID && a.GID == b.GID && a.CreatedAt.Equal(b.CreatedAt)
 }
@@ -467,9 +488,7 @@ func verifyHistory(tx *bolt.Tx, r record) error {
 			if e.OperationID != intent.OperationID || e.Action != intent.Action || e.Actor != intent.Actor || e.Reason != intent.Reason || status != "intended" && status != "recovery_required" {
 				return ErrRecovery
 			}
-			beforeA, _ := json.Marshal(e.Before)
-			beforeB, _ := json.Marshal(intent.Before)
-			if !bytes.Equal(beforeA, beforeB) {
+			if !sameBefore(e.Before, intent.Before) {
 				return ErrRecovery
 			}
 			if e.Status == "recovery_required" {

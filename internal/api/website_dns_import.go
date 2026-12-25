@@ -22,7 +22,9 @@ import (
 // the preview answered: it takes the names and types the person ticked, and
 // only where the plan would offer them now. Each record set goes through
 // the broker's SetDNSRecords, one at a time, with the zone's serial from
-// the write before it.
+// the write before it. A website moved from cPanel keeps the zone file its
+// old server had (internal/wizard, zone.go); a third route reads it, for the
+// person to look at and import like any other.
 
 // WebsiteDNSImportPreviewBody is a zone file to look at.
 type WebsiteDNSImportPreviewBody struct {
@@ -67,6 +69,16 @@ type websiteDNSImportInput struct {
 	Body      WebsiteDNSImportBody
 }
 
+// WebsiteDNSOldZone is the zone file kept from a move.
+type WebsiteDNSOldZone struct {
+	AccountID string `json:"account_id"`
+	Domain    string `json:"domain"`
+	ReadAt    string `json:"read_at" doc:"When the move read it on the old server, RFC 3339."`
+	Text      string `json:"text" doc:"The zone file, for the import's text."`
+}
+
+type websiteDNSOldZoneOutput struct{ Body WebsiteDNSOldZone }
+
 const (
 	// A text of 256 KiB takes more room in JSON, and 2,000 names beside it.
 	dnsImportBodyLimit = 1 << 20
@@ -79,6 +91,8 @@ const (
 	dnsImportNoMail    = "The mail server did not answer, so the panel cannot tell which mail records belong to this server, and nothing was changed. Try again in a minute. If it keeps failing, whoever runs this server can check it."
 	dnsImportNoneTaken = "No record was ticked, so nothing was changed. Tick the records to take over, then try again."
 	dnsImportMoved     = "The panel would no longer take one of the ticked records, so nothing was changed. Look at the records again, then try again."
+	dnsOldNone         = "No DNS records of the old server are kept for this website. Download the zone file from the domain's old DNS host and import that."
+	dnsOldUnread       = "The old server's DNS records are kept with this website's move, but could not be read. Reload the page and try again. If it keeps failing, download the zone file from the domain's old DNS host and import that."
 	dnsImportFull      = "With these records the zone would be larger than this server hosts (500 names and types, 512 KiB together), so nothing was changed. Tick fewer records, then try again."
 )
 
@@ -278,6 +292,28 @@ func registerDNSImport(a huma.API, d dnsImporting) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: dnsRoute + path, MaxBodyBytes: dnsImportBodyLimit, BodyReadTimeout: 30 * time.Second,
 			SkipValidateBody: true, SkipValidateParams: true, Summary: summary, Description: description}
 	}
+	huma.Register(a, huma.Operation{
+		OperationID: "get-website-dns-old-zone", Method: http.MethodGet, Path: dnsRoute + "/import/old",
+		SkipValidateParams: true, Summary: "Read the DNS zone file kept from a website's move",
+		Description: "The zone file the move from cPanel read for the website's domain, as text, for the import's preview. It is what the old server's own DNS held then, whether or not the domain used it. 404 when none is kept.",
+	}, func(ctx context.Context, in *websiteInput) (*websiteDNSOldZoneOutput, error) {
+		account, _, err := d.zoneSite(ctx, in.AccountID, 0, false)
+		if err != nil {
+			return nil, err
+		}
+		if d.o.Wizard == nil {
+			return nil, huma.Error404NotFound(dnsOldNone)
+		}
+		at := d.o.Wizard.OldZoneAt(account.ID, account.Domain)
+		text, err := d.o.Wizard.OldZone(account.ID, account.Domain)
+		switch {
+		case err != nil:
+			return nil, huma.Error503ServiceUnavailable(dnsOldUnread, errors.New(err.Error()))
+		case at == "" || text == "":
+			return nil, huma.Error404NotFound(dnsOldNone)
+		}
+		return &websiteDNSOldZoneOutput{Body: WebsiteDNSOldZone{AccountID: account.ID, Domain: account.Domain, ReadAt: at, Text: text}}, nil
+	})
 	huma.Register(a, operation("preview-website-dns-import", "/import/preview", "Preview importing a zone file into a website's DNS zone",
 		"Reads the text and says for each record set whether it is new, there already, joins or replaces what is there, or is left out and why. Changes nothing. 422 names the first line that is not a record."),
 		func(ctx context.Context, in *websiteDNSImportPreviewInput) (*websiteDNSImportPreviewOutput, error) {

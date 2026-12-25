@@ -55,6 +55,7 @@ type WebsiteDNS struct {
 	Address     string                  `json:"address" doc:"The address a new zone's A records point at, from the panel's --dns-ip; empty for a customer."`
 	Ready       bool                    `json:"ready" doc:"The name servers and address can make a zone; when false, not_ready says why. Always false for a customer, who cannot make one."`
 	NotReady    string                  `json:"not_ready,omitempty"`
+	OldRecords  string                  `json:"old_records,omitempty" doc:"When the move that made this website read its domain's DNS zone on the old server, RFC 3339; GET dns/import/old answers that zone file. Absent when none is kept."`
 }
 
 // WebsiteDNSRecordSet is one record set and, for a customer, whether the
@@ -432,7 +433,7 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 	for i := range body.Recent {
 		body.Recent[i].Actor = dnsActorFor("customer:"+customer, body.Recent[i].Actor)
 	}
-	body.Nameservers, body.Address, body.Ready, body.NotReady = []string{}, "", false, ""
+	body.Nameservers, body.Address, body.Ready, body.NotReady, body.OldRecords = []string{}, "", false, "", ""
 	return body
 }
 
@@ -449,6 +450,9 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		}
 		for i, set := range z.RecordSets {
 			body.RecordSets[i].DNSRecordSet = set
+		}
+		if o.Wizard != nil {
+			body.OldRecords = o.Wizard.OldZoneAt(account.ID, account.Domain)
 		}
 		if !mayNameOthers(ctx) {
 			p, _ := requestPrincipal(ctx)

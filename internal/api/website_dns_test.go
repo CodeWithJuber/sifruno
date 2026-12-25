@@ -691,7 +691,7 @@ func TestWebsiteDNSRefusesAnAPIToken(t *testing.T) {
 		t.Fatalf("token %d %s", w.Code, w.Body.String())
 	}
 	revision := map[string]any{"expected_revision": site.Revision, "expected_serial": 1}
-	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/disable"}} {
+	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"GET", "dns/import/old"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/disable"}} {
 		var body any
 		if call.method == "POST" {
 			body = revision

@@ -1,15 +1,19 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/migrateverify"
+	"sifruno/internal/wizard"
 	"sifruno/internal/zonefile"
 )
 
@@ -314,5 +318,73 @@ func TestWebsiteDNSImportForACustomer(t *testing.T) {
 		if w := websiteRequest(f.handler, "POST", other, importBody(site, 7, "a A 192.0.2.1", "a A"), cookie, csrf); w.Code != 404 {
 			t.Errorf("another website, %s: %d %s", path, w.Code, w.Body.String())
 		}
+	}
+}
+
+// movedFixture is a website moved from cPanel whose zone this server hosts,
+// with the zone file its old server had.
+func movedFixture(t *testing.T, zone string) (siteFixture, *emailBroker, Website, string) {
+	t.Helper()
+	f := websiteFixture(t)
+	store, err := wizard.OpenStore(filepath.Join(realTempDir(t), "wizard"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := &sitesBroker{}
+	runner := wizard.New(accounts, wizardDatabaseSpy{}, store, nil)
+	runner.EnableMigrations(wizard.MigrationOptions{Broker: &migrationSpy{pinned: true, zone: zone}, Databases: hashSpy{}, Connect: "127.0.0.1:80", Address: "203.0.113.10",
+		Verify: func(context.Context, migrateverify.Options) (migrateverify.Report, error) {
+			return migrateverify.Report{CutoverAllowed: true}, nil
+		}})
+	job, err := runner.StartMigration(context.Background(), wizard.MigrationInput{Source: testSourceID, Username: "shopone"}, "local-operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.Wait()
+	job, _ = runner.Get(job.ID)
+	if job.State != wizard.StateSucceeded {
+		t.Fatalf("%+v", job.Error)
+	}
+	b := &emailBroker{err: hostaccounts.ErrEmailOff, dnsBroker: &dnsBroker{sitesBroker: accounts,
+		zone: hostaccounts.DNSZone{Available: true, Domain: job.Domain, Hosted: true, Serial: 7, RecordSets: newZone().zone, Recent: []hostaccounts.DNSEvent{}}}}
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	return f, b, website(accounts.accounts[0], job, nil), job.CreatedAt
+}
+
+func readOldZone(t *testing.T, f siteFixture, site Website, cookie *http.Cookie) (WebsiteDNS, WebsiteDNSOldZone) {
+	t.Helper()
+	var zone WebsiteDNS
+	var old WebsiteDNSOldZone
+	for path, into := range map[string]any{"dns": &zone, "dns/import/old": &old} {
+		if w := websiteRequest(f.handler, "GET", sitePath(site, path), nil, cookie, ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), into) != nil {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	return zone, old
+}
+
+// The zone file a move kept is offered with the zone and goes through the
+// same preview; a website without one has none to read.
+func TestWebsiteDNSOldZone(t *testing.T) {
+	f, b, site, at := movedFixture(t, importText1)
+	cookie, csrf := websiteSignIn(t, f)
+	zone, old := readOldZone(t, f, site, cookie)
+	if zone.OldRecords != at || old != (WebsiteDNSOldZone{AccountID: site.AccountID, Domain: site.Domain, ReadAt: at, Text: importText1}) {
+		t.Fatalf("%q %+v", zone.OldRecords, old)
+	}
+	if got := previewImport(t, f, site, old.Text, cookie, csrf); len(got.Records) != 7 {
+		t.Fatalf("%s", rowsOf(got.Records))
+	}
+	if slices.ContainsFunc(b.calls, func(call string) bool { return strings.HasPrefix(call, "set ") }) {
+		t.Fatalf("a record was written: %q", b.calls)
+	}
+
+	f, _, site, _ = movedFixture(t, "")
+	cookie, _ = websiteSignIn(t, f)
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns/import/old"), nil, cookie, ""); w.Code != 404 || !strings.Contains(decodedDetail(w.Body.Bytes()), dnsOldNone) {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), "old_records") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }

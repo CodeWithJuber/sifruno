@@ -34,6 +34,8 @@ type migrationSpy struct {
 	uploaded string
 	// typed is the database a plan was asked to carry, as typed in.
 	typed *hostaccounts.TypedDatabase
+	// zone is the old DNS zone a plan answers.
+	zone string
 }
 
 func (m *migrationSpy) view() hostaccounts.Migration {
@@ -95,7 +97,7 @@ func (m *migrationSpy) PlanMigration(_ context.Context, _ string, in hostaccount
 		typed := *in.TypedDatabase
 		m.typed = &typed
 	}
-	return hostaccounts.MigrationPlan{Username: "shopone", Domain: "shop.example.test", PHPSource: "ea-php83", Tier: "native"}, nil
+	return hostaccounts.MigrationPlan{Username: "shopone", Domain: "shop.example.test", PHPSource: "ea-php83", Tier: "native", DNSZone: m.zone}, nil
 }
 func (m *migrationSpy) MigrateFiles(context.Context, string, hostaccounts.MigrateFilesInput, string) (hostaccounts.MigrateFilesResult, error) {
 	return hostaccounts.MigrateFilesResult{}, nil

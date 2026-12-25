@@ -120,7 +120,7 @@ type WebsiteDetail struct {
 	// PointTo comes from the panel's --dns-ip (websites_domains.go).
 	PointTo *WebsitePointTo `json:"point_to,omitempty" doc:"The DNS record the website's domains need to reach this server: its public address and the record type. Left out when the panel was not given a public address (its --dns-ip is loopback, private, unspecified or not set), so the page cannot name one."`
 	// SuspensionWarning is set by the state action only.
-	SuspensionWarning string `json:"suspension_warning,omitempty" doc:"In the state action's answer only: the website is suspended, but the reason given could not be kept. Says what the customer sees now and what to do."`
+	SuspensionWarning string `json:"suspension_warning,omitempty" doc:"In the state action's answer only: the state changed, but the reason given could not be kept, or the website's mailboxes do not follow it yet because the mail server did not answer. Says what is so now and what to do."`
 }
 
 // WebsiteAccessRules is what a website's .htaccess files give it: the
@@ -471,6 +471,9 @@ func registerWebsites(a huma.API, o Options) {
 		// The state changed; from here the answer says so whatever happens
 		// to the note.
 		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)
+		if changed.MailboxesPending {
+			warning = strings.TrimSpace(warning + " " + websiteMailboxesPending[site.State])
+		}
 		site.Suspension = websiteSuspension(ctx, o, site)
 		out := detail(ctx, site, account.Web.QuotaMiB)
 		out.Body.SuspensionWarning = warning
@@ -917,6 +920,13 @@ func keepSuspension(ctx context.Context, o Options, site Website, wasSuspended b
 		}
 	}
 	return ""
+}
+
+// websiteMailboxesPending is the warning of a state change that the
+// website's mailboxes do not follow yet, by the state it has now.
+var websiteMailboxesPending = map[string]string{
+	"suspended": "The website is suspended, but the mail server did not answer, so its mailboxes may still sign in and send email. The server tries again every minute until they cannot. If email keeps going out, check on the server that the mail server runs: systemctl status stalwart.",
+	"active":    "The website is live again, but the mail server did not answer, so its mailboxes may still be locked. The server tries again every minute until they open. If they stay locked, check on the server that the mail server runs: systemctl status stalwart.",
 }
 
 // websiteReasonNotKept is the warning of a suspension whose reason could

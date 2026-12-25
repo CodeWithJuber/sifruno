@@ -78,7 +78,7 @@ type WebsiteEmailRecord struct {
 	Name    string   `json:"name" doc:"The name relative to the domain: @ for the domain itself."`
 	Type    string   `json:"type" enum:"MX,TXT"`
 	Value   string   `json:"value"`
-	State   string   `json:"state" enum:"ok,missing,different,unknown" doc:"unknown: this server does not host the zone, or could not read it."`
+	State   string   `json:"state" enum:"ok,missing,different,unknown" doc:"unknown: this server does not host the zone, or could not read it, or the record is kept elsewhere (blocked says so)."`
 	Current []string `json:"current,omitempty" doc:"What the zone holds in its place, when different."`
 	After   []string `json:"after,omitempty" doc:"What the DNS action writes in the place of current, or adds when there is no current; other values of the set stay. Left out when it writes nothing here."`
 	Blocked string   `json:"blocked,omitempty" doc:"Why the DNS action leaves this record as it is, when it is not ok."`
@@ -173,8 +173,10 @@ const (
 
 	emailBlockedKept    = "Your host keeps this name, so it is left as it is."
 	emailBlockedKeptAd  = "A customer may not change this name. Whoever runs this server can write it."
+	emailDMARCElsewhere = "A CNAME record stands at this name, so another service keeps the domain's DMARC policy. Leave it as it is; that service shows the policy."
 	emailBlockedCNAME   = "A CNAME record stands at this name, and nothing else may share it. Remove the CNAME record on the website's Domains and SSL tab first."
 	emailBlockedTwoSPF  = "The domain has more than one SPF record, so mail servers trust none of them. Keep one of them on the website's Domains and SSL tab first."
+	emailBlockedFullSPF = "The SPF record there asks for as many DNS lookups as mail servers allow (10), so adding this server would break it for all of the domain's mail. Remove a sender it no longer needs on the website's Domains and SSL tab first."
 	emailBlockedLongSPF = "The SPF record would become too long. Shorten the one there on the website's Domains and SSL tab first."
 )
 
@@ -278,10 +280,50 @@ func spfMechanism(term string) (string, byte) {
 	return strings.ToLower(term), '+'
 }
 
+// spfAll is where a record's "all" term is, or its length: no receiver reads
+// a mechanism after it.
+func spfAll(terms []string) int {
+	if i := slices.IndexFunc(terms, func(t string) bool { m, _ := spfMechanism(t); return m == "all" }); i >= 0 {
+		return i
+	}
+	return len(terms)
+}
+
+// maxSPFLookups is how many of an SPF record's terms may ask DNS: past it a
+// receiver takes the whole record as broken (RFC 7208, 4.6.4).
+const maxSPFLookups = 10
+
+// spfLookups counts the record's own terms that ask DNS. What a record it
+// includes asks counts too, but is not seen here.
+func spfLookups(value string) int {
+	terms, _ := spfTerms(value)
+	all := spfAll(terms)
+	n := 0
+	for i, t := range terms {
+		m, _ := spfMechanism(t)
+		name := m
+		if at := strings.IndexAny(m, ":/="); at >= 0 {
+			name = m[:at]
+		}
+		switch name {
+		case "include", "a", "mx", "ptr", "exists":
+			if i < all {
+				n++
+			}
+		case "redirect":
+			if all == len(terms) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // spfMerge is the SPF record there with what ours allows added to it: each
 // mechanism of ours that it does not pass already goes in before its "all"
 // term and modifiers, so every sender it names stays allowed and it ends as
-// it did. same is true when it passes them all already.
+// it did. same is true when it passes them all already; a term after "all"
+// passes nothing.
 func spfMerge(there, ours string) (merged string, same bool) {
 	terms, _ := spfTerms(there)
 	need, _ := spfTerms(ours)
@@ -291,7 +333,7 @@ func spfMerge(there, ours string) (merged string, same bool) {
 		if name == "all" || strings.Contains(name, "=") {
 			continue
 		}
-		if !slices.ContainsFunc(terms, func(t string) bool { m, q := spfMechanism(t); return m == name && q == '+' }) {
+		if !slices.ContainsFunc(terms[:spfAll(terms)], func(t string) bool { m, q := spfMechanism(t); return m == name && q == '+' }) {
 			add = append(add, n)
 			terms = slices.DeleteFunc(terms, func(t string) bool { m, _ := spfMechanism(t); return m == name })
 		}
@@ -329,7 +371,7 @@ type emailDNSSet struct {
 // what writing it would leave: MX at its name is replaced; the SPF record at
 // the domain is merged into (spfMerge), and every other TXT value there
 // stays; a DKIM key's set becomes the key; _dmarc is written only where no
-// DMARC record stands. Records come back in the order given; the sets to
+// DMARC record stands, nor a CNAME that hands it to another service. Records come back in the order given; the sets to
 // write are ordered so that MX, which moves the mail, goes last.
 func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRecordSet) ([]WebsiteEmailRecord, []emailDNSSet) {
 	find := func(name, typ string) *hostaccounts.DNSRecordSet {
@@ -355,6 +397,8 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 		var after, whole []string
 		_, spf := spfTerms(value)
 		switch {
+		case isDMARC(value) && find(want.Name, "CNAME") != nil:
+			record.State, record.Current, record.Blocked = "unknown", slices.Clone(find(want.Name, "CNAME").Values), emailDMARCElsewhere
 		case find(want.Name, "CNAME") != nil:
 			record.State, record.Current, record.Blocked = "different", slices.Clone(find(want.Name, "CNAME").Values), emailBlockedCNAME
 		case want.Type == "MX":
@@ -384,6 +428,8 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 				switch {
 				case same:
 					record.State = "ok"
+				case spfLookups(merged) > maxSPFLookups:
+					record.State, record.Current, record.Blocked = "different", found, emailBlockedFullSPF
 				case len(merged) > 4000:
 					record.State, record.Current, record.Blocked = "different", found, emailBlockedLongSPF
 				default:
@@ -578,7 +624,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 	}
 	// keep is what the host keeps of the zone from a customer.
 	keep := func(account hostaccounts.Account) hostaccounts.DNSKeep {
-		return hostaccounts.DNSKeep{Aliases: siteAliases(account), Server: slices.Concat(dnsPanelHosts(o.PanelHosts, account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))}
+		return hostaccounts.DNSKeep{Aliases: siteAliases(account), Server: slices.Concat(dnsPanelHosts(ownHosts(o), account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))}
 	}
 	// plan is the records as the page shows them and the sets the DNS action
 	// would write, for whoever is asking.
@@ -783,7 +829,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 				// Whose change it is comes from the session, as on the DNS
 				// records route.
 				if !mayNameOthers(ctx) {
-					input.Customer, input.PanelHosts = true, dnsPanelHosts(o.PanelHosts, account.Domain)
+					input.Customer, input.PanelHosts = true, dnsPanelHosts(ownHosts(o), account.Domain)
 					input.Nameservers, input.Address = dnsZoneNameservers(o.DNSNameservers, account.Domain), dnsCustomerAddress(o.ServerAddress)
 				}
 				z, err := dnsService.SetDNSRecords(ctx, account.ID, input, siteActor(ctx))

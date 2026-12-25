@@ -82,9 +82,10 @@ const nameOf = (host: HostFacts) => (host.known ? host.name : undefined);
 // ---- Email a website sends ----------------------------------------------------------
 
 // A website's own email, such as WordPress's password reset. The panel sets
-// up no way to send it (install.sh sets up no mail server; delivery was not
-// checked), so it may not arrive; it arrives when the website sends it
-// through an email provider's SMTP server. The Email page says so in full,
+// up no way to send it, also where the server hosts email (PHP's mail() has
+// no server to hand it to; delivery was not checked), so it may not arrive;
+// it arrives when the website sends it through a mailbox's SMTP server,
+// whoever hosts that mailbox. The Email page says so in full,
 // in its section named here; a WordPress website's Overview and New
 // website say it short with the same sentences (website-email.ts), so the
 // copies cannot disagree. A customer is told the step to take, an admin
@@ -92,12 +93,12 @@ const nameOf = (host: HostFacts) => (host.known ? host.name : undefined);
 export const websiteEmail: Record<EmailView, { notSent: string; step: string; section: string }> = {
   customer: {
     notSent: "This panel does not set up a way for your website to send email, so it may not arrive.",
-    step: "To send it reliably, send it through your email provider's SMTP server.",
+    step: "To send it reliably, send it through the SMTP server your mailbox is on.",
     section: "email-website",
   },
   admin: {
     notSent: "Sifruno does not set up a way for websites to send email, so it may not arrive.",
-    step: "Tell customers to send it through their email provider's SMTP server: their Email page says how.",
+    step: "Tell customers to send it through the SMTP server their mailbox is on: their Email page says how.",
     section: "email-server",
   },
 };

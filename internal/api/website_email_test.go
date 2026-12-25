@@ -188,6 +188,8 @@ func TestEmailDNSPlan(t *testing.T) {
 		"v=spf1 include:a.test redirect=b.test":   "v=spf1 include:a.test mx redirect=b.test",
 		"v=spf1 include:a.test":                   "v=spf1 include:a.test mx",
 		"v=spf1 a ip4:192.0.2.1 exp=why.%{d} all": "v=spf1 a ip4:192.0.2.1 mx exp=why.%{d} all",
+		// No receiver reads a mechanism after all.
+		"v=spf1 -all mx": "v=spf1 mx -all",
 	} {
 		merged, same := spfMerge(there, testSPF)
 		if want == "" && (!same || merged != there) || want != "" && (same || merged != want) {
@@ -215,6 +217,37 @@ func TestEmailDNSPlan(t *testing.T) {
 	if states(records) != "different,different,different,ok" || len(write) != 1 || write[0].typ != "MX" || !slices.Equal(write[0].values, []string{"10 mail.host.test"}) || write[0].ttl != 60 ||
 		records[1].Blocked != emailBlockedTwoSPF || records[2].Blocked != emailBlockedCNAME {
 		t.Fatalf("%+v %+v", records, write)
+	}
+}
+
+// A record that already asks for all the lookups a receiver makes is left as
+// it is, and so is a domain whose DMARC policy another service keeps.
+func TestEmailDNSPlanLeavesAlone(t *testing.T) {
+	for value, want := range map[string]int{
+		"v=spf1 -all": 0, "v=spf1 a mx:a.test ptr include:b.test exists:%{i}.c.test ip4:192.0.2.1 ip6:2001:db8::1 -all": 5,
+		"v=spf1 a/24 redirect=d.test": 2, "v=spf1 mx ~all include:e.test redirect=d.test": 1, "v=spf1 exp=f.test ?include:g.test": 1,
+	} {
+		if got := spfLookups(value); got != want {
+			t.Errorf("%q: %d lookups, want %d", value, got, want)
+		}
+	}
+	includes := func(n int) string {
+		value := "v=spf1"
+		for i := range n {
+			value += fmt.Sprintf(" include:s%d.test", i)
+		}
+		return value + " ~all"
+	}
+	full := hostaccounts.DNSRecordSet{Name: "@", Type: "TXT", TTL: 60, Values: []string{includes(10)}}
+	dmarc := hostaccounts.DNSRecordSet{Name: "_dmarc", Type: "CNAME", TTL: 60, Values: []string{"_dmarc.service.test"}}
+	records, write := emailDNSPlan(emailRecords(), []hostaccounts.DNSRecordSet{full, dmarc})
+	if states(records) != "missing,different,missing,unknown" || records[1].Blocked != emailBlockedFullSPF ||
+		records[3].Blocked != emailDMARCElsewhere || !slices.Equal(records[3].Current, dmarc.Values) || len(write) != 2 {
+		t.Fatalf("%+v %+v", records, write)
+	}
+	full.Values = []string{includes(9)}
+	if records, _ = emailDNSPlan(emailRecords(), []hostaccounts.DNSRecordSet{full}); records[1].Blocked != "" {
+		t.Fatalf("%+v", records)
 	}
 }
 

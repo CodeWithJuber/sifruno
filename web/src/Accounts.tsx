@@ -288,7 +288,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     try {
       const account = await setAccountState(current, pending.state, pending.reason.trim(), session.csrf_token);
       setAccounts((items) => items.map((item) => item.id === account.id ? account : item));
-      setPending(undefined); setNotice(`${account.username} is ${stateLabel(account.state)}.`); setLoadedAt(new Date());
+      setPending(undefined); setNotice(`${account.username} is ${stateLabel(account.state)}.${account.mailboxes_pending ? ` The mail server did not answer, so its mailboxes may still ${account.state === "suspended" ? "sign in and send email" : "be locked"}; the server tries again every minute.` : ""}`); setLoadedAt(new Date());
     } catch (failure) {
       fail(failure, "The hosting account was not changed.");
       const detail = accountError(failure).replaceAll("Your form values are kept", "Your creation draft is kept").replaceAll("your form values are kept", "your creation draft is kept");

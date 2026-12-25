@@ -155,7 +155,7 @@ func registerWizard(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)
 		}
 		b := in.Body
-		if panelHost(o.PanelHosts, b.Domain) {
+		if panelHost(ownHosts(o), b.Domain) {
 			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
 		}
 		job, err := runner.Start(ctx, wizard.Input{Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
@@ -176,7 +176,7 @@ func registerWizard(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)
 		}
 		b := in.Body
-		if panelHost(o.PanelHosts, b.Domain) {
+		if panelHost(ownHosts(o), b.Domain) {
 			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
 		}
 		database := false

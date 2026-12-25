@@ -263,7 +263,7 @@ test("a reason that could not be kept is a warning, not done", async () => {
   assert.equal(end.results[0].warning, "The website is suspended, but the panel could not keep the reason you gave.");
   const t = cw.tallyOf(end, 2);
   assert.equal(cw.runTone(t), "partial");
-  assert.equal(cw.runSummary("suspend", "alice", t), "Suspended all 2 of alice's websites. 1 is suspended without the reason you gave.");
+  assert.equal(cw.runSummary("suspend", "alice", t), "Suspended all 2 of alice's websites. 1 needs a look: what is left to do is listed below.");
 });
 
 test("summaries: all, one, none, resume", async () => {

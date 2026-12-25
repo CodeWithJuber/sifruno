@@ -289,7 +289,7 @@ func dnsReadiness(nameservers []string, address string) string {
 	return ""
 }
 
-// dnsPanelHosts are the panel's own host names (--panel-host) that lie in
+// dnsPanelHosts are the server's own host names (ownHosts) that lie in
 // domain's zone: the names the broker keeps pointing at this server. An IP
 // address, or a name of another domain, is never one.
 func dnsPanelHosts(hosts []string, domain string) []string {
@@ -446,7 +446,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		}
 		if !mayNameOthers(ctx) {
 			p, _ := requestPrincipal(ctx)
-			server := slices.Concat(dnsPanelHosts(o.PanelHosts, account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))
+			server := slices.Concat(dnsPanelHosts(ownHosts(o), account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))
 			body = customerDNS(body, account, server, p.Customer)
 		}
 		return &websiteDNSOutput{Body: body}
@@ -515,7 +515,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			if why := dnsReadiness(o.DNSNameservers, o.ServerAddress); why != "" {
 				return nil, huma.Error409Conflict(why)
 			}
-			z, err := service.EnableDNS(ctx, account.ID, hostaccounts.EnableDNSInput{ExpectedRevision: account.Revision, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress, PanelHosts: dnsPanelHosts(o.PanelHosts, account.Domain)}, siteActor(ctx))
+			z, err := service.EnableDNS(ctx, account.ID, hostaccounts.EnableDNSInput{ExpectedRevision: account.Revision, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress, PanelHosts: dnsPanelHosts(ownHosts(o), account.Domain)}, siteActor(ctx))
 			if err != nil {
 				return nil, websiteDNSError(err, dnsZoneTaken, dnsBadStart)
 			}
@@ -540,7 +540,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			// Whose change it is comes from the session: a customer's, and an
 			// admin's viewing as one, keeps to what is the customer's.
 			if !mayNameOthers(ctx) {
-				change.Customer, change.PanelHosts = true, dnsPanelHosts(o.PanelHosts, account.Domain)
+				change.Customer, change.PanelHosts = true, dnsPanelHosts(ownHosts(o), account.Domain)
 				change.Nameservers, change.Address = dnsZoneNameservers(o.DNSNameservers, account.Domain), dnsCustomerAddress(o.ServerAddress)
 				wait, why, ok := changes.start(account.ID, dnsChangeNow())
 				if !ok {

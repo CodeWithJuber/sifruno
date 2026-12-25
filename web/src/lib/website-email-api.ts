@@ -12,7 +12,7 @@ import { hostLabel } from "./your-host";
 export interface Mailbox { name: string; quota_mb: number; used_bytes: number; created_at: string }
 export type RecordState = "ok" | "missing" | "different" | "unknown";
 export interface EmailRecord { name: string; type: "MX" | "TXT"; value: string; state: RecordState; current: string[]; after: string[]; blocked: string }
-export type EmailAction = "enabled" | "disabled" | "allowance" | "mailbox_created" | "mailbox_password" | "mailbox_quota" | "mailbox_deleted" | "failed";
+export type EmailAction = "enabled" | "disabled" | "allowance" | "mailbox_created" | "mailbox_password" | "mailbox_quota" | "mailbox_deleted" | "refused" | "failed";
 export interface EmailEvent { sequence: number; action: EmailAction; mailbox: string; size_mb: number; actor: string; recorded_at: string }
 export interface WebsiteEmail {
   account_id: string;
@@ -70,7 +70,7 @@ function parseList<T>(v: unknown, max: number, one: (item: ObjectValue) => T | u
 }
 
 const states = new Set(["ok", "missing", "different", "unknown"]);
-const actions = new Set(["enabled", "disabled", "allowance", "mailbox_created", "mailbox_password", "mailbox_quota", "mailbox_deleted", "failed"]);
+const actions = new Set(["enabled", "disabled", "allowance", "mailbox_created", "mailbox_password", "mailbox_quota", "mailbox_deleted", "refused", "failed"]);
 
 export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.live !== "boolean" || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || !hostName(v.domain)) return undefined;
@@ -178,18 +178,43 @@ export const dnsChanges = (email: Pick<WebsiteEmail, "records">): DnsChange[] =>
 
 export const hasDkim = (email: Pick<WebsiteEmail, "records">) => email.records.some((r) => r.name.endsWith("._domainkey"));
 
-export function eventWords(e: EmailEvent, domain: string, size: (mb: number) => string): string {
+// What a change did, and the same words for one that was only tried.
+function changeWords(e: EmailEvent, domain: string, size: (mb: number) => string): { done: string; tried: string } {
   const box = e.mailbox ? address(e.mailbox, domain) : "";
+  const words = (done: string, attempt: string, rest: string) => ({ done: `${done} ${rest}`, tried: `Tried to ${attempt} ${rest}` });
   switch (e.action) {
-    case "enabled": return `Turned on email with ${size(e.size_mb)}`;
-    case "disabled": return "Turned off email and deleted its mail";
-    case "allowance": return `Changed the allowance to ${size(e.size_mb)}`;
-    case "mailbox_created": return `Made ${box} (${size(e.size_mb)})`;
-    case "mailbox_password": return `Gave ${box} a new password`;
-    case "mailbox_quota": return `Changed the size of ${box} to ${size(e.size_mb)}`;
-    case "mailbox_deleted": return `Deleted ${box}`;
-    case "failed": return box ? `A change to ${box} was not confirmed by the mail server` : "A change was not confirmed by the mail server";
+    case "enabled": return words("Turned on", "turn on", `email with ${size(e.size_mb)}`);
+    case "disabled": return { done: "Turned off email and deleted its mail", tried: "Tried to turn off email and delete its mail" };
+    case "allowance": return words("Changed", "change", `the allowance to ${size(e.size_mb)}`);
+    case "mailbox_created": return words("Made", "make", `${box} (${size(e.size_mb)})`);
+    case "mailbox_password": return words("Gave", "give", `${box} a new password`);
+    case "mailbox_quota": return words("Changed", "change", `the size of ${box} to ${size(e.size_mb)}`);
+    case "mailbox_deleted": return words("Deleted", "delete", box);
+    // Their change is older than the rows shown, or "failed" is a suspend's.
+    case "refused": return words("The mail server refused", "make", box ? `a change to ${box}` : "a change");
+    case "failed": return words("The mail server did not confirm", "make", box ? `a change to ${box}` : "a change");
   }
+}
+
+export interface RecentChange { sequence: number; words: string; actor: string; recorded_at: string }
+
+// The journal's rows, newest first. The broker writes a change before it is
+// made, and a row after it when the mail server refused it or did not
+// confirm it: those two are one line here, so nothing reads as done that was
+// not. A "failed" row without a mailbox may be a suspend's, which has no row
+// before it, so it stays a line of its own.
+export function recentChanges(events: EmailEvent[], domain: string, size: (mb: number) => string): RecentChange[] {
+  const out: RecentChange[] = [];
+  for (const [i, e] of events.entries()) {
+    const words = changeWords(e, domain, size), before = i > 0 ? events[i - 1] : undefined;
+    const ends = before && before.action !== "refused" && before.action !== "failed" && before.mailbox === e.mailbox && before.actor === e.actor &&
+      (e.action === "refused" || (e.action === "failed" && e.mailbox !== ""));
+    if (ends) {
+      const outcome = e.action === "refused" ? "the mail server refused it" : "the mail server did not confirm it";
+      out[out.length - 1].words = `${changeWords(before, domain, size).tried}; ${outcome}`;
+    } else out.push({ sequence: e.sequence, words: words.done, actor: e.actor, recorded_at: e.recorded_at });
+  }
+  return out.reverse();
 }
 
 export function actorWords(actor: string, customer: boolean, host?: string): string {

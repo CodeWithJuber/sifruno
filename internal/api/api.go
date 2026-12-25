@@ -66,6 +66,10 @@ type Options struct {
 	// PanelHosts are the panel's own --panel-host names, which no website
 	// may take as a domain.
 	PanelHosts []string
+	// MailHost is the mail server's own name (--mail-host), or "". The MX
+	// record of every domain hosted here names it, so it is kept as a panel
+	// host is (ownHosts).
+	MailHost string
 	// PanelAddress is how people reach the panel, for Settings, Panel
 	// address (panel_address.go); its Let's Encrypt part is read at each
 	// request. Nil answers 503 on its route.

@@ -118,7 +118,20 @@ test("a refusal says what happened and why; a lost answer is not called a failur
 
 test("words for events and for who did them", () => {
   const size = (mb) => `${mb} MiB`;
-  assert.equal(api.eventWords({ action: "mailbox_created", mailbox: "info", size_mb: 50 }, "example.com", size), "Made info@example.com (50 MiB)");
+  const row = (sequence, action, mailbox = "", size_mb = 0) => ({ sequence, action, mailbox, size_mb, actor: "you", recorded_at: "2026-12-25T10:00:00Z" });
+  const words = (...rows) => api.recentChanges(rows, "example.com", size).map((c) => c.words);
+  assert.deepEqual(words(row(1, "enabled", "", 1024), row(2, "mailbox_created", "info", 50), row(3, "mailbox_password", "info"), row(4, "mailbox_quota", "info", 60), row(5, "allowance", "", 200), row(6, "mailbox_deleted", "info"), row(7, "disabled")), [
+    "Turned off email and deleted its mail", "Deleted info@example.com", "Changed the allowance to 200 MiB", "Changed the size of info@example.com to 60 MiB",
+    "Gave info@example.com a new password", "Made info@example.com (50 MiB)", "Turned on email with 1024 MiB",
+  ]);
+  // What the mail server refused, or did not confirm, is one line that does not say it was done.
+  assert.deepEqual(words(row(1, "mailbox_created", "info", 50), row(2, "refused", "info"), row(3, "mailbox_deleted", "info"), row(4, "failed", "info"), row(5, "enabled", "", 1024), row(6, "refused")), [
+    "Tried to turn on email with 1024 MiB; the mail server refused it", "Tried to delete info@example.com; the mail server did not confirm it", "Tried to make info@example.com (50 MiB); the mail server refused it",
+  ]);
+  // A suspend whose mailboxes did not follow says nothing about the change before it.
+  assert.deepEqual(words(row(1, "enabled", "", 1024), row(2, "failed")), ["The mail server did not confirm a change", "Turned on email with 1024 MiB"]);
+  // The change of the oldest row shown is not shown itself.
+  assert.deepEqual(words(row(9, "refused", "info")), ["The mail server refused a change to info@example.com"]);
   assert.equal(api.actorWords("local-operator", false), "local-operator");
   assert.equal(api.actorWords("you", true), "you");
   assert.match(api.actorWords("host", true, "HostLelo"), /HostLelo/);

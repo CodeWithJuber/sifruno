@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { websiteEmail } from "@/lib/email-page";
 import type { EmailView } from "@/lib/email-page";
 import { dayLabel } from "@/lib/websites-api";
-import { actorWords, address, createMailbox, deleteMailbox, disableEmail, enableEmail, eventWords, givenMb, imapPort, maxMailboxes, setAllowance, setMailboxPassword, setMailboxQuota, smtpPort, writeEmailDns } from "@/lib/website-email-api";
+import { actorWords, address, createMailbox, deleteMailbox, disableEmail, enableEmail, givenMb, imapPort, maxMailboxes, recentChanges, setAllowance, setMailboxPassword, setMailboxQuota, smtpPort, writeEmailDns } from "@/lib/website-email-api";
 import type { Mailbox, WebsiteEmail } from "@/lib/website-email-api";
 import { useShell } from "@/shell/context";
 import { Outcome } from "@/WebsitesPage";
@@ -139,7 +139,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     <section id={websiteEmail[view].section} aria-labelledby="email-website-heading" className={panel} data-testid="email-website">
       <h2 id="email-website-heading">Email sent by your website</h2>
       <p className="text-sm wrap-anywhere" data-testid="email-website-sends">A contact form's messages or WordPress's password reset may not arrive unless the website is set to send them through a mailbox.{off
-        ? ` ${websiteEmail[view].step}`
+        ? ` ${websiteEmail[view].step} In an SMTP plugin, enter the server's name, port and login that the mailbox's provider gives.`
         : <> In an SMTP plugin, give the server <bdi translate="no">{email.mail_host}</bdi>, port {smtpPort} with SSL/TLS, and a mailbox's full address and password.</>}</p>
     </section>
 
@@ -155,9 +155,9 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     {email.recent.length > 0 && <details className="text-sm" data-testid="email-recent">
       <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Recent changes</summary>
       <ul role="list" className="mt-2 flex flex-col gap-1">
-        {[...email.recent].reverse().map((e) => <li key={e.sequence} className="flex flex-wrap gap-x-2 wrap-anywhere">
-          <span>{eventWords(e, email.domain, sizeOf)}</span>
-          <span className="text-muted-foreground">{dayLabel(e.recorded_at)} · {actorWords(e.actor, view === "customer", hostName)}</span>
+        {recentChanges(email.recent, email.domain, sizeOf).map((c) => <li key={c.sequence} className="flex flex-wrap gap-x-2 wrap-anywhere">
+          <span>{c.words}</span>
+          <span className="text-muted-foreground">{dayLabel(c.recorded_at)} · {actorWords(c.actor, view === "customer", hostName)}</span>
         </li>)}
       </ul>
     </details>}

@@ -143,7 +143,7 @@ export function Email({ site, onSite }: { site: string; onSite: (accountId: stri
     {list && !chosen && <Empty className="border" data-testid="email-no-website">
       <EmptyHeader>
         <EmptyTitle>No website yet</EmptyTitle>
-        <EmptyDescription>Email belongs to a website's domain. {viewer.restricted ? "Once your host gives this login a website, its email is shown here." : "Make a website first; its email is then shown here."}</EmptyDescription>
+        <EmptyDescription>Email belongs to a website's domain. {viewer.restricted ? "Once your host gives this login a website, its email is shown here." : "Make a website first, then open this page again."}</EmptyDescription>
       </EmptyHeader>
       {!viewer.restricted && <Link to="/websites/new" className="text-sm font-medium text-primary underline-offset-4 hover:underline">New website</Link>}
     </Empty>}

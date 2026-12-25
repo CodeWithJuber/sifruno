@@ -266,7 +266,7 @@ export interface RunEnd {
 
 // What one step needs from the page: send it (the state route, which
 // answers the website as it is now, with suspension_warning when the reason
-// could not be kept), read a website again, and turn an error into a
+// could not be kept or its mailboxes do not follow yet), read a website again, and turn an error into a
 // Problem.
 export interface RunDeps<T> {
   send: (step: Step) => Promise<{ state: string; suspension_warning?: string; site: T }>;
@@ -500,7 +500,7 @@ export function runSummary(job: Job, username: string, t: Tally): string {
   const notDone = t.notDone ? ` ${t.notDone === 1 ? "1 was" : `${t.notDone} were`} not ${low}; ${t.notDone === 1 ? "it is" : "each is"} listed below with why.` : "";
   const unchecked = t.unchecked ? ` ${t.unchecked === 1 ? "1 could not be checked: open it to see its state; it is" : `${t.unchecked} could not be checked: open each to see its state; they are`} listed below.` : "";
   const untried = t.untried ? ` ${t.untried === 1 ? "1 was" : `${t.untried} were`} not tried because ${t.halted ?? "you pressed Stop"}.` : "";
-  const warned = t.warnings ? ` ${t.warnings === 1 ? "1 is" : `${t.warnings} are`} suspended without the reason you gave.` : "";
+  const warned = t.warnings ? ` ${t.warnings === 1 ? "1 needs" : `${t.warnings} need`} a look: what is left to do is listed below.` : "";
   return `${head}${notDone}${unchecked}${untried}${warned}`;
 }
 

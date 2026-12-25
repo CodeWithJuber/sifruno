@@ -1,0 +1,48 @@
+#!/usr/bin/bash
+# stalwart-backups DATA BACKUPS makes room for tonight's copy of the mail.
+# Stalwart copies its own database every night at 03:00 while it runs
+# (install.sh sets that) and never removes a copy. sifruno-mail-backups.timer
+# runs this at 02:30 as Stalwart's own user, which owns both folders:
+#
+#   - Of the complete copies (Stalwart writes manifest.json last) the newest
+#     stays, so there are at most two after the night's run. One stays
+#     whatever happens to the runs after it.
+#   - A copy that was cut off is removed once nothing has written to it for
+#     six hours.
+#   - Without room for another copy, the backups folder is closed for the
+#     night, so Stalwart's run fails instead of filling the disk the mail
+#     arrives on, and this ends with an error that says so. The next run
+#     with enough room opens it again.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin LC_ALL=C
+
+data="${1:?the data folder}"
+backups="${2:?the backups folder}"
+[ -d "$data" ] && [ -d "$backups" ] && [ ! -L "$backups" ]
+chmod 0700 "$backups"
+
+complete=()
+for copy in "$backups"/backup-*; do
+  if [ ! -d "$copy" ] || [ -L "$copy" ]; then continue; fi
+  if [ -f "$copy/manifest.json" ]; then
+    complete+=("$copy")
+  elif [ -z "$(find "$copy" -mmin -360 -print -quit)" ]; then
+    rm -rf --one-file-system -- "$copy"
+    echo "Removed the unfinished copy ${copy##*/}"
+  fi
+done
+# The names hold the time (backup-20261225T030000Z), so the last is the newest.
+while [ "${#complete[@]}" -gt 1 ]; do
+  rm -rf --one-file-system -- "${complete[0]}"
+  echo "Removed the copy ${complete[0]##*/}"
+  complete=("${complete[@]:1}")
+done
+
+need=$(($(du -sm -- "$data" | cut -f1) + 1024))
+free="$(df -Pm -- "$backups" | awk 'NR == 2 { print $4 }')"
+if [ "$free" -lt "$need" ]; then
+  chmod 0500 "$backups"
+  echo "No copy of the mail is made tonight: $backups has $free MiB free, and a copy may need $need MiB. Free some space on that disk; the next night's run looks again." >&2
+  exit 1
+fi
+echo "Ready for tonight's copy: ${#complete[@]} complete, $free MiB free, up to $need MiB needed"

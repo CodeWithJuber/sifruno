@@ -38,7 +38,7 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()} ${new Date().toISOString().slice(11, 19)} ${m.location().url}`); });
 const by = (id) => page.getByTestId(id);
 
 const call = (method, url, body) => page.evaluate(async ({ method, url, body }) => {
@@ -244,6 +244,9 @@ try {
   };
   await remove(again);
   await remove(other);
+  // The panel is stopped and started here: a page left open would go on
+  // reading from it and log each refused connection.
+  await page.goto("about:blank");
   console.log(guest("rebuild").split("\n").filter((line) => line).join("\n"));
   await context.clearCookies();
   await page.goto(`${origin}/customers`);

@@ -494,21 +494,22 @@ func emailSetName(domain string, s emailDNSSet) string {
 	return s.typ + " of " + s.name + "." + domain
 }
 
-// dnsWriteFailed says which sets of a write of several were written before
-// one was not, why that one was not, and which were not tried. what is one
-// of them, as "email record".
+// dnsWriteFailed says at which set a write of several stopped, why, and
+// what to do; then which sets were written before it and which were not
+// tried. The page shows 900 characters of it, so the lists come last and
+// each names no more than has room. what is one of them, as "email record".
 func dnsWriteFailed(err error, what, domain string, written, rest []emailDNSSet) error {
 	names := func(sets []emailDNSSet) string {
-		more := ""
-		if len(sets) > 12 {
-			more = " and " + strconv.Itoa(len(sets)-10) + " more"
-			sets = sets[:10]
+		const room = 240
+		out := emailSetName(domain, sets[0])
+		for i, s := range sets[1:] {
+			name := ", " + emailSetName(domain, s)
+			if len(out)+len(name) > room {
+				return out + " and " + strconv.Itoa(len(sets)-1-i) + " more"
+			}
+			out += name
 		}
-		out := make([]string, len(sets))
-		for i, s := range sets {
-			out[i] = emailSetName(domain, s)
-		}
-		return strings.Join(out, ", ") + more
+		return out
 	}
 	why, status := "the DNS server did not confirm it, so the panel cannot tell whether it was written", http.StatusServiceUnavailable
 	switch {
@@ -529,13 +530,16 @@ func dnsWriteFailed(err error, what, domain string, written, rest []emailDNSSet)
 	}
 	message := "No " + what + " was written."
 	if len(written) > 0 {
-		message = "Not every " + what + " was written. Written: " + names(written) + "."
+		message = "Not every " + what + " was written."
 	}
-	message += " Stopped at " + emailSetName(domain, rest[0]) + ": " + why + "."
+	message += " Stopped at " + emailSetName(domain, rest[0]) + ": " + why + ". Reload the page to see the records as they are now, then try again."
+	if len(written) > 0 {
+		message += " Written: " + names(written) + "."
+	}
 	if len(rest) > 1 {
 		message += " Not tried: " + names(rest[1:]) + "."
 	}
-	return huma.NewError(status, message+" Reload the page to see the records as they are now, then try again.", errors.New(err.Error()))
+	return huma.NewError(status, message, errors.New(err.Error()))
 }
 
 // websiteEmailError says what a refused email change means. over and invalid

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -186,17 +187,42 @@ func TestWebsiteDNSImportStopsAndSaysWhere(t *testing.T) {
 		cookie, csrf := websiteSignIn(t, f)
 		b.setFail, b.setErr = 2, err
 		w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), importBody(previewImport(t, f, site, text, cookie, csrf), text, "a A", "b A", "c A"), cookie, csrf)
-		want := "Not every record was written. Written: A of a.example.com. Stopped at A of b.example.com: " + why + ". Not tried: A of c.example.com. Reload the page to see the records as they are now, then try again."
+		want := "Not every record was written. Stopped at A of b.example.com: " + why + ". Reload the page to see the records as they are now, then try again. Written: A of a.example.com. Not tried: A of c.example.com."
 		if w.Code < 409 || decodedDetail(w.Body.Bytes()) != want {
 			t.Errorf("%v: %d %s", err, w.Code, w.Body.String())
 		}
 	}
-	var sets []emailDNSSet
-	for i := range 40 {
-		sets = append(sets, emailDNSSet{name: fmt.Sprintf("r%d", i), typ: "A"})
-	}
-	if got := dnsWriteFailed(hostaccounts.ErrInvalid, "record", "example.com", sets[:20], sets[20:]).Error(); !strings.Contains(got, "A of r9.example.com and 10 more. Stopped at") || !strings.Contains(got, "A of r30.example.com and 9 more.") {
-		t.Errorf("%s", got)
+}
+
+// The page shows 900 characters of an answer (web/src/lib): why it stopped
+// and what to do next must be among them however many records there are, and
+// a list that is cut must say so.
+func TestDNSWriteFailedFitsThePage(t *testing.T) {
+	const page = 900
+	names := []string{"mail", "webmail", "autoconfig", "autodiscover", "_dmarc", "default._domainkey", "google._domainkey", "selector1._domainkey", "_autodiscover._tcp", "staging", strings.Repeat("k", 32) + "._domainkey.news"}
+	for _, domain := range []string{"example.com", "client-website-example.com", strings.Repeat("a", 60) + ".example.com"} {
+		for total := 1; total <= 60; total++ {
+			var sets []emailDNSSet
+			for i := range total {
+				sets = append(sets, emailDNSSet{name: names[i%len(names)], typ: "CNAME"})
+			}
+			for written := range total {
+				got := dnsWriteFailed(hostaccounts.ErrUnavailable, "email record", domain, sets[:written], sets[written:]).Error()
+				stop, next := strings.Index(got, "Stopped at "+emailSetName(domain, sets[written])+": the DNS server did not confirm it, so the panel cannot tell whether it was written."), strings.Index(got, "Reload the page to see the records as they are now, then try again.")
+				if len(got) > page || stop < 0 || next < stop {
+					t.Fatalf("%s, %d of %d written: %d characters: %s", domain, written, total, len(got), got)
+				}
+				for label, n := range map[string]int{"Written: ": written, "Not tried: ": total - written - 1} {
+					_, list, there := strings.Cut(got[next:], label)
+					list, _, _ = strings.Cut(list, ". ")
+					list, more, _ := strings.Cut(strings.TrimSuffix(list, "."), " and ")
+					rest, _ := strconv.Atoi(strings.TrimSuffix(more, " more"))
+					if there != (n > 0) || there && len(strings.Split(list, ", "))+rest != n {
+						t.Fatalf("%s, %d of %d written: %s%q and %q", domain, written, total, label, list, more)
+					}
+				}
+			}
+		}
 	}
 }
 

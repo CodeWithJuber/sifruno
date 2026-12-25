@@ -92,11 +92,12 @@ test("the write names the preview's serial and revision, the same text and only 
 });
 
 test("a write that stopped half way is not titled as if nothing was written", async () => {
-  const detail = "Not every record was written. Written: A of a.example.com. Stopped at A of b.example.com: the DNS zone changed meanwhile. Reload the page to see the records as they are now, then try again.";
+  const detail = "Not every record was written. Stopped at A of b.example.com: the DNS zone changed meanwhile. Reload the page to see the records as they are now, then try again. Written: A of a.example.com.";
   server([200, session], [409, { title: "Conflict", detail }]);
   await assert.rejects(api.importDnsRecords(zone, preview, "x", [rows[2]]), (error) => error.message === "The import did not finish." && error.why === detail && error.next === "");
-  server([200, session], [503, { title: "Service Unavailable", detail: "Stopped at A of b.example.com: the DNS server did not confirm it, so the panel cannot tell whether it was written." }]);
-  await assert.rejects(api.importDnsRecords(zone, preview, "x", [rows[2]]), (error) => error.message === "The panel could not confirm the change.");
+  server([200, session], [503, { title: "Service Unavailable", detail: `Not every record was written. Stopped at A of b.example.com: the DNS server did not confirm it, so the panel cannot tell whether it was written. Reload the page to see the records as they are now, then try again. Written: ${"A of a-long-name.example.com, ".repeat(40)}` }]);
+  // What is longer than the page keeps is cut at the lists, not at why.
+  await assert.rejects(api.importDnsRecords(zone, preview, "x", [rows[2]]), (error) => error.message === "The panel could not confirm the change." && error.why.length === 900 && error.why.includes("then try again. Written: A of a-long"));
 });
 
 test("rows are sorted by what the person has to do, and stay there while ticked", () => {

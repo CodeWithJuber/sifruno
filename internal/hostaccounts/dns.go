@@ -44,6 +44,10 @@ const (
 	dnsDefaultTTL    = 3600
 	maxDNSRecordSets = 500
 	maxDNSValues     = 100
+	// maxDNSPanelHosts bounds the panel's own names in a request: the 16
+	// sites the broker serves for them (olsweb.MaxDomainsPerSite), each
+	// also with its www name.
+	maxDNSPanelHosts = 32
 	// maxDNSText is a TXT value's longest text: a 4096-bit DKIM key fits.
 	maxDNSText = 4000
 	// maxDNSZoneJSON bounds one zone's record sets as the broker answers
@@ -87,13 +91,15 @@ type DNSZone struct {
 	Recent     []DNSEvent     `json:"recent"`
 }
 
-// EnableDNSInput makes the account's zone: the server's two name servers
-// and the public IPv4 address its websites are served on, which the
-// domain and its www name point at.
+// EnableDNSInput makes the account's zone: the server's two name servers,
+// the public IPv4 address its websites are served on, and the panel's own
+// host names (--panel-host) that lie in the zone. Every name that already
+// works on this server points at the address from the start (dnsStartNames).
 type EnableDNSInput struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
 	Nameservers      []string `json:"nameservers"`
 	Address          string   `json:"address"`
+	PanelHosts       []string `json:"panel_hosts,omitempty"`
 }
 
 // DNSRecordsInput replaces one record set, or with no values removes it.
@@ -478,14 +484,36 @@ func dnsRecordSets(z pdnsZone, domain string) []DNSRecordSet {
 	return out
 }
 
-// validEnableDNS checks the zone's start: two different name servers and a
+// validEnableDNS checks the zone's start: two different name servers, a
 // public IPv4 address (not loopback, private or link-local: the panel's
-// --dns-ip is 127.0.0.1 until the admin sets it).
+// --dns-ip is 127.0.0.1 until the admin sets it) and the panel's own names.
+// Whether those lie in the zone is checked once its domain is known
+// (dnsPanelHostsIn).
 func validEnableDNS(in EnableDNSInput, actor string) bool {
-	if in.ExpectedRevision == 0 || !validText(actor, 120) || len(in.Nameservers) != 2 || in.Nameservers[0] == in.Nameservers[1] {
+	if in.ExpectedRevision == 0 || !validText(actor, 120) || len(in.Nameservers) != 2 || in.Nameservers[0] == in.Nameservers[1] || !validDNSPanelHosts(in.PanelHosts) {
 		return false
 	}
 	return ValidDNSNameserver(in.Nameservers[0]) && ValidDNSNameserver(in.Nameservers[1]) && ValidDNSZoneAddress(in.Address)
+}
+
+// validDNSPanelHosts checks the panel's own names in a request: at most
+// maxDNSPanelHosts host names, each once.
+func validDNSPanelHosts(hosts []string) bool {
+	if len(hosts) > maxDNSPanelHosts {
+		return false
+	}
+	for i, h := range hosts {
+		if !validDNSHost(h) || slices.Contains(hosts[:i], h) {
+			return false
+		}
+	}
+	return true
+}
+
+// dnsPanelHostsIn is whether every one of the panel's names in a request is
+// the zone's domain or inside it, as the panel sends them.
+func dnsPanelHostsIn(hosts []string, domain string) bool {
+	return !slices.ContainsFunc(hosts, func(h string) bool { return !dnsUnder(h, domain) })
 }
 
 // ValidDNSNameserver is whether EnableDNS takes h as one of the zone's name
@@ -549,9 +577,26 @@ func dnsNameConflict(z pdnsZone, set pdnsRRSet) bool {
 	return false
 }
 
+// dnsStartNames are the names that already work on this server and so point
+// at it from the zone's start, sorted: the domain, its www name, a name
+// server inside the zone (nobody could look it up without its address), the
+// account's own recorded aliases inside the zone, and the panel's own names
+// there. None is another account's: dnsZoneTaken refuses a zone that would
+// hold one.
+func dnsStartNames(domain string, in EnableDNSInput, aliases []string) []string {
+	names := []string{domain, "www." + domain}
+	for _, n := range slices.Concat(in.Nameservers, aliases, in.PanelHosts) {
+		if dnsUnder(n, domain) {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 // dnsNewZone is a new zone: its SOA (the first name server, hostmaster at
-// the domain, serial set by PowerDNS), NS, and A for the domain and www.
-func dnsNewZone(domain string, in EnableDNSInput) pdnsZone {
+// the domain, serial set by PowerDNS), NS, and A for each of dnsStartNames.
+func dnsNewZone(domain string, in EnableDNSInput, aliases []string) pdnsZone {
 	zone := domain + "."
 	ns1, ns2 := in.Nameservers[0]+".", in.Nameservers[1]+"."
 	set := func(name, typ string, contents ...string) pdnsRRSet {
@@ -561,15 +606,17 @@ func dnsNewZone(domain string, in EnableDNSInput) pdnsZone {
 		}
 		return s
 	}
-	return pdnsZone{
+	z := pdnsZone{
 		Name: zone, Kind: "Native", SOAEditAPI: "DEFAULT", Nameservers: []string{},
 		RRSets: []pdnsRRSet{
 			set(zone, "SOA", ns1+" hostmaster."+zone+" 0 10800 3600 604800 3600"),
 			set(zone, "NS", ns1, ns2),
-			set(zone, "A", in.Address),
-			set("www."+zone, "A", in.Address),
 		},
 	}
+	for _, name := range dnsStartNames(domain, in, aliases) {
+		z.RRSets = append(z.RRSets, set(name+".", "A", in.Address))
+	}
+	return z
 }
 
 // dnsZoneTaken says whether zone is, or is inside or around, a zone
@@ -730,6 +777,9 @@ func (s *store) enableDNS(ctx context.Context, id string, in EnableDNSInput, act
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pdnsTimeout*3)
 	defer cancel()
 	domain := r.Account.Domain
+	if !dnsPanelHostsIn(in.PanelHosts, domain) {
+		return DNSZone{}, ErrInvalid
+	}
 	hosted, err := s.dns.Zones(work)
 	if err != nil {
 		return DNSZone{}, dnsError(err)
@@ -738,7 +788,7 @@ func (s *store) enableDNS(ctx context.Context, id string, in EnableDNSInput, act
 		return DNSZone{}, ErrDNSZoneTaken
 	}
 	event := DNSEvent{AccountID: id, Domain: domain, Action: "enabled", Actor: actor}
-	if err = s.dnsJournaled(event, func() error { return s.dns.CreateZone(work, dnsNewZone(domain, in)) }); err != nil {
+	if err = s.dnsJournaled(event, func() error { return s.dns.CreateZone(work, dnsNewZone(domain, in, recordSiteDomains(r).Aliases)) }); err != nil {
 		return DNSZone{}, err
 	}
 	return s.readDNSZone(work, r)

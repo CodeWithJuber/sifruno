@@ -349,6 +349,91 @@ func TestDNSZoneLifecycle(t *testing.T) {
 	}
 }
 
+// dnsLiveStore is dnsStore with a live website that also has aliases.
+func dnsLiveStore(t *testing.T, aliases ...string) (*store, *fakeDNS, Account) {
+	t.Helper()
+	s, _ := webStore(t)
+	f := &fakeDNS{zones: map[string]pdnsZone{}}
+	s.dns = f
+	live := liveFixture(t, s)
+	got, err := s.setSiteDomains(context.Background(), live.Account.ID, domainsInput(live, aliases), "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, f, got.Account
+}
+
+// setNames are the names of a zone's sets of one type.
+func setNames(z DNSZone, typ string) []string {
+	names := []string{}
+	for _, set := range z.RecordSets {
+		if set.Type == typ {
+			names = append(names, set.Name)
+		}
+	}
+	return names
+}
+
+// The names that already work here point at the server from the zone's
+// start: moving a domain's DNS to it breaks none of them. A name outside
+// the zone gets nothing.
+func TestNewZoneCarriesTheNamesThatAlreadyWork(t *testing.T) {
+	s, f, a := dnsLiveStore(t, "www.fixture.test", "shop.fixture.test", "fixture.example", "a.b.fixture.test")
+	in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: []string{"ns1.fixture.test", "ns2.host.test"}, Address: "203.0.113.10",
+		PanelHosts: []string{"panel.fixture.test", "shop.fixture.test"}}
+	z, err := s.enableDNS(context.Background(), a.ID, in, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := setNames(z, "A"), []string{"@", "a.b", "ns1", "panel", "shop", "www"}; !slices.Equal(got, want) {
+		t.Fatalf("A records for %q, want %q", got, want)
+	}
+	for _, set := range f.zones["fixture.test."].RRSets {
+		if set.Type == "A" && (set.TTL != dnsDefaultTTL || len(set.Records) != 1 || set.Records[0].Content != "203.0.113.10") {
+			t.Fatalf("%+v", set)
+		}
+	}
+	if len(z.RecordSets) != 8 {
+		t.Fatalf("%+v", z.RecordSets)
+	}
+}
+
+// A new zone never starts with a name of another account: the zone that
+// would hold one is refused, whoever else names it.
+func TestNewZoneRefusesAPanelNameOfAnotherAccount(t *testing.T) {
+	s, f, a := dnsStore(t)
+	if _, err := s.create(context.Background(), CreateInput{Username: "panelacct", Domain: "panel.fixture.test", Reason: "Synthetic"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: testNameservers, Address: "203.0.113.10", PanelHosts: []string{"panel.fixture.test"}}
+	if _, err := s.enableDNS(context.Background(), a.ID, in, "test operator"); !errors.Is(err, ErrDNSZoneTaken) || len(f.zones) != 0 {
+		t.Fatalf("%v %v", err, f.zones)
+	}
+}
+
+// The panel's names come typed, bounded and inside the zone, or not at all.
+func TestEnableDNSChecksThePanelsNames(t *testing.T) {
+	s, f, a := dnsStore(t)
+	many := []string{}
+	for i := 0; i <= maxDNSPanelHosts; i++ {
+		many = append(many, fmt.Sprintf("p%d.fixture.test", i))
+	}
+	for name, hosts := range map[string][]string{
+		"outside the zone": {"panel.host.test"}, "ends in the domain without a dot": {"evilfixture.test"}, "above the zone": {"test"},
+		"a wildcard": {"*.fixture.test"}, "a final dot": {"panel.fixture.test."}, "upper case": {"Panel.fixture.test"}, "an address": {"203.0.113.10"},
+		"twice": {"panel.fixture.test", "panel.fixture.test"}, "too many": many, "empty": {""},
+	} {
+		in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: testNameservers, Address: "203.0.113.10", PanelHosts: hosts}
+		if _, err := s.enableDNS(context.Background(), a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) || len(f.zones) != 0 {
+			t.Fatalf("%s: %v, %d zones", name, err, len(f.zones))
+		}
+	}
+	in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: testNameservers, Address: "203.0.113.10", PanelHosts: many[:maxDNSPanelHosts]}
+	if z, err := s.enableDNS(context.Background(), a.ID, in, "test operator"); err != nil || len(setNames(z, "A")) != maxDNSPanelHosts+2 {
+		t.Fatalf("%v %+v", err, z)
+	}
+}
+
 func TestEnableDNSRefusesAZoneAroundOrInsideAnother(t *testing.T) {
 	ctx := context.Background()
 	in := func(a Account) EnableDNSInput {
@@ -430,8 +515,8 @@ func TestDNSRoutes(t *testing.T) {
 			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
-	rec := call("POST", base+"/enable", `{"input":{"expected_revision":1,"nameservers":["ns1.host.test","ns2.host.test"],"address":"203.0.113.10"},"actor":"admin"}`)
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &z) != nil || !z.Hosted {
+	rec := call("POST", base+"/enable", `{"input":{"expected_revision":1,"nameservers":["ns1.host.test","ns2.host.test"],"address":"203.0.113.10","panel_hosts":["panel.fixture.test"]},"actor":"admin"}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &z) != nil || !z.Hosted || !slices.Contains(setNames(z, "A"), "panel") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	if rec = call("POST", base+"/enable", `{"input":{"expected_revision":1,"nameservers":["ns1.host.test","ns2.host.test"],"address":"203.0.113.10"},"actor":"admin"}`); rec.Code != 409 || !strings.Contains(rec.Body.String(), "dns_zone_taken") {

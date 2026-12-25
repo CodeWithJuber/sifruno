@@ -416,7 +416,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input EnableDNSInput `json:"input"`
 				Actor string         `json:"actor"`
 			}
-			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "nameservers", "address"}) != nil {
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "nameservers", "address", "panel_hosts"}) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}

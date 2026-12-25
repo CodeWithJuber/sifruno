@@ -63,6 +63,26 @@ test("a preview in another form is refused, and says that nothing was read", asy
   await assert.rejects(api.previewDnsImport(zone, "x"), (error) => error.message === "The zone file was not read." && !/may still finish/.test(error.why));
 });
 
+test("the old server's zone file is read for this website, and nothing else is taken for it", async () => {
+  const kept = { $schema: "x", account_id: id, domain: "example.com", read_at: "2026-12-25T10:15:00Z", text: "blog A 198.51.100.7\n" };
+  const calls = server([200, kept]);
+  assert.deepEqual(await api.readOldZone(id), { read_at: kept.read_at, text: kept.text });
+  assert.equal(calls[0].url, `/api/v1/websites/sites/${id}/dns/import/old`);
+  assert.equal(calls[0].init.method, "GET");
+  for (const bad of [{ ...kept, account_id: "a".repeat(32) }, { ...kept, text: "" }, { ...kept, text: 3 }, { ...kept, read_at: "soon" }]) {
+    server([200, bad]);
+    await assert.rejects(api.readOldZone(id), (error) => error.message === "The old server's records were not read." && error.next.startsWith("Reload the page"));
+  }
+  server([404, { title: "Not Found", detail: "No DNS records of the old server are kept for this website. Download the zone file from the domain's old DNS host and import that." }]);
+  await assert.rejects(api.readOldZone(id), (error) => error.why.startsWith("No DNS records of the old server") && error.next === "");
+  await assert.rejects(api.readOldZone("../x"), (error) => error.why === "This address does not point to a website.");
+  // The zone says whether there is one; most websites have none.
+  assert.equal(api.parseWebsiteDns(zone).old_records, "");
+  assert.equal(api.parseWebsiteDns({ ...zone, old_records: kept.read_at }).old_records, kept.read_at);
+  assert.equal(api.parseWebsiteDns({ ...zone, old_records: "soon" }), undefined);
+  assert.match(di.oldZoneWords("Dec 25, 2026"), /old server's own DNS had on Dec 25, 2026.*another DNS host/);
+});
+
 test("the write names the preview's serial and revision, the same text and only names and types", async () => {
   const calls = server([200, session], [200, { ...zone, serial: 2026122503 }]);
   const next = await api.importDnsRecords({ ...zone, serial: 1, revision: 3 }, preview, "the text", [rows[1], rows[2]]);

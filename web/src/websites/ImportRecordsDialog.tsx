@@ -8,28 +8,33 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { byReason, firstTicks, importGroups, importKey, importLines, importStateWords, mailWarning, recordCount, shortValue, zoneTextProblem } from "@/lib/dns-import";
+import { byReason, firstTicks, importGroups, importKey, importLines, importStateWords, mailWarning, oldZoneWords, recordCount, shortValue, zoneTextProblem } from "@/lib/dns-import";
+import { dayLabel } from "@/lib/websites-api";
 import { displayName, maxZoneFileBytes } from "@/lib/website-dns-api";
-import type { DnsImportPreview, DnsImportRecord } from "@/lib/website-dns-api";
+import type { DnsImportPreview, DnsImportRecord, DnsOldZone } from "@/lib/website-dns-api";
 import { BusyButton } from "./busy-button";
 
 // Importing the records a domain had at its old DNS host, in two steps: the
 // zone file, pasted or chosen, and then what the server makes of it, one
 // row for each record, ticked where taking it changes nothing that is there
 // and needs no second look. Nothing is written before Import is pressed,
-// and the server judges the file again then.
+// and the server judges the file again then. For a website moved from
+// cPanel the file can be the old server's own (moved, old): it is read and
+// looked at right away, and Back shows its text.
 
-export function ImportRecordsDialog({ open, domain, preview, reading, writing, readProblem, writeProblem, onClose, onBack, onRead, onTake }: {
-  open: boolean; domain: string; preview?: DnsImportPreview; reading: boolean; writing: boolean; readProblem?: Problem; writeProblem?: Problem;
+export function ImportRecordsDialog({ open, moved, old, domain, preview, reading, writing, readProblem, writeProblem, onClose, onBack, onRead, onTake }: {
+  open: boolean; moved: boolean; old?: DnsOldZone; domain: string; preview?: DnsImportPreview; reading: boolean; writing: boolean; readProblem?: Problem; writeProblem?: Problem;
   onClose: () => void; onBack: () => void; onRead: (text: string) => void; onTake: (records: DnsImportRecord[]) => void;
 }) {
   const [text, setText] = useState("");
   const first = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (!open) setText(""); }, [open]);
+  useEffect(() => { if (old) setText(old.text); }, [old]);
   // The second step takes the place of the first: the reader is told by the
   // title, and starts there; Back starts at the file.
   const step = preview !== undefined;
@@ -39,15 +44,18 @@ export function ImportRecordsDialog({ open, domain, preview, reading, writing, r
     shown.current = step;
   }, [step, open]);
   return <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-    <DialogContent className="grid-cols-1 sm:max-w-2xl" initialFocus={first} showCloseButton={!writing} data-testid="import-dialog" data-step={step ? "choose" : "file"}>
+    <DialogContent className="grid-cols-1 sm:max-w-2xl" initialFocus={moved ? title : first} showCloseButton={!writing} data-testid="import-dialog" data-step={step ? "choose" : "file"}>
       <DialogHeader>
-        <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere leading-snug outline-none">{step ? <>Choose the records for <bdi translate="no">{domain}</bdi></> : "Import records"}</DialogTitle>
+        <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere leading-snug outline-none">{step ? <>Choose the records for <bdi translate="no">{domain}</bdi></> : moved ? "Records from the old server" : "Import records"}</DialogTitle>
         <DialogDescription>{step
           ? "Nothing is written until you press Import. The website's own addresses stay on this server."
+          : moved ? <>The move kept the zone file <bdi translate="no">{domain}</bdi> had on the old server. You see every record before anything changes.</>
           : <>Take over the records <bdi translate="no">{domain}</bdi> has at its old DNS host. Get its zone file there: cPanel, Cloudflare and most others can download one. You see every record before anything changes.</>}</DialogDescription>
+        {old && text === old.text && <p className="text-sm text-foreground" data-testid="import-old">{oldZoneWords(dayLabel(old.read_at))}</p>}
       </DialogHeader>
       {preview
         ? <Choose key={`${preview.serial} ${preview.records.length}`} preview={preview} busy={writing} problem={writeProblem ?? readProblem} onBack={onBack} onTake={onTake} onAgain={() => onRead(text)} again={reading} />
+        : moved && !old && !readProblem ? <div aria-busy="true"><span className="sr-only">Reading the old server's records…</span><Skeleton className="h-40 w-full" /></div>
         : <FileForm text={text} setText={setText} first={first} busy={reading} problem={readProblem} onRead={onRead} />}
     </DialogContent>
   </Dialog>;

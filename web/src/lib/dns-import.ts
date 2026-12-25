@@ -64,6 +64,10 @@ export function mailWarning(preview: Pick<DnsImportPreview, "has_mx" | "domain" 
   return `Without an MX record in this zone, mail to ${preview.domain} goes to this server once the domain's name servers point here, and this server does not take it. ${offered ? "Tick the MX record below" : "Add an MX record that names the domain's mail server"} before that.`;
 }
 
+// The zone file a move kept is what the old server's own DNS held on that
+// day. The world may have asked another host, whose records these are not.
+export const oldZoneWords = (day: string) => `These are the records the old server's own DNS had on ${day}, when this website was moved here. If the domain used another DNS host, such as Cloudflare, they can be out of date: use Import records with that host's zone file instead.`;
+
 // What is wrong with a text before it is sent, or undefined.
 export function zoneTextProblem(input: string, maxBytes: number): string | undefined {
   if (input.trim() === "") return "Choose the zone file or paste its text.";

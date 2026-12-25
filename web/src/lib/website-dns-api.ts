@@ -30,6 +30,7 @@ export interface WebsiteDns {
   address: string;
   ready: boolean;
   not_ready: string;
+  old_records: string; // when the website's move read the domain's old zone; "" when none is kept
 }
 
 export const dnsRoute = "GET /api/v1/websites/sites/{account_id}/dns";
@@ -55,6 +56,7 @@ const maxZoneRecords = 2000;
 type ObjectValue = Record<string, unknown>;
 const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === "string";
+const moment = (v: unknown): v is string => text(v) && !Number.isNaN(Date.parse(v));
 const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
 // The broker's validDNSLabel: letters, digits, hyphens and underscores, no
@@ -92,10 +94,10 @@ function parseEvents(v: unknown, domain: string): DnsEvent[] | undefined {
 export function parseWebsiteDns(v: unknown): WebsiteDns | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || typeof v.ready !== "boolean" || !validDomain(v.domain) || !text(v.address) || !textList(v.nameservers, 2, 253)) return undefined;
   const serial = v.serial === undefined ? 0 : v.serial;
-  if (!whole(serial) || (v.hosted && serial === 0) || (v.not_ready !== undefined && !text(v.not_ready)) || (v.hosted && !v.available)) return undefined;
+  if (!whole(serial) || (v.hosted && serial === 0) || (v.not_ready !== undefined && !text(v.not_ready)) || (v.old_records !== undefined && !moment(v.old_records)) || (v.hosted && !v.available)) return undefined;
   const sets = parseSets(v.record_sets), recent = parseEvents(v.recent, v.domain);
   if (!sets || !recent || (!v.hosted && sets.length > 0)) return undefined;
-  return { account_id: v.account_id, revision: v.revision, available: v.available, domain: v.domain, hosted: v.hosted, serial, record_sets: sets, recent, nameservers: [...v.nameservers], address: v.address, ready: v.ready, not_ready: text(v.not_ready) ? v.not_ready : "" };
+  return { account_id: v.account_id, revision: v.revision, available: v.available, domain: v.domain, hosted: v.hosted, serial, record_sets: sets, recent, nameservers: [...v.nameservers], address: v.address, ready: v.ready, not_ready: text(v.not_ready) ? v.not_ready : "", old_records: moment(v.old_records) ? v.old_records : "" };
 }
 
 // ---- Importing a zone file ----------------------------------------------------
@@ -120,6 +122,9 @@ export function parseDnsImport(v: unknown): DnsImportPreview | undefined {
   }
   return { account_id: v.account_id, revision: v.revision, domain: v.domain, serial: v.serial, records, ttl_limited: v.ttl_limited, has_mx: v.has_mx };
 }
+
+// The zone file a website's move from cPanel read on the old server.
+export interface DnsOldZone { read_at: string; text: string }
 
 // ---- Checking a record before it is sent --------------------------------------
 
@@ -315,7 +320,7 @@ export function actorWords(actor: string, customer: boolean, hostName?: string):
 
 // ---- Errors -------------------------------------------------------------------
 
-export type Operation = "read" | "enable" | "save" | "remove" | "nameservers" | "disable" | "preview" | "import";
+export type Operation = "read" | "enable" | "save" | "remove" | "nameservers" | "disable" | "preview" | "old" | "import";
 export const whatFailed: Record<Operation, string> = {
   read: "This website's DNS zone could not be loaded.",
   enable: "DNS hosting was not turned on.",
@@ -324,10 +329,12 @@ export const whatFailed: Record<Operation, string> = {
   nameservers: "The zone's name servers were not changed.",
   disable: "DNS hosting was not turned off.",
   preview: "The zone file was not read.",
+  old: "The old server's records were not read.",
   import: "The import did not finish.",
 };
-// A preview is sent as a change is, and changes nothing.
-const reads = (operation: Operation) => operation === "read" || operation === "preview";
+// A preview is sent as a change is, and changes nothing; neither does a look
+// at the old server's records.
+const reads = (operation: Operation) => operation === "read" || operation === "preview" || operation === "old";
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
 const seeItNow = "Reload the page to see the zone as it is now before you try again.";
 const notConfirmed = "The panel could not confirm the change.";
@@ -365,7 +372,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 400: case 413: case 415: return { why: detail || "The server could not read the request.", next: versions, customerNext: "Reload the page." };
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
+    case 404: return operation === "old" && detail ? { why: detail, next: "" } : { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
     case 409: return detail ? { why: detail, next: "" } : { why: "The website or its zone changed.", next: seeItNow };
     case 422: return detail ? { why: detail, next: "" } : { why: "The server did not accept the record.", next: "Change what you entered, then try again." };
     case 429: return detail ? { why: detail, next: "" } : { why: "This website's DNS records were changed many times in a short while, so nothing was changed now.", next: "Wait a few minutes, then try again." };
@@ -482,6 +489,14 @@ export async function previewDnsImport(zone: Pick<WebsiteDns, "account_id" | "re
   const preview = parseDnsImport(await request("preview", url, { method: "POST", body: { expected_revision: zone.revision, text: file }, csrf, timeoutMs: changeTimeoutMs, signal: options.signal, note: `expected revision ${zone.revision}` }));
   if (!preview || preview.account_id !== zone.account_id) throw unexpected("preview", `POST ${url}`);
   return preview;
+}
+// The zone file a move kept, for that preview. Nothing changes.
+export async function readOldZone(accountId: string, options: { signal?: AbortSignal } = {}): Promise<DnsOldZone> {
+  if (!validAccountId(accountId)) throw notAWebsite("old");
+  const url = `/api/v1/websites/sites/${accountId}/dns/import/old`;
+  const v = await request("old", url, { timeoutMs: readTimeoutMs, signal: options.signal });
+  if (!object(v) || v.account_id !== accountId || !moment(v.read_at) || !text(v.text) || v.text === "") throw unexpected("old", `GET ${url}`);
+  return { read_at: v.read_at, text: v.text };
 }
 // The write names the zone and the website as the preview had them, and the
 // server judges the file again.

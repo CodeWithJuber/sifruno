@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { FileDown, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { FileDown, History, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,8 +26,8 @@ import { Outcome } from "@/WebsitesPage";
 
 // A website's DNS zone on its Domains and SSL tab. An admin turns DNS
 // hosting on and off, adds, edits and removes the zone's records, and takes
-// them over from the zone file of the domain's old DNS host. A
-// customer changes the records its host does not keep, and reads why the
+// them over from the zone file of the domain's old DNS host, or from the one
+// the website's move kept. A customer changes the records its host does not keep, and reads why the
 // others are kept; it sees nothing here while its zone is not hosted on
 // this server, as there is nothing it could do. Both can check whether the
 // domain uses the zone's name servers yet (canCheck: the login may, and the
@@ -51,7 +51,7 @@ export function DnsZoneSection({ accountId, revision, live, canCheck }: { accoun
   const [editing, setEditing] = useState<DnsRecordSet | "new">();
   const [removing, setRemoving] = useState<DnsRecordSet>();
   const [turningOff, setTurningOff] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<false | "file" | "old">(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const zone = d.zone;
   const canChange = live && viewer.can("POST /api/v1/websites/sites/{account_id}/dns/records");
@@ -64,7 +64,8 @@ export function DnsZoneSection({ accountId, revision, live, canCheck }: { accoun
       {zone?.hosted && <Badge variant="outline" data-testid="dns-hosted">Hosted here</Badge>}
     </div>
     {zone?.hosted && canChange && <div className="flex flex-wrap gap-2">
-      <Button variant="outline" disabled={Boolean(d.busy)} onClick={() => { d.reset(); d.forgetImport(); setImporting(true); }} data-testid="open-import-records"><FileDown aria-hidden="true" />Import records</Button>
+      {zone.old_records && <Button variant="outline" disabled={Boolean(d.busy)} onClick={() => { d.reset(); d.forgetImport(); setImporting("old"); void d.previewOld(); }} data-testid="open-old-records"><History aria-hidden="true" />Records from the old server</Button>}
+      <Button variant="outline" disabled={Boolean(d.busy)} onClick={() => { d.reset(); d.forgetImport(); setImporting("file"); }} data-testid="open-import-records"><FileDown aria-hidden="true" />Import records</Button>
       <Button variant="outline" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setEditing("new"); }} data-testid="open-add-record"><Plus aria-hidden="true" />Add record</Button>
     </div>}
   </div>;
@@ -101,9 +102,9 @@ export function DnsZoneSection({ accountId, revision, live, canCheck }: { accoun
     {zone.hosted && <RecordDialog zone={zone} editing={editing} busy={d.busy === "save"} problem={d.failed("save")}
       onClose={() => { if (!d.busy) setEditing(undefined); }} onSave={(name, type, ttl, values) => void d.save(name, type, ttl, values).then(back)} />}
 
-    {zone.hosted && <ImportRecordsDialog open={importing} domain={zone.domain} preview={d.importing?.preview}
+    {zone.hosted && <ImportRecordsDialog open={importing !== false} moved={importing === "old"} old={d.old} domain={zone.domain} preview={d.importing?.preview}
       reading={d.busy === "preview"} writing={d.busy === "import"} readProblem={d.failed("preview")} writeProblem={d.failed("import")}
-      onClose={() => { if (d.busy !== "import") { setImporting(false); d.forgetImport(); } }} onBack={() => { d.reset(); d.forgetImport(); }}
+      onClose={() => { if (d.busy !== "import") { setImporting(false); d.forgetImport(); } }} onBack={() => { d.reset(); d.backToFile(); }}
       onRead={(text) => void d.preview(text)} onTake={(records) => void d.take(records).then(back)} />}
 
     <Dialog open={removing !== undefined} onOpenChange={(next) => { if (!next && !d.busy) setRemoving(undefined); }}>
@@ -141,6 +142,7 @@ function NotHosted({ zone, live, busy, onEnable }: { zone: WebsiteDns; live: boo
     <p className="text-muted-foreground">
       Host this website's DNS on this server. The zone starts with this server's name servers and points <bdi translate="no">{zone.domain}</bdi>, its www and every other name in it that already works here at <span translate="no" className="font-mono">{zone.address || "the server"}</span>. Mail and other records do not come along by themselves: import them from the old host's zone file, or add them, before you change the domain's name servers.
     </p>
+    {zone.old_records && <p className="text-foreground" data-testid="dns-old-kept">The records the old server had were kept when this website moved here. When the zone is made, take over the ones you need with “Records from the old server”.</p>}
     {!zone.ready && <p className="text-foreground" data-testid="dns-not-ready">{zone.not_ready}</p>}
     {!live && <p className="text-foreground" data-testid="dns-not-live">The website must be live to turn DNS hosting on.</p>}
     <div><BusyButton busy={busy} busyLabel="Turning on…" disabled={!zone.ready || !live} onClick={onEnable} data-testid="enable-dns">Host DNS here</BusyButton></div>

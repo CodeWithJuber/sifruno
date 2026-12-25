@@ -50,7 +50,7 @@ const (
 )
 
 // phpMyAdminSetUpNote is the admin's step, for Technical details.
-var phpMyAdminSetUpNote = errors.New("phpMyAdmin opens on the panel's own HTTPS address, on its own port: run Sifruno's installer (install.sh) with --panel-host to add it")
+var phpMyAdminSetUpNote = errors.New("phpMyAdmin opens on the panel's own HTTPS address, on its own port, and is not set up here. It needs a name for the panel: Settings, Panel address shows the command that gives it one (--panel-host)")
 
 // registerSiteDatabasePhpMyAdmin adds the one click: a temporary database
 // user for this website's databases and a one-time link to phpMyAdmin's

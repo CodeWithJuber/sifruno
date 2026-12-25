@@ -153,9 +153,9 @@ func TestOpenPhpMyAdminForOneWebsite(t *testing.T) {
 		{Operator: f.manager, Accounts: broker, Databases: db, PhpMyAdmin: pma, AllowedOrigins: []string{"http://127.0.0.1:8080"}},
 	} {
 		w = websiteRequest(New(o), "POST", alphaPhpMyAdmin, map[string]string{}, cookie, csrf)
-		// The reason in plain words; the installer's flag, the admin's step,
+		// The reason in plain words; the admin's step (where the panel shows the command),
 		// under Technical details.
-		if detail, technical := problemTexts(t, w); w.Code != 503 || detail != phpMyAdminNotSetUp || len(technical) != 1 || !strings.Contains(technical[0], "--panel-host") {
+		if detail, technical := problemTexts(t, w); w.Code != 503 || detail != phpMyAdminNotSetUp || len(technical) != 1 || !strings.Contains(technical[0], "--panel-host") || !strings.Contains(technical[0], "Settings, Panel address") {
 			t.Fatalf("not set up: %d %s", w.Code, w.Body.String())
 		}
 	}

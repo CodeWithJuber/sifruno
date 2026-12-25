@@ -153,6 +153,39 @@
   so, and when the old website sends its visitors to https, the comparison
   says why its pages could not be compared. (Needs human review: root broker,
   migration cutover.)
+- A website whose database has views, triggers, stored functions or
+  procedures, or events is backed up and restored; until now it had no
+  backup at all. A restore makes each one as the website's own database
+  user, never as root, through a second password that user has for that
+  moment only. A restore that cannot make them is refused before anything
+  changes: no database user with the rights, a MariaDB that lets only
+  administrators make triggers, or an event in a time zone it does not
+  know, with the command that fills its time zone tables. A database with
+  an Oracle-mode package, or a view that no longer works, is not backed up,
+  and the result says why. (Needs human review: root broker, credentials.)
+- Bring back a lost server's websites from the Backups page: "Open old
+  backups" takes the storage's details and the backup password saved when
+  it was set up, "Find old websites" lists the backups of websites that are
+  not on this server, and Restore puts one into a website here, its
+  databases included. A WordPress website's `wp-config.php` is pointed at
+  its new database, and a trigger, routine, event or view that names the
+  old database is changed to name the new one; one where that is not
+  certain is left out and named. A customer login brought back from the
+  copy can be given its websites again: the lost server's drop out of it
+  when the change is saved. New routes, admins only and not for API tokens:
+  POST `/api/v1/websites/backup-storage/open`, GET `.../old-websites` and
+  POST `.../old-websites/restore`; the broker's `POST /v1/backup/open`,
+  `GET /v1/backup/old-websites` and `POST /v1/accounts/{id}/restore-old`.
+  (Needs human review: root broker, permissions, credentials.)
+- The server's own settings go off the server too: each night, before the
+  websites, the panel's state (customers, sign-ins, settings, activity) and
+  the broker's records are copied to the backup storage, and "Copy now" on
+  the Backups page does it at once. A failed copy is an alert. The backup
+  password is not in the copy: without it nothing in the storage can be
+  opened, so keep it somewhere else. `hostbroker --list-server-copies` and
+  `--fetch-server-copy` bring a copy back, and docs/installation.md has the
+  steps ("Rebuild on a new server"). (Needs human review: root broker,
+  credentials.)
 
 ### Changed
 
@@ -175,6 +208,8 @@
 
 ### Fixed
 
+- The list of a website's backups is no longer cut off after a minute when
+  the storage answers slowly; it may take three.
 - Deleting a website removes its access and error logs, with their rotated
   copies, and its folder in OpenLiteSpeed's configuration, with the copies
   OpenLiteSpeed keeps there. Until now both stayed on the server for good. The

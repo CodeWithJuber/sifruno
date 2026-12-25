@@ -72,6 +72,7 @@ type fakeMailObject struct {
 	quota, used            uint64
 	password               string
 	suspended              bool
+	to                     []string // a mailing list's
 }
 
 // fakeStalwart answers the JMAP calls the client makes, over TLS that
@@ -82,7 +83,11 @@ type fakeStalwart struct {
 	domains  map[string]string // id -> name
 	accounts []*fakeMailObject
 	keys     []*fakeMailObject
+	lists    []*fakeMailObject
+	catchAll map[string]string // domain id -> address
 	newKeys  int
+	// oldRole is a server whose setup had no forwarders.
+	oldRole bool
 	// calls are the methods received, in order.
 	calls []string
 	// hook answers one method instead, when it says so.
@@ -107,6 +112,22 @@ func (f *fakeStalwart) add(a fakeMailObject) *fakeMailObject {
 	a.id = f.id()
 	f.accounts = append(f.accounts, &a)
 	return &a
+}
+
+func (f *fakeStalwart) addList(domain, name string, to ...string) *fakeMailObject {
+	l := &fakeMailObject{id: f.id(), name: name, domain: domain, to: to}
+	f.lists = append(f.lists, l)
+	return l
+}
+
+// forwards is what the lists are, as "name>address,address", sorted.
+func (f *fakeStalwart) forwards() string {
+	var out []string
+	for _, l := range f.lists {
+		out = append(out, l.name+">"+strings.Join(slices.Sorted(slices.Values(l.to)), ","))
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
 }
 
 func (f *fakeStalwart) domainID(name string) string {
@@ -171,12 +192,26 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		object, verb, _ := strings.Cut(method, "/")
+		if object == "x:MailingList" && f.oldRole {
+			out = append(out, []any{"error", map[string]any{"type": "forbidden", "description": "a text of Stalwart's own"}, call[2]})
+			continue
+		}
 		var result map[string]any
 		switch verb {
 		case "query":
 			ids = f.query(object, args)
 			result = map[string]any{"ids": ids}
 		case "get":
+			if given, ok := args["ids"].([]any); ok {
+				ids = nil
+				for _, id := range given {
+					ids = append(ids, id.(string))
+				}
+				if len(ids) > stalwartObjects {
+					out = append(out, []any{"error", map[string]any{"type": "requestTooLarge"}, call[2]})
+					continue
+				}
+			}
 			// As Stalwart does: the properties asked for, and the id.
 			list := f.get(object, ids)
 			asked, _ := args["properties"].([]any)
@@ -193,14 +228,18 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeStalwart) objects(object string) *[]*fakeMailObject {
-	if object == "x:DkimSignature" {
+	switch object {
+	case "x:DkimSignature":
 		return &f.keys
+	case "x:MailingList":
+		return &f.lists
 	}
 	return &f.accounts
 }
 
 func (f *fakeStalwart) query(object string, args map[string]any) []string {
-	filter := args["filter"].(map[string]any)
+	// Stalwart has no domainId filter for mailing lists.
+	filter, _ := args["filter"].(map[string]any)
 	ids := []string{}
 	if object == "x:Domain" {
 		if id := f.domainID(filter["name"].(string)); id != "" {
@@ -209,7 +248,7 @@ func (f *fakeStalwart) query(object string, args map[string]any) []string {
 		return ids
 	}
 	for _, o := range *f.objects(object) {
-		if o.domain == filter["domainId"] {
+		if object == "x:MailingList" && filter == nil || o.domain == filter["domainId"] {
 			ids = append(ids, o.id)
 		}
 	}
@@ -221,7 +260,11 @@ func (f *fakeStalwart) get(object string, ids []string) []map[string]any {
 	list := []map[string]any{}
 	for _, id := range ids {
 		if object == "x:Domain" {
-			list = append(list, map[string]any{"id": id, "name": f.domains[id], "dnsZoneFile": zoneText(f.domains[id], f.newKeys)})
+			domain := map[string]any{"id": id, "name": f.domains[id], "dnsZoneFile": zoneText(f.domains[id], f.newKeys), "catchAllAddress": nil}
+			if address := f.catchAll[id]; address != "" {
+				domain["catchAllAddress"] = address
+			}
+			list = append(list, domain)
 			continue
 		}
 		for _, o := range *f.objects(object) {
@@ -230,11 +273,15 @@ func (f *fakeStalwart) get(object string, ids []string) []map[string]any {
 				if o.quota > 0 {
 					quotas["maxDiskQuota"] = o.quota
 				}
+				recipients := map[string]bool{}
+				for _, address := range o.to {
+					recipients[address] = true
+				}
 				permissions := map[string]any{"@type": "Inherit"}
 				if o.suspended {
 					permissions = map[string]any{"@type": "Merge", "enabledPermissions": map[string]any{}, "disabledPermissions": map[string]any{"authenticate": true, "emailSend": true}}
 				}
-				list = append(list, map[string]any{"id": id, "@type": o.kind, "name": o.name, "domainId": o.domain, "quotas": quotas, "usedDiskQuota": o.used, "createdAt": "2026-12-25T20:00:00Z", "permissions": permissions})
+				list = append(list, map[string]any{"id": id, "@type": o.kind, "name": o.name, "domainId": o.domain, "quotas": quotas, "usedDiskQuota": o.used, "createdAt": "2026-12-25T20:00:00Z", "permissions": permissions, "recipients": recipients})
 			}
 		}
 	}
@@ -258,11 +305,19 @@ func (f *fakeStalwart) set(object string, args map[string]any) map[string]any {
 			}
 			return map[string]any{"created": map[string]any{"new": map[string]any{"id": f.addDomain(name)}}}
 		}
-		secret := value["credentials"].(map[string]any)["0"].(map[string]any)["secret"].(string)
 		domain := value["domainId"].(string)
-		if slices.ContainsFunc(f.accounts, func(a *fakeMailObject) bool { return a.name == name && a.domain == domain }) {
-			return refuse("notCreated", "new", "primaryKeyViolation", "email")
+		for kind, list := range map[string][]*fakeMailObject{"Account": f.accounts, "MailingList": f.lists} {
+			if slices.ContainsFunc(list, func(a *fakeMailObject) bool { return a.name == name && a.domain == domain }) {
+				why := refuse("notCreated", "new", "primaryKeyViolation", "email")
+				why["notCreated"].(map[string]any)["new"].(map[string]any)["objectId"] = map[string]string{"object": kind, "id": "c"}
+				return why
+			}
 		}
+		if object == "x:MailingList" {
+			l := f.addList(domain, name, slices.Collect(maps.Keys(value["recipients"].(map[string]any)))...)
+			return map[string]any{"created": map[string]any{"new": map[string]any{"id": l.id}}}
+		}
+		secret := value["credentials"].(map[string]any)["0"].(map[string]any)["secret"].(string)
 		if strings.HasPrefix(secret, "password") {
 			return refuse("notCreated", "new", "invalidProperties", "secret")
 		}
@@ -272,6 +327,19 @@ func (f *fakeStalwart) set(object string, args map[string]any) map[string]any {
 	if update, ok := args["update"].(map[string]any); ok {
 		updated := map[string]any{}
 		for id, patch := range update {
+			if object == "x:Domain" {
+				address, _ := patch.(map[string]any)["catchAllAddress"].(string)
+				f.catchAll[id], updated[id] = address, nil
+				continue
+			}
+			if object == "x:MailingList" {
+				l := slices.IndexFunc(f.lists, func(l *fakeMailObject) bool { return l.id == id })
+				if l < 0 {
+					return refuse("notUpdated", id, "notFound", "")
+				}
+				f.lists[l].to, updated[id] = slices.Collect(maps.Keys(patch.(map[string]any)["recipients"].(map[string]any))), nil
+				continue
+			}
 			i := slices.IndexFunc(f.accounts, func(a *fakeMailObject) bool { return a.id == id })
 			if i < 0 {
 				return refuse("notUpdated", id, "notFound", "")
@@ -298,7 +366,7 @@ func (f *fakeStalwart) set(object string, args map[string]any) map[string]any {
 		id := raw.(string)
 		if object == "x:Domain" {
 			linked := func(o *fakeMailObject) bool { return o.domain == id }
-			if slices.ContainsFunc(f.accounts, linked) || slices.ContainsFunc(f.keys, linked) {
+			if slices.ContainsFunc(f.accounts, linked) || slices.ContainsFunc(f.keys, linked) || slices.ContainsFunc(f.lists, linked) {
 				return refuse("notDestroyed", id, "objectIsLinked", "")
 			}
 			delete(f.domains, id)
@@ -331,7 +399,7 @@ func stalwartFixture(t *testing.T) (*stalwartJMAP, *fakeStalwart) {
 	}
 	clients := x509.NewCertPool()
 	clients.AddCert(ca.cert)
-	f := &fakeStalwart{domains: map[string]string{}, newKeys: 2}
+	f := &fakeStalwart{domains: map[string]string{}, catchAll: map[string]string{}, newKeys: 2}
 	server := httptest.NewUnstartedServer(f)
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clients}
 	server.Config.ErrorLog = log.New(io.Discard, "", 0)
@@ -465,6 +533,53 @@ func TestStalwartClientPages(t *testing.T) {
 	}
 	if err := p.DestroyAccounts(context.Background(), ids); err != nil || len(f.accounts) != 0 {
 		t.Fatal(err)
+	}
+}
+
+// Stalwart answers at most 5,000 ids and 500 objects, and cannot be asked
+// for one domain's lists: no other domain's is handed on.
+func TestStalwartClientListsOfOneDomain(t *testing.T) {
+	ctx := context.Background()
+	p, f := stalwartFixture(t)
+	d, other := f.addDomain("fixture.test"), f.addDomain("other.test")
+	f.addList(d, "first", "b@else.test", "a@else.test")
+	for n := range stalwartIDs + stalwartObjects {
+		f.addList(other, "l"+strconv.Itoa(n), "info@fixture.test")
+	}
+	f.addList(d, "last", "c@else.test")
+	lists, err := p.Lists(ctx, d)
+	if err != nil || len(lists) != 2 {
+		t.Fatal(lists, err)
+	}
+	slices.SortFunc(lists, func(a, b stalwartList) int { return strings.Compare(a.Name, b.Name) })
+	if lists[0].Name != "first" || !slices.Equal(lists[0].To, []string{"a@else.test", "b@else.test"}) || lists[1].Name != "last" {
+		t.Fatal(lists)
+	}
+	if err = p.CreateList(ctx, d, "last", []string{"a@else.test"}); err != ErrForwarderTaken {
+		t.Fatal(err)
+	}
+	if err = p.CreateMailbox(ctx, d, "last", testMailPassword, 50<<20); err != ErrForwarderTaken {
+		t.Fatal(err)
+	}
+	f.add(fakeMailObject{name: "info", kind: "User", domain: d, quota: 50 << 20})
+	if err = p.CreateList(ctx, d, "info", []string{"a@else.test"}); err != ErrMailboxTaken {
+		t.Fatal(err)
+	}
+	f.oldRole = true
+	if _, err = p.Lists(ctx, d); err != errStalwartForbidden || !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	f.oldRole = false
+	for name, result := range map[string]any{
+		"no ids":            map[string]any{},
+		"too many ids":      map[string]any{"ids": make([]string, stalwartIDs+1)},
+		"another's list":    map[string]any{"ids": []string{"a"}, "list": []any{map[string]any{"id": "b", "domainId": d}}},
+		"an id that is not": map[string]any{"ids": []string{"a/b"}, "list": []any{map[string]any{"id": "a/b", "domainId": d}}},
+	} {
+		f.hook = func(method string, _ map[string]any) (string, any, bool) { return method, result, true }
+		if _, err := p.Lists(ctx, d); err != ErrUnavailable {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

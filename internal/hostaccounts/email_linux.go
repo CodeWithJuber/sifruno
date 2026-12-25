@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -34,7 +35,15 @@ const (
 	maxStalwartResponse = 2 << 20
 	stalwartPage        = 100
 	maxStalwartPages    = 20
+	// Stalwart answers at most stalwartIDs ids to a query, and at most
+	// stalwartObjects objects to a get.
+	stalwartIDs     = 5000
+	stalwartObjects = 500
 )
+
+// errStalwartForbidden: the broker's key may not make this call, since its
+// role is an older release's (stalwart-setup.py).
+var errStalwartForbidden = fmt.Errorf("%w: the API key may not do this", ErrUnavailable)
 
 // stalwartID is an object id as Stalwart writes one.
 var stalwartID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
@@ -100,10 +109,19 @@ type jmapCall struct {
 	args   any
 }
 
-// call sends the method calls in one request, call n named "n", and returns
-// each call's answer. A method answered with another name, "error" among
-// them, is ErrUnavailable.
+// call is ask for the calls every role of the broker's may make.
 func (p *stalwartJMAP) call(ctx context.Context, calls ...jmapCall) ([]json.RawMessage, error) {
+	answers, err := p.ask(ctx, calls...)
+	if err == errStalwartForbidden {
+		err = ErrUnavailable
+	}
+	return answers, err
+}
+
+// ask sends the method calls in one request, call n named "n", and returns
+// each call's answer. A method answered with another name, "error" among
+// them, is ErrUnavailable; one the key may not call, errStalwartForbidden.
+func (p *stalwartJMAP) ask(ctx context.Context, calls ...jmapCall) ([]json.RawMessage, error) {
 	key, tlsConfig, err := p.credentials()
 	if err != nil {
 		return nil, err
@@ -154,6 +172,10 @@ func (p *stalwartJMAP) call(ctx context.Context, calls ...jmapCall) ([]json.RawM
 	answers := make([]json.RawMessage, len(calls))
 	for i, m := range out.MethodResponses {
 		var method, id string
+		var why jmapRefusal
+		if len(m) == 3 && json.Unmarshal(m[0], &method) == nil && method == "error" && json.Unmarshal(m[1], &why) == nil && why.Type == "forbidden" {
+			return nil, errStalwartForbidden
+		}
 		if len(m) != 3 || json.Unmarshal(m[0], &method) != nil || json.Unmarshal(m[2], &id) != nil || method != calls[i].method || id != string(rune('0'+i)) {
 			return nil, ErrUnavailable
 		}
@@ -166,6 +188,10 @@ func (p *stalwartJMAP) call(ctx context.Context, calls ...jmapCall) ([]json.RawM
 type jmapRefusal struct {
 	Type       string   `json:"type"`
 	Properties []string `json:"properties"`
+	// ObjectID is the object that stands in the way.
+	ObjectID struct {
+		Object string `json:"object"`
+	} `json:"objectId"`
 }
 
 func (r jmapRefusal) is(typ, property string) bool {
@@ -251,7 +277,8 @@ func (p *stalwartJMAP) destroy(ctx context.Context, object string, ids []string)
 	return nil
 }
 
-// jmapObject is the fields this client asks of a domain, an account or a key.
+// jmapObject is the fields this client asks of a domain, an account, a
+// mailing list or a key.
 // Stalwart answers only the properties asked for, "@type" among them.
 type jmapObject struct {
 	ID       string `json:"id"`
@@ -259,7 +286,10 @@ type jmapObject struct {
 	Name     string `json:"name"`
 	DomainID string `json:"domainId"`
 	ZoneFile string `json:"dnsZoneFile"`
-	Quotas   struct {
+	CatchAll string `json:"catchAllAddress"`
+	// Recipients is a set: {"info@example.com": true}.
+	Recipients map[string]bool `json:"recipients"`
+	Quotas     struct {
 		MaxDiskQuota uint64 `json:"maxDiskQuota"`
 	} `json:"quotas"`
 	UsedDiskQuota uint64    `json:"usedDiskQuota"`
@@ -332,13 +362,13 @@ func (p *stalwartJMAP) inDomain(ctx context.Context, object, domainID string, pr
 }
 
 func (p *stalwartJMAP) Domain(ctx context.Context, name string) (stalwartDomain, bool, error) {
-	list, err := p.query(ctx, "x:Domain", map[string]any{"name": name}, 0, []string{"name", "dnsZoneFile"})
+	list, err := p.query(ctx, "x:Domain", map[string]any{"name": name}, 0, []string{"name", "dnsZoneFile", "catchAllAddress"})
 	if err != nil {
 		return stalwartDomain{}, false, err
 	}
 	for _, o := range list {
 		if o.Name == name {
-			return stalwartDomain{ID: o.ID, Name: o.Name, ZoneFile: o.ZoneFile}, true, nil
+			return stalwartDomain{ID: o.ID, Name: o.Name, ZoneFile: o.ZoneFile, CatchAll: o.CatchAll}, true, nil
 		}
 	}
 	// A full page without the name might hide it on the next.
@@ -380,6 +410,121 @@ func (p *stalwartJMAP) Accounts(ctx context.Context, domainID string) ([]stalwar
 	return out, nil
 }
 
+// Lists reads the domain's mailing lists. Stalwart has no question for the
+// lists of one domain, so the ids of the server's are read, then which
+// domain each is of, and the addresses of this domain's alone.
+func (p *stalwartJMAP) Lists(ctx context.Context, domainID string) ([]stalwartList, error) {
+	var ids []string
+	for page := 0; ; page++ {
+		answers, err := p.ask(ctx, jmapCall{"x:MailingList/query", map[string]any{"position": page * stalwartIDs, "limit": stalwartIDs}})
+		if err != nil {
+			return nil, err
+		}
+		var found struct {
+			IDs []string `json:"ids"`
+		}
+		if json.Unmarshal(answers[0], &found) != nil || found.IDs == nil || len(found.IDs) > stalwartIDs || page == maxStalwartPages {
+			return nil, ErrUnavailable
+		}
+		ids = append(ids, found.IDs...)
+		if len(found.IDs) < stalwartIDs {
+			break
+		}
+	}
+	// One made while the pages were read moves the others to the next.
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	var own []string
+	if err := p.lists(ctx, ids, stalwartObjects, []string{"domainId"}, func(o jmapObject) {
+		if o.DomainID == domainID {
+			own = append(own, o.ID)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]stalwartList, 0, len(own))
+	if err := p.lists(ctx, own, stalwartPage, []string{"name", "domainId", "recipients"}, func(o jmapObject) {
+		if o.DomainID != domainID {
+			return
+		}
+		list := stalwartList{ID: o.ID, Name: o.Name}
+		for address, in := range o.Recipients {
+			if in {
+				list.To = append(list.To, address)
+			}
+		}
+		slices.Sort(list.To)
+		out = append(out, list)
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// lists reads the mailing lists with these ids, size at a time; one deleted
+// meanwhile is not there.
+func (p *stalwartJMAP) lists(ctx context.Context, ids []string, size int, properties []string, each func(jmapObject)) error {
+	for page := range slices.Chunk(ids, size) {
+		answers, err := p.ask(ctx, jmapCall{"x:MailingList/get", map[string]any{"ids": page, "properties": properties}})
+		if err != nil {
+			return err
+		}
+		var got struct {
+			List []jmapObject `json:"list"`
+		}
+		if json.Unmarshal(answers[0], &got) != nil || got.List == nil || len(got.List) > len(page) {
+			return ErrUnavailable
+		}
+		for _, o := range got.List {
+			if !stalwartID.MatchString(o.ID) || !slices.Contains(page, o.ID) {
+				return ErrUnavailable
+			}
+			each(o)
+		}
+	}
+	return nil
+}
+
+// addressRefused is Stalwart's refusal of an address that is a mailbox's or
+// a mailing list's.
+func addressRefused(why jmapRefusal) error {
+	switch {
+	case !why.is("primaryKeyViolation", "email"):
+		return nil
+	case why.ObjectID.Object == "MailingList":
+		return ErrForwarderTaken
+	}
+	return ErrMailboxTaken
+}
+
+func recipients(to []string) map[string]bool {
+	set := make(map[string]bool, len(to))
+	for _, address := range to {
+		set[address] = true
+	}
+	return set
+}
+
+func (p *stalwartJMAP) CreateList(ctx context.Context, domainID, name string, to []string) error {
+	return p.create(ctx, "x:MailingList", map[string]any{"name": name, "domainId": domainID, "recipients": recipients(to)}, addressRefused)
+}
+
+func (p *stalwartJMAP) SetListRecipients(ctx context.Context, listID string, to []string) error {
+	return p.update(ctx, "x:MailingList", []string{listID}, map[string]any{"recipients": recipients(to)}, nil)
+}
+
+func (p *stalwartJMAP) DestroyLists(ctx context.Context, ids []string) error {
+	return p.destroy(ctx, "x:MailingList", ids)
+}
+
+func (p *stalwartJMAP) SetCatchAll(ctx context.Context, domainID, address string) error {
+	var value any
+	if address != "" {
+		value = address
+	}
+	return p.update(ctx, "x:Domain", []string{domainID}, map[string]any{"catchAllAddress": value}, nil)
+}
+
 // passwordRefused is Stalwart's refusal of a guessable password.
 func passwordRefused(why jmapRefusal) error {
 	if why.is("invalidProperties", "secret") {
@@ -394,8 +539,8 @@ func (p *stalwartJMAP) CreateMailbox(ctx context.Context, domainID, name, passwo
 		"credentials": map[string]any{"0": map[string]string{"@type": "Password", "secret": password}},
 		"quotas":      map[string]uint64{"maxDiskQuota": size},
 	}, func(why jmapRefusal) error {
-		if why.is("primaryKeyViolation", "email") {
-			return ErrMailboxTaken
+		if err := addressRefused(why); err != nil {
+			return err
 		}
 		return passwordRefused(why)
 	})

@@ -2092,6 +2092,56 @@ operation, which admits `xfs_quota` and knows the web server's user.
   files written after it are read. Usage reads run one at a time; a counter
   is saved only while its account exists, and delete removes it.
 
+## Email
+
+With `--email` the broker is the only caller of Stalwart's management API
+(`email.go`, `email_store.go`, `email_linux.go`). Each operation works on the
+account's own domain, is journaled before it is made, and answers the
+account's email as it is afterwards. `GET /v1/accounts/{id}/email` reads it.
+
+| `POST /v1/accounts/{id}/email/` | Input besides `expected_revision` | On a suspended account |
+| --- | --- | --- |
+| `enable`, `allowance` | `allowance_mb` | refused |
+| `disable` | `domain`, the account's | allowed |
+| `mailbox-create` | `name`, `password`, `quota_mb` | refused |
+| `mailbox-password`, `mailbox-quota` | `name` and `password` or `quota_mb` | refused |
+| `mailbox-delete` | `name` | allowed |
+| `forwarder-set` | `name`, `new`, `to`: 1 to 10 whole addresses | refused |
+| `forwarder-delete` | `name` | allowed |
+| `catch-all` | `name`: a mailbox, or empty for off | off is allowed |
+
+A forwarder is a Stalwart `MailingList`; an account has at most 50. With
+`new` true a name that is taken is refused, `mailbox_taken` or
+`forwarder_taken` by what stands there; without it the forwarder must exist
+(`forwarder_not_found`). Lists Stalwart holds that this broker would not make
+are left alone and not shown, and go when email is turned off.
+
+What Stalwart 1.3.2 does with a forwarder, seen on a real server, and what
+the broker does about it:
+
+- It takes mail for a forwarder whose address leads to a mailbox that does not
+  exist, and drops it: the sender gets no error and no bounce, and the
+  catch-all does not get it either. So `forwarder-set` refuses an address of
+  any domain hosted here that is neither a mailbox nor a forwarder
+  (`forward_to`), and `mailbox-delete` and `forwarder-delete` first take the
+  address out of the account's other forwarders, delete one left with no
+  address (its senders then get 550) and turn off a catch-all that leads
+  there. Each is a journal row of its own. A forwarder of another account
+  that names the deleted mailbox is not changed: its mail to that address is
+  lost.
+- It keeps the outside sender as the envelope sender, does not sign the copy
+  and asks the next server for no notice: when that server refuses the copy,
+  nobody is told.
+- Forwarders that lead to each other deliver to every address once and do not
+  go round.
+- It cannot be asked for the lists of one domain, so a read goes over the ids
+  of all lists on the server (0.35 s for 6,000 of them).
+
+A server set up by a release without forwarders gives the broker's key no
+right to them. The read then has `forwarders_off`, `forwarder-set` and
+`forwarder-delete` answer 409 `forwarders_off`, and everything else works. The
+next run of `install.sh` adds the right and keeps the key.
+
 ## Migration
 
 Migration v1 (the product plan's Phase 1) moves one website account

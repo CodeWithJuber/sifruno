@@ -753,6 +753,16 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrMailboxTaken
 		case "mailbox_not_found":
 			return ErrMailboxNotFound
+		case "forwarder_taken":
+			return ErrForwarderTaken
+		case "forwarder_not_found":
+			return ErrForwarderNotFound
+		case "forwarder_limit":
+			return ErrForwarderLimit
+		case "forward_to":
+			return ErrForwardTo
+		case "forwarders_off":
+			return ErrForwardersOff
 		case "mailbox_limit":
 			return ErrMailboxLimit
 		case "email_allowance":

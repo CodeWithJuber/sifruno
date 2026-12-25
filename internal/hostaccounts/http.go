@@ -1068,7 +1068,7 @@ func answerBackup(w http.ResponseWriter, result any, err error) {
 }
 
 // emailRoutePattern matches the account's email routes (email.go).
-var emailRoutePattern = regexp.MustCompile(`^/v1/accounts/([^/]+)/email(|/enable|/allowance|/disable|/mailbox-create|/mailbox-password|/mailbox-quota|/mailbox-delete)$`)
+var emailRoutePattern = regexp.MustCompile(`^/v1/accounts/([^/]+)/email(|/enable|/allowance|/disable|/mailbox-create|/mailbox-password|/mailbox-quota|/mailbox-delete|/forwarder-set|/forwarder-delete|/catch-all)$`)
 
 func serveEmail(ctx context.Context, w http.ResponseWriter, r *http.Request, s *store) {
 	match := emailRoutePattern.FindStringSubmatch(r.URL.Path)
@@ -1094,6 +1094,12 @@ func serveEmail(ctx context.Context, w http.ResponseWriter, r *http.Request, s *
 		out, err = emailRequest(ctx, w, r, id, s.setMailboxQuota, "expected_revision", "name", "quota_mb")
 	case op == "/mailbox-delete":
 		out, err = emailRequest(ctx, w, r, id, s.deleteMailbox, "expected_revision", "name")
+	case op == "/forwarder-set":
+		out, err = emailRequest(ctx, w, r, id, s.setForwarder, "expected_revision", "name", "new", "to")
+	case op == "/forwarder-delete":
+		out, err = emailRequest(ctx, w, r, id, s.deleteForwarder, "expected_revision", "name")
+	case op == "/catch-all":
+		out, err = emailRequest(ctx, w, r, id, s.setCatchAll, "expected_revision", "name")
 	}
 	if err != nil {
 		writeError(w, err)
@@ -1128,6 +1134,16 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "mailbox_taken", 409
 	case errors.Is(err, ErrMailboxNotFound):
 		code, status = "mailbox_not_found", 404
+	case errors.Is(err, ErrForwarderTaken):
+		code, status = "forwarder_taken", 409
+	case errors.Is(err, ErrForwarderNotFound):
+		code, status = "forwarder_not_found", 404
+	case errors.Is(err, ErrForwarderLimit):
+		code, status = "forwarder_limit", 409
+	case errors.Is(err, ErrForwardTo):
+		code, status = "forward_to", 422
+	case errors.Is(err, ErrForwardersOff):
+		code, status = "forwarders_off", 409
 	case errors.Is(err, ErrMailboxLimit):
 		code, status = "mailbox_limit", 409
 	case errors.Is(err, ErrEmailAllowance):

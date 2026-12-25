@@ -83,9 +83,17 @@ func TestRemoveSiteDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	write("vhost/vhconf.conf")
-	write("vhost/vhconf.conf.sifruno-new")
+	// The broker's two names and the copies OpenLiteSpeed makes beside a
+	// config it read.
+	for _, name := range []string{"vhconf.conf", "vhconf.conf.sifruno-new", "vhconf.conf.txt", "vhconf.conf0", "vhconf.conf0,v"} {
+		write("vhost/" + name)
+	}
 	if err := removeSiteDir(int(parent.Fd()), "vhost", vhostConfigName); err != nil {
 		t.Fatal(err)
+	}
+	// Another name stays.
+	write("edited/vhconf.conf.bak")
+	if err := removeSiteDir(int(parent.Fd()), "edited", vhostConfigName); !errors.Is(err, unix.ENOTEMPTY) {
+		t.Fatalf("with another name in it: %v", err)
 	}
 }

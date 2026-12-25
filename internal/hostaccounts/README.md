@@ -416,8 +416,10 @@ end them: suspend again.
 Once a deleted site has left OpenLiteSpeed's config and its user is gone,
 the broker removes `conf/vhosts/sifruno-u<id>` and `logs/sifruno/u<id>`
 under `/usr/local/lsws`, also for a delete it finishes at start
-(`sitefiles_linux.go`). It removes only the names it knows: `vhconf.conf`
-and its temporary name, and `access.log` and `error.log` with their rotated
+(`sitefiles_linux.go`). It removes only the names it knows: `vhconf.conf`,
+its temporary name and the copies OpenLiteSpeed makes beside a config it
+read (`vhconf.conf.txt`, and with WebAdmin on `vhconf.conf0` and
+`vhconf.conf0,v`), and `access.log` and `error.log` with their rotated
 copies (`.YYYY_MM_DD`, `.NN`, `.gz`). It works by directory handle and
 follows no link; anything else stays, keeps the directory, and is logged in
 a `sifruno broker: cleanup:` line with the path. That never changes the

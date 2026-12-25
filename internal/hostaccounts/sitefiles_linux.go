@@ -13,9 +13,13 @@ import (
 	"sifruno/internal/olsweb"
 )
 
-// vhostConfigName matches the two files the broker itself writes in a vhost
-// directory: the config and the temporary name writeAt renames over it.
-var vhostConfigName = regexp.MustCompile(`^vhconf\.conf(\.sifruno-new)?$`)
+// vhostConfigName matches the files a site's vhost directory holds: the
+// config the broker writes, the temporary name writeAt renames over it, and
+// the copies OpenLiteSpeed 1.9.4 makes beside every config it reads
+// (src/main/plainconf.cpp): <name>.txt, its own reading of the file
+// (parseFile), and with WebAdmin on <name>0 and, where rcs is installed,
+// <name>0,v (checkInFile).
+var vhostConfigName = regexp.MustCompile(`^vhconf\.conf(\.sifruno-new|\.txt|0|0,v)?$`)
 
 // siteLogName matches a site's access and error logs and the copies
 // OpenLiteSpeed 1.9.4 rotates them into: <name>.YYYY_MM_DD, then .01, .02

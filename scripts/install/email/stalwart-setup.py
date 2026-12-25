@@ -51,6 +51,7 @@ ROLE = "Sifruno panel"
 KEY_DESCRIPTION = "sifruno broker"
 THROTTLE = "Sifruno: messages an hour from one sending domain"
 FORWARDED = "Sifruno: messages an hour from outside passed on to one receiving domain"
+FLOOD = "Sifruno: messages an hour from one server outside to one address"
 RECOVERY_PORT = 18099
 HOUR = 3600 * 1000
 DAY = 24 * HOUR
@@ -289,23 +290,31 @@ def converge(jmap, options):
     # message, so it is counted by the domain that receives it: 1,000 an
     # hour, for the whole server. More than that waits in the queue; nothing
     # is refused.
+    #
+    # In front of it, so that a flood of one forwarder does not use up those
+    # 1,000 for all websites: one server outside names one address 200 times
+    # an hour. Above that it is told to come back later. Stalwart cannot tell
+    # a forwarder from a mailbox here, and it counts an address that is named
+    # without any mail sent. Without the sending server in the key, anyone
+    # could therefore hold up all mail for any mailbox.
     throttles = [
-        (THROTTLE, "senderDomain", "source == 'authenticated'", 300),
-        (FORWARDED, "rcptDomain", "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000),
+        ("MtaOutboundThrottle", THROTTLE, ("senderDomain",), "source == 'authenticated'", 300),
+        ("MtaOutboundThrottle", FORWARDED, ("rcptDomain",), "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000),
+        ("MtaInboundThrottle", FLOOD, ("rcpt", "remoteIp"), "local_port == 25", 200),
     ]
-    present = {t.get("description"): t for t in jmap.all("MtaOutboundThrottle")}
-    for description, key, match, count in throttles:
+    for kind, description, keys, match, count in throttles:
         throttle = {
             "enable": True,
             "description": description,
-            "key": {key: True},
+            "key": {key: True for key in keys},
             "match": expression(match),
             "rate": {"count": count, "period": HOUR},
         }
-        if description in present:
-            bring(jmap, "MtaOutboundThrottle", present[description], throttle)
+        present = [t for t in jmap.all(kind) if t.get("description") == description]
+        if present:
+            bring(jmap, kind, present[0], throttle)
         else:
-            jmap.create("MtaOutboundThrottle", throttle)
+            jmap.create(kind, throttle)
 
     # The spam filter's rules come from the release install.sh pinned and
     # checked. The import is a task of its own, which runs at a normal start.

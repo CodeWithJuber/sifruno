@@ -159,9 +159,18 @@ func (s *store) email(ctx context.Context, id string) (EmailDomain, error) {
 }
 
 // emailOffByJournal is whether the journal's last word is that the account
-// has no email here.
+// has no email here. A change Stalwart refused, two rows, says nothing about
+// that: a domain another account has is refused, and email stays off.
 func emailOffByJournal(events []EmailEvent) bool {
-	return len(events) == 0 || events[len(events)-1].Action == "disabled"
+	left := events
+	for n := len(left); n >= 2 && left[n-1].Action == "refused"; n = len(left) {
+		left = left[:n-2]
+	}
+	if len(left) == 0 {
+		// Only a journal that still has its first row can say never.
+		return len(events) == 0 || events[0].Sequence == 1
+	}
+	return left[len(left)-1].Action == "disabled"
 }
 
 // readEmail reads the account's domain, mailboxes and journal rows. A

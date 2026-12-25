@@ -803,3 +803,31 @@ func TestEmailReadsLeaveRoomForChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEmailOffByJournal(t *testing.T) {
+	rows := func(first uint64, actions ...string) []EmailEvent {
+		var out []EmailEvent
+		for i, a := range actions {
+			out = append(out, EmailEvent{Sequence: first + uint64(i), Action: a})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		events []EmailEvent
+		off    bool
+	}{
+		"never on":                      {nil, true},
+		"on":                            {rows(1, "enabled"), false},
+		"turned off":                    {rows(1, "enabled", "disabled"), true},
+		"turning off was unconfirmed":   {rows(1, "enabled", "disabled", "failed"), false},
+		"turning on was unconfirmed":    {rows(1, "enabled", "failed"), false},
+		"turning on was refused":        {rows(1, "enabled", "refused", "enabled", "refused"), true},
+		"refused after it was off":      {rows(1, "enabled", "disabled", "enabled", "refused"), true},
+		"a mailbox was refused":         {rows(1, "enabled", "mailbox_created", "refused"), false},
+		"only refusals of a longer one": {rows(51, "mailbox_created", "refused"), false},
+	} {
+		if got := emailOffByJournal(c.events); got != c.off {
+			t.Errorf("%s: off %v", name, got)
+		}
+	}
+}

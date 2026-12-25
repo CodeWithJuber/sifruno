@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
@@ -45,7 +47,11 @@ func (b *dnsBroker) EnableDNS(_ context.Context, id string, in hostaccounts.Enab
 }
 
 func (b *dnsBroker) SetDNSRecords(_ context.Context, id string, in hostaccounts.DNSRecordsInput, actor string) (hostaccounts.DNSZone, error) {
-	return b.answer(fmt.Sprintf("set %s rev=%d serial=%d %s %s ttl=%d %s actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, in.Name, in.Type, in.TTL, strings.Join(in.Values, "|"), actor))
+	customer := ""
+	if in.Customer || in.PanelHosts != nil {
+		customer = fmt.Sprintf(" customer=%t panel=%s", in.Customer, strings.Join(in.PanelHosts, ","))
+	}
+	return b.answer(fmt.Sprintf("set %s rev=%d serial=%d %s %s ttl=%d %s%s actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, in.Name, in.Type, in.TTL, strings.Join(in.Values, "|"), customer, actor))
 }
 
 func (b *dnsBroker) SetDNSNameservers(_ context.Context, id string, in hostaccounts.DNSNameserversInput, actor string) (hostaccounts.DNSZone, error) {
@@ -231,6 +237,7 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		"record not confirmed":          {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNotConfirmed},
 		"zone not confirmed":            {hostaccounts.ErrUnavailable, "dns/enable", enable, 503, dnsNotConfirmed},
 		"name servers not confirmed":    {hostaccounts.ErrUnavailable, "dns/nameservers", serial, 503, dnsNotConfirmed},
+		"record kept by the host":       {hostaccounts.ErrDNSNameKept, "dns/records", set, 409, dnsNameKept},
 		"end not confirmed":             {hostaccounts.ErrUnavailable, "dns/disable", serial, 503, dnsNotConfirmed},
 	} {
 		b.mu.Lock()
@@ -263,6 +270,120 @@ func TestWebsiteDNSNeverSaysAnUnconfirmedChangeChangedNothing(t *testing.T) {
 	}
 	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 503 || problemDetail(t, w) != dnsNoAnswer || strings.Contains(dnsNoAnswer, "changed") {
 		t.Fatalf("read: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// What a customer reads of a zone: the rows the host keeps, by the broker's
+// own rule, and neither the panel's settings nor who else changed it.
+func TestCustomerDNSMarksWhatTheHostKeeps(t *testing.T) {
+	set := func(name, typ, value string) WebsiteDNSRecordSet {
+		return WebsiteDNSRecordSet{DNSRecordSet: hostaccounts.DNSRecordSet{Name: name, Type: typ, TTL: 3600, Values: []string{value}}}
+	}
+	recent := []hostaccounts.DNSEvent{{Sequence: 1, Actor: "local-operator"}, {Sequence: 2, Actor: "customer:alice"}, {Sequence: 3, Actor: "customer:bob"}, {Sequence: 4, Actor: "admin:root as customer:alice"}}
+	body := WebsiteDNS{Domain: "example.com", Hosted: true, Recent: recent, Nameservers: []string{"ns1.host.test", "ns2.host.test"}, Address: "203.0.113.10", Ready: true, RecordSets: []WebsiteDNSRecordSet{
+		set("@", "A", "203.0.113.10"), set("@", "MX", "10 mail.example.net"), set("@", "NS", "ns1.example.com"), set("@", "SOA", "ns1.example.com. hostmaster.example.com. 1 2 3 4 5"),
+		set("www", "A", "203.0.113.10"), set("shop", "A", "203.0.113.10"), set("ns1", "A", "203.0.113.10"), set("panel", "A", "203.0.113.10"), set("blog", "A", "192.0.2.1"), set("*", "A", "203.0.113.10"),
+	}}
+	account := hostaccounts.Account{Domain: "example.com", SiteDomains: &hostaccounts.SiteDomainsSummary{Aliases: []string{"shop.example.com", "late.example.com"}}}
+	got := customerDNS(body, account, []string{"panel.example.com"}, "alice")
+	kept := []string{}
+	for _, s := range got.RecordSets {
+		kept = append(kept, s.Name+" "+s.Type+"="+s.Kept)
+	}
+	if want := "@ A=website,@ MX=,@ NS=server,@ SOA=server,www A=website,shop A=website,ns1 A=server,panel A=server,blog A=,* A=answer"; strings.Join(kept, ",") != want {
+		t.Errorf("kept %q, want %q", strings.Join(kept, ","), want)
+	}
+	actors := []string{}
+	for _, e := range got.Recent {
+		actors = append(actors, e.Actor)
+	}
+	if strings.Join(actors, ",") != "host,you,customer,host" || recent[0].Actor != "local-operator" {
+		t.Errorf("actors %q", actors)
+	}
+	if len(got.Nameservers) != 0 || got.Nameservers == nil || got.Address != "" || got.Ready || got.NotReady != "" {
+		t.Errorf("the panel's settings were told: %+v", got)
+	}
+}
+
+// One change at a time, and dnsChangeCount within dnsChangeWindow; the
+// website's oldest one leaving the window lets the next in.
+func TestDNSChangeLimiter(t *testing.T) {
+	l := &dnsChangeLimiter{running: map[string]bool{}, began: map[string][]time.Time{}}
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	for i := 0; i < dnsChangeCount; i++ {
+		if _, why, ok := l.start("a", now.Add(time.Duration(i)*time.Second)); !ok {
+			t.Fatalf("change %d: %s", i, why)
+		}
+		if _, why, ok := l.start("a", now); ok || why != dnsChangeStillOn {
+			t.Fatalf("a second change at once: %t %q", ok, why)
+		}
+		l.done("a")
+	}
+	at := now.Add(time.Minute)
+	if wait, why, ok := l.start("a", at); ok || why != dnsTooManyChanges || wait != dnsChangeWindow-time.Minute {
+		t.Fatalf("%v %q %t", wait, why, ok)
+	}
+	if _, _, ok := l.start("b", at); !ok {
+		t.Fatal("another website was held back")
+	}
+	if _, _, ok := l.start("a", now.Add(dnsChangeWindow)); !ok {
+		t.Fatal("the window never passes")
+	}
+	l.done("a")
+	if _, _, ok := l.start("c", now.Add(3*dnsChangeWindow)); !ok || len(l.began) != 1 {
+		t.Fatalf("websites long done are still remembered: %d", len(l.began))
+	}
+}
+
+// An admin's own changes carry no customer flag and are not limited.
+func TestAdminDNSChangesAreNotACustomers(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	for i := 0; i <= dnsChangeCount; i++ {
+		body := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"www","type":"A","ttl":300,"values":["192.0.2.1"]}`, site.Revision)
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), body, cookie, csrf); w.Code != 200 {
+			t.Fatalf("change %d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	if last := b.calls[len(b.calls)-1]; strings.Contains(last, "customer=") {
+		t.Fatalf("%q", last)
+	}
+	for _, field := range []string{`"customer":false`, `"panel_hosts":[]`} {
+		body := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"www","type":"A",%s}`, site.Revision, field)
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), body, cookie, csrf); w.Code != 422 {
+			t.Fatalf("%s: %d %s", field, w.Code, w.Body.String())
+		}
+	}
+}
+
+// The zone read's and the record change's sentences are read by customers
+// too: the rules of TestCustomerProblemSentencesUsePlainWords.
+func TestCustomerDNSSentencesUsePlainWords(t *testing.T) {
+	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\bpdns\b|\bpowerdns\b|\bresolver\b`)
+	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?|\bexports?\b|\brepositor(y|ies)\b|\bsnapshots?\b`)
+	adminStep := regexp.MustCompile(`(?i)resume it|updating sifruno|turn that on|can check it|can change this one`)
+	host := regexp.MustCompile(`(?i)whoever runs this server`)
+	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
+	for name, text := range map[string]string{
+		"dnsNotSetUp": dnsNotSetUp, "dnsOff": dnsOff, "dnsNoAnswer": dnsNoAnswer, "dnsRefused": dnsRefused, "dnsGone": dnsGone, "dnsStale": dnsStale, "dnsNoSerial": dnsNoSerial,
+		"dnsRecordsNotLive": dnsRecordsNotLive, "dnsNameTaken": dnsNameTaken, "dnsNameKept": dnsNameKept, "dnsCNAMEAlone": dnsCNAMEAlone, "dnsBadRecord": dnsBadRecord,
+		"dnsSetTooLarge": dnsSetTooLarge, "dnsNotConfirmed": dnsNotConfirmed, "dnsChangeStillOn": dnsChangeStillOn, "dnsTooManyChanges": dnsTooManyChanges,
+	} {
+		if m := internal.FindString(text); m != "" {
+			t.Errorf("%s names %q, which belongs under Technical details: %q", name, m, text)
+		}
+		if m := words.FindString(text); m != "" {
+			t.Errorf("%s says %q where the glossary has another word: %q", name, m, text)
+		}
+		parts := sentenceEnd.Split(text, -1)
+		if host.MatchString(parts[0]) || !strings.HasSuffix(text, ".") {
+			t.Errorf("%s: %q", name, text)
+		}
+		for _, s := range parts {
+			if m := adminStep.FindString(s); m != "" && !host.MatchString(s) {
+				t.Errorf("%s tells every reader %q: %q", name, m, text)
+			}
+		}
 	}
 }
 

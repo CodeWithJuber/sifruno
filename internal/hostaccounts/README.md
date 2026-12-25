@@ -2121,7 +2121,8 @@ root step. The design, with the owner's choices recorded from Jev on
 - Every source command is fixed: `internal/cpsource` builds it from fixed
   words and names that passed strict patterns, and cites cPanel's public
   API page for each (`whmapi1 listaccts`, `domainuserdata`,
-  `php_get_vhost_versions`; `uapi Mysql list_databases`, `list_users`);
+  `php_get_vhost_versions`, `export_zone_files`; `uapi Mysql
+  list_databases`, `list_users`);
   `crontab -l -u`; SQL to the source's MariaDB on standard input (`SHOW
   CREATE USER` for each user's `mysql_native_password` hash, the
   `mysql.db` grant table); the dump tool; `printf '%s\n'
@@ -2139,7 +2140,8 @@ root step. The design, with the owner's choices recorded from Jev on
   `domainuserdata`, `php_get_vhost_versions` for its virtual host, and
   UAPI `Mysql list_databases` and `list_users` through `uapi_cpanel`, and
   for the certificate step alone `fetch_vhost_ssl_components` for the
-  site's virtual host. Plan, `migrate-files`, `migrate-database` and
+  site's virtual host. (It also asks `export_zone_files` for the domain's
+  DNS zone and keeps the answer itself; the broker is not sent it.) Plan, `migrate-files`, `migrate-database` and
   `migrate-certificate` carry them as `cpanel` (at most 1
   MiB a request) and the broker reads them with the same `cpsource`
   parsers and checks as the same answers over SSH: they are the old
@@ -2166,6 +2168,15 @@ root step. The design, with the owner's choices recorded from Jev on
   public_html's own `.user.ini`, into a root-only staging folder, and
   `internal/htaccess` scans and converts them there. The answer carries the hashes: the panel hands them to its
   database service on standard input and records none.
+- The domain's DNS zone (issue #159). A plan over SSH ends with `whmapi1
+  export_zone_files` for the domain, and a backup file's takes
+  `dnszones/<domain>.db`; the answer's `dns_zone` is that zone file as text,
+  at most 256 KiB. The broker does not parse it, keeps no copy and writes
+  no record from it: the panel keeps it with the move and offers its
+  records later, through `SetDNSRecords` like any other import. A zone that
+  cannot be had (an old server from before cPanel's function or without
+  its DNS role, a zone that is too large, a file without one) never stops
+  the plan: `dns_zone` is empty and `not_carried` says why.
 - Tier (Jev: refuse what is not Native, 0.96; then D-0003, 0.93: build a
   fail-closed converter first). Only OpenLiteSpeed serves hosted accounts
   today. Native means rewrite rules, access rules the converter

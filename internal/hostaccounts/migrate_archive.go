@@ -192,7 +192,7 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 	plan := MigrationPlan{Username: site.Account, Domain: site.Domain, Aliases: slices.Clone(site.Aliases), WWW: site.WWW, PHPSource: site.PHP.Source,
 		DiskUsedMiB: site.DiskUsedMiB, DiskLimitMiB: site.DiskLimitMiB, Databases: []cpsource.Database{}, Users: slices.Clone(a.Users),
 		GrantsSkipped: []string{}, Cron: slices.Clone(site.Cron), CronSkipped: []string{}, Probes: []MigrationProbe{}, TierCauses: []string{},
-		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: moved.notCarried(slices.Clone(site.NotCarried))}
+		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: moved.notCarried(slices.Clone(site.NotCarried)), DNSZone: a.Zone}
 	for _, d := range site.Databases {
 		db := cpsource.Database{Name: d.Name, Users: []string{}}
 		for _, u := range a.Users {

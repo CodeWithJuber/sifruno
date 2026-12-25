@@ -63,6 +63,11 @@ type Archive struct {
 	Users          []cpsource.DatabaseUser
 	CertificatePEM []byte
 	KeyPEM         []byte
+	// Zone is the main domain's DNS zone file as text, at most
+	// cpsource.MaxZone, for the panel to offer its records later; "" when
+	// the backup has none or it could not be kept, which the model's
+	// NotCarried says. Nothing here reads it any further.
+	Zone string
 	// HomeBytes is what the home's files hold, for the room check.
 	HomeBytes int64
 	// Links are the home's links in name order, made or not, each with
@@ -141,7 +146,7 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 	expanded := &boundedReader{ctx: ctx, r: decoded, max: limits.MaxExpandedBytes}
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
-	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, seen: map[string]bool{}, dumps: map[string]bool{}, model: model}
+	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, zones: map[string][]byte{}, seen: map[string]bool{}, dumps: map[string]bool{}, model: model}
 	entries := 0
 	for {
 		if ctx.Err() != nil {
@@ -203,6 +208,10 @@ type reader struct {
 	present   map[string]bool
 	dumps     map[string]bool
 	htaccess  []byte
+	// zones are the zone files by domain, within zoneBytes; one that did
+	// not fit has a nil value.
+	zones     map[string][]byte
+	zoneBytes int
 	homeBytes int64
 	homeMade  bool
 	site      sitemodel.Site
@@ -257,6 +266,9 @@ func (rd *reader) entry(name string, h *tar.Header, body io.Reader) error {
 		rd.dumps[db] = true
 		return rd.file(rest, 0600, h.Size, body)
 	}
+	if domain, ok := zoneFile(rest); ok {
+		return rd.zone(domain, h.Size, body)
+	}
 	if !metadata(rest, rd.user) {
 		return nil
 	}
@@ -273,6 +285,63 @@ func (rd *reader) entry(name string, h *tar.Header, body io.Reader) error {
 	rd.metaBytes += len(data)
 	rd.meta[rest] = data
 	return nil
+}
+
+// zoneFile is the domain a DNS zone file of the backup is for:
+// "dnszones/<domain>.db", as the Backup Tarball Contents page names it.
+func zoneFile(rest string) (string, bool) {
+	name, ok := strings.CutPrefix(rest, "dnszones/")
+	domain, db := strings.CutSuffix(name, ".db")
+	return domain, ok && db && cpsource.ValidDomain(domain)
+}
+
+// maxZoneTotal bounds the zone files kept in memory until the main domain is
+// known: an account has one for each of its domains.
+const maxZoneTotal = 4 << 20
+
+// zone keeps one zone file. A zone is not needed for the move, so one that
+// is too large never stops it: the model says that it was not kept.
+func (rd *reader) zone(domain string, size int64, body io.Reader) error {
+	if main := strings.ToLower(keyValues(rd.meta["cp/"+rd.user])["DNS"]); main != "" && main != domain {
+		return nil
+	}
+	if size > cpsource.MaxZone || rd.zoneBytes+int(size) > maxZoneTotal {
+		rd.zones[domain] = nil
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(body, size))
+	if err != nil {
+		return sanitize(err)
+	}
+	if int64(len(data)) != size {
+		return ErrArchive
+	}
+	rd.zoneBytes += len(data)
+	rd.zones[domain] = append([]byte{}, data...)
+	return nil
+}
+
+// mainZone puts the main domain's zone file in the archive, and says in the
+// model what the move does with it.
+func (rd *reader) mainZone(a *Archive, s *sitemodel.Site) {
+	data, ok := rd.zones[s.Domain]
+	if !ok {
+		s.Skip("dns", cpsource.ZoneNotKept("the backup file has no zone file for "+s.Domain), "dnszones/")
+		return
+	}
+	text, err := "", error(cpsource.ErrZoneTooLarge)
+	if data != nil {
+		text, err = cpsource.ZoneText(data)
+	}
+	switch {
+	case errors.Is(err, cpsource.ErrZoneTooLarge):
+		s.Skip("dns", cpsource.ZoneNotKept(cpsource.ZoneFailure(err)), "dnszones/"+s.Domain+".db")
+	case err != nil:
+		s.Skip("dns", cpsource.ZoneNotKept("the zone file in the backup is empty"), "dnszones/"+s.Domain+".db")
+	default:
+		a.Zone = text
+		s.Skip("info", cpsource.ZoneKept, "")
+	}
 }
 
 // metadata names the small files Read keeps; the shadow file, mail and
@@ -507,7 +576,6 @@ func (rd *reader) archive() (*Archive, error) {
 	for _, p := range []struct{ key, part, text string }{
 		{"homedir/mail", "mail", "Email accounts and their mail stay with the old host: this version moves the website. Point the domain's MX records where the mail is."},
 		{"va", "mail", "Email forwarders and autoresponders are not carried."},
-		{"dnszones", "dns", "The DNS zone is not carried: the domain's DNS stays where it is, and the move names the records to change."},
 		{"psql", "database", "PostgreSQL databases are not carried: this server runs MariaDB."},
 		{"mm", "mail", "Mailing lists are not carried."},
 		{"proftpdpasswd", "ftp", "FTP accounts are not carried: this server gives the website SFTP with keys."},
@@ -515,6 +583,9 @@ func (rd *reader) archive() (*Archive, error) {
 		if rd.present[p.key] {
 			s.Skip(p.part, p.text, "")
 		}
+	}
+	if rd.present["dnszones"] {
+		rd.mainZone(a, s)
 	}
 	if err := s.Check(); err != nil {
 		return nil, err

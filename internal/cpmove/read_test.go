@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"math/big"
@@ -24,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"sifruno/internal/cpsource"
 	"sifruno/internal/sitemodel"
 )
 
@@ -246,13 +248,61 @@ func TestReadCPanelBackup(t *testing.T) {
 		texts = append(texts, item.Part+": "+item.Text)
 	}
 	joined := strings.Join(texts, "\n")
-	for _, want := range []string{"mail: ", "dns: ", "domain: The sub-domain or addon domain blog.example.com", "database: The database user shop is the cPanel account's own", "database: A grant of shop_wp from hosts other than localhost", "cron: A scheduled-job line was not copied: a variable line"} {
+	for _, want := range []string{"mail: ", "info: " + cpsource.ZoneKept, "domain: The sub-domain or addon domain blog.example.com", "database: The database user shop is the cPanel account's own", "database: A grant of shop_wp from hosts other than localhost", "cron: A scheduled-job line was not copied: a variable line"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("not carried lacks %q:\n%s", want, joined)
 		}
 	}
 	if strings.Contains(joined, testHash) || strings.Contains(joined, "not read") {
 		t.Fatal("the model quotes a hash or the shadow file")
+	}
+	if a.Zone != "$ORIGIN example.com.\n" || strings.Contains(joined, "$ORIGIN") {
+		t.Fatalf("zone = %q", a.Zone)
+	}
+}
+
+// The main domain's zone file is kept as text, wherever it stands in the
+// archive, and one that cannot be kept never stops the read: the model says
+// why.
+func TestReadKeepsTheMainDomainsZone(t *testing.T) {
+	const zone = "$TTL 14400\n@ IN SOA ns1.example.net. root.example.net. 1 2 3 4 5\nmail IN A 192.0.2.10\n"
+	account := []syntheticEntry{file("cpmove-shop/cp/shop", "DNS=example.com\n"), file("cpmove-shop/userdata/main", "main_domain: example.com\n")}
+	other := file("cpmove-shop/dnszones/example.net.db", "other\n")
+	db := func(text string) syntheticEntry { return file("cpmove-shop/dnszones/example.com.db", text) }
+	full := strings.Repeat("; "+strings.Repeat("x", 1021)+"\n", cpsource.MaxZone>>10)
+	many := []syntheticEntry{}
+	for i := range 20 {
+		many = append(many, file(fmt.Sprintf("cpmove-shop/dnszones/d%d.test.db", i), full))
+	}
+	for _, c := range []struct {
+		name    string
+		entries []syntheticEntry
+		want    string
+		note    string
+	}{
+		{"after the account's file", append(slices.Clone(account), other, db(zone)), zone, "info: " + cpsource.ZoneKept},
+		{"before the account's file", append([]syntheticEntry{other, db(zone)}, account...), zone, "info: " + cpsource.ZoneKept},
+		{"of the largest size", append([]syntheticEntry{db(full)}, account...), full, "info: " + cpsource.ZoneKept},
+		{"too large", append([]syntheticEntry{db(full + "x")}, account...), "", "dns: The old DNS zone's records are not kept with this move: it is larger than 256 KiB."},
+		{"behind the zones of many domains", append(append(many, db(zone)), account...), "", "dns: The old DNS zone's records are not kept with this move: it is larger than 256 KiB."},
+		{"with a byte that is not text", append([]syntheticEntry{db("a TXT \"\xff\"\n")}, account...), "a TXT \"\uFFFD\"\n", "info: " + cpsource.ZoneKept},
+		{"empty", append([]syntheticEntry{db(" \n")}, account...), "", "dns: The old DNS zone's records are not kept with this move: the zone file in the backup is empty."},
+		{"another domain's", append([]syntheticEntry{other}, account...), "", "dns: The old DNS zone's records are not kept with this move: the backup file has no zone file for example.com."},
+		{"a link", append([]syntheticEntry{link("cpmove-shop/dnszones/example.com.db", "/etc/shadow")}, account...), "", "dns: The old DNS zone's records are not kept with this move: the backup file has no zone file"},
+		{"none", account, "", ""},
+	} {
+		a, err := Read(context.Background(), bytes.NewReader(tarOf(t, c.entries...)), DefaultLimits(), newMemSink(t))
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		note := ""
+		for _, item := range a.Site.NotCarried {
+			note += item.Part + ": " + item.Text
+		}
+		if a.Zone != c.want || !strings.HasPrefix(note, c.note) || (c.note == "") != (note == "") {
+			t.Errorf("%s: zone of %d bytes, note %q", c.name, len(a.Zone), note)
+		}
 	}
 }
 

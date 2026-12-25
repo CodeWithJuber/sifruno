@@ -14,6 +14,7 @@ import (
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/whmsource/whmtest"
+	"sifruno/internal/zonefile"
 )
 
 const keyID = "0123456789abcdef0123456789abcdef"
@@ -253,6 +254,37 @@ func TestCertificateKeepsOnlyTheSitesVirtualHost(t *testing.T) {
 	var failed *hostaccounts.MigrationError
 	if _, err = c.Certificate(context.Background(), whmtest.Domain); !errors.As(err, &failed) || failed.Step != "whm_output" {
 		t.Fatalf("broken: %v", err)
+	}
+}
+
+// The domain's zone file comes from export_zone_files, and a WHM that gives
+// none says why.
+func TestZoneOfTheSite(t *testing.T) {
+	whm := whmtest.New()
+	defer whm.Close()
+	c := client(t, whm, whmsource.Login{Token: whm.Token})
+	got, err := c.Zone(context.Background(), whmtest.Domain)
+	if err != nil || got != whmtest.Zone || whm.Query("export_zone_files").Get("zone") != whmtest.Domain {
+		t.Fatalf("zone: %q %v", got, err)
+	}
+	if _, err = zonefile.Read(got, whmtest.Domain); err != nil {
+		t.Fatalf("the fake's zone is not a zone file: %v", err)
+	}
+	if _, err = c.Zone(context.Background(), "bad domain"); !errors.Is(err, hostaccounts.ErrInvalid) {
+		t.Fatalf("a bad domain: %v", err)
+	}
+	for reason, why := range map[string]string{
+		"Unknown app (export_zone_files) requested.": "the old server did not give it (it answered: Unknown app (export_zone_files) requested)",
+		"Permission denied: edit-dns":                "the old server did not give it (it answered: Permission denied: edit-dns)",
+	} {
+		whm.Failing["export_zone_files"] = reason
+		if _, err = c.Zone(context.Background(), whmtest.Domain); cpsource.ZoneFailure(err) != why {
+			t.Errorf("%s: %v", reason, err)
+		}
+	}
+	whm.Broken = "not JSON"
+	if _, err = c.Zone(context.Background(), whmtest.Domain); err == nil || cpsource.ZoneFailure(err) != "the old server did not give it, or not in the form cPanel documents" {
+		t.Errorf("broken: %v", err)
 	}
 }
 

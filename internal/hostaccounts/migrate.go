@@ -311,10 +311,16 @@ type MigrationPlan struct {
 	// say: verify needs it for folders open to some addresses only.
 	ClientAddress string `json:"client_address"`
 	// NotCarried is what a backup file or another Linux server holds that
-	// does not move, each with its reason (sitemodel); empty for a move
-	// from a cPanel server, whose skipped grants and cron lines are listed
-	// above.
+	// does not move, each with its reason (sitemodel); a cPanel server's
+	// skipped grants and cron lines are listed above.
 	NotCarried []sitemodel.Item `json:"not_carried,omitempty"`
+	// DNSZone is the domain's DNS zone on the old cPanel server, or in the
+	// backup file, as text of at most cpsource.MaxZone bytes, for the panel
+	// to keep with the move and offer its records later. The broker does
+	// not read it any further, and no record is written from it here. It is
+	// empty when there is none or it could not be had, which NotCarried
+	// says, and for a move with the WHM login, whose panel asks WHM itself.
+	DNSZone string `json:"dns_zone,omitempty"`
 	// Site is the website read from another Linux server: its folder and
 	// owner there, its web server and the database wp-config.php names;
 	// nil for cPanel.

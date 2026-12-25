@@ -3,7 +3,7 @@
 // listaccts, domainuserdata, php_get_vhost_versions, uapi_cpanel (Mysql
 // list_databases and list_users), fetch_vhost_ssl_components (for every
 // virtual host, whatever filter it is sent, as a WHM that ignored it
-// would), importsshkey, authorizesshkey, deletesshkey and listsshkeys, and
+// would), export_zone_files, importsshkey, authorizesshkey, deletesshkey and listsshkeys, and
 // refuses a wrong login. Only tests import it.
 package whmtest
 
@@ -58,6 +58,18 @@ const (
 	SSLBundle      = "-----BEGIN CERTIFICATE-----\nQ0E=\n-----END CERTIFICATE-----\n"
 	OtherSSLKey    = "-----BEGIN PRIVATE KEY-----\nT1RIRVJLRVk=\n-----END PRIVATE KEY-----\n"
 )
+
+// Zone is the zone file export_zone_files answers for the fake's domain: the
+// records a cPanel account starts with, and one of its owner's.
+const Zone = "; cPanel first:11.140.0.0 latest:11.140.0.0\n$TTL 14400\n" +
+	"shop.example.test.\t86400\tIN\tSOA\tns1.old.example.test.\troot.old.example.test.\t(\n\t\t2026122501 ;Serial Number\n\t\t3600 ;refresh\n\t\t1800 ;retry\n\t\t1209600 ;expire\n\t\t86400 )\n" +
+	"shop.example.test.\t86400\tIN\tNS\tns1.old.example.test.\n" +
+	"shop.example.test.\t14400\tIN\tA\t192.0.2.10\n" +
+	"shop.example.test.\t14400\tIN\tMX\t0\tshop.example.test.\n" +
+	"mail\t14400\tIN\tCNAME\tshop.example.test.\n" +
+	"www\t14400\tIN\tCNAME\tshop.example.test.\n" +
+	"cpanel\t14400\tIN\tA\t192.0.2.10\n" +
+	"status\t3600\tIN\tCNAME\tpages.example.net.\n"
 
 // Query is the last query the fake took for function.
 func (s *Server) Query(function string) url.Values {
@@ -194,6 +206,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			{"servername": "other.example.test", "certificate": SSLCertificate, "key": OtherSSLKey, "cabundle": nil, "certificate_id": "other", "key_id": "other", "cabundle_id": nil},
 			{"servername": Domain, "certificate": SSLCertificate, "key": SSLKey, "cabundle": SSLBundle, "certificate_id": "shop", "key_id": "shop", "cabundle_id": "ca"},
 		}})
+	case "export_zone_files":
+		if q.Get("zone") != Domain {
+			answer(w, function, 0, "The zone does not exist", nil)
+			return
+		}
+		answer(w, function, 1, "OK", map[string]any{"payload": []map[string]any{{"zone": Domain, "text_b64": base64.StdEncoding.EncodeToString([]byte(Zone))}}})
 	case "importsshkey":
 		name, key := q.Get("name"), q.Get("key")
 		if name == "" || key == "" || strings.Contains(name, "/") {

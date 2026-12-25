@@ -136,6 +136,24 @@ func VhostSSLCommand(domain string) (string, error) {
 	return whmapi1 + " --output=json fetch_vhost_ssl_components api.filter.enable=1 api.filter.a.field=servername api.filter.a.arg0=" + domain + " api.filter.a.type=eq", nil
 }
 
+// ZoneCommand prints the domain's DNS zone as a zone file, for the panel to
+// keep with the move. It changes nothing on the old server.
+// WHM API 1 export_zone_files: https://api.docs.cpanel.net/openapi/whm/operation/export_zone_files/
+// (read 2026-12-25: data.payload lists each zone with its text in base64,
+// text_b64; "When you disable the DNS role, the system disables this
+// function"). cPanel's support article on zone backups names it from
+// version 96 on
+// (https://support.cpanel.net/hc/en-us/articles/360055217293); what an older
+// server or one without the DNS role answers is documented only as any
+// function's failure, metadata.result 0 with a reason, which ParseZone
+// reads.
+func ZoneCommand(domain string) (string, error) {
+	if !ValidDomain(domain) {
+		return "", ErrOutput
+	}
+	return whmapi1 + " --output=json export_zone_files zone=" + domain, nil
+}
+
 // CrontabCommand prints the user's crontab. cronie's crontab exits 1 with
 // "no crontab for" on stderr when the user has none; the caller reads that
 // as no jobs.

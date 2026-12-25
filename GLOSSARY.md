@@ -69,7 +69,7 @@ Taking a **Website** offline until it is resumed: visitors see an error page, it
 _Avoid_: turn off, disable, pause
 
 **Limits**:
-How many processes and how much memory and CPU a **Website** may use at one time, set on its Settings tab; disk space is set separately. The API records them as the Website's plan.
+How many processes, how much memory and CPU, and how much disk speed a **Website** may use at one time, set on its Settings tab; disk space is set separately. The API records them as the Website's plan.
 _Avoid_: package, quota plan
 
 **Cron job**:

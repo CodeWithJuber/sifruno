@@ -105,7 +105,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 customer logins, backup storage, a copy of the server's own
                 settings, a website deleted and brought back from its old
                 backup, Activity, and a new, empty panel that takes the
-                records from that copy.
+                records from that copy. Needs Node and Playwright's Chromium
+                (or SIFRUNO_PROOF_CHROME).
   broker-isolation
                 A tenant renames its own public_html: only its account is
                 marked; another account still changes PHP (8.4, installed if
@@ -978,7 +979,7 @@ GUEST
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh start $guest $port" || touch "$stage/failed"
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
       (cd "$REPO" && node scripts/devvm/proofs/panel-screens.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
-        "ps$(date +%s | tail -c 6).proof.test" "$stage/guest") || touch "$stage/failed"
+        "ps$(date +%s | tail -c 6).proof.test" "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
     } 2>&1 | tee "$run.txt"
     echo "Transcript: $run.txt (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

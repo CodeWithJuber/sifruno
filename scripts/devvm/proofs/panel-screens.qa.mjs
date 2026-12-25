@@ -5,7 +5,7 @@
 // brought back from its backup. It takes screenshots at 1440 and 390 px and
 // checks that no page scrolls sideways. The admin's password, authenticator
 // key and the backup password exist only in this process.
-//   node panel-screens.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command>
+//   node panel-screens.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 // guest-command runs panel-screens.guest.sh in the VM with the words after it.
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [origin, keyFile, outDir, domain, guestCommand] = process.argv.slice(2);
+const [origin, keyFile, outDir, domain, guestCommand, chrome] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const run = Date.now().toString(36).slice(-5);
 const adminPassword = `qa admin ${randomBytes(12).toString("hex")}`;
@@ -33,7 +33,7 @@ function totp(secret, step) {
   return String((h.readUInt32BE(h[h.length - 1] & 15) & 0x7fffffff) % 1000000).padStart(6, "0");
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 const page = await context.newPage();
 page.setDefaultTimeout(60_000);

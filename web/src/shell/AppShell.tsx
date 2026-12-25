@@ -102,10 +102,8 @@ export function AppShell() {
   const [paletteSites, setPaletteSites] = useState<Website[]>([]);
   // The customer logins in the admin's search; undefined until read.
   const [paletteCustomers, setPaletteCustomers] = useState<PaletteCustomer[]>();
-  // A change chosen in search; round tells two choices of one apart. It
-  // belongs to the page it was chosen on.
+  // A change chosen in search; round tells two choices of one apart.
   const [paletteAct, setPaletteAct] = useState<{ round: number; asked: PaletteActionAsked }>();
-  useEffect(() => { setPaletteAct(undefined); }, [pathname]);
   // What is typed in the sidebar's search field; Enter hands it to the palette.
   const [menuQuery, setMenuQuery] = useState("");
   const menuSearch = useRef<HTMLInputElement>(null);
@@ -164,6 +162,10 @@ export function AppShell() {
     }
   }, []);
   const signedIn = Boolean(auth.session && !auth.adminRequired);
+  // It belongs to the page and the view it was chosen in. PaletteAction runs
+  // it when it mounts, so one kept past a view-as or a sign-out would run
+  // again on the way back.
+  useEffect(() => { setPaletteAct(undefined); }, [pathname, signedIn, limited]);
   useEffect(() => { if (!publicPreview) void refreshAuth(); }, [publicPreview, refreshAuth]);
   // A session ends after 30 minutes unused (24 hours if kept signed in) and at its
   // hard limit; notice it on return to the tab or within a minute. This check is

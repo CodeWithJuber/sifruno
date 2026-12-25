@@ -85,6 +85,7 @@ func run() error {
 	acmeResolver := flag.String("acme-dns-resolver", "127.0.0.1:53", "Resolver used to confirm _acme-challenge TXT propagation before ACME validation")
 	backupRoot := flag.String("backup-root", "", "Backup archive root; empty disables the backup surface")
 	httpsListen := flag.String("https-listen", "", "Optional HTTPS address for the panel beyond loopback, e.g. 0.0.0.0:2083; admins and customers sign in there with a password and code, the access key does not work there")
+	mailHost := flag.String("mail-host", "", "Host name of this server's mail server (install.sh --email): with --acme-email and --accounts-socket the panel gets its Let's Encrypt certificate and renews it")
 	panelHosts := flag.String("panel-host", "", "Comma-separated host names or IPs the HTTPS listener answers for; required with --https-listen")
 	tlsCert := flag.String("tls-cert", "", "Certificate chain for --https-listen; without it a self-signed certificate is kept in the state directory")
 	tlsKey := flag.String("tls-key", "", "Private key for --tls-cert")
@@ -316,6 +317,9 @@ func run() error {
 	migrationLogins := whmsource.NewSessions()
 	var siteBackups *sitebackups.Manager
 	var certificates *acme.Manager
+	// The mail host's certificate, when there is a mail server and the panel
+	// asks Let's Encrypt for one (mail_certificate.go).
+	var mailCertificates *acme.Manager
 	if *accountsSocket != "" && dbSvc != nil {
 		broker := hostaccounts.NewClient(*accountsSocket)
 		web, okWeb := broker.(hostaccounts.WebService)
@@ -340,6 +344,12 @@ func run() error {
 					return aerr
 				}
 				certificates, certs = m, m
+			}
+		}
+		if *mailHost != "" {
+			var merr error
+			if mailCertificates, merr = mailCertificateManager(certificates, broker, *mailHost, filepath.Join(dir, "mail", "acme"), os.Stderr); merr != nil {
+				return merr
 			}
 		}
 		websiteJobs = wizard.New(wizard.Broker{Service: broker, WebService: web, WordPressService: wordpress, PlaceholderService: placeholder}, dbSvc, jobs, certs)
@@ -568,6 +578,11 @@ func run() error {
 		renewDone := make(chan struct{})
 		go func() { defer close(renewDone); certificates.Run(ctx) }()
 		defer func() { stop(); <-renewDone }()
+	}
+	if mailCertificates != nil {
+		mailDone := make(chan struct{})
+		go func() { defer close(mailDone); mailCertificates.Run(ctx) }()
+		defer func() { stop(); <-mailDone }()
 	}
 	if panelCertificates != nil {
 		// The panel's own certificate: asked for now if it has none (or

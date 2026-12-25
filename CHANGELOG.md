@@ -146,6 +146,13 @@
 - The sign-in form says what to do after losing the password or the phone: a
   customer asks the host for a new setup link; an admin uses the access key
   on the server or resets the sign-in there.
+- A website moved without its old certificate answers https on this server
+  before the DNS changes, with a temporary certificate that browsers warn
+  about. The real certificate replaces it after the domain points here, when
+  certificates are set up. The Move page, Domains and SSL and the Overview say
+  so, and when the old website sends its visitors to https, the comparison
+  says why its pages could not be compared. (Needs human review: root broker,
+  migration cutover.)
 
 ### Changed
 
@@ -168,6 +175,11 @@
 
 ### Fixed
 
+- Deleting a website removes its access and error logs, with their rotated
+  copies, and its folder in OpenLiteSpeed's configuration, with the copies
+  OpenLiteSpeed keeps there. Until now both stayed on the server for good. The
+  delete's confirmation says that the logs go. (Needs human review: root
+  broker.)
 - Websites answer on a server installed with OpenLiteSpeed 1.9.6 (released
   2026-12-11). Its workers run as a user of their own, `lswrkr`, and Sifruno
   gave read access to `nobody`, so every website answered 403 Forbidden. The

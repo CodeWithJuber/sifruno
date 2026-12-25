@@ -212,7 +212,7 @@ const (
 // What an admin can do about it, under Technical details.
 const (
 	emailOffStep        = "to host email here, run install.sh again on the server, as root, with --email --mail-host NAME"
-	emailForwardersStep = "to add forwarders, run install.sh again on the server, as root; mailboxes, mail and passwords stay as they are"
+	emailForwardersStep = "to add forwarders, run install.sh again on the server, as root, with the options it was installed with, --email and --mail-host NAME among them; mailboxes and their mail stay"
 	emailNoAnswerStep   = "if it happens again, check the stalwart and sifruno-broker services on the server"
 )
 

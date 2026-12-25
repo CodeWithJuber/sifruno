@@ -87,6 +87,25 @@ func (r *Registry) putUser(u User) error {
 	return r.flush()
 }
 
+// markLimitChecked records that these users' connection limits were looked
+// at. A user removed or given to another account meanwhile is left out.
+func (r *Registry) markLimitChecked(users []User) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := false
+	for _, u := range users {
+		if now, ok := r.data.Users[u.Name]; ok && now.Owner == u.Owner && !now.LimitChecked {
+			now.LimitChecked = true
+			r.data.Users[u.Name] = now
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return r.flush()
+}
+
 func (r *Registry) dropUser(name string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

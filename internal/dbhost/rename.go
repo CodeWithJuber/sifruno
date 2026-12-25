@@ -130,8 +130,8 @@ func replayGrant(line, user, newHost string) string {
 }
 
 // AddAccessHost creates '<user>'@'<host>' for every database user of the
-// account, copying the localhost auth plugin/hash and replaying the
-// per-database grants — the reference's "Additional MySQL Access Hosts".
+// account, copying the localhost auth plugin/hash and connection limit and
+// replaying the per-database grants — the reference's "Additional MySQL Access Hosts".
 func (s *LocalService) AddAccessHost(ctx context.Context, owner, host string) error {
 	if err := ValidateAccessHost(host); err != nil {
 		return err
@@ -168,7 +168,11 @@ func (s *LocalService) AddAccessHost(ctx context.Context, owner, host string) er
 		if stmt == "" {
 			return fmt.Errorf("auth plugin %q is not cloneable", plugin)
 		}
-		if _, err := s.Run.Run(ctx, stmt); err != nil {
+		limit, err := s.clonedCap(ctx, u.Name, localHost)
+		if err != nil {
+			return err
+		}
+		if _, err := s.Run.Run(ctx, stmt+limit); err != nil {
 			return err
 		}
 		grants, err := s.GrantsFor(ctx, u.Name)

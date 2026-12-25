@@ -33,6 +33,10 @@ type User struct {
 	Name  string   `json:"name"`
 	Owner string   `json:"owner"`
 	Hosts []string `json:"hosts,omitempty"`
+	// LimitChecked says the user's connection limit was settled: set when it
+	// was made, or looked at once by CapExistingUsers. Entries from before
+	// that read false.
+	LimitChecked bool `json:"limit_checked,omitempty"`
 }
 
 // Runner executes one SQL statement batch and returns tab-separated rows

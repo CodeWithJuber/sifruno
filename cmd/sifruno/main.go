@@ -589,6 +589,14 @@ func run() error {
 		go func() { defer close(backupsDone); siteBackups.Run(ctx) }()
 		defer func() { stop(); <-backupsDone }()
 	}
+	if dbSvc != nil {
+		limitsDone := make(chan struct{})
+		go func() {
+			defer close(limitsDone)
+			capDatabaseUsers(ctx, dbSvc.CapExistingUsers, databaseLimitRetry, os.Stderr)
+		}()
+		defer func() { stop(); <-limitsDone }()
+	}
 	alertsDone := make(chan struct{})
 	go func() { defer close(alertsDone); alertEvaluator.Run(ctx) }()
 	defer func() { stop(); <-alertsDone }()

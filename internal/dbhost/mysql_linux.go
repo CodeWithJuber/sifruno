@@ -170,7 +170,10 @@ func (s *LocalService) CreateUser(ctx context.Context, owner, name, password str
 	if _, err := s.Probe(ctx); err != nil {
 		return err
 	}
-	if _, err := s.Run.Run(ctx, sqlCreateUser(name, s.host(), password)); err != nil {
+	// IF NOT EXISTS leaves the limit of a user that is there already alone,
+	// so the entry stays unchecked for CapExistingUsers.
+	limit, _ := s.defaultCap(ctx)
+	if _, err := s.Run.Run(ctx, sqlCreateUser(name, s.host(), password)+limit); err != nil {
 		return err
 	}
 	return s.Registry.putUser(User{Name: name, Owner: owner, Hosts: []string{s.host()}})
@@ -206,16 +209,18 @@ func (s *LocalService) CreateDatabaseStrict(ctx context.Context, owner, name str
 // CreateUserStrict is CreateUser without adoption: a user already in the
 // registry or on the server for this host is ErrExists and nothing changes;
 // ErrNotRegistered means the server made the user but the registry write
-// failed.
+// failed. The user gets DefaultMaxUserConnections, unless the server has a
+// limit of its own for every user.
 func (s *LocalService) CreateUserStrict(ctx context.Context, owner, name, password string) error {
 	return s.createUserStrict(ctx, owner, name, password, 0)
 }
 
-// CreateUserStrictWithLimit sets the concurrent connection limit at creation.
-// Zero would inherit the server default, so only the uncapped path uses it.
+// CreateUserStrictWithLimit sets the concurrent connection limit an admin
+// chose at creation. Zero would mean no limit of its own, so it is refused;
+// createUserStrict reads it as the default.
 func (s *LocalService) CreateUserStrictWithLimit(ctx context.Context, owner, name, password string, limit int) error {
-	if limit < 1 || limit > 1000 {
-		return errors.New("connection limit must be between 1 and 1000")
+	if limit < 1 || limit > maxUserConnections {
+		return fmt.Errorf("connection limit must be between 1 and %d", maxUserConnections)
 	}
 	return s.createUserStrict(ctx, owner, name, password, limit)
 }
@@ -233,17 +238,17 @@ func (s *LocalService) createUserStrict(ctx context.Context, owner, name, passwo
 	if _, err := s.Probe(ctx); err != nil {
 		return err
 	}
-	stmt := sqlCreateUserStrict(name, s.host(), password)
-	if limit > 0 {
-		stmt += " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(limit)
+	clause, own := capClause(limit), true
+	if limit == 0 {
+		clause, own = s.defaultCap(ctx)
 	}
-	if _, err := s.Run.Run(ctx, stmt); err != nil {
+	if _, err := s.Run.Run(ctx, sqlCreateUserStrict(name, s.host(), password)+clause); err != nil {
 		if isServerError(err, 1396) {
 			return fmt.Errorf("%w: %v", ErrExists, err)
 		}
 		return err
 	}
-	if err := s.Registry.putUser(User{Name: name, Owner: owner, Hosts: []string{s.host()}}); err != nil {
+	if err := s.Registry.putUser(User{Name: name, Owner: owner, Hosts: []string{s.host()}, LimitChecked: own}); err != nil {
 		return fmt.Errorf("%w: user %s: %v", ErrNotRegistered, name, err)
 	}
 	return nil
@@ -258,7 +263,8 @@ var NativePasswordHash = regexp.MustCompile(`^\*[0-9A-F]{40}$`)
 // a password, so the site's configuration keeps working unchanged. The hash
 // is a credential: it travels inside the statement on the client's standard
 // input, as a password does, and is never registered or returned in an
-// error.
+// error. The old server's connection limit is not carried over: the user
+// gets the default, as CreateUserStrict's does.
 func (s *LocalService) CreateUserWithHashStrict(ctx context.Context, owner, name, hash string) error {
 	if err := ValidateIdentifier("user", name, MaxUserLen); err != nil {
 		return err
@@ -272,13 +278,14 @@ func (s *LocalService) CreateUserWithHashStrict(ctx context.Context, owner, name
 	if _, err := s.Probe(ctx); err != nil {
 		return err
 	}
-	if _, err := s.Run.Run(ctx, sqlCreateUserWithHashStrict(name, s.host(), hash)); err != nil {
+	clause, own := s.defaultCap(ctx)
+	if _, err := s.Run.Run(ctx, sqlCreateUserWithHashStrict(name, s.host(), hash)+clause); err != nil {
 		if isServerError(err, 1396) {
 			return fmt.Errorf("%w: %v", ErrExists, strings.ReplaceAll(err.Error(), hash, "[hash]"))
 		}
 		return errors.New(strings.ReplaceAll(err.Error(), hash, "[hash]"))
 	}
-	if err := s.Registry.putUser(User{Name: name, Owner: owner, Hosts: []string{s.host()}}); err != nil {
+	if err := s.Registry.putUser(User{Name: name, Owner: owner, Hosts: []string{s.host()}, LimitChecked: own}); err != nil {
 		return fmt.Errorf("%w: user %s: %v", ErrNotRegistered, name, err)
 	}
 	return nil

@@ -45,4 +45,6 @@ regexes = [
   # ux-site-warnings/proof.mjs): each case's name, such as copied-10-days,
   # as `key`, beside the letter of its stand-in website.
   '''^\s*\{ key: "[a-z0-9.-]+", site: [A-Z],''',
+  # The two made-up mailbox passwords in internal/hostaccounts/email_store_test.go.
+  '''"(Correct-horse-77-staple|Third-horse-55-candle)"''',
 ]

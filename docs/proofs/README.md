@@ -720,3 +720,37 @@ Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. One private Apac
 ## A database dump is loaded as utf8mb4
 
 A throwaway MariaDB 10.11.14 on a private socket, 2026-12-11, no broker and no dev VM: three small dumps loaded with the broker's import arguments before and after `--default-character-set=utf8mb4` was added. A dump with no `SET NAMES` line and an emoji stopped with `ERROR 1366 Incorrect string value` before and loads after; a dump that names utf8mb4 or latin1 stores the same bytes both times. 6 PASS, 0 FAIL. Not run: AlmaLinux 9's MariaDB, and a restore or a move through the broker. The script, its transcript and the notes: [import-charset/](import-charset/).
+
+## Going back after an update, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh update-rollback` on the dev VM (AlmaLinux 9.9, SELinux enforcing, QEMU software emulation), with the installed release's own units. The release of 834d737 updated the installed 4c91fa4 and kept it; `sifruno-rollback` put the old programs and UI back byte for byte and then undid that, and an account made after the update stayed recorded. With `--restore-state` it refused while an account made since was there, named it and stopped nothing; with that account deleted, the older release's broker worked on the older account, and so did the newer one's after going forward again. A kept release whose broker cannot start ended with an error that names the release to go back to. SELinux denied nothing. 39 checks passed, none failed: [transcript.txt](update-rollback-vm/transcript.txt).
+
+[before-transcript.txt](update-rollback-vm/before-transcript.txt) is the same proof before the fix: `--restore-state` left every account waiting for recovery (4 checks failed).
+
+Not run: a restore onto another server, and a server with websites under load.
+
+## An admin who lost the sign-in, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh admin-reset` on the same VM with the release of 834d737 installed. An admin was set up with the access key and signed in. `panelctl admin reset` was refused to a user who is not root, to a signed-in admin and to an API token. As root it printed one setup link; the open session, the old password and the old code stopped working, and the API token kept working. The panel restarted with the reset pending and kept it. The link set a new password and authenticator once and not a second time. Activity names the access key, the admin and the token; no line, file or journal entry holds the link. 30 checks passed, none failed: [transcript.txt](admin-reset-vm/transcript.txt).
+
+Not run: a passkey on a real device, and the link opened in a browser (the proof calls the same API the page does).
+
+## Websites follow OpenLiteSpeed's worker user, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh web-user` on the same VM with OpenLiteSpeed 1.9.6 from its repository, whose new config runs the workers as `lswrkr`. A broker started with `nobody`, as the installer did until then, made a website that answered 403 for a plain file and for PHP. The broker started with the user the installer now finds made both answer 200 with no change of the website, also for one that was suspended meanwhile and resumed; `nobody` could read no website any more. A second start touched no folder. With the `workerUser` line taken out, as on servers installed earlier, the installer finds `nobody` and the website answers. 27 checks passed, none failed: [transcript.txt](web-user-vm/transcript.txt).
+
+Not run: the password file of a protected folder after the user changes (a root test covers it), and an update of an installed server from the older release.
+
+## Process, memory, CPU and disk limits, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh account-limits` on the same VM (systemd 252, cgroup v2). The broker wrote each account's limits to its systemd slice, and a plan change moved them on the running slice. A tenant's fork loop stopped at its 100 tasks, from a login session and from a WordPress install step, while another website and the broker kept answering. A tenant's `dd` of 20 MiB was held to 2 MiB a second for reading, for writing and through the page cache, and 800 small writes to 100 a second; root's own writes were not held. A slice file from an earlier broker without the disk limits got them at the broker's start, and the limits held after a restart. 76 checks passed, none failed: [transcript.txt](account-limits-vm/transcript.txt).
+
+Not run: a disk that systemd cannot find, such as NFS (a stand-in path was used), and real SSD speeds: the VM's disk is emulated, so the limits were tested lower than their defaults.
+
+## DNS zones with PowerDNS, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh dns` on the same VM with PowerDNS 5.1.8 from its own repository, SELinux enforcing. The installer's `--dns` steps ran twice and changed nothing the second time; PowerDNS answered on port 53 and its API on loopback only. The broker made a zone and changed its records, and `dig` read each one back: A, AAAA, CNAME, two MX values, TXT with quotes and backslash, a DKIM key longer than one string, a wildcard. What the broker refuses left the zone unchanged, a customer's change kept off the records the host needs, and a website's own user could read neither the API nor a whole zone. An account was not deleted while its zone was hosted or while PowerDNS was stopped. 78 checks passed, none failed: [transcript.txt](dns-vm/transcript.txt).
+
+Not run: a real domain delegated to the server, a query from another machine, and a second DNS server.
+
+All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on.

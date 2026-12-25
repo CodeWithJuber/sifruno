@@ -1,0 +1,49 @@
+# Websites follow the user OpenLiteSpeed's workers run as
+# 2026-12-25T07:46:22Z  openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64  SELinux Enforcing
+  httpd_config.conf:7:workerUser          lswrkr
+  httpd_config.conf:15:user                             nobody
+  httpd_config.conf:16:group                            nobody
+  OpenLiteSpeed's processes run as: 3 lswrkr; 3 root
+
+## 1. The user the installer gives the broker
+PASS  it is workerUser, lswrkr
+
+## 2. As before the fix: the broker gives access to user, nobody
+PASS  the broker started with --web-user nobody
+  public_html ACL: user:65534:r-x; nobody is 65534, lswrkr is 994
+PASS  a plain file answers 403
+PASS  PHP answers 403
+
+## 3. The broker started with lswrkr gives it every website
+PASS  the broker started with --web-user lswrkr
+PASS  a plain file answers 200, with no change of the website
+PASS  PHP answers 200
+PASS  and runs as the website's own user
+  home ACL: user:994:--x; public_html ACL: user:994:r-x
+PASS  the home names lswrkr alone, to traverse
+PASS  public_html names lswrkr alone, to read
+PASS  both keep mode 0750
+PASS  the website's revision did not change
+PASS  nobody reads no website any more
+PASS  the website that was suspended meanwhile answers 200 once resumed
+PASS  OpenLiteSpeed's config test has nothing against Sifruno's part
+PASS  OpenLiteSpeed's logs of the website are readable through the broker's checks (owner lswrkr or root)
+
+## 4. A second start changes nothing
+PASS  the broker started with --web-user lswrkr
+PASS  no folder was touched
+PASS  the website still answers 200
+
+## 5. A config without workerUser, as servers installed before 1.9.6 keep
+PASS  the installer gives the broker user, nobody
+PASS  the broker started with --web-user nobody
+PASS  the website answers 200
+PASS  and names nobody alone
+PASS  the broker started with --web-user lswrkr
+PASS  with the config as it was, the website answers 200 again
+
+## 6. Clean up
+PASS  both homes are gone
+PASS  the cache stores of both are gone
+
+All checks passed.

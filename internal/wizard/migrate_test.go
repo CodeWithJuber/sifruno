@@ -1006,6 +1006,31 @@ func TestMigrationGoesOnWithoutTheCertificate(t *testing.T) {
 	}
 }
 
+// The old home page sends visitors to https, where the copy answers with the
+// temporary certificate the comparison does not trust: the result says that
+// this is why, and what to do, and only then.
+func TestMigrationComparisonExplainsTemporaryHTTPS(t *testing.T) {
+	for _, c := range []struct {
+		name, followed string
+		refused        error
+		explained      bool
+	}{
+		{name: "followed to https", followed: "https://shop.example.test", explained: true},
+		{name: "compared over http"},
+		{name: "followed to www", followed: "http://www.shop.example.test"},
+		{name: "no temporary https", followed: "https://shop.example.test", refused: hostaccounts.ErrNotFound},
+	} {
+		f := newMigrationFixture(t)
+		f.broker.temporaryErr = c.refused
+		f.verdict = migrateverify.Report{FollowedOrigin: c.followed, Verdict: "CUTOVER BLOCKED", Counts: migrateverify.Counts{PagesCompared: 2, PagesFail: 2}}
+		job := f.migrate(t)
+		v := job.Migration.Verify
+		if v == nil || v.Why == "" || v.Next == "" || strings.Contains(v.Why, "temporary certificate") != c.explained || job.Migration.Gate != GateClosed {
+			t.Errorf("%s: verify %+v gate %s", c.name, v, job.Migration.Gate)
+		}
+	}
+}
+
 // A moved website keeps www.<domain> in its Domains, as an Alias, whenever
 // the old site answered for it, from every Source: OpenLiteSpeed serves
 // www. from the site's own vhost, and Cutover names its DNS record, but the

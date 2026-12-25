@@ -1333,6 +1333,11 @@ suspend, resume, alias changes, delete and the start render the site from
 the record like any other. A broker from before it ignores the field and
 serves the site on http.
 
+The comparison after a move does not trust the temporary certificate. When
+the old home page redirects http to https, it follows that to the copy,
+whose https pages then all fail; the result says why, and the pages have
+to be checked by hand and the red lines accepted.
+
 This has not run on a server yet.
 
 ## WordPress

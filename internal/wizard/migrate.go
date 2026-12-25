@@ -1204,6 +1204,13 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 		// home page verify does not follow, a page limit reached).
 		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", report.Counts.PagesFail, report.Counts.Warnings, report.Counts.ProbesFail)
 		s.Next = "Check each line below and fix it on this server or on the old site, then press Compare again. If a difference is expected, accept the red lines with a reason."
+		// The comparison followed the old home page to https, where a copy on
+		// temporary https fails the certificate check, as it should: say that
+		// this is why, since comparing again would not change it.
+		if c := job.Migration.Certificate; c != nil && !c.Copied && strings.HasSuffix(c.Why, overTemporaryHTTPS) && strings.HasPrefix(report.FollowedOrigin, "https://") {
+			s.Why = "The old website sends its visitors to https. This server answers https for the copy with a temporary certificate, which the comparison does not trust, so the pages there could not be compared."
+			s.Next = "See the copy before DNS changes through your computer's hosts file, accepting the browser's warning, and check its pages yourself. Then accept the red lines with a reason."
+		}
 	}
 	text := strings.Split(report.Text(), "\n")
 	// Where the comparison ran heads the lines when the old home page's

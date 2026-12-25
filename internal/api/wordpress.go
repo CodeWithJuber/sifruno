@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +66,7 @@ type wizardField struct {
 	whole         bool // a whole number, as a revision is
 	flag          bool // true or false, as a switch is
 	rows          bool // a list of objects that hold text only
+	texts         bool // a list of texts
 	optionalLimit bool // a positive integer with a default only when omitted
 }
 
@@ -331,6 +333,14 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 				operator.WriteError(w, 422, "invalid_request", key+" must be a positive whole number.")
 				return false
 			}
+		}
+		if field.texts {
+			var list []json.RawMessage
+			if v[0] != '[' || json.Unmarshal(v, &list) != nil || slices.ContainsFunc(list, func(e json.RawMessage) bool { return e[0] != '"' }) {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a list of texts.")
+				return false
+			}
+			continue
 		}
 		if !field.whole && (len(v) == 0 || v[0] != '"') {
 			operator.WriteError(w, 422, "invalid_request", key+" must be text.")

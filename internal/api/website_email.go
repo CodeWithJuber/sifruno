@@ -19,8 +19,8 @@ import (
 )
 
 // A website's email, on the Email page: the mail domain this server keeps in
-// Stalwart for the website's own domain, through the root broker's eight
-// email operations (internal/hostaccounts/email.go). The routes sit under
+// Stalwart for the website's own domain, through the root broker's email
+// operations (internal/hostaccounts/email.go). The routes sit under
 // /api/v1/websites/, so the wizard's admission applies: a session, and for a
 // POST also Origin and CSRF. An API token is refused (tokenRefusedEmail), as
 // on the DNS routes. customer_routes.go says which are a customer's too:
@@ -46,23 +46,29 @@ type emailService interface {
 	SetMailboxPassword(ctx context.Context, id string, in hostaccounts.MailboxPasswordInput, actor string) (hostaccounts.EmailDomain, error)
 	SetMailboxQuota(ctx context.Context, id string, in hostaccounts.MailboxQuotaInput, actor string) (hostaccounts.EmailDomain, error)
 	DeleteMailbox(ctx context.Context, id string, in hostaccounts.DeleteMailboxInput, actor string) (hostaccounts.EmailDomain, error)
+	SetForwarder(ctx context.Context, id string, in hostaccounts.ForwarderInput, actor string) (hostaccounts.EmailDomain, error)
+	DeleteForwarder(ctx context.Context, id string, in hostaccounts.DeleteForwarderInput, actor string) (hostaccounts.EmailDomain, error)
+	SetCatchAll(ctx context.Context, id string, in hostaccounts.CatchAllInput, actor string) (hostaccounts.EmailDomain, error)
 }
 
 // WebsiteEmail is the website's email as the Email page reads it.
 type WebsiteEmail struct {
-	AccountID   string                    `json:"account_id"`
-	Revision    uint64                    `json:"revision" doc:"The website's revision, for expected_revision."`
-	Live        bool                      `json:"live" doc:"The website is active. While it is not, mailboxes and DNS records cannot change."`
-	Available   bool                      `json:"available" doc:"This server hosts email (installed with install.sh --email)."`
-	Domain      string                    `json:"domain"`
-	Hosted      bool                      `json:"hosted" doc:"Email is on for the website's domain."`
-	MailHost    string                    `json:"mail_host,omitempty" doc:"The name mail programs connect to and the MX record names."`
-	AllowanceMB uint32                    `json:"allowance_mb,omitempty" doc:"What the mailboxes' sizes may add up to, in MiB."`
-	Mailboxes   []hostaccounts.Mailbox    `json:"mailboxes"`
-	Records     []WebsiteEmailRecord      `json:"records" doc:"The DNS records the domain's mail needs."`
-	DNS         WebsiteEmailDNS           `json:"dns"`
-	Recent      []hostaccounts.EmailEvent `json:"recent" doc:"The website's newest email changes, oldest first. For a customer, actor is you, customer (another login of this website) or host."`
-	Written     []WebsiteEmailWritten     `json:"written,omitempty" doc:"After the DNS action: the record sets it wrote."`
+	AccountID     string                    `json:"account_id"`
+	Revision      uint64                    `json:"revision" doc:"The website's revision, for expected_revision."`
+	Live          bool                      `json:"live" doc:"The website is active. While it is not, mailboxes and DNS records cannot change."`
+	Available     bool                      `json:"available" doc:"This server hosts email (installed with install.sh --email)."`
+	Domain        string                    `json:"domain"`
+	Hosted        bool                      `json:"hosted" doc:"Email is on for the website's domain."`
+	MailHost      string                    `json:"mail_host,omitempty" doc:"The name mail programs connect to and the MX record names."`
+	AllowanceMB   uint32                    `json:"allowance_mb,omitempty" doc:"What the mailboxes' sizes may add up to, in MiB."`
+	Mailboxes     []hostaccounts.Mailbox    `json:"mailboxes"`
+	Forwarders    []hostaccounts.Forwarder  `json:"forwarders" doc:"The addresses that pass their mail on, each with the 1 to 10 addresses it goes to."`
+	CatchAll      string                    `json:"catch_all,omitempty" doc:"The address that gets the mail for addresses that do not exist; left out when that mail is refused."`
+	ForwardersOff bool                      `json:"forwarders_off,omitempty" doc:"The mail server was set up by a release without forwarders, so there are none and none can be made until install.sh has run again."`
+	Records       []WebsiteEmailRecord      `json:"records" doc:"The DNS records the domain's mail needs."`
+	DNS           WebsiteEmailDNS           `json:"dns"`
+	Recent        []hostaccounts.EmailEvent `json:"recent" doc:"The website's newest email changes, oldest first. For a customer, actor is you, customer (another login of this website) or host."`
+	Written       []WebsiteEmailWritten     `json:"written,omitempty" doc:"After the DNS action: the record sets it wrote."`
 }
 
 // WebsiteEmailDNS says where the website's DNS is, as far as writing the
@@ -128,6 +134,22 @@ type WebsiteMailboxDeleteBody struct {
 	Name             string `json:"name"`
 }
 
+type WebsiteForwarderBody struct {
+	ExpectedRevision uint64   `json:"expected_revision"`
+	Name             string   `json:"name" doc:"The part before the @."`
+	To               []string `json:"to" doc:"The whole addresses its mail goes to, 1 to 10. One of a domain hosted here must exist."`
+}
+
+type WebsiteForwarderDeleteBody struct {
+	ExpectedRevision uint64 `json:"expected_revision"`
+	Name             string `json:"name"`
+}
+
+type WebsiteCatchAllBody struct {
+	ExpectedRevision uint64 `json:"expected_revision"`
+	Name             string `json:"name" doc:"The part before the @ of one of the website's mailboxes; empty turns the catch-all off."`
+}
+
 type WebsiteEmailDNSBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
 	ExpectedSerial   uint32 `json:"expected_serial" doc:"The zone serial the page showed."`
@@ -146,9 +168,14 @@ const (
 	emailNotLive       = "This website is suspended or not set up yet, so its email cannot change. Whoever runs this server can resume it."
 	emailNotHosted     = "Email is not on for this website, so nothing was changed. Reload the page to see it as it is now. Whoever runs this server can turn email on."
 	emailDomainTaken   = "The mail server already has this domain, or another website uses that name, so email was not turned on. Check the other websites' domains on this server."
-	emailMailboxTaken  = "A mailbox with this name already exists, so nothing was made. Choose another name, or give that mailbox a new password."
+	emailMailboxTaken  = "A mailbox with this name already exists, so nothing was made. Choose another name, or use that mailbox."
 	emailNoMailbox     = "There is no mailbox with this name, so nothing was changed. It may have been deleted. Reload the page to see the mailboxes as they are now."
 	emailMailboxLimit  = "This website has the most mailboxes it may have (100), so nothing was made. Delete one you no longer need, then try again."
+	emailNameForwards  = "A forwarder with this name already exists, so nothing was made. Choose another name, or change or delete that forwarder."
+	emailNoForwarder   = "There is no forwarder with this name, so nothing was changed. It may have been deleted. Reload the page to see the forwarders as they are now."
+	emailForwarderMax  = "This website has the most forwarders it may have (50), so nothing was made. Delete one you no longer need, then try again."
+	emailForwardTo     = "One of the addresses is on a domain whose email is on this server, but no mailbox or forwarder has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."
+	emailForwardersOff = "The mail server on this server was set up before Sifruno had forwarders, so nothing was changed. Whoever runs this server can add them by updating Sifruno."
 	emailOverNew       = "With this size the mailboxes would add up to more than the website's email allowance, so nothing was made. Choose a smaller size, make another mailbox smaller, or ask whoever runs this server for a larger allowance."
 	emailOverSize      = "With this size the mailboxes would add up to more than the website's email allowance, so the size was not changed. Choose a smaller size, make another mailbox smaller, or ask whoever runs this server for a larger allowance."
 	emailOverAllowance = "The mailboxes' sizes add up to more than this allowance, so it was not changed. Make mailboxes smaller or delete one first, or choose a larger allowance."
@@ -161,6 +188,7 @@ const (
 	emailBadMailbox    = "The server refused the mailbox as written, so nothing was made. A name holds lowercase letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit; a password has 8 to 128 characters and does not begin with $ or {; a size is 50 MiB to 50 GiB."
 	emailBadPassword   = "The server refused the password, so it was not changed. A password has 8 to 128 characters that can be typed, and does not begin with $ or {."
 	emailBadSize       = "The server refused the size, so it was not changed. A mailbox's size is 50 MiB to 50 GiB."
+	emailBadForwarder  = "The server refused the forwarder as written, so nothing was saved. A name holds lowercase letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit. It passes mail to 1 to 10 whole addresses, such as name@example.com, written without accents, and never to itself."
 	emailRefused       = "The server refused the request as it was sent, so nothing was changed. Reload the page, then try again. If it happens again, the panel and the server may be different versions."
 	emailNoAnswer      = "The mail server did not answer, so this website's email is not shown. Try again in a minute. If it keeps failing, whoever runs this server can check it."
 	// As with DNS, no answer or a failed one may follow a change that was made.
@@ -182,13 +210,14 @@ const (
 
 // What an admin can do about it, under Technical details.
 const (
-	emailOffStep      = "to host email here, run install.sh again on the server, as root, with --email --mail-host NAME"
-	emailNoAnswerStep = "if it happens again, check the stalwart and sifruno-broker services on the server"
+	emailOffStep        = "to host email here, run install.sh again on the server, as root, with --email --mail-host NAME"
+	emailForwardersStep = "to add forwarders, run install.sh again on the server, as root; mailboxes, mail and passwords stay as they are"
+	emailNoAnswerStep   = "if it happens again, check the stalwart and sifruno-broker services on the server"
 )
 
 var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|dns)$`)
+var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns)$`)
 
 // allowedEmailMutation is one of the email POSTs.
 func allowedEmailMutation(r *http.Request) bool {
@@ -225,7 +254,9 @@ func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields = append(fields, text("name"), text("password"))
 	case "mailboxes/quota":
 		fields = append(fields, text("name"), whole("quota_mb"))
-	case "mailboxes/delete":
+	case "forwarders", "forwarders/change":
+		fields = append(fields, text("name"), wizardField{name: "to", texts: true})
+	case "mailboxes/delete", "forwarders/delete", "catch-all":
 		fields = append(fields, text("name"))
 	case "dns":
 		fields = append(fields, whole("expected_serial"))
@@ -556,6 +587,16 @@ func websiteEmailError(err error, over, invalid string) error {
 		return huma.Error409Conflict(emailDomainTaken, technical)
 	case errors.Is(err, hostaccounts.ErrMailboxTaken):
 		return huma.Error409Conflict(emailMailboxTaken, technical)
+	case errors.Is(err, hostaccounts.ErrForwarderTaken):
+		return huma.Error409Conflict(emailNameForwards, technical)
+	case errors.Is(err, hostaccounts.ErrForwarderNotFound):
+		return huma.Error409Conflict(emailNoForwarder, technical)
+	case errors.Is(err, hostaccounts.ErrForwarderLimit):
+		return huma.Error409Conflict(emailForwarderMax, technical)
+	case errors.Is(err, hostaccounts.ErrForwardersOff):
+		return huma.Error409Conflict(emailForwardersOff, errors.New(err.Error()+"; "+emailForwardersStep))
+	case errors.Is(err, hostaccounts.ErrForwardTo):
+		return huma.Error422UnprocessableEntity(emailForwardTo, technical)
 	case errors.Is(err, hostaccounts.ErrMailboxNotFound):
 		return huma.Error409Conflict(emailNoMailbox, technical)
 	case errors.Is(err, hostaccounts.ErrMailboxLimit):
@@ -657,6 +698,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 		body := WebsiteEmail{
 			AccountID: account.ID, Revision: account.Revision, Live: account.State == "active", Available: e.Available, Domain: e.Domain, Hosted: e.Hosted,
 			MailHost: e.MailHost, AllowanceMB: e.AllowanceMB, Mailboxes: append([]hostaccounts.Mailbox{}, e.Mailboxes...),
+			Forwarders: append([]hostaccounts.Forwarder{}, e.Forwarders...), CatchAll: e.CatchAll, ForwardersOff: e.ForwardersOff,
 			Records: []WebsiteEmailRecord{}, DNS: WebsiteEmailDNS{State: "elsewhere"}, Recent: append([]hostaccounts.EmailEvent{}, e.Recent...),
 		}
 		if body.Domain == "" {
@@ -686,7 +728,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 
 	huma.Register(a, huma.Operation{OperationID: "get-website-email", Method: http.MethodGet, Path: emailRoute, SkipValidateParams: true,
 		Summary:     "Read a website's email",
-		Description: "Whether email is on for the website's domain, its mailboxes and allowance, the DNS records its mail needs and how the zone on this server stands to them. available is false when the server does not host email.",
+		Description: "Whether email is on for the website's domain, its mailboxes and allowance, its forwarders and catch-all, the DNS records its mail needs and how the zone on this server stands to them. available is false when the server does not host email.",
 	}, func(ctx context.Context, in *websiteInput) (*websiteEmailOutput, error) {
 		account, service, err := emailSite(ctx, in.AccountID, 0, false)
 		if err != nil {
@@ -752,7 +794,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 			})
 		})
 	huma.Register(a, mutation("disable-website-email", "/disable", "Turn email off for a website",
-		"Removes the mail domain with every mailbox and message in it. domain must be the website's own domain. Allowed while the website is suspended, so that it can be deleted."),
+		"Removes the mail domain with every mailbox, message and forwarder in it. domain must be the website's own domain. Allowed while the website is suspended, so that it can be deleted."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailDisableBody]) (*websiteEmailOutput, error) {
 			b := in.Body
 			account, _, err := emailSite(ctx, in.AccountID, b.ExpectedRevision, true)
@@ -789,11 +831,41 @@ func registerWebsiteEmail(a huma.API, o Options) {
 				return s.SetMailboxQuota(ctx, account.ID, hostaccounts.MailboxQuotaInput{ExpectedRevision: account.Revision, Name: b.Name, QuotaMB: b.QuotaMB}, siteActor(ctx))
 			})
 		})
-	huma.Register(a, mutation("delete-website-mailbox", "/mailboxes/delete", "Delete a mailbox", "Removes the mailbox and every message in it."+limited),
+	huma.Register(a, mutation("delete-website-mailbox", "/mailboxes/delete", "Delete a mailbox", "Removes the mailbox and every message in it. Its address goes out of the website's forwarders first, a forwarder left with no address is deleted, and a catch-all that leads to the mailbox is turned off."+limited),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteMailboxDeleteBody]) (*websiteEmailOutput, error) {
 			b := in.Body
 			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
 				return s.DeleteMailbox(ctx, account.ID, hostaccounts.DeleteMailboxInput{ExpectedRevision: account.Revision, Name: b.Name}, siteActor(ctx))
+			})
+		})
+
+	forwarder := func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderBody], isNew bool) (*websiteEmailOutput, error) {
+		b := in.Body
+		return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailBadForwarder, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+			return s.SetForwarder(ctx, account.ID, hostaccounts.ForwarderInput{ExpectedRevision: account.Revision, Name: b.Name, New: isNew, To: b.To}, siteActor(ctx))
+		})
+	}
+	const forwarderTo = " An address of a domain whose email is on this server must be a mailbox or a forwarder there."
+	huma.Register(a, mutation("create-website-forwarder", "/forwarders", "Make a forwarder", "Makes an address of the website's domain that has no mailbox and passes its mail to 1 to 10 others. A website has at most 50. 409 when a mailbox or a forwarder has the name."+forwarderTo+limited),
+		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderBody]) (*websiteEmailOutput, error) {
+			return forwarder(ctx, in, true)
+		})
+	huma.Register(a, mutation("change-website-forwarder", "/forwarders/change", "Change where a forwarder's mail goes", "to replaces all the addresses it had."+forwarderTo+limited),
+		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderBody]) (*websiteEmailOutput, error) {
+			return forwarder(ctx, in, false)
+		})
+	huma.Register(a, mutation("delete-website-forwarder", "/forwarders/delete", "Delete a forwarder", "Mail to its address is refused from then on, or goes to the catch-all. Its address goes out of the website's other forwarders, and one left with no address is deleted too."+limited),
+		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderDeleteBody]) (*websiteEmailOutput, error) {
+			b := in.Body
+			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+				return s.DeleteForwarder(ctx, account.ID, hostaccounts.DeleteForwarderInput{ExpectedRevision: account.Revision, Name: b.Name}, siteActor(ctx))
+			})
+		})
+	huma.Register(a, mutation("set-website-catch-all", "/catch-all", "Choose the mailbox for addresses that do not exist", "The mailbox gets all mail for addresses of the domain that are neither a mailbox nor a forwarder. An empty name turns that off, and such mail is refused."+limited),
+		func(ctx context.Context, in *websiteEmailInput[WebsiteCatchAllBody]) (*websiteEmailOutput, error) {
+			b := in.Body
+			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+				return s.SetCatchAll(ctx, account.ID, hostaccounts.CatchAllInput{ExpectedRevision: account.Revision, Name: b.Name}, siteActor(ctx))
 			})
 		})
 

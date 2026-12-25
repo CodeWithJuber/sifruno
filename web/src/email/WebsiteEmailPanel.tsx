@@ -15,7 +15,7 @@ import { useShell } from "@/shell/context";
 import { Outcome } from "@/WebsitesPage";
 import { useAnnouncer, useChange, useHostName } from "@/websites/state";
 import { AllowanceDialog, CatchAllDialog, DeleteForwarderDialog, DeleteMailboxDialog, DisableDialog, ForwarderDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
-import { CatchAll, Forwarders } from "./forwarders";
+import { CatchAll, Forwarders, MissingAddresses } from "./forwarders";
 import { panel, sizeOf } from "./parts";
 import { MailRecords } from "./records";
 
@@ -36,10 +36,13 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
   const { text: announcement, announcer } = useAnnouncer();
   const change = useChange<Change>(announcer);
   const [open, setOpen] = useState<Open>();
+  // What the person saw when the dialog opened. After a refusal the page is
+  // read again behind it, and a second press must not pass for a look at that.
+  const [seen, setSeen] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = Boolean(change.busy);
   const allows = (action: string) => viewer.can(route(action));
-  const show = (next: Open) => { change.reset(); setOpen(next); };
+  const show = (next: Open) => { change.reset(); setSeen(email.version); setOpen(next); };
   const close = () => setOpen(undefined);
   const apply = (name: Change, failed: string, work: () => Promise<WebsiteEmail>, done: string) =>
     change.run(name, failed, work, (next) => { replace(next); return done; }).then((ok) => {
@@ -51,14 +54,20 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     });
   const admin = allows("enable") || allows("disable");
   const off = !email.hosted;
+  // A suspended website's forwarders and catch-all go on, and the host may
+  // stop them without resuming it.
+  const removes = email.live || view === "admin";
   const given = givenMb(email.mailboxes);
 
   return <div className="flex min-w-0 flex-col gap-4" data-testid="website-email" data-hosted={String(email.hosted)} data-live={String(email.live)}>
     <div aria-live="polite" className="sr-only">{announcement}</div>
     {!email.live && <Alert variant="warning" data-testid="email-not-live">
       <AlertTitle>This website is suspended or not set up yet</AlertTitle>
-      <AlertDescription>Its email and DNS records can be read here but not changed. While a website is suspended, its mailboxes cannot sign in or send; mail for them is still received and kept, and forwarders still pass their mail on.{view === "customer" ? ` Ask ${hostName ?? "your host"} to resume it.` : " Resume it on the website's page to change its email."}</AlertDescription>
+      <AlertDescription>While a website is suspended, its mailboxes cannot sign in or send. Mail for them is still received and kept, and its forwarders and catch-all go on.{view === "customer"
+        ? ` Its email and DNS records can be read here but not changed. Ask ${hostName ?? "your host"} to resume it.`
+        : ` ${off ? "" : "You can delete a forwarder or turn the catch-all off here. "}Resume the website on its page to change anything else.`}</AlertDescription>
     </Alert>}
+    <MissingAddresses email={email} />
     {change.notice && !busy && <Outcome text={change.notice} testId="email-notice" />}
 
     <section id="email-mailboxes" aria-labelledby="email-mailboxes-heading" className={panel}>
@@ -111,9 +120,9 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
       </>}
     </section>
 
-    {!off && <Forwarders email={email} busy={busy} host={view === "customer" ? hostName ?? "your host" : undefined} allows={allows}
+    {!off && <Forwarders email={email} busy={busy} host={view === "customer" ? hostName ?? "your host" : undefined} removes={removes} allows={allows}
       onNew={() => show({ kind: "forward" })} onChange={(forwarder) => show({ kind: "forward-change", forwarder })} onDelete={(forwarder) => show({ kind: "forward-delete", forwarder })} />}
-    {!off && <CatchAll email={email} busy={busy} allows={allows} onOpen={() => show({ kind: "catch-all" })} />}
+    {!off && <CatchAll email={email} busy={busy} removes={removes} allows={allows} onOpen={() => show({ kind: "catch-all" })} />}
 
     {!off && <section id="email-setup" aria-labelledby="email-setup-heading" className={panel} data-testid="email-setup">
       <h2 id="email-setup-heading">Set up your mail program</h2>
@@ -174,15 +183,15 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     {open?.kind === "quota" && <SizeDialog email={email} mailbox={open.mailbox} busy={change.busy === "quota"} problem={change.failed("quota")} onClose={close}
       onSave={(quotaMb) => void apply("quota", "The size was not changed.", () => setMailboxQuota(email, open.mailbox.name, quotaMb), `Changed the size of ${address(open.mailbox.name, email.domain)}.`)} />}
     {open?.kind === "delete" && <DeleteMailboxDialog email={email} mailbox={open.mailbox} busy={change.busy === "delete"} problem={change.failed("delete")} onClose={close}
-      onDelete={() => void apply("delete", "The mailbox was not deleted.", () => deleteMailbox(email, open.mailbox.name), `Deleted ${address(open.mailbox.name, email.domain)}.`)} />}
+      onDelete={() => void apply("delete", "The mailbox was not deleted.", () => deleteMailbox({ ...email, version: seen }, open.mailbox.name), `Deleted ${address(open.mailbox.name, email.domain)}.`)} />}
     {open?.kind === "forward" && <ForwarderDialog email={email} busy={change.busy === "forward"} problem={change.failed("forward")} onClose={close}
       onSave={(name, to) => void apply("forward", "The forwarder was not made.", () => createForwarder(email, name, to), `Made the forwarder ${address(name, email.domain)}.`)} />}
     {open?.kind === "forward-change" && <ForwarderDialog email={email} forwarder={open.forwarder} busy={change.busy === "forward-change"} problem={change.failed("forward-change")} onClose={close}
-      onSave={(name, to) => void apply("forward-change", "The forwarder was not changed.", () => changeForwarder(email, name, to), `Changed where ${address(name, email.domain)} passes mail on to.`)} />}
+      onSave={(name, to) => void apply("forward-change", "The forwarder was not changed.", () => changeForwarder({ ...email, version: seen }, name, to), `Changed where ${address(name, email.domain)} passes mail on to.`)} />}
     {open?.kind === "forward-delete" && <DeleteForwarderDialog email={email} forwarder={open.forwarder} busy={change.busy === "forward-delete"} problem={change.failed("forward-delete")} onClose={close}
-      onDelete={() => void apply("forward-delete", "The forwarder was not deleted.", () => deleteForwarder(email, open.forwarder.name), `Deleted the forwarder ${address(open.forwarder.name, email.domain)}.`)} />}
+      onDelete={() => void apply("forward-delete", "The forwarder was not deleted.", () => deleteForwarder({ ...email, version: seen }, open.forwarder.name), `Deleted the forwarder ${address(open.forwarder.name, email.domain)}.`)} />}
     {open?.kind === "catch-all" && <CatchAllDialog email={email} busy={change.busy === "catch-all"} problem={change.failed("catch-all")} onClose={close}
-      onSave={(name) => void apply("catch-all", "The catch-all was not changed.", () => setCatchAll(email, name), name ? `Mail for addresses that do not exist now goes to ${address(name, email.domain)}.` : "Mail for addresses that do not exist is now refused.")} />}
+      onSave={(name) => void apply("catch-all", "The catch-all was not changed.", () => setCatchAll({ ...email, version: seen }, name), name ? `Mail for addresses that do not exist now goes to ${address(name, email.domain)}.` : "Mail for addresses that do not exist is now refused.")} />}
     {open?.kind === "allowance" && <AllowanceDialog email={email} busy={change.busy === "allowance" || change.busy === "enable"} problem={change.failed("allowance") ?? change.failed("enable")} onClose={close}
       onSave={(mb) => void (email.hosted
         ? apply("allowance", "The allowance was not changed.", () => setAllowance(email, mb), "Changed the allowance.")

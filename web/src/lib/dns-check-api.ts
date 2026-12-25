@@ -1,5 +1,5 @@
 import { parsePointTo, validAddress } from "./dns-help";
-import type { CheckedName, CheckProblem, CheckState, PointTo } from "./dns-help";
+import type { CheckedName, CheckedNameServers, CheckProblem, CheckState, PointTo } from "./dns-help";
 
 // Client for "Check now" on a website's Main domain card (Domains and SSL):
 // GET /api/v1/websites/sites/{account_id}/dns-check, which asks DNS, from
@@ -15,9 +15,13 @@ export interface DnsCheck {
   // The address the answers were compared with: this server's public one.
   point_to: PointTo;
   names: CheckedName[];
+  // The domain's name servers against the hosted zone's own; only while this
+  // server hosts the domain's zone and could read it.
+  name_servers?: CheckedNameServers;
 }
 
-// The server lists at most this many addresses for a name.
+// The server lists at most this many addresses for a name, and name servers
+// for a domain.
 export const maxAddresses = 16;
 // The server answers within a few seconds (its lookups stop after 4); this
 // leaves room for a slow network.
@@ -38,6 +42,9 @@ function validName(s: string): boolean {
   return labels.length >= 2 && labels.every((l) => l.length > 0 && l.length <= 63 && /^[a-z0-9-]+$/.test(l) && !l.startsWith("-") && !l.endsWith("-"));
 }
 
+// A name server as DNS gives it: any host name, underscores included.
+const validHost = (s: string): boolean => s.length <= 253 && /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(s);
+
 const states: readonly CheckState[] = ["points_here", "partly_here", "points_elsewhere", "no_record", "not_checked"];
 const problems: readonly CheckProblem[] = ["timeout", "failed"];
 
@@ -49,8 +56,8 @@ function serverText(v: unknown, limit = 600): string {
 
 // One name's answer, or undefined when its parts do not agree with its
 // state. ours is the address the server compared with.
-export function parseCheckedName(v: unknown, ours: string): CheckedName | undefined {
-  if (!object(v) || !text(v.name) || !validName(v.name) || !states.includes(v.state as CheckState)) return undefined;
+export function parseCheckedName(v: unknown, ours: string, nameOk = validName): CheckedName | undefined {
+  if (!object(v) || !text(v.name) || !nameOk(v.name) || !states.includes(v.state as CheckState)) return undefined;
   const state = v.state as CheckState;
   const list = v.addresses;
   if (!Array.isArray(list) || list.length > maxAddresses || !list.every((a) => text(a) && validAddress(a)) || new Set(list).size !== list.length) return undefined;
@@ -72,6 +79,39 @@ export function parseCheckedName(v: unknown, ours: string): CheckedName | undefi
   return { name: v.name, state, addresses };
 }
 
+const hostList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= maxAddresses && v.every((s) => text(s) && validHost(s)) && new Set(v).size === v.length;
+
+// The name servers' part, or undefined when its parts do not agree.
+export function parseNameServers(v: unknown, ours: string): CheckedNameServers | undefined {
+  if (!object(v) || !states.includes(v.state as CheckState) || !hostList(v.expected) || !hostList(v.found) || v.expected.length === 0 || !Array.isArray(v.addresses)) return undefined;
+  const state = v.state as CheckState;
+  const { expected, found } = v;
+  const addresses: CheckedName[] = [];
+  for (const item of v.addresses) {
+    const name = parseCheckedName(item, ours, validHost);
+    if (!name || name.name !== expected[addresses.length]) return undefined;
+    addresses.push(name);
+  }
+  // One for each expected name server, or none at all.
+  if (addresses.length !== 0 && addresses.length !== expected.length) return undefined;
+  const answer = { state, expected: [...expected], found: [...found], addresses };
+  if (state === "not_checked") {
+    if (!problems.includes(v.problem as CheckProblem) || !text(v.technical)) return undefined;
+    return { ...answer, problem: v.problem as CheckProblem, technical: serverText(v.technical) };
+  }
+  if (v.problem !== undefined || v.technical !== undefined) return undefined;
+  const known = found.filter((name) => expected.includes(name)).length;
+  const same = known === expected.length && known === found.length;
+  switch (state) {
+    case "points_here": if (!same) return undefined; break;
+    // None of the zone's is "partly" only in a list the server cut short.
+    case "partly_here": if (same || found.length === 0 || (known === 0 && found.length < maxAddresses)) return undefined; break;
+    case "points_elsewhere": if (found.length === 0 || known > 0) return undefined; break;
+    case "no_record": if (found.length !== 0) return undefined; break;
+  }
+  return answer;
+}
+
 export function parseDnsCheck(v: unknown): DnsCheck | undefined {
   if (!object(v) || !text(v.checked_at) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v.checked_at) || Number.isNaN(new Date(v.checked_at).getTime())) return undefined;
   const pointTo = parsePointTo(v.point_to);
@@ -82,7 +122,9 @@ export function parseDnsCheck(v: unknown): DnsCheck | undefined {
     if (!name || names.some((n) => n.name === name.name)) return undefined;
     names.push(name);
   }
-  return { checked_at: v.checked_at, point_to: pointTo, names };
+  if (v.name_servers === undefined) return { checked_at: v.checked_at, point_to: pointTo, names };
+  const servers = parseNameServers(v.name_servers, pointTo.address);
+  return servers && { checked_at: v.checked_at, point_to: pointTo, names, name_servers: servers };
 }
 
 // ---- Errors -------------------------------------------------------------------

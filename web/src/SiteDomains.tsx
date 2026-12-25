@@ -403,7 +403,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
 
     {/* A hosting account that needs a check has no zone to read; the alert
         above tells a customer so. */}
-    {canZone && !(viewer.restricted && site.state === "recovery_required") && <DnsZoneSection accountId={site.account_id} live={live} />}
+    {canZone && !(viewer.restricted && site.state === "recovery_required") && <DnsZoneSection accountId={site.account_id} live={live} canCheck={offersCheck(site, canCheckDns)} />}
 
     <AddDomainDialog site={site} open={adding === "domain"} onOpenChange={(next) => setAdding(next ? "domain" : undefined)} busy={d.busy === "add-domain"} problem={d.failed("add-domain")} announcer={d.announcer}
       onAdd={(name) => void d.addAlias(name).then(finish(domainsHeading.current))} />

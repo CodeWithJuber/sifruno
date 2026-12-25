@@ -832,6 +832,74 @@ test("check now: the words follow the glossary and keep the server's parts under
   }
 });
 
+// The same check's answer for a zone hosted here: does the domain use the
+// zone's own name servers, and do those lead to this server.
+const nsHere = (name) => ({ name, state: "points_here", addresses: ["203.0.113.10"] });
+const zoneNs = { state: "points_here", expected: ["ns1.host.test", "ns2.host.test"], found: ["ns1.host.test", "ns2.host.test"], addresses: [nsHere("ns1.host.test"), nsHere("ns2.host.test")] };
+const nsStates = [
+  zoneNs,
+  { ...zoneNs, state: "partly_here", found: ["ns1.host.test"] },
+  { ...zoneNs, state: "partly_here", found: ["ns1.host.test", "ns1.old.example"] },
+  { ...zoneNs, state: "points_elsewhere", found: ["ns1.old.example"] },
+  { ...zoneNs, state: "no_record", found: [] },
+  { ...zoneNs, state: "not_checked", found: [], problem: "timeout", technical: "NS record: lookup example.com. on 192.0.2.53:53: i/o timeout" },
+  { ...zoneNs, state: "not_checked", found: [], problem: "failed", technical: "NS record: lookup example.com.: server misbehaving" },
+];
+const nsAstray = [
+  { name: "ns1.host.test", state: "no_record", addresses: [] },
+  { name: "ns1.host.test", state: "points_elsewhere", addresses: ["198.51.100.7"] },
+  { name: "ns1.host.test", state: "partly_here", addresses: ["198.51.100.7", "203.0.113.10"] },
+  { name: "ns1.host.test", state: "not_checked", addresses: [], problem: "timeout", technical: "A record: lookup ns1.host.test.: i/o timeout" },
+];
+
+test("name servers: each state says what DNS gives, why it matters and what to set at the registrar", () => {
+  const result = (servers, admin = true) => dns.nameServersResult(servers, "example.com", ours, admin, "HostLelo");
+  assert.deepEqual(nsStates.map((s) => result(s).label), ["The domain uses these name servers", "The domain does not use all of these name servers", "The domain uses other name servers too", "The domain uses other name servers", "No name servers found", "Could not be checked", "Could not be checked"]);
+  assert.deepEqual(nsStates.map((s) => result(s).tone), ["success", "warning", "warning", "warning", "warning", "neutral", "neutral"]);
+  for (const s of nsStates) {
+    const r = result(s);
+    // Only the right answer needs no step, and only a wrong one lists names.
+    assert.equal(r.why === "" && r.next === "", s.state === "points_here", r.label);
+    assert.deepEqual(r.found, ["partly_here", "points_elsewhere"].includes(s.state) ? s.found : [], r.label);
+    assert.equal(r.technical, s.technical);
+    assert.equal(r.astray.length, 0);
+  }
+  // Changing the registrar without the mail records would lose email.
+  assert.match(result(nsStates[3]).next, /email \(MX\)[^]*Then set the name servers above/);
+});
+
+test("name servers: one that does not lead to this server is named, with who can fix it", () => {
+  const astray = (name, admin, domain = "example.com") => dns.nameServersResult({ ...zoneNs, addresses: [name, nsHere("ns2.host.test")] }, domain, ours, admin, "HostLelo").astray[0];
+  assert.deepEqual(nsAstray.map((n) => dns.plain(astray(n, true).what)), [
+    "ns1.host.test has no address in DNS yet, so it cannot answer for the domain.",
+    "ns1.host.test leads to 198.51.100.7, not to this server.",
+    "ns1.host.test leads to this server and to another address (198.51.100.7), so some visitors get no answer from this zone.",
+    "The address of ns1.host.test could not be checked.",
+  ]);
+  assert.equal(astray(nsAstray[1], true).next, "Set its A record to 203.0.113.10 where the DNS of its own domain is managed.");
+  assert.equal(astray(nsAstray[1], false).next, "Contact HostLelo (your host), and tell them which name server it is.");
+  // Inside the domain itself, the registrar holds its address.
+  for (const admin of [true, false]) assert.match(astray(nsAstray[0], admin, "host.test").next, /^At the domain's registrar, give 203\.0\.113\.10 as this name server's address\./);
+  assert.equal(astray(nsAstray[3], false).technical, nsAstray[3].technical);
+  const r = dns.nameServersResult({ ...zoneNs, addresses: [nsAstray[1], nsHere("ns2.host.test")] }, "example.com", ours, true);
+  assert.equal(dns.nameServersSummary(r), "Checked just now from this server. The domain uses these name servers. ns1.host.test leads to 198.51.100.7, not to this server.");
+});
+
+test("name servers: the page says whose view it is and that it can be old, and no words send a customer to the server", () => {
+  assert.equal(dns.nameServersTiming, "This is what DNS tells this server. After a change at the registrar, it can keep telling the older answer for up to two days.");
+  const sentences = [dns.nameServersCheckLabel, dns.nameServersCheckIntro, dns.nameServersTiming, dns.nameServersNotRead, dns.nameServersChanged];
+  for (const s of nsStates) for (const name of [nsHere("ns1.host.test"), ...nsAstray]) for (const domain of ["example.com", "host.test"]) {
+    const r = dns.nameServersResult({ ...s, addresses: [name, nsHere("ns2.host.test")] }, domain, ours, false, "HostLelo");
+    sentences.push(r.label, r.why, r.next, ...r.astray.flatMap((a) => [dns.plain(a.what), a.next]));
+  }
+  for (const text of sentences) assert.doesNotMatch(text, /\bsites?\b|whoever runs this server|resolver|resolv\.conf|nxdomain|servfail|\bbroker\b|install\.sh|--dns/i, text);
+  const box = read("../websites/DnsZoneSection.tsx");
+  assert.match(box, /checkedWhen\(formatDateTime\(dns\.check\.checked_at, "auto"\)\)\} \{nameServersTiming\}/);
+  // Shown only while the zone is hosted here, and only on a press.
+  assert.match(box, /\{zone\.hosted && <>\s*<Nameservers /);
+  assert.match(box, /onClick=\{\(\) => void dns\.run\(\)\}/);
+});
+
 test("an address as the server writes one", () => {
   for (const good of ["203.0.113.10", "198.51.100.7", "2001:db8::10", "2001:db8:0:1::99", "::1"]) assert.equal(dns.validAddress(good), true, good);
   for (const bad of ["", "203.0.113", "203.0.113.256", "2001:DB8::10", "fe80::1%eth0", "2001:db8:::1", "example.com", "1234"]) assert.equal(dns.validAddress(bad), false, bad);

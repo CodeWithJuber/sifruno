@@ -162,6 +162,9 @@ const (
 	oldWebsiteGone    = "That backup was not found among the old websites' backups, so nothing was restored. The weekly clean-up may have removed it, or its website is on this server now and has it on its own Backups tab. Reload the page to see the backups there are now."
 	backupStorageWait = 5 * time.Minute // the broker allows three for opening or making a repository
 	backupListWait    = 2 * time.Minute
+	// An answer that waits for the storage's list also reads the websites,
+	// before it or after it.
+	backupListAnswerWait = backupListWait + time.Minute
 )
 
 // What the Backup storage page's password routes answer.
@@ -222,14 +225,24 @@ func prepareBackupJSON(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // backupWait is how long a backup POST's answer may take: saving or opening
-// the storage waits for the broker to open or make the repository, and an
-// old website's restore for the list of the storage's backups.
+// the storage waits for the broker to open or make the repository, and a
+// restore for the list of the storage's backups.
 func backupWait(r *http.Request) time.Duration {
-	switch r.URL.Path {
-	case "/api/v1/websites/backup-storage", "/api/v1/websites/backup-storage/open", "/api/v1/websites/backup-storage/old-websites/restore":
+	switch path := r.URL.Path; {
+	case path == "/api/v1/websites/backup-storage", path == "/api/v1/websites/backup-storage/open":
 		return backupStorageWait
+	case strings.HasSuffix(path, "/restore"):
+		return backupListAnswerWait
 	}
 	return 60 * time.Second
+}
+
+var websiteBackupsPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/backups$`)
+
+// isBackupListRead is a GET that waits for the list of the storage's
+// backups, longer than a page's usual minute.
+func isBackupListRead(r *http.Request) bool {
+	return r.Method == http.MethodGet && (r.URL.Path == "/api/v1/websites/backup-storage/old-websites" || websiteBackupsPath.MatchString(r.URL.Path))
 }
 
 // registerSiteBackups adds the Backup storage page and a site's Backups

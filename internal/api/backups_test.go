@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -401,6 +402,49 @@ func TestBackupsNotSetUp(t *testing.T) {
 // readers see, and the step, the admin's step and the account service's
 // words in snapshots_error_technical, which the panel shows under Technical
 // details. A list that works sends no technical part.
+// deadlineRecorder keeps the last deadline an answer was given.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	until time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(until time.Time) error {
+	w.until = until
+	return nil
+}
+
+// An answer that waits for the storage's list may be written for longer
+// than the list may take: a slow storage's answer must not be cut off.
+func TestBackupListsOutliveTheStorage(t *testing.T) {
+	f, _, _, site := backupsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	const storage = "/api/v1/websites/backup-storage"
+	for _, c := range []struct {
+		method, path string
+		slow         bool
+	}{
+		{"GET", storage + "/old-websites", true},
+		{"GET", sitePath(site, "backups"), true},
+		{"POST", storage + "/old-websites/restore", true},
+		{"POST", sitePath(site, "backups/restore"), true},
+		{"GET", storage, false},
+		{"POST", sitePath(site, "backups/drill"), false},
+	} {
+		r := httptest.NewRequest(c.method, "http://127.0.0.1:8080"+c.path, strings.NewReader("{}"))
+		r.RemoteAddr = "127.0.0.1:14000"
+		r.Header.Set("Origin", "http://127.0.0.1:8080")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-CSRF-Token", csrf)
+		r.AddCookie(cookie)
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		from := time.Now()
+		f.handler.ServeHTTP(w, r)
+		if got := w.until.Sub(from); got < 50*time.Second || (got > backupListWait+30*time.Second) != c.slow {
+			t.Errorf("%s %s may be written for %v", c.method, c.path, got)
+		}
+	}
+}
+
 func TestSiteBackupsListFailureKeepsItsTechnicalPart(t *testing.T) {
 	f, b, _, site := backupsFixture(t)
 	cookie, _ := websiteSignIn(t, f)

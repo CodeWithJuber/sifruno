@@ -1202,15 +1202,18 @@ cert_proof() {
   cert_move "$RACE"
   check "the move succeeded" test "$state" = succeeded
   echo "  certificate step: $(ssl_step state): $(ssl_step message)"
-  check "the step says plainly that the expired certificate was not copied and https follows the DNS" bash -c "[ '$(ssl_step state)' = skipped ] && grep -q \"The old server's certificate was not copied. It expired on 2026-10-01. The site uses http on this server until $RACE_DOMAIN points here; then the panel gets it a certificate by itself.\" <<< \"\$1\"" _ "$(ssl_step message)"
+  check "the step says plainly that the expired certificate was not copied, what https does now and that the real one follows the DNS" bash -c "[ '$(ssl_step state)' = skipped ] && grep -q \"The old server's certificate was not copied. It expired on 2026-10-01. https works on this server with a temporary certificate that browsers warn about. The real one comes by itself after $RACE_DOMAIN points here.\" <<< \"\$1\"" _ "$(ssl_step message)"
   echo "  job record: certificate $(jm "['certificate']")"
   race_account="$(json "$WORK/job.json" "d['job']['result']['account_id']")"
   check "the copy answers over http" bash -c "curl -s -H 'Host: $RACE_DOMAIN' http://127.0.0.1/ | grep -q Race"
   race_fp="$(served "$RACE_DOMAIN" 127.0.0.1:443)"
   check "this server does not serve the expired certificate ($race_fp)" test "$race_fp" != "$(fingerprint_of "$CA/race.pem")"
+  check "it serves the listener's self-signed certificate for $RACE_DOMAIN before DNS changes" test -n "$race_fp" -a "$race_fp" = "$(fingerprint_of /etc/sifruno/tls/listener.crt)"
+  check "the copy answers over https, to a client that accepts that certificate" bash -c "curl -sk --resolve $RACE_DOMAIN:443:127.0.0.1 https://$RACE_DOMAIN/ | grep -q Race"
+  check "plain http is not sent to https" test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $RACE_DOMAIN" http://127.0.0.1/)" = 200
   check "the broker staged and installed nothing for it" test ! -e "/etc/sifruno/tls/u${race_account:0:31}/cert.pem" -a ! -e "/etc/sifruno/tls/u${race_account:0:31}/key.pem"
   echo "  the Domains tab's record: https $(site_https "$race_account")"
-  check "the website has no certificate yet" test "$(json "$WORK/answer.json" "d['https']['on']")" = False
+  check "the website has no certificate yet, only a temporary one" test "$(json "$WORK/answer.json" "d['https']['on']")" = False -a "$(json "$WORK/answer.json" "d['https'].get('temporary')")" = True
   check "the comparison ran over http, as before" test "$(jm "['verify']['ran']")" = True
   cert_ready
   check "the move is ready for cutover all the same" test "$(jm "['gate']")" = ready

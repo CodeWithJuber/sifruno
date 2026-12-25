@@ -53,7 +53,7 @@ func TestPHPSiteJobSucceeds(t *testing.T) {
 			t.Fatalf("step without times or message: %+v", s)
 		}
 	}
-	if !slices.Equal(titles, []string{"Create the hosting account", "Put the site live with PHP", "Turn on https", "Create the database", "Add a placeholder page"}) {
+	if !slices.Equal(titles, []string{"Create the hosting account", "Put the site live with PHP", "Turn on HTTPS", "Create the database", "Add a placeholder page"}) {
 		t.Fatalf("titles %q", titles)
 	}
 	if msg := done.Steps[3].Message; msg != "No database was asked for." {

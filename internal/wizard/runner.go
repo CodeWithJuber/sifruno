@@ -846,7 +846,7 @@ var stepWhat = map[string]string{
 	StepSource:      "The website on the old server cannot be moved as it is.",
 	StepPHP:         "The site's PHP version could not be installed.",
 	StepFiles:       "The website's files could not be copied.",
-	StepCron:        "The scheduled jobs could not be copied.",
+	StepCron:        "The cron jobs could not be copied.",
 }
 
 // what says what failed, for a migration's database step in its own words.

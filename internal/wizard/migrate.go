@@ -44,10 +44,10 @@ var migrationStepTitles = []stepTitle{
 	{StepWeb, "Put the site live with PHP"},
 	{StepFiles, "Copy the website's files"},
 	{StepDatabase, "Copy the databases"},
-	{StepCron, "Copy the scheduled jobs"},
+	{StepCron, "Copy the cron jobs"},
 	{StepSSL, "Copy the website's certificate"},
 	{StepVerify, "Compare the copy with the old site"},
-	{StepKey, "Remove the migration key from the old server"},
+	{StepKey, "Remove the move key from the old server"},
 }
 
 // Gate states. A migration's cutover gate is closed until verify is green
@@ -1024,7 +1024,7 @@ func (j *run) migrateCron(ctx context.Context) (string, *stepError) {
 	moved := j.job.Migration.Via == hostaccounts.ViaServer && j.serverCron()
 	jobs := j.migration.cronJobs
 	if len(jobs) == 0 {
-		j.skip(j.index(StepCron), "No scheduled jobs to copy.")
+		j.skip(j.index(StepCron), "No cron jobs to copy.")
 		return "", nil
 	}
 	res, err := j.migration.options.Broker.SetCron(ctx, j.accountID, hostaccounts.CronInput{Jobs: jobs, ExpectedRevision: j.revision, Reason: migrateReason}, j.actor)

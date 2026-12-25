@@ -1,15 +1,16 @@
 // The Email page's words: what this panel does for email today, where a
 // customer's email lives, what to check in DNS before pointing a website
-// here, and who to ask. Sifruno hosts no mailboxes yet, so the page only
-// explains; it has no control. One page for both roles: a customer (or an
+// here, and who to ask. These are the words of a server that hosts no email
+// (installed without --email), so the page only explains and has no control;
+// with email hosting, Email.tsx shows the website's mailboxes instead. One page for both roles: a customer (or an
 // admin viewing as one) reads the customer's view, an admin the host's side
 // of the same facts. Pure, so node tests check the words without a browser
 // (email-page.test.mjs, which also reads the code the facts rest on).
 //
 // Every sentence here is meant to be true of this version's code. Where a
 // sentence rests on the code, the comment above it names the place:
-// - no mail route or screen: customer-routes.json lists none, and pages.ts
-//   has no other email page; the WHM-compatible API's email calls
+// - hosting email: install.sh --email --mail-host NAME, without which the
+//   broker answers that email is off; the WHM-compatible API's email calls
 //   (internal/mailhost, wired in cmd/sifruno/main.go) are admin-only and
 //   write the panel's own files;
 // - no mail server: scripts/install/install.sh's PACKAGES has none; its
@@ -122,7 +123,7 @@ function customerPage(host: HostFacts): EmailPage {
     view: "customer",
     lead: {
       title: "This panel does not handle email",
-      text: "Your mailboxes and the mail in them stay where they are now: with your email provider, or with your old host. Moving your website here does not move them, but changing your domain's DNS can change where new email goes. Check it first, as below.",
+      text: "Your host can turn email hosting on for this server. Until then your mailboxes and the mail in them stay where they are now: with your email provider, or with your old host. Moving your website here does not move them, but changing your domain's DNS can change where new email goes. Check it first, as below.",
     },
     sections: [
       {
@@ -187,8 +188,8 @@ function adminPage(host: HostFacts): EmailPage {
   return {
     view: "admin",
     lead: {
-      title: "Sifruno does not host email",
-      text: "Your customers' mailboxes stay with their email provider or their old host. Moving a website here leaves them there, but pointing a domain here can send its new email to this server, which receives none.",
+      title: "This server does not host email",
+      text: "To host email here, run install.sh again on the server, as root, with --email --mail-host NAME. Until then your customers' mailboxes stay with their email provider or their old host. Moving a website here leaves them there, but pointing a domain here can send its new email to this server, which receives none.",
     },
     sections: [
       {
@@ -197,9 +198,9 @@ function adminPage(host: HostFacts): EmailPage {
         blocks: [
           { kind: "p", text: "The panel's screens do not create mailboxes, forwarders or webmail, and have no email settings.", testId: "email-no-mailboxes" },
           // main.go: the WHM API server with mailhost; customer-routes.json: /json-api/ adminOnly.
-          { kind: "p", text: "The older cPanel-compatible API (WHM API 1), for admins only, still answers its email calls and keeps what they create in the panel's own files. The installer sets up no mail server to use them, so a mailbox made that way receives no mail.", testId: "email-whm-api" },
+          { kind: "p", text: "The older cPanel-compatible API (WHM API 1), for admins only, still answers its email calls and keeps what they create in the panel's own files. Nothing connects them to a mail server, so a mailbox made that way receives no mail.", testId: "email-whm-api" },
           // install.sh: PACKAGES, firewall_wanted, step_firewall.
-          { kind: "p", text: "The installer sets up no mail server and opens no mail port. When firewalld runs and you did not choose --no-firewall, it opens HTTP and HTTPS, the panel's port when you gave a panel host name, and DNS (port 53) when you chose --dns; otherwise it opens nothing.", testId: "email-no-server" },
+          { kind: "p", text: "Without --email, the installer sets up no mail server and opens no mail port. When firewalld runs and you did not choose --no-firewall, it opens HTTP and HTTPS, the panel's port when you gave a panel host name, and DNS (port 53) when you chose --dns; otherwise it opens nothing.", testId: "email-no-server" },
           // No net/smtp in the Go code; internal/alerts sends to a webhook.
           { kind: "p", text: "The panel itself sends no email. Its alerts go to a webhook.", testId: "email-panel-sends-none" },
           { kind: "link", text: "Alerts in Settings", to: "/settings", hash: "alerts", testId: "email-link-alerts" },

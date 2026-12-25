@@ -1,19 +1,30 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Info } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { WebsiteEmailPanel } from "@/email/WebsiteEmailPanel";
 import { contactView, getHostContact, readRoute } from "@/lib/host-contact";
 import { emailPage, emailViewFor, hostFactsOf } from "@/lib/email-page";
 import type { ContactRead, EmailBlock } from "@/lib/email-page";
 import type { ContactView } from "@/lib/host-contact";
+import { getWebsiteEmail } from "@/lib/website-email-api";
+import type { WebsiteEmail } from "@/lib/website-email-api";
+import { listWebsites } from "@/lib/websites-api";
+import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import { HostContactLines } from "@/shell/HostContact";
+import { useRead } from "@/websites/state";
 
-// Email: what this panel does for email today and where a customer's email
-// lives. Sifruno hosts no mailboxes yet, so the page explains and offers no
-// control. A customer (or an admin viewing as one) reads the customer's
-// view; an admin the host's side. The words are lib/email-page.ts; this
-// file is layout.
+// Email. On a server that hosts it (install.sh --email): the chosen
+// website's mailboxes, mail program settings and DNS records
+// (email/WebsiteEmailPanel.tsx). On one that does not: the page that says
+// where a customer's email lives, in the customer's view or the host's side
+// of it; those words are lib/email-page.ts. This file picks between them.
 
 function Block({ block, contact }: { block: EmailBlock; contact: ContactView }) {
   switch (block.kind) {
@@ -56,12 +67,14 @@ function useContactRead(): ContactRead<ContactView> {
   return allowed ? own : { state: "failed" };
 }
 
-export function Email() {
+// The explaining page of a server that hosts no email.
+function Explaining() {
   const { viewer } = useShell();
   const read = useContactRead();
   const page = emailPage(emailViewFor(viewer.restricted), hostFactsOf(read));
   const contact = read.state === "read" ? read.view : {};
-  return <div className="flex max-w-3xl min-w-0 flex-col gap-8" data-testid="email-page" data-view={page.view}>
+  useHashScroll();
+  return <div className="flex min-w-0 flex-col gap-8" data-testid="email-explaining">
     <Alert variant="info" data-testid="email-lead">
       <Info aria-hidden="true" />
       <AlertTitle>{page.lead.title}</AlertTitle>
@@ -71,5 +84,62 @@ export function Email() {
       <h2 id={`${section.id}-heading`}>{section.heading}</h2>
       {section.blocks.map((block, i) => <Block key={i} block={block} contact={contact} />)}
     </section>)}
+  </div>;
+}
+
+// A link to one of the page's sections (/email#email-website) arrives before
+// the section does: go there once it is shown.
+function useHashScroll() {
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, []);
+}
+
+const loading = <div aria-busy="true" className="flex flex-col gap-3" data-testid="email-loading">
+  <span className="sr-only">Loading email…</span>
+  <Skeleton className="h-10 w-full max-w-xs" />
+  <Skeleton className="h-40 w-full" />
+</div>;
+
+// One website's email: read here, keyed by the website so that nothing of
+// one website is shown under another.
+function ForWebsite({ accountId }: { accountId: string }) {
+  const read = useRead<WebsiteEmail>("email", (signal) => getWebsiteEmail(accountId, { signal }), "This website's email could not be loaded.");
+  if (read.data && !read.data.available) return <Explaining />;
+  return <>
+    {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="email-problem" />}
+    {read.data ? <Managed email={read.data} replace={read.replace} /> : !read.problem && loading}
+  </>;
+}
+
+function Managed({ email, replace }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void }) {
+  useHashScroll();
+  return <WebsiteEmailPanel email={email} replace={replace} />;
+}
+
+export function Email({ site, onSite }: { site: string; onSite: (accountId: string) => void }) {
+  const { viewer } = useShell();
+  const sites = useRead<Website[]>(undefined, (signal) => listWebsites({ signal }), "Your websites could not be loaded.");
+  // A website whose delete is half done has no email to show.
+  const list = sites.data?.filter((w) => w.state !== "partly_deleted");
+  const chosen = list?.find((w) => w.account_id === site) ?? list?.[0];
+  return <div className="flex max-w-3xl min-w-0 flex-col gap-4" data-testid="email-page" data-view={emailViewFor(viewer.restricted)}>
+    {sites.problem && <ProblemAlert problem={sites.problem} onRetry={sites.retry} testId="email-sites-problem" />}
+    {!list && !sites.problem && loading}
+    {list && !chosen && <Empty className="border" data-testid="email-no-website">
+      <EmptyHeader>
+        <EmptyTitle>No website yet</EmptyTitle>
+        <EmptyDescription>Email belongs to a website's domain. {viewer.restricted ? "Once your host gives this login a website, its email is shown here." : "Make a website first; its email is then shown here."}</EmptyDescription>
+      </EmptyHeader>
+      {!viewer.restricted && <Link to="/websites/new" className="text-sm font-medium text-primary underline-offset-4 hover:underline">New website</Link>}
+    </Empty>}
+    {list && list.length > 1 && chosen && <Field className="max-w-sm">
+      <FieldLabel htmlFor="email-site">Website</FieldLabel>
+      <NativeSelect id="email-site" className="w-full" value={chosen.account_id} onChange={(e) => onSite(e.target.value)} data-testid="email-site">
+        {list.map((w) => <NativeSelectOption key={w.account_id} value={w.account_id}>{w.domain}</NativeSelectOption>)}
+      </NativeSelect>
+    </Field>}
+    {chosen && <ForWebsite key={chosen.account_id} accountId={chosen.account_id} />}
   </div>;
 }

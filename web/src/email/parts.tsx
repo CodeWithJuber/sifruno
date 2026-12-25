@@ -1,0 +1,58 @@
+import { useState } from "react";
+import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { CopyValue } from "@/components/dns-help";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { formatBytes } from "@/lib/format";
+import { generatePassword } from "@/lib/website-email-api";
+import type { SizeUnit } from "@/lib/website-email-api";
+
+// The pieces the Email page's sections and dialogs share.
+
+export const panel = "flex scroll-mt-20 flex-col gap-3 rounded-lg border border-border bg-card p-4 md:p-6";
+export const sizeOf = (mb: number) => formatBytes(mb * 1024 * 1024);
+
+// A password typed or generated, shown on request, with a Copy button: the
+// panel cannot show it again once it is set.
+export function PasswordField({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
+  const [shown, setShown] = useState(false);
+  return <Field data-invalid={error ? true : undefined}>
+    <FieldLabel htmlFor="mailbox-password">Password</FieldLabel>
+    <div className="flex gap-2">
+      <Input id="mailbox-password" type={shown ? "text" : "password"} dir="ltr" value={value} autoComplete="new-password" spellCheck={false} autoCapitalize="none" className="font-mono"
+        aria-describedby="mailbox-password-hint" aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.value)} data-testid="mailbox-password" />
+      <Button type="button" variant="outline" size="icon" className="shrink-0 pointer-coarse:size-11" aria-pressed={shown} onClick={() => setShown(!shown)} data-testid="show-password">
+        {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}<span className="sr-only">Show the password</span>
+      </Button>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => { onChange(generatePassword()); setShown(true); }} data-testid="generate-password">
+        <KeyRound aria-hidden="true" />Generate a password
+      </Button>
+    </div>
+    {shown && value && <CopyValue value={value} label="password" testId="password-value" />}
+    <FieldDescription id="mailbox-password-hint">At least 8 characters. Keep it somewhere safe: the panel does not show it again.</FieldDescription>
+    {error && <FieldError data-testid="mailbox-password-error">{error}</FieldError>}
+  </Field>;
+}
+
+// A size as a number and its unit.
+export function SizeField({ id, label, value, unit, onChange, hint, error }: {
+  id: string; label: string; value: string; unit: SizeUnit; onChange: (value: string, unit: SizeUnit) => void; hint?: string; error?: string;
+}) {
+  return <Field data-invalid={error ? true : undefined}>
+    <FieldLabel htmlFor={id}>{label}</FieldLabel>
+    <div className="flex gap-2">
+      <Input id={id} value={value} inputMode="decimal" autoComplete="off" className="w-28" aria-describedby={hint ? `${id}-hint` : undefined} aria-invalid={error ? true : undefined}
+        onChange={(e) => onChange(e.target.value, unit)} data-testid={id} />
+      <NativeSelect aria-label={`Unit of the ${label.toLowerCase()}`} value={unit} onChange={(e) => onChange(value, e.target.value as SizeUnit)} data-testid={`${id}-unit`}>
+        <NativeSelectOption value="MiB">MiB</NativeSelectOption>
+        <NativeSelectOption value="GiB">GiB</NativeSelectOption>
+      </NativeSelect>
+    </div>
+    {hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}
+    {error && <FieldError data-testid={`${id}-error`}>{error}</FieldError>}
+  </Field>;
+}

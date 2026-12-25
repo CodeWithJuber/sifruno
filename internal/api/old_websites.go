@@ -47,7 +47,7 @@ func registerOldWebsites(a huma.API, o Options, op func(id, method, path string,
 		defer cancel()
 		old, err := o.Backups.OldWebsites(list)
 		if err != nil {
-			return nil, backupError(err, "list", websiteRefused)
+			return nil, backupError(err, "old", websiteRefused)
 		}
 		targets, err := oldWebsiteTargets(ctx, o)
 		if err != nil {
@@ -79,7 +79,7 @@ func registerOldWebsites(a huma.API, o Options, op func(id, method, path string,
 		defer cancel()
 		old, err := o.Backups.OldWebsites(list)
 		if err != nil {
-			return nil, backupError(err, "restore", websiteRefused)
+			return nil, backupError(err, "old", websiteRefused)
 		}
 		// Only a backup in that list: the account service leaves out every
 		// website that is on this server, and refuses one that is itself.

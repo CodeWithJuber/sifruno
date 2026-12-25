@@ -110,6 +110,29 @@ func TestRestoreOldSaysWhatIsLeft(t *testing.T) {
 	}
 }
 
+// Neither opening old backups nor listing old websites is about one website
+// here, so no way either can fail speaks of one, least of all a deleted one.
+func TestExplainOldBackups(t *testing.T) {
+	errs := []error{hostaccounts.ErrInvalid, hostaccounts.ErrNotFound, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")}
+	for _, step := range []string{"target", "connect", "password", "repository", "snapshot", "in_use"} {
+		errs = append(errs, &hostaccounts.BackupError{Step: step, Detail: "Fatal: unable to open repository"})
+	}
+	for _, kind := range []string{"open", "old"} {
+		for _, err := range errs {
+			message, _, _ := Explain(err, kind)
+			if !strings.HasSuffix(message, ".") || strings.Contains(message, "site's") || strings.Contains(message, "The site") || strings.Contains(message, "deleted") {
+				t.Errorf("%s %v: %q", kind, err, message)
+			}
+		}
+		if message, _, detail := Explain(hostaccounts.ErrNotFound, kind); !strings.Contains(message, "It may be older than the panel: run the installer again, then try again.") || !strings.Contains(detail, hostaccounts.ErrNotFound.Error()) {
+			t.Errorf("%s from an older account service: %q %q", kind, message, detail)
+		}
+	}
+	if message, _, _ := Explain(&hostaccounts.BackupError{Step: "connect"}, "old"); !strings.Contains(message, "so the old websites cannot be listed. Check its address") {
+		t.Errorf("a list that failed: %q", message)
+	}
+}
+
 // Opening backups with a saved password explains itself in its own words:
 // the same step means something else when storage is set up anew.
 func TestExplainOpening(t *testing.T) {

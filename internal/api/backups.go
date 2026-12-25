@@ -518,7 +518,7 @@ func backupError(err error, kind, invalid string) error {
 		return huma.Error422UnprocessableEntity(message, technical...)
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict(message, technical...)
-	case errors.Is(err, hostaccounts.ErrNotFound):
+	case errors.Is(err, hostaccounts.ErrNotFound) && kind != "open" && kind != "old": // those: an older account service
 		return huma.Error404NotFound(message, technical...)
 	default:
 		return huma.Error503ServiceUnavailable(message, technical...)

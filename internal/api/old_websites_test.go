@@ -48,6 +48,7 @@ func TestOpenBackupStorageWithASavedPassword(t *testing.T) {
 		{&hostaccounts.BackupError{Step: "in_use", Detail: "Backup storage is already set up (sifbackup@backup.example.test:/srv/restic) with another password."}, 422, "already set up"},
 		{hostaccounts.ErrInvalid, 422, "43 characters"},
 		{hostaccounts.ErrConflict, 409, "was not changed"},
+		{hostaccounts.ErrNotFound, 503, "It may be older than the panel: run the installer again"},
 	} {
 		b.openErr = c.err
 		w := websiteRequest(f.handler, "POST", path, openBody(), cookie, csrf)
@@ -78,6 +79,14 @@ func TestOldWebsitesListAndRestore(t *testing.T) {
 	b.oldErr = &hostaccounts.BackupError{Step: "target", Detail: "no backup storage is set up"}
 	if w := websiteRequest(f.handler, "GET", list, nil, cookie, ""); w.Code != 422 || !strings.Contains(problemDetail(t, w), "Backup storage is not set up") {
 		t.Fatalf("without storage %d: %s", w.Code, w.Body)
+	}
+	// An account service from before old websites has no such request.
+	for method, path := range map[string]string{"GET": list, "POST": restore} {
+		b.oldErr, b.configured = hostaccounts.ErrNotFound, true
+		in := map[string]any{"old_account_id": strings.Repeat("9", 32), "snapshot": strings.Repeat("d", 64), "account_id": site.AccountID, "confirm_domain": site.Domain, "expected_revision": site.Revision}
+		if w := websiteRequest(f.handler, method, path, in, cookie, csrf); w.Code != 503 || !strings.HasPrefix(problemDetail(t, w), "The account service cannot list old websites") || !strings.Contains(problemDetail(t, w), "run the installer again") {
+			t.Fatalf("%s from an older account service %d: %s", method, w.Code, w.Body)
+		}
 	}
 	b.oldErr, b.configured = nil, true
 	old, snap := strings.Repeat("9", 32), strings.Repeat("d", 64)

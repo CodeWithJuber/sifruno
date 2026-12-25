@@ -17,8 +17,9 @@ func (e *registryError) Unwrap() error { return e.err }
 // Explain turns a failed backup, restore, drill or prune into a message that
 // says what happened, why and what to do next, with the step and the
 // broker's own words for "Technical details". kind is backup, restore,
-// drill, prune, list, open (opening backups made with a saved password), or
-// server (a copy of the server's own settings).
+// drill, prune, list, open (opening backups made with a saved password),
+// old (the storage's backups of websites that are not here), or server (a
+// copy of the server's own settings).
 // A list's message is the reason a website's Backups
 // tab shows to its customer as well as to an admin (ExplainList); that tab
 // shows a failed backup or restore in JobFailure's words, made from the
@@ -26,6 +27,14 @@ func (e *registryError) Unwrap() error { return e.err }
 func Explain(err error, kind string) (message, step, detail string) {
 	if kind == "list" {
 		return explainList(err)
+	}
+	if (kind == "open" || kind == "old") && errors.Is(err, hostaccounts.ErrNotFound) {
+		// Neither names a website: the account service has no such request.
+		what := "open old backups, so nothing changed"
+		if kind == "old" {
+			what = "list old websites, so none can be restored yet"
+		}
+		return "The account service cannot " + what + ". It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
 	}
 	var failed *hostaccounts.BackupError
 	var registry *registryError
@@ -286,7 +295,7 @@ func jobFailure(err error, kind string) (reason, details string) {
 }
 
 func stepMessage(step, detail, kind string) string {
-	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "server": "nothing was copied"}[kind]
+	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "old": "the old websites cannot be listed", "server": "nothing was copied"}[kind]
 	if done == "" {
 		done = "nothing changed"
 	}

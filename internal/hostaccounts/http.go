@@ -750,6 +750,33 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "GET" && r.URL.Path == "/v1/mail/certificate":
+			// The mail host's certificate (mail_certificate.go), without its key.
+			if r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			certificate, err := s.mailCertificate(ctx)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(certificate)
+		case r.Method == "POST" && r.URL.Path == "/v1/mail/certificate":
+			var in struct {
+				Input MailCertificateInput `json:"input"`
+				Actor string               `json:"actor"`
+			}
+			if decodeBodyWithin(w, r, &in, []string{"cert_pem", "key_pem"}, maxCertificateRequestBytes) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			result, err := s.setMailCertificate(ctx, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 		case r.Method == "GET" && r.URL.Path == "/v1/update":
 			if r.ContentLength != 0 {
 				writeError(w, ErrInvalid)

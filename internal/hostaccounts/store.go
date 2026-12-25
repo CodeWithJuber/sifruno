@@ -289,6 +289,9 @@ type store struct {
 	// hold until PowerDNS has made it.
 	dns   dnsSystem
 	dnsMu sync.Mutex
+	// mailTLS is the mail host's certificate (mail_certificate.go; nil system:
+	// off).
+	mailTLS mailTLSState
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool

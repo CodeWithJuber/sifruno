@@ -690,7 +690,7 @@ broker.
   pages under a name no new account gets, and the broker logs a
   `sifruno broker: cleanup:` line with the store's path and the error's
   class. The site's vhost and log directories go too (Deleting a site's
-  files, below).
+  files, above).
 - One invalid vhost at a restart: OpenLiteSpeed 1.9.4 configures each vhost
   on its own, at start and at a graceful restart, which starts a new
   instance (`configVHosts` in `src/main/httpserver.cpp`). A vhost whose
@@ -1265,12 +1265,13 @@ written beside its target with `O_EXCL|O_NOFOLLOW`, synced and renamed.
    back, checked again and compared with the journaled leaf, then written as
    `cert.pem` (full chain) and `key.pem`. Every site with a certificate is
    rendered with a `vhssl` block, and the HTTPS listener (`*:443`,
-   `sifruno-https`) is rendered, mapping only those sites, each with only
-   the domains its certificate names that the site still has. The listener's
+   `sifruno-https`) is rendered, mapping those sites, each with only the
+   domains its certificate names that the site still has, and the sites on
+   temporary https (below), which have no `vhssl` block. The listener's
    own certificate, `/etc/sifruno/tls/listener.crt` and `listener.key`, is
-   made in Go when the first site gets a certificate (self-signed, CN
-   `sifruno`, ECDSA P-256, ten years) and made again only if it is missing,
-   broken or expired. No `openssl` runs.
+   made in Go when the first site gets a certificate or temporary https
+   (self-signed, CN `sifruno`, ECDSA P-256, ten years) and made again only
+   if it is missing, broken or expired. No `openssl` runs.
 4. `openlitespeed -t` is judged with the web operation's per-vhost rule;
    the site counts as changed when its certificate files changed, even if
    its vhconf.conf did not. Then `systemctl reload lsws`.
@@ -1323,9 +1324,10 @@ certificate is installed; Cloudflare's "Full (strict)" refuses it too.
 The input is exactly `expected_revision` and `reason`: the names mapped are
 the site's domain and aliases from the broker's own record at each render.
 It is refused (409) unless the site is active and live with no certificate.
-No certificate or key is made, `certificate` stays empty, so the panel,
-alerts and renewals treat the site as having none, and no http request is
-redirected. The record's `temporary_https` is set only after the config
+No certificate or key is made for the site. The one thing it may write is
+the listener's own self-signed pair, when that is missing (above).
+`certificate` stays empty, so the panel, alerts and renewals treat the
+site as having none, and no http request is redirected. The record's `temporary_https` is set only after the config
 passed its test; the account and its revision do not change, so the journal
 has no row. The account list shows `temporary_https` while there is no
 certificate. The first certificate installed takes over in the same render;
@@ -2127,7 +2129,7 @@ root step. The design, with the owner's choices recorded from Jev on
   no record, journal row, answer or error: only in the staged pair and the
   site's live files, as an issued certificate's.
 - `POST /v1/accounts/{id}/temporary-https` (`expected_revision`, `reason`)
-  is for a moved site left without a certificate (Temporary https, below).
+  is for a moved site left without a certificate (Temporary https, above).
 - `POST /v1/migrations/{id}/finish` (`reason`) removes the key's line from
   the source (`sed` on whole lines `restrict ssh-ed25519 <blob>
   sifruno-migration-<id>`), proves it in the same sign-in (`grep -c -F`

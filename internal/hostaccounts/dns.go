@@ -114,9 +114,10 @@ type EnableDNSInput struct {
 // The serial is the one the caller saw: a zone changed since is a
 // conflict, so two people editing never overwrite each other unseen.
 // Customer says the change is a customer's, or an admin's viewing as one:
-// the names the host keeps are then refused (DNSKept), with PanelHosts the
-// panel's own names (--panel-host) that lie in the zone. PanelHosts goes
-// only with Customer.
+// the names the host keeps are then refused (DNSKept). With it, and only
+// with it, go the panel's own names (--panel-host) and the name servers it
+// is set to (--dns-ns1 and --dns-ns2) that lie in the zone, whether or not
+// the zone names those.
 type DNSRecordsInput struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
 	ExpectedSerial   uint32   `json:"expected_serial"`
@@ -126,6 +127,7 @@ type DNSRecordsInput struct {
 	Values           []string `json:"values,omitempty"`
 	Customer         bool     `json:"customer,omitempty"`
 	PanelHosts       []string `json:"panel_hosts,omitempty"`
+	Nameservers      []string `json:"nameservers,omitempty"`
 }
 
 // DNSNameserversInput makes the zone name the server's two name servers as
@@ -554,10 +556,13 @@ func validDNSPanelHosts(hosts []string) bool {
 	return true
 }
 
-// validDNSRecordsCustomer checks who a record change is for: the panel's
-// names are well formed, and come only with a customer's change.
+// validDNSRecordsCustomer checks who a record change is for: the server's
+// own names are well formed, and come only with a customer's change.
 func validDNSRecordsCustomer(in DNSRecordsInput) bool {
-	return validDNSPanelHosts(in.PanelHosts) && (in.Customer || len(in.PanelHosts) == 0)
+	if !in.Customer {
+		return len(in.PanelHosts) == 0 && len(in.Nameservers) == 0
+	}
+	return validDNSPanelHosts(in.PanelHosts) && len(in.Nameservers) <= 2 && validDNSPanelHosts(in.Nameservers)
 }
 
 // dnsPanelHostsIn is whether every one of the panel's names in a request is
@@ -934,7 +939,7 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	}
 	domain := r.Account.Domain
 	set, ok := dnsRecordsChange(in, actor, domain)
-	if !ok || !validDNSRecordsCustomer(in) || !dnsPanelHostsIn(in.PanelHosts, domain) {
+	if !ok || !validDNSRecordsCustomer(in) || !dnsPanelHostsIn(in.PanelHosts, domain) || !dnsPanelHostsIn(in.Nameservers, domain) {
 		return DNSZone{}, ErrInvalid
 	}
 	if dnsSetBytes(in.Type, in.Values) > maxDNSSetBytes {
@@ -956,7 +961,8 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 		if dnsOthersKept(sets, domain, otherAccountNames(items, id), change) {
 			return DNSZone{}, ErrDNSZoneTaken
 		}
-		if DNSKept(sets, domain, DNSKeep{Aliases: recordSiteDomains(r).Aliases, Server: in.PanelHosts}, change) != "" {
+		keep := DNSKeep{Aliases: recordSiteDomains(r).Aliases, Server: slices.Concat(in.PanelHosts, in.Nameservers)}
+		if DNSKept(sets, domain, keep, change) != "" {
 			return DNSZone{}, ErrDNSNameKept
 		}
 	}

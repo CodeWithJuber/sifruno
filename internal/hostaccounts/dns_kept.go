@@ -31,8 +31,8 @@ var dnsAddressTypes = []string{"A", "AAAA", "CNAME"}
 const dnsChallenge = "_acme-challenge."
 
 // DNSKeep is what the host keeps names for in a zone: the website's own
-// other domains, and the server's own names. Names outside the zone count for
-// nothing.
+// other domains, and the server's own names (the panel's, and the name
+// servers the panel is set to). Names outside the zone count for nothing.
 type DNSKeep struct {
 	Aliases []string
 	Server  []string

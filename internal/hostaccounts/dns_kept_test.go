@@ -434,6 +434,36 @@ func TestCustomerRecordsKeepWhereTheHostsNamesLead(t *testing.T) {
 	}
 }
 
+// The panel's own name servers are the host's before the zone names them:
+// a customer could otherwise put one at a machine of its own, and the
+// repair, which keeps an address that is there, would leave it.
+func TestCustomerRecordsKeepThePanelsNameServers(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	z := enableFixture(t, s, a) // names ns1.host.test and ns2.host.test
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "ns1", Type: "A", TTL: 300, Values: []string{"192.0.2.66"}, Customer: true, Nameservers: []string{"ns1.fixture.test", "ns2.fixture.test"}}
+	if _, err := s.setDNSRecords(ctx, a.ID, in, "customer:shop"); !errors.Is(err, ErrDNSNameKept) || f.patches != 0 {
+		t.Fatalf("%v, %d patches", err, f.patches)
+	}
+	z, err := s.setDNSNameservers(ctx, a.ID, DNSNameserversInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Nameservers: in.Nameservers, Address: "203.0.113.10"}, "test operator")
+	if err != nil || !slices.Equal(setValues(z, "ns1", "A"), []string{"203.0.113.10"}) {
+		t.Fatalf("%+v %v", z, err)
+	}
+	// They are checked as the panel's names are, and mean nothing without
+	// the customer.
+	in.ExpectedSerial, in.Name = z.Serial, "blog"
+	for _, names := range [][]string{{"ns1.other.test"}, {"NS1.fixture.test"}, {"ns1.fixture.test", "ns1.fixture.test"}, {"ns1.fixture.test", "ns2.fixture.test", "ns3.fixture.test"}} {
+		in.Nameservers = names
+		if _, err = s.setDNSRecords(ctx, a.ID, in, "customer:shop"); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%q: %v", names, err)
+		}
+	}
+	in.Nameservers, in.Customer = []string{"ns1.fixture.test"}, false
+	if _, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("name servers without a customer: %v", err)
+	}
+}
+
 // Another account's names inside the zone are out of a customer's reach for
 // removing too, which an admin may do.
 func TestCustomerRecordsLeaveAnotherAccountsNames(t *testing.T) {
@@ -489,8 +519,12 @@ func TestCustomerRecordsThroughTheClient(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Result(), nil
 	})}}
-	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "panel", Type: "A", TTL: 300, Values: []string{"192.0.2.1"}, Customer: true, PanelHosts: []string{"panel.fixture.test"}}
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "panel", Type: "A", TTL: 300, Values: []string{"192.0.2.1"}, Customer: true, PanelHosts: []string{"panel.fixture.test"}, Nameservers: []string{"ns1.fixture.test"}}
 	if _, err := c.SetDNSRecords(ctx, a.ID, in, "customer:shop"); !errors.Is(err, ErrDNSNameKept) || asked != 1 {
+		t.Fatalf("%v, asked %d", err, asked)
+	}
+	in.Name = "ns1"
+	if _, err := c.SetDNSRecords(ctx, a.ID, in, "customer:shop"); !errors.Is(err, ErrDNSNameKept) || asked != 2 {
 		t.Fatalf("%v, asked %d", err, asked)
 	}
 	in.Name = "blog"
@@ -498,10 +532,10 @@ func TestCustomerRecordsThroughTheClient(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	in.Customer = false
-	if _, err := c.SetDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) || asked != 2 {
+	if _, err := c.SetDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) || asked != 3 {
 		t.Fatalf("panel names without a customer: %v, asked %d", err, asked)
 	}
-	for _, bad := range []string{`"customer":"yes"`, `"customer":true,"panel_hosts":"panel.fixture.test"`, `"customer":null`, `"customer":true,"customer":false`} {
+	for _, bad := range []string{`"customer":"yes"`, `"customer":true,"panel_hosts":"panel.fixture.test"`, `"customer":null`, `"customer":true,"customer":false`, `"customer":true,"nameservers":"ns1.fixture.test"`} {
 		req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/dns/records", strings.NewReader(`{"input":{"expected_revision":1,"expected_serial":1,"name":"www","type":"A",`+bad+`},"actor":"customer:shop"}`))
 		req.Host = "unix"
 		req.Header.Set("Content-Type", "application/json")

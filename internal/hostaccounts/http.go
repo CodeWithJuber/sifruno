@@ -432,7 +432,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input DNSRecordsInput `json:"input"`
 				Actor string          `json:"actor"`
 			}
-			if !idPattern.MatchString(id) || decodeBodyWithin(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values", "customer", "panel_hosts"}, maxDNSRecordsRequestBytes) != nil {
+			if !idPattern.MatchString(id) || decodeBodyWithin(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values", "customer", "panel_hosts", "nameservers"}, maxDNSRecordsRequestBytes) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}

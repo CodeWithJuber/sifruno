@@ -126,6 +126,44 @@ readonly PDNS_CONF=/etc/pdns/pdns.conf
 readonly PDNS_API_LISTEN=127.0.0.1:18053
 readonly PDNS_KEY=/etc/sifruno/pdns-api.key
 readonly PDNS_KEY_HASH=/etc/sifruno/pdns-api.hash
+# With --email: the Stalwart mail server as a service of its own. The two
+# sums are of the release's tarball, checked before it is unpacked, and of
+# the program in it, which says whether the installed one is this one.
+readonly STALWART_VERSION=1.3.2
+readonly STALWART_X86_64_SHA256=93f67daa04f446db3ed077549e116f0aa8cd25e23fc8d26616fcfcdc5c56aa45
+readonly STALWART_X86_64_PROGRAM_SHA256=2953318373f5d7eaece5b87afe949de123c0756908add33df23d132ae47174e4
+readonly STALWART_AARCH64_SHA256=b5d5b44c1280932595ca14d01ce7114dff4c6c5a51c52fc487ef7a63cbf916f9
+readonly STALWART_AARCH64_PROGRAM_SHA256=2c75df44624843db35deaa6b25a0da6d5a96f596a031bbc1759486c8babb2022
+# The spam filter's rules. Stalwart would fetch the newest ones from GitHub
+# by itself; it gets this checked file instead (stalwart-setup.py).
+readonly STALWART_RULES_VERSION=3.0.8
+readonly STALWART_RULES_SHA256=32d1f4da4851ad312fd47c803a0735094d664aa6ab240eca3e748d182f8f1735
+readonly STALWART_USER=stalwart
+readonly STALWART_BIN="$PREFIX/stalwart"
+readonly STALWART_BACKUPS_BIN="$PREFIX/stalwart-backups"
+readonly STALWART_ETC=/etc/stalwart
+readonly STALWART_TLS="$STALWART_ETC/tls"
+readonly STALWART_RULES="$STALWART_ETC/spam-filter-rules-$STALWART_RULES_VERSION.json.gz"
+readonly STALWART_DATA=/var/lib/stalwart
+readonly STALWART_BACKUPS=/var/lib/stalwart-backups
+readonly STALWART_UNIT=stalwart.service
+readonly STALWART_BACKUPS_UNIT=sifruno-mail-backups
+# Stalwart's management port, for the broker only: it asks for the client
+# certificate in MAIL_ETC, and the API key there.
+readonly STALWART_API_LISTEN=127.0.0.1:18054
+readonly MAIL_ETC=/etc/sifruno/mail
+readonly MAIL_PORTS=(25 465 587 993)
+# Where the certificates are made: memory, not disk.
+readonly STALWART_WORK=/run/sifruno-mail
+# An update to a newer Stalwart: the program and the mail as they were
+# before it, and a file that is there while the update is not finished.
+readonly STALWART_OLD_BIN="$STALWART_BIN.previous"
+readonly STALWART_OLD_DATA="$STALWART_DATA.before-upgrade"
+readonly STALWART_UPGRADING="$STALWART_BIN.upgrading"
+# Stalwart holds about 180 MB when idle and may use half of the memory
+# (stalwart_unit). A server sold with 2 GB shows a little less.
+readonly MAIL_MIN_RAM_MIB=1700
+readonly MAIL_MIN_FREE_MIB=512
 STAMP="$(date +%Y%m%d-%H%M)"
 readonly STAMP
 
@@ -155,6 +193,10 @@ DNS_NS2=""
 PDNS_BACKUP=""
 PDNS_CHANGE=unchanged
 PDNS_RESTART=no
+EMAIL=no
+MAIL_HOST=""
+STALWART_CHANGE=unchanged
+STALWART_RESTART=no
 # firewalld as the installer found it: on (it runs), off (it does not) or
 # skipped (--no-firewall); and the zone it opened the ports in.
 FIREWALL_STATE=""
@@ -163,7 +205,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME]] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME]] [--email --mail-host NAME] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -188,6 +230,16 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
   --dns-ns2 NAME      as ns1.example.com and ns2.example.com: give both, and
                       point both names at this server. Without them the
                       panel hosts no zone until both are given.
+  --email             also host email on this server: the Stalwart mail
+                      server on ports 25, 465, 587 and 993, its management
+                      port on 127.0.0.1 only, and with firewalld running,
+                      the four ports opened in its default zone. It needs
+                      --mail-host and 2 GB of memory, and stops when another
+                      mail server holds one of the ports.
+  --mail-host NAME    with --email, the mail server's own host name, such as
+                      mail.example.com: what other mail servers and mail
+                      apps connect to. Point it at this server, and have
+                      your provider set the address's reverse name to it.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -259,6 +311,15 @@ parse_args() {
         if [ "$1" = --dns-ns1 ]; then DNS_NS1="$2"; else DNS_NS2="$2"; fi
         shift 2
         ;;
+      --email) EMAIL=yes; shift ;;
+      --mail-host)
+        [ $# -ge 2 ] || { usage >&2; exit 2; }
+        [ -n "$2" ] || die "--mail-host was given with no name." \
+          "It is the mail server's own host name, which other mail servers and mail apps connect to." \
+          "Give it, such as --email --mail-host mail.example.com, or leave --email and --mail-host out."
+        MAIL_HOST="$2"
+        shift 2
+        ;;
       --dry-run) DRY_RUN=yes; shift ;;
       -h | --help) usage; exit 0 ;;
       *) usage >&2; exit 2 ;;
@@ -298,6 +359,7 @@ parse_args() {
       "Give this server's public IPv4 address, such as --public-ip 203.0.113.10."
   fi
   check_dns_nameservers
+  check_mail_host
   local refused
   refused="$(acme_email_refused)"
   if [ -n "$refused" ]; then
@@ -338,6 +400,29 @@ check_dns_nameservers() {
     die "--dns-ns1 and --dns-ns2 are the same name: $DNS_NS1" \
       "A zone names two different name servers, so resolvers have a second to ask." \
       "Give two names, such as ns1.example.com and ns2.example.com, and point both at this server."
+  fi
+}
+
+# check_mail_host refuses --email without --mail-host and the other way
+# round, and a mail host that is not a plain host name in lowercase, as for
+# the name servers above. It may be a --panel-host too. It becomes an option
+# in two systemd units, Stalwart's own name and its certificate's.
+check_mail_host() {
+  local label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+  if [ "$EMAIL" = no ]; then
+    [ -z "$MAIL_HOST" ] || die "--mail-host was given without --email." \
+      "It names the mail server, and only --email installs one." \
+      "Run this again with --email as well, or leave --mail-host out."
+    return 0
+  fi
+  [ -n "$MAIL_HOST" ] || die "--email was given without --mail-host." \
+    "The mail server needs a host name of its own, which other mail servers and mail apps connect to." \
+    "Run this again with both, such as --email --mail-host mail.example.com."
+  if [ "${#MAIL_HOST}" -gt 253 ] || ! [[ "$MAIL_HOST" =~ ^$label(\.$label)+$ ]] ||
+    [[ "${MAIL_HOST##*.}" =~ ^[0-9]+$ ]] || [[ "$MAIL_HOST" = *.sifruno.internal ]]; then
+    die "--mail-host is not a host name the mail server can use: $MAIL_HOST" \
+      "It is one host name of two labels or more, in lowercase, without a final dot, such as mail.example.com. An IP address does not do, and names under sifruno.internal are the panel's own." \
+      "Give one such name, such as --mail-host mail.example.com."
   fi
 }
 
@@ -709,6 +794,7 @@ preflight() {
     echo "SELinux is ${selinux:-unknown}; the installer leaves the SELinux mode as it is"
   fi
   preflight_dns
+  preflight_email
   preflight_firewall
   preflight_panel_host
   preflight_public_ip
@@ -717,12 +803,13 @@ preflight() {
 # What the installer opens in firewalld, one "KIND NAME" per line, as
 # firewall-cmd's --add-KIND=NAME takes it: http and https for websites and
 # Let's Encrypt's checks on port 80, and with --panel-host the panel's HTTPS
-# port, and with --dns the dns service (TCP and UDP 53). phpMyAdmin's port
-# is left to the admin.
+# port, with --dns the dns service (TCP and UDP 53), and with --email the
+# four mail ports. phpMyAdmin's port is left to the admin.
 firewall_wanted() {
   printf 'service http\nservice https\n'
   [ -z "$PANEL_HOST" ] || printf 'port %s/tcp\n' "${PANEL_HTTPS_LISTEN##*:}"
   [ "$DNS" = no ] || printf 'service dns\n'
+  [ "$EMAIL" = no ] || printf 'port %s/tcp\n' "${MAIL_PORTS[@]}"
 }
 
 # Joins the lines on stdin as words: "a", "a and b", "a, b and c".
@@ -779,6 +866,123 @@ preflight_dns() {
   fi
 }
 
+# mail_port_squatters: the TCP listeners on the mail ports and on Stalwart's
+# management port whose socket the stalwart user does not own (all of them
+# while there is no such user). ss -e gives each socket's owner.
+mail_port_squatters() {
+  local uid port filter=""
+  uid="$(id -u "$STALWART_USER" 2>/dev/null)" || uid=none
+  for port in "${MAIL_PORTS[@]}" "${STALWART_API_LISTEN##*:}"; do
+    filter="${filter:+$filter or }sport = :$port"
+  done
+  ss -Hltnpe "( $filter )" 2>/dev/null | grep -v " uid:$uid " || true
+}
+
+# mail_foreign says which Stalwart that Sifruno did not set up is on this
+# server, or nothing. The first step of a run with --email makes MAIL_ETC,
+# so with it the rest is this installer's own.
+mail_foreign() {
+  [ ! -d "$MAIL_ETC" ] || return 0
+  if systemctl cat "$STALWART_UNIT" >/dev/null 2>&1; then
+    printf 'the service %s' "$STALWART_UNIT"
+  elif ! dir_fresh "$STALWART_ETC"; then
+    printf 'the folder %s' "$STALWART_ETC"
+  elif ! dir_fresh "$STALWART_DATA"; then
+    printf 'the folder %s' "$STALWART_DATA"
+  fi
+}
+
+mem_mib() { awk -v key="$1:" '$1 == key { print int($2 / 1024) }' /proc/meminfo; }
+
+# preflight_email refuses a server that cannot host email beside what it
+# runs: another mail server on one of the ports, which is somebody's and is
+# never stopped here, a Stalwart that is not Sifruno's, one newer than this
+# release's, or too little memory. What the internet must do for mail to
+# work is only warned about, as it is often set after the install.
+preflight_email() {
+  local holders total free installed foreign
+  if [ "$EMAIL" = no ]; then
+    echo "Email hosting: not installed (it needs --email)"
+    if [ -d "$MAIL_ETC" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ]; then
+      warn "This server hosts email, but this run has no --email." \
+        "The mail server keeps running, but the panel no longer knows its host name, so it stops renewing the mail certificate, and updates from the panel leave email out." \
+        "Run this again with --email --mail-host NAME, unless you are ending email hosting here."
+    fi
+    return 0
+  fi
+  if ! command -v ss >/dev/null; then
+    refuse "ss is missing, so the installer cannot tell whether the mail ports are free." \
+      "The mail server needs ports ${MAIL_PORTS[*]} and its own management port; ss (from iproute) shows who listens on them." \
+      "Run dnf install iproute, then run this again; or leave out --email."
+    return 0
+  fi
+  holders="$(mail_port_squatters)"
+  if [ -n "$holders" ]; then
+    refuse "Another program listens on a port the mail server needs: $(printf '%s\n' "$holders" | awk '{print $4, $6}' | paste -sd ';' -)." \
+      "Stalwart needs ports $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words) for mail and $STALWART_API_LISTEN for the panel. The installer never stops or removes a mail server that is already here." \
+      "If nobody uses that program, turn it off yourself (for Postfix: systemctl disable --now postfix), then run this again. If its mailboxes are in use, move them first; or leave out --email."
+  else
+    echo "ok: the mail ports are free for Stalwart"
+  fi
+  foreign="$(mail_foreign)"
+  if [ -n "$foreign" ]; then
+    refuse "This server already has a Stalwart that Sifruno did not set up ($foreign)." \
+      "It may hold somebody's mail, and the installer would change its settings." \
+      "Leave out --email to keep it; or move its mail elsewhere and remove it and its folders yourself, then run this again."
+  fi
+  if [ -x "$STALWART_BIN" ] && [ "$(id -u)" -eq 0 ]; then
+    installed="$("$STALWART_BIN" --version 2>/dev/null)" || installed=""
+    if [ -n "$installed" ] && [ "$installed" != "$STALWART_VERSION" ] &&
+      [ "$(printf '%s\n%s\n' "$installed" "$STALWART_VERSION" | LC_ALL=C sort -V | tail -n 1)" = "$installed" ]; then
+      refuse "The mail server here is Stalwart $installed, newer than this release's $STALWART_VERSION." \
+        "An older Stalwart may not read what a newer one has written, so going back could lose mail." \
+        "Install the Sifruno release that came with it, or a newer one."
+    fi
+  fi
+  total="$(mem_mib MemTotal)"
+  free="$(mem_mib MemAvailable)"
+  if [ "$total" -lt "$MAIL_MIN_RAM_MIB" ]; then
+    refuse "This server has $total MiB of memory, too little to host email beside websites." \
+      "The mail server holds about 180 MB when idle and several hundred when busy, and MariaDB and the websites need the rest." \
+      "Use a server with 2 GB of memory or more; or leave out --email."
+  elif [ "$free" -lt "$MAIL_MIN_FREE_MIB" ] && ! systemctl is-active --quiet "$STALWART_UNIT"; then
+    refuse "Only $free of this server's $total MiB of memory is available now." \
+      "The mail server needs $MAIL_MIN_FREE_MIB MiB, or websites and the database would be stopped for lack of memory." \
+      "Add memory or stop what uses it (ps -eo rss,comm --sort=-rss | head), then run this again; or leave out --email."
+  else
+    echo "ok: $total MiB of memory, $free MiB available"
+  fi
+  preflight_mail_dns
+}
+
+# preflight_mail_dns looks up, in DNS only, what other mail servers look at:
+# the mail host's address and that address's reverse name.
+preflight_mail_dns() {
+  local found name
+  echo "Note: many providers block outgoing port 25 until you ask them to open it; mail from here to other servers waits in the queue until then."
+  if [ -z "$PUBLIC_IP" ]; then
+    echo "not checked: where $MAIL_HOST points, because this server's public address is not known (--public-ip)"
+    return 0
+  fi
+  found="$(timeout 15 getent -s dns ahostsv4 "$MAIL_HOST" 2>/dev/null | awk '{ print $1 }' | sort -u | paste -sd ' ' -)" || found=""
+  if [[ " $found " != *" $PUBLIC_IP "* ]]; then
+    [ -z "$found" ] || found="points at $found, not at this server ($PUBLIC_IP)"
+    warn "$MAIL_HOST ${found:-does not resolve in DNS}." \
+      "Other mail servers and mail apps connect to that name, and its certificate is issued only once it points here." \
+      "Add an A record for $MAIL_HOST with $PUBLIC_IP where that domain's DNS is managed. The install goes on."
+  else
+    echo "ok: $MAIL_HOST points at $PUBLIC_IP"
+  fi
+  name="$(timeout 15 getent -s dns hosts "$PUBLIC_IP" 2>/dev/null | awk 'NR == 1 { print tolower($2) }')" || name=""
+  if [ "${name%.}" != "$MAIL_HOST" ]; then
+    warn "The reverse name (PTR) of $PUBLIC_IP is ${name:-not set}, not $MAIL_HOST." \
+      "Many mail servers refuse mail, or file it as spam, when the sending address's reverse name is not the mail server's own name." \
+      "Ask the provider this address comes from to set its reverse name to $MAIL_HOST; it is often a field in their control panel. The install goes on."
+  else
+    echo "ok: the reverse name of $PUBLIC_IP is $MAIL_HOST"
+  fi
+}
+
 # preflight_panel_host warns when a --panel-host name is already a
 # website's domain (or its www. form), as the web server's Sifruno config
 # maps it. The panel refuses new websites and domains with its own name,
@@ -820,7 +1024,8 @@ verify_release() {
   [ "$listed" = "$present" ] || die "The release holds files that SHA256SUMS does not list." \
     "Every file the installer copies must be a verified one." \
     "Unpack the release tarball into an empty folder and run its install.sh."
-  for name in "${PROGRAMS[@]/#/bin/}" ui/index.html phpmyadmin/config.inc.php phpmyadmin/sifruno-signon.php; do
+  for name in "${PROGRAMS[@]/#/bin/}" ui/index.html phpmyadmin/config.inc.php phpmyadmin/sifruno-signon.php \
+    email/stalwart-setup.py email/stalwart-backups; do
     [ -f "$HERE/$name" ] || die "The release has no $name." \
       "The release is incomplete." \
       "Build it again with scripts/install/build-release.sh."
@@ -2090,6 +2295,601 @@ step_pdns() {
   echo "PowerDNS answers DNS on port 53, and its API on $PDNS_API_LISTEN takes the saved key"
 }
 
+# ----------------------------------------------------------------- Stalwart
+
+# The user Stalwart runs as: a system user of its own, in no other group, so
+# it can open no website's files.
+stalwart_user() {
+  local uid
+  if ! id "$STALWART_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir "$STALWART_DATA" --no-create-home --shell /usr/sbin/nologin "$STALWART_USER"
+    changed "system user $STALWART_USER created for the mail server"
+  fi
+  uid="$(id -u "$STALWART_USER")"
+  if [ "$uid" -eq 0 ] || { [ "$uid" -ge 20000 ] && [ "$uid" -le 60000 ]; } || [ "$(id -G "$STALWART_USER")" != "$(id -g "$STALWART_USER")" ]; then
+    die "The user $STALWART_USER (ID $uid, groups: $(id -Gn "$STALWART_USER")) cannot run the mail server." \
+      "The mail server runs as its own system user: not root, outside the hosting accounts' IDs 20000 to 60000, and in no other group, so it can open no website's files." \
+      "Remove that user, or give it only its own group, then run this again."
+  fi
+}
+
+# Downloads WHAT to WORK/FILE and checks it, or removes WORK and stops.
+stalwart_fetch() { # stalwart_fetch WORK URL SHA256 FILE WHAT
+  if ! curl -fsSL -o "$1/$4" "$2"; then
+    rm -rf -- "$1"
+    die "$5 could not be downloaded." \
+      "curl could not fetch $2 (its message is above). Nothing of the mail server was changed." \
+      "Check the server's connection to github.com and the free space in $PREFIX, then run this again."
+  fi
+  if [ "$(sha256sum "$1/$4" | cut -d' ' -f1)" != "$3" ]; then
+    rm -rf -- "$1"
+    die "The download of $5 does not match its pinned sha256." \
+      "The installer uses only the exact file this release was built and tested with. Nothing of the mail server was changed." \
+      "Run this again; if it fails the same way, report it with the installer's output."
+  fi
+}
+
+# Stalwart's user, folders, first config, spam rules and program.
+step_stalwart_files() {
+  local work conf
+  ensure_dir root root 0755 "$PREFIX"
+  # What a run that was cut off had downloaded.
+  rm -rf -- "$PREFIX"/.stalwart.*
+  ensure_dir root root 0700 "$MAIL_ETC"
+  stalwart_user
+  ensure_dir root "$STALWART_USER" 0750 "$STALWART_ETC"
+  ensure_dir root "$STALWART_USER" 0750 "$STALWART_TLS"
+  ensure_dir "$STALWART_USER" "$STALWART_USER" 0700 "$STALWART_DATA"
+  # stalwart-backups may have closed the folder for a night (0500).
+  if [ "$(stat -c '%U:%G %a' "$STALWART_BACKUPS" 2>/dev/null)" != "$STALWART_USER:$STALWART_USER 500" ]; then
+    ensure_dir "$STALWART_USER" "$STALWART_USER" 0700 "$STALWART_BACKUPS"
+  fi
+  # All other settings are in Stalwart's database (stalwart-setup.py).
+  conf="$(mktemp)"
+  printf '{"@type":"RocksDb","path":"%s/"}\n' "$STALWART_DATA" > "$conf"
+  if put_file root "$STALWART_USER" 0640 "$conf" "$STALWART_ETC/config.json"; then
+    changed "$STALWART_ETC/config.json written"
+    STALWART_RESTART=yes
+  fi
+  rm -f -- "$conf"
+  if [ "$(sha256sum "$STALWART_RULES" 2>/dev/null | cut -d' ' -f1)" != "$STALWART_RULES_SHA256" ]; then
+    work="$(mktemp -d "$PREFIX/.stalwart.XXXXXX")"
+    stalwart_fetch "$work" "https://github.com/stalwartlabs/spam-filter/releases/download/v$STALWART_RULES_VERSION/spam-filter-rules.json.gz" \
+      "$STALWART_RULES_SHA256" rules.json.gz "The spam filter's rules $STALWART_RULES_VERSION"
+    if put_file root "$STALWART_USER" 0640 "$work/rules.json.gz" "$STALWART_RULES"; then
+      changed "spam filter rules $STALWART_RULES_VERSION saved in $STALWART_RULES"
+    fi
+    rm -rf -- "$work"
+  fi
+  stalwart_program
+  if put_file root root 0755 "$HERE/email/stalwart-backups" "$STALWART_BACKUPS_BIN"; then
+    changed "program $STALWART_BACKUPS_BIN installed"
+  fi
+  label_stalwart
+  relabel -R "$STALWART_ETC" "$MAIL_ETC"
+  relabel "$STALWART_DATA" "$STALWART_BACKUPS"
+}
+
+# stalwart_program installs the pinned Stalwart. The tarball holds one file,
+# without its exec bit. Where another version runs already, that is an
+# update: stalwart_keep_old first keeps the program and the mail as they are.
+stalwart_program() {
+  local triple tarball_sum program_sum have work
+  case "$(uname -m)" in
+    aarch64) triple=aarch64; tarball_sum="$STALWART_AARCH64_SHA256"; program_sum="$STALWART_AARCH64_PROGRAM_SHA256" ;;
+    *) triple=x86_64; tarball_sum="$STALWART_X86_64_SHA256"; program_sum="$STALWART_X86_64_PROGRAM_SHA256" ;;
+  esac
+  have="$(sha256sum "$STALWART_BIN" 2>/dev/null | cut -d' ' -f1)" || have=""
+  if [ "$have" = "$program_sum" ] && [ "$(stat -c '%U:%G %a' "$STALWART_BIN")" = "root:root 755" ]; then
+    return 0
+  fi
+  # In $PREFIX, not /tmp: the program is 170 MB, and /tmp may be memory.
+  work="$(mktemp -d "$PREFIX/.stalwart.XXXXXX")"
+  stalwart_fetch "$work" "https://github.com/stalwartlabs/stalwart/releases/download/v$STALWART_VERSION/stalwart-$triple-unknown-linux-gnu.tar.gz" \
+    "$tarball_sum" stalwart.tar.gz "Stalwart $STALWART_VERSION"
+  tar -xzf "$work/stalwart.tar.gz" -C "$work" --no-same-owner --no-same-permissions stalwart
+  if [ "$(sha256sum "$work/stalwart" | cut -d' ' -f1)" != "$program_sum" ]; then
+    rm -rf -- "$work"
+    die "The unpacked Stalwart $STALWART_VERSION does not match its pinned sha256." \
+      "The installer uses only the exact program this release was built and tested with. Nothing of the mail server was changed." \
+      "Check the free space in $PREFIX and run this again; if it fails the same way, report it with the installer's output."
+  fi
+  if [ -n "$have" ] && [ "$have" != "$program_sum" ] && ! dir_fresh "$STALWART_DATA"; then
+    stalwart_keep_old "$work"
+  fi
+  install -o root -g root -m 0755 "$work/stalwart" "$STALWART_BIN.new"
+  mv -f -- "$STALWART_BIN.new" "$STALWART_BIN"
+  rm -rf -- "$work"
+  STALWART_RESTART=yes
+  changed "Stalwart $STALWART_VERSION installed at $STALWART_BIN"
+}
+
+# stalwart_keep_old stops the mail server and keeps its program and a copy
+# of its data for the way back: a newer Stalwart may write what the older
+# one cannot read. On XFS, AlmaLinux's own file system, the copy shares its
+# blocks with the original and takes little room at first.
+stalwart_keep_old() { # stalwart_keep_old WORK
+  local need free
+  need=$(($(du -sm -- "$STALWART_DATA" | cut -f1) + 1024))
+  # The copies of an earlier update go first; its own update is done.
+  if [ ! -e "$STALWART_UPGRADING" ]; then
+    rm -rf --one-file-system -- "$STALWART_OLD_DATA"
+  fi
+  free="$(df -Pm -- "$STALWART_DATA" | awk 'NR == 2 { print $4 }')"
+  if [ "$free" -lt "$need" ]; then
+    rm -rf -- "$1"
+    die "There is no room for a copy of the mail before the update to Stalwart $STALWART_VERSION." \
+      "$STALWART_DATA has $free MiB free on its disk, and the copy, the only way back to the older version, may need $need MiB. The mail server runs on as it was." \
+      "Free some space on that disk, then run this again."
+  fi
+  systemctl stop "$STALWART_UNIT"
+  rm -rf --one-file-system -- "$STALWART_OLD_DATA" "$STALWART_OLD_DATA.partial"
+  if ! cp -a --reflink=auto -- "$STALWART_DATA" "$STALWART_OLD_DATA.partial" ||
+    ! install -o root -g root -m 0755 "$STALWART_BIN" "$STALWART_OLD_BIN"; then
+    rm -rf --one-file-system -- "$STALWART_OLD_DATA.partial" "$1"
+    systemctl start "$STALWART_UNIT" || true
+    die "The mail could not be copied before the update to Stalwart $STALWART_VERSION." \
+      "The copy is the only way back to the older version, so the update did not go on. The older version was started again." \
+      "Read the message above, put the cause right (df -h $STALWART_DATA), then run this again."
+  fi
+  sync -f "$STALWART_OLD_DATA.partial"
+  mv -- "$STALWART_OLD_DATA.partial" "$STALWART_OLD_DATA"
+  : > "$STALWART_UPGRADING"
+  stalwart_setup_due
+  STALWART_CHANGE=updated
+  changed "the mail server stopped for an update; its data kept in $STALWART_OLD_DATA and its program in $STALWART_OLD_BIN"
+}
+
+# stalwart_back puts an unfinished update back: the older program with its
+# own data. What the newer version left is moved aside, never deleted.
+# Answers false when there is no unfinished update.
+stalwart_back() {
+  local aside="$STALWART_DATA.failed-$STAMP"
+  [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && [ -f "$STALWART_OLD_BIN" ] || return 1
+  systemctl stop "$STALWART_UNIT" || true
+  [ ! -e "$aside" ] || aside="$aside-$$"
+  mv -- "$STALWART_DATA" "$aside" || return 1
+  mv -- "$STALWART_OLD_DATA" "$STALWART_DATA" || return 1
+  mv -f -- "$STALWART_OLD_BIN" "$STALWART_BIN" || return 1
+  rm -f -- "$STALWART_UPGRADING"
+  stalwart_setup_due
+  relabel "$STALWART_BIN"
+  systemctl start "$STALWART_UNIT" || return 1
+  STALWART_PUT_BACK="The older version is back and running, with the mail it had before the update. What the newer one left is in $aside; remove it once you do not need it."
+}
+
+# stalwart_failed WHAT WHY DETAILS stops the installer after a failed setup
+# or start: with the older version back if this was an update, and with the
+# mail server running if its settings were complete once. Without them it
+# must not run: Stalwart would open its own default ports to everyone.
+STALWART_PUT_BACK=""
+STALWART_UNSAFE=no
+stalwart_failed() {
+  local now
+  if stalwart_back; then
+    now="$STALWART_PUT_BACK"
+  elif [ -e "$STALWART_UPGRADING" ]; then
+    now="Putting the older version back failed too (the messages are above). The mail is safe in $STALWART_OLD_DATA and the older program in $STALWART_OLD_BIN; do not remove them."
+  elif [ "$STALWART_UNSAFE" = no ] && [ -e "$MAIL_ETC/setup" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ] &&
+    systemctl start "$STALWART_UNIT"; then
+    now="The mail server runs with the settings it has."
+  else
+    [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
+    now="The mail server is stopped. No mail was deleted."
+  fi
+  die "$1" "$2 $now" \
+    "Read the details below and journalctl -u $STALWART_UNIT, put the cause right, then run this again; it continues where this run stopped.
+  Technical details:
+$(printf '%s\n' "$3" | sed 's/^/    /')"
+}
+
+# label_stalwart gives both programs the SELinux type bin_t, for the reason
+# label_programs gives: systemd would run them in its own domain otherwise.
+label_stalwart() {
+  local spec="$STALWART_BIN(-backups)?"
+  if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled &&
+    ! semanage fcontext -l -C 2>/dev/null | awk '{print $1}' | grep -qxF -- "$spec"; then
+    semanage fcontext -a -t bin_t "$spec"
+    changed "SELinux file type bin_t recorded for the mail server's programs"
+    STALWART_RESTART=yes
+  fi
+  relabel "$STALWART_BIN" "$STALWART_BACKUPS_BIN"
+}
+
+# stalwart_openssl_config: the extensions of each certificate below. The
+# mail host is a checked host name (check_mail_host).
+stalwart_openssl_config() {
+  cat <<CONF
+[req]
+distinguished_name = name
+prompt = no
+[name]
+CN = Sifruno mail server
+[ca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+[mgmt]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:stalwart.sifruno.internal
+[client]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = clientAuth
+subjectAltName = DNS:broker.sifruno.internal
+[mail]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:$MAIL_HOST
+CONF
+}
+
+# stalwart_pair CERT KEY PURPOSE: whether the certificate is signed by the
+# CA in MAIL_ETC, fits the key, and lasts another year.
+stalwart_pair() {
+  openssl verify -CAfile "$MAIL_ETC/ca.pem" -purpose "$3" "$1" >/dev/null 2>&1 &&
+    openssl x509 -in "$1" -noout -checkend 31536000 >/dev/null 2>&1 &&
+    [ "$(openssl x509 -in "$1" -noout -pubkey 2>/dev/null)" = "$(openssl pkey -in "$2" -pubout 2>/dev/null)" ]
+}
+
+# The management port's certificates: a CA made for it alone, Stalwart's
+# server certificate and the broker's client certificate, for ten years. The
+# CA's key signs those two and is then gone with the folder it was made in
+# (memory, not disk): nobody can make a second client certificate from a copy
+# of this server's disk. A renewal needs no key either, as both ends are on
+# this server: a run in the last year, or one that finds a file missing or
+# not fitting, makes all of them again.
+step_stalwart_tls() {
+  local work name
+  # A run that was cut off here left the CA's key behind.
+  rm -rf -- "$STALWART_WORK".*
+  if cmp -s "$MAIL_ETC/ca.pem" "$STALWART_TLS/ca.pem" &&
+    stalwart_pair "$STALWART_TLS/mgmt.pem" "$STALWART_TLS/mgmt.key" sslserver &&
+    stalwart_pair "$MAIL_ETC/client.pem" "$MAIL_ETC/client.key" sslclient &&
+    openssl x509 -in "$MAIL_ETC/ca.pem" -noout -checkend 31536000 >/dev/null 2>&1; then
+    echo "The management port's certificates are in place"
+  else
+    work="$(mktemp -d "$STALWART_WORK.XXXXXX")"
+    if ! stalwart_make_certs "$work"; then
+      rm -rf -- "$work"
+      die "The mail server's management certificates could not be made." \
+        "openssl failed (its message is above). They are what lets the broker, and nobody else, manage the mail server." \
+        "Put right what openssl reports, then run this again."
+    fi
+    for name in mgmt.pem mgmt.key ca.pem; do
+      if put_file root "$STALWART_USER" 0640 "$work/$name" "$STALWART_TLS/$name"; then :; fi
+    done
+    for name in client.pem client.key ca.pem; do
+      if put_file root root 0600 "$work/$name" "$MAIL_ETC/$name"; then :; fi
+    done
+    rm -rf -- "$work"
+    # The broker may hold the old ones.
+    STALWART_RESTART=yes
+    RESTART_NEEDED=yes
+    changed "certificates made for the mail server's management port (10 years; the CA's key was not kept)"
+  fi
+  stalwart_mail_cert
+  relabel -R "$STALWART_TLS" "$MAIL_ETC"
+}
+
+stalwart_make_certs() { # stalwart_make_certs WORK
+  local work="$1" name
+  (
+    umask 077
+    stalwart_openssl_config > "$work/openssl.cnf"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -sha256 -days 3650 \
+      -config "$work/openssl.cnf" -extensions ca -subj "/CN=Sifruno mail management CA" \
+      -keyout "$work/ca.key" -out "$work/ca.pem" 2>&1 || exit 1
+    for name in mgmt:stalwart client:broker; do
+      openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -sha256 \
+        -config "$work/openssl.cnf" -subj "/CN=${name#*:}.sifruno.internal" \
+        -keyout "$work/${name%:*}.key" -out "$work/${name%:*}.csr" 2>&1 || exit 1
+      openssl x509 -req -in "$work/${name%:*}.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
+        -set_serial "0x$(openssl rand -hex 16)" -sha256 -days 3650 \
+        -extfile "$work/openssl.cnf" -extensions "${name%:*}" -out "$work/${name%:*}.pem" 2>&1 || exit 1
+    done
+  ) > "$work/log" || { cat "$work/log" >&2; return 1; }
+}
+
+# The mail host's certificate: one file, the chain and then its key. The
+# first one is self-signed; the panel replaces it with one from Let's
+# Encrypt, so a file that covers the mail host is never touched here.
+stalwart_mail_cert() {
+  local work file="$STALWART_TLS/mail.pem"
+  if [ -f "$file" ] && [ ! -L "$file" ] && openssl pkey -in "$file" -noout 2>/dev/null &&
+    openssl x509 -in "$file" -noout -checkhost "$MAIL_HOST" 2>/dev/null | grep -q ' does match certificate'; then
+    if [ "$(stat -c '%U:%G %a' "$file")" != "root:$STALWART_USER 640" ]; then
+      chown "root:$STALWART_USER" "$file"
+      chmod 0640 "$file"
+      changed "owner and mode of $file put right"
+    fi
+    echo "The mail host's certificate covers $MAIL_HOST and is kept"
+    return 0
+  fi
+  work="$(mktemp -d "$STALWART_WORK.XXXXXX")"
+  if ! (
+    umask 077
+    stalwart_openssl_config > "$work/openssl.cnf"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -sha256 -days 3650 \
+      -config "$work/openssl.cnf" -extensions mail -subj "/CN=Sifruno mail server (self-signed)" \
+      -keyout "$work/key" -out "$work/cert" 2> "$work/log" || { cat "$work/log" >&2; exit 1; }
+    cat "$work/cert" "$work/key" > "$work/mail.pem"
+  ); then
+    rm -rf -- "$work"
+    die "The mail server's first certificate could not be made." \
+      "openssl failed (its message is above). Without one, mail apps cannot connect." \
+      "Put right what openssl reports, then run this again."
+  fi
+  if put_file root "$STALWART_USER" 0640 "$work/mail.pem" "$file"; then :; fi
+  rm -rf -- "$work"
+  STALWART_RESTART=yes
+  changed "a self-signed certificate made for $MAIL_HOST in $file, until the panel has one from Let's Encrypt"
+}
+
+# What the settings in Stalwart's database came from. The file MAIL_ETC/setup
+# holds this line once they are all in place, so a run that finds it there
+# leaves the mail server alone, and one that does not (a first run, one that
+# was cut off, another mail host, another release) sets them. The file is
+# there, with or without the line, once they were complete a first time.
+stalwart_setup_id() {
+  printf '%s %s %s %s\n' "$STALWART_VERSION" "$MAIL_HOST" "$STALWART_RULES_SHA256" \
+    "$(sha256sum "$HERE/email/stalwart-setup.py" | cut -d' ' -f1)"
+}
+
+# stalwart_setup_due has the settings looked at again.
+stalwart_setup_due() {
+  [ ! -e "$MAIL_ETC/setup" ] || : > "$MAIL_ETC/setup"
+}
+
+step_stalwart_setup() {
+  # The settings are gone with the data folder, whatever the file says.
+  if dir_fresh "$STALWART_DATA"; then
+    rm -f -- "$MAIL_ETC/setup"
+  fi
+  if [ -s "$MAIL_ETC/api.key" ] && [ "$(cat "$MAIL_ETC/setup" 2>/dev/null)" = "$(stalwart_setup_id)" ]; then
+    echo "The mail server's settings are this release's; not touched"
+    return 0
+  fi
+  stalwart_setup
+}
+
+# stalwart_setup [--new-key] stops the mail server and runs stalwart-setup.py
+# in a network namespace of its own (that file says why).
+stalwart_setup() {
+  local out
+  stalwart_setup_due
+  if [ -e "$UNIT_DIR/$STALWART_UNIT" ]; then
+    systemctl stop "$STALWART_UNIT"
+  fi
+  if ! out="$(unshare --net -- /usr/bin/python3 -I "$HERE/email/stalwart-setup.py" setup \
+    --binary "$STALWART_BIN" --config "$STALWART_ETC/config.json" --user "$STALWART_USER" --tls "$STALWART_TLS" \
+    --mail-host "$MAIL_HOST" --rules "$STALWART_RULES" --backups "$STALWART_BACKUPS" \
+    --key-file "$MAIL_ETC/api.key" "$@" 2>&1)"; then
+    stalwart_failed "The mail server's settings could not be set." \
+      "Stalwart did not start for its setup, or refused a setting." "$out"
+  fi
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out"
+    # The broker may hold the old key.
+    RESTART_NEEDED=yes
+  fi
+  relabel -R "$MAIL_ETC"
+  install -o root -g root -m 0600 /dev/null "$MAIL_ETC/setup.new"
+  stalwart_setup_id > "$MAIL_ETC/setup.new"
+  mv -f -- "$MAIL_ETC/setup.new" "$MAIL_ETC/setup"
+  STALWART_RESTART=yes
+  [ "$STALWART_CHANGE" != unchanged ] || STALWART_CHANGE="set up"
+  changed "the mail server's settings set for $MAIL_HOST"
+}
+
+# The mail server's unit. It may open ports below 1024 and nothing else that
+# needs a privilege, sees no home folder, and writes its two folders only.
+# MemoryHigh makes it give memory back before MemoryMax ends it, so a flood
+# of mail cannot take the websites' and the database's memory; Stalwart
+# sizes its caches by the same limit.
+stalwart_unit() {
+  cat <<UNIT
+# Written by the Sifruno installer (install.sh); a new run rewrites it.
+[Unit]
+Description=Stalwart mail server (Sifruno's email hosting)
+After=network-online.target
+Wants=network-online.target
+# On an empty folder Stalwart would start with its own default ports.
+AssertDirectoryNotEmpty=$STALWART_DATA
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=$STALWART_USER
+Group=$STALWART_USER
+WorkingDirectory=$STALWART_DATA
+ExecStart=$STALWART_BIN --config $STALWART_ETC/config.json
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=120
+LimitNOFILE=65536
+TasksMax=1024
+MemoryHigh=40%
+MemoryMax=50%
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=$STALWART_DATA $STALWART_BACKUPS
+InaccessiblePaths=-/etc/sifruno -$BROKER_STATE -$PANEL_HOME
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+# Before Stalwart's own nightly copy at 03:00 (server time).
+stalwart_backups_service() {
+  cat <<UNIT
+# Written by the Sifruno installer (install.sh); a new run rewrites it.
+[Unit]
+Description=Make room for the nightly copy of the mail
+
+[Service]
+Type=oneshot
+User=$STALWART_USER
+Group=$STALWART_USER
+ExecStart=$STALWART_BACKUPS_BIN $STALWART_DATA $STALWART_BACKUPS
+Nice=10
+UMask=0077
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=$STALWART_BACKUPS
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+UNIT
+}
+
+stalwart_backups_timer() {
+  cat <<UNIT
+# Written by the Sifruno installer (install.sh); a new run rewrites it.
+[Unit]
+Description=Make room for the nightly copy of the mail, before 03:00
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+# stalwart_ports_missing prints the ports the stalwart user does not listen
+# on yet, and those another user listens on.
+stalwart_ports_missing() {
+  local uid port sockets
+  uid="$(id -u "$STALWART_USER")"
+  sockets="$(ss -Hltne 2>/dev/null)" || sockets=""
+  for port in "${MAIL_PORTS[@]/#/0.0.0.0:}" "$STALWART_API_LISTEN"; do
+    printf '%s\n' "$sockets" | awk -v at="$port" -v uid="uid:$uid" \
+      '$4 == at { for (i = 5; i <= NF; i++) if ($i == uid) found = 1 } END { exit !found }' || printf '%s\n' "$port"
+  done
+  mail_port_squatters | awk '{ print $4 " (held by another program)" }'
+}
+
+# stalwart_check waits for the ports and then asks as the broker does.
+# Answers 0 when all is well, 3 when only the API key is refused, and 1 with
+# the reason in STALWART_WRONG otherwise.
+STALWART_WRONG=""
+stalwart_check() {
+  local pid missing variables status=0
+  for _ in $(seq 1 120); do
+    missing="$(stalwart_ports_missing)"
+    [ -n "$missing" ] || break
+    ! systemctl is-failed --quiet "$STALWART_UNIT" || break
+    sleep 1
+  done
+  if [ -n "$missing" ]; then
+    STALWART_WRONG="It does not listen on: $(printf '%s\n' "$missing" | join_words).
+$(journalctl -u "$STALWART_UNIT" -n 20 --no-pager -o cat 2>&1)"
+    return 1
+  fi
+  pid="$(systemctl show -p MainPID --value "$STALWART_UNIT")"
+  # An administrator from the environment would pass every check, on every port.
+  if ! variables="$(tr '\0' '\n' < "/proc/$pid/environ")"; then
+    STALWART_WRONG="It stopped right after its start."
+    return 1
+  fi
+  if [[ $'\n'"$variables" == *$'\n'STALWART_RECOVERY* ]]; then
+    STALWART_UNSAFE=yes
+    STALWART_WRONG="Its environment has a STALWART_RECOVERY variable, which opens an administrator past every check. Take it out of the unit's drop-ins (systemctl cat $STALWART_UNIT)."
+    return 1
+  fi
+  STALWART_WRONG="$(/usr/bin/python3 -I "$HERE/email/stalwart-setup.py" check --mail-dir "$MAIL_ETC" 2>&1)" || status=$?
+  return "$status"
+}
+
+stalwart_run() {
+  if ! systemctl is-active --quiet "$STALWART_UNIT"; then
+    systemctl start "$STALWART_UNIT" || return 1
+    changed "$STALWART_UNIT started"
+  elif [ "$STALWART_RESTART" = yes ]; then
+    systemctl restart "$STALWART_UNIT" || return 1
+    changed "$STALWART_UNIT restarted with the new files"
+  fi
+  STALWART_RESTART=no
+}
+
+step_stalwart_start() {
+  local units="$UNITS_WRITTEN" unit holders status=0
+  # UNITS_WRITTEN restarts the panel and the broker, which these do not need.
+  UNITS_WRITTEN=no
+  write_unit "$STALWART_UNIT" "$(stalwart_unit)"
+  [ "$UNITS_WRITTEN" = no ] || STALWART_RESTART=yes
+  write_unit "$STALWART_BACKUPS_UNIT.service" "$(stalwart_backups_service)"
+  write_unit "$STALWART_BACKUPS_UNIT.timer" "$(stalwart_backups_timer)"
+  [ "$UNITS_WRITTEN" = no ] || systemctl daemon-reload
+  UNITS_WRITTEN="$units"
+  for unit in "$STALWART_UNIT" "$STALWART_BACKUPS_UNIT.timer"; do
+    if ! systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+      systemctl enable "$unit"
+      changed "$unit enabled"
+    fi
+  done
+  systemctl is-active --quiet "$STALWART_BACKUPS_UNIT.timer" || systemctl start "$STALWART_BACKUPS_UNIT.timer"
+  holders="$(mail_port_squatters)"
+  [ -z "$holders" ] || die "Another program took a port the mail server needs: $(printf '%s\n' "$holders" | awk '{print $4, $6}' | paste -sd ';' -)." \
+    "The installer never stops a program it did not install, and the mail server was not started." \
+    "Stop that program, then run this again."
+  if stalwart_run; then stalwart_check || status=$?; else status=1; fi
+  if [ "$status" -eq 3 ]; then
+    # The saved key is not one this Stalwart knows: make a new one, once.
+    status=0
+    stalwart_setup --new-key
+    if stalwart_run; then stalwart_check || status=$?; else status=1; fi
+  fi
+  if [ "$status" -ne 0 ]; then
+    stalwart_failed "The mail server does not work as it must." \
+      "After its start, its ports, its management port's certificate check or the broker's API key was not right." \
+      "${STALWART_WRONG:-systemctl could not start $STALWART_UNIT}"
+  fi
+  if [ -e "$STALWART_UPGRADING" ]; then
+    rm -f -- "$STALWART_UPGRADING"
+    echo "The mail server runs Stalwart $STALWART_VERSION. The older version's program and data stay in $STALWART_OLD_BIN and $STALWART_OLD_DATA until the next update; remove them earlier if you need the room."
+  fi
+  echo "The mail server listens on $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words) as $STALWART_USER; $STALWART_API_LISTEN takes the broker's certificate and key, and nobody without them"
+}
+
 step_acme() {
   # The panel (sifpanel) writes each challenge token here and every vhost
   # the broker renders serves /.well-known/acme-challenge/ from it. One
@@ -2290,11 +3090,22 @@ step_layout() {
   fi
 }
 
+# broker_panel_names: the names the panel asks Let's Encrypt for, once each:
+# its own (panel_cert_names) and, with --email, the mail host.
+broker_panel_names() {
+  local names
+  names="$(panel_cert_names)"
+  if [ "$EMAIL" = yes ] && [[ ",$names," != *",$MAIL_HOST,"* ]]; then
+    names="${names:+$names,}$MAIL_HOST"
+  fi
+  printf '%s' "$names"
+}
+
 broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
   local panel names
-  # The names the panel asks Let's Encrypt for: the broker answers their
-  # HTTP-01 challenge on port 80, and nothing else at them there.
-  names="$(panel_cert_names)"
+  # The broker answers these names' HTTP-01 challenge on port 80, and
+  # nothing else at them there.
+  names="$(broker_panel_names)"
   panel="${names:+ --panel-host $names}"
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
@@ -2349,6 +3160,11 @@ panel_unit() { # panel_unit PHPMYADMIN_UID
   # The name servers a new DNS zone names; without them the panel's own.
   if [ -n "$DNS_NS1" ]; then
     remote="$remote --dns-ns1 $DNS_NS1 --dns-ns2 $DNS_NS2"
+  fi
+  # The mail server's name: MX records name it, and the panel asks Let's
+  # Encrypt for its certificate.
+  if [ "$EMAIL" = yes ]; then
+    remote="$remote --mail-host $MAIL_HOST"
   fi
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
@@ -2419,6 +3235,7 @@ install_options_text() {
   [ "$FIREWALL" = yes ] || echo "firewall=no"
   [ "$DNS" = no ] || echo "dns=yes"
   [ -z "$DNS_NS1" ] || printf 'dns_ns1=%s\ndns_ns2=%s\n' "$DNS_NS1" "$DNS_NS2"
+  [ "$EMAIL" = no ] || printf 'email=yes\nmail_host=%s\n' "$MAIL_HOST"
 }
 
 # write_install_options records the options this run was given, one
@@ -2587,6 +3404,10 @@ print_units() {
   broker_unit "${uid:-<user ID of $PANEL_USER>}" "$web_user"
   printf '\n%s\n' "--- $UNIT_DIR/$PANEL_UNIT"
   panel_unit "${pma_uid:-<user ID of $PMA_USER>}"
+  if [ "$EMAIL" = yes ]; then
+    printf '\n%s\n' "--- $UNIT_DIR/$STALWART_UNIT"
+    stalwart_unit
+  fi
 }
 
 # What the firewall step did to the ports PORTS, for the first-run steps.
@@ -2628,6 +3449,28 @@ print_dns_nameservers() {
   else
     printf '\nDNS name servers: none given, so the panel hosts no DNS zone yet. To host zones,\n  run install.sh again with --dns, --dns-ns1 and --dns-ns2.\n'
   fi
+}
+
+# print_email says what the internet still needs before mail works.
+print_email() {
+  [ "$EMAIL" = yes ] || return 0
+  cat <<TEXT
+
+Email: the mail server is $MAIL_HOST. For mail to arrive and to be accepted elsewhere:
+  - $MAIL_HOST needs an A record with this server's public address${PUBLIC_IP:+, $PUBLIC_IP}.
+  - That address's reverse name (PTR) must be $MAIL_HOST. Your provider sets it.
+  - Outgoing port 25 must be open. Many providers block it until you ask.
+  - Each domain needs the DNS records the panel shows for it.
+TEXT
+  case "$FIREWALL_STATE" in
+    on) echo "  - firewalld here admits $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words); a firewall in front of the server must admit them too." ;;
+    *) echo "  - Open TCP $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words) in the firewall that guards the server; the installer opened none." ;;
+  esac
+  cat <<TEXT
+  The mail is in $STALWART_DATA. Every night at 03:00 the mail server
+  copies it to $STALWART_BACKUPS, on this server only: the newest two
+  copies stay. Copy that folder to another machine as well.
+TEXT
 }
 
 print_first_run() {
@@ -2737,6 +3580,26 @@ TEXT
   fi
 }
 
+print_email_rollback() {
+  if [ "$EMAIL" = no ]; then
+    echo " 11. Email: not installed (it needs --email)."
+    return 0
+  fi
+  cat <<TEXT
+ 11. Email: the Stalwart mail server ($STALWART_CHANGE in this run): stop it, then
+     remove its units, programs, settings and keys, and run the installer
+     again without --email. The mail stays in $STALWART_DATA and
+     its copies in $STALWART_BACKUPS.
+       systemctl disable --now $STALWART_UNIT $STALWART_BACKUPS_UNIT.timer
+       rm $UNIT_DIR/$STALWART_UNIT $UNIT_DIR/$STALWART_BACKUPS_UNIT.service $UNIT_DIR/$STALWART_BACKUPS_UNIT.timer
+       systemctl daemon-reload
+       rm -f $STALWART_BIN $STALWART_BIN.previous $STALWART_BACKUPS_BIN && rm -rf $STALWART_ETC $MAIL_ETC
+       semanage fcontext -d "$STALWART_BIN(-backups)?"   # where SELinux is on
+     To host email again later with the same mail, make the folder $MAIL_ETC
+     first (install -d -m 0700 $MAIL_ETC), so the installer knows the mail is its own.
+TEXT
+}
+
 print_rollback() {
   if [ -n "$KEPT_RELEASE" ]; then
     echo "Previous release: $KEPT_RELEASE"
@@ -2807,6 +3670,7 @@ TEXT
   fi
   print_firewall_rollback
   print_pdns_rollback
+  print_email_rollback
   cat <<TEXT
   Packages, the $PANEL_USER and $PMA_USER users, websites and databases
   stay. Remove them by hand if you want them gone.
@@ -2925,6 +3789,12 @@ main() {
     step "Make PowerDNS's API key once: $PDNS_KEY (root, 0600) and its scrypt hash in $PDNS_KEY_HASH" step_pdns_key
     step "Write $PDNS_CONF (LMDB zones, API on $PDNS_API_LISTEN; backup, config check), enable and start PowerDNS, check its API takes the key" step_pdns
   fi
+  if [ "$EMAIL" = yes ]; then
+    step "Install the mail server Stalwart $STALWART_VERSION at $STALWART_BIN (pinned sha256), its user $STALWART_USER, its folders and its spam rules" step_stalwart_files
+    step "Make the certificates of the mail server's management port, and a self-signed one for $MAIL_HOST where there is none" step_stalwart_tls
+    step "Set the mail server's settings and make the broker's API key $MAIL_ETC/api.key (root, 0600), with the mail server cut off from the network" step_stalwart_setup
+    step "Write $STALWART_UNIT and the nightly $STALWART_BACKUPS_UNIT.timer, start them, check the mail ports, the certificate check and the key" step_stalwart_start
+  fi
   step "Create the ACME challenge folder $ACME_DIR" step_acme
   step "Create the LSCache stores folder $CACHE_DIR and remove unused stores earlier releases left in $LSWS/cachedata (as OpenLiteSpeed's user)" step_lscache
   step "Install the programs in $BIN_DIR and the panel UI in $UI_DIR" step_programs
@@ -2949,6 +3819,7 @@ main() {
     print_first_run
     print_public_ip
     print_dns_nameservers
+    print_email
     print_rollback
     if [ "$REFUSALS" -gt 0 ]; then
       printf '\nDry run: nothing was changed. A real run stops at the %d refused check(s) above.\n' "$REFUSALS"
@@ -2968,6 +3839,7 @@ main() {
   print_first_run
   print_public_ip
   print_dns_nameservers
+  print_email
   print_rollback
 }
 

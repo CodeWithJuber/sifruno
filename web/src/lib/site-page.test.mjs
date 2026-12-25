@@ -308,6 +308,13 @@ test("HTTPS: no certificate while certificates are not set up says why, and who 
   for (const change of [{ certificates_set_up: true }, {}, { certificates_set_up: true, aliases: offAlias }]) {
     assert.equal(httpsOf({ https: none, ...change }).detail, "No certificate yet: visitors reach the website over http.", JSON.stringify(change));
   }
+  // With a temporary certificate the line stays a problem and does not
+  // say the website has http only.
+  const temporary = { ...none, temporary: true };
+  const reach = "visitors reach the website over http, and over https only with a temporary certificate that browsers warn about.";
+  const waiting = httpsOf({ https: temporary, certificates_set_up: true });
+  assert.deepEqual([waiting.state, waiting.detail], ["problem", `No certificate yet: ${reach}`]);
+  assert.equal(httpsOf({ https: temporary, certificates_set_up: false }).detail, `No certificate: ${reach} ${dns.certificatesOffNone()} Set up certificates on this server; websites then get certificates by themselves.`);
   // An expired certificate is not renewed either.
   const expired = { on: true, not_after: "2026-11-20T00:00:00Z" };
   const ended = `The certificate expired on ${websites.dayLabel(new Date(expired.not_after))}. Visitors see a security warning.`;

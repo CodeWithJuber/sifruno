@@ -17,7 +17,10 @@ func (e *registryError) Unwrap() error { return e.err }
 // Explain turns a failed backup, restore, drill or prune into a message that
 // says what happened, why and what to do next, with the step and the
 // broker's own words for "Technical details". kind is backup, restore,
-// drill, prune or list. A list's message is the reason a website's Backups
+// drill, prune, list, open (opening backups made with a saved password),
+// old (the storage's backups of websites that are not here), or server (a
+// copy of the server's own settings).
+// A list's message is the reason a website's Backups
 // tab shows to its customer as well as to an admin (ExplainList); that tab
 // shows a failed backup or restore in JobFailure's words, made from the
 // step and detail given here.
@@ -25,11 +28,21 @@ func Explain(err error, kind string) (message, step, detail string) {
 	if kind == "list" {
 		return explainList(err)
 	}
+	if (kind == "open" || kind == "old") && errors.Is(err, hostaccounts.ErrNotFound) {
+		// Neither names a website: the account service has no such request.
+		what := "open old backups, so nothing changed"
+		if kind == "old" {
+			what = "list old websites, so none can be restored yet"
+		}
+		return "The account service cannot " + what + ". It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
+	}
 	var failed *hostaccounts.BackupError
 	var registry *registryError
 	switch {
 	case errors.As(err, &failed):
 		return stepMessage(failed.Step, failed.Detail, kind), failed.Step, failed.Detail
+	case kind == "server" && (errors.Is(err, hostaccounts.ErrConflict) || errors.Is(err, hostaccounts.ErrInvalid) || errors.Is(err, hostaccounts.ErrNotFound)):
+		return "The account service refused to copy the server's own settings, so nothing was copied. It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
 	case errors.As(err, &registry):
 		return "The panel could not read this site's databases from its registry, so nothing was backed up. Check that MariaDB is running, then try again.", "registry", technical(registry.err.Error())
 	case errors.Is(err, hostaccounts.ErrConflict):
@@ -92,6 +105,12 @@ func lines(parts ...string) string {
 // for a person, not a program's output.
 func human(detail string) bool {
 	return strings.HasPrefix(detail, "The ") || strings.HasPrefix(detail, "That ") || strings.HasPrefix(detail, "This ")
+}
+
+// unrestored is whether the broker refused a database's views, triggers,
+// routines and events before it changed anything, which it says itself.
+func unrestored(detail string) bool {
+	return human(detail) && strings.Contains(detail, "so nothing was restored.")
 }
 
 // explainList is ExplainList as Explain answers it: the reason, the step,
@@ -249,6 +268,13 @@ func jobFailure(err error, kind string) (reason, details string) {
 			return "Copying the backup's files into this website stopped partway, so some files may already be restored.", lines("fix the cause, then restore the files again", said)
 		case "import":
 			return "The database could not be loaded from the backup, so it may be partly restored.", lines("fix the cause, then restore the database again", said)
+		case "objects":
+			if unrestored(failed.Detail) {
+				return "One of the backup's databases could not be restored into this website" + end, said
+			}
+			return "The database's tables were restored, but not all of its views, triggers, routines and events.", lines("fix the cause, then restore the database again, or make them by hand", said)
+		case "config":
+			return "The files and databases were restored, but the website cannot sign in to its database yet, because the password in its settings is not the one set here.", said
 		}
 		return "A " + noun + " step failed" + end, lines(adminStepFailed, said)
 	case errors.As(err, &registry):
@@ -269,11 +295,23 @@ func jobFailure(err error, kind string) (reason, details string) {
 }
 
 func stepMessage(step, detail, kind string) string {
-	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed"}[kind]
+	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "old": "the old websites cannot be listed", "server": "nothing was copied"}[kind]
 	if done == "" {
 		done = "nothing changed"
 	}
 	person := human(detail)
+	if kind == "open" {
+		switch step {
+		case "connect":
+			return "The panel could not reach the backup storage server, so nothing changed. Check its address, user and host key, and that this server's backup key, not the old server's, is installed for that user, then try again."
+		case "password":
+			return "The password you gave does not open the backups in that folder, so nothing changed. Check that you copied all of it, and that it is the one saved for that folder, then try again."
+		case "repository":
+			return "There are no backups in that folder that the panel can open, so nothing changed. Check the folder: it is the one the old server kept its backups in."
+		case "in_use":
+			return detail + " Nothing changed."
+		}
+	}
 	switch step {
 	case "target":
 		return "Backup storage is not set up, so " + done + ". Set it up under Backups, then try again."
@@ -296,6 +334,8 @@ func stepMessage(step, detail, kind string) string {
 		return "There is not enough free disk space on this server, so " + done + ". Free up disk space on the server, then try again."
 	case "dump":
 		return "MariaDB could not dump this site's database, so nothing was backed up. Check that MariaDB is running, then try again."
+	case "state":
+		return "The panel's own settings could not be read for the copy, so nothing was copied. Open Technical details for what stopped it, then try again."
 	case "backup":
 		return "restic could not finish the backup, so no new backup was made. The storage server may be full or out of reach. Open Technical details for restic's message."
 	case "snapshot":
@@ -312,6 +352,13 @@ func stepMessage(step, detail, kind string) string {
 		return "The backup was restored to a staging folder, but copying the files into the site stopped partway, so some files may already be restored. Open Technical details, fix the cause, then restore the files again."
 	case "import":
 		return "The database could not be loaded from the backup, so it may be partly restored. Open Technical details, fix the cause, then restore the database again."
+	case "objects":
+		if unrestored(detail) {
+			return detail
+		}
+		return "The database's tables were restored, but not all of its views, triggers, routines and events. Open Technical details for what stopped it. Fix the cause and restore the database again, or make them by hand."
+	case "config":
+		return detail
 	case "compare":
 		return "The drill restored the latest backup, but it did not match the backup's own file list, so the backup may be damaged. Make a new backup now and run the drill again."
 	case "check":

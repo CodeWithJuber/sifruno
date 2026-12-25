@@ -314,6 +314,22 @@ func webACL(webUID int, perm uint16) []byte {
 	return b.Bytes()
 }
 
+// setACL makes an open file's access ACL exactly want and reads it back.
+// One that is right already is left alone.
+func setACL(f *os.File, want []byte) error {
+	got := make([]byte, 256)
+	if size, e := unix.Fgetxattr(int(f.Fd()), aclXattr, got); e == nil && bytes.Equal(got[:size], want) {
+		return nil
+	}
+	if unix.Fsetxattr(int(f.Fd()), aclXattr, want, 0) != nil {
+		return ErrUnavailable
+	}
+	if size, e := unix.Fgetxattr(int(f.Fd()), aclXattr, got); e != nil || !bytes.Equal(got[:size], want) {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 // GrantWebAccess sets the ACLs on the home and public_html handles that
 // match the identities recorded when the account was created.
 func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
@@ -345,14 +361,8 @@ func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
 		f    *os.File
 		perm uint16
 	}{{home, 1}, {public, 5}} {
-		want := webACL(n.webUID, d.perm)
-		if unix.Fsetxattr(int(d.f.Fd()), aclXattr, want, 0) != nil {
-			return ErrUnavailable
-		}
-		got := make([]byte, 256)
-		size, e := unix.Fgetxattr(int(d.f.Fd()), aclXattr, got)
-		if e != nil || !bytes.Equal(got[:size], want) {
-			return ErrUnavailable
+		if e := setACL(d.f, webACL(n.webUID, d.perm)); e != nil {
+			return e
 		}
 		if _, e := heldIdentity(d.f, r.Account.UID, r.Account.GID, 0750); e != nil {
 			return ErrRecovery
@@ -600,9 +610,9 @@ func (n *linuxSystem) configDirSafe(uid, gid int, mode os.FileMode) bool {
 
 // writeSites renders the site list and installs it below the OpenLiteSpeed
 // root as part of t: changed files are replaced atomically and broker vhosts
-// no longer listed lose their config file. When a site has a certificate it
-// first makes sure the HTTPS listener's own certificate exists. It returns
-// the vhosts whose config bytes changed, so the test can tell this change's
+// no longer listed lose their config file. When the list renders the HTTPS
+// listener it first makes sure that listener's own certificate exists. It
+// returns the vhosts whose config bytes changed, so the test can tell this change's
 // problems from a tenant's. On an error the caller restores t.
 func (n *linuxSystem) writeSites(t *configTxn, sites []olsweb.Site) (map[string]bool, error) {
 	server := webServer(sites)

@@ -411,6 +411,18 @@ func TestWebsiteSaysTheCertificateWasCopied(t *testing.T) {
 	}
 }
 
+// A website on temporary https is not on https: the page says so apart from
+// "on".
+func TestWebsiteSaysItsHTTPSIsTemporary(t *testing.T) {
+	f, broker, _, site, _ := domainsFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.TemporaryHTTPS = true })
+	got := decodeDetail(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, ""))
+	if got.HTTPS != (WebsiteHTTPS{Temporary: true}) {
+		t.Fatalf("temporary: %+v", got.HTTPS)
+	}
+}
+
 func TestWebsiteDomainsNeedTheOperation(t *testing.T) {
 	f, _, broker, _, site := actionsFixture(t)
 	cookie, csrf := websiteSignIn(t, f)

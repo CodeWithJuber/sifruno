@@ -36,7 +36,7 @@ test("the checks are stated with their thresholds", () => {
     "A disk volume is 85% full or more.",
     "A website has used 80% or more of its disk space.",
     "A website's certificate ends within 14 days, or has ended.",
-    "A website's last backup failed.",
+    "A website's last backup failed, or the last copy of the server's own settings did.",
     "A hosting account needs a check, which holds up every change to every hosting account.",
     "The last restore test failed.",
     "OpenLiteSpeed, MariaDB or the Sifruno broker has stopped.",
@@ -69,6 +69,8 @@ test("each finding links to the screen that fixes it", () => {
   // The restore test is the server's: Server, Backups, whatever website it was.
   assert.deepEqual(al.fixLink(restore), { page: "backups", label: "Open Server, Backups" });
   assert.deepEqual(al.fixLink({ ...restore, website: undefined }), { page: "backups", label: "Open Server, Backups" });
+  // The copy of the server's own settings is a failed backup of no website.
+  assert.deepEqual(al.fixLink({ ...cert, kind: "backup", key: "backup:server", website: undefined }), { page: "backups", label: "Open Server, Backups" });
   // A kind this page does not know has no link of its own.
   assert.equal(al.fixLink({ ...disk, kind: "cpu" }), undefined);
 });

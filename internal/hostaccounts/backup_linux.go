@@ -20,7 +20,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -69,11 +68,15 @@ type resticEngine struct {
 	// space reads the free and total bytes and the block size of the
 	// filesystem holding a folder.
 	space func(dir string) (avail, total, block uint64, err error)
+	// panel is the panel's state folder and options the installer's options
+	// file, both for a server copy.
+	panel, options string
 }
 
 func newResticEngine(stateDir string) *resticEngine {
 	e := &resticEngine{dir: stateDir + "/backup", stage: restoreRoot, run: runBackupCommand, tools: checkBackupTools, owner: 0,
-		chown: func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }, lchown: os.Lchown, chmod: os.Chmod, space: diskSpace}
+		chown: func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }, lchown: os.Lchown, chmod: os.Chmod, space: diskSpace,
+		panel: PanelStatePath, options: installOptionsPath}
 	e.prepare = e.prepareDirs
 	return e
 }
@@ -102,14 +105,14 @@ func (e *resticEngine) room(dir string) (uint64, uint64, error) {
 	return roomLeft(avail, total), freeMargin(total), nil
 }
 
-// fitsStage refuses a restore or drill of the snapshot that would not leave
-// the margin free where it is staged. restic's restore size counts each
+// fits refuses a restore or drill of the snapshot that would not leave the
+// margin free in the folder it is written to. restic's restore size counts each
 // file at its full length, so a tenant's sparse file counts whole although
 // --sparse writes only its data: such a site may be refused a restore it
 // would have fitted, but the server's disk never fills.
-func (e *resticEngine) fitsStage(ctx context.Context, t BackupTarget, snapshot string) error {
+func (e *resticEngine) fits(ctx context.Context, t BackupTarget, snapshot, dir string) error {
 	stdout := &boundedBuffer{max: 64 << 10}
-	out, code, err := e.restic(ctx, t, "known_hosts", backupTimeout, stdout, restoreSizeArgs(snapshot)...)
+	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, stdout, restoreSizeArgs(snapshot)...)
 	if err != nil || code != 0 {
 		return backupFailed("restore", append(stdout.b, out...))
 	}
@@ -117,7 +120,7 @@ func (e *resticEngine) fitsStage(ctx context.Context, t BackupTarget, snapshot s
 	if !ok {
 		return &BackupError{Step: "restore", Detail: "restic's size of the backup could not be read"}
 	}
-	avail, total, block, err := e.space(e.stage)
+	avail, total, block, err := e.space(dir)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -361,12 +364,10 @@ func (e *resticEngine) publicKey(dir *os.File) (string, error) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public))) + " " + backupKeyComment, nil
 }
 
-var repositoryPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
-
 // password reads the repository password, making it the first time when
 // create is set: 32 random bytes, base64url.
 func (e *resticEngine) password(dir *os.File, create bool) (string, error) {
-	raw, found, err := e.readPrivate(dir, "password")
+	raw, found, err := e.readPrivate(dir, passwordFile)
 	if err != nil {
 		return "", err
 	}
@@ -378,10 +379,10 @@ func (e *resticEngine) password(dir *os.File, create bool) (string, error) {
 		if _, err := rand.Read(b[:]); err != nil {
 			return "", ErrUnavailable
 		}
-		if e.writePrivate(dir, "password", []byte(base64.RawURLEncoding.EncodeToString(b[:])), e.owner, e.owner, 0600) != nil {
+		if e.writePrivate(dir, passwordFile, []byte(base64.RawURLEncoding.EncodeToString(b[:])), e.owner, e.owner, 0600) != nil {
 			return "", ErrUnavailable
 		}
-		if raw, found, err = e.readPrivate(dir, "password"); err != nil || !found {
+		if raw, found, err = e.readPrivate(dir, passwordFile); err != nil || !found {
 			return "", ErrUnavailable
 		}
 	}
@@ -428,15 +429,21 @@ func (e *resticEngine) Password() (string, error) {
 
 // restic runs restic as root against the target. The password reaches it
 // as a root-only file named in its environment, never as an argument.
-func (e *resticEngine) restic(ctx context.Context, t BackupTarget, knownHosts string, limit time.Duration, stdout io.Writer, args ...string) ([]byte, int, error) {
+func (e *resticEngine) restic(ctx context.Context, t BackupTarget, hosts string, limit time.Duration, stdout io.Writer, args ...string) ([]byte, int, error) {
+	return e.resticWith(ctx, t, hosts, passwordFile, limit, stdout, args...)
+}
+
+// resticWith is restic with the target's host keys and the password in
+// these files of the broker's backup folder.
+func (e *resticEngine) resticWith(ctx context.Context, t BackupTarget, hosts, password string, limit time.Duration, stdout io.Writer, args ...string) ([]byte, int, error) {
 	if !resticSafeArgumentSet.MatchString(e.dir) {
 		return nil, -1, ErrUnavailable
 	}
-	global, ok := resticGlobal(e.dir, knownHosts, t)
+	global, ok := resticGlobal(e.dir, hosts, t)
 	if !ok || e.tools() != nil {
 		return nil, -1, ErrUnavailable
 	}
-	return e.run(ctx, backupCommand{path: resticPath, args: append(global, args...), env: resticEnv(e.dir), dir: e.dir, stdout: stdout, limit: limit})
+	return e.run(ctx, backupCommand{path: resticPath, args: append(global, args...), env: resticEnv(e.dir, password), dir: e.dir, stdout: stdout, limit: limit})
 }
 
 // rootSQL runs SQL from stdin as root over the MariaDB socket.
@@ -454,7 +461,7 @@ func (e *resticEngine) SetTarget(ctx context.Context, t BackupTarget) (bool, err
 		return false, err
 	}
 	defer dir.Close()
-	const next = "known_hosts.next"
+	const next = knownHostsNext
 	if e.writePrivate(dir, next, knownHostsFile(t), e.owner, e.owner, 0600) != nil {
 		return false, ErrUnavailable
 	}
@@ -477,22 +484,62 @@ func (e *resticEngine) SetTarget(ctx context.Context, t BackupTarget) (bool, err
 		}
 		initialized = true
 	}
-	if unix.Renameat(int(dir.Fd()), next, int(dir.Fd()), "known_hosts") != nil {
+	if unix.Renameat(int(dir.Fd()), next, int(dir.Fd()), knownHosts) != nil {
 		return false, ErrUnavailable
 	}
 	_ = dir.Sync()
 	return initialized, nil
 }
 
+// OpenTarget tries the password on the target's repository with one
+// read-only restic run, from files beside the broker's own. Only when it
+// opens do they take the place of the broker's password and host keys. The
+// password is in no argument, environment or error.
+func (e *resticEngine) OpenTarget(ctx context.Context, t BackupTarget, password string) error {
+	if !repositoryPasswordPattern.MatchString(password) {
+		return ErrInvalid
+	}
+	dir, err := e.openDir()
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for name, data := range map[string][]byte{knownHostsNext: knownHostsFile(t), passwordNext: []byte(password)} {
+		defer unix.Unlinkat(int(dir.Fd()), name, 0)
+		if e.writePrivate(dir, name, data, e.owner, e.owner, 0600) != nil {
+			return ErrUnavailable
+		}
+	}
+	out, code, err := e.resticWith(ctx, t, knownHostsNext, passwordNext, backupTargetTimeout, nil, openArgs()...)
+	switch {
+	case err == nil && code == 0:
+	case err == nil && code == 12:
+		return &BackupError{Step: "password", Detail: "The password does not open the backup repository in that storage folder."}
+	case err == nil && code == 10:
+		return &BackupError{Step: "repository", Detail: "There is no backup repository in that storage folder."}
+	default:
+		return backupFailed("connect", out, password)
+	}
+	// The password first: were the broker stopped between the two, the
+	// target in use would still have its own host keys, and opening again
+	// puts both right.
+	if unix.Renameat(int(dir.Fd()), passwordNext, int(dir.Fd()), passwordFile) != nil || unix.Renameat(int(dir.Fd()), knownHostsNext, int(dir.Fd()), knownHosts) != nil || dir.Sync() != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 // boundedBuffer keeps a whole output up to max bytes and fails the write
 // past it, which stops the program's output copy.
 type boundedBuffer struct {
-	b   []byte
-	max int
+	b    []byte
+	max  int
+	full bool
 }
 
 func (w *boundedBuffer) Write(p []byte) (int, error) {
 	if len(w.b)+len(p) > w.max {
+		w.full = true
 		return 0, ErrUnavailable
 	}
 	w.b = append(w.b, p...)
@@ -531,16 +578,10 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 	if e.tools() != nil {
 		return Snapshot{}, ErrUnavailable
 	}
+	objects := map[string][]databaseObject{}
 	for _, db := range dbs {
-		out, code, err := e.rootSQL(ctx, dbObjectsSQL(db))
-		if err != nil || code != 0 {
-			return Snapshot{}, backupFailed("database", out)
-		}
-		if kinds := strings.Fields(string(out)); len(kinds) > 0 {
-			if kinds[0] == "missing" {
-				return Snapshot{}, &BackupError{Step: "database", Detail: "The database " + db + " does not exist."}
-			}
-			return Snapshot{}, &BackupError{Step: "database", Detail: "The database " + db + " has " + objectWords(kinds) + ", which run as a named MariaDB user. Backups cover tables and their rows only, so this database cannot be backed up yet. If the website does not use them, remove them, then back up again."}
+		if objects[db], err = e.readObjects(ctx, db); err != nil {
+			return Snapshot{}, err
 		}
 	}
 	dumps, err := e.freshDumps(dir, r.Account.ID)
@@ -561,6 +602,15 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 		if room == 0 {
 			return Snapshot{}, &BackupError{Step: "space", Detail: "The server has less than " + byteSize(margin) + " of disk free, which must stay free for the server itself, so the database " + db + " was not dumped. Free up disk space on the server, then try again."}
 		}
+		var views []string
+		for _, o := range objects[db] {
+			if o.kind == "view" {
+				views = append(views, o.name)
+			}
+		}
+		if len(objects[db]) > 0 && e.writePrivate(dumps, objectsName(db), objectsFile(objects[db]), e.owner, e.owner, 0600) != nil {
+			return Snapshot{}, ErrUnavailable
+		}
 		limit := min(room, maxDumpBytes)
 		fd, err := unix.Openat(int(dumps.Fd()), db+".sql", unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 		if err != nil {
@@ -568,7 +618,7 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 		}
 		f := os.NewFile(uintptr(fd), db+".sql")
 		capped := &cappedWriter{w: f, max: limit}
-		out, code, err := e.run(ctx, backupCommand{path: mariadbDumpPath, args: dumpArgs(db), env: []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + e.dir}, dir: e.dir, stdout: capped, limit: backupTimeout})
+		out, code, err := e.run(ctx, backupCommand{path: mariadbDumpPath, args: dumpArgs(db, views), env: []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + e.dir}, dir: e.dir, stdout: capped, limit: backupTimeout})
 		if closeErr := f.Close(); err == nil && closeErr != nil {
 			err = closeErr
 		}
@@ -588,7 +638,7 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 	} else if room == 0 {
 		return Snapshot{}, &BackupError{Step: "space", Detail: "The server has less than " + byteSize(margin) + " of disk free, which must stay free for the server itself, so nothing was backed up. Free up disk space on the server, then try again."}
 	}
-	out, code, err := e.restic(ctx, t, "known_hosts", backupTimeout, nil, backupArgs(r.Account.Home, dumpDir(e.dir, r.Account.ID), r.Account.ID, dbs)...)
+	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, backupArgs(r.Account, dumpDir(e.dir, r.Account.ID), dbs)...)
 	if err != nil || code != 0 {
 		return Snapshot{}, backupFailed("backup", out)
 	}
@@ -617,7 +667,7 @@ func (e *resticEngine) Snapshots(ctx context.Context, t BackupTarget, r record) 
 		return nil, ErrUnavailable
 	}
 	stdout := &boundedBuffer{max: 4 << 20}
-	out, code, err := e.restic(ctx, t, "known_hosts", backupListTimeout, stdout, snapshotsArgs(r.Account.ID)...)
+	out, code, err := e.restic(ctx, t, knownHosts, backupListTimeout, stdout, snapshotsArgs(r.Account.ID)...)
 	if err != nil || code != 0 {
 		return nil, backupFailed("snapshot", out)
 	}
@@ -781,56 +831,86 @@ func (e *resticEngine) snapshotFor(ctx context.Context, t BackupTarget, r record
 // to the site's group only, and the copy into the home and each database
 // import run as the site user, so a tenant's own files can harm only that
 // tenant. Each database is loaded by a temporary MariaDB user granted only
-// on it, dropped afterwards even when the load fails.
-func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, in RestoreInput, l backupLeftover) error {
+// on it, dropped afterwards even when the load fails; its views, triggers,
+// routines and events are made after every table is there, as the account's
+// own database user (makeObjects). others are every account's user names,
+// which tell this account's database users from another's. The snapshot is
+// the account's own, or with old a former account's, whose files and
+// databases then go into this account's; the first answer says how the
+// website's configuration was matched to them (OldRestoreResult.Config).
+func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, old *oldBackup, l backupLeftover) (string, error) {
 	if e.prepare() != nil || e.tools() != nil || r.Account.UID <= 0 || r.Account.GID <= 0 {
-		return ErrUnavailable
+		return "", ErrUnavailable
 	}
-	snap, err := e.snapshotFor(ctx, t, r, in.Snapshot)
+	home, dumps := r.Account.Home, dumpDir(e.dir, r.Account.ID)
+	var snap Snapshot
+	var err error
+	if old == nil {
+		snap, err = e.snapshotFor(ctx, t, r, in.Snapshot)
+	} else {
+		var list []byte
+		if list, err = e.oldSnapshots(ctx, t); err == nil {
+			snap, home, dumps, err = findOldSnapshot(list, old.account, in.Snapshot)
+		}
+	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, db := range in.Databases {
 		if l.Users[db] == "" {
-			return ErrUnavailable
+			return "", ErrUnavailable
 		}
-		if !contains(snap.Databases, db) {
-			return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + db + "."}
+		if name := old.name(db); !contains(snap.Databases, name) {
+			return "", &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + name + "."}
 		}
 		// The database must still exist: the broker never makes one.
 		out, code, err := e.rootSQL(ctx, databaseExistsSQL(db))
 		if err != nil || code != 0 {
-			return backupFailed("database", out)
+			return "", backupFailed("database", out)
 		}
 		if strings.TrimSpace(string(out)) != "1" {
-			return &BackupError{Step: "database", Detail: "The database " + db + " does not exist on this server, so it cannot be restored into. Create it again for this site with the same name, then restore it."}
+			return "", &BackupError{Step: "database", Detail: "The database " + db + " does not exist on this server, so it cannot be restored into. Create it again for this site with the same name, then restore it."}
 		}
 	}
-	if err := e.fitsStage(ctx, t, in.Snapshot); err != nil {
-		return err
+	if err := e.fits(ctx, t, in.Snapshot, e.stage); err != nil {
+		return "", err
 	}
 	stage, err := e.newStage(l.Op)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer stage.Close()
 	stagePath := filepath.Join(e.stage, l.Op)
 	if in.Files {
-		out, code, err := e.restic(ctx, t, "known_hosts", backupTimeout, nil, restoreArgs(in.Snapshot+":"+r.Account.Home, stagePath+"/files", false)...)
+		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(in.Snapshot+":"+home, stagePath+"/files", false)...)
 		if err != nil || code != 0 {
-			return backupFailed("restore", out)
+			return "", backupFailed("restore", out)
 		}
 	}
 	if len(in.Databases) > 0 {
-		out, code, err := e.restic(ctx, t, "known_hosts", backupTimeout, nil, restoreArgs(in.Snapshot+":"+dumpDir(e.dir, r.Account.ID), stagePath+"/db", false)...)
+		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(in.Snapshot+":"+dumps, stagePath+"/db", false)...)
 		if err != nil || code != 0 {
-			return backupFailed("restore", out)
+			return "", backupFailed("restore", out)
 		}
 	}
+	// What the views, triggers, routines and events need is checked before
+	// anything of the site changes. MariaDB can still refuse one when it is
+	// made.
+	objects, err := e.stagedObjects(ctx, r, others, stage, in.Databases, old)
+	if err != nil {
+		return "", err
+	}
+	found, config := ConfigNone, siteConfig{}
 	if in.Files {
 		files, err := openDirectoryAt(int(stage.Fd()), "files")
 		if err != nil {
-			return ErrUnavailable
+			return "", ErrUnavailable
+		}
+		if old != nil {
+			if found, config, err = e.adoptConfig(ctx, r, others, files, old); err != nil {
+				files.Close()
+				return "", err
+			}
 		}
 		// restic gave the staged files their owner, the site's user; they
 		// go to root and the site's group (groupStaged). The copy gives the
@@ -842,28 +922,62 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, in
 		}
 		files.Close()
 		if err != nil {
-			return ErrUnavailable
+			return "", ErrUnavailable
 		}
 	}
 	// Only the site's private group may enter the staging folder now.
 	if e.chown(stage, e.owner, r.Account.GID) != nil || stage.Chmod(0750) != nil {
-		return ErrUnavailable
+		return "", ErrUnavailable
 	}
 	if in.Files {
 		out, code, err := e.run(ctx, backupCommand{path: cpPath, args: copyArgs(stagePath+"/files", r.Account.Home), env: siteEnv(r), dir: r.Account.Home, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 		if err != nil || code != 0 {
-			return backupFailed("copy", out)
+			return "", backupFailed("copy", out)
 		}
 		if out, err := e.stagedModes(ctx, stage, r); err != nil {
-			return &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
+			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 		}
 	}
-	for _, db := range in.Databases {
-		if err := e.importDatabase(ctx, r, stage, stagePath, db, l.Users[db]); err != nil {
+	err = e.restoreDatabases(ctx, r, stage, stagePath, in.Databases, old, objects, l)
+	// The website's files hold the old password by now, so its database user
+	// gets it whatever a database's restore ended with: a website without its
+	// triggers works, one that cannot sign in does not.
+	if found == ConfigWordPress {
+		err = alsoFailed(err, e.finishConfig(context.WithoutCancel(ctx), config))
+	}
+	if err != nil {
+		return "", err
+	}
+	return found, nil
+}
+
+// restoreDatabases loads each staged database's tables, then makes the
+// views, triggers, routines and events. Those of one database that fail do
+// not keep the next one's from being made.
+func (e *resticEngine) restoreDatabases(ctx context.Context, r record, stage *os.File, stagePath string, dbs []string, old *oldBackup, objects []stagedObject, l backupLeftover) error {
+	for _, db := range dbs {
+		if err := e.importDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db]); err != nil {
 			return err
 		}
 	}
-	return nil
+	var failed error
+	for _, o := range objects {
+		failed = alsoFailed(failed, e.makeObjects(ctx, r, stage, stagePath, o, l))
+	}
+	return failed
+}
+
+// alsoFailed is one error for two parts of a restore that may both have
+// failed: the first one's step, and what both say.
+func alsoFailed(first, second error) error {
+	if first == nil {
+		return second
+	}
+	var a, b *BackupError
+	if errors.As(first, &a) && errors.As(second, &b) {
+		return &BackupError{Step: a.Step, Detail: backupDetail([]byte(a.Detail + " Also: " + strings.TrimPrefix(b.Detail, restoredBut)))}
+	}
+	return first
 }
 
 func contains(items []string, item string) bool {
@@ -876,18 +990,19 @@ func contains(items []string, item string) bool {
 }
 
 // importDatabase loads one database's dump as the site user, through a
-// temporary MariaDB user that exists only while it runs.
-func (e *resticEngine) importDatabase(ctx context.Context, r record, stage *os.File, stagePath, db, user string) error {
+// temporary MariaDB user that exists only while it runs. name is what the
+// database is called in the backup.
+func (e *resticEngine) importDatabase(ctx context.Context, r record, stage *os.File, stagePath, db, name, user string) error {
 	dumps, err := openDirectoryAt(int(stage.Fd()), "db")
 	if err != nil {
-		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + db + "."}
+		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + name + "."}
 	}
 	defer dumps.Close()
-	fd, err := unix.Openat(int(dumps.Fd()), db+".sql", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(int(dumps.Fd()), dumpName(name), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + db + "."}
+		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + name + "."}
 	}
-	dump := os.NewFile(uintptr(fd), db+".sql")
+	dump := os.NewFile(uintptr(fd), dumpName(name))
 	defer dump.Close()
 	if info, err := dump.Stat(); err != nil || !info.Mode().IsRegular() {
 		return ErrUnavailable
@@ -938,17 +1053,18 @@ func (e *resticEngine) dropRestoreUser(user string) error {
 // state (root 0700, which no tenant can reach). Each backup makes its folder
 // and removes it when it ends, so at start, before any backup runs, whatever
 // is there was left by a broker stopped mid-dump. RemoveAll does not follow
-// links.
+// links. A password that was still being tried and an unfinished server copy
+// go too.
 func (e *resticEngine) SweepDumps() error {
+	failed := os.RemoveAll(filepath.Join(e.dir, "server")) != nil
+	if err := os.Remove(filepath.Join(e.dir, passwordNext)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		failed = true
+	}
 	root := filepath.Join(e.dir, "dump")
 	entries, err := os.ReadDir(root)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return ErrUnavailable
 	}
-	failed := false
 	for _, entry := range entries {
 		if os.RemoveAll(filepath.Join(root, entry.Name())) != nil {
 			failed = true
@@ -975,6 +1091,9 @@ func (e *resticEngine) Cleanup(ctx context.Context, l backupLeftover) error {
 			failed = true
 		}
 	}
+	if l.SignIn != "" && e.removeSignIns(ctx, l.SignIn) != nil {
+		failed = true
+	}
 	// RemoveAll removes relative to each opened folder and never follows a
 	// link, so what the site user changed under its staged home cannot send
 	// it elsewhere.
@@ -999,7 +1118,7 @@ func (e *resticEngine) Drill(ctx context.Context, t BackupTarget, r record, l ba
 		return DrillResult{}, &BackupError{Step: "snapshot", Detail: "This site has no backup yet."}
 	}
 	latest := items[0]
-	if err := e.fitsStage(ctx, t, latest.ID); err != nil {
+	if err := e.fits(ctx, t, latest.ID, e.stage); err != nil {
 		return DrillResult{}, err
 	}
 	stage, err := e.newStage(l.Op)
@@ -1009,7 +1128,7 @@ func (e *resticEngine) Drill(ctx context.Context, t BackupTarget, r record, l ba
 	defer stage.Close()
 	stagePath := filepath.Join(e.stage, l.Op)
 	// The drill's folder stays root-only: nothing runs as the site user.
-	out, code, err := e.restic(ctx, t, "known_hosts", backupTimeout, nil, restoreArgs(latest.ID, stagePath+"/all", true)...)
+	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(latest.ID, stagePath+"/all", true)...)
 	if err != nil || code != 0 {
 		return DrillResult{}, backupFailed("restore", out)
 	}
@@ -1019,7 +1138,7 @@ func (e *resticEngine) Drill(ctx context.Context, t BackupTarget, r record, l ba
 	}
 	list := os.NewFile(uintptr(fd), "ls.json")
 	defer list.Close()
-	out, code, err = e.restic(ctx, t, "known_hosts", backupTimeout, list, "ls", "--json", latest.ID)
+	out, code, err = e.restic(ctx, t, knownHosts, backupTimeout, list, "ls", "--json", latest.ID)
 	if err != nil || code != 0 {
 		return DrillResult{}, backupFailed("compare", out)
 	}
@@ -1031,7 +1150,7 @@ func (e *resticEngine) Drill(ctx context.Context, t BackupTarget, r record, l ba
 		return DrillResult{}, &BackupError{Step: "compare", Detail: backupDetail([]byte(problem))}
 	}
 	subset := drillSubset(now)
-	out, code, err = e.restic(ctx, t, "known_hosts", backupTimeout, nil, "check", "--read-data-subset="+subset)
+	out, code, err = e.restic(ctx, t, knownHosts, backupTimeout, nil, "check", "--read-data-subset="+subset)
 	if err != nil || code != 0 {
 		return DrillResult{}, backupFailed("check", out)
 	}
@@ -1096,9 +1215,9 @@ func (e *resticEngine) Prune(ctx context.Context, t BackupTarget) (PruneResult, 
 	}
 	// unlock removes only locks whose process is gone, such as one left by
 	// a broker that stopped mid-run.
-	_, _, _ = e.restic(ctx, t, "known_hosts", backupListTimeout, nil, "unlock")
+	_, _, _ = e.restic(ctx, t, knownHosts, backupListTimeout, nil, "unlock")
 	stdout := &boundedBuffer{max: 16 << 20}
-	out, code, err := e.restic(ctx, t, "known_hosts", backupTimeout, stdout, forgetArgs()...)
+	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, stdout, forgetArgs()...)
 	if err != nil || code != 0 {
 		return PruneResult{}, backupFailed("prune", append(stdout.b, out...))
 	}

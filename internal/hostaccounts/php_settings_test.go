@@ -661,7 +661,7 @@ func TestPHPSettingsFitTheRecord(t *testing.T) {
 	}
 	escaped := func(n int) string { return strings.Repeat("<", n) }
 	cert := CertificateState{NotAfter: math.MaxInt64, Fingerprint: strings.Repeat("f", 64), Names: strings.Join(names, ",")}
-	limits := AccountLimits{Processes: math.MaxInt, MemoryMiB: math.MaxInt, CPUPercent: math.MaxInt}
+	limits := AccountLimits{Processes: math.MaxInt, MemoryMiB: math.MaxInt, CPUPercent: math.MaxInt, IOMiBPerSecond: math.MaxInt, IOPS: math.MaxInt}
 	id := strings.Repeat("a", 32)
 	home := "/" + strings.Repeat("h", 2047) + "/" + strings.Repeat("u", 32)
 	when := time.Date(2026, 11, 24, 23, 59, 59, 999999999, time.FixedZone("", -12*3600))

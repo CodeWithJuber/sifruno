@@ -33,12 +33,14 @@ test("a setup refusal names the host when the admin set a name, and keeps the ge
   assert.deepEqual(named, {
     what: "This setup link does not work",
     why: "This setup link does not work. It may be cut short, already used, turned off, or more than a day old. Ask HostLelo (your host) for a new link.",
-    next: "Ask HostLelo (your host) for a new link, then open the new one.",
+    // The page cannot tell whose dead link it is, so a server's own admin
+    // reads how to get another too.
+    next: "Ask HostLelo (your host) for a new link, then open the new one. If you run this server, run panelctl admin reset again for a new link.",
     technical: "HTTP 404 (setup_link_invalid)",
     status: 404,
   });
   const generic = welcome.setupRefusal(404, "setup_link_invalid", invalid);
-  assert.equal(generic.next, "Ask your host for a new link, then open the new one.");
+  assert.equal(generic.next, "Ask your host for a new link, then open the new one. If you run this server, run panelctl admin reset again for a new link.");
   assert.equal(generic.why.endsWith("Ask your host for a new link."), true, generic.why);
 
   const unsaved = "Your login could not be saved on the server, so nothing changed. Try again; if it keeps failing, tell whoever sent the link.";

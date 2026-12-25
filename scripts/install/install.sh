@@ -150,8 +150,11 @@ MARIADB_BACKUP=""
 MARIADB_CHANGE=unchanged
 FIREWALL=yes
 DNS=no
+DNS_NS1=""
+DNS_NS2=""
 PDNS_BACKUP=""
 PDNS_CHANGE=unchanged
+PDNS_RESTART=no
 # firewalld as the installer found it: on (it runs), off (it does not) or
 # skipped (--no-firewall); and the zone it opened the ports in.
 FIREWALL_STATE=""
@@ -160,7 +163,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME]] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -181,6 +184,10 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
                       API on 127.0.0.1 only, and with firewalld running,
                       DNS (port 53) opened in its default zone. It stops
                       when another program already holds port 53.
+  --dns-ns1 NAME      with --dns, the two name servers the zones name, such
+  --dns-ns2 NAME      as ns1.example.com and ns2.example.com: give both, and
+                      point both names at this server. Without them the
+                      panel hosts no zone until both are given.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -242,6 +249,16 @@ parse_args() {
       --no-start) START=no; shift ;;
       --no-firewall) FIREWALL=no; shift ;;
       --dns) DNS=yes; shift ;;
+      --dns-ns1 | --dns-ns2)
+        [ $# -ge 2 ] || { usage >&2; exit 2; }
+        # An empty value (an unset variable, say) would silently leave
+        # the server without its own name servers, and the panel hosts no zone.
+        [ -n "$2" ] || die "$1 was given with no name." \
+          "It names one of the two name servers of the DNS zones this server hosts; without both, the panel hosts no zone." \
+          "Give both names, such as --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com, or leave both options out."
+        if [ "$1" = --dns-ns1 ]; then DNS_NS1="$2"; else DNS_NS2="$2"; fi
+        shift 2
+        ;;
       --dry-run) DRY_RUN=yes; shift ;;
       -h | --help) usage; exit 0 ;;
       *) usage >&2; exit 2 ;;
@@ -280,12 +297,47 @@ parse_args() {
       "It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere." \
       "Give this server's public IPv4 address, such as --public-ip 203.0.113.10."
   fi
+  check_dns_nameservers
   local refused
   refused="$(acme_email_refused)"
   if [ -n "$refused" ]; then
     die "--acme-email is at a domain Let's Encrypt refuses: $ACME_EMAIL" \
       "$refused. Let's Encrypt refuses such a contact address when the panel registers its account, so neither the panel nor any website would get a certificate." \
       "Type an address you read, at a domain you own, such as the one you use for your business, and run the installer again."
+  fi
+}
+
+# check_dns_nameservers refuses --dns-ns1 and --dns-ns2 unless both are
+# given, with --dns, as two different host names the broker takes as a
+# zone's name servers (validDNSHost in internal/hostaccounts/dns.go):
+# lowercase labels of letters, digits and hyphens, no hyphen at either end,
+# two labels or more, and a last label that is not a number. The broker
+# also takes underscores, which no host name has and sifruno-update's
+# read_options refuses. Each becomes a panel option in its systemd unit.
+check_dns_nameservers() {
+  [ -n "$DNS_NS1$DNS_NS2" ] || return 0
+  if [ "$DNS" = no ]; then
+    die "--dns-ns1 and --dns-ns2 were given without --dns." \
+      "They name the name servers of the DNS zones this server hosts, and only --dns installs PowerDNS to host them." \
+      "Run this again with --dns as well, or leave --dns-ns1 and --dns-ns2 out."
+  fi
+  if [ -z "$DNS_NS1" ] || [ -z "$DNS_NS2" ]; then
+    die "Only one of --dns-ns1 and --dns-ns2 was given." \
+      "Every zone names two name servers, and the panel takes both or neither." \
+      "Give both, such as --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com."
+  fi
+  local ns label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+  for ns in "$DNS_NS1" "$DNS_NS2"; do
+    if [ "${#ns}" -gt 253 ] || ! [[ "$ns" =~ ^$label(\.$label)+$ ]] || [[ "${ns##*.}" =~ ^[0-9]+$ ]]; then
+      die "This is not a name server host name: $ns" \
+        "A zone's name server is a host name of two labels or more, in lowercase, without a final dot, such as ns1.example.com." \
+        "Give each name server's host name in lowercase, such as --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com."
+    fi
+  done
+  if [ "$DNS_NS1" = "$DNS_NS2" ]; then
+    die "--dns-ns1 and --dns-ns2 are the same name: $DNS_NS1" \
+      "A zone names two different name servers, so resolvers have a second to ask." \
+      "Give two names, such as ns1.example.com and ns2.example.com, and point both at this server."
   fi
 }
 
@@ -819,12 +871,27 @@ latest_backup() { # the newest PATH.bak-* by name, or nothing
   printf '%s' "$last"
 }
 
+# OpenLiteSpeed's user (the 'user' line of its config): it owned everything
+# before 1.9.6, and still the folders the workers' own ones sit in.
 ols_user() {
   local user=""
   if [ -r "$OLS_CONF" ]; then
     user="$(awk '$1=="user"{print $2; exit}' "$OLS_CONF")"
   fi
   printf '%s' "${user:-nobody}"
+}
+
+# The user OpenLiteSpeed's workers run as, which reads the websites' files:
+# the 'workerUser' line, new in 1.9.6, whose package makes the user lswrkr
+# for it and names it in a new config (dist/conf/httpd_config.conf.in and
+# ServerProcessConfig::configWorkerUser in its source). Without the line,
+# as in every config made before, the workers run as 'user'.
+ols_worker() {
+  local user=""
+  if [ -r "$OLS_CONF" ]; then
+    user="$(awk 'tolower($1)=="workeruser"{print $2; exit}' "$OLS_CONF")"
+  fi
+  printf '%s' "${user:-$(ols_user)}"
 }
 
 # -------------------------------------------------------------------- steps
@@ -1904,6 +1971,10 @@ step_pdns_key() {
 # pdns_conf HASH: PowerDNS's whole config. Zones live in LMDB, whose default
 # sync mode is the crash-safe one; the API answers on loopback only and
 # admits loopback callers only; and PowerDNS does not say its version.
+# Loopback is shared with every website's own processes, so two defaults are
+# not kept: PowerDNS would give a whole zone to any loopback caller that asks
+# for a transfer (disable-axfr), and webserver=yes would add its statistics
+# pages, which ask for no key. api=yes starts the API without them.
 pdns_conf() {
   cat <<CONF
 # Written by Sifruno's install.sh (--dns). The installer writes this file
@@ -1913,14 +1984,33 @@ setgid=pdns
 launch=lmdb
 lmdb-filename=/var/lib/pdns/pdns.lmdb
 api=yes
-webserver=yes
 webserver-address=${PDNS_API_LISTEN%:*}
 webserver-port=${PDNS_API_LISTEN##*:}
 webserver-allow-from=127.0.0.1,::1
+disable-axfr=yes
 version-string=anonymous
 CONF
   # The hash holds $ signs, so it is printed, not put in the here-document.
   printf 'api-key=%s\n' "$1"
+}
+
+# label_pdns_port lets PowerDNS open its API port under SELinux. EL9's policy
+# has PowerDNS (pdns_t) listen on DNS ports and on ports of the type
+# transproxy_port_t only, which is 8081, PowerDNS's own default for the API,
+# so its attempt at another port is denied; PowerDNS logs that and carries on
+# without an API. The port gets that same type, once. PowerDNS opens the port
+# at its start only, so one that runs already is restarted.
+label_pdns_port() {
+  local port="${PDNS_API_LISTEN##*:}"
+  command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled || return 0
+  if ! semanage port -l -C 2>/dev/null | awk -v p="$port" '$1 == "transproxy_port_t" && $2 == "tcp" { for (i = 3; i <= NF; i++) { gsub(",", "", $i); if ($i == p) found = 1 } } END { exit !found }'; then
+    semanage port -a -t transproxy_port_t -p tcp "$port" ||
+      die "SELinux did not take TCP port $port as PowerDNS's API port." \
+        "semanage failed (its message is above). Without that, SELinux keeps PowerDNS from opening its API, which the broker manages zones through." \
+        "If semanage port -l -C shows port $port under another type, remove that line with semanage port -d -p tcp $port, then run this again."
+    PDNS_RESTART=yes
+    changed "SELinux port type transproxy_port_t recorded for TCP $port, PowerDNS's API"
+  fi
 }
 
 # pdns_api_squatters: the TCP listeners on PowerDNS's API port whose socket
@@ -1975,8 +2065,9 @@ step_pdns() {
       "pdns_server --config=check failed (its message is above), so the installer put back what was there before." \
       "Put right what it reports (dnf reinstall ${PDNS_PACKAGES[*]} if a backend is missing), then run this again."
   fi
-  # PowerDNS reads its config at start only.
-  if [ "$PDNS_CHANGE" != unchanged ] && systemctl is-active --quiet pdns; then
+  label_pdns_port
+  # PowerDNS reads its config, and opens its API port, at start only.
+  if { [ "$PDNS_CHANGE" != unchanged ] || [ "$PDNS_RESTART" = yes ]; } && systemctl is-active --quiet pdns; then
     systemctl restart pdns
   fi
   if ! systemctl is-enabled --quiet pdns 2>/dev/null || ! systemctl is-active --quiet pdns; then
@@ -1985,9 +2076,14 @@ step_pdns() {
   fi
   for try in 1 2 3 4 5 6 7 8 9 10; do
     pdns_api_answers && break
-    [ "$try" = 10 ] && die "PowerDNS's API on $PDNS_API_LISTEN does not take the key in $PDNS_KEY." \
-      "The broker manages zones through that API with that key, and after 10 seconds the API still refused it or did not answer." \
-      "Read journalctl -u pdns. If the key and its hash no longer match, remove $PDNS_KEY and $PDNS_KEY_HASH, then run this again to make a new pair."
+    if [ "$try" = 10 ]; then
+      [ -n "$(ss -Hltn "sport = :${PDNS_API_LISTEN##*:}" 2>/dev/null)" ] || die "PowerDNS runs, but its API does not listen on $PDNS_API_LISTEN." \
+        "The broker manages zones through that API. PowerDNS keeps answering DNS when it cannot open the API's port, and says why only in its log." \
+        "Read journalctl -u pdns, and ausearch -m AVC -c pdns_server for a refusal by SELinux, put the cause right, then run this again."
+      die "PowerDNS's API on $PDNS_API_LISTEN does not take the key in $PDNS_KEY." \
+        "The broker manages zones through that API with that key, and after 10 seconds the API still refused it." \
+        "Read journalctl -u pdns. If the key and its hash no longer match, remove $PDNS_KEY and $PDNS_KEY_HASH, then run this again to make a new pair."
+    fi
     sleep 1
   done
   [ "$PDNS_CHANGE" = unchanged ] || changed "PowerDNS: $PDNS_CONF $PDNS_CHANGE${PDNS_BACKUP:+ (backup: $PDNS_BACKUP)}"
@@ -2250,6 +2346,10 @@ panel_unit() { # panel_unit PHPMYADMIN_UID
   if [ -n "$PUBLIC_IP" ]; then
     remote="$remote --dns-ip $PUBLIC_IP"
   fi
+  # The name servers a new DNS zone names; without them the panel's own.
+  if [ -n "$DNS_NS1" ]; then
+    remote="$remote --dns-ns1 $DNS_NS1 --dns-ns2 $DNS_NS2"
+  fi
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
 [Unit]
@@ -2309,6 +2409,18 @@ write_unit() { # write_unit NAME CONTENT
   UNITS_WRITTEN=yes
 }
 
+# install_options_text prints install-options' text for this run.
+install_options_text() {
+  echo "# Written by Sifruno's install.sh: the options of its last run. An update"
+  echo "# from the panel runs the next release's install.sh with the same ones."
+  [ -z "$PANEL_HOST" ] || printf 'panel_host=%s\n' "$PANEL_HOST"
+  [ -z "$ACME_EMAIL" ] || printf 'acme_email=%s\n' "$ACME_EMAIL"
+  [ "$PUBLIC_IP_FROM" != option ] || printf 'public_ip=%s\n' "$PUBLIC_IP"
+  [ "$FIREWALL" = yes ] || echo "firewall=no"
+  [ "$DNS" = no ] || echo "dns=yes"
+  [ -z "$DNS_NS1" ] || printf 'dns_ns1=%s\ndns_ns2=%s\n' "$DNS_NS1" "$DNS_NS2"
+}
+
 # write_install_options records the options this run was given, one
 # key=value line each, root's and 0600: an update from the panel
 # (sifruno-update) runs the next release's install.sh with the same ones, so
@@ -2317,15 +2429,7 @@ write_unit() { # write_unit NAME CONTENT
 # the address again.
 write_install_options() {
   local path="$INSTALL_OPTIONS"
-  {
-    echo "# Written by Sifruno's install.sh: the options of its last run. An update"
-    echo "# from the panel runs the next release's install.sh with the same ones."
-    [ -z "$PANEL_HOST" ] || printf 'panel_host=%s\n' "$PANEL_HOST"
-    [ -z "$ACME_EMAIL" ] || printf 'acme_email=%s\n' "$ACME_EMAIL"
-    [ "$PUBLIC_IP_FROM" != option ] || printf 'public_ip=%s\n' "$PUBLIC_IP"
-    [ "$FIREWALL" = yes ] || echo "firewall=no"
-    [ "$DNS" = no ] || echo "dns=yes"
-  } > "$path.new"
+  install_options_text > "$path.new"
   chmod 0600 "$path.new"
   if cmp -s "$path.new" "$path" && [ "$(stat -c '%U:%G %a' "$path")" = "root:root 600" ]; then
     rm -f -- "$path.new"
@@ -2340,10 +2444,10 @@ step_units() {
   local uid web_user pma_uid
   uid="$(id -u "$PANEL_USER")"
   pma_uid="$(id -u "$PMA_USER")"
-  web_user="$(ols_user)"
-  id "$web_user" >/dev/null 2>&1 || die "OpenLiteSpeed's user '$web_user' (from $OLS_CONF) is not a user on this server." \
+  web_user="$(ols_worker)"
+  id "$web_user" >/dev/null 2>&1 || die "OpenLiteSpeed's workers run as '$web_user' (from $OLS_CONF), which is not a user on this server." \
     "The broker gives exactly that user read access to each website's files." \
-    "Check the 'user' line in $OLS_CONF, then run this again."
+    "Check the 'workerUser' and 'user' lines in $OLS_CONF, then run this again."
   write_unit "$BROKER_UNIT" "$(broker_unit "$uid" "$web_user")"
   write_unit "$PANEL_UNIT" "$(panel_unit "$pma_uid")"
   write_install_options
@@ -2477,8 +2581,8 @@ print_units() {
   local uid web_user pma_uid
   uid="$(id -u "$PANEL_USER" 2>/dev/null || true)"
   pma_uid="$(id -u "$PMA_USER" 2>/dev/null || true)"
-  web_user="$(ols_user)"
-  [ -r "$OLS_CONF" ] || web_user="<OpenLiteSpeed's user>"
+  web_user="$(ols_worker)"
+  [ -r "$OLS_CONF" ] || web_user="<the user OpenLiteSpeed's workers run as>"
   printf '\n%s\n' "--- $UNIT_DIR/$BROKER_UNIT"
   broker_unit "${uid:-<user ID of $PANEL_USER>}" "$web_user"
   printf '\n%s\n' "--- $UNIT_DIR/$PANEL_UNIT"
@@ -2514,6 +2618,16 @@ print_public_ip() {
     no-ip) printf '\nPublic address: not read. The ip command is not installed, so a real run stops at the refused check above.\n' ;;
     *) printf '\nPublic address: not set. This server'"'"'s own address is private (behind NAT?), so the panel cannot name DNS records,\n  and a moved website cannot be marked ready for cutover. Run install.sh again with --public-ip and the address visitors reach.\n' ;;
   esac
+}
+
+# print_dns_nameservers says which name servers new DNS zones name.
+print_dns_nameservers() {
+  [ "$DNS" = yes ] || return 0
+  if [ -n "$DNS_NS1" ]; then
+    printf '\nDNS name servers: %s and %s (from --dns-ns1 and --dns-ns2). Point both names at this server.\n' "$DNS_NS1" "$DNS_NS2"
+  else
+    printf '\nDNS name servers: none given, so the panel hosts no DNS zone yet. To host zones,\n  run install.sh again with --dns, --dns-ns1 and --dns-ns2.\n'
+  fi
 }
 
 print_first_run() {
@@ -2616,6 +2730,7 @@ print_pdns_rollback() {
      repository. Its zones stay in /var/lib/pdns.
        systemctl disable --now pdns
        rm $PDNS_KEY $PDNS_KEY_HASH $PDNS_REPO $PDNS_GPG_KEY
+       semanage port -d -p tcp ${PDNS_API_LISTEN##*:}   # where SELinux is on
 TEXT
   if [ -n "$backup" ]; then
     echo "     The config it replaced: cp -a $backup $PDNS_CONF"
@@ -2833,6 +2948,7 @@ main() {
     print_units
     print_first_run
     print_public_ip
+    print_dns_nameservers
     print_rollback
     if [ "$REFUSALS" -gt 0 ]; then
       printf '\nDry run: nothing was changed. A real run stops at the %d refused check(s) above.\n' "$REFUSALS"
@@ -2851,6 +2967,7 @@ main() {
   fi
   print_first_run
   print_public_ip
+  print_dns_nameservers
   print_rollback
 }
 

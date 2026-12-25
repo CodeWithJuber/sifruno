@@ -69,34 +69,41 @@ func (m *Manager) refuseSetupLink(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, 404, "setup_link_invalid", setupLinkWrong)
 }
 
-// lookupSetupLink finds the customer a link's secret belongs to. The link
-// must be the customer's current one, unexpired, and the login turned on.
-// Every stored hash is compared, without stopping at a match. It reads the
-// published snapshot and takes no lock.
-func (m *Manager) lookupSetupLink(token string) (username, hash string, ok bool) {
+// lookupSetupLink finds whose link a secret is: a customer's, or an admin's
+// whose sign-in was reset. The link must be that login's current one,
+// unexpired, and a customer's login turned on. Every stored hash is compared,
+// without stopping at a match. Customers are read from the published
+// snapshot; adminMu is taken briefly for the admins.
+func (m *Manager) lookupSetupLink(token string) (username, hash string, admin, ok bool) {
 	if !validToken(token) {
-		return "", "", false
+		return "", "", false, false
 	}
 	sum := sha256.Sum256([]byte(token))
+	matches := func(l *setupLink) bool {
+		if l == nil {
+			return false
+		}
+		stored, err := base64.RawStdEncoding.Strict().DecodeString(l.Hash)
+		return err == nil && subtle.ConstantTimeCompare(sum[:], stored) == 1
+	}
+	var found *setupLink
 	customers := m.customers.Load()
-	index := -1
-	for i, c := range customers.Customers {
-		if c.Setup == nil {
-			continue
-		}
-		stored, err := base64.RawStdEncoding.Strict().DecodeString(c.Setup.Hash)
-		if err == nil && subtle.ConstantTimeCompare(sum[:], stored) == 1 {
-			index = i
+	for _, c := range customers.Customers {
+		if matches(c.Setup) && !c.Disabled {
+			found, username = c.Setup, c.Username
 		}
 	}
-	if index < 0 {
-		return "", "", false
+	m.adminMu.Lock()
+	for _, a := range m.admins.Admins {
+		if matches(a.Setup) {
+			found, username, admin = a.Setup, a.Username, true
+		}
 	}
-	c := customers.Customers[index]
-	if c.Disabled || !m.now().Before(c.Setup.ExpiresAt) {
-		return "", "", false
+	m.adminMu.Unlock()
+	if found == nil || !m.now().Before(found.ExpiresAt) {
+		return "", "", false, false
 	}
-	return c.Username, c.Setup.Hash, true
+	return username, found.Hash, admin, true
 }
 
 func setupLinkAdmitted(w http.ResponseWriter, r *http.Request) bool {
@@ -111,8 +118,7 @@ func setupLinkAdmitted(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// beginCustomerSetup issues the authenticator secret for the link's
-// customer. Opening the link again replaces it; it lasts 10 minutes.
+// beginCustomerSetup issues the authenticator secret for the link's login. Opening the link again replaces it; it lasts 10 minutes.
 func (m *Manager) beginCustomerSetup(w http.ResponseWriter, r *http.Request) {
 	if !setupLinkAdmitted(w, r) {
 		return
@@ -123,7 +129,7 @@ func (m *Manager) beginCustomerSetup(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input, false) {
 		return
 	}
-	username, hash, ok := m.lookupSetupLink(input.Token)
+	username, hash, _, ok := m.lookupSetupLink(input.Token)
 	if !ok {
 		m.refuseSetupLink(w, r)
 		return
@@ -147,7 +153,7 @@ func (m *Manager) beginCustomerSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 // finishCustomerSetup saves the password and authenticator once a code from
-// the app proves it is set up, retires the link, and signs the customer in.
+// the app proves it is set up, retires the link, and signs that login in.
 func (m *Manager) finishCustomerSetup(w http.ResponseWriter, r *http.Request) {
 	if !setupLinkAdmitted(w, r) {
 		return
@@ -160,7 +166,7 @@ func (m *Manager) finishCustomerSetup(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input, false) {
 		return
 	}
-	username, hash, ok := m.lookupSetupLink(input.Token)
+	username, hash, admin, ok := m.lookupSetupLink(input.Token)
 	if !ok {
 		m.refuseSetupLink(w, r)
 		return
@@ -189,6 +195,12 @@ func (m *Manager) finishCustomerSetup(w http.ResponseWriter, r *http.Request) {
 	m.releaseHash()
 	if err != nil {
 		WriteError(w, 503, "operator_unavailable", "Setup is unavailable right now. Try again in a minute.")
+		return
+	}
+	if admin {
+		if m.finishAdminReset(w, username, hash, password, adminTOTP{Secret: pending.secret, LastStep: step}) {
+			m.startSession(w, r, username, false, false)
+		}
 		return
 	}
 	m.adminMu.Lock()

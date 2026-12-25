@@ -44,8 +44,8 @@ func TestStrictCreatesRefuseWhatExists(t *testing.T) {
 	ctx := context.Background()
 	svc, f := newTestService(t)
 	f.errs = map[string]error{
-		sqlCreateDatabaseStrict("acct_wp"):                     errors.New("ERROR 1007 (HY000) at line 1: Can't create database 'acct_wp'; database exists"),
-		sqlCreateUserStrict("acct_wp", "localhost", "s3cret!"): errors.New("ERROR 1396 (HY000) at line 1: Operation CREATE USER failed for 'acct_wp'@'localhost'"),
+		sqlCreateDatabaseStrict("acct_wp"): errors.New("ERROR 1007 (HY000) at line 1: Can't create database 'acct_wp'; database exists"),
+		sqlCreateUserStrict("acct_wp", "localhost", "s3cret!") + capClause(DefaultMaxUserConnections): errors.New("ERROR 1396 (HY000) at line 1: Operation CREATE USER failed for 'acct_wp'@'localhost'"),
 	}
 	if err := svc.CreateDatabaseStrict(ctx, "acct", "acct_wp"); !errors.Is(err, ErrExists) {
 		t.Fatalf("existing database: %v", err)
@@ -126,7 +126,7 @@ func TestStrictCreatesRunExactSQLAndRegister(t *testing.T) {
 	}
 	for _, want := range []string{
 		"CREATE DATABASE `acct_wp` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
-		`CREATE USER 'acct_wp'@'localhost' IDENTIFIED BY 'p\'w'`,
+		`CREATE USER 'acct_wp'@'localhost' IDENTIFIED BY 'p\'w' WITH MAX_USER_CONNECTIONS 25`,
 	} {
 		if !slices.Contains(f.stmts, want) {
 			t.Fatalf("missing %q in %q", want, f.stmts)
@@ -324,7 +324,7 @@ func TestCreateUserWithHashStrict(t *testing.T) {
 	if err := svc.CreateUserWithHashStrict(ctx, "acct", "acct_wpu", hash); err != nil {
 		t.Fatal(err)
 	}
-	want := "CREATE USER 'acct_wpu'@'localhost' IDENTIFIED VIA mysql_native_password USING '" + hash + "'"
+	want := "CREATE USER 'acct_wpu'@'localhost' IDENTIFIED VIA mysql_native_password USING '" + hash + "' WITH MAX_USER_CONNECTIONS 25"
 	if !slices.Contains(f.stmts, want) {
 		t.Fatalf("missing %q in %q", want, f.stmts)
 	}
@@ -340,7 +340,7 @@ func TestCreateUserWithHashStrict(t *testing.T) {
 		t.Fatalf("a registered user: %v", err)
 	}
 	other := "*" + strings.Repeat("1B", 20)
-	f.errs = map[string]error{sqlCreateUserWithHashStrict("acct_ro", "localhost", other): errors.New("ERROR 1064 near 'USING '" + other + "''")}
+	f.errs = map[string]error{sqlCreateUserWithHashStrict("acct_ro", "localhost", other) + capClause(DefaultMaxUserConnections): errors.New("ERROR 1064 near 'USING '" + other + "''")}
 	err := svc.CreateUserWithHashStrict(ctx, "acct", "acct_ro", other)
 	if err == nil || strings.Contains(err.Error(), other) {
 		t.Fatalf("an error quoted the hash: %v", err)

@@ -99,34 +99,37 @@ func (m *Manager) setupLinkURL(token string) string {
 	return base + "/setup#" + token
 }
 
+// What the routes that give a login its websites answer.
+const (
+	noWebsiteChosen = "Choose at least one website for this login."
+	unknownWebsite  = "One of the chosen websites is not on this server any more. Reload the page and choose again."
+)
+
 // checkWebsites answers the request and returns false when the websites are
-// malformed, too many, none, or not on this server.
-func (m *Manager) checkWebsites(w http.ResponseWriter, r *http.Request, ids []string) ([]string, bool) {
-	websites, ok := normalWebsites(ids)
+// malformed, too many or none, or cannot be checked; otherwise it returns
+// them, and those of them that are not on this server.
+func (m *Manager) checkWebsites(w http.ResponseWriter, r *http.Request, ids []string) (websites, missing []string, ok bool) {
+	websites, ok = normalWebsites(ids)
 	switch {
 	case !ok:
 		WriteError(w, 422, "invalid_websites", "Choose at most 64 websites from the panel's list.")
-		return nil, false
+		return nil, nil, false
 	case len(websites) == 0:
-		WriteError(w, 422, "invalid_websites", "Choose at least one website for this login.")
-		return nil, false
+		WriteError(w, 422, "invalid_websites", noWebsiteChosen)
+		return nil, nil, false
 	}
 	check := m.websiteCheck.Load()
 	if check == nil || *check == nil {
-		return websites, true
+		return websites, nil, true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	missing, err := (*check)(ctx, websites)
-	switch {
-	case err != nil:
+	if err != nil {
 		WriteError(w, 503, "operator_unavailable", "The account service did not answer, so the panel could not check the websites. Nothing changed. Try again in a minute.")
-		return nil, false
-	case len(missing) > 0:
-		WriteError(w, 422, "unknown_website", "One of the chosen websites is not on this server any more. Reload the page and choose again.")
-		return nil, false
+		return nil, nil, false
 	}
-	return websites, true
+	return websites, missing, true
 }
 
 // checkProfile answers the request and returns false when the name or the
@@ -222,8 +225,12 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	websites, ok := m.checkWebsites(w, r, input.Websites)
+	websites, missing, ok := m.checkWebsites(w, r, input.Websites)
 	if !ok {
+		return
+	}
+	if len(missing) > 0 {
+		WriteError(w, 422, "unknown_website", unknownWebsite)
 		return
 	}
 	token, link, err := m.newSetupLink()
@@ -252,6 +259,11 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, CustomerSetupLink{CustomerLogin: record.public(m.now()), SetupLink: m.setupLinkURL(token)})
 }
 
+// setCustomerWebsites replaces a login's websites. One the login already had
+// that is not on this server any more is dropped, not refused: a login from
+// the copy of a lost server still has that server's websites, no page shows
+// them, and the panel sends a login's whole list with every change. It gave
+// nothing, since hosting account IDs are never reused.
 func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 	id, a, ok := m.managementAuthorization(w, r, true)
 	if !ok {
@@ -263,7 +275,7 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONWithin(w, r, &input, false, customerBodyBytes) {
 		return
 	}
-	websites, ok := m.checkWebsites(w, r, input.Websites)
+	websites, missing, ok := m.checkWebsites(w, r, input.Websites)
 	if !ok {
 		return
 	}
@@ -271,6 +283,17 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 	defer m.adminMu.Unlock()
 	next, i, ok := m.customerTargetLocked(w, r)
 	if !ok {
+		return
+	}
+	for _, gone := range missing {
+		if !slices.Contains(next.Customers[i].Websites, gone) {
+			WriteError(w, 422, "unknown_website", unknownWebsite)
+			return
+		}
+	}
+	websites = slices.DeleteFunc(websites, func(id string) bool { return slices.Contains(missing, id) })
+	if len(websites) == 0 {
+		WriteError(w, 422, "invalid_websites", noWebsiteChosen)
 		return
 	}
 	next.Customers[i].Websites = websites

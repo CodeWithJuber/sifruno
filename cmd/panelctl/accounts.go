@@ -102,7 +102,7 @@ func accountResourceFlags(args []string) (map[string]string, error) {
 	}
 	names := []string{"id", "revision", "disk"}
 	if args[0] == "plan" {
-		names = []string{"id", "revision", "plan", "reason", "processes", "memory", "cpu"}
+		names = []string{"id", "revision", "plan", "reason", "processes", "memory", "cpu", "io", "iops"}
 	}
 	flags := flag.NewFlagSet("accounts "+args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -158,16 +158,22 @@ func accountPlan(values map[string]string, revision uint64) (hostaccounts.PlanIn
 	}
 	body := hostaccounts.PlanInput{Plan: values["plan"], ExpectedRevision: revision, Reason: values["reason"]}
 	// PlanInput omits zero limits, which keeps the existing limits on a rename.
-	if values["processes"] == "" && values["memory"] == "" && values["cpu"] == "" {
+	if values["processes"] == "" && values["memory"] == "" && values["cpu"] == "" && values["io"] == "" && values["iops"] == "" {
 		return body, nil
 	}
 	body.Limits = hostaccounts.AccountLimits{
 		Processes:  accountLimit(values["processes"], 32, 4096),
 		MemoryMiB:  accountLimit(values["memory"], 256, 65536),
 		CPUPercent: accountLimit(values["cpu"], 10, 6400),
+		// Left out, each stays as it is.
+		IOMiBPerSecond: accountLimit(values["io"], 1, 10240),
+		IOPS:           accountLimit(values["iops"], 100, 1000000),
 	}
 	if body.Limits.Processes == 0 || body.Limits.MemoryMiB == 0 || body.Limits.CPUPercent == 0 {
 		return hostaccounts.PlanInput{}, errors.New("set all three limits together: --processes 32 to 4096, --memory 256 to 65536 MiB and --cpu 10 to 6400 percent")
+	}
+	if values["io"] != "" && body.Limits.IOMiBPerSecond == 0 || values["iops"] != "" && body.Limits.IOPS == 0 {
+		return hostaccounts.PlanInput{}, errors.New("a disk limit is out of range: --io 1 to 10240 MiB a second, --iops 100 to 1000000 operations a second")
 	}
 	return body, nil
 }

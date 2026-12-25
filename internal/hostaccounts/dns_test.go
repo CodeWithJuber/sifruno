@@ -349,6 +349,91 @@ func TestDNSZoneLifecycle(t *testing.T) {
 	}
 }
 
+// dnsLiveStore is dnsStore with a live website that also has aliases.
+func dnsLiveStore(t *testing.T, aliases ...string) (*store, *fakeDNS, Account) {
+	t.Helper()
+	s, _ := webStore(t)
+	f := &fakeDNS{zones: map[string]pdnsZone{}}
+	s.dns = f
+	live := liveFixture(t, s)
+	got, err := s.setSiteDomains(context.Background(), live.Account.ID, domainsInput(live, aliases), "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, f, got.Account
+}
+
+// setNames are the names of a zone's sets of one type.
+func setNames(z DNSZone, typ string) []string {
+	names := []string{}
+	for _, set := range z.RecordSets {
+		if set.Type == typ {
+			names = append(names, set.Name)
+		}
+	}
+	return names
+}
+
+// The names that already work here point at the server from the zone's
+// start: moving a domain's DNS to it breaks none of them. A name outside
+// the zone gets nothing.
+func TestNewZoneCarriesTheNamesThatAlreadyWork(t *testing.T) {
+	s, f, a := dnsLiveStore(t, "www.fixture.test", "shop.fixture.test", "fixture.example", "a.b.fixture.test")
+	in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: []string{"ns1.fixture.test", "ns2.host.test"}, Address: "203.0.113.10",
+		PanelHosts: []string{"panel.fixture.test", "shop.fixture.test"}}
+	z, err := s.enableDNS(context.Background(), a.ID, in, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := setNames(z, "A"), []string{"@", "a.b", "ns1", "panel", "shop", "www"}; !slices.Equal(got, want) {
+		t.Fatalf("A records for %q, want %q", got, want)
+	}
+	for _, set := range f.zones["fixture.test."].RRSets {
+		if set.Type == "A" && (set.TTL != dnsDefaultTTL || len(set.Records) != 1 || set.Records[0].Content != "203.0.113.10") {
+			t.Fatalf("%+v", set)
+		}
+	}
+	if len(z.RecordSets) != 8 {
+		t.Fatalf("%+v", z.RecordSets)
+	}
+}
+
+// A new zone never starts with a name of another account: the zone that
+// would hold one is refused, whoever else names it.
+func TestNewZoneRefusesAPanelNameOfAnotherAccount(t *testing.T) {
+	s, f, a := dnsStore(t)
+	if _, err := s.create(context.Background(), CreateInput{Username: "panelacct", Domain: "panel.fixture.test", Reason: "Synthetic"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: testNameservers, Address: "203.0.113.10", PanelHosts: []string{"panel.fixture.test"}}
+	if _, err := s.enableDNS(context.Background(), a.ID, in, "test operator"); !errors.Is(err, ErrDNSZoneTaken) || len(f.zones) != 0 {
+		t.Fatalf("%v %v", err, f.zones)
+	}
+}
+
+// The panel's names come typed, bounded and inside the zone, or not at all.
+func TestEnableDNSChecksThePanelsNames(t *testing.T) {
+	s, f, a := dnsStore(t)
+	many := []string{}
+	for i := 0; i <= maxDNSPanelHosts; i++ {
+		many = append(many, fmt.Sprintf("p%d.fixture.test", i))
+	}
+	for name, hosts := range map[string][]string{
+		"outside the zone": {"panel.host.test"}, "ends in the domain without a dot": {"evilfixture.test"}, "above the zone": {"test"},
+		"a wildcard": {"*.fixture.test"}, "a final dot": {"panel.fixture.test."}, "upper case": {"Panel.fixture.test"}, "an address": {"203.0.113.10"},
+		"twice": {"panel.fixture.test", "panel.fixture.test"}, "too many": many, "empty": {""},
+	} {
+		in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: testNameservers, Address: "203.0.113.10", PanelHosts: hosts}
+		if _, err := s.enableDNS(context.Background(), a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) || len(f.zones) != 0 {
+			t.Fatalf("%s: %v, %d zones", name, err, len(f.zones))
+		}
+	}
+	in := EnableDNSInput{ExpectedRevision: a.Revision, Nameservers: testNameservers, Address: "203.0.113.10", PanelHosts: many[:maxDNSPanelHosts]}
+	if z, err := s.enableDNS(context.Background(), a.ID, in, "test operator"); err != nil || len(setNames(z, "A")) != maxDNSPanelHosts+2 {
+		t.Fatalf("%v %+v", err, z)
+	}
+}
+
 func TestEnableDNSRefusesAZoneAroundOrInsideAnother(t *testing.T) {
 	ctx := context.Background()
 	in := func(a Account) EnableDNSInput {
@@ -400,6 +485,50 @@ func TestDNSOffWithoutPowerDNS(t *testing.T) {
 	}
 }
 
+// While PowerDNS does not answer, an account that never had a zone, or
+// whose zone was turned off, is answered so from its journal; one that may
+// have a zone is not guessed at. The client takes the answer as it is.
+func TestDNSZoneWhilePowerDNSDoesNotAnswer(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	h := handler(s)
+	c := &client{configured: true, slow: &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result(), nil
+	})}}
+	down := func() (DNSZone, error) {
+		f.failZone = ErrUnavailable
+		defer func() { f.failZone = nil }()
+		return c.DNSZone(ctx, a.ID)
+	}
+	if z, err := down(); err != nil || !z.Unanswered || !z.Available || z.Hosted || z.Domain != a.Domain || len(z.Recent) != 0 {
+		t.Fatalf("never hosted: %+v %v", z, err)
+	}
+	if z, err := c.DNSZone(ctx, a.ID); err != nil || z.Unanswered {
+		t.Fatalf("PowerDNS answers: %+v %v", z, err)
+	}
+	z := enableFixture(t, s, a)
+	if z, err := down(); !errors.Is(err, ErrUnavailable) || z.Domain != "" {
+		t.Fatalf("hosted: %+v %v", z, err)
+	}
+	if _, err := s.disableDNS(ctx, a.ID, DisableDNSInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if z, err := down(); err != nil || !z.Unanswered || z.Hosted || len(z.Recent) != 2 {
+		t.Fatalf("turned off: %+v %v", z, err)
+	}
+	if err := s.appendDNSEvent(DNSEvent{AccountID: a.ID, Domain: a.Domain, Action: "failed", Actor: "test operator"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := down(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a removal PowerDNS did not confirm: %v", err)
+	}
+	if _, err := checkedDNSZone(DNSZone{Available: true, Domain: a.Domain, Hosted: true, Serial: 1, RecordSets: []DNSRecordSet{}, Recent: []DNSEvent{}, Unanswered: true}, a.ID); err == nil {
+		t.Fatal("the client took a hosted zone that PowerDNS did not answer for")
+	}
+}
+
 func TestDNSRoutes(t *testing.T) {
 	s, _, a := dnsStore(t)
 	h := handler(s)
@@ -430,8 +559,8 @@ func TestDNSRoutes(t *testing.T) {
 			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
-	rec := call("POST", base+"/enable", `{"input":{"expected_revision":1,"nameservers":["ns1.host.test","ns2.host.test"],"address":"203.0.113.10"},"actor":"admin"}`)
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &z) != nil || !z.Hosted {
+	rec := call("POST", base+"/enable", `{"input":{"expected_revision":1,"nameservers":["ns1.host.test","ns2.host.test"],"address":"203.0.113.10","panel_hosts":["panel.fixture.test"]},"actor":"admin"}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &z) != nil || !z.Hosted || !slices.Contains(setNames(z, "A"), "panel") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	if rec = call("POST", base+"/enable", `{"input":{"expected_revision":1,"nameservers":["ns1.host.test","ns2.host.test"],"address":"203.0.113.10"},"actor":"admin"}`); rec.Code != 409 || !strings.Contains(rec.Body.String(), "dns_zone_taken") {
@@ -442,6 +571,13 @@ func TestDNSRoutes(t *testing.T) {
 	}
 	body, _ := json.Marshal(map[string]any{"input": DNSRecordsInput{ExpectedRevision: 1, ExpectedSerial: z.Serial, Name: "www", Type: "CNAME", TTL: 300, Values: []string{"x.example.net"}}, "actor": "admin"})
 	if rec = call("POST", base+"/records", string(body)); rec.Code != 409 || !strings.Contains(rec.Body.String(), "dns_name_taken") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec = call("POST", base+"/nameservers", `{"input":{"expected_revision":1,"expected_serial":1,"nameservers":["ns1.host.test","ns2.host.test"],"address":"203.0.113.10","domain":"other.test"},"actor":"admin"}`); rec.Code != 400 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	body, _ = json.Marshal(map[string]any{"input": DNSNameserversInput{ExpectedRevision: 1, ExpectedSerial: z.Serial, Nameservers: []string{"ns3.host.test", "ns4.host.test"}, Address: "203.0.113.10"}, "actor": "admin"})
+	if rec = call("POST", base+"/nameservers", string(body)); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &z) != nil || !slices.Equal(setValues(z, "@", "NS"), []string{"ns3.host.test", "ns4.host.test"}) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	body, _ = json.Marshal(map[string]any{"input": DisableDNSInput{ExpectedRevision: 1, ExpectedSerial: z.Serial}, "actor": "admin"})
@@ -550,6 +686,265 @@ func TestDNSZoneSizeIsBounded(t *testing.T) {
 	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "@", Type: "A", TTL: 300, Values: []string{"203.0.113.11"}}
 	if _, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// One set stays far inside the 65,535 bytes a DNS answer can carry: the
+// largest that fits is saved, one byte more has its own refusal, and the
+// zone is not touched. Removing a set never meets the bound.
+func TestDNSRecordSetSizeIsBounded(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	texts := func(sizes ...int) []string {
+		var out []string
+		for i, n := range sizes {
+			out = append(out, string(rune('a'+i))+strings.Repeat("x", n-1))
+		}
+		return out
+	}
+	// 4 x (12 + 4000 + 16) = 16112 bytes, and 272 more is the bound:
+	// 12 + 258 + 2.
+	full := texts(4000, 4000, 4000, 4000, 258)
+	if got := dnsSetBytes("TXT", full); got != maxDNSSetBytes {
+		t.Fatalf("the full set is %d bytes, not %d", got, maxDNSSetBytes)
+	}
+	set := func(typ string, values []string) DNSRecordsInput {
+		return DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "big", Type: typ, TTL: 300, Values: values}
+	}
+	hosts := []string{}
+	for i := 0; i < maxDNSValues; i++ {
+		hosts = append(hosts, fmt.Sprintf("%d %s.%s.%s.m%d.example.net", i, strings.Repeat("a", 60), strings.Repeat("b", 60), strings.Repeat("c", 60), i))
+	}
+	for name, in := range map[string]DNSRecordsInput{"TXT": set("TXT", texts(4000, 4000, 4000, 4000, 259)), "MX": set("MX", hosts)} {
+		if _, err := s.setDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrDNSSetTooLarge) || !errors.Is(err, ErrInvalid) || f.patches != 0 {
+			t.Fatalf("%s: %v, %d patches", name, err, f.patches)
+		}
+	}
+	z, err := s.setDNSRecords(ctx, a.ID, set("TXT", full), "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.setDNSRecords(ctx, a.ID, DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "big", Type: "TXT"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	// A hundred addresses, the most a set may have, always fit.
+	if got := dnsSetBytes("AAAA", make([]string, maxDNSValues)); got > maxDNSSetBytes {
+		t.Fatalf("%d IPv6 addresses are %d bytes", maxDNSValues, got)
+	}
+}
+
+// The refusal keeps its own code through the socket and the client, which
+// asks the broker nothing for a set it would refuse.
+func TestDNSRecordSetTooLargeThroughTheClient(t *testing.T) {
+	s, _, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "big", Type: "TXT", TTL: 300}
+	for i := 0; i < 5; i++ {
+		in.Values = append(in.Values, fmt.Sprint(i)+strings.Repeat("x", 3999))
+	}
+	body, _ := json.Marshal(map[string]any{"input": in, "actor": "admin"})
+	req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/dns/records", strings.NewReader(string(body)))
+	req.Host = "unix"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler(s).ServeHTTP(rec, req)
+	if rec.Code != 422 || strings.TrimSpace(rec.Body.String()) != `{"error":"dns_set_too_large"}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	asked := 0
+	c := &client{configured: true, slow: &http.Client{Transport: previewRoundTrip(func(*http.Request) (*http.Response, error) {
+		asked++
+		w := httptest.NewRecorder()
+		w.WriteHeader(422)
+		w.WriteString(`{"error":"dns_set_too_large"}`)
+		return w.Result(), nil
+	})}}
+	if _, err := c.SetDNSRecords(context.Background(), a.ID, in, "admin"); !errors.Is(err, ErrDNSSetTooLarge) || asked != 0 {
+		t.Fatalf("%v, asked %d", err, asked)
+	}
+	in.Values = in.Values[:1]
+	if _, err := c.SetDNSRecords(context.Background(), a.ID, in, "admin"); !errors.Is(err, ErrDNSSetTooLarge) || asked != 1 {
+		t.Fatalf("%v, asked %d", err, asked)
+	}
+	// A full set of the characters JSON writes longest fits in a request.
+	h := handler(s)
+	c.slow = &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result(), nil
+	})}
+	in.Values = nil
+	for i := 0; i < 4; i++ {
+		in.Values = append(in.Values, fmt.Sprint(i)+strings.Repeat("<", 3999))
+	}
+	if z, err := c.SetDNSRecords(context.Background(), a.ID, in, "admin"); err != nil || !slices.ContainsFunc(z.RecordSets, func(set DNSRecordSet) bool { return set.Name == "big" && len(set.Values) == 4 }) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func setValues(z DNSZone, name, typ string) []string {
+	for _, set := range z.RecordSets {
+		if set.Name == name && set.Type == typ {
+			return set.Values
+		}
+	}
+	return nil
+}
+
+// A zone made with other name servers is repaired in place: the NS set, the
+// SOA's first name server and nothing else of it, and an address for the
+// name server inside the zone that has none. Every other record stays, and
+// doing it again changes nothing.
+func TestSetDNSNameserversRepairsOnlyThoseRecords(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	z, err := s.setDNSRecords(ctx, a.ID, DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "ns2", Type: "A", TTL: 300, Values: []string{"203.0.113.99"}}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fz := f.zones["fixture.test."]
+	for i, set := range fz.RRSets {
+		switch set.Type {
+		case "SOA":
+			fz.RRSets[i].TTL = 1800
+			fz.RRSets[i].Records = []pdnsRecord{{Content: "ns1.host.test. dns.host.test. 2026122002 7200 1800 1209600 600"}}
+		case "NS":
+			fz.RRSets[i].TTL = 900
+		}
+	}
+	before := dnsRecordSets(fz, "fixture.test")
+	in := DNSNameserversInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Nameservers: []string{"ns1.fixture.test", "ns2.fixture.test"}, Address: "203.0.113.10"}
+	got, err := s.setDNSNameservers(ctx, a.ID, in, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Serial != z.Serial+1 || !slices.Equal(setValues(got, "@", "NS"), in.Nameservers) || !slices.Equal(setValues(got, "ns1", "A"), []string{"203.0.113.10"}) ||
+		!slices.Equal(setValues(got, "@", "SOA"), []string{"ns1.fixture.test. dns.host.test. 2026122002 7200 1800 1209600 600"}) {
+		t.Fatalf("%+v", got)
+	}
+	rest := func(sets []DNSRecordSet) string {
+		var out []string
+		for _, set := range sets {
+			switch {
+			case set.Name == "ns1": // the one added
+			case set.Type == "NS" || set.Type == "SOA":
+				out = append(out, fmt.Sprint(set.Type, set.TTL))
+			default: // ns2's own address stays, though it is not this server's
+				out = append(out, fmt.Sprint(set))
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	if rest(before) != rest(got.RecordSets) {
+		t.Fatalf("other records changed:\n%s\nwere\n%s", rest(got.RecordSets), rest(before))
+	}
+	last := got.Recent[len(got.Recent)-1]
+	if last.Action != "nameservers" || !slices.Equal(last.Values, in.Nameservers) || last.Actor != "test operator" {
+		t.Fatalf("%+v", last)
+	}
+	if _, err = checkedDNSZone(got, a.ID); err != nil {
+		t.Fatal("the client refused the broker's answer")
+	}
+	// The serial the caller saw is gone.
+	if _, err = s.setDNSNameservers(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	patches := f.patches
+	in.ExpectedSerial = got.Serial
+	again, err := s.setDNSNameservers(ctx, a.ID, in, "test operator")
+	if err != nil || again.Serial != got.Serial || f.patches != patches || len(again.Recent) != len(got.Recent) {
+		t.Fatalf("a zone that names them already was changed: %+v %v, %d patches", again, err, f.patches)
+	}
+}
+
+func TestSetDNSNameserversRefusals(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	good := DNSNameserversInput{ExpectedRevision: a.Revision, ExpectedSerial: 1, Nameservers: []string{"ns1.fixture.test", "ns2.fixture.test"}, Address: "203.0.113.10"}
+	if _, err := s.setDNSNameservers(ctx, a.ID, good, "test operator"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no zone: %v", err)
+	}
+	z := enableFixture(t, s, a)
+	good.ExpectedSerial = z.Serial
+	for name, change := range map[string]func(*DNSNameserversInput){
+		"no serial": func(in *DNSNameserversInput) { in.ExpectedSerial = 0 }, "no revision": func(in *DNSNameserversInput) { in.ExpectedRevision = 0 },
+		"one name server": func(in *DNSNameserversInput) { in.Nameservers = in.Nameservers[:1] }, "the same twice": func(in *DNSNameserversInput) { in.Nameservers = []string{"ns1.a.test", "ns1.a.test"} },
+		"a loopback address": func(in *DNSNameserversInput) { in.Address = "127.0.0.1" }, "a name server with a final dot": func(in *DNSNameserversInput) { in.Nameservers = []string{"ns1.a.test.", "ns2.a.test"} },
+	} {
+		in := good
+		change(&in)
+		if _, err := s.setDNSNameservers(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	// A CNAME at a name server's name: no address can stand beside it.
+	fz := f.zones["fixture.test."]
+	kept := slices.Clone(fz.RRSets)
+	fz.RRSets = append(slices.Clone(kept), pdnsRRSet{Name: "ns1.fixture.test.", Type: "CNAME", TTL: 300, Records: []pdnsRecord{{Content: "x.example.net."}}})
+	f.zones["fixture.test."] = fz
+	if _, err := s.setDNSNameservers(ctx, a.ID, good, "test operator"); !errors.Is(err, ErrDNSNameTaken) {
+		t.Fatalf("CNAME: %v", err)
+	}
+	// An SOA the broker did not write is not taken apart.
+	fz.RRSets = slices.Clone(kept)
+	for i := range fz.RRSets {
+		if fz.RRSets[i].Type == "SOA" {
+			fz.RRSets[i].Records = []pdnsRecord{{Content: "ns1.host.test. hostmaster"}}
+		}
+	}
+	f.zones["fixture.test."] = fz
+	if _, err := s.setDNSNameservers(ctx, a.ID, good, "test operator"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("SOA: %v", err)
+	}
+	// A zone with no room for the addresses stays whole.
+	fz.RRSets = slices.Clone(kept)
+	for i := len(fz.RRSets); i < maxDNSRecordSets; i++ {
+		fz.RRSets = append(fz.RRSets, pdnsRRSet{Name: fmt.Sprintf("t%d.fixture.test.", i), Type: "A", TTL: 300, Records: []pdnsRecord{{Content: "192.0.2.1"}}})
+	}
+	f.zones["fixture.test."] = fz
+	if _, err := s.setDNSNameservers(ctx, a.ID, good, "test operator"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("full zone: %v", err)
+	}
+	fz.RRSets = kept
+	f.zones["fixture.test."] = fz
+	// The name of another account made after the zone stays its own.
+	if _, err := s.create(ctx, CreateInput{Username: "nsacct", Domain: "ns1.fixture.test", Reason: "Synthetic"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.setDNSNameservers(ctx, a.ID, good, "test operator"); !errors.Is(err, ErrDNSZoneTaken) {
+		t.Fatalf("another account's name: %v", err)
+	}
+	if f.patches != 0 {
+		t.Fatalf("%d patches", f.patches)
+	}
+	// Outside the zone they need no address here; one PowerDNS does not
+	// confirm is journaled as such.
+	good.Nameservers = []string{"ns3.host.test", "ns4.host.test"}
+	f.failPatch = ErrUnavailable
+	if _, err := s.setDNSNameservers(ctx, a.ID, good, "test operator"); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	events, err := s.dnsEvents(a.ID)
+	if err != nil || len(events) != 3 || events[1].Action != "nameservers" || events[2].Action != "failed" || events[2].Name != "" {
+		t.Fatalf("%+v %v", events, err)
+	}
+}
+
+// A suspended website's zone still answers for its domain, so its name
+// servers can be put right.
+func TestSetDNSNameserversForASuspendedAccount(t *testing.T) {
+	ctx := context.Background()
+	s, _, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	a, err := s.setState(ctx, a.ID, StateInput{State: "suspended", ExpectedRevision: a.Revision, Reason: "Pause"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.setDNSNameservers(ctx, a.ID, DNSNameserversInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Nameservers: []string{"ns3.host.test", "ns4.host.test"}, Address: "203.0.113.10"}, "test operator")
+	if err != nil || !slices.Equal(setValues(got, "@", "NS"), []string{"ns3.host.test", "ns4.host.test"}) || len(setNames(got, "A")) != 2 {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
 

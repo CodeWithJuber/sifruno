@@ -19,7 +19,7 @@ import { limitsAnchor } from "@/lib/site-limits";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
-import { canIncreaseDisk, deletedSummary, limitsSummary } from "@/lib/websites-api";
+import { canIncreaseDisk, deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { needsAttention } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
@@ -30,6 +30,7 @@ import { LoadingState } from "@/shell/views";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { DiskSection } from "@/websites/LimitsSection";
+import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -185,7 +186,7 @@ function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: 
         {site.kind === "wordpress" && <SiteLink href={site.admin_url} label="WordPress admin" domain={site.domain} variant="outline" size="sm" testId="open-admin" />}
       </div>}
     </div>
-    {customers && <CustomerLine customers={customers} />}
+    {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
     <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap sm:gap-x-8" data-testid="website-facts">
       {facts.map((fact) => <div key={fact.id} className="flex min-w-0 flex-col gap-1">
         <dt className="text-xs text-muted-foreground">{fact.id === "state" ? "Status" : fact.id === "https" ? "Certificate" : "Backup"}</dt>
@@ -204,13 +205,17 @@ function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: 
 }
 
 // Whose website it is, for an admin: the customer logins that can open it,
-// each with "View as customer", or "No customer" with the way to Customers.
+// each with "View as customer", or "No customer" with the way to Customers,
+// and "Change…" to choose which logins can open it.
 // If the logins could not be read the line says so and the page works as
 // before. A customer never sees this line.
-function CustomerLine({ customers }: { customers: WebsiteCustomers }) {
+function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: WebsiteDetail }) {
   const { viewer } = useShell();
   const view = useViewAsCustomer();
   const canView = viewer.can("POST /api/v1/session/view-as");
+  const canChange = site.state !== "partly_deleted" && viewer.can("POST /api/v1/session/customers/{username}/websites");
+  const [changing, setChanging] = useState(false);
+  const [saved, setSaved] = useState(false);
   const logins = customers.logins;
   const state = logins ? (logins.length === 0 ? "none" : "listed") : customers.failed ? "failed" : "reading";
   return <div className="flex flex-col gap-2" data-testid="website-customers" data-state={state}>
@@ -235,16 +240,19 @@ function CustomerLine({ customers }: { customers: WebsiteCustomers }) {
           </Button>}
         </li>)}
       </ul>}
+      {canChange && logins && <Button variant="outline" size="sm" onClick={() => { setSaved(false); setChanging(true); }} data-testid="change-customers">Change…<span className="sr-only"> customers of {site.domain}</span></Button>}
     </div>
+    <div role="status" className="text-sm text-success empty:hidden" data-testid="change-customers-saved">{saved ? "Saved." : ""}</div>
+    <ChangeCustomersDialog open={changing} onOpenChange={setChanging} websiteId={site.account_id} domain={site.domain} onSaved={(all) => { setSaved(all); customers.retry(); }} />
     {view.problem && <ProblemAlert problem={view.problem} testId="view-as-problem"><Button variant="outline" size="sm" onClick={view.dismiss}>Dismiss</Button></ProblemAlert>}
   </div>;
 }
 
 // The sections: a row of tabs where they fit, else one "Section" button that
 // opens the list. Never sticky, so it does not stack under the shell's bar.
-// After a delete: where the website's backups are. The panel can no longer
-// list them, so an admin whose server has backup storage is told that they
-// stay there, with the storage's own words under Technical details. Read
+// After a delete: where the website's backups are. No website
+// lists them any more, so an admin whose server has backup storage is told
+// that they stay there and how to bring one back, with the storage's own words under Technical details. Read
 // only by an admin's own session; nothing shows while it is not known.
 function DeletedBackups({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
@@ -344,6 +352,7 @@ export function WebsiteOverviewTab() {
   const canFiles = siteTab("files").needs.every(viewer.can);
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles));
   const disk = usage ? diskUse(usage) : undefined;
+  const diskSpeed = site.limits && diskSpeedSummary(site.limits);
   // Whoever may change the limits gets a link from the line that states them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
   // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
@@ -392,7 +401,8 @@ export function WebsiteOverviewTab() {
             <dt className="text-muted-foreground">Limits</dt>
             <dd className="text-foreground">
               <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>
-              {canLimits && <>. <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
+              {diskSpeed && <>. <span data-testid="usage-disk-speed">{diskSpeed}</span></>}
+              {canLimits && <>{diskSpeed ? " " : ". "}<Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
             </dd>
           </>}
         </dl> : <div className="text-sm text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "The usage could not be read." : "Reading the usage…"}</div>}
@@ -443,7 +453,7 @@ function DetailsSection() {
       <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
         <dt className={fact}>Resource limits</dt>
-        <dd className={`${value} tabular-nums`} data-testid="website-limits">{site.limits ? `${formatNumber(site.limits.processes)} processes, ${formatNumber(site.limits.memory_mib)} MiB of memory, ${formatNumber(site.limits.cpu_percent)}% CPU (100% is one CPU)` : "Not reported"}</dd>
+        <dd className={`${value} tabular-nums`} data-testid="website-limits">{site.limits ? `${formatNumber(site.limits.processes)} processes, ${formatNumber(site.limits.memory_mib)} MiB of memory, ${formatNumber(site.limits.cpu_percent)}% CPU (100% is one CPU)${site.limits.io_mib_per_second !== undefined && site.limits.iops !== undefined ? `, ${formatNumber(site.limits.io_mib_per_second)} MiB and ${formatNumber(site.limits.iops)} disk operations a second for reads and again for writes` : ""}` : "Not reported"}</dd>
         {usage && <>
           <dt className={fact}>Disk</dt>
           <dd className={`${value} tabular-nums`} data-testid="website-disk-raw">{formatNumber(usage.disk_used_bytes)} bytes used{usage.disk_limit_bytes > 0 ? ` of ${formatNumber(usage.disk_limit_bytes)}` : ", no limit set"}</dd>

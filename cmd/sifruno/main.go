@@ -36,6 +36,7 @@ import (
 	"sifruno/internal/migrateverify"
 	"sifruno/internal/operator"
 	"sifruno/internal/panelcert"
+	"sifruno/internal/panelstate"
 	"sifruno/internal/phpmyadmin"
 	"sifruno/internal/securestate"
 	"sifruno/internal/serverinfo"
@@ -72,8 +73,8 @@ func run() error {
 	mailHomesFlag := flag.String("mail-homes", "/srv/sfn-mail", "Mailbox root for the mail surface (cPanel mail/ + etc/ layout; controller-writable)")
 	dnsRoot := flag.String("dns-root", "/srv/sfn-dns", "DNS zone store root (BIND master files; maps to the reference's /var/named)")
 	dnsReload := flag.String("dns-reload-cmd", "", "Program and plain arguments run after zone changes, executed without a shell (e.g. /usr/sbin/rndc reload)")
-	dnsNS1 := flag.String("dns-ns1", "ns1.hostlelo.com", "Default first nameserver for account zones")
-	dnsNS2 := flag.String("dns-ns2", "ns2.hostlelo.com", "Default second nameserver for account zones")
+	dnsNS1 := flag.String("dns-ns1", "ns1.hostlelo.com", "First name server for account zones. A website's Domains and SSL tab hosts a DNS zone only when --dns-ns1 and --dns-ns2 are both given; the default is for the WHM API's zones alone")
+	dnsNS2 := flag.String("dns-ns2", "ns2.hostlelo.com", "Second name server for account zones; see --dns-ns1")
 	dnsIP := flag.String("dns-ip", "127.0.0.1", "Default A-record address for account zones, and the address a website's Domains and SSL tab tells people to point its domains at when it is public (set to the public web IP in production)")
 	tlsRoot := flag.String("tls-root", "", "TLS certificate store root (installssl/listcrts); empty disables the TLS surface")
 	acmeDirectory := flag.String("acme-directory", acme.LetsEncrypt, "ACME v2 directory URL for website certificates; the WHM AutoSSL surface uses it only when this flag is given")
@@ -362,6 +363,12 @@ func run() error {
 		if siteBackups, err = sitebackups.Open(sitebackups.StatePath(dir), backupBroker, dbSvc); err != nil {
 			return err
 		}
+		// The panel's own state goes to the same storage each night. The
+		// broker reads it only from the installer's folder
+		// (hostaccounts.PanelStatePath).
+		if err := siteBackups.SetServerState(panelstate.New(dir, websiteStore)); err != nil {
+			return err
+		}
 	}
 	var remoteServer *http.Server
 	var remoteListener net.Listener
@@ -509,6 +516,7 @@ func run() error {
 	var alertAccounts alerts.Accounts
 	var alertJobs alerts.Jobs
 	var alertRestoreTests alerts.RestoreTests
+	var alertServerCopies alerts.ServerCopies
 	if *accountsSocket != "" {
 		// Every hosting account, for the recovery check; the websites, their
 		// disk use and their certificates only where websites are set up.
@@ -525,6 +533,7 @@ func run() error {
 	if siteBackups != nil {
 		alertBackups = siteBackups
 		alertRestoreTests = siteBackups
+		alertServerCopies = siteBackups
 	}
 	serverName, _ := os.Hostname()
 	if serverName == "" {
@@ -533,12 +542,12 @@ func run() error {
 	checks := []alerts.Check{
 		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage},
 		alerts.CertificateCheck{Websites: alertWebsites, CertificatesOff: certificates == nil},
-		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups},
+		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups, Copies: alertServerCopies},
 		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},
 	}
 	checks = append(checks, alerts.ServiceChecks(monitor)...)
 	alertEvaluator := alerts.NewEvaluator(alertStore, checks, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, DNSNameservers: []string{*dnsNS1, *dnsNS2}, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -588,6 +597,14 @@ func run() error {
 		backupsDone := make(chan struct{})
 		go func() { defer close(backupsDone); siteBackups.Run(ctx) }()
 		defer func() { stop(); <-backupsDone }()
+	}
+	if dbSvc != nil {
+		limitsDone := make(chan struct{})
+		go func() {
+			defer close(limitsDone)
+			capDatabaseUsers(ctx, dbSvc.CapExistingUsers, databaseLimitRetry, os.Stderr)
+		}()
+		defer func() { stop(); <-limitsDone }()
 	}
 	alertsDone := make(chan struct{})
 	go func() { defer close(alertsDone); alertEvaluator.Run(ctx) }()
@@ -735,6 +752,17 @@ func passkeyCertificateTrusted(selfSigned bool, issued *panelcert.Issued) func()
 		}
 		return issued != nil && time.Now().Before(issued.NotAfter())
 	}
+}
+
+// zoneNameservers are the name servers a website's DNS zone may name:
+// --dns-ns1 and --dns-ns2, when both were given. Their defaults are for the
+// WHM API's zones and are someone else's servers, so a panel left on them
+// hosts no zone and says which options to set.
+func zoneNameservers(given map[string]bool, ns1, ns2 string) []string {
+	if !given["dns-ns1"] || !given["dns-ns2"] {
+		return []string{}
+	}
+	return []string{ns1, ns2}
 }
 
 // splitHosts reads --panel-host: comma-separated, lower-cased, de-duplicated.

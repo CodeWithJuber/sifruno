@@ -22,7 +22,7 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf
 // in the unit's evidence; Static sites (old), its files and backups, and
 // Hosting accounts are admin-only, under More.
 const sources = [
-  "Access.tsx", "Accounts.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx",
+  "Access.tsx", "Accounts.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx", "OldWebsites.tsx", "ServerCopy.tsx",
   "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx", "SiteExport.tsx",
   "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx", "account/own-sessions.tsx", "CustomerLogin.tsx",
   "lib/access-api.ts", "lib/accounts-api.ts", "lib/accounts-web-preview.ts", "lib/archiveRestore.ts", "lib/backupCopy.ts", "lib/backupSchedule.ts", "lib/customer-websites.ts",
@@ -32,7 +32,7 @@ const sources = [
   "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx", "shell/home-model.ts",
   "SiteDomains.tsx", "components/dns-help.tsx", "lib/dns-help.ts", "lib/dns-check-api.ts", "lib/setup-welcome.ts",
   "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "websites/LimitsSection.tsx",
-  "lib/website-email.ts",
+  "lib/website-email.ts", "websites/ChangeCustomersDialog.tsx",
 ];
 
 // The retired words, each with the glossary's word.

@@ -1,0 +1,290 @@
+// Browser checks of the panel's newer screens, run by `proof.sh panel-screens`
+// against a real panel, broker, MariaDB, OpenLiteSpeed, PowerDNS and SFTP
+// storage in the dev VM: a website's limits, its DNS zone, its customers, the
+// backup storage, the copy of the server's settings, and a deleted website
+// brought back from its backup. It takes screenshots at 1440 and 390 px and
+// checks that no page scrolls sideways. The admin's password, authenticator
+// key and the backup password exist only in this process.
+//   node panel-screens.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
+// guest-command runs panel-screens.guest.sh in the VM with the words after it.
+import { execFileSync } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const [origin, keyFile, outDir, domain, guestCommand, chrome] = process.argv.slice(2);
+mkdirSync(outDir, { recursive: true });
+const run = Date.now().toString(36).slice(-5);
+const adminPassword = `qa admin ${randomBytes(12).toString("hex")}`;
+const checks = [], errors = [];
+const check = (name, ok, detail = "") => { checks.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`); return Boolean(ok); };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const guest = (...words) => execFileSync(guestCommand, words, { encoding: "utf8", timeout: 600_000 }).trim();
+
+// RFC 6238 with the panel's parameters, to act as the authenticator app.
+function totp(secret, step) {
+  let bits = "";
+  for (const c of secret) bits += "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(step));
+  const h = createHmac("sha1", key).update(msg).digest();
+  return String((h.readUInt32BE(h[h.length - 1] & 15) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+
+const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}) });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+const page = await context.newPage();
+page.setDefaultTimeout(60_000);
+page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()} ${new Date().toISOString().slice(11, 19)} ${m.location().url}`); });
+const by = (id) => page.getByTestId(id);
+
+const call = (method, url, body) => page.evaluate(async ({ method, url, body }) => {
+  const headers = { Accept: "application/json" };
+  if (method !== "GET") {
+    headers["Content-Type"] = "application/json";
+    headers["X-CSRF-Token"] = (await (await fetch("/api/v1/session")).json()).csrf_token;
+  }
+  const response = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await response.text();
+  let json; try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: response.status, text, json };
+}, { method, url, body });
+const siteOf = async (id) => (await call("GET", `/api/v1/websites/sites/${id}`)).json;
+async function until(what, seconds, read) {
+  const since = Date.now();
+  while (Date.now() - since < seconds * 1000) {
+    if (await read()) return true;
+    await sleep(3000);
+  }
+  console.log(`  gave up after ${seconds} s waiting for ${what}`);
+  return false;
+}
+
+// One screen at both widths: a screenshot each, and no sideways scrolling.
+async function shoot(name) {
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => scrollTo(0, 0)); // or the sticky bar lands in the middle of the picture
+    await sleep(600);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    check(`${name} fits at ${width} px`, wide <= 1, `${wide} px too wide`);
+    await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("backup-password")] });
+  }
+}
+
+try {
+  console.log("## The admin signs in");
+  await page.goto(origin + "/");
+  await by("setup-key").waitFor();
+  await page.getByLabel("Access key", { exact: true }).fill(readFileSync(keyFile, "utf8").trim());
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await by("setup-account").waitFor();
+  await page.getByLabel("Username", { exact: true }).fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill(adminPassword);
+  await page.getByLabel("Password again", { exact: true }).fill(adminPassword);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await by("setup-code").waitFor();
+  const secret = (await by("setup-secret").innerText()).replace(/\s+/g, "");
+  await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret, Math.floor(Date.now() / 30000)));
+  await page.getByRole("button", { name: "Create admin account", exact: true }).click();
+  await by("signed-in-as").waitFor({ timeout: 180_000 });
+  check("the admin is signed in", true);
+
+  const make = async (name) => {
+    const started = await call("POST", "/api/v1/websites/php", { domain: name, php_version: "8.3", database: "create", database_password: `qa db ${randomBytes(12).toString("hex")}` });
+    const job = started.json?.job;
+    if (!job) throw new Error(`the panel did not start making ${name}: HTTP ${started.status} ${started.text.slice(0, 300)}`);
+    let state;
+    await until(`${name} to be made`, 900, async () => { state = (await call("GET", `/api/v1/websites/jobs/${job?.id}`)).json?.job?.state; return state === "succeeded" || state === "failed"; });
+    check(`the website ${name} is made`, state === "succeeded", `${started.status} ${state}`);
+    return (await call("GET", "/api/v1/websites/sites")).json.sites.find((s) => s.domain === name);
+  };
+  const saveHome = async (id, text) => call("POST", `/api/v1/websites/sites/${id}/files/save`, { path: "public_html/proof.html", content: text, expected_version: "" });
+  const site = await make(domain);
+  const id = site.account_id, words = `Kept words ${run}`;
+  const wrote = await saveHome(id, `<h1>${words}</h1>\n`);
+  check("it holds a page of its own", wrote.status === 200, `HTTP ${wrote.status} ${wrote.text.slice(0, 200)}`);
+
+  console.log("## Limits on its Settings tab");
+  await page.goto(`${origin}/websites/sites/${id}/settings`);
+  await by("change-limits").click();
+  await by("limits-processes").waitFor();
+  await by("limits-processes").fill("50");
+  await by("limits-speed").fill("20");
+  await by("limits-operations").fill("500");
+  await by("limits-note").fill("Proof of the limits form");
+  await shoot("limits-form");
+  await by("save-limits").click();
+  await by("site-limits-outcome").waitFor();
+  const limits = (await siteOf(id)).limits;
+  console.log(`  the panel answers: ${JSON.stringify(limits)}`);
+  check("the new limits are in force", limits.processes === 50 && JSON.stringify(limits).includes("500"), JSON.stringify(limits));
+  await shoot("limits-changed");
+
+  console.log("## Its DNS zone, on real PowerDNS");
+  await page.goto(`${origin}/websites/sites/${id}/domains`);
+  await by("enable-dns").click();
+  await by("dns-hosted").waitFor();
+  check("dig reads the website's address from this server", guest("dig", domain, "A") === "203.0.113.10");
+  await by("open-add-record").click();
+  await by("record-type").selectOption("MX");
+  await by("record-values").fill("10 mail.example.com");
+  await by("save-record").click();
+  await page.locator('[data-testid="zone-record"][data-type="MX"]').waitFor();
+  const mx = guest("dig", domain, "MX");
+  check("dig reads the MX record added in the browser", mx === "10 mail.example.com.", mx);
+  await by("record-dialog").waitFor({ state: "detached" });
+  await shoot("dns-zone");
+
+  console.log("## Its customers, from the website's own page");
+  const customer = `qacust${run}`;
+  const other = await make(`other-${domain}`);
+  const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [other.account_id] });
+  check("a customer login for another website is made", login.status < 300, `HTTP ${login.status} ${login.status < 300 ? "" : login.text.slice(0, 200)}`);
+  await page.goto(`${origin}/websites/sites/${id}`);
+  await by("change-customers").click();
+  const pick = page.locator(`[data-testid="pick-customer"][data-username="${customer}"]`);
+  await pick.click();
+  await shoot("customers-dialog");
+  await by("confirm-customers").click();
+  await page.locator(`[data-testid="website-customer"][data-username="${customer}"]`).waitFor();
+  const websites = (await call("GET", "/api/v1/session/customers")).text;
+  check("the login now has both websites", websites.includes(id) && websites.includes(other.account_id));
+
+  console.log("## Backup storage, and the copy of the server's settings");
+  await page.goto(`${origin}/server/backups`);
+  // The page has the attribute once the storage's state has loaded.
+  await page.locator('[data-testid="backup-storage"][data-configured]').waitFor();
+  const configured = (await by("backup-storage").getAttribute("data-configured")) === "true";
+  await by(configured ? "change-storage" : "set-up-storage").click();
+  const hostKey = guest("storage", (await by("backup-public-key").innerText()).trim());
+  await page.locator("#backup-target-host").fill("127.0.0.1");
+  await page.locator("#backup-target-port").fill("22");
+  await page.locator("#backup-target-user").fill("sifbackup");
+  await page.locator("#backup-target-path").fill(`/srv/sifruno-backup-target/screens-${run}`);
+  await page.locator("#backup-target-known_hosts").fill(hostKey);
+  await shoot("backup-storage-form");
+  await by("save-backup-target").click();
+  await by("backup-storage-notice").or(by("password-dialog")).first().waitFor({ timeout: 180_000 });
+  if (await by("password-dialog").count()) {
+    check("the backup password is shown to save", (await by("backup-password").inputValue()).length === 43);
+    await by("password-saved").click();
+    await by("close-password").click();
+    await by("password-dialog").waitFor({ state: "detached" });
+  }
+  const copies = async () => (await call("GET", "/api/v1/websites/backup-storage")).json.server_copies;
+  const earlier = (await copies()).last?.finished_at;
+  await by("server-copy-now").click();
+  let copy;
+  const copied = await until("the copy to end", 600, async () => { copy = await copies(); return !copy.running_since && copy.last && copy.last.finished_at !== earlier; });
+  check("the copy of the server's settings succeeded", copied && copy.last.status === "succeeded", JSON.stringify(copy.last));
+  await page.locator('[data-testid="server-copy"][data-status="succeeded"]').waitFor();
+  check("the page says so", true);
+
+  console.log("## Back the website up, delete it, and bring it back");
+  await page.goto(`${origin}/websites/sites/${id}/backups`);
+  await by("back-up-now").click();
+  const backups = async (which) => (await call("GET", `/api/v1/websites/sites/${which}/backups`)).json;
+  await until("the backup to end", 900, async () => { const b = await backups(id); return b.last_backup && !b.running; });
+  const kept = await backups(id);
+  check("the backup succeeded", kept.last_backup?.status === "succeeded" && kept.snapshots.length === 1, JSON.stringify(kept.last_backup));
+  // The zone and the login hold the website; take both off first.
+  await call("POST", `/api/v1/session/customers/${customer}/delete`, {});
+  const zone = (await call("GET", `/api/v1/websites/sites/${id}/dns`)).json;
+  const off = await call("POST", `/api/v1/websites/sites/${id}/dns/disable`, { expected_revision: zone.revision, expected_serial: zone.serial });
+  if (off.status >= 300) console.log(`  turning DNS hosting off answered HTTP ${off.status} ${off.text.slice(0, 300)}`);
+  const gone = await call("POST", `/api/v1/websites/sites/${id}/delete`, { confirm_domain: domain, expected_revision: (await siteOf(id)).revision });
+  check("the website is deleted", gone.status < 300, `HTTP ${gone.status} ${gone.text.slice(0, 300)}`);
+  const again = await make(domain);
+  check("made again, it does not have the page", !guest("page", `${domain}`).includes(words) && again.account_id !== id);
+  await page.goto(`${origin}/server/backups`);
+  await by("find-old-websites").click();
+  const old = page.locator(`[data-testid="old-website"][data-account-id="${id}"]`);
+  await old.waitFor({ timeout: 180_000 });
+  check("the storage lists the deleted website by its address", (await old.innerText()).includes(domain));
+  await shoot("old-websites");
+  await old.getByTestId("restore-old-website").click();
+  await by("old-restore-confirm").fill(domain);
+  check("the website with the same address is chosen", (await by("old-restore-target").inputValue()) === again.account_id);
+  await shoot("old-restore-dialog");
+  await by("old-restore-start").click();
+  await by("old-restore-started").waitFor({ timeout: 180_000 });
+  await until("the restore to end", 900, async () => { const b = await backups(again.account_id); return b.last_restore && !b.running; });
+  const restored = (await backups(again.account_id)).last_restore;
+  check("the restore succeeded", restored?.status === "succeeded", JSON.stringify(restored));
+  const file = await call("GET", `/api/v1/websites/sites/${again.account_id}/files/content?path=${encodeURIComponent("public_html/proof.html")}`);
+  check("the website has its page again", file.text.includes(words), `HTTP ${file.status}`);
+  await page.goto(`${origin}/websites/sites/${again.account_id}/backups`);
+  await by("last-restore").waitFor();
+  const left = await by("last-restore-message").innerText();
+  check("the Backups tab says what came back", left.includes("restored from its old backup"), left);
+  await shoot("restored-backups-tab");
+  await page.goto(`${origin}/server/backups`);
+  await by("server-copy").waitFor();
+  await shoot("backup-storage");
+
+  console.log("## Activity");
+  await page.goto(`${origin}/activity`);
+  await page.getByText(domain).first().waitFor();
+  const trail = await page.locator("main").innerText();
+  check("Activity names the admin and the website", trail.includes("admin") && trail.includes(domain));
+  check("Activity names the website that was deleted", !trail.includes("a deleted website"));
+  check("Activity shows no raw route or account id", !/\/api\/v1\/|\b[0-9a-f]{32}\b/.test(trail), (trail.match(/\/api\/v1\/\S+|\b[0-9a-f]{32}\b/) ?? [""])[0]);
+  await shoot("activity");
+
+  console.log("## A new, empty panel takes the records from the server copy");
+  // A new server has no websites when the records come in; they are made
+  // again afterwards (docs/installation.md, steps 4, 5 and 7).
+  const remove = async (site) => {
+    const removed = await call("POST", `/api/v1/websites/sites/${site.account_id}/delete`, { confirm_domain: site.domain, expected_revision: (await siteOf(site.account_id)).revision });
+    check(`${site.domain} is deleted`, removed.status < 300, `HTTP ${removed.status} ${removed.status < 300 ? "" : removed.text.slice(0, 200)}`);
+  };
+  await remove(again);
+  await remove(other);
+  // The panel is stopped and started here: a page left open would go on
+  // reading from it and log each refused connection.
+  await page.goto("about:blank");
+  console.log(guest("rebuild").split("\n").filter((line) => line).join("\n"));
+  await context.clearCookies();
+  await page.goto(`${origin}/customers`);
+  await by("admin-sign-in").waitFor();
+  const step = Math.floor(Date.now() / 30000);
+  await until("a fresh code", 60, async () => Math.floor(Date.now() / 30000) > step);
+  await page.getByLabel("Username", { exact: true }).fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill(adminPassword);
+  await page.getByLabel("6-digit code", { exact: true }).fill(totp(secret, Math.floor(Date.now() / 30000)));
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await by("signed-in-as").waitFor({ timeout: 180_000 });
+  check("the admin signs in with the old password and app", true);
+  await page.locator(`[data-testid="login-row"][data-username="${customer}"]`).waitFor();
+  check("the customer login of the copy is back", true);
+  await shoot("rebuilt-customers");
+  // The login came back with the ids of websites that are gone. The website
+  // made again has another, and an admin gives it back by hand.
+  const last = await make(domain);
+  await page.reload();
+  const row = page.locator(`[data-testid="login-row"][data-username="${customer}"]`);
+  await row.getByTestId("login-actions").click();
+  await page.getByRole("menuitem", { name: "Change websites" }).click();
+  await page.locator(`[data-testid="pick-website"][data-domain="${domain}"]`).click();
+  await shoot("rebuilt-change-websites");
+  await by("confirm-websites").click();
+  await by("confirm-websites").waitFor({ state: "detached" });
+  const given = (await call("GET", "/api/v1/session/customers")).text;
+  check("the customer has its website again, and none of the lost ids", given.includes(last.account_id) && ![id, again.account_id, other.account_id].some((lost) => given.includes(lost)));
+
+  console.log("## Tidy up");
+  await remove(last);
+  check("no unexpected browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+} catch (error) {
+  await page.screenshot({ path: join(outDir, "stopped-here.png"), fullPage: true, mask: [by("backup-password"), by("setup-secret")] }).catch(() => {});
+  check("the browser run finished", false, error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error));
+} finally {
+  await browser.close();
+}
+const failed = checks.filter((ok) => !ok).length;
+console.log(`${checks.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

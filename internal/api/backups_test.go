@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,20 +36,42 @@ type backupBroker struct {
 	restic int
 	// statuses and lists count BackupStatus and ListBackups: a read that
 	// must not ask the broker for the backups leaves them as they were.
-	statuses int
-	lists    int
+	statuses  int
+	statusErr error // answered by BackupStatus when set
+	lists     int
+	// Opening storage with a saved password, and old websites' backups.
+	opened      []hostaccounts.BackupOpenInput
+	openErr     error
+	old         []hostaccounts.OldWebsite
+	oldErr      error
+	oldRestores []hostaccounts.OldRestoreInput
+	// A server copy waits for copyGate, when set, then answers copyErr.
+	copyGate chan struct{}
+	copyErr  error
 }
+
+// packedState stands in for the panel's own state (panelstate.State).
+type packedState struct{}
+
+func (packedState) Pack() error   { return nil }
+func (packedState) Remove() error { return nil }
 
 func (b *backupBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
 	b.statuses++
+	if b.statusErr != nil {
+		return hostaccounts.BackupStatus{}, b.statusErr
+	}
+	return b.status(), nil
+}
+func (b *backupBroker) status() hostaccounts.BackupStatus {
 	s := hostaccounts.BackupStatus{Ready: true, PublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup", Configured: b.configured}
 	if b.configured {
 		s.Target = &hostaccounts.BackupTarget{Host: "backup.example.test", Port: 22, User: "sifbackup", Path: "/srv/restic", HostKeys: []string{"ssh-ed25519 AAAA"}}
 	}
 	s.PasswordSaved = b.saved
-	return s, nil
+	return s
 }
 func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.BackupTargetInput, _ string) (hostaccounts.BackupTargetResult, error) {
 	b.bmu.Lock()
@@ -63,6 +86,30 @@ func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.Backup
 		res.Password = b.password
 	}
 	return res, nil
+}
+
+func (b *backupBroker) OpenBackupTarget(_ context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.opened = append(b.opened, in)
+	if b.openErr != nil {
+		return hostaccounts.BackupStatus{}, b.openErr
+	}
+	b.configured, b.saved = true, true
+	return b.status(), nil
+}
+func (b *backupBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
+	return slices.Clone(b.old), b.oldErr
+}
+func (b *backupBroker) RestoreOldWebsite(_ context.Context, _ string, in hostaccounts.OldRestoreInput, _ string) (hostaccounts.OldRestoreResult, error) {
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
+	b.oldRestores = append(b.oldRestores, in)
+	return hostaccounts.OldRestoreResult{Snapshot: in.Snapshot, Databases: in.Databases, Config: hostaccounts.ConfigWordPress}, nil
 }
 
 // The broker's two steps: the password until the admin confirms saving it.
@@ -128,6 +175,15 @@ func (b *backupBroker) PruneBackups(context.Context, hostaccounts.PruneInput, st
 	defer b.bmu.Unlock()
 	b.restic++
 	return hostaccounts.PruneResult{}, nil
+}
+func (b *backupBroker) BackupServer(context.Context, hostaccounts.ServerCopyInput, string) (hostaccounts.ServerCopy, error) {
+	if b.copyGate != nil {
+		<-b.copyGate
+	}
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
+	return hostaccounts.ServerCopy{ID: strings.Repeat("c", 64), Bytes: 4096, ThisServer: true}, b.copyErr
 }
 
 // siteRegistry reads the wizard fake's databases as dbhost's registry.
@@ -350,6 +406,49 @@ func TestBackupsNotSetUp(t *testing.T) {
 // readers see, and the step, the admin's step and the account service's
 // words in snapshots_error_technical, which the panel shows under Technical
 // details. A list that works sends no technical part.
+// deadlineRecorder keeps the last deadline an answer was given.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	until time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(until time.Time) error {
+	w.until = until
+	return nil
+}
+
+// An answer that waits for the storage's list may be written for longer
+// than the list may take: a slow storage's answer must not be cut off.
+func TestBackupListsOutliveTheStorage(t *testing.T) {
+	f, _, _, site := backupsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	const storage = "/api/v1/websites/backup-storage"
+	for _, c := range []struct {
+		method, path string
+		slow         bool
+	}{
+		{"GET", storage + "/old-websites", true},
+		{"GET", sitePath(site, "backups"), true},
+		{"POST", storage + "/old-websites/restore", true},
+		{"POST", sitePath(site, "backups/restore"), true},
+		{"GET", storage, false},
+		{"POST", sitePath(site, "backups/drill"), false},
+	} {
+		r := httptest.NewRequest(c.method, "http://127.0.0.1:8080"+c.path, strings.NewReader("{}"))
+		r.RemoteAddr = "127.0.0.1:14000"
+		r.Header.Set("Origin", "http://127.0.0.1:8080")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-CSRF-Token", csrf)
+		r.AddCookie(cookie)
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		from := time.Now()
+		f.handler.ServeHTTP(w, r)
+		if got := w.until.Sub(from); got < 50*time.Second || (got > backupListWait+30*time.Second) != c.slow {
+			t.Errorf("%s %s may be written for %v", c.method, c.path, got)
+		}
+	}
+}
+
 func TestSiteBackupsListFailureKeepsItsTechnicalPart(t *testing.T) {
 	f, b, _, site := backupsFixture(t)
 	cookie, _ := websiteSignIn(t, f)
@@ -423,5 +522,42 @@ func TestSiteBackupFailuresArePlainForBothReaders(t *testing.T) {
 	// answers.
 	if kept := m.Site(site.AccountID).LastBackup; kept == nil || !strings.Contains(kept.Message, "host key") {
 		t.Fatalf("the recorded backup changed: %+v", kept)
+	}
+}
+
+// A copy of the server's own settings is the admin's to start, one at a
+// time, and only its result is ever answered.
+func TestServerCopyIsStartedByAnAdmin(t *testing.T) {
+	const path = "/api/v1/websites/backup-storage/server-copy"
+	f, b, m, _ := backupsFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	if err := m.SetServerState(packedState{}); err != nil {
+		t.Fatal(err)
+	}
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf); w.Code != 409 || problemDetail(t, w) != backupsNoStorage || b.restic != 0 {
+		t.Fatalf("with no storage: %d %s", w.Code, w.Body)
+	}
+	b.configured = true
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, ""); w.Code != 403 {
+		t.Fatalf("without CSRF: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{"path": "/etc"}, cookie, csrf); w.Code != 422 {
+		t.Fatalf("with a body: %d %s", w.Code, w.Body)
+	}
+	b.copyGate = make(chan struct{})
+	w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf)
+	var got BackupStorage
+	if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.ServerCopies.RunningSince == nil || got.ServerCopies.Last != nil {
+		t.Fatalf("start: %d %s", w.Code, w.Body)
+	}
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf); w.Code != 409 || problemDetail(t, w) != serverCopyBusy {
+		t.Fatalf("a second one: %d %s", w.Code, w.Body)
+	}
+	close(b.copyGate)
+	m.Wait()
+	w = websiteRequest(f.handler, "GET", "/api/v1/websites/backup-storage", nil, cookie, "")
+	got = BackupStorage{}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.ServerCopies.RunningSince != nil || got.ServerCopies.Last == nil || got.ServerCopies.Last.Status != "succeeded" || got.ServerCopies.LastGood.Bytes != 4096 {
+		t.Fatalf("after it: %d %s", w.Code, w.Body)
 	}
 }

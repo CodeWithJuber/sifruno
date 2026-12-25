@@ -252,7 +252,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
               {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code translate="no">{site.doc_root}</code>{site.owner && <> (owner <code translate="no">{site.owner}</code>)</>}</dd></>}
               <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-site-php">PHP {site.php_plan?.php ?? site.php}{site.php_source && ` (${site.php_source} on the old server)`}{site.php_plan && !site.php_plan.php_installed && ", not on this server yet"}</dd>
               <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code translate="no">{site.database}</code>, with its user and password</> : typed ? "Not read from the website: type it below if it has one" : "None found"}</dd>
-              <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied if it is valid for 7 more days" : "None; http until the domain points here"}</dd>
+              <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied if it is valid for 7 more days" : "None; a temporary one that browsers warn about until this server gets a real one"}</dd>
             </dl></details>
             {site.refused.length > 0 && <Alert variant="warning" data-testid="move-site-refused">
               <FileWarning aria-hidden="true" />

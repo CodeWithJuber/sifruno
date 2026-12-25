@@ -167,6 +167,13 @@ test("new database users can have a bounded simultaneous connection limit", asyn
   for (const invalid of ["1e2", "0", "1001", "1.5", " 4"]) assert.match(api.checkConnectionLimit(invalid), /1 to 1000/);
 });
 
+test("the form says what a blank connection limit gives, the server's exception included", () => {
+  const go = readFileSync(new URL("../../../internal/dbhost/limits.go", import.meta.url), "utf8");
+  const [, byDefault] = go.match(/^const DefaultMaxUserConnections = (\d+)$/m);
+  const [, hint] = readFileSync(new URL("../SiteDatabases.tsx", import.meta.url), "utf8").match(/<Hint id=\{fieldId\("connections"\)\}>([^<]+)<\/Hint>/);
+  assert.equal(hint, `How many connections this user may hold at once, from 1 to 1000. Leave blank for the default: ${byDefault}, or the database server's own limit if it has one.`);
+});
+
 test("a value the server would refuse is not sent, and the reason names no password", async () => {
   const { calls, mock } = server(() => json({ name: "example_shop" }, 201));
   let requests = 0;

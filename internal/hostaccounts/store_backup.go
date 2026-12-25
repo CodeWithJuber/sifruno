@@ -6,6 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"slices"
+	"sort"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -37,16 +40,25 @@ type backupEngine interface {
 	// SetTarget opens the target's repository with the broker's password,
 	// or makes one there, before the target's host keys replace the old.
 	SetTarget(ctx context.Context, t BackupTarget) (initialized bool, err error)
+	// OpenTarget proves with a read-only call that the password opens the
+	// target's repository, then makes it and the target's host keys the
+	// broker's own. It never makes a repository.
+	OpenTarget(ctx context.Context, t BackupTarget, password string) error
 	Backup(ctx context.Context, t BackupTarget, r record, dbs []string) (Snapshot, error)
 	Snapshots(ctx context.Context, t BackupTarget, r record) ([]Snapshot, error)
-	Restore(ctx context.Context, t BackupTarget, r record, in RestoreInput, l backupLeftover) error
+	// OldWebsites lists the storage's backups of accounts not here.
+	OldWebsites(ctx context.Context, t BackupTarget, here []string) ([]OldWebsite, error)
+	Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, old *oldBackup, l backupLeftover) (string, error)
 	Drill(ctx context.Context, t BackupTarget, r record, l backupLeftover, now time.Time) (DrillResult, error)
 	Prune(ctx context.Context, t BackupTarget) (PruneResult, error)
-	// Cleanup drops the leftover's temporary MariaDB users and removes its
-	// staging folder; it must be safe to repeat.
+	// BackupServer copies the panel's packed state and the broker's own.
+	BackupServer(ctx context.Context, t BackupTarget, state serverState) (ServerCopy, error)
+	// Cleanup drops the leftover's temporary MariaDB users, takes its
+	// temporary password off the account's own, and removes its staging
+	// folder; it must be safe to repeat.
 	Cleanup(ctx context.Context, l backupLeftover) error
-	// SweepDumps removes the database dumps an interrupted backup left in
-	// the broker's state. Called at start, before any backup runs.
+	// SweepDumps removes the database dumps and the server copy an
+	// interrupted backup left in the broker's state. Called at start, before any backup runs.
 	SweepDumps() error
 }
 
@@ -64,14 +76,19 @@ type storedTarget struct {
 }
 
 // backupLeftover names one restore's or drill's root-side state: its
-// staging folder (Op) and the temporary MariaDB users, one per database.
+// staging folder (Op), the temporary MariaDB users, one per database, and
+// SignIn, the hash of the password the account's own database users may
+// sign in with too while their views, triggers, routines and events are
+// made. The password itself, secret, is kept in memory only.
 type backupLeftover struct {
-	Op    string            `json:"op"`
-	Users map[string]string `json:"users,omitempty"`
+	Op     string            `json:"op"`
+	Users  map[string]string `json:"users,omitempty"`
+	SignIn string            `json:"sign_in,omitempty"`
+	secret string
 }
 
 func (l backupLeftover) valid() bool {
-	if !idPattern.MatchString(l.Op) || len(l.Users) > maxBackupDatabases {
+	if !idPattern.MatchString(l.Op) || len(l.Users) > maxBackupDatabases || l.SignIn != "" && !nativeHashPattern.MatchString(l.SignIn) {
 		return false
 	}
 	for db, user := range l.Users {
@@ -466,6 +483,69 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	return result, nil
 }
 
+// openBackupTarget takes back a repository made with another password: the
+// one this server had before it was rebuilt. The password must open it
+// before anything is saved, and a password in use is replaced only when the
+// admin asks for that and has saved it, since the broker keeps no copy.
+func (s *store) openBackupTarget(ctx context.Context, in BackupOpenInput, actor string) (BackupStatus, error) {
+	if ctx == nil {
+		return BackupStatus{}, ErrInvalid
+	}
+	t, ok := validBackupOpen(in, actor)
+	if !ok {
+		return BackupStatus{}, ErrInvalid
+	}
+	if s.backup == nil {
+		return BackupStatus{}, ErrUnavailable
+	}
+	// Nothing may run restic while its password changes.
+	if !s.backupMu.TryLock() {
+		return BackupStatus{}, ErrConflict
+	}
+	defer s.backupMu.Unlock()
+	work, cancel := backupContext(ctx, backupTargetTimeout)
+	defer cancel()
+	if _, _, err := s.backupKey(work); err != nil {
+		return BackupStatus{}, err
+	}
+	if err := s.cleanBackupLeftovers(work); err != nil {
+		return BackupStatus{}, err
+	}
+	old, found, err := s.target()
+	if err != nil {
+		return BackupStatus{}, err
+	}
+	if found {
+		own, err := s.backup.Password()
+		if err != nil {
+			return BackupStatus{}, err
+		}
+		if own != in.Password {
+			where := old.Target.User + "@" + old.Target.Host + ":" + old.Target.Path
+			if !old.PasswordSaved {
+				return BackupStatus{}, &BackupError{Step: "in_use", Detail: "Backup storage is already set up (" + where + ") with another password, and nobody has confirmed saving that password. Save it first: without it the backups made there cannot be opened again."}
+			}
+			if !in.Replace {
+				return BackupStatus{}, &BackupError{Step: "in_use", Detail: "Backup storage is already set up (" + where + ") with another password. Confirm that this server should use the other storage from now on: it keeps no copy of the present password."}
+			}
+		}
+	}
+	// The status makes the password file when there is none; it waits here
+	// rather than find it half changed.
+	s.backupKeyMu.Lock()
+	err = s.backup.OpenTarget(work, t, in.Password)
+	s.backupKeyMu.Unlock()
+	if err != nil {
+		return BackupStatus{}, err
+	}
+	if _, err = s.updateTarget(func(storedTarget, bool) (storedTarget, error) {
+		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC()}, nil
+	}); err != nil {
+		return BackupStatus{}, err
+	}
+	return s.backupStatus(work)
+}
+
 func (s *store) backupAccount(ctx context.Context, id string, in BackupInput, actor string) (Snapshot, error) {
 	if ctx == nil {
 		return Snapshot{}, ErrInvalid
@@ -524,9 +604,90 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	if !validRestoreInput(in, actor) {
 		return RestoreResult{}, ErrInvalid
 	}
-	r, dbs, err := s.beginRestore(ctx, id, in)
+	dbs, _, err := s.restoreInto(ctx, id, in, nil)
 	if err != nil {
 		return RestoreResult{}, err
+	}
+	return RestoreResult{Snapshot: in.Snapshot, Files: in.Files, Databases: dbs}, nil
+}
+
+// oldWebsites lists the backups in the storage whose account is not on this
+// server. It does not wait for a running backup.
+func (s *store) oldWebsites(ctx context.Context) ([]OldWebsite, error) {
+	if ctx == nil {
+		return nil, ErrInvalid
+	}
+	here, err := s.accountsHere(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, err := s.configuredTarget()
+	if err != nil {
+		return nil, err
+	}
+	work, cancel := backupContext(ctx, backupListTimeout)
+	defer cancel()
+	return s.backup.OldWebsites(work, t, here)
+}
+
+// accountsHere are the IDs of the accounts on this server, an error rather
+// than a shorter list when one cannot be read.
+func (s *store) accountsHere(ctx context.Context) ([]string, error) {
+	if snapshotReentry(ctx, s) {
+		return nil, ErrConflict
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.backup == nil || ctx.Err() != nil || s.healthy() != nil {
+		return nil, ErrUnavailable
+	}
+	items, err := s.records()
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, r := range items {
+		ids = append(ids, r.Account.ID)
+	}
+	return ids, nil
+}
+
+// restoreOldWebsite restores a former account's snapshot into the account.
+// The snapshot of an account that is on this server is refused: its backups
+// go back into its own website only.
+func (s *store) restoreOldWebsite(ctx context.Context, id string, in OldRestoreInput, actor string) (OldRestoreResult, error) {
+	if ctx == nil || !validOldRestore(in, actor) {
+		return OldRestoreResult{}, ErrInvalid
+	}
+	here, err := s.accountsHere(ctx)
+	if err != nil {
+		return OldRestoreResult{}, err
+	}
+	if slices.Contains(here, in.AccountID) {
+		return OldRestoreResult{}, ErrConflict
+	}
+	old := &oldBackup{account: in.AccountID, names: map[string]string{}}
+	own := RestoreInput{ExpectedRevision: in.ExpectedRevision, Snapshot: in.Snapshot, Files: true, Databases: []string{}, Reason: in.Reason}
+	for _, d := range in.Databases {
+		old.names[d.To] = d.From
+		own.Databases = append(own.Databases, d.To)
+	}
+	_, config, err := s.restoreInto(ctx, id, own, old)
+	if err != nil {
+		return OldRestoreResult{}, err
+	}
+	if in.Databases == nil {
+		in.Databases = []OldDatabase{}
+	}
+	return OldRestoreResult{Snapshot: in.Snapshot, Databases: in.Databases, Config: config}, nil
+}
+
+// restoreInto restores a snapshot into the account, its own or, with old, a
+// former account's, and answers the databases it loaded.
+func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old *oldBackup) ([]string, string, error) {
+	r, dbs, names, err := s.beginRestore(ctx, id, in)
+	if err != nil {
+		return nil, "", err
 	}
 	defer s.endInstall(id)
 	in.Databases = dbs
@@ -536,27 +697,34 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	defer cancel()
 	t, err := s.configuredTarget()
 	if err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	if err = s.cleanBackupLeftovers(work); err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	op, err := randomID()
 	if err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	l := backupLeftover{Op: op, Users: map[string]string{}}
 	for _, db := range dbs {
 		if l.Users[db], err = restoreUserName(); err != nil {
-			return RestoreResult{}, err
+			return nil, "", err
 		}
 	}
+	if len(dbs) > 0 {
+		if l.secret, err = randomID(); err != nil {
+			return nil, "", err
+		}
+		l.SignIn = nativePasswordHash(l.secret)
+	}
 	if err = s.recordLeftover(l); err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	defer s.finishLeftover(l)
-	if err = s.backup.Restore(work, t, r, in, l); err != nil {
-		return RestoreResult{}, err
+	config, err := s.backup.Restore(work, t, r, names, in, old, l)
+	if err != nil {
+		return nil, "", err
 	}
 	// The copy into the home gives it the staged folder's mode and, with
 	// it, that folder's ACL, which has no entry for the web server: a live
@@ -564,30 +732,32 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	// works on held handles and checks the recorded identities.
 	if in.Files && r.Web.enabled() {
 		if err = s.native.GrantWebAccess(work, r); err != nil {
-			return RestoreResult{}, &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or ask whoever runs this server to check the broker."}
+			logFailure("restore", r.Account.ID, "grant web access", err)
+			return nil, "", &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
 		}
 	}
-	return RestoreResult{Snapshot: in.Snapshot, Files: in.Files, Databases: dbs}, nil
+	return dbs, config, nil
 }
 
-// beginRestore checks the account under the broker lock and marks it busy:
+// beginRestore checks the account under the broker lock, answers it with
+// the databases to restore and every account's user name, and marks it busy:
 // the copy and the import run as the site user, so a delete, suspend, web
 // change or WordPress install waits (409) until the restore ends.
-func (s *store) beginRestore(ctx context.Context, id string, in RestoreInput) (record, []string, error) {
+func (s *store) beginRestore(ctx context.Context, id string, in RestoreInput) (record, []string, []string, error) {
 	if snapshotReentry(ctx, s) {
-		return record{}, nil, ErrConflict
+		return record{}, nil, nil, ErrConflict
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !idPattern.MatchString(id) {
-		return record{}, nil, ErrInvalid
+		return record{}, nil, nil, ErrInvalid
 	}
 	if s.backup == nil {
-		return record{}, nil, ErrUnavailable
+		return record{}, nil, nil, ErrUnavailable
 	}
 	items, err := s.mutationReady(ctx)
 	if err != nil {
-		return record{}, nil, err
+		return record{}, nil, nil, err
 	}
 	names := make([]string, 0, len(items))
 	for _, r := range items {
@@ -599,21 +769,21 @@ func (s *store) beginRestore(ctx context.Context, id string, in RestoreInput) (r
 		}
 		dbs, ok := accountDatabases(in.Databases, r.Account.Username, names)
 		if !ok {
-			return record{}, nil, ErrInvalid
+			return record{}, nil, nil, ErrInvalid
 		}
 		if r.Account.Revision != in.ExpectedRevision || r.Account.State != "active" && r.Account.State != "suspended" || s.installing[id] {
-			return record{}, nil, ErrConflict
+			return record{}, nil, nil, ErrConflict
 		}
 		if s.native.Verify(ctx, r) != nil {
-			return record{}, nil, ErrConflict
+			return record{}, nil, nil, ErrConflict
 		}
 		if s.installing == nil {
 			s.installing = map[string]bool{}
 		}
 		s.installing[id] = true
-		return r, dbs, nil
+		return r, dbs, names, nil
 	}
-	return record{}, nil, ErrNotFound
+	return record{}, nil, nil, ErrNotFound
 }
 
 // drillAccount restores the account's latest snapshot into a root-only
@@ -688,4 +858,69 @@ func (s *store) pruneBackups(ctx context.Context, in PruneInput, actor string) (
 		return PruneResult{}, err
 	}
 	return s.backup.Prune(work, t)
+}
+
+// backupServer copies the panel's and the broker's state to the storage.
+func (s *store) backupServer(ctx context.Context, in ServerCopyInput, actor string) (ServerCopy, error) {
+	if ctx == nil || !validServerCopy(in, actor) {
+		return ServerCopy{}, ErrInvalid
+	}
+	if s.backup == nil {
+		return ServerCopy{}, ErrUnavailable
+	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+	work, cancel := backupContext(ctx, backupTimeout)
+	defer cancel()
+	t, err := s.configuredTarget()
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	if err = s.cleanBackupLeftovers(work); err != nil {
+		return ServerCopy{}, err
+	}
+	accounts, err := s.serverCopyAccounts(work)
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	return s.backup.BackupServer(work, t, serverState{panelUID: s.opts.ControllerUID, accounts: accounts,
+		broker: func(take func(io.WriterTo, int64) error) error {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.healthy() != nil {
+				return ErrUnavailable
+			}
+			return s.db.View(func(tx *bolt.Tx) error { return take(tx, tx.Size()) })
+		}})
+}
+
+// serverCopyAccounts writes down every website, by user name, for the admin
+// who makes them again on a new server.
+func (s *store) serverCopyAccounts(ctx context.Context) ([]byte, error) {
+	if snapshotReentry(ctx, s) {
+		return nil, ErrConflict
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Err() != nil || s.healthy() != nil {
+		return nil, ErrUnavailable
+	}
+	items, err := s.records()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]serverCopyAccount, 0, len(items))
+	for _, r := range items {
+		a := serverCopyAccount{Username: r.Account.Username, Domain: r.Account.Domain, State: r.Account.State, Plan: r.Account.Plan, Limits: limitsOf(r.Account),
+			PHPVersion: r.Web.PHPVersion, QuotaMiB: r.Web.QuotaMiB, PlainHTTP: r.Account.PlainHTTP, SSHKeys: splitSSHKeys(r.SSHKeys)}
+		if d, ok := decodeSiteDomains(r.Domains); ok {
+			a.Aliases, a.Redirects = d.Aliases, d.Redirects
+		}
+		if a.Cron, err = s.cronJobs(r.Account.ID, r.Cron); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Username < out[j].Username })
+	return json.MarshalIndent(out, "", "  ")
 }

@@ -62,6 +62,15 @@ func logCleanup(account, step string, cause error) {
 	fmt.Fprintf(recoveryLog, "sifruno broker: cleanup: account=%s step=%q error=%q\n", account, step, errorClass(cause))
 }
 
+// logFailure says why a step failed when the answer tells the admin to look
+// here: the operation, the account's ID, a fixed step and the class of the
+// error, as in a recovery line.
+func logFailure(operation, account, step string, cause error) {
+	recoveryLogMu.Lock()
+	defer recoveryLogMu.Unlock()
+	fmt.Fprintf(recoveryLog, "sifruno broker: %s: account=%s step=%q error=%q\n", operation, account, step, errorClass(cause))
+}
+
 // recovery logs why an operation answers ErrRecovery, and answers it.
 func recovery(operation string, r record, step string, cause error) error {
 	logRecovery(operation, r, step, cause)

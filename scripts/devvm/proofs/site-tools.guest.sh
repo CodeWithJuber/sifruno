@@ -53,7 +53,7 @@ check "crond is running (the installer installs cronie and starts it)" systemctl
 echo "  $SPOOL: $(stat -c '%U:%G %a' "$SPOOL"), SELinux $(stat -c %C "$SPOOL")"
 echo "  /etc/pam.d/crond: $(grep -v '^#' /etc/pam.d/crond | grep -v '^$' | paste -sd ';')"
 echo "  authselect: $(authselect current 2>/dev/null | head -1)"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
 systemctl stop sifruno-broker-proof 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null

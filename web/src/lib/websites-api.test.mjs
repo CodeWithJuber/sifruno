@@ -390,8 +390,24 @@ test("a site's resource limits are read when present and said in plain words", (
     assert.equal(api.parseWebsite(site({ limits: bad })), undefined, JSON.stringify(bad));
   }
   assert.equal(api.limitsSummary(limits), "Up to 100 processes, 1 GB of memory and 1 CPU");
+  // Disk speed came later: both numbers or neither.
+  const disk = { ...limits, io_mib_per_second: 50, iops: 2000 };
+  assert.deepEqual(api.parseWebsite(site({ limits: disk })).limits, disk);
+  for (const bad of [{ iops: undefined }, { io_mib_per_second: undefined }, { iops: 0 }, { io_mib_per_second: 1.5 }, { iops: "2000" }]) {
+    assert.equal(api.parseWebsite(site({ limits: { ...disk, ...bad } })), undefined, JSON.stringify(bad));
+  }
+  assert.equal(api.diskSpeedSummary(limits), "");
+  assert.equal(api.diskSpeedSummary(disk), "Disk speed: up to 50 MB and 2000 operations a second, for reading and for writing each.");
   assert.equal(api.limitsSummary({ processes: 200, memory_mib: 1536, cpu_percent: 200 }), "Up to 200 processes, 1.5 GB of memory and 2 CPUs");
   assert.equal(api.limitsSummary({ processes: 32, memory_mib: 512, cpu_percent: 50 }), "Up to 32 processes, 512 MB of memory and 50% of one CPU");
+});
+
+// The browser proofs of the Overview read these two apart (docs/proofs:
+// ux-admin-jobs/u01-site-limits, ux-flows-a/u03-website-page).
+test("the Overview says the limits and the disk speed in elements of their own", () => {
+  const source = readFileSync(new URL("../WebsiteLayout.tsx", import.meta.url), "utf8");
+  assert.ok(source.includes('<span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>'));
+  assert.ok(source.includes('{diskSpeed && <>. <span data-testid="usage-disk-speed">{diskSpeed}</span></>}'));
 });
 
 test("a site's other domains and redirect count are read, and a server before them sends neither", () => {

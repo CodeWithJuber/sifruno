@@ -322,6 +322,31 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/temporary-https"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/temporary-https")
+			if !idPattern.MatchString(id) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			var in struct {
+				Input TemporaryHTTPSInput `json:"input"`
+				Actor string              `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"expected_revision", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			// The change runs the web apply, on its own limit.
+			if e := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(webApplyTimeout + time.Minute)); e != nil && !errors.Is(e, http.ErrNotSupported) {
+				writeError(w, ErrUnavailable)
+				return
+			}
+			result, err := s.setTemporaryHTTPS(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/php-settings"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/php-settings")
 			if !idPattern.MatchString(id) || r.ContentLength != 0 {
@@ -416,7 +441,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input EnableDNSInput `json:"input"`
 				Actor string         `json:"actor"`
 			}
-			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "nameservers", "address"}) != nil {
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "nameservers", "address", "panel_hosts"}) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
@@ -432,11 +457,27 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input DNSRecordsInput `json:"input"`
 				Actor string          `json:"actor"`
 			}
-			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values"}) != nil {
+			if !idPattern.MatchString(id) || decodeBodyWithin(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values", "customer", "panel_hosts", "nameservers", "address"}, maxDNSRecordsRequestBytes) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
 			zone, err := s.setDNSRecords(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			encodeDNS(w, zone)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/nameservers"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/nameservers")
+			var in struct {
+				Input DNSNameserversInput `json:"input"`
+				Actor string              `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "expected_serial", "nameservers", "address"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			zone, err := s.setDNSNameservers(ctx, id, in.Input, in.Actor)
 			if err != nil {
 				writeError(w, err)
 				return
@@ -767,6 +808,20 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			}
 			result, err := s.setBackupTarget(ctx, in.Input, in.Actor)
 			answerBackup(w, result, err)
+		case r.Method == "POST" && r.URL.Path == "/v1/backup/open":
+			var in struct {
+				Input BackupOpenInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "known_hosts", "password", "replace", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTargetTimeout) {
+				return
+			}
+			result, err := s.openBackupTarget(ctx, in.Input, in.Actor)
+			answerBackup(w, result, err)
 		case r.Method == "POST" && (r.URL.Path == "/v1/backup/password" || r.URL.Path == "/v1/backup/password-saved"):
 			var in struct {
 				Input BackupPasswordInput `json:"input"`
@@ -796,6 +851,20 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			result, err := s.pruneBackups(ctx, in.Input, in.Actor)
+			answerBackup(w, result, err)
+		case r.Method == "POST" && r.URL.Path == "/v1/backup/server":
+			var in struct {
+				Input ServerCopyInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTimeout) {
+				return
+			}
+			result, err := s.backupServer(ctx, in.Input, in.Actor)
 			answerBackup(w, result, err)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/backup"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/backup")
@@ -847,6 +916,37 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			result, err := s.restoreAccount(ctx, id, in.Input, in.Actor)
+			answerBackup(w, result, err)
+		case r.Method == "GET" && r.URL.Path == "/v1/backup/old-websites":
+			if r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupListTimeout) {
+				return
+			}
+			items, err := s.oldWebsites(ctx)
+			answerBackup(w, struct {
+				Items []OldWebsite `json:"items"`
+			}{items}, err)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/restore-old"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/restore-old")
+			if !idPattern.MatchString(id) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			var in struct {
+				Input OldRestoreInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"expected_revision", "account_id", "snapshot", "databases", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTimeout) {
+				return
+			}
+			result, err := s.restoreOldWebsite(ctx, id, in.Input, in.Actor)
 			answerBackup(w, result, err)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/drill"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/drill")
@@ -907,6 +1007,8 @@ func answerBackup(w http.ResponseWriter, result any, err error) {
 func writeError(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
+	case errors.Is(err, ErrDNSSetTooLarge):
+		code, status = "dns_set_too_large", 422
 	case errors.Is(err, ErrInvalid):
 		code, status = "invalid", 400
 	case errors.Is(err, ErrDeleteBusy):
@@ -921,6 +1023,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "dns_zone_taken", 409
 	case errors.Is(err, ErrDNSNameTaken):
 		code, status = "dns_name_taken", 409
+	case errors.Is(err, ErrDNSNameKept):
+		code, status = "dns_name_kept", 409
 	case errors.Is(err, ErrDNSOff):
 		code, status = "dns_off", 409
 	case errors.Is(err, ErrConflict):
@@ -998,11 +1102,13 @@ func strictObject(d *json.Decoder, allowed map[string]bool, requireAll bool, nes
 				return ErrInvalid
 			}
 		} else if key == "limits" && nested == nil {
-			// A plan's limits inside the input: all three keys, each once,
-			// in bounds. All zeros would decode as limits left out.
+			// A plan's limits inside the input, in bounds. All zeros would
+			// decode as limits left out.
 			var raw json.RawMessage
-			var limits AccountLimits
-			if d.Decode(&raw) != nil || strictObject(json.NewDecoder(bytes.NewReader(raw)), map[string]bool{"processes": true, "memory_mib": true, "cpu_percent": true}, true, nil, false) != nil || json.Unmarshal(raw, &limits) != nil || !validLimits(limits) {
+			if d.Decode(&raw) != nil {
+				return ErrInvalid
+			}
+			if _, err := decodeLimits(raw); err != nil {
 				return ErrInvalid
 			}
 		} else if key == "redirects" && nested == nil {

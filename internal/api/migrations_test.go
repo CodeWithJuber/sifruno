@@ -106,6 +106,9 @@ func (m *migrationSpy) MigrateDatabase(context.Context, string, hostaccounts.Mig
 func (m *migrationSpy) MigrateCertificate(context.Context, string, hostaccounts.MigrateCertificateInput, string) (hostaccounts.MigrateCertificateResult, error) {
 	return hostaccounts.MigrateCertificateResult{}, nil
 }
+func (m *migrationSpy) SetTemporaryHTTPS(context.Context, string, hostaccounts.TemporaryHTTPSInput, string) (hostaccounts.Account, error) {
+	return hostaccounts.Account{}, nil
+}
 func (m *migrationSpy) FinishMigration(context.Context, string, hostaccounts.MigrationFinishInput, string) (hostaccounts.MigrationFinishResult, error) {
 	m.finished++
 	return hostaccounts.MigrationFinishResult{RemovedFromSource: !m.removed}, nil

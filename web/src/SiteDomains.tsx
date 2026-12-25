@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { FocusEvent, FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
-import { CommandLine, InstallerSteps } from "@/components/command-line";
+import { CommandLine, InstallerFill, InstallerSteps } from "@/components/command-line";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -99,7 +99,7 @@ function RenewalMissed({ site, admin, hostName, canCheck, canFiles }: { site: Do
       {go?.to === "files" && <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
       {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}</div>}
       {words.command && <CommandLine command={words.command} testId="certificate-not-renewed-command" />}
-      {words.fill && <div className="text-muted-foreground" data-testid="certificate-not-renewed-fill">{words.fill}</div>}
+      {words.fill && <InstallerFill fill={words.fill} testId="certificate-not-renewed-fill" />}
     </AlertDescription>
   </Alert>;
 }
@@ -274,6 +274,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
   const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
+  const canZone = viewer.can("GET /api/v1/websites/sites/{account_id}/dns");
   const canFiles = siteTab("files").needs.every(viewer.can);
   const d = useSiteDomains(accountId);
   const [adding, setAdding] = useState<"domain" | "redirect">();
@@ -352,7 +353,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <bdi translate="no" className="min-w-0 grow basis-48 wrap-anywhere text-foreground rtl:text-right">{alias.name}</bdi>
             <span className="ms-auto flex shrink-0 items-center gap-2">
-              <span data-testid="domain-https"><StatusLight fact={aliasFact(alias.https)} /></span>
+              <span data-testid="domain-https"><StatusLight fact={aliasFact(alias.https, site.https.temporary)} /></span>
               {live && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemoving(alias.name); }} data-testid="remove-domain">
                 <Trash2 aria-hidden="true" /><span className="sr-only">Remove {alias.name}</span>
               </Button>}
@@ -400,8 +401,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       {!adding && !removingRoute && redirectsSaid && <div className="wrap-anywhere"><Outcome text={redirectsSaid} testId="redirects-notice" /></div>}
     </section>
 
-    {/* The zone's routes are the admin's (customer_routes.go). */}
-    {!viewer.restricted && <DnsZoneSection accountId={site.account_id} live={live} />}
+    {/* A hosting account that needs a check has no zone to read; the alert
+        above tells a customer so. */}
+    {canZone && !(viewer.restricted && site.state === "recovery_required") && <DnsZoneSection accountId={site.account_id} revision={site.revision} live={live} canCheck={offersCheck(site, canCheckDns)} />}
 
     <AddDomainDialog site={site} open={adding === "domain"} onOpenChange={(next) => setAdding(next ? "domain" : undefined)} busy={d.busy === "add-domain"} problem={d.failed("add-domain")} announcer={d.announcer}
       onAdd={(name) => void d.addAlias(name).then(finish(domainsHeading.current))} />

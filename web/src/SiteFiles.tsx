@@ -1621,7 +1621,8 @@ function Editor({ accountId, editing, onChange, onClose, readOnly = false }: { a
 
 // ---- The Files menu entry -------------------------------------------------------------------
 
-// Websites → Files: every website, each opening its own Files page.
+// Websites → Files: every website, each opening its own Files page. With
+// only one website there is nothing to choose, so its Files page opens.
 export function FilesSitePicker() {
   // A customer's login neither makes websites nor reaches the old static sites.
   const { viewer } = useShell();
@@ -1639,10 +1640,14 @@ export function FilesSitePicker() {
     return () => controller.abort();
   }, [round, problemFrom]);
   const usable = (sites ?? []).filter((site) => site.state !== "partly_deleted");
+  const only = usable.length === 1 ? usable[0].account_id : "";
+  const navigate = useNavigate();
+  // Replaced, not added, so Back does not land here and jump forward again.
+  useEffect(() => { if (only) void navigate({ to: "/websites/sites/$accountId/files", params: { accountId: only }, search: { path: "public_html" }, replace: true }); }, [only, navigate]);
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="files-sites">
     {problem && <ProblemAlert problem={problem} testId="files-sites-problem"><Button variant="outline" size="sm" onClick={() => setRound((v) => v + 1)}><RefreshCw aria-hidden="true" />Try again</Button></ProblemAlert>}
-    {!sites && !problem && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading your websites</span><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>}
-    {sites && <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="files-sites-heading">
+    {(only || (!sites && !problem)) && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading your websites</span><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>}
+    {sites && !only && <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="files-sites-heading">
       <h2 id="files-sites-heading">Choose a website</h2>
       {usable.length === 0
         ? <Empty className="border border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : `Your login has no websites at the moment. ${onlyYourHostCan("add a website to it", hostName)}`}</EmptyDescription></EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>

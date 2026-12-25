@@ -397,8 +397,8 @@ A tenant whose processes fork faster than the kill passes end them could
 keep refusing the delete of an active site. The account's process limit
 (Resource limits) bounds how many it can have: 100 tasks by default, in its
 user slice and, for PAM sessions, as RLIMIT_NPROC, so the passes catch up.
-`scripts/devvm/proofs/account-limits.guest.sh` is the proof to run on the
-dev VM; it has not run yet. Suspending first still makes the operator's
+`docs/proofs/real-server-2026-11-25/account-limits.txt`, section 7, shows a
+delete that wins against a fork loop. Suspending first still makes the operator's
 intent win: a suspension stands even when processes survive it, so the site
 is off and no login, cron job or PHP request starts for the account while
 the delete is asked again.
@@ -410,6 +410,24 @@ either way; if a process outlived the last pass the answer is 503
 `unavailable`, and a suspend of the suspended account, with or without a
 site, ends its processes again. A suspend the next start finishes does not
 end them: suspend again.
+
+## Deleting a site's files
+
+Once a deleted site has left OpenLiteSpeed's config and its user is gone,
+the broker removes `conf/vhosts/sifruno-u<id>` and `logs/sifruno/u<id>`
+under `/usr/local/lsws`, also for a delete it finishes at start
+(`sitefiles_linux.go`). It removes only the names it knows: `vhconf.conf`,
+its temporary name and the copies OpenLiteSpeed makes beside a config it
+read (`vhconf.conf.txt`, and with WebAdmin on `vhconf.conf0` and
+`vhconf.conf0,v`), and `access.log` and `error.log` with their rotated
+copies (`.YYYY_MM_DD`, `.NN`, `.gz`). It works by directory handle and
+follows no link; anything else stays, keeps the directory, and is logged in
+a `sifruno broker: cleanup:` line with the path. That never changes the
+delete's answer. The logs are not kept: they hold visitors' addresses, and
+OpenLiteSpeed prunes only the logs of a vhost it still runs, so they would
+stay for good. An old OpenLiteSpeed worker that is still finishing requests
+could write a log again before the directory goes; it is then logged.
+`scripts/devvm/proof.sh temporary-https` shows both on a server.
 
 ## Deleted homes
 
@@ -450,17 +468,25 @@ other account waits for it (Jev, `detach_then_delete` 0.99; forge D-0001).
 ## Resource limits
 
 Every account has limits on all of its processes together (`limits` on the
-account: `processes`, `memory_mib`, `cpu_percent`). A new account gets
-`DefaultLimits`: 100 tasks, 1024 MiB, 100% (one CPU). `SetPlan` changes
-them (`POST /v1/accounts/{id}/plan`, input `plan`, optional `limits` with
-all three keys, `expected_revision`, `reason`); left out, they stay. Bounds:
-32 to 4096 tasks, 256 to 65536 MiB, 10 to 6400%.
+account: `processes`, `memory_mib`, `cpu_percent`, `io_mib_per_second`,
+`iops`). A new account gets `DefaultLimits`: 100 tasks, 1024 MiB, 100% (one
+CPU), and on each disk 50 MiB a second and 2000 operations a second for
+reads and as much again for writes. They are caps, not reservations.
+`SetPlan` changes them (`POST /v1/accounts/{id}/plan`, input `plan`,
+optional `limits`, `expected_revision`, `reason`); left out, they stay.
+`limits` needs its first three keys; the two disk limits may be left out,
+one or both, and then stay as they are. Bounds: 32 to 4096 tasks, 256 to
+65536 MiB, 10 to 6400%, 1 to 10240 MiB a second, 100 to 1000000 operations
+a second. The disk limits came later: an account recorded without them has
+the default ones, and because they may be left out, a panel that does not
+know them yet still changes the other three.
 
 Where they apply:
 
 - User slice. The broker writes
   `/etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf`
-  (`[Slice]` `TasksMax=`, `MemoryMax=<n>M`, `CPUQuota=<n>%`; root, 0644)
+  (`[Slice]` `TasksMax=`, `MemoryMax=<n>M`, `CPUQuota=<n>%` and the disk
+  limits below; root, 0644)
   and, when the slice is loaded, runs `/usr/bin/systemctl daemon-reload`
   (below). pam_systemd puts every PAM
   session of the user (SFTP, cron, `runuser`) in a scope under
@@ -482,9 +508,26 @@ Where they apply:
   create's root steps (the drop-in, the reload, useradd and the home) run
   on the web operation's own four-minute limit, not the request's 45
   seconds, as a plan change does.
-- PHP. Read from the OpenLiteSpeed 1.9.4 source, not yet run (the
-  account-limits proof, section 6, checks it): OpenLiteSpeed can put lsphp
-  in the user's slice. The server's `cgroups` in `CGIRLimit` is 0
+- Disks. The same file holds `IOReadBandwidthMax=`, `IOWriteBandwidthMax=`,
+  `IOReadIOPSMax=` and `IOWriteIOPSMax=`, once for `/` (where `/tmp` and
+  `/var/tmp` usually are) and once for the homes directory. They are the
+  kernel's `io.max`, which works on any disk; `IOWeight=` needs the bfq
+  scheduler or a tuned io.cost, which many servers do not have, so it stays
+  at its default. Each takes a path and systemd finds the disk under its
+  filesystem itself, each time it applies the slice
+  (systemd.resource-control(5) and `cgroup.c`, `blockdev.c`, v252): the
+  whole disk under a partition or under an LVM or LUKS volume on one disk,
+  the volume itself when it spans several, so NVMe and virtio names need no
+  handling here. When `/` and the homes are on one disk it gets the same
+  numbers twice, which is once. Where systemd finds no disk (homes on NFS or
+  tmpfs) it logs a warning and skips those lines; the account is made and
+  every other limit holds. A homes path with a character systemd reads as
+  syntax (a space, a quote, `%`) is left out of the lines for the same
+  reason. The numbers are written in bytes, because systemd's `M` is 1000
+  x 1000 here.
+- PHP. Read from the OpenLiteSpeed 1.9.4 source, and seen running
+  (`docs/proofs/real-server-2026-11-25/account-limits.txt`, section 6):
+  OpenLiteSpeed can put lsphp in the user's slice. The server's `cgroups` in `CGIRLimit` is 0
   disallowed (its default), 1 allowed and off unless a vhost turns it on, 2
   allowed and on (`src/http/serverprocessconfig.h:48-50`,
   `src/extensions/cgi/cgidworker.cpp:409-416`); a vhost's `cgroups` is 1
@@ -499,9 +542,10 @@ Where they apply:
   memory, as each process's RLIMIT_AS) and `procSoftLimit`/`procHardLimit`
   (the plan's processes as RLIMIT_NPROC, raised to the floor OpenLiteSpeed
   keeps, 496 for 4 children and 8 workers, `olsweb.ProcessFloor`). Read
-  from the 1.9.4 source, not run: OpenLiteSpeed sets those rlimits on the
-  path without its namespace container, and none in the container's path
-  (`ns.c`), which broker sites use; there the slice is the bound.
+  from the 1.9.4 source: OpenLiteSpeed sets those rlimits on the path
+  without its namespace container, and none in the container's path
+  (`ns.c`), which broker sites use (the same proof shows lsphp without
+  them); there the slice is the bound.
 - Every PAM session, as a backstop. The installer's
   `/etc/security/limits.d/90-sifruno-accounts.conf` sets nproc 4096 (soft
   and hard), the largest plan, for UIDs 20000 to 60000. The per-plan bound
@@ -528,22 +572,36 @@ its test stays pending like any web change; the next start finishes it.
 Delete removes the drop-in once the user is gone; if that fails the delete
 still succeeds. At every start, before the socket accepts requests, the
 broker writes every account's recorded limits (the defaults for an account
-made before limits were) and removes drop-ins of account-range UIDs no
+made before limits were, and for the disk limits of one made before those)
+and removes drop-ins of account-range UIDs no
 account holds, then reloads once. A failure there is reported on stderr and
 the broker starts anyway. The account list and the journal's rows show the
 limits; an unchanged plan is a no-op only while the drop-in still holds
 them.
 
-Limits for now (not yet run on the dev VM):
+Limits for now:
 
 - That `daemon-reload` applies a changed drop-in to an active slice at once
-  is inferred, not documented: `systemctl set-property` is the documented
-  runtime path. The dev VM proof reads `pids.max` after a change.
-- Read from the OpenLiteSpeed 1.9.4 source, not yet run: OpenLiteSpeed
-  writes into the slice's cgroup directory itself, outside systemd's
-  knowledge (`lscgid.cpp:479-509`); how systemd treats that scope when the
-  slice stops is not checked.
-- No IO limit: IOWeight stays at its default, 100, for every account.
+  is not documented: `systemctl set-property` is the documented runtime
+  path. The account-limits proof (section 4) saw `pids.max` and `memory.max`
+  change with it on systemd 252.
+- Read from the OpenLiteSpeed 1.9.4 source: OpenLiteSpeed writes into the
+  slice's cgroup directory itself, outside systemd's knowledge
+  (`lscgid.cpp:479-509`); how systemd treats that scope when the slice stops
+  is not checked.
+- The disk limits have not run on a server yet (the account-limits proof,
+  section 9, checks them). They hold what the account's own processes read
+  and write, cached writes included when the kernel flushes them (cgroup v2
+  writeback, which XFS and ext4 support). They do not hold work done for
+  the account elsewhere: MariaDB's, a backup's, or the filesystem's own
+  journal. `/var/tmp` on a disk of its own, apart from `/` and the homes,
+  has no limit.
+- The slice does not bound what MariaDB does for a website. Its database
+  users are bounded there: each may hold 25 connections at once, or the
+  number an admin chose (`internal/dbhost/limits.go`). When MariaDB's own
+  `max_user_connections` is set, a user nobody chose a number for follows
+  that instead. MariaDB counts them per database user, not per account, so a
+  website with several users has that many each.
 - systemctl is pinned at start like the other fixed utilities, so after a
   systemd package update creates and plan changes answer 503 until the
   broker restarts.
@@ -553,9 +611,9 @@ Limits for now (not yet run on the dev VM):
 `SetWeb` puts an account's site live on OpenLiteSpeed with a PHP version
 (7.4, 8.0, 8.1, 8.2, 8.3 or 8.4, installed on this server: PHP versions,
 below) and a disk quota (64 MiB to 1 TiB). It is off unless hostbroker
-runs with `--web-user` (OpenLiteSpeed's `user` from `httpd_config.conf`); only
-then does the broker admit its tools (`xfs_quota`, `openlitespeed`
-and `systemctl`). The web settings are not part of
+runs with `--web-user`, the user OpenLiteSpeed's workers run as (`workerUser`
+in `httpd_config.conf`, or `user` where there is none); only then does the
+broker admit its tools (`xfs_quota`, `openlitespeed` and `systemctl`). The web settings are not part of
 the pinned broker options, so the operation can be turned on for an existing
 broker.
 
@@ -565,6 +623,18 @@ broker.
   A tenant who swaps public_html for a symlink gets a refusal, not a grant on
   the target; `setfacl` is not used because it follows a symlink argument.
   The mode stays 0750.
+- The web server's user can change. OpenLiteSpeed 1.9.6 (2026-12-11) runs its
+  workers as `lswrkr` in the config a new install gets, while `user` stays
+  `nobody`; an updated server keeps its config without the line. A broker
+  that granted `nobody` there left every website at 403. So each start gives
+  the user of now every live or suspended website, before the socket accepts
+  requests (`web_access.go`): the home, public_html and the realm files of
+  protected folders. An ACL that is right already is not written again, and a
+  website whose folders its tenant changed is left out. Two things stay with
+  the earlier user when it changes on a server that already has websites: the
+  single files a move made readable for it ("Group read" below), and old
+  rotated logs, which the Logs tab then refuses. Neither concerns a server
+  whose OpenLiteSpeed config was never edited by hand.
 - Quota: `xfs_quota` sets a hard limit and a soft limit 10% lower by numeric
   UID on the homes filesystem, which must have user quota enforced.
 - Config: olsweb renders every live site from the broker's own records (no
@@ -619,7 +689,8 @@ broker.
   followed. If that fails the delete still succeeds; what is left is cached
   pages under a name no new account gets, and the broker logs a
   `sifruno broker: cleanup:` line with the store's path and the error's
-  class. The site's logs stay.
+  class. The site's vhost and log directories go too (Deleting a site's
+  files, above).
 - One invalid vhost at a restart: OpenLiteSpeed 1.9.4 configures each vhost
   on its own, at start and at a graceful restart, which starts a new
   instance (`configVHosts` in `src/main/httpserver.cpp`). A vhost whose
@@ -700,8 +771,9 @@ Limits for now:
 - Delete of an account with a live site is rejected while OpenLiteSpeed's
   config is broken outside the tenants' sites, or the `include` line is
   missing: the site cannot be taken out, so the user stays.
-- Delete removes the vhost's `vhconf.conf` but leaves its empty directory and
-  the site's logs under `/usr/local/lsws/logs/sifruno`.
+- Deleting a website removes its logs with it, and no copy is kept: copy
+  `/usr/local/lsws/logs/sifruno/u<id>` first if you need them. Directories
+  left by sites deleted with an earlier release stay.
 - A state change of an account with a live site needs the web operation on,
   as its delete does, and is refused (503) before anything is journaled
   without it.
@@ -1193,12 +1265,13 @@ written beside its target with `O_EXCL|O_NOFOLLOW`, synced and renamed.
    back, checked again and compared with the journaled leaf, then written as
    `cert.pem` (full chain) and `key.pem`. Every site with a certificate is
    rendered with a `vhssl` block, and the HTTPS listener (`*:443`,
-   `sifruno-https`) is rendered, mapping only those sites, each with only
-   the domains its certificate names that the site still has. The listener's
+   `sifruno-https`) is rendered, mapping those sites, each with only the
+   domains its certificate names that the site still has, and the sites on
+   temporary https (below), which have no `vhssl` block. The listener's
    own certificate, `/etc/sifruno/tls/listener.crt` and `listener.key`, is
-   made in Go when the first site gets a certificate (self-signed, CN
-   `sifruno`, ECDSA P-256, ten years) and made again only if it is missing,
-   broken or expired. No `openssl` runs.
+   made in Go when the first site gets a certificate or temporary https
+   (self-signed, CN `sifruno`, ECDSA P-256, ten years) and made again only
+   if it is missing, broken or expired. No `openssl` runs.
 4. `openlitespeed -t` is judged with the web operation's per-vhost rule;
    the site counts as changed when its certificate files changed, even if
    its vhconf.conf did not. Then `systemctl reload lsws`.
@@ -1237,6 +1310,42 @@ Limits for now:
   `/var/lib/sifruno-acme` must exist before any site's config is tested; the
   installer makes it, owned by the panel user, 0755.
 
+### Temporary https
+
+A moved site with no certificate answers only on http until its domain
+points here, so at the moment of the switch visitors who use https, and a
+proxy that connects to this server over https (Cloudflare in "Full" mode),
+reach nothing. `SetTemporaryHTTPS` maps such a site on the HTTPS listener
+without a certificate of its own, so OpenLiteSpeed answers it with the
+listener's self-signed certificate (above). Browsers warn about it, and one
+that was told to use HSTS for the domain still refuses until the real
+certificate is installed; Cloudflare's "Full (strict)" refuses it too.
+
+The input is exactly `expected_revision` and `reason`: the names mapped
+are the site's domain and aliases from the broker's own record at each
+render. It is refused (409) unless the site is active and live with no
+certificate. No certificate or key is made for the site. The one thing
+it may write is the listener's own self-signed pair, when that is
+missing (above). `certificate` stays empty, so the panel, alerts and
+renewals treat the site as having none, and no http request is
+redirected. The record's `temporary_https` is set only after the config
+passed its test; the account and its revision do not change, so the
+journal has no row. The account list shows `temporary_https` while there
+is no certificate. The first certificate installed takes over in the
+same render; suspend, resume, alias changes, delete and the start render
+the site from the record like any other. A broker from before it ignores
+the field and serves the site on http.
+
+The comparison after a move does not trust the temporary certificate. When
+the old home page redirects http to https, it follows that to the copy,
+whose https pages then all fail; the result says why, and the pages have
+to be checked by hand and the red lines accepted.
+
+`scripts/devvm/proof.sh temporary-https` shows this on a server, and
+`proof.sh migrate-cpanel cert` a move from the cPanel stand-in that ends on
+temporary https because the old certificate expired. A move from a real
+cPanel server has not ended that way yet.
+
 ## WordPress
 
 `InstallWordPress` (`POST /v1/accounts/{id}/wordpress`) installs WordPress
@@ -1268,7 +1377,7 @@ database would not.
   --no-new-privs --inh-caps=-all --bounding-set=-all --pdeathsig=keep --
   /usr/bin/env -i --chdir=<public_html> -- PATH=... HOME=... <program>
   <arguments>`. systemd-run puts itself in a transient scope under the
-  account's user slice, so the plan's task, memory and CPU limits cover the
+  account's user slice, so the plan's task, memory, CPU and disk limits cover the
   step and every process it starts, and then executes setpriv itself: the
   program's input and output are the broker's own pipes, and its exit
   status comes back directly (`start_transient_scope` in `src/run/run.c` at
@@ -1295,7 +1404,10 @@ database would not.
   answers "Unit <name> not loaded.", which counts as done, because systemd
   never unloads a unit whose cgroup still holds a process; any other
   failure fails the step. RuntimeMaxSec stops the scope even if the broker
-  is gone. Not yet run on the dev VM (account-limits proof, section 8).
+  is gone. The account-limits proof (section 8,
+  `docs/proofs/real-server-2026-11-25/account-limits.txt`) saw a loop that
+  called setsid held in the scope and gone after the step; RuntimeMaxSec
+  with the broker gone is not proven.
 - Its environment is `PATH=/usr/bin:/bin`, `LANG=C.UTF-8`, `USER` and
   `LOGNAME` (the account), `HOME=/var/lib/sifruno-site-home`,
   `WP_CLI_CACHE_DIR=/dev/null` and `WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1`.
@@ -1509,13 +1621,17 @@ Each operation is fixed and typed; nothing goes through a shell.
 | --- | --- |
 | `GET /v1/backup` | The broker's public key, whether restic is ready, the target, whether the admin confirmed saving the password (`password_saved`). The first call makes the key pair and the repository password. |
 | `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/open` | The target's fields, `password`, `replace`, `reason`. Opens a repository made with another password: this server's before it was rebuilt. |
 | `POST /v1/backup/password` | `reason`. The repository password, only while a target is set and the password is not confirmed saved (409 after). |
 | `POST /v1/backup/password-saved` | `reason`. Records that the admin saved the password. |
 | `POST /v1/accounts/{id}/backup` | `databases`, `reason`. The account's home and the named databases, as one snapshot. |
 | `GET /v1/accounts/{id}/backups` | The account's snapshots, newest first. |
 | `POST /v1/accounts/{id}/restore` | `expected_revision`, `snapshot`, `files`, `databases`, `reason`. |
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
-| `POST /v1/backup/prune` | `reason`. Keeps 7 daily and 4 weekly snapshots per site. |
+| `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
+| `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
+| `POST /v1/backup/prune` | `reason`. Keeps 7 daily and 4 weekly snapshots per site, and of each server's own copies. |
+| `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long
 backup holds no other account; another account's unfinished operation does
@@ -1524,9 +1640,9 @@ never waits for a running operation, and a target change during one is
 refused (409) rather than queued.
 
 A failed step answers 422 `backup_failed` with the step (`target`,
-`connect`, `password`, `repository`, `database`, `space`, `dump`, `backup`,
-`snapshot`, `restore`, `copy`, `import`, `compare`, `check`, `prune`) and the
-end of its output (printable ASCII, secrets removed, at most 512 bytes).
+`in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`,
+`state`, `backup`, `snapshot`, `restore`, `copy`, `import`, `objects`, `config`, `compare`,
+`check`, `prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
 Secrets stay with the broker, in `<state>/backup/` (root, 0700):
 
@@ -1547,6 +1663,16 @@ Secrets stay with the broker, in `<state>/backup/` (root, 0700):
   nothing. A path holding a repository this password does not open is
   refused (`password`).
 
+`POST /v1/backup/open` takes a saved password back. It has the form the
+broker makes (43 characters of base64url), waits as `password.next` (0600)
+and is tried with one read-only run, `restic cat config --no-lock`: it never
+makes a repository. Only when it opens do it and the host keys take the
+place of the broker's, and it counts as saved; no answer, error or argument
+carries it. When backup storage is already set up with another password, it
+is refused (`in_use`) unless `replace` is set, and always while nobody has
+confirmed saving the password in use, since the broker keeps no copy of it.
+A broker stopped while it tried one removes it at its next start.
+
 restic reaches the server with `-o sftp.command=`: restic splits that string
 and starts `/usr/bin/ssh` directly with `-F /dev/null`, `BatchMode`,
 `StrictHostKeyChecking=yes`, only the broker's key and known_hosts, no agent,
@@ -1555,15 +1681,68 @@ quote or backslash, so the split gives back exactly that argument list.
 
 Backup: the databases must carry the account's `<username>_` prefix, pass
 dbhost's identifier rule and not fall inside another account's prefix. Each
-is checked as root first: a database that does not exist, or has views,
-triggers, stored routines or events, is refused (`database`). Restoring such
-objects would let a `DEFINER` name another MariaDB user, so backups cover
-tables and rows only. `mariadb-dump --no-defaults --single-transaction
---skip-triggers --hex-blob` dumps each as root over the socket into
-`<state>/backup/dump/<id>/` (0700); restic backs up the home
+is checked as root first: a database that does not exist is refused
+(`database`). `mariadb-dump --no-defaults --single-transaction
+--skip-triggers --hex-blob` dumps each one's tables and rows as root over
+the socket into `<state>/backup/dump/<id>/<database>.sql` (folder 0700);
+its views, triggers, stored routines and events go into
+`<database>.objects.sql` beside it (see below). restic backs up the home
 (`--one-file-system`) and that folder as one snapshot tagged with the
-account and its databases, and the dumps are removed. A backup changes no
-account and holds no lock on it.
+account, the website's address and its databases, and the dumps are
+removed. A backup changes no account and holds no lock on it.
+
+Views, triggers, stored routines and events (`backup_objects.go`) run with
+the rights of the MariaDB user their `DEFINER` names, so a dump that named
+another user would give a tenant's code that user's rights. The backup
+therefore takes the `DEFINER` out, and a restore makes each object signed in
+as the account's own database user, so MariaDB records that user:
+
+- The broker reads each definition with `SHOW CREATE` and writes the file
+  itself. `mariadb-dump` 10.11 never returns from a trigger or event whose
+  text holds `;;` (MDEV-27571), and writes ones it cannot load again when
+  they hold a comment (MDEV-30295) or when a routine ends in one
+  (MDEV-36183), and a tenant writes that text. Every name and definition is
+  a hexadecimal literal in `EXECUTE IMMEDIATE`, so MariaDB reads it as
+  exactly one statement and no client reads the text. Each keeps its SQL
+  mode, character set, collation and, for an event, time zone; views come
+  after the functions and views they read.
+- Refused (`database`), with the object's name: an Oracle-mode package; a
+  view that no longer works, because what it reads is gone (it could not be
+  made again); a form MariaDB is not known to print; more than 1000 objects
+  or 16 MiB of definitions in one database.
+- The restore picks the database user before it changes anything: one of
+  the account's own at localhost, with the privileges the kinds in the file
+  need on that database, that signs in with a `mysql_native_password`
+  password only, is not locked and has no right on the whole server. With no
+  such user it is refused (`objects`). An object whose old `DEFINER` was
+  another user runs as this one afterwards, with the website's rights.
+- After every database's tables are in, `ALTER USER` gives that user a
+  second, random password beside its own, whose hash is listed with the
+  restore's leftovers first. The client runs as the site user with it, the
+  same way as step 5 below, and the password is taken away as soon as the
+  client ends. The user's own password works throughout; if the panel
+  changes it in that moment, the new one stays. The broker's root sign-in
+  makes none of these objects and gives nobody `SET USER` or `SUPER`:
+  MariaDB answers 1227 to a statement that still names another `DEFINER`.
+- The file refuses an administrator (`SIGNAL`): loaded by hand as root,
+  every object in it would run as root. Load it as the website's database
+  user, after the `.sql` file.
+- `event_scheduler` is off by default. Events come back as they were,
+  enabled or not, and run once an administrator turns the scheduler on. The
+  broker never does.
+- While MariaDB writes a binary log and `log_bin_trust_function_creators`
+  is off, only an administrator may make triggers and functions. A restore
+  that needs them is then refused (`objects`) before it changes anything;
+  the setting is the administrator's to change, because it is about what
+  replicas may rely on.
+- An event keeps the time zone it was made in. MariaDB knows a zone by name
+  only once its time zone tables are filled (`mariadb-tzinfo-to-sql`), which
+  a new server's are not, so a restore asks MariaDB first and is refused
+  (`objects`) with the event, the zone and the command to run.
+
+`SIFRUNO_TEST_MARIADB_SOCKET=<socket> go test ./internal/hostaccounts -run
+Object` runs the round trip against a throwaway MariaDB that lets root in
+without a password.
 
 Restore (the account must be active or suspended, at its revision, and is
 busy meanwhile, so a delete, suspend, web change or install gets 409):
@@ -1611,13 +1790,110 @@ busy meanwhile, so a delete, suspend, web change or install gets 409):
 5. For each database: root makes a temporary user
    `sifruno_rst_<16 hex>` granted only `SELECT, INSERT, UPDATE, DELETE,
    CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES` on exactly that
-   database (escaped as dbhost escapes grants). The statements reach MariaDB
-   on stdin. Its option file is root:<site group> 0440 in the staging
+   database (escaped as dbhost escapes grants), with at most 5 connections
+   at once. The statements reach MariaDB on stdin. Its option file is root:<site group> 0440 in the staging
    folder. `mariadb --defaults-file=... --binary-mode --one-database` runs
    as the site user with the dump on stdin; `--binary-mode` turns off the
    client's own commands, such as `\!`. Without SUPER, SET USER, TRIGGER or
    routine privileges, nothing in a dump can name another `DEFINER`. The
    user is dropped afterwards, also when the load fails.
+6. For each database whose backup has an objects file, its views, triggers,
+   stored routines and events are made as the account's own database user,
+   as described above. Each replaces the one of the same name; one added
+   since the backup stays.
+
+Backups of websites that are not here (`backup_old.go`): a rebuilt server
+opens its old storage with the saved password, and the websites get new
+accounts, so the account's own list stays empty for them.
+`GET /v1/backup/old-websites` lists every snapshot in the storage in the
+form a backup has, by the account it was made of, with the user name and
+the address on the newest one that has it (`site-<domain>`; backups made
+before that tag have the user name only). A website deleted here is listed
+too, one whose account is on this server never. The list names other
+people's websites, so the panel shows it to an admin only.
+
+`POST /v1/accounts/{id}/restore-old` restores one of them into the account,
+in the steps above, with these differences:
+
+- The snapshot must be of the account the request names, and that account
+  must not be on this server (409): one website's backup cannot be put into
+  another while both are here. Its paths in the snapshot are the ones to
+  restore from. The files always come back, with the databases named, each
+  into the one here it is given (`from`, `to`), which must exist and be this
+  account's.
+- MariaDB keeps a trigger, routine or event as it was typed, and prints the
+  database before a function a view calls when it was typed there. Where the
+  database here has another name, its old name is changed to the new one in
+  those definitions (`renameDatabases`), before anything of the website
+  changes. Only the old name with a dot after it, outside strings and
+  comments, is changed. If it stands anywhere else, as a table, a column or
+  an alias, or the text is in a character set whose letters can hold a
+  backquote, that object is left out and the rest is made; the restore then
+  ends as failed (`objects`) with its name, for a person to make it by hand.
+  A name inside a string, such as a statement a procedure prepares, stays.
+- While the staging folder is still root's alone, the broker reads
+  `wp-config.php` in public_html, or else the one above it, as a move from
+  another server does, without running it. When it names one of the restored
+  databases, its `DB_NAME` and `DB_USER` are changed to the ones here. The
+  user is the account's own with every privilege on that database, the one
+  of the same name first; without one the restore is refused (`database`)
+  before the website changes.
+- Once the files are copied and the databases' restore has ended, whether it
+  worked or not, that user gets the password the file holds: a website
+  without its triggers works, one that cannot sign in does not. It is set by
+  its `mysql_native_password` hash and only while its present one is
+  unchanged (else `config`). The password is in no argument, answer or
+  statement. The answer's `config` says what was found: `wordpress`, `none`,
+  or `unread` for a file that builds its settings from code or names a
+  database that was not restored. In that case the website's own
+  configuration must be edited by hand.
+
+`SIFRUNO_TEST_RESTIC=<restic> SIFRUNO_TEST_MARIADB_SOCKET=<socket> go test
+./internal/hostaccounts -run TestAnotherServer` runs this from one server's
+backup to another's restore, with both programs.
+
+Server copies (`backup_server.go`): `POST /v1/backup/server` puts the
+panel's and the broker's own state into the same repository, for the day the
+server is lost. One snapshot, tagged `server-state`, of one folder:
+
+- `panel-state.tar`: the panel packs its own state into
+  `/var/lib/sifpanel/state/server-copy.tar` first (internal/panelstate) and
+  removes it afterwards. The broker reads that one file and no other of the
+  panel's: a regular file of the panel user's, with one name, through no
+  link, 1 GiB at most, or it is refused (`state`). Root never walks or
+  unpacks anything the panel's user can change.
+- `broker/`: `hostaccounts.db` as one read transaction writes it while the
+  broker runs (`Tx.WriteTo`, under the broker lock, to local disk), and the
+  marker files.
+- `accounts.json`: each website's user name, address, plan, limits, PHP
+  version, other addresses, redirects, SFTP keys and scheduled jobs, for a
+  person to read.
+- `install-options`: the installer's, when it saved any.
+
+The folder, `<state>/backup/server/<id>` (root, 0700), is made for the copy,
+needs its size free beyond the margin, and is removed afterwards or at the
+next start. `<id>` is the start of the SHA-256 of the server's own SSH key,
+so the retention rule counts each server's copies by themselves, and a
+rebuilt server never pushes the lost one's out. The repository password and
+the SSH key are not in it: the password is what opens the copy, so the admin
+keeps it somewhere else.
+
+The folder holds only what the broker put there, so restic's own count of the
+files and bytes it stored must equal it: a copy that lacks a file has failed,
+because nobody looks into one before the day it is needed.
+
+A copy comes back by hand, with both services stopped (docs/installation.md,
+"Rebuild on a new server"). `hostbroker --list-server-copies --state DIR`
+lists the copies in the storage that state folder is set up with and which
+server made each; `hostbroker --fetch-server-copy ID --to DIR --state DIR`
+restores one, with `--verify`, into a folder it makes itself below folders
+only root can change, and puts nothing into place. It refuses while a broker
+runs. The broker's own state in a copy does not fit a new server: each
+account records the device and inode of its home, its public_html and its
+marker file (`--check-state` names them).
+
+`SIFRUNO_TEST_RESTIC=<restic> go test ./internal/hostaccounts -run
+TestAnotherServersCopy` runs this from one server to another with restic.
 
 Nothing is written to the accounts' journal: a nightly backup would take two
 rows a night, and soon the last rows compaction keeps would hold nothing but
@@ -1625,8 +1901,9 @@ backups. A backup and a drill
 change no account; a restore changes only the tenant's own files and
 databases with the tenant's rights, as a WordPress install does, and the
 panel's job log records who asked. What a restore or drill leaves as root,
-its staging folder and its temporary users, is listed in the broker's
-database before it is made and removed afterwards. What an interrupted one
+its staging folder, its temporary users and the hash of the temporary
+password on the account's own, is listed in the broker's database before it
+is made and removed afterwards. What an interrupted one
 left, such as a staging folder whose option file holds the temporary
 user's password, is removed when the broker starts, before its socket
 accepts requests (at most 30 seconds). If that fails, for instance because
@@ -1669,12 +1946,27 @@ cannot run, or finds a difference, answers `passed: false` with the step.
 Limits for now:
 
 - SFTP only; S3 later.
-- A database with views, triggers, routines or events is not backed up.
-- A restore does not remove files added since the backup.
-- The panel cannot yet take a saved password back: a new server opens an
-  old repository only if this broker's own password does.
+- A database with an Oracle-mode package, or with a view that no longer
+  works, is not backed up.
+- A trigger, view, routine or event is made in the database's own default
+  character set and collation; one made before that default was changed may
+  read its undeclared local variables differently.
+- A cPanel export and a move from another server still refuse a database
+  with views, triggers, routines or events.
+- A restore does not remove files, tables, views, routines or events added
+  since the backup.
 - `restic forget` keeps the last 7 daily and 4 weekly snapshots of a
-  deleted site until they are removed by hand.
+  deleted site, or of one from another server, until they are removed by
+  hand.
+- The server copy goes to the same storage as the websites' backups, so
+  whoever can delete there deletes both, and one password opens both.
+- A server copy comes back by hand and brings back the panel's state only.
+  The broker's is there to look something up: websites are made again and
+  restored from their own backups. PowerDNS's zones and its key, mail and
+  the rest of `/etc` are in no copy.
+- A website restored into another account keeps what its files and database
+  say about the old one: a web address or a home path that has changed is
+  not rewritten, and other database users of the old account are not made.
 
 ## Scheduled jobs
 
@@ -2020,6 +2312,8 @@ root step. The design, with the owner's choices recorded from Jev on
   words in `detail`, and changes nothing; the move goes on. The key is in
   no record, journal row, answer or error: only in the staged pair and the
   site's live files, as an issued certificate's.
+- `POST /v1/accounts/{id}/temporary-https` (`expected_revision`, `reason`)
+  is for a moved site left without a certificate (Temporary https, above).
 - `POST /v1/migrations/{id}/finish` (`reason`) removes the key's line from
   the source (`sed` on whole lines `restrict ssh-ed25519 <blob>
   sifruno-migration-<id>`), proves it in the same sign-in (`grep -c -F`
@@ -2057,8 +2351,8 @@ root step. The design, with the owner's choices recorded from Jev on
   backup leftover list.
 
 Not in v1: IPv6 source addresses, a certificate the old server's
-authority does not vouch for (the copy then runs over http until DNS
-points here), parked and addon domains (listed, not added), the Compat
+authority does not vouch for (the copy then has temporary https until a
+certificate for it is issued), parked and addon domains (listed, not added), the Compat
 tier, and a panel page to change a converted password folder's users.
 
 Known gaps, found in review and not fixed in v1:
@@ -2424,8 +2718,8 @@ not. The steps:
    prefix only): the `mysql_native_password` hash, and the grants on the
    exported databases. Each database is then dumped as the site's user:
    root makes a temporary user `sifruno_rst_<16 hex>` granted only
-   `SELECT, LOCK TABLES` on it, listed on the backup leftover list before it
-   is made; its option file is root:<site group> 0440 in a staging folder
+   `SELECT, LOCK TABLES` on it, with at most 5 connections at once, listed
+   on the backup leftover list before it is made; its option file is root:<site group> 0440 in a staging folder
    root:<site group> 0750; `mariadb-dump --single-transaction
    --skip-triggers --hex-blob --no-tablespaces` runs as the site's user
    and its output comes back on a pipe into `<state>/export/<id>/DB.sql`

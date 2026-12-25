@@ -75,7 +75,7 @@ restorecon "$HELPER" 2>/dev/null
 echo "  $(stat -c '%U:%G %a, %h link(s)' "$HELPER") $HELPER, SELinux $(stat -c %C "$HELPER" 2>&1)"
 check "the helper is root's, 0755, one link" bash -c "[ \"\$(stat -c '%U:%G %a %h' $HELPER)\" = 'root:root 755 1' ]"
 check "the helper refuses to run as root" bash -c "! echo '{\"op\":\"list\",\"path\":\"\"}' | (cd /tmp && $HELPER)"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
 systemctl stop sifruno-broker-proof 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null

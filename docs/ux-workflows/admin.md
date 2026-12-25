@@ -68,8 +68,8 @@ The Admin's sidebar today:
 
 | | |
 |---|---|
-| Model [E] | `Plan` is "reserved package metadata" (`internal/hostaccounts/types.go:109`). `PlanInput.Limits` (`:118-124`) are `AccountLimits{Processes, MemoryMiB, CPUPercent}`, defaulting to 100 / 1024 / 100 (`internal/hostaccounts/limits.go:17-38`). The disk quota is a separate field, `WebInput.QuotaMiB` (`internal/hostaccounts/web.go:40-51`), from 64 MiB to 1 TiB (`:63-66`). |
-| API (Phase 1 update) | `POST /api/v1/websites/sites/{account_id}/disk` takes `quota_mib` and `expected_revision`. Processes, memory and CPU use `POST /api/v1/accounts/{id}/plan`. |
+| Model [E] | `Plan` is "reserved package metadata" (`internal/hostaccounts/types.go:109`). `PlanInput.Limits` (`:118-124`) are `AccountLimits{Processes, MemoryMiB, CPUPercent, IOMiBPerSecond, IOPS}`, defaulting to 100 / 1024 / 100 / 50 / 2000 (`internal/hostaccounts/limits.go`). The disk quota is a separate field, `WebInput.QuotaMiB` (`internal/hostaccounts/web.go:40-51`), from 64 MiB to 1 TiB (`:63-66`). |
+| API (Phase 1 update) | `POST /api/v1/websites/sites/{account_id}/disk` takes `quota_mib` and `expected_revision`. Processes, memory, CPU and disk speed use `POST /api/v1/accounts/{id}/plan`. |
 | UI (Phase 1 update) | Website Settings separates **Disk space** from **Limits** (`web/src/WebsiteLayout.tsx`, `web/src/websites/LimitsSection.tsx`). |
 | Full disk (Phase 1 update) | Increase the disk limit if available, or remove unneeded files in Files. Changing the limit keeps the current PHP version. |
 | Roadmap [E] | "Resellers and plans (Phase 2)." (`internal/operator/README.md:120`). The README status claims "per-account limits" for Phase 1 (`README.md:9`). |
@@ -149,7 +149,7 @@ The Admin's sidebar today:
 
 ### J14. DNS, SSL, mail: what exists
 
-- **[E] DNS:** no zone management. The Domains and SSL tab shows the record to add at the DNS provider (`web/src/lib/site-domains-api.ts:197`). `internal/dnshost` is being replaced by PowerDNS (AGENTS.md). `internal/whmapi` (frozen) has DNS and mail calls, but they are not Admin UX.
+- **[E] DNS:** no zone management. The Domains and SSL tab shows the record to add at the DNS provider (`web/src/lib/site-domains-api.ts:197`). `internal/dnshost` is being replaced by PowerDNS (AGENTS.md). `internal/whmapi` (frozen) has DNS and mail calls, but they are not Admin UX. (Built since, with PowerDNS and the installer's `--dns`: a website's Domains and SSL tab has a DNS zone part, where an admin hosts the domain's zone here, edits its records, sees the zone's own name servers and whether the domain uses them yet, repairs them when the panel's have changed, and turns DNS hosting off. A customer edits the records there that its host does not keep. A zone is in no backup yet.)
 - **[E] SSL:** automatic Let's Encrypt per domain. If ACME is not set up, the Admin is told: "On the server, as root, run the installer again with your email address: ./install.sh --acme-email …" (`site-domains-api.ts:191`). If no certificate comes, they are told to check `journalctl` (`:197`). There is no "Try again now" button. (Built since: ux-site-warnings says at the top of Domains and SSL when a certificate has not renewed (14 days or fewer left), why where the panel can tell (certificates not set up, the website's folder changed) and otherwise the most common cause, with the next step and, for an admin, the log command for that domain. Since ux-followups, Home and the Overview give the same cause, also for a suspended website or one whose hosting account needs a check, and the retry wait says a week after a refused install. The server still does not say why a renewal failed, and there is still no "Try again now".)
 - **[E] Mail:** none in the panel. There is no "Email" menu, although AGENTS.md uses "Email" as its example menu name. `internal/mailhost` is being replaced by Stalwart.
 

@@ -143,7 +143,7 @@ func checkJobShape(t *testing.T, raw json.RawMessage) {
 		t.Fatalf("steps %s", job["steps"])
 	}
 	names := []string{"account", "web", "ssl", "database", "wordpress"}
-	titles := []string{"Create the hosting account", "Put the site live with PHP", "Turn on https", "Create the database", "Install WordPress"}
+	titles := []string{"Create the hosting account", "Put the site live with PHP", "Turn on HTTPS", "Create the database", "Install WordPress"}
 	for i, s := range steps {
 		if len(s) != 6 || s["name"] != names[i] || s["title"] != titles[i] {
 			t.Fatalf("step %d: %v", i, s)

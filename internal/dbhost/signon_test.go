@@ -63,7 +63,8 @@ func TestCreateSignonUserGrantsTheWebsitesDatabasesOnly(t *testing.T) {
 	}
 	want := []string{
 		sqlVersion,
-		"CREATE USER '" + signonName + "'@'localhost' IDENTIFIED BY 'pw\\'secret'",
+		sqlServerUserConnections,
+		"CREATE USER '" + signonName + "'@'localhost' IDENTIFIED BY 'pw\\'secret' WITH MAX_USER_CONNECTIONS 25",
 		"GRANT " + signonPrivileges + " ON `alpha\\_wp`.* TO '" + signonName + "'@'localhost';\n" +
 			"GRANT " + signonPrivileges + " ON `alpha\\_shop`.* TO '" + signonName + "'@'localhost'",
 	}
@@ -116,7 +117,7 @@ func TestCreateSignonUserUndoesAFailedGrant(t *testing.T) {
 	}
 
 	// A name the server already has is ErrExists.
-	create := "CREATE USER '" + signonName + "'@'localhost' IDENTIFIED BY 'pw'"
+	create := "CREATE USER '" + signonName + "'@'localhost' IDENTIFIED BY 'pw' WITH MAX_USER_CONNECTIONS 25"
 	f.errs = map[string]error{create: errors.New("ERROR 1396 (HY000) at line 1: Operation CREATE USER failed")}
 	if err := svc.CreateSignonUser(ctx, "alpha", signonName, "pw", []string{"alpha_wp"}); !errors.Is(err, ErrExists) {
 		t.Fatalf("existing user: %v", err)

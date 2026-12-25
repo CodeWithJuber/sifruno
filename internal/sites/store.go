@@ -191,6 +191,21 @@ func (s *Store) Close() error {
 	}
 	return nil
 }
+
+// Hold runs do while no website and no checkpoint of one can change, with
+// the database as one transaction reads it: a copy of the two folders made
+// in do, with the database written from there, opens again. do must not call
+// the store.
+func (s *Store) Hold(do func(database io.WriterTo) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.healthy(); e != nil {
+		return e
+	}
+	return s.journal.Hold(func() error {
+		return s.db.View(func(tx *bolt.Tx) error { return do(tx) })
+	})
+}
 func (s *Store) healthy() error {
 	if s.closed || securestate.CheckPath(s.dir) != nil || checkParents(s.root, "sites.db") != nil {
 		return ErrUnavailable

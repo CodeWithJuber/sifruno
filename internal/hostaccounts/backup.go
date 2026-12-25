@@ -104,7 +104,7 @@ func (e *BackupError) Error() string        { return "backup " + e.Step + " fail
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
 // The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "compare", "check", "prune"}
+var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
@@ -160,6 +160,25 @@ type BackupPasswordInput struct {
 // set and the admin has not yet confirmed saving it.
 type BackupPassword struct {
 	Password string `json:"password"`
+}
+
+// BackupOpenInput opens a repository made with another password, such as
+// this server's own from before it was rebuilt. Password is the repository
+// password the admin saved then. Replace is needed when backup storage is
+// already set up with another password: this server's own is not kept.
+type BackupOpenInput struct {
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	User       string `json:"user"`
+	Path       string `json:"path"`
+	KnownHosts string `json:"known_hosts"`
+	Password   string `json:"password"`
+	Replace    bool   `json:"replace"`
+	Reason     string `json:"reason"`
+}
+
+func (in BackupOpenInput) target() BackupTargetInput {
+	return BackupTargetInput{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, KnownHosts: in.KnownHosts, Reason: in.Reason}
 }
 
 // BackupInput backs up an account's home and the databases the panel names.
@@ -229,23 +248,30 @@ type PruneResult struct {
 type BackupService interface {
 	BackupStatus(ctx context.Context) (BackupStatus, error)
 	SetBackupTarget(ctx context.Context, in BackupTargetInput, actor string) (BackupTargetResult, error)
+	OpenBackupTarget(ctx context.Context, in BackupOpenInput, actor string) (BackupStatus, error)
 	ShowBackupPassword(ctx context.Context, in BackupPasswordInput, actor string) (BackupPassword, error)
 	ConfirmBackupPassword(ctx context.Context, in BackupPasswordInput, actor string) (BackupStatus, error)
 	BackupAccount(ctx context.Context, id string, in BackupInput, actor string) (Snapshot, error)
 	ListBackups(ctx context.Context, id string) ([]Snapshot, error)
 	RestoreAccount(ctx context.Context, id string, in RestoreInput, actor string) (RestoreResult, error)
+	OldWebsites(ctx context.Context) ([]OldWebsite, error)
+	RestoreOldWebsite(ctx context.Context, id string, in OldRestoreInput, actor string) (OldRestoreResult, error)
 	DrillAccount(ctx context.Context, id string, in DrillInput, actor string) (DrillResult, error)
 	PruneBackups(ctx context.Context, in PruneInput, actor string) (PruneResult, error)
+	BackupServer(ctx context.Context, in ServerCopyInput, actor string) (ServerCopy, error)
 }
 
 var (
-	backupUserPattern     = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
-	backupHostPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
-	backupPathPattern     = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
-	snapshotIDPattern     = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	restoreUserPattern    = regexp.MustCompile(`^sifruno_rst_[a-f0-9]{16}$`)
-	restoreSecretPattern  = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	resticSafeArgumentSet = regexp.MustCompile(`^[A-Za-z0-9._/=:@,-]+$`)
+	backupUserPattern  = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+	backupHostPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	backupPathPattern  = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
+	snapshotIDPattern  = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	restoreUserPattern = regexp.MustCompile(`^sifruno_rst_[a-f0-9]{16}$`)
+	// repositoryPasswordPattern is the only form of repository password the
+	// broker makes (32 random bytes, base64url), and so takes back.
+	repositoryPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	restoreSecretPattern      = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	resticSafeArgumentSet     = regexp.MustCompile(`^[A-Za-z0-9._/=:@,-]+$`)
 )
 
 // validBackupHost accepts a lowercase DNS name or an IP address; it never
@@ -329,6 +355,15 @@ func validBackupTarget(in BackupTargetInput, actor string) (BackupTarget, bool) 
 		return BackupTarget{}, false
 	}
 	return BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: keys}, true
+}
+
+// validBackupOpen checks the form of an existing repository's address and
+// password.
+func validBackupOpen(in BackupOpenInput, actor string) (BackupTarget, bool) {
+	if !repositoryPasswordPattern.MatchString(in.Password) {
+		return BackupTarget{}, false
+	}
+	return validBackupTarget(in.target(), actor)
 }
 
 // validStoredTarget rechecks a target read back from the broker's state.
@@ -438,10 +473,24 @@ func resticGlobal(dir, knownHosts string, t BackupTarget) ([]string, bool) {
 	return []string{"--repo", "sftp::" + t.Path, "--option", "sftp.command=" + command, "--cache-dir", dir + "/cache", "--retry-lock", "10m"}, true
 }
 
-// resticEnv holds no secret: the password is a file only root can read.
-func resticEnv(dir string) []string {
-	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + dir, "TMPDIR=" + dir + "/tmp", "RESTIC_PASSWORD_FILE=" + dir + "/password"}
+// resticEnv holds no secret: the password is a file in dir only root can
+// read, the broker's own or the one being tried (passwordNext).
+func resticEnv(dir, password string) []string {
+	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + dir, "TMPDIR=" + dir + "/tmp", "RESTIC_PASSWORD_FILE=" + dir + "/" + password}
 }
+
+// The broker's files for a target, and what they are called while a new
+// one is tried: they take the place of the old only when it opens.
+const (
+	passwordFile   = "password"
+	passwordNext   = "password.next"
+	knownHosts     = "known_hosts"
+	knownHostsNext = "known_hosts.next"
+)
+
+// openArgs prove that a password opens a repository, and change nothing
+// there: not even a lock is written.
+func openArgs() []string { return []string{"cat", "config", "--no-lock"} }
 
 func accountTag(id string) string  { return "acct-" + id }
 func databaseTag(db string) string { return "db-" + db }
@@ -450,12 +499,12 @@ func databaseTag(db string) string { return "db-" + db }
 // fixed per account so restic finds the previous snapshot as its parent.
 func dumpDir(dir, id string) string { return dir + "/dump/" + id }
 
-func backupArgs(home, dumps, id string, dbs []string) []string {
-	tags := []string{"sifruno", accountTag(id)}
+func backupArgs(a Account, dumps string, dbs []string) []string {
+	tags := []string{"sifruno", accountTag(a.ID), siteTag(a.Domain)}
 	for _, db := range dbs {
 		tags = append(tags, databaseTag(db))
 	}
-	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", home, dumps}
+	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", a.Home, dumps}
 }
 
 func snapshotsArgs(id string) []string {
@@ -473,13 +522,16 @@ func drillSubset(now time.Time) string {
 }
 
 // dumpArgs dumps one database as root over the socket. No option file is
-// read. Tables and rows only: --skip-triggers, and routines and events are
-// off by default; a database that has any of them, or views, is refused
-// before the dump (see dbObjectsSQL), because restoring them would let a
-// DEFINER name another MariaDB user.
-func dumpArgs(db string) []string {
-	return []string{"--no-defaults", "--protocol=socket", "--socket=" + mariadbSocket, "--user=root",
-		"--single-transaction", "--skip-triggers", "--hex-blob", "--default-character-set=utf8mb4", "--", db}
+// read. Tables and rows only: --skip-triggers, routines and events are off
+// by default, and each view is left out by name; they go into a file of
+// their own (backup_objects.go).
+func dumpArgs(db string, views []string) []string {
+	args := []string{"--no-defaults", "--protocol=socket", "--socket=" + mariadbSocket, "--user=root",
+		"--single-transaction", "--skip-triggers", "--hex-blob", "--default-character-set=utf8mb4"}
+	for _, view := range views {
+		args = append(args, "--ignore-table="+db+"."+view)
+	}
+	return append(args, "--", db)
 }
 
 // rootSQLArgs runs SQL from stdin as root over the socket, no option file.
@@ -525,11 +577,12 @@ func sqlString(s string) string {
 }
 
 // objectWords names, in plain plural words, the kinds dbObjectsSQL and
-// cpsource.ObjectsSQL found ("view", "trigger", "routine", "event"):
+// cpsource.ObjectsSQL found ("view", "trigger", "routine", "event") or a
+// backup holds (objectKinds, where a routine is a function or procedure):
 // "views and triggers".
 func objectWords(kinds []string) string {
 	names := []string{}
-	for _, k := range []struct{ kind, words string }{{"view", "views"}, {"trigger", "triggers"}, {"routine", "stored routines"}, {"event", "events"}} {
+	for _, k := range []struct{ kind, words string }{{"view", "views"}, {"trigger", "triggers"}, {"routine", "stored routines"}, {"function", "stored functions"}, {"procedure", "stored procedures"}, {"event", "events"}} {
 		if slices.Contains(kinds, k.kind) {
 			names = append(names, k.words)
 		}
@@ -543,8 +596,9 @@ func objectWords(kinds []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// dbObjectsSQL lists what a table-and-rows dump would leave out, and
-// whether the database exists at all.
+// dbObjectsSQL lists what a table-and-rows export would leave out, and
+// whether the database exists at all. A backup keeps these too and lists
+// them itself (listObjectsSQL).
 func dbObjectsSQL(db string) string {
 	q := sqlString(db)
 	return "SELECT 'missing' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=" + q + ")" +
@@ -640,6 +694,10 @@ func byteSize(n uint64) string {
 // Without SUPER or SET USER the user cannot name another DEFINER either.
 const restorePrivileges = "SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES"
 
+// temporaryUserLimit ends the CREATE USER of the broker's temporary database
+// users. Each serves one client, which opens one connection.
+const temporaryUserLimit = " WITH MAX_USER_CONNECTIONS 5"
+
 // databaseExistsSQL counts the databases of exactly that name: 1 or 0.
 func databaseExistsSQL(db string) string {
 	return "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=" + sqlString(db) + ";\n"
@@ -651,7 +709,7 @@ func databaseExistsSQL(db string) string {
 // refused before this runs. The statement travels on stdin, never in an
 // argument.
 func createRestoreUserSQL(db, user, password string) string {
-	return "CREATE USER " + sqlString(user) + "@'localhost' IDENTIFIED BY " + sqlString(password) + ";\n" +
+	return "CREATE USER " + sqlString(user) + "@'localhost' IDENTIFIED BY " + sqlString(password) + temporaryUserLimit + ";\n" +
 		"GRANT " + restorePrivileges + " ON " + grantDatabase(db) + ".* TO " + sqlString(user) + "@'localhost';\n"
 }
 
@@ -698,14 +756,7 @@ func parseSnapshots(out []byte, id, home, dumps string) ([]Snapshot, error) {
 		if !slices.Equal(paths, want) {
 			continue
 		}
-		dbs := []string{}
-		for _, tag := range s.Tags {
-			if db, ok := strings.CutPrefix(tag, "db-"); ok && validDatabaseName(db) {
-				dbs = append(dbs, db)
-			}
-		}
-		sort.Strings(dbs)
-		items = append(items, Snapshot{ID: s.ID, Time: s.Time.UTC(), Bytes: s.Summary.TotalBytes, Files: s.Summary.TotalFiles, Databases: dbs})
+		items = append(items, snapshotOf(s))
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Time.After(items[j].Time) })
 	return items, nil

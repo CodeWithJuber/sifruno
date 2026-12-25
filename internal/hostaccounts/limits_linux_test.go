@@ -73,7 +73,7 @@ func TestRootOnlyLimitsDropInFiles(t *testing.T) {
 	if os.Chmod(base, 0755) != nil || os.Mkdir(units, 0755) != nil || os.Mkdir(elsewhere, 0755) != nil {
 		t.Fatal("fixture")
 	}
-	n := &linuxSystem{unitDir: units}
+	n := &linuxSystem{unitDir: units, opts: BrokerOptions{HomesDir: "/home"}}
 	dir, e := n.openUnitDir()
 	if e != nil {
 		t.Fatal(e)
@@ -96,7 +96,7 @@ func TestRootOnlyLimitsDropInFiles(t *testing.T) {
 	if dirInfo, e := os.Lstat(filepath.Dir(target)); e != nil || dirInfo.Mode() != os.ModeDir|0755 {
 		t.Fatalf("drop-in directory: %v %v", dirInfo, e)
 	}
-	want, _ := renderSliceLimits(DefaultLimits)
+	want, _ := renderSliceLimits(DefaultLimits, "/home")
 	if got, e := os.ReadFile(target); e != nil || string(got) != string(want) {
 		t.Fatalf("content %q %v", got, e)
 	}
@@ -106,7 +106,7 @@ func TestRootOnlyLimitsDropInFiles(t *testing.T) {
 	if changed, e := n.writeLimits(dir, uid, DefaultLimits); e != nil || changed {
 		t.Fatalf("an unchanged write changed: %v %v", changed, e)
 	}
-	bigger := AccountLimits{Processes: 200, MemoryMiB: 2048, CPUPercent: 200}
+	bigger := AccountLimits{Processes: 200, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 100, IOPS: 5000}
 	if changed, e := n.writeLimits(dir, uid, bigger); e != nil || !changed || n.VerifyLimits(uid, DefaultLimits) == nil || n.VerifyLimits(uid, bigger) != nil {
 		t.Fatalf("second write: %v %v", changed, e)
 	}

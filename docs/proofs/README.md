@@ -720,3 +720,71 @@ Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. One private Apac
 ## A database dump is loaded as utf8mb4
 
 A throwaway MariaDB 10.11.14 on a private socket, 2026-12-11, no broker and no dev VM: three small dumps loaded with the broker's import arguments before and after `--default-character-set=utf8mb4` was added. A dump with no `SET NAMES` line and an emoji stopped with `ERROR 1366 Incorrect string value` before and loads after; a dump that names utf8mb4 or latin1 stores the same bytes both times. 6 PASS, 0 FAIL. Not run: AlmaLinux 9's MariaDB, and a restore or a move through the broker. The script, its transcript and the notes: [import-charset/](import-charset/).
+
+## Going back after an update, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh update-rollback` on the dev VM (AlmaLinux 9.9, SELinux enforcing, QEMU software emulation), with the installed release's own units. The release of 834d737 updated the installed 4c91fa4 and kept it; `sifruno-rollback` put the old programs and UI back byte for byte and then undid that, and an account made after the update stayed recorded. With `--restore-state` it refused while an account made since was there, named it and stopped nothing; with that account deleted, the older release's broker worked on the older account, and so did the newer one's after going forward again. A kept release whose broker cannot start ended with an error that names the release to go back to. SELinux denied nothing. 39 checks passed, none failed: [transcript.txt](update-rollback-vm/transcript.txt).
+
+[before-transcript.txt](update-rollback-vm/before-transcript.txt) is the same proof before the fix: `--restore-state` left every account waiting for recovery (4 checks failed).
+
+Not run: a restore onto another server, and a server with websites under load.
+
+## An admin who lost the sign-in, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh admin-reset` on the same VM with the release of 834d737 installed. An admin was set up with the access key and signed in. `panelctl admin reset` was refused to a user who is not root, to a signed-in admin and to an API token. As root it printed one setup link; the open session, the old password and the old code stopped working, and the API token kept working. The panel restarted with the reset pending and kept it. The link set a new password and authenticator once and not a second time. Activity names the access key, the admin and the token; no line, file or journal entry holds the link. 30 checks passed, none failed: [transcript.txt](admin-reset-vm/transcript.txt).
+
+Not run: a passkey on a real device, and the link opened in a browser (the proof calls the same API the page does).
+
+## Websites follow OpenLiteSpeed's worker user, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh web-user` on the same VM with OpenLiteSpeed 1.9.6 from its repository, whose new config runs the workers as `lswrkr`. A broker started with `nobody`, as the installer did until then, made a website that answered 403 for a plain file and for PHP. The broker started with the user the installer now finds made both answer 200 with no change of the website, also for one that was suspended meanwhile and resumed; `nobody` could read no website any more. A second start touched no folder. With the `workerUser` line taken out, as on servers installed earlier, the installer finds `nobody` and the website answers. 27 checks passed, none failed: [transcript.txt](web-user-vm/transcript.txt).
+
+Not run: the password file of a protected folder after the user changes (a root test covers it), and an update of an installed server from the older release.
+
+## Process, memory, CPU and disk limits, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh account-limits` on the same VM (systemd 252, cgroup v2). The broker wrote each account's limits to its systemd slice, and a plan change moved them on the running slice. A tenant's fork loop stopped at its 100 tasks, from a login session and from a WordPress install step, while another website and the broker kept answering. A tenant's `dd` of 20 MiB was held to 2 MiB a second for reading, for writing and through the page cache, and 800 small writes to 100 a second; root's own writes were not held. A slice file from an earlier broker without the disk limits got them at the broker's start, and the limits held after a restart. 76 checks passed, none failed: [transcript.txt](account-limits-vm/transcript.txt).
+
+Not run: a disk that systemd cannot find, such as NFS (a stand-in path was used), and real SSD speeds: the VM's disk is emulated, so the limits were tested lower than their defaults.
+
+## DNS zones with PowerDNS, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh dns` on the same VM with PowerDNS 5.1.8 from its own repository, SELinux enforcing. The installer's `--dns` steps ran twice and changed nothing the second time; PowerDNS answered on port 53 and its API on loopback only. The broker made a zone and changed its records, and `dig` read each one back: A, AAAA, CNAME, two MX values, TXT with quotes and backslash, a DKIM key longer than one string, a wildcard. What the broker refuses left the zone unchanged, a customer's change kept off the records the host needs, and a website's own user could read neither the API nor a whole zone. An account was not deleted while its zone was hosted or while PowerDNS was stopped. 78 checks passed, none failed: [transcript.txt](dns-vm/transcript.txt).
+
+Not run: a real domain delegated to the server, a query from another machine, and a second DNS server.
+
+## Temporary https, and what a deleted website leaves, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh temporary-https` on the same VM (OpenLiteSpeed 1.9.6, SELinux enforcing). A website without a certificate did not answer on https; after the broker's temporary-https operation it did, with its own page and the listener's self-signed certificate, which a client that checks certificates refused. Plain http went on answering, a second website stayed without https, and suspend, resume and an added domain followed. A certificate of its own then took over and http began to redirect. Deleting the website removed its vhost folder, logs and cache and left the other website's alone; with a file of the operator's in the log folder, the folder stayed with that file and the broker's log named it. 30 checks passed, none failed: [transcript.txt](temporary-https-vm/transcript.txt). Two runs before it failed one check each because the script read the certificate's state under a wrong name; the script was corrected, the broker was not changed.
+
+Not run here: a move that ends on temporary https (one from the cPanel stand-in did, in the certificate run below), and a proxy such as Cloudflare in front of it.
+
+## Website backups and restore, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh backups` on the same VM, with restic 0.20.0 over SFTP to a storage user on the VM itself. Storage with a wrong host key was refused and nothing was made there. The backup password was shown again after a lost answer and no longer after the admin confirmed it. A WordPress website with a 1 GiB sparse file and its database were backed up in 58 seconds; its files were deleted and `wp_options` was dropped; the restore took 78 seconds and brought both back, with the owner, the modes and the sparse file as before. The restore drill compared 5,081 entries and passed. No password was in 154 samples of the processes' arguments. 50 checks passed, none failed: [transcript.txt](backups-vm/transcript.txt).
+
+Not run: a storage server on another machine.
+
+## A lost server's website on a new one, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh lost-server` on the same VM; one VM played both servers, one after the other. The old one backed up a WordPress website whose database has a view, trigger, function, procedure and event, and copied its own settings to the storage. A restore on that server brought all five back, running as the website's own database user instead of root. Then its website, database and state were deleted. The new, empty server refused a wrong backup password, opened the storage with the saved one and listed the lost website by its domain. The website came back in a new account with a database of another name: it served its old title, its files belonged to the new account, and the five objects worked and named the new database. The copy of the old server's settings was fetched with no backup password and no private key in it. 43 checks passed, none failed: [transcript.txt](lost-server-vm/transcript.txt). The earlier tries stopped for reasons of the test's own (other proofs' websites in `/home`, a proxy certificate WP-CLI did not trust); the broker was not changed.
+
+Not run: a second machine as the new server, and a storage server on another machine.
+
+## The panel's newer screens against the real broker, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh panel-screens` on the same VM: Chromium outside it, the panel and the broker inside, at 1440 and 390 px. The admin was set up with a password and a code app. In the browser, a website got new limits, a DNS zone, an MX record that `dig` read back, and a customer login that already had another website; the backup storage was changed and the server's settings were copied to it. The website was backed up, deleted and made again without its page; "Find old websites" listed it by its address, and Restore brought the page back. Activity named the admin and the website, also on the line that deleted it. A new, empty panel then took its records from the copy: the admin signed in with the old password and code, and the customer was given a website made again there. No page scrolled sideways and the browser logged no errors. 57 checks passed, none failed: [transcript.txt](panel-screens-vm/transcript.txt), and in pictures [the limits](panel-screens-vm/1440-limits-changed.png), [the DNS zone on a phone](panel-screens-vm/390-dns-zone.png), [the restore of a deleted website](panel-screens-vm/1440-old-restore-dialog.png) and [what it says afterwards](panel-screens-vm/1440-restored-backups-tab.png), [Activity](panel-screens-vm/1440-activity.png), and [giving a customer the website again](panel-screens-vm/390-rebuilt-change-websites.png).
+
+Earlier runs stopped on mistakes of the script's own, which were corrected. They also showed that Activity called a deleted website only "a deleted website"; the panel was changed to name it.
+
+The websites, the first customer login, the deletes and turning DNS hosting off went through the panel's API, not its forms. Not run: a browser other than Chromium, a right-to-left language, the first set-up of the backup storage with its password (an earlier proof had left storage set up), and a panel behind https.
+
+## A moved website keeps its certificate from a slow server, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh migrate-cpanel cert` on the same VM, against the cPanel stand-in in Podman (not cPanel) with a certificate authority made for the run. An earlier run that day found a bug: reading the old server and installing its certificate shared one limit of 45 seconds, so on this slow VM the certificate was read but not installed. Installing now has its own limit. In this run a WordPress website moved over SSH and another with the WHM login, and each copy served the old website's own certificate at once; the key was only in the broker's certificate path. A third website's certificate had expired: it was not copied, the move finished, and the copy answered https with the temporary certificate while plain http went on without a redirect. All three comparisons found no difference: the WordPress website's 10 pages and 10 closed addresses matched. 96 checks passed, none failed: [transcript.txt](migrate-cert-vm/transcript.txt).
+
+The run before it had one page fail: the copy's home page did not answer within the comparison's 20 seconds. The panel kept cutover locked, but the script accepted the red line as if it were a note. Measured afterwards on the idle VM, that page took about 9 seconds. The script now presses Compare again, as the panel says to, and accepts no difference; this run did not need it, so pressing it after a slow page was not shown.
+
+Not run: a real cPanel or WHM server, a public certificate authority, and the DNS change after a move.
+
+All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

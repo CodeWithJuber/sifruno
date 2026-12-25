@@ -13,10 +13,13 @@
 //     suspended) and the Sifruno listeners
 //     with their map lines. httpd_config.conf includes it with one line at
 //     the top level, so Sifruno never rewrites the administrator's file.
-//     A plain listener maps every site. A secure listener maps only the
-//     sites with their own certificate and is left out while there are
-//     none; for each it maps only the domains the certificate covers
-//     (TLS.Domains), so a domain it does not cover is served over http only.
+//     A plain listener maps every site. A secure listener maps the sites
+//     with their own certificate and, of those, only the domains the
+//     certificate covers (TLS.Domains), so a domain it does not cover is
+//     served over http only. A site without a certificate that sets
+//     ListenerTLS is mapped with all its domains and no vhssl, so it is
+//     answered with the listener's own certificate; such a site is never
+//     redirected to https. The listener is left out while it maps no site.
 //   - conf/vhosts/sifruno-NAME/vhconf.conf: docRoot, index files, error and
 //     access logs in LogRoot/NAME/, the optional vhssl certificate, the
 //     site's own lsphp extprocessor (lsapi over uds://tmp/lshttpd/

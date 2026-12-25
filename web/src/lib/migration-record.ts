@@ -102,15 +102,21 @@ export function parseMigration(v: unknown): MigrationRecord | null | undefined {
 }
 
 // What the cutover step says about https once the DNS records point here:
-// the copied certificate and its date, or why there is none yet.
+// the copied certificate and its date, or why there is none. The server's
+// why ends with what https does meanwhile (certificateSkipped in
+// internal/wizard/migrate.go); one recorded before it did so does not, and
+// that website uses http.
+const saysMeanwhile = /(temporary certificate that browsers warn about|the website uses http)\.$/;
 export function certificateNote(m: Pick<MigrationRecord, "certificate">, locale?: string): string {
-  const follows = "Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server. Until then the website uses http.";
+  const follows = "Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server.";
   const c = m.certificate;
   if (c?.copied) {
     const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(c.not_after));
     return `The website already answers https on this server, with the certificate copied from the old server, valid until ${date}. Once these records point here, the panel replaces it with a Let's Encrypt certificate before it runs out.`;
   }
-  return c?.why ? `${c.why} ${follows}` : follows;
+  const meanwhile = "Until then the website uses http.";
+  if (!c?.why) return `${follows} ${meanwhile}`;
+  return saysMeanwhile.test(c.why) ? `${c.why} ${follows}` : `${c.why} ${follows} ${meanwhile}`;
 }
 
 // The line a person adds to their computer's hosts file to see the copy

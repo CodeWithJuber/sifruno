@@ -13,6 +13,8 @@ export interface Account {
   revision: number;
   created_at: string;
   updated_at: string;
+  // The account's website (the server's WebState); left out without one.
+  web?: { php_version?: string; quota_mib?: number };
 }
 
 export interface AccountsCapability {
@@ -50,6 +52,12 @@ export function validAccount(value: unknown): value is Account {
     text(value.username) && text(value.domain) && text(value.home) && text(value.public_html) &&
     ["active", "suspended", "recovery_required"].includes(String(value.state)) &&
     count(value.uid) && count(value.gid) && count(value.revision) && date(value.created_at) && date(value.updated_at);
+}
+
+// A hosting account that runs no website. One that needs recovery is not
+// said to have none: the server's record of it is not settled.
+export function hasNoWebsite(account: Account): boolean {
+  return account.state !== "recovery_required" && !account.web?.php_version;
 }
 
 export function validAccountList(value: unknown): value is AccountResponse {

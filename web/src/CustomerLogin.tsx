@@ -193,6 +193,7 @@ const tabStorage = (): Storage | undefined => { try { return window.sessionStora
 
 export function CustomerSetup() {
   const shell = useShell();
+  const navigate = useNavigate();
   const hostName = useHostName();
   const [token] = useState(() => linkSecret(window.location.hash));
   // Signing the new login in moves this page into the signed-in shell,
@@ -258,6 +259,13 @@ export function CustomerSetup() {
     try {
       const session = await finishCustomerSetup(token, password, code);
       setPassword(""); setCode("");
+      // An admin whose sign-in was reset goes to the panel: the welcome is
+      // written for a customer's login.
+      if (session.role === "admin") {
+        shell.setSession(session);
+        void navigate({ to: "/", replace: true });
+        return;
+      }
       // The welcome first, then the session: the shell may mount this page
       // again as it signs the new login in, and the new page reads it.
       if (!keepWelcome(tabStorage(), secret.username)) welcomeInMemory = secret.username;

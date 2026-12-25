@@ -161,7 +161,7 @@ The installer ends by printing the first-run steps and the rollback steps for th
    ssh -L 8080:127.0.0.1:8080 root@SERVER
    ```
 
-2. Open **Websites**. The panel asks for the operator access key, then a username, a password of at least 12 characters and an authenticator app. The key is in `/var/lib/sifpanel/state/operator/access.key`, which only root and `sifpanel` can read. Open it on the server. Do not print it in a shared terminal, paste it into chat, or include it in screenshots.
+2. Open **Websites**. The panel asks for the access key, then a username, a password of at least 12 characters and an authenticator app. The key is in `/var/lib/sifpanel/state/operator/access.key`, which only root and `sifpanel` can read. Open it on the server. Do not print it in a shared terminal, paste it into chat, or include it in screenshots.
 3. If you gave `--panel-host`, sign in from anywhere at `https://NAME:8443/` after that. Only the admin sign-in works there; the access key and first-run setup stay on the server. With `--acme-email` and a NAME in public DNS that points at this server, with TCP 80 open, the panel gets a Let's Encrypt certificate for it a few minutes after it starts and renews it by itself; `journalctl -u sifruno | grep 'Panel certificate:'` says how it went and, on a failure, what to do. Until then, and for an IP address, the certificate is self-signed, so compare the fingerprint your browser shows with the one the panel logged: `journalctl -u sifruno | grep SHA-256`.
 
 ### What the installer changes
@@ -199,11 +199,15 @@ When firewalld does not run, the installer says so and changes nothing. With `--
 
 ### DNS hosting
 
-With `--dns` the installer adds PowerDNS's repository for Authoritative 5.1 and installs `pdns` with its LMDB backend, which keeps the zones in `/var/lib/pdns`. PowerDNS answers DNS on port 53. It answers only for zones it hosts and never looks names up for others, so it is not an open resolver. Its HTTP API listens on `127.0.0.1:18053` only. The API key is made once, kept in `/etc/sifruno/pdns-api.key` (root's, 0600) for the broker, and `/etc/pdns/pdns.conf` holds only its scrypt hash. The installer stops before it changes anything when another program, such as systemd-resolved's stub, already listens on port 53.
+With `--dns` the installer adds PowerDNS's repository for Authoritative 5.1 and installs `pdns` with its LMDB backend, which keeps the zones in `/var/lib/pdns`. PowerDNS answers DNS on port 53. It answers only for zones it hosts, never looks names up for others, so it is not an open resolver, and copies no whole zone to anyone. Its HTTP API listens on `127.0.0.1:18053` only; with SELinux on, the installer gives that port the label PowerDNS may use. The API key is made once, kept in `/etc/sifruno/pdns-api.key` (root's, 0600) for the broker, and `/etc/pdns/pdns.conf` holds only its scrypt hash. The installer stops before it changes anything when another program, such as systemd-resolved's stub, already listens on port 53.
 
 The broker hosts each account's zone through this API, always for the account's own domain. Before every connection it checks the kernel's socket table and sends the key only while the `pdns` user alone listens on port 18053, so a local program that takes the port first never receives it.
 
-An admin hosts a website's zone from its Domains and SSL tab, under DNS zone. "Host DNS here" makes the zone with the panel's name servers and its public address, then shows the two name servers to set at the domain's registrar; until they are set there, the zone is not what visitors see. Each name server's own name must resolve to this server (with both on one server, both names have A records for its address). The panel takes the name servers from its `--dns-ns1` and `--dns-ns2` options and the address from `--dns-ip`. The installer sets `--dns-ip` from `--public-ip` but does not set the name servers yet, so they stay at their defaults, `ns1.hostlelo.com` and `ns2.hostlelo.com`. The panel refuses to make a zone while `--dns-ip` is not a public IPv4 address, and says so on the tab. A website cannot be deleted while its zone is hosted: turn DNS hosting off on the tab first.
+An admin hosts a website's zone from its Domains and SSL tab, under DNS zone. "Host DNS here" makes the zone with this server's two name servers and points every name that already works here at its public address: the domain and its www, the website's other domains, and the panel's own name or a name server when it lies inside the domain. Mail records do not come along: add them before you change the registrar. The tab then shows the two name servers to set at the domain's registrar; until they are set there, the zone is not what visitors see. "Check the name servers" asks DNS from this server whether the domain uses them yet and whether each leads to this server; the answer can be up to two days old, because the DNS servers in `/etc/resolv.conf` keep answers. Each name server's own name must resolve to this server (with both on one server, both names have A records for its address).
+
+Once a zone is hosted, a customer who may open the website sees it on the same tab and adds, edits and removes its records, such as MX and TXT, at most 30 changes in 10 minutes for each website. The host keeps the records that make the website and the server work, and the broker refuses a customer's change to them: the addresses of the domain, its www and its other domains, everything at or below a name server (the zone's own and the panel's two) or the panel's own name inside the domain, and any record one of those names leads to, such as the target of its CNAME or a wildcard that answers for it. A domain added to the website after its zone was made has no address there yet; the customer can add an A record for it with this server's public address, and no other. Only an admin hosts a zone, repairs its name servers or turns it off. No backup holds a zone yet: turning DNS hosting off, or losing `/var/lib/pdns`, loses its records.
+
+The panel takes the name servers from its `--dns-ns1` and `--dns-ns2` options and the address from `--dns-ip`. The installer sets `--dns-ip` from `--public-ip`, and the name servers from its own `--dns-ns1` and `--dns-ns2`, which go with `--dns`: give both, such as `--dns --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com`, as two different lowercase host names. Without both, or while `--dns-ip` is not a public IPv4 address, the panel hosts no new zone, and the tab says which option to set. A zone already made keeps the name servers it was made with. When they are not the panel's any more, its tab says so and offers "Use this panel's name servers", which rewrites only those records. It keeps an address a name server inside the zone already has; the tab says so when that is not this server's. A website cannot be deleted while its zone is hosted: turn DNS hosting off on the tab first.
 
 Without `--dns` nothing about DNS is installed, and an update from the panel adds nothing either: it uses the options this server was installed with.
 
@@ -215,9 +219,9 @@ An update installs a newer release over this one, the way an install does: get.s
 
 1. Sign in as the admin and open **Updates**. It says which Sifruno this server runs and which release GitHub lists as the latest, with a link to what's new. The panel asks GitHub at most every few minutes; **Check again** asks now. Only an admin sees this page: customers get neither the page nor its API.
 2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
-3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the operator access key, the restart ends that session: sign in again when the page asks.
+3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the access key, the restart ends that session: sign in again when the page asks.
 
-The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall` and `--dns`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
+The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1` and `--dns-ns2`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
 
 `--public-ip` must be this server's public IPv4 address: Sifruno serves websites over IPv4 only, so `install.sh` refuses an IPv6 address or an empty one. On a server installed earlier with an IPv6 `--public-ip`, an update from the panel stops for that reason before it changes anything. Update once from the command line, as below, with `--public-ip` and the server's public IPv4 address; that run records it.
 
@@ -242,7 +246,7 @@ With sudo, keep the SSH connection's details for the check above: `sudo --preser
 
 Before replacing an installed release, the installer checks free space and briefly stops the panel and broker so neither writes during the copy. Schedule a quiet period. It keeps the last three complete copies in `/var/lib/sifruno-rollback/`, named by UTC date and time. The store and each copy are root-only (0700). They contain private keys and account records. Keep them private.
 
-Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup.** Websites, homes, databases, mail and backups are not copied. Going back does not undo package upgrades, host configuration or changes to Linux users.
+Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup**, and it is lost with the server: see [Rebuild on a new server](#rebuild-on-a-new-server) for the copy that is not. Websites, homes, databases, mail and backups are not copied. Going back does not undo package upgrades, host configuration or changes to Linux users.
 
 Wait for the update to finish. As root, list the copies, replace `NAME` with the exact name from the first column, preview, then run:
 
@@ -257,9 +261,72 @@ The command saves the current release first, stops both services for the copy an
 
 If an interrupted update left the UI folder missing, rollback still saves the surviving files in a private `partial-` folder. This copy is for manual recovery only. It is not listed or rotated with complete releases. Remove it manually once the restored release works and you no longer need the files.
 
-**Current panel and broker state stays by default.** An older program might not read newer state. Only if you have checked that the host still matches the saved accounts and have independent backups, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records and the broker journal. It can bring back old access settings. Creating or deleting accounts since then can leave users, homes, databases and site permissions out of sync. Use `--restore-state` when undoing a state restore too.
+**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, open its link and finish the setup before going back to a release without that command: while a reset is pending, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
+
+### Rebuild on a new server
+
+Do this when the old server is lost. It needs backup storage that the old server was set up with (**Server > Backups**) and three things you keep somewhere else: the storage's address and folder, a way to add an SSH key there, and **the backup password**. Without the password nothing in the storage can be read, by you or by anyone else. The panel shows it once, when storage is set up, and asks you to save it; it is in no copy.
+
+Each night, before the websites, the panel copies the server's own settings to the same storage. **Server > Backups > This server's own settings** shows the last copy, its size and why one failed, and **Copy now** makes one. A failed copy is also among the alerts. Old copies are removed by the same rule as website backups: 7 daily and 4 weekly are kept, for each server by itself.
+
+| What | How it comes back |
+|---|---|
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, the alert address, the activity log, hosting plans | From the copy, in step 4 |
+| Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
+| Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
+| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys and cron jobs | By hand. `accounts.json` in the copy lists them |
+
+**Not brought back:** DNS zones and the PowerDNS key, mail, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
+
+**The old broker state cannot be put into service on a new server.** Each hosting account's record names the exact folders of its home on the old disk, and the broker refuses an account whose folders are not those. The copy holds that state (`broker/`) so that you can look something up. Do not copy it into `/var/lib/sifruno-broker`.
+
+Run the commands as root, on the new server:
+
+1. [Install](#install) Sifruno, with the options the old server had. If you do not have them, install with the ones you know: `install-options` in the copy lists them, and you can run the installer again with them after step 4.
+
+2. Sign in with the new server's access key. Open **Server > Backups** and choose **Open old backups**. Add the key it shows on the storage server, then give the storage's address, its folder and the saved password. The panel checks the password with the storage before it saves anything. From now on this server's own backups go there too, beside the old ones.
+
+3. Stop both services, list the copies and fetch the lost server's newest. Replace `ID` with the 64 characters at the start of its line, the one that ends in `another server`:
+
+   ```bash
+   systemctl stop sifruno sifruno-broker
+   cd /usr/local/lib/sifruno
+   bin/hostbroker --list-server-copies --state /var/lib/sifruno-broker
+   bin/hostbroker --fetch-server-copy ID --to /root/old-server --state /var/lib/sifruno-broker
+   ```
+
+   The folder must not exist yet. It holds private keys and password hashes: only root can read it, and it should not leave the server.
+
+4. Put the old panel's records in place of the new ones, and start the services. The new ones are kept in `/root/new-server-state`:
+
+   ```bash
+   mkdir -m 0700 /root/new-server-state
+   cd /var/lib/sifpanel/state
+   for name in operator host-contact alerts activity packages.json; do
+     tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
+     [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
+     runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar
+   done
+   systemctl start sifruno-broker sifruno
+   ```
+
+   If the old server had websites under **Static sites (old)**, add `sites trail` after `packages.json`, always both. Take nothing else from the file: the rest names hosting accounts and databases that are not on this server.
+
+   Sign in as you did on the old server. The new server's access key no longer works. If the panel does not start, `journalctl -u sifruno` says why; move the folder it names back from `/root/new-server-state`.
+
+5. Make each website again with **New website**, with its old address and the same kind: WordPress for a WordPress website, so that it has a database for the backup's to go into. For a PHP website that had databases, make them on its Databases tab, with the same names after the user name. `less /root/old-server/accounts.json` shows each website's address, plan, limits and the rest of the table above. It does not list databases: a restore that lacks one says which before it changes anything.
+
+6. On **Server > Backups**, choose **Find old websites**, then **Restore** beside each one. The backup's files and databases replace the new website's, and a WordPress website's settings file is pointed at its new database. For another PHP website, put the new database's name, user and password into the website's own settings. If you gave the website another address, change it inside WordPress afterwards.
+
+7. On **Customers**, use **Change websites** in each customer's menu to give them their websites again. The list to choose from has this server's websites only. The lost server's, which the page counts as deleted, leave the login when you save.
+
+8. Point DNS at the new server. When the websites answer, choose **Copy now** on **Server > Backups**, then remove what is left:
+
+   ```bash
+   rm -rI -- /root/old-server /root/new-server-state
+   ```
 
 ### Uninstall Sifruno and keep the data
 
@@ -363,11 +430,11 @@ These steps build the source and run a private loopback panel for development. T
    Keep this terminal open. Visit **http://127.0.0.1:8080**. The second listener is for app-owned static-site previews; it is not Apache/PHP hosting. Do not expose either listener publicly.
 
 6. Create the admin account. Open **Websites**: a new panel asks for first-run setup.
-   - Open the generated operator key privately on this machine using a local editor and enter it. The file is `operator/access.key` inside the chosen state directory. Do not print it to the terminal, paste it into chat, commit it, include it in screenshots, or serve the state directory.
+   - Open the generated access key privately on this machine using a local editor and enter it. The file is `operator/access.key` inside the chosen state directory. Do not print it to the terminal, paste it into chat, commit it, include it in screenshots, or serve the state directory.
    - Choose a username and a password of at least 12 characters.
    - Add the key the panel shows to an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), then enter the 6-digit code it shows.
 
-   From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost. Sessions last 15 minutes.
+   From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost; to replace a lost password or authenticator app, see **Lost the admin password or authenticator app** under [Troubleshooting](#troubleshooting-the-local-panel). Sessions last 15 minutes.
 
 7. Optional: reach the panel from another machine. Add `--https-listen 0.0.0.0:2083 --panel-host panel.example.com` (your server's name or IP; several names are comma-separated). Without `--tls-cert` and `--tls-key` the panel makes a self-signed certificate and prints its SHA-256 fingerprint; your browser warns until you use a real certificate, so compare the fingerprint before you continue. With `--acme-email` and `--accounts-socket` as well, the panel asks Let's Encrypt for a certificate for its public `--panel-host` names over HTTP-01 on port 80 (the broker started with the same `--panel-host` serves the challenge), keeps it in its state folder, renews it 30 days before it ends and serves it without a restart; an IP address keeps the self-signed one. A line in its log that starts `Panel certificate:` says what happened and, on a failure, what to do. Over HTTPS only the admin sign-in works: the access key and first-run setup stay on the server. Open the port in your firewall yourself; this guide does not change firewall rules.
 
@@ -430,8 +497,16 @@ Accounts and websites need the Linux account broker, which the local-panel steps
 
 - **UI or modules missing:** run both `npm ci` commands, then `npm run panel:build`. `--ui web/dist` is relative to the process working directory; start from the repository root.
 - **Port already in use:** stop your own earlier panel, or choose unused loopback ports with `--listen` and `--sites-listen`. Use the same panel URL for CLI requests. Do not change firewall rules to make this guide work.
-- **State appears empty or sign-in differs:** confirm the panel and CLI use the same absolute state directory. Do not replace an existing operator key or delete state as a quick fix.
-- **Lost the admin password or authenticator app:** sign in with the access key from this machine to keep working. To set up the admin again, stop the panel, move `operator/admins.json` out of the state directory, and start the panel; it asks for first-run setup. Keep the moved file until the new admin works.
+- **State appears empty or sign-in differs:** confirm the panel and CLI use the same absolute state directory. Do not replace an existing access key or delete state as a quick fix.
+- **Lost the admin password or authenticator app:** sign in to the server over SSH as root and, with the panel running, reset that one admin. To set up the admin again:
+
+  ```bash
+  /usr/local/lib/sifruno/bin/panelctl --state /var/lib/sifpanel/state admin reset --username NAME
+  ```
+
+  `NAME` is the admin's username; a wrong one is answered with the names the panel has. The old password, authenticator app and passkeys stop working at once and that admin is signed out everywhere. Other admins, customers and API tokens are not touched. The command prints a setup link once: open it, choose a new password and connect an authenticator app. The link works once and for 24 hours; run the command again for a new one. With `--panel-host` the link is an `https://` address that works from your computer; without it, forward the port first (`ssh -L 8080:127.0.0.1:8080 root@SERVER`) and open the printed address. The access key still signs in on the server meanwhile. The reset is listed in **Activity**. The command works only as root or the panel's own user, over the server's own address. Open the link before [going back to an older release](#go-back-to-the-previous-release): while a reset is pending, a release without this command does not start. In a source checkout, run `go run ./cmd/panelctl --state YOUR_STATE_DIRECTORY admin reset --username NAME`.
+
+  A release without this command has one way only: stop the panel, move `operator/admins.json` out of the state directory, start the panel and do first-run setup again. Keep the moved file until the new admin works.
 - **"Too many sign-in attempts":** each account allows five tries, then one more per minute. Wait a minute; the access key is not affected.
 - **Accounts unavailable:** the local-panel steps do not set up the account broker. Use the installer on an AlmaLinux 9 server, or the dev VM.
 - **Build fails:** verify tool versions and run from the repository root. Source builds and runtime qualification are separate; no prebuilt release asset is promised here.

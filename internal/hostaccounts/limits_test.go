@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,6 +77,26 @@ func (f *fakeNative) RemoveSiteCache(_ context.Context, id string) error {
 	f.cachesRemoved = append(f.cachesRemoved, id)
 	return nil
 }
+func (f *fakeNative) RemoveSiteVhost(_ context.Context, id string) error {
+	if !idPattern.MatchString(id) {
+		return ErrInvalid
+	}
+	if f.failure == "files-remove" {
+		return ErrUnavailable
+	}
+	f.vhostsRemoved = append(f.vhostsRemoved, id)
+	return nil
+}
+func (f *fakeNative) RemoveSiteLogs(_ context.Context, id string) error {
+	if !idPattern.MatchString(id) {
+		return ErrInvalid
+	}
+	if f.failure == "files-remove" {
+		return syscall.ENOTEMPTY
+	}
+	f.logsRemoved = append(f.logsRemoved, id)
+	return nil
+}
 func (f *fakeNative) WriteSiteRealms(_ context.Context, site string, files map[string][]byte) error {
 	if !siteDirPattern.MatchString(site) || len(files) == 0 {
 		return ErrInvalid
@@ -87,6 +108,13 @@ func (f *fakeNative) WriteSiteRealms(_ context.Context, site string, files map[s
 		f.realms = map[string]map[string][]byte{}
 	}
 	f.realms[site] = files
+	return nil
+}
+func (f *fakeNative) GrantSiteRealms(_ context.Context, site string) error {
+	if !siteDirPattern.MatchString(site) {
+		return ErrInvalid
+	}
+	f.realmGrants = append(f.realmGrants, site)
 	return nil
 }
 func (f *fakeNative) RemoveSiteRealms(_ context.Context, site string) error {
@@ -134,14 +162,16 @@ func limitRows(t *testing.T, s *store, id, action string) []operationEvent {
 	return rows
 }
 
-var bigger = AccountLimits{Processes: 200, MemoryMiB: 2048, CPUPercent: 200}
+var bigger = AccountLimits{Processes: 200, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 100, IOPS: 5000}
 
 func TestSliceDropInContentAndPath(t *testing.T) {
-	got, err := renderSliceLimits(DefaultLimits)
+	got, err := renderSliceLimits(DefaultLimits, "/home")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "# Written by the Sifruno broker for one hosting account. Do not edit:\n# the broker rewrites it when the account's plan changes and at its start.\n[Slice]\nTasksMax=100\nMemoryMax=1024M\nCPUQuota=100%\n"
+	want := "# Written by the Sifruno broker for one hosting account. Do not edit:\n# the broker rewrites it when the account's plan changes and at its start.\n[Slice]\nTasksMax=100\nMemoryMax=1024M\nCPUQuota=100%\n" +
+		"IOReadBandwidthMax=/ 52428800\nIOWriteBandwidthMax=/ 52428800\nIOReadIOPSMax=/ 2000\nIOWriteIOPSMax=/ 2000\n" +
+		"IOReadBandwidthMax=/home 52428800\nIOWriteBandwidthMax=/home 52428800\nIOReadIOPSMax=/home 2000\nIOWriteIOPSMax=/home 2000\n"
 	if string(got) != want {
 		t.Fatalf("drop-in:\n%s", got)
 	}
@@ -158,13 +188,41 @@ func TestSliceDropInContentAndPath(t *testing.T) {
 			t.Fatalf("UID %d gave %q", uid, dir)
 		}
 	}
-	for _, l := range []AccountLimits{{}, {Processes: 31, MemoryMiB: 1024, CPUPercent: 100}, {Processes: 100, MemoryMiB: 255, CPUPercent: 100}, {Processes: 100, MemoryMiB: 1024, CPUPercent: 9}, {Processes: 4097, MemoryMiB: 1024, CPUPercent: 100}, {Processes: 100, MemoryMiB: 65537, CPUPercent: 100}, {Processes: 100, MemoryMiB: 1024, CPUPercent: 6401}} {
-		if _, err := renderSliceLimits(l); err == nil {
+	for _, l := range []AccountLimits{{},
+		{Processes: 31, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}, {Processes: 4097, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000},
+		{Processes: 100, MemoryMiB: 255, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}, {Processes: 100, MemoryMiB: 65537, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000},
+		{Processes: 100, MemoryMiB: 1024, CPUPercent: 9, IOMiBPerSecond: 50, IOPS: 2000}, {Processes: 100, MemoryMiB: 1024, CPUPercent: 6401, IOMiBPerSecond: 50, IOPS: 2000},
+		{Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: -1, IOPS: 2000}, {Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 10241, IOPS: 2000},
+		{Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 99}, {Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 1000001},
+		// A disk limit left out is filled in before it is written, never here.
+		{Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOPS: 2000}, {Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50},
+	} {
+		if _, err := renderSliceLimits(l, "/home"); err == nil {
 			t.Fatalf("limits %+v rendered", l)
 		}
 	}
-	if !validLimits(DefaultLimits) || !validLimits(AccountLimits{Processes: 32, MemoryMiB: 256, CPUPercent: 10}) || !validLimits(AccountLimits{Processes: 4096, MemoryMiB: 65536, CPUPercent: 6400}) {
+	if !validLimits(DefaultLimits) || !validLimits(AccountLimits{Processes: 32, MemoryMiB: 256, CPUPercent: 10, IOMiBPerSecond: 1, IOPS: 100}) || !validLimits(AccountLimits{Processes: 4096, MemoryMiB: 65536, CPUPercent: 6400, IOMiBPerSecond: 10240, IOPS: 1000000}) {
 		t.Fatal("bounds refuse their own edges")
+	}
+}
+
+// Homes on their own path are limited by name. A path systemd could read as
+// anything but one path is left out of the IO lines, and every other limit
+// still holds.
+func TestSliceDropInHomesPath(t *testing.T) {
+	const others = "TasksMax=100\nMemoryMax=1024M\nCPUQuota=100%\nIOReadBandwidthMax=/ 52428800\n"
+	for homes, named := range map[string]bool{
+		"/srv/customer-homes_2": true, "/home": true,
+		"/srv/my homes": false, "/srv/%h": false, `/srv/"homes"`: false, "/srv/a\\b": false, "/srv/a\nIOWeight=1": false, "home": false, "": false,
+	} {
+		got, err := renderSliceLimits(DefaultLimits, homes)
+		if err != nil || !strings.Contains(string(got), others) {
+			t.Fatalf("%q: %v\n%s", homes, err, got)
+		}
+		lines := strings.Count(string(got), "\nIO")
+		if named && (lines != 8 || !strings.Contains(string(got), "\nIOWriteIOPSMax="+homes+" 2000\n")) || !named && lines != 4 {
+			t.Fatalf("%q:\n%s", homes, got)
+		}
 	}
 }
 
@@ -289,7 +347,7 @@ func TestPlanLimitsReachLiveSitePHP(t *testing.T) {
 		t.Fatal("a rejected config left the new limits")
 	}
 	f.failure = ""
-	huge := AccountLimits{Processes: 1000, MemoryMiB: 4096, CPUPercent: 400}
+	huge := AccountLimits{Processes: 1000, MemoryMiB: 4096, CPUPercent: 400, IOMiBPerSecond: 400, IOPS: 20000}
 	got, err := s.setPlan(ctx, a.ID, PlanInput{Plan: "gold", Limits: huge, ExpectedRevision: a.Revision, Reason: "Bigger"}, "test operator")
 	if err != nil {
 		t.Fatal(err)
@@ -379,7 +437,7 @@ func TestLeftoverDropInNeverReachesTheNextAccount(t *testing.T) {
 	s, f, _ := setupStore(t)
 	ctx := context.Background()
 	a := createFixture(t, s)
-	bigger := AccountLimits{Processes: 400, MemoryMiB: 4096, CPUPercent: 300}
+	bigger := AccountLimits{Processes: 400, MemoryMiB: 4096, CPUPercent: 300, IOMiBPerSecond: 200, IOPS: 8000}
 	a, err := s.setPlan(ctx, a.ID, PlanInput{Plan: "gold", Limits: bigger, ExpectedRevision: a.Revision, Reason: "Bigger"}, "test operator")
 	if err != nil {
 		t.Fatal(err)
@@ -470,6 +528,88 @@ func TestDeleteRemovesTheSiteCache(t *testing.T) {
 	}
 }
 
+// A delete takes the site's vhost directory and logs with it. One that
+// cannot is logged with the path and the delete stands; a broker without the
+// web operation made neither.
+func TestDeleteRemovesTheSiteFiles(t *testing.T) {
+	logged := captureRecoveryLog(t)
+	s, f := webStore(t)
+	ctx := context.Background()
+	a := liveFixture(t, s)
+	if _, err := s.delete(ctx, a.Account.ID, DeleteInput{ExpectedRevision: a.Account.Revision, Reason: "Remove"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.vhostsRemoved, []string{a.Account.ID}) || !slices.Equal(f.logsRemoved, []string{a.Account.ID}) {
+		t.Fatalf("removed: %q %q", f.vhostsRemoved, f.logsRemoved)
+	}
+	b := liveAccount(t, s, "secondacct", "second.test")
+	f.failure = "files-remove"
+	if _, err := s.delete(ctx, b.Account.ID, DeleteInput{ExpectedRevision: b.Account.Revision, Reason: "Remove"}, "test operator"); err != nil {
+		t.Fatalf("delete with a failed removal: %v", err)
+	}
+	if len(listedIDs(t, s)) != 0 {
+		t.Fatalf("the account is still there: %q", listedIDs(t, s))
+	}
+	name := "u" + b.Account.ID[:31]
+	want := "sifruno broker: cleanup: account=" + b.Account.ID + ` step="remove the site's web server directory ` +
+		olsweb.ServerRoot + "/conf/vhosts/sifruno-" + name + `" error="unavailable"` + "\n" +
+		"sifruno broker: cleanup: account=" + b.Account.ID + ` step="remove the site's logs ` +
+		olsweb.LogRoot + "/" + name + `" error="directory not empty"` + "\n"
+	if logged.String() != want {
+		t.Fatalf("log:\n%s\nwant:\n%s", logged, want)
+	}
+
+	plain, g, _ := setupStore(t)
+	c := createFixture(t, plain)
+	if _, err := plain.delete(ctx, c.ID, DeleteInput{ExpectedRevision: c.Revision, Reason: "Remove"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.vhostsRemoved)+len(g.logsRemoved) != 0 {
+		t.Fatalf("a broker without the web operation removed files: %q %q", g.vhostsRemoved, g.logsRemoved)
+	}
+}
+
+// The broker finishes an interrupted delete while it starts, before it turns
+// the web operation on: the record says the site was live.
+func TestDeleteFinishedAtStartRemovesTheSiteFiles(t *testing.T) {
+	captureRecoveryLog(t)
+	s, f, opts := setupStore(t)
+	s.web = &WebOptions{ServerUser: "nobody"}
+	ctx := context.Background()
+	a := liveFixture(t, s)
+	f.failure = "after-userdel"
+	if _, err := s.delete(ctx, a.Account.ID, DeleteInput{ExpectedRevision: a.Account.Revision, Reason: "Remove"}, "test operator"); err != ErrRecovery {
+		t.Fatalf("a delete stopped after userdel: %v", err)
+	}
+	if len(f.vhostsRemoved)+len(f.logsRemoved)+len(f.cachesRemoved) != 0 {
+		t.Fatal("removed before the delete ended")
+	}
+	s.close()
+	f.failure = ""
+	reopened, err := openStore(ctx, opts, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	want := []string{a.Account.ID}
+	if !slices.Equal(f.vhostsRemoved, want) || !slices.Equal(f.logsRemoved, want) || !slices.Equal(f.cachesRemoved, want) {
+		t.Fatalf("removed: %q %q %q", f.vhostsRemoved, f.logsRemoved, f.cachesRemoved)
+	}
+}
+
+func listedIDs(t *testing.T, s *store) []string {
+	t.Helper()
+	accounts, err := s.list(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, a := range accounts {
+		ids = append(ids, a.ID)
+	}
+	return ids
+}
+
 // At start every account gets its recorded limits, and one recorded before
 // limits were gets the defaults; the list shows them either way.
 func TestSyncLimitsAtStart(t *testing.T) {
@@ -495,8 +635,112 @@ func TestSyncLimitsAtStart(t *testing.T) {
 	}
 }
 
-// The plan route admits limits only as one object with exactly its three
-// keys, each once, as whole numbers in bounds.
+// An account recorded before disk limits were has the default ones: in the
+// list, in its drop-in at the start, and after a plan change by a panel that
+// does not know them. Reading it changes nothing in the store.
+func TestDiskLimitsOfAnOlderRecord(t *testing.T) {
+	s, f, _ := setupStore(t)
+	ctx := context.Background()
+	a := createFixture(t, s)
+	older := AccountLimits{Processes: 200, MemoryMiB: 2048, CPUPercent: 200}
+	storeLimitsAsRecordedBefore(t, s, a.ID, older)
+	want := AccountLimits{Processes: 200, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 50, IOPS: 2000}
+	if got := listedAccount(t, s, a.ID).Limits; got != want {
+		t.Fatalf("listed %+v", got)
+	}
+	if err := s.syncLimitsAtStart(ctx); err != nil || f.dropIns[a.UID] != want {
+		t.Fatalf("start: %v, drop-in %+v", err, f.dropIns[a.UID])
+	}
+	if got := recordFor(t, s, a.ID).Account.Limits; got != older {
+		t.Fatalf("reading rewrote the record: %+v", got)
+	}
+	// An admin's own disk limits stay when a later change leaves them out,
+	// one or both, and when it renames the plan only.
+	got, err := s.setPlan(ctx, a.ID, PlanInput{Plan: "gold", Limits: bigger, ExpectedRevision: a.Revision, Reason: "Disk"}, "test operator")
+	if err != nil || got.Limits != bigger {
+		t.Fatalf("plan with disk limits: %+v %v", got, err)
+	}
+	for _, c := range []struct {
+		plan       string
+		give, want AccountLimits
+	}{
+		{"both left out", AccountLimits{Processes: 300, MemoryMiB: 2048, CPUPercent: 200}, AccountLimits{Processes: 300, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 100, IOPS: 5000}},
+		{"one given", AccountLimits{Processes: 300, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 80}, AccountLimits{Processes: 300, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 80, IOPS: 5000}},
+		{"name only", AccountLimits{}, AccountLimits{Processes: 300, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 80, IOPS: 5000}},
+	} {
+		got, err = s.setPlan(ctx, a.ID, PlanInput{Plan: c.plan, Limits: c.give, ExpectedRevision: got.Revision, Reason: "Keep"}, "test operator")
+		if err != nil || got.Limits != c.want || f.dropIns[a.UID] != c.want {
+			t.Fatalf("%s: %+v %v, drop-in %+v", c.plan, got, err, f.dropIns[a.UID])
+		}
+	}
+}
+
+// storeLimitsAsRecordedBefore puts limits into the account's record and its
+// journal rows, as an earlier broker left them.
+func storeLimitsAsRecordedBefore(t *testing.T, s *store, id string, l AccountLimits) {
+	t.Helper()
+	err := s.db.Update(func(tx *bolt.Tx) error {
+		var r record
+		if err := json.Unmarshal(tx.Bucket(accountBucket).Get([]byte(id)), &r); err != nil {
+			return err
+		}
+		r.Account.Limits = l
+		raw, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if err := tx.Bucket(accountBucket).Put([]byte(id), raw); err != nil {
+			return err
+		}
+		for sequence := uint64(1); sequence <= r.HistorySequence; sequence++ {
+			var e operationEvent
+			if err := json.Unmarshal(tx.Bucket(historyBucket).Get(eventKey(id, sequence)), &e); err != nil {
+				return err
+			}
+			e.After.Limits = l
+			if raw, err = json.Marshal(e); err != nil {
+				return err
+			}
+			if err := tx.Bucket(historyBucket).Put(eventKey(id, sequence), raw); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A plan change an older broker journaled and did not finish has no disk
+// limits; the start after the update finishes it with the account's own.
+func TestOlderPendingPlanKeepsDiskLimits(t *testing.T) {
+	s, f := webStore(t)
+	ctx := context.Background()
+	a := liveSite(t, s, createFixture(t, s))
+	f.failure = "sites"
+	if _, err := s.setPlan(ctx, a.ID, PlanInput{Plan: "gold", Limits: bigger, ExpectedRevision: a.Revision, Reason: "Bigger"}, "test operator"); !errors.Is(err, ErrRecovery) {
+		t.Fatalf("unfinished site list: %v", err)
+	}
+	r := recordFor(t, s, a.ID)
+	r.LimitsNext.IOMiBPerSecond, r.LimitsNext.IOPS = 0, 0
+	if err := s.save(r); err != nil {
+		t.Fatal(err)
+	}
+	f.failure = ""
+	if err := s.refresh(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	want := bigger
+	want.IOMiBPerSecond, want.IOPS = DefaultLimits.IOMiBPerSecond, DefaultLimits.IOPS
+	if r = recordFor(t, s, a.ID); r.Pending != nil || r.Account.Limits != want || f.dropIns[a.UID] != want {
+		t.Fatalf("after the start: %+v drop-in %+v", r.Account.Limits, f.dropIns[a.UID])
+	}
+}
+
+// The plan route admits limits only as one object with the three keys it
+// always had and, if given, the two disk limits, each once, as whole numbers
+// in bounds.
 func TestPlanLimitsHTTPContract(t *testing.T) {
 	s, f, _ := setupStore(t)
 	a := createFixture(t, s)
@@ -525,6 +769,12 @@ func TestPlanLimitsHTTPContract(t *testing.T) {
 		"null processes": input(`{"processes":null,"memory_mib":2048,"cpu_percent":200}`),
 		"all zeros":      input(`{"processes":0,"memory_mib":0,"cpu_percent":0}`),
 		"trailing data":  input(`{"processes":200,"memory_mib":2048,"cpu_percent":200} `) + "{}",
+		"disk only":      input(`{"io_mib_per_second":100,"iops":5000}`),
+		"zero disk":      input(`{"processes":200,"memory_mib":2048,"cpu_percent":200,"io_mib_per_second":0,"iops":5000}`),
+		"null iops":      input(`{"processes":200,"memory_mib":2048,"cpu_percent":200,"io_mib_per_second":100,"iops":null}`),
+		"few iops":       input(`{"processes":200,"memory_mib":2048,"cpu_percent":200,"io_mib_per_second":100,"iops":99}`),
+		"negative disk":  input(`{"processes":200,"memory_mib":2048,"cpu_percent":200,"io_mib_per_second":-1,"iops":5000}`),
+		"duplicate iops": input(`{"processes":200,"memory_mib":2048,"cpu_percent":200,"iops":5000,"iops":500}`),
 	} {
 		if rec := post(payload); rec.Code != 400 {
 			t.Fatalf("%s: status %d %s", name, rec.Code, rec.Body)
@@ -533,13 +783,18 @@ func TestPlanLimitsHTTPContract(t *testing.T) {
 	if len(f.limitsLog) != writes {
 		t.Fatal("a refused request reached the native system")
 	}
-	rec := post(input(`{"processes":200,"memory_mib":2048,"cpu_percent":200}`))
+	// An older panel sends the three limits it knows.
+	rec := post(input(`{"processes":100,"memory_mib":2048,"cpu_percent":200}`))
 	var got Account
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Limits != bigger || got.Revision != 2 {
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Limits != (AccountLimits{Processes: 100, MemoryMiB: 2048, CPUPercent: 200, IOMiBPerSecond: 50, IOPS: 2000}) || got.Revision != 2 {
+		t.Fatalf("plan without disk limits over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	rec = post(`{"actor":"a","input":{"plan":"gold","limits":{"processes":200,"memory_mib":2048,"cpu_percent":200,"io_mib_per_second":100,"iops":5000},"expected_revision":2,"reason":"r"}}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Limits != bigger || got.Revision != 3 {
 		t.Fatalf("plan over HTTP: %d %s", rec.Code, rec.Body)
 	}
 	// Without limits the route still takes a plan name alone.
-	rec = post(`{"actor":"a","input":{"plan":"silver","expected_revision":2,"reason":"r"}}`)
+	rec = post(`{"actor":"a","input":{"plan":"silver","expected_revision":3,"reason":"r"}}`)
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Plan != "silver" || got.Limits != bigger {
 		t.Fatalf("plan name alone: %d %s", rec.Code, rec.Body)
 	}

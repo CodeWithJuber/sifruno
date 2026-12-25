@@ -30,8 +30,19 @@ function fixture(t) {
     chmodSync(root + path, permissions);
   };
   const version = tag => `#!/bin/bash\necho "Sifruno ${tag}"\n`;
+  // Notes how it was called; /state-answer makes it answer as told.
+  const hostbroker = `#!/bin/bash
+echo "hostbroker $1 $2 $3 $4" >> "${root}/calls"
+if [[ -e "${root}/state-answer" ]]; then
+  read -r status words < "${root}/state-answer"
+  echo "$words"
+  exit "$status"
+fi
+if [[ $1 == --rebind-state ]]; then : > "$2/rebound"; fi
+`;
   const install = tag => {
     write(`${bin}/sifruno`, version(tag), 0o755);
+    write(`${bin}/hostbroker`, hostbroker, 0o755);
     for (const file of [ui, panel, broker, options, ...units]) write(file, tag, file === ui ? 0o644 : 0o600);
   };
   const scratch = name => read(new URL(`install/${name}`, import.meta.url))
@@ -301,4 +312,84 @@ linux("a slow panel can recover during the health wait", t => {
   tool("curl", `[[ $(grep -c '^sleep 2$' "${root}/calls") == 2 ]]`);
   assert.match(rollback(names()), /Both services are active/);
   assert.equal(read(root + "/calls").match(/^sleep 2$/gm).length, 2);
+});
+
+linux("records are restored only when they fit the accounts, and made ready before the swap", t => {
+  const { root, install, keep, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  const [name] = names();
+  install("v2.0.0");
+  write("/calls", "");
+  const kept = `${root}/var/lib/sifruno-rollback/${name}/sifruno-broker`;
+  assert.match(rollback(["--dry-run", "--restore-state", name]), /WARNING/);
+  assert.equal(read(root + "/calls"), `hostbroker --check-state ${kept} --homes /home\n`);
+
+  // Accounts that do not match: refused before anything stops.
+  write("/state-answer", "3 shop: made after these records were saved");
+  write("/calls", "");
+  const refused = rollback(["--restore-state", name], false);
+  assert.match(refused, /^shop: made after/m);
+  assert.match(refused, /What to do: Go back without --restore-state/);
+  assert.doesNotMatch(read(root + "/calls"), /stop/);
+  assert.deepEqual(names(), [name]);
+
+  // Neither release knows the check: refused too, and going back without
+  // the records still works.
+  write("/state-answer", "2 Invalid native broker configuration");
+  assert.match(rollback(["--restore-state", name], false), /Neither this release nor the kept one/);
+  assert.equal(read(root + broker), "v2.0.0");
+
+  rmSync(root + "/state-answer");
+  write("/calls", "");
+  rollback(["--restore-state", name]);
+  assert.match(read(root + "/calls"), /stop [^]*hostbroker --rebind-state \S+\/\.rollback\.\w+\/new --homes \/home\n[^]*start sifruno-broker/);
+  assert.equal(read(root + broker), "v1.0.0");
+  assert.ok(existsSync(dirname(root + broker) + "/rebound"), "the copy made ready is the one in place");
+  assert.ok(!existsSync(kept + "/rebound"), "the kept copy is unchanged");
+});
+
+linux("records that stop fitting after the check leave everything as it was", t => {
+  const { root, install, keep, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  install("v2.0.0");
+  // An account made between the check and the stop.
+  const path = `/var/lib/sifruno-rollback/${names()[0]}/bin/hostbroker`;
+  write(path, `#!/bin/bash\n[[ $1 == --check-state ]] && exit 0\necho "shop: made after"\nexit 3\n`, 0o755);
+  write("/calls", "");
+  assert.match(rollback(["--restore-state", names()[0]], false), /shop: made after[^]*Recovery copy/);
+  for (const file of [ui, panel, broker, options, ...units]) assert.equal(read(root + file), "v2.0.0");
+  assert.match(read(root + "/calls"), /start sifruno-broker\.service sifruno\.service\n$/);
+});
+
+linux("a failed start says to go back with the records it replaced", t => {
+  const { install, keep, rollback, names, write, tool } = fixture(t);
+  install("v1.0.0");
+  keep();
+  install("v2.0.0");
+  write("/failed-sifruno.service", "");
+  tool("curl", "exit 7");
+  const [name] = names();
+  const output = rollback(["--restore-state", name], false);
+  assert.match(output, /Retry with --restore-state [0-9-]+ to go back\./);
+});
+
+linux("an older rollback command is not put back, so undoing a state restore works", t => {
+  const { root, install, keep, rollback, names, write } = fixture(t);
+  const command = "/usr/local/lib/sifruno/bin/sifruno-rollback";
+  install("v1.0.0");
+  write(command, "#!/bin/bash\nexit 9\n", 0o755);
+  keep();
+  install("v2.0.0");
+  rollback(["--restore-state", names()[0]]);
+  assert.equal(read(root + broker), "v1.0.0");
+  assert.equal(read(root + command), read(root + "/bin/sifruno-rollback"));
+  // One that can is put back as it was kept.
+  write(command, "#!/bin/bash\n# knows --rebind-state\n", 0o755);
+  keep();
+  const kept = names().at(-1);
+  write(command, read(root + "/bin/sifruno-rollback"), 0o755);
+  rollback([kept]);
+  assert.equal(read(root + command), "#!/bin/bash\n# knows --rebind-state\n");
 });

@@ -1,9 +1,12 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 )
 
@@ -25,6 +28,19 @@ type AccountLimits struct {
 	MemoryMiB int `json:"memory_mib"`
 	// CPUPercent is the slice's CPUQuota: 100 is one CPU's full time.
 	CPUPercent int `json:"cpu_percent"`
+	// IOMiBPerSecond is the slice's IOReadBandwidthMax and
+	// IOWriteBandwidthMax: MiB a second the whole account may read from a
+	// disk, and as many it may write (see renderSliceLimits for which disks).
+	// IOPS is its IOReadIOPSMax and IOWriteIOPSMax, reads a second and as
+	// many writes: many small requests keep a disk busy at little bandwidth.
+	//
+	// Both came after the three above and are left out of the JSON when
+	// zero, which reads "not said": an account recorded before them has the
+	// defaults, and a plan change that leaves them out keeps the account's
+	// (withIO). So a panel and a broker of the two releases understand each
+	// other during an update.
+	IOMiBPerSecond int `json:"io_mib_per_second,omitempty"`
+	IOPS           int `json:"iops,omitempty"`
 }
 
 // DefaultLimits are a new account's limits, and those of an account made
@@ -34,12 +50,17 @@ type AccountLimits struct {
 // 100 tasks leave room for bursts while a fork loop stops early; 1 GiB
 // holds 4 PHP workers at PHP's usual 128 MiB memory_limit, the opcache and
 // page cache; one CPU keeps one busy site from taking a many-core server.
+// The site's files mostly come from the page cache, so 50 MiB and 2000
+// operations a second are felt only by a copy, a scan or an import, which
+// they slow down instead of letting it fill the disk's queue for everyone.
 // They are caps, not reservations: the sum may exceed the server.
-var DefaultLimits = AccountLimits{Processes: 100, MemoryMiB: 1024, CPUPercent: 100}
+var DefaultLimits = AccountLimits{Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}
 
 // Bounds a plan's limits must stay within. The lowest process count still
 // runs a site's PHP, an SFTP session and WP-CLI at once; the memory bounds
-// are those olsweb accepts for an lsphp app.
+// are those olsweb accepts for an lsphp app; 1 MiB and 100 operations a
+// second still serve a small site, slowly when its files are not cached, and
+// the highest disk limits are above what one NVMe disk does.
 const (
 	minLimitProcesses  = 32
 	maxLimitProcesses  = 4096
@@ -47,6 +68,10 @@ const (
 	maxLimitMemoryMiB  = 65536
 	minLimitCPUPercent = 10
 	maxLimitCPUPercent = 6400
+	minLimitIOMiB      = 1
+	maxLimitIOMiB      = 10240
+	minLimitIOPS       = 100
+	maxLimitIOPS       = 1000000
 )
 
 // limitsDropIn is the broker's file in an account's slice drop-in directory.
@@ -56,17 +81,62 @@ const limitsDropIn = "50-sifruno-limits.conf"
 
 func (l AccountLimits) given() bool { return l != AccountLimits{} }
 
+// withIO is l with each disk limit it does not say taken from from.
+func (l AccountLimits) withIO(from AccountLimits) AccountLimits {
+	if l.IOMiBPerSecond == 0 {
+		l.IOMiBPerSecond = from.IOMiBPerSecond
+	}
+	if l.IOPS == 0 {
+		l.IOPS = from.IOPS
+	}
+	return l
+}
+
 func validLimits(l AccountLimits) bool {
 	return l.Processes >= minLimitProcesses && l.Processes <= maxLimitProcesses &&
 		l.MemoryMiB >= minLimitMemoryMiB && l.MemoryMiB <= maxLimitMemoryMiB &&
-		l.CPUPercent >= minLimitCPUPercent && l.CPUPercent <= maxLimitCPUPercent
+		l.CPUPercent >= minLimitCPUPercent && l.CPUPercent <= maxLimitCPUPercent &&
+		l.IOMiBPerSecond >= minLimitIOMiB && l.IOMiBPerSecond <= maxLimitIOMiB &&
+		l.IOPS >= minLimitIOPS && l.IOPS <= maxLimitIOPS
+}
+
+// validGivenLimits is validLimits for limits as a plan change or a stored
+// record gives them, whose disk limits may be left out.
+func validGivenLimits(l AccountLimits) bool { return validLimits(l.withIO(DefaultLimits)) }
+
+// decodeLimits reads a plan change's limits: an object with processes,
+// memory_mib and cpu_percent, and io_mib_per_second and iops or not, each
+// key at most once, a whole number in its bounds. A disk limit given as 0 is
+// refused rather than read as left out.
+func decodeLimits(raw json.RawMessage) (AccountLimits, error) {
+	var given map[string]*int
+	keys := map[string]bool{"processes": true, "memory_mib": true, "cpu_percent": true, "io_mib_per_second": true, "iops": true}
+	if strictObject(json.NewDecoder(bytes.NewReader(raw)), keys, false, nil, false) != nil || json.Unmarshal(raw, &given) != nil {
+		return AccountLimits{}, ErrInvalid
+	}
+	for _, key := range []string{"processes", "memory_mib", "cpu_percent"} {
+		if given[key] == nil {
+			return AccountLimits{}, ErrInvalid
+		}
+	}
+	for _, value := range given {
+		if value == nil || *value == 0 {
+			return AccountLimits{}, ErrInvalid
+		}
+	}
+	var l AccountLimits
+	if json.Unmarshal(raw, &l) != nil || !validGivenLimits(l) {
+		return AccountLimits{}, ErrInvalid
+	}
+	return l, nil
 }
 
 // limitsOf is the limits an account has: its recorded ones, or the defaults
-// for an account recorded before limits were.
+// for an account recorded before limits were, and for the disk limits of
+// one recorded before those were.
 func limitsOf(a Account) AccountLimits {
 	if a.Limits.given() {
-		return a.Limits
+		return a.Limits.withIO(DefaultLimits)
 	}
 	return DefaultLimits
 }
@@ -76,7 +146,7 @@ func limitsOf(a Account) AccountLimits {
 // webSites.
 func recordLimits(r record) AccountLimits {
 	if r.Pending != nil && r.Pending.Action == "plan" && r.LimitsNext.given() {
-		return r.LimitsNext
+		return r.LimitsNext.withIO(limitsOf(r.Account))
 	}
 	return limitsOf(r.Account)
 }
@@ -95,12 +165,43 @@ func sliceDropInDir(uid int) (string, error) {
 	return "user-" + strconv.Itoa(uid) + ".slice.d", nil
 }
 
-// renderSliceLimits is the drop-in's whole content.
-func renderSliceLimits(l AccountLimits) ([]byte, error) {
+// ioPathPattern is what a homes path may look like to go into the drop-in's
+// IO lines, where systemd reads quotes, spaces and "%" as syntax.
+var ioPathPattern = regexp.MustCompile(`^/[A-Za-z0-9/._-]+$`)
+
+// ioPaths are the paths whose disks the drop-in's IO lines limit: the root
+// filesystem, where /tmp and /var/tmp usually are, and the homes. systemd
+// takes any file's path and finds the disk under its filesystem itself, each
+// time it applies the slice (systemd.resource-control(5), v252): the whole
+// disk under a partition or an LVM volume on one disk, the volume when it
+// spans several. When both paths lead to one disk, it gets the same limits
+// twice. A homes path that could be read as anything but a path is left out.
+func ioPaths(homes string) []string {
+	paths := []string{"/"}
+	if ioPathPattern.MatchString(homes) {
+		paths = append(paths, homes)
+	}
+	return paths
+}
+
+// renderSliceLimits is the drop-in's whole content, for accounts whose homes
+// are in homes. The IO lines are IOReadBandwidthMax and its three siblings,
+// the kernel's io.max, which needs no IO scheduler; IOWeight works only with
+// bfq or a tuned io.cost, which many servers' disks do not have. Where
+// systemd cannot find a path's disk (a network or memory filesystem), it
+// logs a warning and skips that path's lines: the other limits hold, and
+// nothing fails.
+func renderSliceLimits(l AccountLimits, homes string) ([]byte, error) {
 	if !validLimits(l) {
 		return nil, ErrInvalid
 	}
-	return fmt.Appendf(nil, "# Written by the Sifruno broker for one hosting account. Do not edit:\n# the broker rewrites it when the account's plan changes and at its start.\n[Slice]\nTasksMax=%d\nMemoryMax=%dM\nCPUQuota=%d%%\n", l.Processes, l.MemoryMiB, l.CPUPercent), nil
+	out := fmt.Appendf(nil, "# Written by the Sifruno broker for one hosting account. Do not edit:\n# the broker rewrites it when the account's plan changes and at its start.\n[Slice]\nTasksMax=%d\nMemoryMax=%dM\nCPUQuota=%d%%\n", l.Processes, l.MemoryMiB, l.CPUPercent)
+	// Bytes, because systemd's own M suffix is 1000 x 1000 here.
+	bytesPerSecond := int64(l.IOMiBPerSecond) << 20
+	for _, path := range ioPaths(homes) {
+		out = fmt.Appendf(out, "IOReadBandwidthMax=%s %d\nIOWriteBandwidthMax=%s %d\nIOReadIOPSMax=%s %d\nIOWriteIOPSMax=%s %d\n", path, bytesPerSecond, path, bytesPerSecond, path, l.IOPS, path, l.IOPS)
+	}
+	return out, nil
 }
 
 // errLimitsRejected is the store's answer when an account's slice drop-in

@@ -92,6 +92,10 @@ type WebsiteLimits struct {
 	Processes  int `json:"processes" doc:"Processes and threads the account may run at once."`
 	MemoryMiB  int `json:"memory_mib" doc:"Memory the account may use, in MiB, file cache included."`
 	CPUPercent int `json:"cpu_percent" doc:"CPU time the account may use; 100 is one CPU."`
+	// Left out when the account service does not report them (a broker
+	// before disk limits): it would refuse a change of them.
+	IOMiBPerSecond int `json:"io_mib_per_second,omitempty" doc:"Data the account may read from a disk each second, in MiB, and as much again it may write. Left out by a server that does not limit it."`
+	IOPS           int `json:"iops,omitempty" doc:"Read operations the account may make on a disk each second, and as many write operations. Left out by a server that does not limit them."`
 }
 
 // WebsiteHTTPS says whether the account has a certificate installed, and
@@ -100,6 +104,8 @@ type WebsiteHTTPS struct {
 	On       bool   `json:"on"`
 	NotAfter string `json:"not_after"`
 	Source   string `json:"source,omitempty" doc:"copied: the certificate in force is the one copied from the old server when the website was moved here; the panel replaces it with a Let's Encrypt certificate before it runs out, once the domain points here. Left out otherwise."`
+	// Temporary comes from the broker's account list; on stays false.
+	Temporary bool `json:"temporary,omitempty" doc:"The website has no certificate and answers https with a temporary self-signed one, which browsers warn about. A real certificate replaces it once the domain points here, when certificates are set up on this server. Left out otherwise."`
 }
 
 // WebsiteDetail is one site as its own page needs it.
@@ -234,7 +240,7 @@ const (
 	websiteFolderUsed  = "Current public_html used on the website's page"
 
 	websiteReasonOnResume = "A reason goes with a suspension only; resuming removes it. Send the resume without a reason. Nothing changed."
-	websiteReasonNoStore  = "This panel cannot keep a suspension's reason, so nothing changed. Suspend without a reason, or ask whoever runs this server to check the panel's state folder (suspend-notes)."
+	websiteReasonNoStore  = "This panel cannot keep a suspension's reason, so nothing changed. Suspend without a reason, or restart Sifruno so it opens its state folder (suspend-notes) again; if that does not help, check the Sifruno service log (journalctl -u sifruno)."
 
 	websiteChangeLimit = 6 * time.Minute  // the least a broker web change gets: its apply alone may take 4
 	websiteActionWait  = 11 * time.Minute // the response deadline of a site action: a delete may take 10
@@ -251,7 +257,7 @@ var (
 // current public_html.
 const (
 	websiteFolderRefused    = "The account service did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change. Ask the site's owner to make public_html a normal folder in the account's home, or to put the old one back, then try again."
-	websiteFolderNeedsCheck = "The account service did not use the folder, so nothing changed. Either the hosting account itself changed outside Sifruno (its Linux user, group, home or sign-in lock), or the account service has another unfinished change. A new folder does not fix that. Ask whoever runs this server to check the hosting account."
+	websiteFolderNeedsCheck = "The account service did not use the folder, so nothing changed. Either the hosting account itself changed outside Sifruno (its Linux user, group, home or sign-in lock), or the account service has another unfinished change. A new folder does not fix that. Check the hosting account under Hosting accounts; the service log says what stopped it (journalctl -u sifruno-broker)."
 )
 
 var (
@@ -420,16 +426,16 @@ func registerWebsites(a huma.API, o Options) {
 		if site.State == partlyDeleted {
 			return nil, huma.Error409Conflict(websitePartly)
 		}
-		reason, rejected := websiteSuspended, "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Ask whoever runs this server to check the web server."
+		reason, rejected := websiteSuspended, "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
 		switch {
 		case in.Body.State == "active":
-			reason, rejected = websiteResumed, "The web server's configuration test failed with the site resumed, so the site stays suspended and nothing changed. Ask whoever runs this server to check the web server."
+			reason, rejected = websiteResumed, "The web server's configuration test failed with the site resumed, so the site stays suspended and nothing changed. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
 		case in.Body.State != "suspended":
 			return nil, huma.Error422UnprocessableEntity("state must be active or suspended.")
 		case account.State == "suspended":
 			// A suspend of a suspended site installs its suspended web server
 			// settings again, journaled like any change.
-			reason, rejected = websiteResuspended, "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended. Ask whoever runs this server to check the web server."
+			reason, rejected = websiteResuspended, "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
 		}
 		// The customer's reason is checked before anything changes. It is
 		// never the account service's Reason, which stays the journal's own
@@ -514,10 +520,19 @@ func registerWebsites(a huma.API, o Options) {
 		case in.Body.ExpectedRevision == 0:
 			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
 		}
+		// Once the website is gone the list cannot name it, so the record of
+		// changes does: by the server's own record, never what was typed.
+		for _, j := range o.Wizard.Succeeded() {
+			if j.Result.AccountID == in.AccountID {
+				noteActivityID(ctx, "domain", j.Domain)
+				break
+			}
+		}
 		done, err := o.Wizard.RemoveSite(ctx, in.AccountID, in.Body.ConfirmDomain, in.Body.ExpectedRevision, siteActor(ctx))
 		if err != nil {
 			return nil, websiteRemoveError(err)
 		}
+		noteActivityID(ctx, "domain", done.Domain)
 		forgetWebsite(o, in.AccountID)
 		forgetSuspension(o, in.AccountID)
 		out := WebsiteDeleted{Domain: done.Domain, Removed: done.Removed, Kept: done.Kept, SuspendedFirst: done.SuspendedFirst}
@@ -818,7 +833,7 @@ func websiteMove(j wizard.Job) *WebsiteMove {
 }
 
 func website(a hostaccounts.Account, j wizard.Job, certs SiteCertificates) Website {
-	https := WebsiteHTTPS{On: a.Certificate != (hostaccounts.CertificateState{})}
+	https := WebsiteHTTPS{On: a.Certificate != (hostaccounts.CertificateState{}), Temporary: a.TemporaryHTTPS}
 	if a.Certificate.NotAfter > 0 {
 		https.NotAfter = time.Unix(a.Certificate.NotAfter, 0).UTC().Format(time.RFC3339)
 		// Copied only while the certificate in force is the copied one.
@@ -843,7 +858,7 @@ func websiteLimits(l hostaccounts.AccountLimits) *WebsiteLimits {
 	if l == (hostaccounts.AccountLimits{}) {
 		return nil
 	}
-	return &WebsiteLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent}
+	return &WebsiteLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent, IOMiBPerSecond: l.IOMiBPerSecond, IOPS: l.IOPS}
 }
 
 // websitesListFailed tells a broker that refuses to list (it waits for a
@@ -911,7 +926,7 @@ func websiteReasonNotKept(oldReasonShown bool) string {
 	if oldReasonShown {
 		sees = "so its customer still sees the reason given before"
 	}
-	return "The website is suspended, but the panel could not keep the reason you gave, " + sees + ". Use Change the reason to try again; if that fails too, ask whoever runs this server to check the panel's state folder (suspend-notes)."
+	return "The website is suspended, but the panel could not keep the reason you gave, " + sees + ". Use Change the reason to try again; if that fails too, check that this server has free disk space (Server health, Storage) and check the Sifruno service log (journalctl -u sifruno)."
 }
 
 // websiteSuspension is the site's kept suspension, or nil: no store, no

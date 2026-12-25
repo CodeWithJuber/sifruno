@@ -57,7 +57,11 @@ type fakeMigrationBroker struct {
 	// withSSL the steps whose WHM answers carried the site's certificate.
 	certificate hostaccounts.MigrateCertificateResult
 	certErr     error
-	withSSL     []string
+	// temporary lists the sites SetTemporaryHTTPS was asked for, and
+	// temporaryErr is its failure.
+	temporary    []string
+	temporaryErr error
+	withSSL      []string
 	// typed lists the steps that carried a typed database, as "step name
 	// user password".
 	typed []string
@@ -140,6 +144,14 @@ func (f *fakeMigrationBroker) MigrateCertificate(_ context.Context, id string, i
 		res.Revision++
 	}
 	return res, nil
+}
+
+func (f *fakeMigrationBroker) SetTemporaryHTTPS(_ context.Context, id string, in hostaccounts.TemporaryHTTPSInput, _ string) (hostaccounts.Account, error) {
+	f.temporary = append(f.temporary, fmt.Sprintf("%s rev=%d", id[28:], in.ExpectedRevision))
+	if f.temporaryErr != nil {
+		return hostaccounts.Account{}, f.temporaryErr
+	}
+	return hostaccounts.Account{ID: id, TemporaryHTTPS: true}, f.revision(id, in.ExpectedRevision, false)
 }
 
 func (f *fakeMigrationBroker) GetMigration(_ context.Context, id string) (hostaccounts.Migration, error) {
@@ -627,7 +639,7 @@ func TestKeyStepNeverClaimsARemovalItDidNotSee(t *testing.T) {
 // key is gone from root's authorized_keys there.
 func TestKeyStepSaysWhatTheOldServerShowed(t *testing.T) {
 	f := newMigrationFixture(t)
-	f.broker.detail = "The old server removed the migration key: root's authorized_keys there no longer holds it."
+	f.broker.detail = "The old server removed the move key: root's authorized_keys there no longer holds it."
 	job := f.migrate(t)
 	key := job.Steps[len(job.Steps)-1]
 	if key.State != StepDone || !job.Migration.KeyRemoved || key.Message != f.broker.detail+" This server deleted its own copy of the key." {
@@ -769,6 +781,23 @@ func TestVerifyLinesKeepTheSiteWords(t *testing.T) {
 	}
 	if v := f.migrate(t).Migration.Verify; !slices.Equal(v.Lines, want) {
 		t.Fatalf("lines:\n%q\nwant\n%q", v.Lines, want)
+	}
+}
+
+// A long reason in another language is cut between two characters, in the
+// step's message and in the move's record.
+func TestLongCertificateReasonIsCutBetweenCharacters(t *testing.T) {
+	for _, start := range []string{"", "x"} { // "é" is two bytes: one of the two cuts lands inside it
+		f := newMigrationFixture(t)
+		withCertificates(t, f.fixture, fakeIssuer{}, fakeInstaller{acc: f.acc})
+		f.broker.certificate = hostaccounts.MigrateCertificateResult{Refused: "unusable", Detail: start + strings.Repeat("é", 400)}
+		job := f.migrate(t)
+		message := job.Steps[slices.IndexFunc(job.Steps, func(s Step) bool { return s.Name == StepSSL })].Message
+		for _, text := range []string{message, job.Migration.Certificate.Why} {
+			if strings.ContainsRune(text, utf8.RuneError) || len(text) > technicalLimit || len(text) < technicalLimit-1 || !strings.HasSuffix(strings.TrimSpace(text), "é"+overTemporaryHTTPS) {
+				t.Errorf("start %q: %d bytes, %q", start, len(text), text)
+			}
+		}
 	}
 }
 
@@ -933,11 +962,13 @@ func TestMigrationCopiesTheOldSitesCertificate(t *testing.T) {
 	}
 }
 
-// A certificate that cannot be copied leaves the site on http and the move
-// goes on: the step says why, and that https follows once the domain
-// points here; the old server's own words stay in the activity log.
+// A certificate that cannot be copied leaves the site on temporary https and
+// the move goes on: the step says why, and that the real certificate follows
+// once the domain points here; the old server's own words stay in the
+// activity log. Where the broker does not turn it on, the words say http.
 func TestMigrationGoesOnWithoutTheCertificate(t *testing.T) {
-	follows := " The site uses http on this server until shop.example.test points here; then the panel gets it a certificate by itself."
+	follows := " https works on this server with a temporary certificate that browsers warn about. The real one comes by itself after shop.example.test points here."
+	overHTTP := " The site uses http on this server until shop.example.test points here; then the panel gets it a certificate by itself."
 	for _, c := range []struct {
 		name    string
 		result  hostaccounts.MigrateCertificateResult
@@ -945,12 +976,16 @@ func TestMigrationGoesOnWithoutTheCertificate(t *testing.T) {
 		certs   bool
 		message string
 		log     string
+		refused error
 	}{
 		{name: "expired", certs: true, result: hostaccounts.MigrateCertificateResult{Refused: "expired", Detail: "It expired on 2026-10-01."},
 			message: "The old server's certificate was not copied. It expired on 2026-10-01." + follows},
 		{name: "none", certs: true, message: "The old server has no certificate for shop.example.test." + follows},
 		{name: "certificates off", result: hostaccounts.MigrateCertificateResult{Refused: "self_signed", Detail: "It is self-signed, so visitors' browsers would warn about it."},
-			message: "The old server's certificate was not copied. It is self-signed, so visitors' browsers would warn about it. The site uses http on this server: certificates are not set up here."},
+			message: "The old server's certificate was not copied. It is self-signed, so visitors' browsers would warn about it. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here."},
+		{name: "no temporary https", certs: true, refused: hostaccounts.ErrNotFound, message: "The old server has no certificate for shop.example.test." + overHTTP, log: "Temporary https was not turned on"},
+		{name: "a long reason", certs: true, result: hostaccounts.MigrateCertificateResult{Refused: "unusable", Detail: strings.Repeat("x", 600)},
+			message: ("The old server's certificate was not copied. " + strings.Repeat("x", 600))[:technicalLimit-len(overTemporaryHTTPS)] + overTemporaryHTTPS},
 		{name: "a failing cPanel tool", certs: true, err: &hostaccounts.MigrationError{Step: "cpanel_tool", Output: "whmapi1: refused to run"},
 			message: "The old server's certificate was not copied: " + cpanelTools.why + follows, log: "whmapi1: refused to run"},
 	} {
@@ -959,6 +994,7 @@ func TestMigrationGoesOnWithoutTheCertificate(t *testing.T) {
 			withCertificates(t, f.fixture, fakeIssuer{}, fakeInstaller{acc: f.acc})
 		}
 		f.broker.certificate, f.broker.certErr = c.result, c.err
+		f.broker.temporaryErr = c.refused
 		job := f.migrate(t)
 		i := slices.IndexFunc(job.Steps, func(s Step) bool { return s.Name == StepSSL })
 		if job.State != StateSucceeded || job.Steps[i].State != StepSkipped || job.Steps[i].Message != c.message {
@@ -968,11 +1004,46 @@ func TestMigrationGoesOnWithoutTheCertificate(t *testing.T) {
 		if m := job.Migration; m.Certificate == nil || m.Certificate.Copied || m.Certificate.Why == "" || strings.Contains(m.Certificate.Why, "refused to run") {
 			t.Errorf("%s: record %+v", c.name, m.Certificate)
 		}
+		if !slices.Equal(f.broker.temporary, []string{"0001 rev=4"}) {
+			t.Errorf("%s: temporary https asked for %q", c.name, f.broker.temporary)
+		}
+		state := " https works on this server with a temporary certificate that browsers warn about."
+		if c.refused != nil {
+			state = " Until the real certificate is installed, the website uses http."
+		}
+		if why := job.Migration.Certificate; why != nil && !strings.HasSuffix(why.Why, state) {
+			t.Errorf("%s: record says %q", c.name, why.Why)
+		}
 		if job.Result.URL != "http://shop.example.test/" || len(f.verify) != 1 || f.verify[0].New != "http://shop.example.test" || f.verify[0].NewConnect != "127.0.0.1:80" {
 			t.Errorf("%s: result %+v verify %+v", c.name, job.Result, f.verify)
 		}
 		if c.log != "" && !slices.ContainsFunc(job.Migration.Activity, func(a Activity) bool { return strings.Contains(a.What, c.log) }) {
 			t.Errorf("%s: activity %+v", c.name, job.Migration.Activity)
+		}
+	}
+}
+
+// The old home page sends visitors to https, where the copy answers with the
+// temporary certificate the comparison does not trust: the result says that
+// this is why, and what to do, and only then.
+func TestMigrationComparisonExplainsTemporaryHTTPS(t *testing.T) {
+	for _, c := range []struct {
+		name, followed string
+		refused        error
+		explained      bool
+	}{
+		{name: "followed to https", followed: "https://shop.example.test", explained: true},
+		{name: "compared over http"},
+		{name: "followed to www", followed: "http://www.shop.example.test"},
+		{name: "no temporary https", followed: "https://shop.example.test", refused: hostaccounts.ErrNotFound},
+	} {
+		f := newMigrationFixture(t)
+		f.broker.temporaryErr = c.refused
+		f.verdict = migrateverify.Report{FollowedOrigin: c.followed, Verdict: "CUTOVER BLOCKED", Counts: migrateverify.Counts{PagesCompared: 2, PagesFail: 2}}
+		job := f.migrate(t)
+		v := job.Migration.Verify
+		if v == nil || v.Why == "" || v.Next == "" || strings.Contains(v.Why, "temporary certificate") != c.explained || job.Migration.Gate != GateClosed {
+			t.Errorf("%s: verify %+v gate %s", c.name, v, job.Migration.Gate)
 		}
 	}
 }
@@ -1349,7 +1420,7 @@ func ownStepsKept(t *testing.T, j Job) {
 	if j.State != StateSucceeded || !strings.HasSuffix(stepStates(j), "verify=done key=done") || !j.Migration.KeyRemoved || j.Migration.Verify == nil || !j.Migration.Verify.Ran || j.Migration.Verify.Running {
 		t.Fatalf("the move's own steps were lost: %s %+v %+v", stepStates(j), j.Migration.Verify, j.Migration)
 	}
-	if last := j.Migration.Activity[len(j.Migration.Activity)-1].What; !strings.Contains(last, "no longer accepts the migration key") {
+	if last := j.Migration.Activity[len(j.Migration.Activity)-1].What; !strings.Contains(last, "no longer accepts the move key") {
 		t.Fatalf("the key step's activity row was lost: %q", last)
 	}
 }

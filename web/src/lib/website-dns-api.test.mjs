@@ -10,7 +10,8 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
-const api = await import(moduleURL(readFileSync(new URL("./website-dns-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL))));
+const hostURL = moduleURL(readFileSync(new URL("./your-host.ts", import.meta.url), "utf8"));
+const api = await import(moduleURL(readFileSync(new URL("./website-dns-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL))));
 
 const id = "0123456789abcdef0123456789abcdef";
 const off = {
@@ -22,7 +23,7 @@ const hosted = {
   ...off, hosted: true, serial: 2026122001,
   record_sets: [
     { name: "@", type: "A", ttl: 3600, values: ["203.0.113.10"] },
-    { name: "@", type: "NS", ttl: 3600, values: ["ns1.host.test.", "ns2.host.test."] },
+    { name: "@", type: "NS", ttl: 3600, values: ["ns1.host.test", "ns2.host.test"] },
     { name: "@", type: "SOA", ttl: 3600, values: ["ns1.host.test. hostmaster.example.com. 2026122001 10800 3600 604800 3600"] },
     { name: "www", type: "A", ttl: 3600, values: ["203.0.113.10"] },
   ],
@@ -51,6 +52,21 @@ test("a read asks for the website's zone by its id and reads it", async () => {
   assert.deepEqual(api.parseWebsiteDns(off).serial, 0);
 });
 
+test("every change the broker journals is read, and has words", () => {
+  const go = readFileSync(new URL("../../../internal/hostaccounts/dns.go", import.meta.url), "utf8");
+  const valid = /\nfunc \(e DNSEvent\) valid\(\) bool \{\n([\s\S]*?)\n\}\n/.exec(go)[1];
+  const actions = [...valid.matchAll(/\tcase ([^\n]+):\n/g)].flatMap((m) => [...m[1].matchAll(/"([a-z]+)"/g)].map((a) => a[1]));
+  assert.ok(actions.length >= 5, actions.join());
+  for (const action of actions) {
+    const about = { set: { name: "www", type: "A", values: ["192.0.2.1"] }, nameservers: { values: ["ns1.host.test", "ns2.host.test"] } };
+    const event = { ...hosted.recent[0], action, ...about[action] };
+    const zone = api.parseWebsiteDns({ ...hosted, recent: [event] });
+    assert.ok(zone, action);
+    assert.ok(api.eventWords(zone.recent[0]).length > 10, action);
+  }
+  assert.equal(api.eventWords({ action: "nameservers", values: ["ns1.host.test", "ns2.host.test"] }), "Set the zone's name servers to ns1.host.test and ns2.host.test");
+});
+
 test("an answer the panel does not expect is refused whole", () => {
   const bad = {
     "another account": { ...hosted, account_id: "x" },
@@ -64,6 +80,57 @@ test("an answer the panel does not expect is refused whole", () => {
     "three name servers": { ...off, nameservers: ["a.test", "b.test", "c.test"] },
   };
   for (const [why, answer] of Object.entries(bad)) assert.equal(api.parseWebsiteDns(answer), undefined, why);
+});
+
+test("the registrar's name servers are the zone's own, and an admin is told when the panel's differ", () => {
+  const made = { ...hosted, record_sets: hosted.record_sets.map((s) => (s.type === "NS" ? { ...s, values: ["ns1.old.test", "ns2.old.test"] } : s)) };
+  const zone = api.parseWebsiteDns(made);
+  assert.deepEqual(api.zoneNameservers(zone), ["ns1.old.test", "ns2.old.test"]);
+  assert.deepEqual(api.nameserverRepair(zone), { other: true, noAddress: [], elsewhere: [] });
+  // The same two, in either order, are the same.
+  assert.equal(api.nameserverRepair(api.parseWebsiteDns({ ...hosted, nameservers: ["ns2.host.test", "ns1.host.test"] })), undefined);
+  // A panel with no name servers of its own has nothing to change it to.
+  assert.equal(api.nameserverRepair(api.parseWebsiteDns({ ...made, nameservers: [], ready: false, not_ready: "Set them." })), undefined);
+  assert.equal(api.nameserverRepair(api.parseWebsiteDns(off)), undefined);
+  // Name servers inside the zone need an address there.
+  const inside = { ...hosted, nameservers: ["ns1.example.com", "ns2.example.com"], record_sets: [
+    { name: "@", type: "NS", ttl: 3600, values: ["ns1.example.com", "ns2.example.com"] }, { name: "ns1", type: "A", ttl: 3600, values: ["203.0.113.10"] },
+  ] };
+  assert.deepEqual(api.nameserverRepair(api.parseWebsiteDns(inside)), { other: false, noAddress: ["ns2.example.com"], elsewhere: [] });
+  // The page shows the zone's own, never the panel's options.
+  const page = readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8");
+  assert.match(page, /At the domain's registrar, set its name servers to:<\/span>\s*<ul[^>]*>\{zoneNameservers\(zone\)\.map/);
+});
+
+test("a name server that leads to another machine is said, whether or not the zone names it yet", () => {
+  const at = (ns2, more = {}) => api.nameserverRepair(api.parseWebsiteDns({ ...hosted, nameservers: ["ns1.example.com", "ns2.example.com"], record_sets: [
+    { name: "@", type: "NS", ttl: 3600, values: ["ns1.example.com", "ns2.example.com"] }, { name: "ns1", type: "A", ttl: 3600, values: ["203.0.113.10"] }, { name: "ns2", type: "A", ttl: 3600, values: ns2 },
+  ], ...more }));
+  assert.equal(at(["203.0.113.10"]), undefined);
+  assert.deepEqual(at(["192.0.2.66"]), { other: false, noAddress: [], elsewhere: [{ name: "ns2.example.com", values: ["192.0.2.66"] }] });
+  assert.equal(at(["203.0.113.10", "192.0.2.66"]).elsewhere.length, 1);
+  assert.deepEqual(at(["192.0.2.66"], { nameservers: ["ns2.example.com", "ns1.host.test"] }), { other: true, noAddress: [], elsewhere: [{ name: "ns2.example.com", values: ["192.0.2.66"] }] });
+  // A panel with no public address has none to compare with.
+  assert.equal(at(["192.0.2.66"], { ready: false, address: "127.0.0.1", not_ready: "Set --dns-ip." }), undefined);
+  // The repair keeps such an address, so its outcome does not call it good,
+  // and the page offers the button only for what the repair puts right.
+  const page = readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8");
+  assert.match(page, /if \(!wrong\.other && wrong\.noAddress\.length === 0\) return <div[^\n]*data-testid="dns-nameservers-elsewhere">\{elsewhere\}<\/div>;/);
+  const hook = readFileSync(new URL("../websites/use-website-dns.ts", import.meta.url), "utf8");
+  assert.match(hook, /nameserverRepair\(next\)\?\.elsewhere\.length\s*\? "[^"]*not every one leads to this server/);
+});
+
+test("the zone is read again once the website's own revision is ahead of it", () => {
+  const zone = api.parseWebsiteDns(hosted);
+  assert.equal(api.zoneBehind(zone, 7), false);
+  assert.equal(api.zoneBehind(zone, 8), true);
+  assert.equal(api.zoneBehind(zone, 6), false);
+  assert.equal(api.zoneBehind(undefined, 8), false);
+  // Adding a domain above the section changes the tab's own read, whose
+  // revision goes to the section, whose hook reads the zone again.
+  assert.match(readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8"), /<DnsZoneSection accountId=\{site\.account_id\} revision=\{site\.revision\}/);
+  assert.match(readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8"), /useWebsiteDns\(accountId, revision\)/);
+  assert.match(readFileSync(new URL("../websites/use-website-dns.ts", import.meta.url), "utf8"), /useEffect\(\(\) => \{\s*if \(zoneBehind\([^\n]*, revision\)\) retry\(\);\s*\}, \[zoneRevision, revision, retry\]\);/);
 });
 
 test("a record is checked before it is sent", () => {
@@ -105,6 +172,20 @@ test("values are sent in the exact form the broker takes and lists back", () => 
   for (const bad of ["1::2::3", "12345::", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "::ffff:1.2.3.4", "::ffff:102:304", "g::1"]) assert.equal(api.canonicalIPv6(bad), undefined, bad);
 });
 
+test("one record set is held to the broker's size before it is sent", () => {
+  const go = readFileSync(new URL("../../../internal/hostaccounts/dns.go", import.meta.url), "utf8");
+  const bound = 1024 * Number(/\tmaxDNSSetBytes = (\d+) << 10\n/.exec(go)[1]);
+  const texts = (...sizes) => sizes.map((n, i) => String.fromCharCode(97 + i) + "x".repeat(n - 1));
+  // The same set as TestDNSRecordSetSizeIsBounded: exactly the bound.
+  const full = texts(4000, 4000, 4000, 4000, 258);
+  assert.equal(api.setBytes("TXT", full), bound);
+  assert.deepEqual(api.checkValues("TXT", full.join("\n")), { values: full });
+  assert.match(api.checkValues("TXT", texts(4000, 4000, 4000, 4000, 259).join("\n")).problem, /too large for one DNS answer/);
+  const host = `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}`;
+  assert.match(api.checkValues("MX", Array.from({ length: 100 }, (_, i) => `${i} ${host}.m${i}.example.net`).join("\n")).problem, /too large/);
+  assert.ok("values" in api.checkValues("AAAA", Array.from({ length: 100 }, (_, i) => `2001:db8::${(i + 1).toString(16)}`).join("\n")));
+});
+
 test("a name the broker allows, ending in an underscore, is read", () => {
   const zone = api.parseWebsiteDns({ ...hosted, record_sets: [...hosted.record_sets, { name: "foo_", type: "TXT", ttl: 300, values: ["x"] }] });
   assert.ok(zone);
@@ -127,6 +208,10 @@ test("a change sends the session's CSRF token, the revision and the serial", asy
   const enabled = server([200, session], [200, hosted]);
   await api.enableDns(api.parseWebsiteDns(off));
   assert.deepEqual(JSON.parse(enabled[1].init.body), { expected_revision: 7 });
+  const repaired = server([200, session], [200, next]);
+  await api.repairNameservers(zone);
+  assert.equal(repaired[1].url, `/api/v1/websites/sites/${id}/dns/nameservers`);
+  assert.deepEqual(JSON.parse(repaired[1].init.body), { expected_revision: 7, expected_serial: 2026122001 });
   const disabled = server([200, session], [200, off]);
   await api.disableDns(zone);
   assert.deepEqual(JSON.parse(disabled[1].init.body), { expected_revision: 7, expected_serial: 2026122001 });
@@ -142,6 +227,82 @@ test("a refusal says what happened, why and what to do, with the server's words"
   await assert.rejects(api.getWebsiteDns(id), (e) => e.status === 0 && e.why.includes("not in the form"));
   server([200, { authenticated: false }]);
   await assert.rejects(api.disableDns(zone), (e) => e.status === 401);
+});
+
+test("a change the server cannot vouch for is never called not made", async () => {
+  const go = readFileSync(new URL("../../../internal/api/website_dns.go", import.meta.url), "utf8");
+  const detail = /\tdnsNotConfirmed +(?:= )"([^"]+)"/.exec(go)[1];
+  const zone = api.parseWebsiteDns(hosted);
+  for (const change of [() => api.saveRecords(zone, "www", "A", 300, ["192.0.2.1"]), () => api.removeRecords(zone, { name: "www", type: "A" }), () => api.repairNameservers(zone), () => api.disableDns(zone), () => api.enableDns(api.parseWebsiteDns(off))]) {
+    server([200, session], [503, { title: "Service Unavailable", status: 503, detail, errors: [{ message: "hostaccounts: unavailable" }] }]);
+    await assert.rejects(change(), (e) => e.status === 503 && e.message === "The panel could not confirm the change." && e.why === detail && e.technical.includes("hostaccounts: unavailable"));
+    server([200, session], [502, undefined]);
+    await assert.rejects(change(), (e) => e.status === 502 && e.message === "The panel could not confirm the change." && e.next.includes("Reload the page to see the zone"));
+  }
+  // A 503 that came before any change keeps its own title.
+  server([200, session], [503, { status: 503, detail: "This panel cannot manage DNS zones yet, so none are shown. Whoever runs this server can add that by updating Sifruno." }]);
+  await assert.rejects(api.disableDns(zone), (e) => e.message === api.whatFailed.disable);
+});
+
+// A customer's answer (customerDNS in internal/api/website_dns.go): the rows
+// the host keeps are marked, the panel's own settings are left out, and who
+// made a change is you, customer or host.
+const mine = {
+  ...hosted, nameservers: [], address: "", ready: false,
+  record_sets: [
+    ...hosted.record_sets.map((s) => ({ ...s, kept: s.type === "A" ? "website" : "server" })),
+    { name: "*", type: "A", ttl: 3600, values: ["203.0.113.10"], kept: "answer" },
+    { name: "@", type: "MX", ttl: 3600, values: ["10 mail.example.net"] },
+    { name: "ns1", type: "A", ttl: 3600, values: ["203.0.113.10"], kept: "server" },
+  ],
+  recent: ["host", "customer", "you"].map((actor, i) => ({ ...hosted.recent[0], sequence: i + 1, actor })),
+};
+
+test("a customer changes the records its host does not keep, and reads why the others are kept", () => {
+  const zone = api.parseWebsiteDns(mine);
+  assert.deepEqual(zone.record_sets.filter(api.canEdit).map((s) => `${s.name} ${s.type}`), ["@ MX"]);
+  const words = zone.record_sets.map((s) => api.keptWords(s));
+  for (const [i, s] of zone.record_sets.entries()) assert.equal(words[i] === "", s.kept === undefined, `${s.name} ${s.type}`);
+  assert.equal(api.keptWords({ type: "A", kept: "website" }, "HostLelo"), "Kept by HostLelo (your host): it brings visitors to this website.");
+  assert.match(api.keptWords({ type: "NS", kept: "server" }), /^Kept by your host: the zone does not work without it\.$/);
+  // Every reason the server gives has words here, and no other is read.
+  const go = readFileSync(new URL("../../../internal/hostaccounts/dns_kept.go", import.meta.url), "utf8");
+  const reasons = [...go.matchAll(/\tDNSKept[A-Z][a-z]+ = "([a-z]+)"/g)].map((m) => m[1]);
+  assert.equal(reasons.length, 3);
+  for (const kept of reasons) {
+    assert.ok(api.parseWebsiteDns({ ...mine, record_sets: [{ ...mine.record_sets[0], kept }] }), kept);
+    assert.ok(api.keptWords({ type: "A", kept }).length > 30, kept);
+  }
+  assert.equal(api.parseWebsiteDns({ ...mine, record_sets: [{ ...mine.record_sets[0], kept: "because" }] }), undefined);
+  // An admin's answer marks none.
+  assert.equal(api.parseWebsiteDns(hosted).record_sets.filter(api.canEdit).length, 2);
+  // The panel's name servers are not a customer's to compare with.
+  assert.equal(api.nameserverRepair(zone), undefined);
+  assert.deepEqual(zone.recent.map((e) => api.actorWords(e.actor, true)), ["your host", "another login of this website", "you"]);
+  // An admin reads the name as it was recorded, even one called "you".
+  assert.equal(api.actorWords("you", false), "you");
+  assert.equal(api.actorWords("local-operator", false), "local-operator");
+});
+
+test("a customer is shown the zone only while it is hosted here, with controls only for its own changes", () => {
+  const page = readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8");
+  assert.match(page, /if \(customer && \(zone \? !zone\.hosted : !d\.problem\)\) return null;/);
+  assert.match(page, /viewer\.can\("POST [^"]*\/dns\/disable"\) && <div><Button[^]*?Turn off DNS hosting<\/Button>/);
+  assert.match(page, /\{canChange && canEdit\(set\) &&/);
+});
+
+test("a customer's errors never send it to the server, and too many changes says to wait", async () => {
+  const zone = api.parseWebsiteDns(mine);
+  const go = readFileSync(new URL("../../../internal/api/website_dns.go", import.meta.url), "utf8");
+  for (const name of ["dnsTooManyChanges", "dnsChangeStillOn"]) {
+    const detail = new RegExp(`\\t${name} +(?:= )?"([^"]+)"`).exec(go)[1];
+    server([200, session], [429, { title: "Too Many Requests", status: 429, detail }]);
+    await assert.rejects(api.saveRecords(zone, "blog", "A", 300, ["192.0.2.1"]), (e) => e.status === 429 && e.message === api.whatFailed.save && e.why === detail && e.next === "" && e.customerNext === undefined);
+  }
+  for (const answer of [[503, {}], [500, {}], [400, {}], [200, {}]]) {
+    server(answer);
+    await assert.rejects(api.getWebsiteDns(id), (e) => typeof e.customerNext === "string" && !/service|server|log/i.test(e.customerNext), String(answer[0]));
+  }
 });
 
 test("nothing is sent for an address that does not name a website", async () => {

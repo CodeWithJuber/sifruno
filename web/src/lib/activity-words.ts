@@ -11,6 +11,12 @@ export interface ActivityEntry {
   at: string;
   actor: string;
   token: boolean;
+  // Which admin or API token "local-operator" is. Empty or absent for
+  // entries made before the panel kept them.
+  admin?: string;
+  access_key?: boolean;
+  token_id?: string;
+  token_name?: string;
   operation: string;
   method: string;
   route: string;
@@ -74,6 +80,7 @@ export const sentences: Readonly<Record<string, string>> = {
   // DNS
   "enable-website-dns": "Turned on DNS hosting for a website",
   "set-website-dns-records": "Changed a website's DNS records",
+  "set-website-dns-nameservers": "Set the name servers of a website's DNS zone",
   "disable-website-dns": "Turned off DNS hosting for a website",
   // Backups
   "back-up-website": "Started a backup of a website",
@@ -84,6 +91,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-backup-storage": "Changed the backup storage",
   "show-backup-password": "Showed the backup storage password",
   "confirm-backup-password-saved": "Confirmed the backup password is kept safe",
+  "open-backup-storage": "Opened old backups with their saved password",
+  "copy-server-settings": "Started copying the server's own settings to the backup storage",
+  "restore-old-website": "Started restoring an old website's backup into a website",
   // Moving a website here
   "open-migration-source": "Connected to another server to move a website",
   "connect-migration-whm": "Connected to a cPanel server to move a website",
@@ -119,6 +129,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-view-as-end": "Stopped viewing the panel as a customer",
   "operator-login": "Signed in",
   "operator-logout": "Signed out",
+  "operator-reset-admin-sign-in": "Reset an admin's sign-in",
   "operator-passkey-login-begin": "Started signing in with a passkey",
   "operator-passkey-login-finish": "Signed in with a passkey",
   "operator-revoke-session": "Signed out another session",
@@ -178,13 +189,20 @@ export function known(e: Pick<ActivityEntry, "operation">): boolean {
 }
 
 // Who made the change, in a person's words.
-export function who(e: Pick<ActivityEntry, "actor" | "token">): string {
-  // An API token acts as the admin; the record does not yet say which
-  // token (the sign-in code does not tell the API). A token entry with any
-  // other actor names that actor.
-  if (e.actor === "local-operator") return e.token ? "An API token" : "Admin";
+export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access_key" | "token_name">): string {
+  // An API token and every admin act as "local-operator"; the fields beside
+  // the actor say which. Entries from before them name neither. A token
+  // entry with any other actor names that actor.
+  if (e.actor === "local-operator") {
+    if (e.token) return e.token_name ? `API token ${e.token_name}` : "An API token";
+    if (e.admin) return `Admin ${e.admin}`;
+    return e.access_key ? "Access key" : "Admin";
+  }
   const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
-  if (viewing) return viewing[1] === "local-operator" ? `Admin, viewing as ${viewing[2]}` : `Admin ${viewing[1]}, viewing as ${viewing[2]}`;
+  if (viewing) {
+    const admin = viewing[1] !== "local-operator" ? `Admin ${viewing[1]}` : e.access_key ? "Access key" : "Admin";
+    return `${admin}, viewing as ${viewing[2]}`;
+  }
   if (e.actor.startsWith("customer:")) return `Customer ${e.actor.slice("customer:".length)}`;
   if (e.actor.startsWith("admin:")) return `Admin ${e.actor.slice("admin:".length)}`;
   return e.actor;
@@ -232,7 +250,9 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   }
   for (const key of ["username", "name", "user"]) {
     const value = e.ids[key];
-    if (value) out.push({ kind: "named", label: named[key], value });
+    if (!value) continue;
+    const admin = key === "username" && e.route.startsWith("/api/v1/session/admins/");
+    out.push({ kind: "named", label: admin ? "Admin" : named[key], value });
   }
   return out;
 }
@@ -243,6 +263,7 @@ export function technical(e: ActivityEntry): string {
   const lines = [`HTTP ${e.status}`, `${e.method} ${e.route}`, `Operation ${e.operation}${e.variant ? ` (${e.variant})` : ""}`, `Entry ${e.id}`];
   if (e.count > 1) lines.push(`${e.count} times, ${e.since} to ${e.at}`);
   else lines.push(`At ${e.at}`);
+  if (e.token_id) lines.push(`API token ID ${e.token_id}`);
   if (e.skipped > 0) lines.push(`Not listed before it: ${e.skipped}`);
   for (const [k, v] of Object.entries(e.ids)) lines.push(`${k} ${v}`);
   return lines.join("\n");

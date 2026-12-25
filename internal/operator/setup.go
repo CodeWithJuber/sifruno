@@ -78,7 +78,9 @@ func (m *Manager) passwordLogin(w http.ResponseWriter, r *http.Request, username
 	m.adminMu.Lock()
 	allowed := m.loginBucket(username, r).Allow()
 	hash, found := m.dummy, false
-	if i, admin := m.admins.find(username); admin {
+	// An admin whose sign-in was reset has no password: it costs the same
+	// time and gets the same answer as a wrong one.
+	if i, admin := m.admins.find(username); admin && m.admins.Admins[i].ready() {
 		hash, found = m.admins.Admins[i].Password, true
 	} else if c, ok := m.loginCustomerLocked(username); ok {
 		hash, found, customer = *c.Password, true, true
@@ -158,7 +160,7 @@ func (m *Manager) recordCustomerCodeLocked(w http.ResponseWriter, username strin
 	i, _ := next.find(username)
 	next.Customers[i].TOTP.LastStep = step
 	if err := saveCustomers(m.dir, next, m.admins); err != nil {
-		WriteError(w, 503, "operator_unavailable", "Sign-in could not be recorded on the server. Try again; if it keeps failing, ask whoever runs this server to check the panel's disk.")
+		WriteError(w, 503, "operator_unavailable", "Sign-in could not be recorded on the server. Try again; if it keeps failing, tell your host.")
 		return false
 	}
 	m.customers.Store(&next)

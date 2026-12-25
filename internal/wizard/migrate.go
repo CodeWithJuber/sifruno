@@ -44,10 +44,10 @@ var migrationStepTitles = []stepTitle{
 	{StepWeb, "Put the site live with PHP"},
 	{StepFiles, "Copy the website's files"},
 	{StepDatabase, "Copy the databases"},
-	{StepCron, "Copy the scheduled jobs"},
+	{StepCron, "Copy the cron jobs"},
 	{StepSSL, "Copy the website's certificate"},
 	{StepVerify, "Compare the copy with the old site"},
-	{StepKey, "Remove the migration key from the old server"},
+	{StepKey, "Remove the move key from the old server"},
 }
 
 // Gate states. A migration's cutover gate is closed until verify is green
@@ -121,8 +121,9 @@ type Migration struct {
 }
 
 // MigrationCertificate is the certificate step's outcome: Copied with the
-// certificate's expiry (RFC 3339) and issuer, or Why it was not copied, in
-// plain words. It never holds the key.
+// certificate's expiry (RFC 3339) and issuer, or Why it was not copied and
+// what https does meanwhile, in plain words. It never holds the key. It
+// takes no new field: an older panel refuses a job file with one.
 type MigrationCertificate struct {
 	Copied   bool   `json:"copied"`
 	NotAfter string `json:"not_after,omitempty"`
@@ -232,6 +233,7 @@ type MigrationBroker interface {
 	MigrateFiles(context.Context, string, hostaccounts.MigrateFilesInput, string) (hostaccounts.MigrateFilesResult, error)
 	MigrateDatabase(context.Context, string, hostaccounts.MigrateDatabaseInput, string) (hostaccounts.MigrateDatabaseResult, error)
 	MigrateCertificate(context.Context, string, hostaccounts.MigrateCertificateInput, string) (hostaccounts.MigrateCertificateResult, error)
+	SetTemporaryHTTPS(context.Context, string, hostaccounts.TemporaryHTTPSInput, string) (hostaccounts.Account, error)
 	FinishMigration(context.Context, string, hostaccounts.MigrationFinishInput, string) (hostaccounts.MigrationFinishResult, error)
 	ClearStaleMigrationKey(context.Context, string, hostaccounts.MigrationFinishInput, string) error
 	SetCron(context.Context, string, hostaccounts.CronInput, string) (hostaccounts.CronResult, error)
@@ -562,7 +564,7 @@ var migrationCases = map[string]migrationCase{
 	"dump":             {why: "A database could not be copied: the old server's dump tool stopped.", next: "Check the database on the old server (Technical details has the dump tool's message)", detail: true},
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
-	"remove_key":       {why: "The migration key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
+	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
 	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file cPanel's backup made for one account (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), then upload it again", detail: true},
 	// The WHM login's own failures (internal/whmsource).
 	"whm_unreachable": {why: "Sifruno could not reach WHM on the old server: nothing answered at that address and port, or the connection was cut.", next: "Check the WHM address (WHM listens on port 2087), that the old server is running, and that its firewall accepts connections from this server", detail: true},
@@ -1024,7 +1026,7 @@ func (j *run) migrateCron(ctx context.Context) (string, *stepError) {
 	moved := j.job.Migration.Via == hostaccounts.ViaServer && j.serverCron()
 	jobs := j.migration.cronJobs
 	if len(jobs) == 0 {
-		j.skip(j.index(StepCron), "No scheduled jobs to copy.")
+		j.skip(j.index(StepCron), "No cron jobs to copy.")
 		return "", nil
 	}
 	res, err := j.migration.options.Broker.SetCron(ctx, j.accountID, hostaccounts.CronInput{Jobs: jobs, ExpectedRevision: j.revision, Reason: migrateReason}, j.actor)
@@ -1040,9 +1042,9 @@ func (j *run) migrateCron(ctx context.Context) (string, *stepError) {
 
 // migrateCertificate copies the old site's certificate, so the moved site
 // answers https here before its DNS changes. It never fails the move: a
-// certificate the broker does not copy, or a step that fails, leaves the
-// site on http with the step skipped and the reason, and the renewal loop
-// gets a certificate once the domain points here. For a WHM move the
+// certificate the broker does not copy, or a step that fails, ends the step
+// skipped with the reason, the site on temporary https (certificateSkipped),
+// and the renewal loop gets a certificate once the domain points here. For a WHM move the
 // certificate, with its key, is fetched through WHM for this step alone and
 // sent with no other request.
 func (j *run) migrateCertificate(ctx context.Context) (string, *stepError) {
@@ -1052,7 +1054,7 @@ func (j *run) migrateCertificate(ctx context.Context) (string, *stepError) {
 	if m.Via == hostaccounts.ViaWHM {
 		ssl, err := mr.options.WHM.Certificate(ctx, m.Source, j.job.Domain)
 		if err != nil {
-			j.certificateSkipped(i, hostaccounts.MigrateCertificateResult{}, err)
+			j.certificateSkipped(ctx, i, hostaccounts.MigrateCertificateResult{}, err)
 			return "", nil
 		}
 		defer clear(ssl)
@@ -1065,12 +1067,12 @@ func (j *run) migrateCertificate(ctx context.Context) (string, *stepError) {
 		// The broker may have installed it after the panel stopped
 		// waiting, which moves the account's revision.
 		j.refreshRevision(ctx)
-		j.certificateSkipped(i, res, err)
+		j.certificateSkipped(ctx, i, res, err)
 		return "", nil
 	}
 	j.revision = res.Revision
 	if !res.Copied {
-		j.certificateSkipped(i, res, nil)
+		j.certificateSkipped(ctx, i, res, nil)
 		return "", nil
 	}
 	until := time.Unix(res.Certificate.NotAfter, 0).UTC()
@@ -1088,10 +1090,23 @@ func (j *run) migrateCertificate(ctx context.Context) (string, *stepError) {
 	return clip("Copied the old server's certificate for " + j.job.Domain + issuer + ", valid until " + until.Format(time.DateOnly) + ": the site answers https on this server already." + renewal), nil
 }
 
-// certificateSkipped ends the certificate step without one: it says why,
-// and when https comes. A failure's technical words go to the activity
-// log only.
-func (j *run) certificateSkipped(i int, res hostaccounts.MigrateCertificateResult, err error) {
+// What https does for a moved site left without a certificate. The record's
+// why ends with one of the two, and the panel looks for them
+// (certificateNote in web/src/lib/migration-record.ts): a record from before
+// temporary https has neither.
+const (
+	overTemporaryHTTPS = " https works on this server with a temporary certificate that browsers warn about."
+	overPlainHTTP      = " Until the real certificate is installed, the website uses http."
+)
+
+// certificateSkipped ends the certificate step without one. It asks the
+// broker to answer https for the site with the server's self-signed
+// certificate meanwhile, so visitors and proxies that use https still reach
+// it when the domain moves, and says why none was copied, what https does
+// now and when the real certificate comes. Where the broker does not do
+// that, the site stays on http and the words say so. A failure's technical
+// words go to the activity log only.
+func (j *run) certificateSkipped(ctx context.Context, i int, res hostaccounts.MigrateCertificateResult, err error) {
 	var why string
 	switch {
 	case err != nil:
@@ -1109,7 +1124,20 @@ func (j *run) certificateSkipped(i int, res hostaccounts.MigrateCertificateResul
 	if j.runner.certificates == nil {
 		next = " The site uses http on this server: certificates are not set up here."
 	}
-	j.job.Migration.Certificate = &MigrationCertificate{Why: clip(why)}
+	// What the Cutover step repeats after why.
+	state := overPlainHTTP
+	if _, err := j.migration.options.Broker.SetTemporaryHTTPS(ctx, j.accountID, hostaccounts.TemporaryHTTPSInput{ExpectedRevision: j.revision, Reason: migrateReason}, j.actor); err != nil {
+		j.activity(j.actor, "Temporary https was not turned on ("+scrub(err.Error())+").")
+	} else {
+		state = overTemporaryHTTPS
+		next = state + " The real one comes by itself after " + j.job.Domain + " points here."
+		if j.runner.certificates == nil {
+			next = state + " No real one replaces it, because certificates are not set up here."
+		}
+	}
+	// The reason is cut, never the sentence about https.
+	why = cutTo(why, technicalLimit-len(state))
+	j.job.Migration.Certificate = &MigrationCertificate{Why: why + state}
 	j.skip(i, clip(why+next))
 }
 
@@ -1174,6 +1202,13 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 		// home page verify does not follow, a page limit reached).
 		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", report.Counts.PagesFail, report.Counts.Warnings, report.Counts.ProbesFail)
 		s.Next = "Check each line below and fix it on this server or on the old site, then press Compare again. If a difference is expected, accept the red lines with a reason."
+		// The comparison followed the old home page to https, where a copy on
+		// temporary https fails the certificate check, as it should: say that
+		// this is why, since comparing again would not change it.
+		if c := job.Migration.Certificate; c != nil && !c.Copied && strings.HasSuffix(c.Why, overTemporaryHTTPS) && strings.HasPrefix(report.FollowedOrigin, "https://") {
+			s.Why = "The old website sends its visitors to https. This server answers https for the copy with a temporary certificate, which the comparison does not trust, so the pages there could not be compared."
+			s.Next = "See the copy before DNS changes through your computer's hosts file, accepting the browser's warning, and check its pages yourself. Then accept the red lines with a reason."
+		}
 	}
 	text := strings.Split(report.Text(), "\n")
 	// Where the comparison ran heads the lines when the old home page's
@@ -1314,14 +1349,14 @@ func (j *run) removeKey() {
 		j.end(i, StepFailed, message+" "+j.technical(err))
 	case res.RemovedFromSource:
 		m.KeyRemoved = true
-		message = "The old server no longer accepts the migration key, and this server deleted it."
+		message = "The old server no longer accepts the move key, and this server deleted it."
 		if res.Detail != "" {
 			// It says how the key went: proved over SSH, or through WHM.
 			message = clip(res.Detail + " This server deleted its own copy of the key.")
 		}
 		j.end(i, StepDone, message)
 	default:
-		message = "This server deleted the migration key, but the old server did not show it gone. " + clip(res.Detail)
+		message = "This server deleted the move key, but the old server did not show it gone. " + clip(res.Detail)
 		if !strings.Contains(res.Detail, "sifruno-migration-"+m.Source) {
 			message += " " + manual
 		}

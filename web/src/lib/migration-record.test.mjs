@@ -28,9 +28,15 @@ test("the certificate step's outcome is read, and the cutover says when https co
   assert.equal(record.certificateNote(copied, "en-GB"),
     "The website already answers https on this server, with the certificate copied from the old server, valid until 1 Mar 2027. Once these records point here, the panel replaces it with a Let's Encrypt certificate before it runs out.");
 
-  const refused = record.parseMigration(migration({ certificate: { copied: false, why: "The old server's certificate was not copied. It expired on 2026-10-01." } }));
-  assert.equal(record.certificateNote(refused, "en-GB"),
-    "The old server's certificate was not copied. It expired on 2026-10-01. Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server. Until then the website uses http.");
+  const follows = "Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server.";
+  const why = "The old server's certificate was not copied. It expired on 2026-10-01.";
+  const refused = (end) => record.certificateNote(record.parseMigration(migration({ certificate: { copied: false, why: why + end } })), "en-GB");
+  // The server says what https does meanwhile; the note does not add to it.
+  for (const end of [" https works on this server with a temporary certificate that browsers warn about.", " Until the real certificate is installed, the website uses http."]) {
+    assert.equal(refused(end), `${why}${end} ${follows}`);
+  }
+  // A move recorded before it did: that website uses http.
+  assert.equal(refused(""), `${why} ${follows} Until then the website uses http.`);
 
   // A move from before the step has no outcome: the general words.
   const older = record.parseMigration(migration());

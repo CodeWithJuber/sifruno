@@ -846,7 +846,7 @@ var stepWhat = map[string]string{
 	StepSource:      "The website on the old server cannot be moved as it is.",
 	StepPHP:         "The site's PHP version could not be installed.",
 	StepFiles:       "The website's files could not be copied.",
-	StepCron:        "The scheduled jobs could not be copied.",
+	StepCron:        "The cron jobs could not be copied.",
 }
 
 // what says what failed, for a migration's database step in its own words.
@@ -1060,20 +1060,18 @@ func scrubLine(text string) string {
 			b.WriteRune(r)
 		}
 	}
-	line := strings.Join(strings.Fields(b.String()), " ")
-	if len(line) <= technicalLimit {
-		return line
-	}
-	cut := technicalLimit
-	for cut > 0 && !utf8.RuneStart(line[cut]) {
-		cut--
-	}
-	return line[:cut]
+	return clip(strings.Join(strings.Fields(b.String()), " "))
 }
 
-func clip(text string) string {
-	if len(text) > technicalLimit {
-		return text[:technicalLimit]
+func clip(text string) string { return cutTo(text, technicalLimit) }
+
+// cutTo cuts text to at most limit bytes, between two characters.
+func cutTo(text string, limit int) string {
+	if len(text) <= limit {
+		return text
 	}
-	return text
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }

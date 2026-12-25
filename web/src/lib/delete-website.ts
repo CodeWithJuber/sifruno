@@ -15,7 +15,8 @@ import { formatBytes, formatRelative } from "./format";
 // - internal/hostaccounts store.go delete and native_linux.go Delete: the
 //   site leaves the web server's configuration (with its other domains and
 //   redirects), the home moves to the trash and is emptied, and the
-//   certificate, SSH keys and crontab are removed (removeAccountFiles).
+//   certificate, SSH keys and crontab are removed (removeAccountFiles), and
+//   then the site's logs (store.go removeSiteFiles).
 // - internal/api/websites.go delete-website: the website leaves every
 //   customer login's list (forgetWebsite) and its suspension's reason is
 //   removed (forgetSuspension). The login itself stays.
@@ -69,12 +70,13 @@ export function deleteLists(site: DeleteSite, known: DeleteKnown): DeleteLists {
     "The database made with the website, or the databases copied in when it was moved here, with their database users",
     ...(others || redirects ? [`Its ${[others ? plural(others, "other domain", "other domains") : "", redirects ? plural(redirects, "redirect", "redirects") : ""].filter(Boolean).join(" and ")}`] : []),
     "Its certificate, cron jobs and SSH keys for SFTP access",
+    "Its access and error logs on this server, which hold its visitors' requests",
     ...(site.state === "suspended" ? ["The reason it is suspended"] : []),
     "Its cPanel backup file, if one is waiting to be downloaded",
   ];
   const stays = [
     // No line for a website the storage lists no backup of: nothing stays.
-    ...(known.backups && known.snapshots !== 0 ? [`${known.snapshots === undefined ? "Any backups of it" : "Its backups"} on your backup storage. The panel no longer lists or restores them.`] : []),
+    ...(known.backups && known.snapshots !== 0 ? [`${known.snapshots === undefined ? "Any backups of it" : "Its backups"} on your backup storage. An admin can restore them into another website, with Find old websites on the Backups page.`] : []),
     known.logins === undefined ? "Any customer login that opens it, without this website"
       : known.logins.length === 0 ? "" : `${known.logins.length === 1 ? "The customer login" : "The customer logins"} ${nameList(known.logins)}, without this website`,
     "Its entries in Activity",
@@ -195,11 +197,11 @@ export function backupFailedProblem(result: ResultSeen): { what: string; why: st
 
 // ---- After the delete ---------------------------------------------------------
 
-// Where the backups of a deleted website are found: the panel cannot list
-// them once the website is gone, so the admin reads them from the storage.
+// Where the backups of a deleted website are found: no website lists them
+// any more, but Find old websites on the Backups page does (OldWebsites.tsx).
 // The page no longer knows whether the website had any, so it says "if".
 export function afterDeleteBackups(configured: boolean | undefined): string {
-  return configured ? "If this website had backups, they are still on your backup storage. The panel no longer lists them; restoring one needs the backup password you saved." : "";
+  return configured ? "If this website had backups, they are still on your backup storage. To bring it back, make a website, then choose Find old websites on the Backups page and restore the backup into it." : "";
 }
 // Technical details for that line: the repository's own words.
 export const afterDeleteTechnical = (accountId: string) => `restic snapshots tagged acct-${accountId}, host sifruno`;

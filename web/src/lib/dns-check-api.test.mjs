@@ -34,11 +34,51 @@ const go = {
   notFound: { type: "about:blank", title: "Not Found", status: 404, detail: "That website was not found. It may have been removed, or it was not made with New website.", error: "website_not_found", authenticated: false },
 };
 const strip = ({ $schema, ...rest }) => rest;
+// The same with the hosted zone's name servers (WebsiteDNSNameServers).
+const leadsHere = (name) => ({ name, state: "points_here", addresses: ["203.0.113.10"] });
+const nameServers = { state: "points_here", expected: ["ns1.host.test", "ns2.host.test"], found: ["ns1.host.test", "ns2.host.test"], addresses: [leadsHere("ns1.host.test"), leadsHere("ns2.host.test")] };
+const withServers = (change) => ({ ...strip(go.allHere), name_servers: { ...nameServers, ...change } });
 
 test("every state the server sends is read as it is", () => {
   for (const [name, answer] of Object.entries(go).filter(([name]) => !["tooSoon", "noAddress", "notFound"].includes(name))) {
     assert.deepEqual(api.parseDnsCheck(answer), strip(answer), name);
   }
+});
+
+test("the hosted zone's name servers are read in every state, and only when their parts agree", () => {
+  const sixteen = Array.from({ length: 16 }, (_, i) => `n${String(i).padStart(2, "0")}.old.example`);
+  const good = {
+    here: {},
+    "one of them": { state: "partly_here", found: ["ns2.host.test"] },
+    "one of them and another": { state: "partly_here", found: ["ns1.host.test", "ns_1.old.example"] },
+    "a list cut short before the zone's": { state: "partly_here", found: sixteen },
+    others: { state: "points_elsewhere", found: ["ns1.old.example"] },
+    none: { state: "no_record", found: [] },
+    "no answer": { state: "not_checked", found: [], problem: "timeout", technical: "NS record: lookup example.com. on 192.0.2.53:53: i/o timeout" },
+    "no address to compare with": { addresses: [] },
+    "one that leads elsewhere": { addresses: [leadsHere("ns1.host.test"), { name: "ns2.host.test", state: "points_elsewhere", addresses: ["198.51.100.7"] }] },
+  };
+  for (const [name, change] of Object.entries(good)) assert.deepEqual(api.parseDnsCheck(withServers(change)), withServers(change), name);
+  const bad = {
+    "an unknown state": { state: "maybe" },
+    "no zone name server": { expected: [], addresses: [] },
+    "here with one missing": { found: ["ns1.host.test"] },
+    "here with another": { found: ["ns1.host.test", "ns2.host.test", "ns3.old.example"] },
+    "partly, but the same": { state: "partly_here" },
+    "partly, but none of them": { state: "partly_here", found: ["ns1.old.example"] },
+    "elsewhere with one of them": { state: "points_elsewhere", found: ["ns1.host.test", "ns1.old.example"] },
+    "elsewhere with none": { state: "points_elsewhere", found: [] },
+    "no record with one": { state: "no_record", found: ["ns1.old.example"] },
+    "not a host name": { state: "points_elsewhere", found: ["<b>ns1</b>"] },
+    "one twice": { state: "points_elsewhere", found: ["ns1.old.example", "ns1.old.example"] },
+    "seventeen": { state: "points_elsewhere", found: [...sixteen, "n16.old.example"] },
+    "an address for another name": { addresses: [leadsHere("ns1.host.test"), leadsHere("ns3.host.test")] },
+    "an address missing": { addresses: [leadsHere("ns1.host.test")] },
+    "not checked without why": { state: "not_checked", found: [] },
+    "a problem beside an answer": { problem: "failed", technical: "x" },
+  };
+  for (const [name, change] of Object.entries(bad)) assert.equal(api.parseDnsCheck(withServers(change)), undefined, name);
+  assert.equal(api.parseDnsCheck({ ...strip(go.allHere), name_servers: null }), undefined);
 });
 
 test("an answer whose parts do not agree is not read", () => {
@@ -175,6 +215,10 @@ test("the panel and the Go handler agree on the answer", () => {
   assert.match(source, /`json:"checked_at"/);
   assert.match(source, /`json:"point_to"/);
   assert.match(source, /`json:"names"/);
+  assert.match(source, /`json:"name_servers,omitempty"/);
+  for (const key of ["expected", "found"]) assert.match(source, new RegExp(`\\[\\]string +\`json:"${key}"`));
+  assert.match(source, /Addresses \[\]WebsiteDNSName `json:"addresses"/);
+  assert.equal([...source.matchAll(/`json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked"/g)].length, 2);
   assert.match(source, /`json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked"/);
   assert.match(source, /`json:"addresses"/);
   assert.match(source, /`json:"problem,omitempty" enum:"timeout,failed"/);

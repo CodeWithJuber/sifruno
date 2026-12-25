@@ -65,6 +65,13 @@ type record struct {
 	// installs; its files were staged before the intent was journaled.
 	TLS     CertificateState `json:"tls"`
 	TLSNext CertificateState `json:"tls_next"`
+	// TemporaryHTTPS marks the site as one to answer on https with the
+	// server's own self-signed certificate while TLS is empty
+	// (temporary_https.go). It is not a certificate: nothing that reads TLS
+	// or Account.Certificate sees one. It is set only after the config with
+	// it passed its test, and is left out when false, so a broker from
+	// before it reads the record the same and serves the site on http.
+	TemporaryHTTPS bool `json:"temporary_https,omitempty"`
 	// LimitsNext is what an unfinished plan operation applies (empty: the
 	// limits stay), durable before the slice drop-in changes.
 	LimitsNext AccountLimits `json:"limits_next,omitzero"`
@@ -216,10 +223,21 @@ type nativeSystem interface {
 	// in it, without following a link. A store that is not there is no
 	// error.
 	RemoveSiteCache(ctx context.Context, id string) error
+	// RemoveSiteVhost removes a deleted site's vhost directory in
+	// OpenLiteSpeed's config, and RemoveSiteLogs its log directory with the
+	// access and error logs and their rotated copies. Each removes only
+	// those names, follows no link, and answers an error when anything else
+	// keeps the directory. A directory that is not there is no error.
+	RemoveSiteVhost(ctx context.Context, id string) error
+	RemoveSiteLogs(ctx context.Context, id string) error
 	// WriteSiteRealms makes the site's directory in olsweb.RealmRoot hold
 	// exactly these realm user files (path: bytes), root's own and readable
 	// by the web server user alone, written without following a link.
 	WriteSiteRealms(ctx context.Context, site string, files map[string][]byte) error
+	// GrantSiteRealms lets the web server's user of now read the site's
+	// realm files, as WriteSiteRealms does for new ones. None there is no
+	// error.
+	GrantSiteRealms(ctx context.Context, site string) error
 	// RemoveSiteRealms removes the site's directory in olsweb.RealmRoot and
 	// everything in it, without following a link. None there is no error.
 	RemoveSiteRealms(ctx context.Context, site string) error
@@ -493,13 +511,13 @@ func (s *store) records() ([]record, error) {
 			if !canonicalSSHKeys(r.SSHKeys) || (r.SSHKeysNext != "" && (r.Pending == nil || r.Pending.Action != "ssh_keys")) {
 				return ErrRecovery
 			}
-			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged {
+			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged || r.Account.TemporaryHTTPS {
 				return ErrRecovery
 			}
 			if (r.TLS.installed() && !validCertificateState(r.TLS)) || (!r.TLS.installed() && r.TLS != CertificateState{}) || r.Account.Certificate != r.TLS || (r.TLSNext != CertificateState{} && (r.Pending == nil || r.Pending.Action != "certificate")) {
 				return ErrRecovery
 			}
-			if (r.Account.Limits.given() && !validLimits(r.Account.Limits)) || (r.LimitsNext.given() && (!validLimits(r.LimitsNext) || r.Pending == nil || r.Pending.Action != "plan")) {
+			if (r.Account.Limits.given() && !validGivenLimits(r.Account.Limits)) || (r.LimitsNext.given() && (!validGivenLimits(r.LimitsNext) || r.Pending == nil || r.Pending.Action != "plan")) {
 				return ErrRecovery
 			}
 			if r.Cron != "" && (!cronDigestPattern.MatchString(r.Cron) || r.Cron == emptyCronDigest) {
@@ -728,7 +746,7 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				}
 				r.Account.Plan = operation.Target
 				if r.LimitsNext.given() {
-					r.Account.Limits = r.LimitsNext
+					r.Account.Limits = recordLimits(r)
 				}
 				r.LimitsNext = AccountLimits{}
 				r.Account.Revision++
@@ -1021,7 +1039,7 @@ func (s *store) setPlan(ctx context.Context, id string, in PlanInput, actor stri
 	old := limitsOf(r.Account)
 	next := old
 	if in.Limits.given() {
-		next = in.Limits
+		next = in.Limits.withIO(old)
 	}
 	// An unchanged plan is a no-op only while the slice drop-in still holds
 	// its limits. A drop-in edited or removed outside the broker, or an
@@ -1213,8 +1231,9 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 		return Account{}, ErrRecovery
 	}
 	s.removeLimits(ctx, r.Account.UID)
-	s.removeSiteCache(ctx, r.Account.ID)
+	s.removeSiteCache(ctx, r)
 	s.removeSiteRealms(ctx, r.Account.ID)
+	s.removeSiteFiles(ctx, r)
 	operation := *r.Pending
 	if e := s.endDelete(r, operation, "succeeded", operation.Actor, operation.Reason); e != nil {
 		return Account{}, ErrRecovery
@@ -1306,8 +1325,9 @@ func (s *store) finishDeleteAtStart(ctx context.Context, items []record, i int, 
 		return nil
 	}
 	s.removeLimits(ctx, r.Account.UID)
-	s.removeSiteCache(ctx, r.Account.ID)
+	s.removeSiteCache(ctx, r)
 	s.removeSiteRealms(ctx, r.Account.ID)
+	s.removeSiteFiles(ctx, r)
 	if s.endDelete(r, operation, "reconciled", operation.Actor, operation.Reason) != nil {
 		return ErrRecovery
 	}
@@ -1326,14 +1346,21 @@ func (s *store) removeLimits(ctx context.Context, uid int) {
 	_ = s.native.RemoveLimits(removeCtx, uid)
 }
 
-// removeSiteCache takes a deleted site's LSCache store away, with the web
-// operation on, once the site has left OpenLiteSpeed's config and its user
-// is gone. Like removeLimits it cannot change the delete's answer: a store
-// left behind holds only cached pages of a site no config names, under a
-// name no new account gets, since account IDs are random. A failure is
-// logged with the store's path, so the operator can remove it.
-func (s *store) removeSiteCache(ctx context.Context, id string) {
-	if s.web == nil {
+// hadSite reports whether a deleted account may have left files under
+// OpenLiteSpeed's names: the web operation is on, or the record says the site
+// went live. The record decides while the broker starts, which finishes an
+// interrupted delete before it turns the web operation on.
+func (s *store) hadSite(r record) bool { return s.web != nil || r.Web.enabled() }
+
+// removeSiteCache takes a deleted site's LSCache store away once the site
+// has left OpenLiteSpeed's config and its user is gone. Like removeLimits it
+// cannot change the delete's answer: a store left behind holds only cached
+// pages of a site no config names, under a name no new account gets, since
+// account IDs are random. A failure is logged with the store's path, so the
+// operator can remove it.
+func (s *store) removeSiteCache(ctx context.Context, r record) {
+	id := r.Account.ID
+	if !s.hadSite(r) {
 		return
 	}
 	removeCtx, cancel := webContext(ctx)
@@ -1344,6 +1371,27 @@ func (s *store) removeSiteCache(ctx context.Context, id string) {
 			step += " " + olsweb.CacheRoot + "/" + olsweb.NamePrefix + siteName(id)
 		}
 		logCleanup(id, step, e)
+	}
+}
+
+// removeSiteFiles takes a deleted site's vhost directory and logs away, once
+// the site has left OpenLiteSpeed's config and its user is gone. The logs go
+// with the site: they hold its visitors' addresses, and OpenLiteSpeed prunes
+// only the logs of a vhost it runs, so they would otherwise stay for good.
+// Like removeSiteCache it cannot change the delete's answer: what is left is
+// logged with its path, for the operator.
+func (s *store) removeSiteFiles(ctx context.Context, r record) {
+	id := r.Account.ID
+	if !s.hadSite(r) || !idPattern.MatchString(id) {
+		return
+	}
+	removeCtx, cancel := webContext(ctx)
+	defer cancel()
+	if e := s.native.RemoveSiteVhost(removeCtx, id); e != nil {
+		logCleanup(id, "remove the site's web server directory "+olsweb.ServerRoot+"/conf/vhosts/"+olsweb.NamePrefix+siteName(id), e)
+	}
+	if e := s.native.RemoveSiteLogs(removeCtx, id); e != nil {
+		logCleanup(id, "remove the site's logs "+olsweb.LogRoot+"/"+siteName(id), e)
 	}
 }
 func (s *store) capability(ctx context.Context) (Capability, error) {
@@ -1405,6 +1453,7 @@ func (s *store) list(ctx context.Context) ([]Account, error) {
 		a.Web = r.Web
 		a.Limits = limitsOf(r.Account)
 		a.SiteDomains = siteDomainsSummary(r)
+		a.TemporaryHTTPS = r.TemporaryHTTPS && !r.TLS.installed()
 		a.SiteFolderChanged = r.Pending == nil && s.native.VerifySiteFiles(r) != nil
 		out = append(out, a)
 	}

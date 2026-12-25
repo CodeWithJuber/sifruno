@@ -1,0 +1,68 @@
+# An admin who lost the sign-in gets back in
+# 2026-12-25T07:17:28Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing  Sifruno dev (834d737)
+PASS  the installed panel answers
+
+## 1. Before there is an admin
+PASS  the reset is refused and says to set up the first admin
+
+## 2. The first admin, set up with the access key
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the admin signs in
+PASS  the admin makes an API token, and it works
+
+## 3. Who may reset
+PASS  an unknown name is refused, and the admins are named
+PASS  a user who is not root is refused
+PASS  a signed-in admin cannot reset through the panel
+PASS  an API token cannot either
+PASS  the admin is still signed in
+
+## 4. The reset
+  The sign-in of admin proofadmin was reset. Its old password, authenticator app and passkeys no longer work, and it is signed out everywhere.
+  
+  Open this link to choose a new password and connect an authenticator app:
+    http://127.0.0.1:8080/setup#[hidden]
+  
+  This address answers on the server only. From your own computer, forward the port first and open the same link there:
+    ssh -L 8080:127.0.0.1:8080 root@SERVER
+  
+  The link works once, until 2026-12-26 07:18 UTC. It is shown only here. If it is lost or too old, run this command again.
+PASS  root gets one setup link
+PASS  the admin's open session is over
+PASS  the old password and a right code are refused
+PASS  the API token still works
+PASS  a second reset makes another link
+PASS  the panel starts again with the reset pending, and the old session stays over
+PASS  admins.json is the panel's own, 0600, and holds no link
+
+## 5. From the link
+PASS  the replaced link is dead
+PASS  the link names the admin and gives a new authenticator secret
+PASS  a new password and code finish it, and sign the admin in
+PASS  the link does not work a second time
+PASS  the new password and authenticator sign in
+
+## 6. Activity says who
+  operator-reset-admin-sign-in: access key (409) {"username": "proofadmin"}
+  operator-logout: access key (200) {}
+  operator-setup-totp: access key (200) {}
+  operator-setup-admin: access key (200) {}
+  operator-create-api-token: proofadmin (200) {}
+  operator-reset-admin-sign-in: access key (404) {"username": "nobodyhere"}
+  operator-logout: access key (200) {}
+  operator-reset-admin-sign-in: proofadmin (403) {"username": "proofadmin"}
+  operator-reset-admin-sign-in: access key (200) {"username": "proofadmin"}
+  operator-logout: access key (200) {}
+  operator-reset-admin-sign-in: access key (200) {"username": "proofadmin"}
+  operator-logout: access key (200) {}
+  back-up-website: Proof token (404) {"account_id": "00000000000000000000000000000000"}
+PASS  both resets are listed, by the access key, for this admin
+PASS  the admin's own change names the admin
+PASS  the API token's change names the token
+PASS  no line holds a link or a token
+PASS  the journal holds no setup link
+PASS  SELinux denied the panel nothing
+PASS  the panel is back with its logins from before
+
+All checks passed.

@@ -1,0 +1,165 @@
+# Per-account process, memory, CPU and disk limits
+# 2026-12-25T07:50:35Z  openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 systemd-252-79.el9_9.alma.1.x86_64 pam-1.5.1-29.el9.x86_64  SELinux Enforcing  cgroup fs cgroup2fs
+# account A lma85035 (lma85035.proof.test), account B lmb85035 (lmb85035.proof.test), account C lmc85035 (lmc85035.proof.test)
+
+## 1. The installer's three steps
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+  changed: 
+PASS  the limits file is root's, 0644
+PASS  it sets the backstop nproc 4096, soft and hard, for UIDs 20000:60000
+PASS  and the soft limit too
+  CGIRLimit cgroups: 1
+PASS  OpenLiteSpeed's CGIRLimit has cgroups 1
+PASS  the LSCache stores folder is root's, mode 0711
+PASS  the installer's steps change nothing the second time
+PASS  OpenLiteSpeed is running
+
+## 2. The broker writes each account's slice limits
+PASS  the broker started with --web-user lswrkr
+  /etc/systemd/system/user-20000.slice.d/50-sifruno-limits.conf:
+    # Written by the Sifruno broker for one hosting account. Do not edit:
+    # the broker rewrites it when the account's plan changes and at its start.
+    [Slice]
+    TasksMax=100
+    MemoryMax=1024M
+    CPUQuota=100%
+    IOReadBandwidthMax=/ 52428800
+    IOWriteBandwidthMax=/ 52428800
+    IOReadIOPSMax=/ 2000
+    IOWriteIOPSMax=/ 2000
+    IOReadBandwidthMax=/home 52428800
+    IOWriteBandwidthMax=/home 52428800
+    IOReadIOPSMax=/home 2000
+    IOWriteIOPSMax=/home 2000
+PASS  A's answer carries the default limits
+PASS  A's drop-in is root's, 0644
+PASS  systemd loaded it: TasksMax 100, MemoryMax 1 GiB, CPUQuota 100%
+
+## 3. A login session lands in the user slice with TasksMax set
+PASS  the sshd PAM stack registers a session with pam_systemd
+PASS  the crond PAM stack registers a session with pam_systemd
+PASS  the runuser-l PAM stack registers a session with pam_systemd
+  0::/user.slice/user-20000.slice/session-c5.scope
+  Max processes             4096                 4096                 processes 
+  Max address space         unlimited            unlimited            bytes     
+PASS  the session runs in user-20000.slice
+PASS  the session's RLIMIT_NPROC is the backstop 4096 (limits.d)
+  pids.max 100, memory.max 1073741824, cpu.max 100000 100000
+PASS  the active slice's pids.max is 100
+
+## 4. A plan change moves the limits, also of the active slice
+PASS  the answer carries the new limits
+PASS  the drop-in says TasksMax=120
+PASS  systemd loaded it: TasksMax 120, MemoryMax 2 GiB, CPUQuota 200%
+  after the change: pids.max 120, memory.max 2147483648, cpu.max 200000 100000
+PASS  daemon-reload applied it to the active slice: pids.max 120
+PASS  and memory.max 2 GiB
+PASS  the active slice's pids.max is 100 again
+  5 tasks: broker refused: invalid native account input
+PASS  limits out of bounds are refused
+
+## 5. A tenant's fork loop stops at the limit
+  children made, and fork's error: 96 Resource temporarily unavailable
+PASS  the loop made fewer than 100 children, not 150
+PASS  fork() failed with EAGAIN
+
+## 6. The site's lsphp and its limits
+  namespace                 2
+  cgroups                   2
+    memHardLimit            1024M
+    procHardLimit           496
+PASS  A's vhost asks for cgroups
+PASS  and renders memHardLimit 1024M, procHardLimit 496
+PASS  A serves PHP
+PASS  B serves PHP
+  lsphp 30965: 0::/user.slice/user-20000.slice/litespeed-exec.scope
+  Max processes             15303                15303                processes 
+  Max address space         unlimited            unlimited            bytes     
+PASS  lsphp runs in user-20000.slice/litespeed-exec.scope (OpenLiteSpeed cgroups)
+  slice: pids.max 100, memory.max 1073741824
+PASS  lsphp's slice holds it to A's plan: pids.max 100
+PASS  and memory.max 1 GiB
+
+## 7. Delete of the active site while a fork loop runs
+  A's processes with the loop running: 98; slice pids.current 100
+PASS  the loop runs, held at or under the limit
+PASS  B still serves while A's loop runs
+PASS  the delete of active A succeeds with its fork loop running (22 s)
+PASS  A's Linux user is gone
+PASS  no process runs as A's UID
+PASS  A's drop-in is gone
+PASS  B still serves
+
+## 8. Tenant code in a WordPress install step stays in the account's slice
+  loop process 32799: 0::/user.slice/user-20001.slice/sifruno-site-20001-0c03ba0dcc1d2092.scope
+PASS  the loop runs in a sifruno-site scope in user-20001.slice
+PASS  the loop runs in a session of its own (setsid), not WP-CLI's
+  sifruno-site-20001-0c03ba0dcc1d2092.scope: pids.current 98, pids.max 100; slice pids.current 100
+  unit: TasksMax 100, RuntimeMaxUSec 10min, KillMode control-group, KillSignal 9
+  WP-CLI 32785: user lmb85035, cwd /home/lmb85035/public_html, CapInh: 0000000000000000  CapPrm: 0000000000000000  CapEff: 0000000000000000  CapBnd: 0000000000000000  CapAmb: 0000000000000000  NoNewPrivs: 1  
+PASS  the unit's task limit is B's plan, 100
+PASS  the loop is held at or under it
+  the broker's own tasks: 9
+PASS  the broker's own cgroup holds few tasks
+  the broker answered a list in 2 s while the loop ran
+PASS  the broker answers while the loop runs
+PASS  WP-CLI's HOME is the broker's empty root-owned folder
+  WP-CLI's supplementary groups: Groups:	 
+PASS  WP-CLI has no supplementary group but the account's own
+PASS  the unit's description is the fixed 'sifruno site step'
+PASS  WP-CLI cannot gain privileges (NoNewPrivs)
+PASS  WP-CLI holds no capability, not even in its bounding set
+  install answer: broker refused: WordPress download step failed:  
+PASS  no loop process of B is left after the steps
+PASS  no sifruno-site unit is left
+PASS  B's site answers again
+  B's cache store before the delete: nobody 2770 /var/lib/sifruno-lscache/sifruno-u67ff0eab1b39a1c2c36076af6fe4728
+PASS  B's cache store is in /var/lib/sifruno-lscache
+PASS  B's Linux user is gone
+PASS  B's cache store is gone
+PASS  OpenLiteSpeed is still running
+
+## 9. Disk limits: io.max of the slice, a tenant's dd, a broker restart
+  /home is xfs    /dev/vdb on disk 252:16, / is xfs    /dev/vda4 on disk 252:0
+    IOReadBandwidthMax=/ 52428800
+    IOWriteBandwidthMax=/ 52428800
+    IOReadIOPSMax=/ 2000
+    IOWriteIOPSMax=/ 2000
+    IOReadBandwidthMax=/home 52428800
+    IOWriteBandwidthMax=/home 52428800
+    IOReadIOPSMax=/home 2000
+    IOWriteIOPSMax=/home 2000
+PASS  C's drop-in limits the disk of /home
+  io.max: 252:0 rbps=52428800 wbps=52428800 riops=2000 wiops=2000
+  io.max: 252:16 rbps=52428800 wbps=52428800 riops=2000 wiops=2000
+PASS  the active slice's io.max holds 50 MiB and 2000 operations a second for the disk of /home
+PASS  and for the disk of /
+  with the defaults: 20 MiB written in 0.402173 s, read in 0.3554 s; 800 writes of 4 KiB in 1.90806 s
+PASS  the answer carries the new disk limits
+  io.max: 252:0 rbps=2097152 wbps=2097152 riops=100 wiops=100
+  io.max: 252:16 rbps=2097152 wbps=2097152 riops=100 wiops=100
+PASS  daemon-reload applied them to the active slice's io.max
+  20 MiB written in 10.0423 s
+PASS  a tenant's dd of 20 MiB is held to 2 MiB a second when it writes
+  20 MiB read in 10.021 s
+PASS  and when it reads
+  20 MiB written through the page cache and synced in 10.4554 s
+PASS  and when it writes through the page cache
+  800 writes of 4 KiB in 7.96356 s
+PASS  800 writes of 4 KiB are held to 100 a second
+  the same 20 MiB written by root, outside the account: 0.19901 s
+PASS  root's own writes are not held
+PASS  a drop-in as an earlier broker wrote it, without a limit on the disk of /home
+PASS  the broker started again
+PASS  its start put the disk limits back into the drop-in
+  io.max: 252:0 rbps=2097152 wbps=2097152 riops=100 wiops=100
+  io.max: 252:16 rbps=2097152 wbps=2097152 riops=100 wiops=100
+PASS  and into the active slice's io.max
+  20 MiB written in 10.0379 s after the broker's restart
+PASS  the tenant's dd is still held after the broker's restart
+  a slice with an IO limit on a memory filesystem: pids.max 77, memory.max 67108864
+PASS  a path without a disk does not stop a slice
+PASS  and does not cost it its other limits
+PASS  C's drop-in is gone
+
+RESULT: all checks passed

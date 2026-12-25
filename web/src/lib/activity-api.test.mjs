@@ -84,3 +84,11 @@ test("a failed read says what, why and what next", async () => {
   });
   assert.equal(called, false);
 });
+
+test("an entry's admin or token is read, and only in its shape", () => {
+  const named = item({ admin: "root", access_key: false, token_id: "0123456789abcdef0123456789abcdef", token_name: "Billing" });
+  assert.deepEqual(api.parseActivityPage({ items: [named], next_cursor: "" }).items[0], named);
+  for (const bad of [{ admin: 1 }, { access_key: "yes" }, { token_id: "x".repeat(129) }, { token_name: "x".repeat(257) }, { token: false, token_prefix: "sfr_abcdef" }]) {
+    assert.equal(api.parseActivityPage({ items: [item(bad)], next_cursor: "" }), undefined, JSON.stringify(bad).slice(0, 60));
+  }
+});

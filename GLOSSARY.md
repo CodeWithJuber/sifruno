@@ -60,6 +60,18 @@ _Avoid_: SSL certificate, TLS certificate (in panel text)
 A MySQL database that belongs to one **Website**.
 _Avoid_: DB, schema
 
+**Database user**:
+The name and password a program uses to reach one **Database** of a **Website**. It is not a sign-in to the **Panel**.
+_Avoid_: DB user, MySQL user
+
+**Suspend**:
+Taking a **Website** offline until it is resumed: visitors see an error page, its PHP, **Cron jobs** and open **SFTP access** stop, and its **Hosting account** cannot sign in. Nothing is deleted, and a **Customer login** keeps working.
+_Avoid_: turn off, disable, pause
+
+**Limits**:
+How many processes, how much memory and CPU, and how much disk speed a **Website** may use at one time, set on its Settings tab; disk space is set separately. The API records them as the Website's plan.
+_Avoid_: package, quota plan
+
 **Cron job**:
 A command a **Website** runs on a repeating schedule.
 _Avoid_: scheduled job, scheduled task
@@ -108,6 +120,10 @@ _Avoid_: archive restore, rollback
 Restoring a **Backup** into a throwaway place, never over the live **Website**, to prove the **Backup** works.
 _Avoid_: restore drill, drill
 
+**Copy of the server's settings**:
+The panel's own records (customers, sign-ins, settings) and its account records, copied to **Backup storage** each night so a new **Server** can be set up from them. It holds no **Website**.
+_Avoid_: server backup, state copy, server snapshot
+
 ## Signing in
 
 **Access key**:
@@ -147,3 +163,7 @@ _Avoid_: dashboard, console
 **Activity**:
 The record of what changed on the **Server**, who changed it and when.
 _Avoid_: trail, change trail, audit log
+
+**Panel helper**:
+What the **Panel** calls, to an **Admin**, the service on the **Server** that makes changes to **Hosting accounts** (`sifruno-broker`). A **Customer** is never told about it.
+_Avoid_: broker, account service (outside Technical details)

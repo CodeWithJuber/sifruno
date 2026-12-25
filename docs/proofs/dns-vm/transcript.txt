@@ -1,0 +1,131 @@
+# DNS hosting with PowerDNS
+# 2026-12-25T08:08:30Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+# account A dna86110 (dna86110.proof.test), account B dnb86110 (shop.dna86110.proof.test), name servers ns1.dna86110.proof.test and ns2.86110.proof.test, panel panel.dna86110.proof.test, address 203.0.113.10
+
+## 1. The installer's --dns steps
+PASS  SELinux is enforcing
+installed: openlitespeed-1.9.6-2.el9.x86_64
+installed: lsphp83-8.3.38-1.el9.x86_64
+installed: mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+installed: podman-5.8.5-6.el9_9.x86_64
+installed: httpd-2.4.62-18.el9_9.1.x86_64
+installed: pdns-5.1.8-1pdns.el9.x86_64
+installed: pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64
+PowerDNS API key file: root 600 /etc/sifruno/pdns-api.key
+PowerDNS answers DNS on port 53, and its API on 127.0.0.1:18053 takes the saved key
+  pdns-5.1.8-1pdns.el9.x86_64 pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64, pid 11718, pdns     system_u:system_r:pdns_t:s0
+PASS  pdns is enabled and active
+PASS  it runs as the pdns user, confined as pdns_t
+  udp 0.0.0.0:53 users:(("pdns_server",pid=11718,fd=5))
+  udp [::]:53 users:(("pdns_server",pid=11718,fd=6))
+  tcp 127.0.0.1:18053 users:(("pdns_server",pid=11718,fd=9))
+  tcp 0.0.0.0:53 users:(("pdns_server",pid=11718,fd=7))
+  tcp [::]:53 users:(("pdns_server",pid=11718,fd=8))
+PASS  DNS listens on port 53 over UDP and TCP
+PASS  the API listens on 127.0.0.1:18053 and nowhere else
+PASS  SELinux knows the port under the type PowerDNS may use
+PASS  the key file is root's, 0600
+PASS  PowerDNS's config is root:pdns, 0640
+PASS  the key itself is not in PowerDNS's config
+PASS  nor in any process's arguments
+PASS  nor in the journal
+PASS  a second run changes nothing
+PASS  and leaves PowerDNS running as it was
+
+## 2. The broker makes a zone, and dig reads it
+PASS  the broker started
+PASS  before a zone is made the server refuses the name (REFUSED)
+PASS  a zone around another account's website is refused: broker refused: native account identity or revision conflict: the zone or one around or inside it is taken
+PASS  a panel name outside the zone is refused: broker refused: invalid native account input
+  zone serial 2026122501; dig answers:
+    dna86110.proof.test.	3600	IN	NS	ns1.dna86110.proof.test.
+    dna86110.proof.test.	3600	IN	NS	ns2.86110.proof.test.
+    dna86110.proof.test.	3600	IN	A	203.0.113.10
+    www.dna86110.proof.test. 3600	IN	A	203.0.113.10
+    ns1.dna86110.proof.test. 3600	IN	A	203.0.113.10
+    panel.dna86110.proof.test. 3600	IN	A	203.0.113.10
+PASS  the two name servers are the ones given
+PASS  the domain and www point at this server's address
+PASS  so do the name server and the panel's name inside the zone
+PASS  the answer is authoritative
+PASS  over TCP too
+PASS  a name that is not there is NXDOMAIN
+PASS  names outside the hosted zones are refused, not looked up
+
+## 3. Records
+PASS  an A record answers
+PASS  with its own TTL
+PASS  the zone's serial moved on (2026122501 to 2026122502)
+PASS  and dig sees that serial
+PASS  an AAAA record answers
+PASS  a CNAME answers
+PASS  two MX values answer
+PASS  TXT values keep their quotes, semicolon and backslash
+PASS  a DKIM key longer than one string answers whole
+PASS  a wildcard answers for a name without its own record
+PASS  a changed set replaces the old one
+PASS  a set with no values is removed
+PASS  and the other set of that name stays
+
+## 4. What the broker refuses
+PASS  a change against an older serial: broker refused: native account identity or revision conflict
+PASS  a CNAME beside other records: broker refused: native account identity or revision conflict: a CNAME shares its name with nothing
+PASS  the SOA record: broker refused: invalid native account input
+PASS  the zone's name servers: broker refused: invalid native account input
+PASS  a name outside the zone: broker refused: invalid native account input
+PASS  a record set larger than one DNS answer should carry: broker refused: invalid native account input: the record set is larger than one DNS answer should carry
+PASS  the zone is unchanged after all of these
+
+## 5. What a customer may change, and what the host keeps
+PASS  a customer adds its own address and text records
+PASS  the domain's address: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  www as a CNAME: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  the name server's address: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  the panel's address: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  a certificate challenge under the panel's name: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  removing the panel's address: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  the panel's names without a customer's change: broker refused: invalid native account input
+PASS  none of these changed the zone
+  the admin points the panel's name at another one with a CNAME:
+PASS  the address the panel's CNAME leads to: broker refused: native account identity or revision conflict: the host keeps this record
+  the admin removes www, for which the wildcard then stands in:
+PASS  www answers from the wildcard
+PASS  a wildcard that answers for www: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  www anywhere but here: broker refused: native account identity or revision conflict: the host keeps this record
+PASS  a customer gives www this server's address, the only one it may
+
+## 6. The zone's name servers, put right
+PASS  the zone names the two new ones
+PASS  its SOA too
+PASS  the new one inside the zone has this server's address
+PASS  mail and text records are as they were
+PASS  the same change again changes and journals nothing
+
+## 7. A website's own processes on loopback
+PASS  the site's user cannot read the key
+  GET /api/v1/servers/localhost/zones without the key: 401
+PASS  /api/v1/servers/localhost/zones gives it nothing
+  GET / without the key: 404
+PASS  / gives it nothing
+  GET /metrics without the key: 404
+PASS  /metrics gives it nothing
+  ; Transfer failed.
+PASS  it cannot copy a whole zone
+
+## 8. Deleting, PowerDNS stopped, and a restart
+PASS  deleting the account while its zone is hosted: broker refused: native account identity or revision conflict: the account's DNS zone is still hosted
+PASS  reading the zone while PowerDNS is stopped: broker refused: native account service unavailable
+PASS  deleting the account while PowerDNS cannot say: broker refused: native account service unavailable: PowerDNS did not say whether the account's zone is hosted
+PASS  the records are there after PowerDNS restarts
+PASS  the broker reads them back the same
+  journal: set, set, set, set, set, set, set, set, set, nameservers
+PASS  after hosting is turned off the server refuses the name
+PASS  with PowerDNS stopped, an account without a zone is said to have none
+PASS  and the account can be deleted
+PASS  its user is gone
+
+## 9. SELinux
+  LMDB's question about its filesystem, denied and harmless: 10
+PASS  no other denial for PowerDNS or the broker during this proof
+
+All checks passed.

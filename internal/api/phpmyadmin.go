@@ -47,10 +47,11 @@ const (
 	phpMyAdminTooManyForSite  = "You already have 3 phpMyAdmin sign-ins open for this website, the most one person may have. Each ends one hour after it was opened: use a phpMyAdmin tab you already have open, or try again later."
 	phpMyAdminTooManyForActor = "You already have 10 phpMyAdmin sign-ins open across your websites, the most one person may have. Each ends one hour after it was opened: use a phpMyAdmin tab you already have open, or try again later."
 	phpMyAdminRecord          = "The panel could not record the phpMyAdmin sign-in, so it made none. Try again; if it keeps failing, ask whoever runs this server to check that the panel's state folder can be written."
+	phpMyAdminRecordAdmin     = "The panel could not record the phpMyAdmin sign-in, so it made none. " + databaseStateStepAdmin
 )
 
 // phpMyAdminSetUpNote is the admin's step, for Technical details.
-var phpMyAdminSetUpNote = errors.New("phpMyAdmin opens on the panel's own HTTPS address, on its own port: run Sifruno's installer (install.sh) with --panel-host to add it")
+var phpMyAdminSetUpNote = errors.New("phpMyAdmin opens on the panel's own HTTPS address, on its own port, and is not set up here. It needs a name for the panel: Settings, Panel address shows the command that gives it one (--panel-host)")
 
 // registerSiteDatabasePhpMyAdmin adds the one click: a temporary database
 // user for this website's databases and a one-time link to phpMyAdmin's
@@ -73,7 +74,7 @@ func registerSiteDatabasePhpMyAdmin(a huma.API, o Options) {
 		}
 		databases, _, err := ownDatabases(ctx, o.Databases, owner)
 		if err != nil {
-			return nil, databaseFailure(err)
+			return nil, databaseFailure(ctx, err)
 		}
 		names := make([]string, 0, len(databases))
 		for _, d := range databases {
@@ -94,11 +95,11 @@ func registerSiteDatabasePhpMyAdmin(a huma.API, o Options) {
 		case errors.Is(err, phpmyadmin.ErrTooMany):
 			return nil, huma.Error429TooManyRequests(phpMyAdminTooMany)
 		case errors.Is(err, phpmyadmin.ErrNotRecorded):
-			return nil, huma.Error500InternalServerError(phpMyAdminRecord, databaseTechnical(err))
+			return nil, huma.Error500InternalServerError(databaseReader(ctx, phpMyAdminRecordAdmin, phpMyAdminRecord), databaseTechnical(err))
 		case errors.Is(err, dbhost.ErrUnavailable):
-			return nil, huma.Error503ServiceUnavailable(databaseServerDown, databaseTechnical(err))
+			return nil, huma.Error503ServiceUnavailable(databaseReader(ctx, databaseServerDownAdmin, databaseServerDown), databaseTechnical(err))
 		case err != nil:
-			return nil, databaseFailureWith("The database server refused to make phpMyAdmin's temporary user. Open Technical details to see why.", err)
+			return nil, databaseFailureWith(ctx, "The database server refused to make phpMyAdmin's temporary user. Open Technical details to see why.", err)
 		}
 		return &siteDatabaseOpenOutput{Body: siteDatabaseOpenBodyOut{URL: o.PhpMyAdmin.SignonURL(host, h), LinkExpiresAt: h.CodeExpires.UTC(), LoginExpiresAt: h.LoginExpires.UTC()}}, nil
 	})

@@ -6,7 +6,9 @@ import { validSession } from "./sites-api";
 // every rule; the checks here mirror it so a form can say what is wrong
 // before anything is sent. The repository password arrives in the answer
 // to a save, or when the admin asks to see it again, until they confirm it
-// is saved; it is never stored, logged or put in an error.
+// is saved; it is never stored, logged or put in an error. The saved
+// password of an old server's backups goes the other way, once, in the
+// request that opens them.
 
 // update: a WordPress update from a website's Overview, which backs the
 // website up first (wordpress-updates-api.ts).
@@ -51,7 +53,18 @@ export interface BackupStorage {
   ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; password_saved: boolean;
   nightly_at: string; timezone: string; last_nightly_started_at?: string | null; last_drill: DrillRecord | null; last_prune: PruneRecord | null;
   websites?: WebsiteLastBackup[]; websites_error?: string; websites_error_technical?: string;
+  // The copies of the server's own settings; a server older than them
+  // sends none.
+  server_copies?: ServerCopies;
 }
+// A copy of the server's own settings (its customers, sign-ins, settings
+// and account records) in the backup storage: the one running, the last
+// that ended, and the last that succeeded.
+export interface ServerCopy {
+  status: "succeeded" | "failed"; started_at: string; finished_at: string; actor: string;
+  snapshot?: string; bytes: number; message: string; step?: string; detail?: string;
+}
+export interface ServerCopies { running_since: string | null; last: ServerCopy | null; last_good: ServerCopy | null }
 export interface BackupStorageSaved extends BackupStorage { initialized: boolean; password?: string }
 export interface RunningJob { kind: JobKind; started_at: string; actor: string }
 export interface JobResult {
@@ -59,6 +72,9 @@ export interface JobResult {
   snapshot?: string; what?: RestoreWhat; message: string; step?: string; detail?: string;
   // For an update: the WordPress version after it, when it could be read.
   version?: string;
+  // For a restore: of a backup of a website that is not on this server, so
+  // it is not in this website's own list.
+  old?: boolean;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
 // snapshots_error is why the backups could not be listed, in plain words
@@ -77,6 +93,15 @@ export interface SiteBackups {
   snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
 export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string }
+
+// Backups in the storage of websites that are not on this server: a lost
+// server's, once its storage is open here, or a website deleted here.
+// domain is missing for backups made before the server wrote the address on
+// them; username is then what tells them apart. websites are the ones here
+// a backup can go into.
+export interface OldWebsite { account_id: string; username: string; domain?: string; snapshots: Snapshot[] }
+export interface OldWebsiteTarget { account_id: string; domain: string; username: string; revision: number }
+export interface OldWebsites { old_websites: OldWebsite[]; websites: OldWebsiteTarget[] }
 
 export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the snapshot list
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
@@ -172,6 +197,13 @@ export function targetBody(form: TargetForm): { body: { host: string; port: numb
   return { body: { host: trimmed.host, port: Number(trimmed.port), user: trimmed.user, path: trimmed.path, known_hosts: trimmed.known_hosts.replace(/\r\n?/g, "\n") } };
 }
 
+// The saved password as the server makes it: 43 letters, digits, - and _.
+export function checkBackupPassword(value: string): string | undefined {
+  if (!value) return "Enter the backup password you saved for that folder.";
+  if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return "That is not a whole backup password. It has 43 letters, digits, - and _, with no spaces.";
+  return undefined;
+}
+
 // A form filled from the saved target, so a change keeps what is there.
 export function formFromTarget(target: BackupTarget | null): TargetForm {
   if (!target) return { host: "", port: "22", user: "", path: "", known_hosts: "" };
@@ -190,6 +222,27 @@ export function restoreBody(site: Pick<SiteBackups, "domain" | "revision">, snap
   const problem = checkConfirmDomain(site.domain, typed);
   if (problem) return { problem };
   return { body: { snapshot: snapshot.id, what, confirm_domain: typed, expected_revision: site.revision } };
+}
+
+// Which website here an old one's backup most likely goes into: the one with
+// its address, which the admin made again.
+export const sameWebsite = (old: OldWebsite, websites: OldWebsiteTarget[]): OldWebsiteTarget | undefined =>
+  old.domain ? websites.find((site) => site.domain === old.domain) : undefined;
+
+export function oldRestoreBody(old: OldWebsite, snapshot: Snapshot, target: OldWebsiteTarget | undefined, typed: string): { body: { old_account_id: string; snapshot: string; account_id: string; confirm_domain: string; expected_revision: number } } | { field: "target" | "confirm"; problem: string } {
+  if (!target) return { field: "target", problem: "Choose the website the backup goes into." };
+  const problem = checkConfirmDomain(target.domain, typed);
+  if (problem) return { field: "confirm", problem };
+  return { body: { old_account_id: old.account_id, snapshot: snapshot.id, account_id: target.account_id, confirm_domain: typed, expected_revision: target.revision } };
+}
+
+// What it changes, and what it leaves to the admin: the address inside a
+// WordPress database is not rewritten.
+export function oldRestoreEffect(old: OldWebsite, snapshot: Snapshot, target: OldWebsiteTarget | undefined): string {
+  const files = "The website's files are replaced by the backup's copies. Files that are not in the backup stay.";
+  const database = snapshot.databases.length ? ` ${snapshot.databases.length === 1 ? "Its database is" : "Its databases are"} replaced by the backup's.` : " The backup holds no database.";
+  const address = target && old.domain && old.domain !== target.domain ? ` If it is a WordPress website, its database keeps the old address, ${old.domain}: change it there afterwards.` : "";
+  return `${files}${database}${address}`;
 }
 
 // What a restore changes, said before the person confirms it.
@@ -257,6 +310,20 @@ export function drillLine(drill: DrillRecord | null, timezone: string): string {
   return `${drill.passed ? "Passed" : "Failed"}, ${formatWhen(drill.checked_at, timezone)}, ${drill.domain || "a website"}.`;
 }
 
+// The copies of the server's own settings as the Backups page says them:
+// the state of the last one, and the last good one's line when the last one
+// failed. A size is what was read, before the storage compresses it.
+export interface ServerCopyWords { tone: "success" | "danger" | "neutral" | "info"; label: string; at?: string; detail: string; next?: string; technical: string }
+export function serverCopyWords(copies: ServerCopies, configured: boolean, timezone: string): ServerCopyWords {
+  const { last, last_good: good, running_since: running } = copies;
+  if (running) return { tone: "info", label: "Copying now", detail: `Started ${formatWhen(running, timezone)}.`, technical: "" };
+  if (!configured) return { tone: "neutral", label: "No copy yet", detail: "Set up backup storage first.", technical: "" };
+  if (!last) return { tone: "neutral", label: "No copy yet", detail: "The next nightly backup makes the first one, or choose Copy now.", technical: "" };
+  if (last.status === "succeeded") return { tone: "success", label: "Copied", at: last.finished_at, detail: `${formatBytes(last.bytes)}. Started by ${actorLabel(last.actor)}.`, technical: resultTechnical(last) };
+  const kept = good ? `The last good copy is from ${formatWhen(good.finished_at, timezone)}, ${formatBytes(good.bytes)}.` : "There is no good copy yet.";
+  return { tone: "danger", label: "Failed", at: last.finished_at, detail: `${last.message} ${kept}`, next: "Put right what stopped it, then choose Copy now.", technical: resultTechnical(last) };
+}
+
 // Technical details of a result: the step and the server's own words, then the
 // backup's id, which only belongs here.
 export function resultTechnical(result: { step?: string; detail?: string; snapshot?: string; subset?: string }): string {
@@ -284,6 +351,24 @@ function parsePrune(v: unknown): PruneRecord | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !date(v.at) || !bool(v.passed) || !count(v.removed) || !text(v.message) || !optionalText(v.step, 32) || !optionalText(v.detail)) return undefined;
   return { at: v.at, passed: v.passed, removed: v.removed, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined };
+}
+
+function parseServerCopy(v: unknown): ServerCopy | null | undefined {
+  if (v === null) return null;
+  if (!object(v) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !count(v.bytes) || !text(v.message)) return undefined;
+  if (!optionalText(v.snapshot, 64) || !optionalText(v.step, 32) || !optionalText(v.detail)) return undefined;
+  return { status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, bytes: v.bytes, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined };
+}
+
+// The copies of the server's own settings: {} for an older server, which
+// sends none; null for an answer not in the agreed form.
+function parseServerCopies(v: ObjectValue): Pick<BackupStorage, "server_copies"> | null {
+  const copies = v.server_copies;
+  if (copies === undefined) return {};
+  if (!object(copies) || !(copies.running_since === null || date(copies.running_since))) return null;
+  const last = parseServerCopy(copies.last), good = parseServerCopy(copies.last_good);
+  if (last === undefined || good === undefined || (good !== null && good.status !== "succeeded")) return null;
+  return { server_copies: { running_since: copies.running_since as string | null, last, last_good: good } };
 }
 
 const lastStatuses: readonly string[] = ["failed", "succeeded", "never"];
@@ -337,8 +422,9 @@ export function parseBackupStorage(v: unknown): BackupStorage | undefined {
   const prune = parsePrune(v.last_prune);
   const websites = parseLastBackups(v);
   const lastNightly = parseLastNightly(v);
-  if (target === undefined || drill === undefined || prune === undefined || websites === null || lastNightly === undefined || !bool(v.password_saved)) return undefined;
-  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites };
+  const copies = parseServerCopies(v);
+  if (target === undefined || drill === undefined || prune === undefined || websites === null || copies === null || lastNightly === undefined || !bool(v.password_saved)) return undefined;
+  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites, ...copies };
 }
 
 // The password shown again: exactly the field, 43 base64url characters.
@@ -362,8 +448,8 @@ function parseRunning(v: unknown): RunningJob | null | undefined {
 function parseResult(v: unknown): JobResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !text(v.kind) || !kinds.includes(v.kind) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !text(v.message)) return undefined;
-  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40)) return undefined;
-  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}) };
+  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old))) return undefined;
+  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}) };
 }
 
 function parseSnapshot(v: unknown): Snapshot | undefined {
@@ -411,10 +497,17 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // server's own words, then the backup's id. host is the screen's words for
 // the customer's host (hostLabel in lib/your-host.ts). A customer cannot
 // back up or restore itself. Even a failed scheduled job says nothing about
-// whether another backup will run.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+// whether another backup will run. A restore that only could not set the
+// database password (step config) is not to be repeated, and an old
+// website's backup is restored again from Server, Backups.
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "old">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
-  const again = result.kind === "restore" ? "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";
+  if (result.kind === "restore" && result.step === "config") return {
+    why: result.message, technical,
+    adminNext: "On the Databases tab, change the password of the database user named in the website's wp-config.php to the one in that file.",
+    customerNext: `Ask ${host} to set the website's database password. The files and databases are back.`,
+  };
+  const again = result.kind === "restore" ? result.old ? "restore the backup again from Server, Backups, Find old websites" : "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
@@ -427,13 +520,36 @@ export function parseStarted(v: unknown): RunningJob | undefined {
   return parseRunning(v.running) ?? undefined;
 }
 
+function parseOldWebsite(v: unknown): OldWebsite | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !text(v.username) || !/^[a-z][a-z0-9_]{2,31}$/.test(v.username) || !optionalText(v.domain, 253) || !Array.isArray(v.snapshots) || v.snapshots.length > 1000) return undefined;
+  const snapshots = (v.snapshots as unknown[]).map(parseSnapshot);
+  if (snapshots.length === 0 || snapshots.some((s) => s === undefined)) return undefined;
+  return { account_id: v.account_id, username: v.username, ...(text(v.domain) && v.domain ? { domain: v.domain } : {}), snapshots: snapshots as Snapshot[] };
+}
+
+function parseOldTarget(v: unknown): OldWebsiteTarget | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !v.domain || v.domain.length > 253 || !text(v.username) || !count(v.revision)) return undefined;
+  return { account_id: v.account_id, domain: v.domain, username: v.username, revision: v.revision };
+}
+
+export function parseOldWebsites(v: unknown): OldWebsites | undefined {
+  if (!object(v) || !Array.isArray(v.old_websites) || !Array.isArray(v.websites) || v.old_websites.length > 20000 || v.websites.length > 5000) return undefined;
+  const old = (v.old_websites as unknown[]).map(parseOldWebsite), websites = (v.websites as unknown[]).map(parseOldTarget);
+  if (old.some((w) => w === undefined) || websites.some((w) => w === undefined)) return undefined;
+  return { old_websites: old as OldWebsite[], websites: websites as OldWebsiteTarget[] };
+}
+
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
   saveStorage: "The backup storage was not saved.",
+  openStorage: "The old backups were not opened.",
+  copyServer: "The copy of the server's settings did not start.",
+  oldWebsites: "The old websites could not be listed.",
+  restoreOld: "The restore did not start.",
   showPassword: "The backup password could not be shown.",
   confirmPassword: "The backup password was not marked as saved.",
   list: "The backups could not be loaded.",
@@ -477,15 +593,19 @@ function serverTechnical(problem: ObjectValue): string {
 // next step only where the server gave none. internal: a name the words
 // leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
-  const read = operation === "storage" || operation === "list" || operation === "exportStatus";
+  const read = operation === "storage" || operation === "list" || operation === "oldWebsites" || operation === "exportStatus";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 404: return { why: detail || "The website or backup was not found.", next: "Go back to Websites and open the website again." };
+    case 404:
+      if (operation === "restoreOld") return { why: detail || "The backup or the website was not found.", next: "Close this, find the old websites again, then choose the backup there." };
+      return { why: detail || "The website or backup was not found.", next: "Go back to Websites and open the website again." };
     case 409:
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
       return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
-    case 422: return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
+    case 422:
+      if (operation === "restoreOld" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
+      return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return {
       why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
@@ -586,6 +706,44 @@ export async function saveBackupStorage(form: TargetForm, options: { signal?: Ab
   const value = parseBackupStorageSaved(await request("saveStorage", storageURL, { method: "POST", body: checked.body, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
   if (!value) throw unexpected("saveStorage", `POST ${storageURL}`);
   return value;
+}
+
+// Opens storage that already holds backups, with the password saved when
+// they were set up. The answer never carries the password, and nothing here
+// keeps it. replace is needed when this server has storage of its own.
+export async function openBackupStorage(form: TargetForm, password: string, replace: boolean, options: { signal?: AbortSignal } = {}): Promise<BackupStorage> {
+  const url = `${storageURL}/open`;
+  const checked = targetBody(form);
+  if ("problem" in checked) throw notSent("openStorage", checked.problem, `the ${checked.field} field failed the panel's checks`);
+  const secret = password.trim(), problem = checkBackupPassword(secret);
+  if (problem) throw notSent("openStorage", problem, "the password failed the panel's checks");
+  const csrf = await csrfToken("openStorage", options.signal);
+  const value = parseBackupStorage(await request("openStorage", url, { method: "POST", body: { ...checked.body, password: secret, replace }, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("openStorage", `POST ${url}`);
+  return value;
+}
+
+// Starts a copy of the server's own settings. Answers the page's settings,
+// with the copy running.
+export async function startServerCopy(options: { signal?: AbortSignal } = {}): Promise<BackupStorage> {
+  const url = `${storageURL}/server-copy`;
+  const csrf = await csrfToken("copyServer", options.signal);
+  const value = parseBackupStorage(await request("copyServer", url, { method: "POST", body: {}, csrf, timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("copyServer", `POST ${url}`);
+  return value;
+}
+
+export async function getOldWebsites(options: { signal?: AbortSignal } = {}): Promise<OldWebsites> {
+  const url = `${storageURL}/old-websites`;
+  const value = parseOldWebsites(await request("oldWebsites", url, { timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("oldWebsites", `GET ${url}`);
+  return value;
+}
+
+export async function startOldRestore(old: OldWebsite, snapshot: Snapshot, target: OldWebsiteTarget | undefined, typed: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
+  const checked = oldRestoreBody(old, snapshot, target, typed);
+  if ("problem" in checked) throw notSent("restoreOld", checked.problem, "the restore form failed the panel's checks");
+  return start("restoreOld", `${storageURL}/old-websites/restore`, checked.body, options.signal);
 }
 
 // The password again, until the admin confirms it is saved. A POST, so the
@@ -745,7 +903,10 @@ export function exportHolds(e: Pick<SiteExport, "has_certificate">, includeKey: 
   ];
 }
 export const exportLeaves = [
-  "Email accounts and mail, and the DNS zone: Sifruno does not host them, so manage them where they are now.",
+  "Email accounts and mail: Sifruno does not host them, so manage them where they are now.",
+  // The zone is PowerDNS's (internal/hostaccounts/dns.go), outside the
+  // website's backups; its page is DnsZoneSection on Domains and SSL.
+  "The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL tab, under DNS zone; if not, they are with the domain's DNS provider.",
   "Its SSH keys, backups and logs on this server.",
 ];
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -526,6 +527,35 @@ func TestCustomerUsernamesAndWebsitesAreChecked(t *testing.T) {
 	if w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": []string{siteB}}), adminCookie, csrf); w.Code != 200 {
 		t.Fatalf("set websites: %d", w.Code)
 	}
+	// Alice's own website is gone from this server, as every website of a
+	// login brought back from a lost server is: giving her another one drops
+	// it, and one she did not have is still refused.
+	m.CheckWebsitesWith(func(_ context.Context, ids []string) ([]string, error) {
+		return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == siteA }), nil
+	})
+	gone := strings.Repeat("9", 32)
+	for _, tc := range []struct {
+		websites []string
+		problem  string
+	}{{[]string{siteA, siteB, gone}, "unknown_website"}, {[]string{siteB}, "invalid_websites"}, {[]string{siteA, siteB}, ""}} {
+		w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": tc.websites}), adminCookie, csrf)
+		if tc.problem == "" {
+			if got := decodeBody[CustomerLogin](t, w.Body.Bytes()); w.Code != 200 || !slices.Equal(got.Websites, []string{siteA}) {
+				t.Fatalf("a website in place of a lost one: %d %s", w.Code, w.Body.String())
+			}
+			continue
+		}
+		if w.Code != 422 || problemCode(t, w.Body.Bytes()) != tc.problem {
+			t.Fatalf("%v: %d %s", tc.websites, w.Code, w.Body.String())
+		}
+		if c, _ := m.customers.Load().find("alice"); !slices.Equal(m.customers.Load().Customers[c].Websites, []string{siteB}) {
+			t.Fatal("a refused change altered the websites")
+		}
+	}
+	m.CheckWebsitesWith(nil)
+	if w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": []string{siteB}}), adminCookie, csrf); w.Code != 200 {
+		t.Fatalf("set websites back: %d", w.Code)
+	}
 	m.CheckWebsitesWith(func(context.Context, []string) ([]string, error) { return nil, errors.New("broker down") })
 	if w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": []string{siteA}}), adminCookie, csrf); w.Code != 503 {
 		t.Fatalf("broker down: %d", w.Code)
@@ -895,5 +925,26 @@ func TestAnAdminChangesACustomersNameAndEmail(t *testing.T) {
 		if strings.Contains(w.Body.String(), "Alice Baker") || strings.Contains(w.Body.String(), "bakery.example.com") {
 			t.Fatalf("a customer's answer holds the admin's record: %s", w.Body.String())
 		}
+	}
+}
+
+// A customer's sign-in that cannot be saved says who to tell, in words
+// for a customer.
+func TestCustomerSignInNotRecordedSaysToTellTheHost(t *testing.T) {
+	m, h, clock, cookie, csrf := customerFixture(t)
+	link := createLogin(t, h, cookie, csrf, "alice", strings.Repeat("a", 32))
+	secret, _, _ := setUpCustomer(t, h, linkToken(t, link.SetupLink), clock.now)
+	// A folder where the customers' file goes: saving fails, even as root.
+	path := filepath.Join(m.dir, customersFile)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	w := customerSignIn(h, "alice", customerPassword, codeAt(t, secret, clock.now))
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "if it keeps failing, tell your host.") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }

@@ -69,7 +69,13 @@ type Account struct {
 	// is none. It always equals the record's TLS, so the account list shows
 	// it and the journal's before and after rows record it.
 	Certificate CertificateState `json:"certificate,omitzero"`
-	// Limits are the account's process, memory and CPU limits; the stored
+	// TemporaryHTTPS says the live site has no certificate and answers
+	// https with the server's own self-signed one, which browsers warn
+	// about (temporary_https.go). Like Web, only the account list fills it
+	// in, from the record; the stored account and the journal's rows never
+	// carry it.
+	TemporaryHTTPS bool `json:"temporary_https,omitempty"`
+	// Limits are the account's process, memory, CPU and disk limits; the stored
 	// account and the journal's rows carry them, so every plan change that
 	// sets them is recorded. An account made before limits were recorded has
 	// none stored and runs with DefaultLimits; the account list shows the
@@ -117,7 +123,8 @@ type StateInput struct {
 }
 type PlanInput struct {
 	Plan string `json:"plan"`
-	// Limits, when given, replace the account's limits; left out, they stay.
+	// Limits, when given, replace the account's limits; left out, they stay,
+	// as does each disk limit left out of them.
 	Limits           AccountLimits `json:"limits,omitzero"`
 	ExpectedRevision uint64        `json:"expected_revision"`
 	Reason           string        `json:"reason"`
@@ -132,8 +139,8 @@ type Service interface {
 	Create(context.Context, CreateInput, string) (Account, error)
 	SetState(context.Context, string, StateInput, string) (Account, error)
 	// SetPlan updates the plan name and, when given, the account's process,
-	// memory and CPU limits, which the broker applies to the account's user
-	// slice and its site's PHP (README, Resource limits).
+	// memory, CPU and disk limits, which the broker applies to the account's
+	// user slice and its site's PHP (README, Resource limits).
 	SetPlan(context.Context, string, PlanInput, string) (Account, error)
 	// Delete permanently removes the managed identity after ownership
 	// verification. There is no undo; the operation is journaled.
@@ -153,6 +160,13 @@ var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sy
 func validText(s string, max int) bool {
 	return s != "" && strings.TrimSpace(s) == s && len(s) <= max && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
+
+// webServerNames are the accounts OpenLiteSpeed's package makes, lswrkr from
+// 1.9.6. No new account takes one: a package installed later would run the
+// web server as that customer. They are not in deniedNames, which every
+// stored record is checked against.
+var webServerNames = map[string]bool{"lsadm": true, "lswrkr": true}
+
 func validUsername(s string) bool { return usernamePattern.MatchString(s) && !deniedNames[s] }
 func validDomain(s string) bool {
 	if s == "" || len(s) > 253 || s != strings.ToLower(s) || net.ParseIP(s) != nil {
@@ -176,13 +190,13 @@ func validDomain(s string) bool {
 }
 func validCreate(in CreateInput, actor string) bool {
 	validPlan := in.Plan == "" || validText(in.Plan, 64)
-	return validUsername(in.Username) && validDomain(in.Domain) && validPlan && validText(in.Reason, 500) && validText(actor, 120)
+	return validUsername(in.Username) && !webServerNames[in.Username] && validDomain(in.Domain) && validPlan && validText(in.Reason, 500) && validText(actor, 120)
 }
 func validState(in StateInput, actor string) bool {
 	return (in.State == "active" || in.State == "suspended") && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)
 }
 func validPlan(in PlanInput, actor string) bool {
-	return validText(in.Plan, 64) && (!in.Limits.given() || validLimits(in.Limits)) && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)
+	return validText(in.Plan, 64) && (!in.Limits.given() || validGivenLimits(in.Limits)) && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)
 }
 func validDelete(in DeleteInput, actor string) bool {
 	return in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)

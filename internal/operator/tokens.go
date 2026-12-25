@@ -353,7 +353,7 @@ func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (Princi
 			WriteError(w, 403, "token_scope", "This API token cannot use this part of the panel API: its access is "+scopeWords[token.scope()]+". If the program needs more, create a token with other access under Security › API tokens: Full admin access, or Websites and client sign-in.")
 			return Principal{}, false
 		}
-		return Principal{Actor: "local-operator", TokenID: token.ID}, true
+		return Principal{Actor: "local-operator", TokenID: token.ID, TokenName: token.Name}, true
 	}
 	global, peer := m.bearerLimiters(r)
 	if (peer != nil && peer.Tokens() < 1) || global.Tokens() < 1 {

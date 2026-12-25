@@ -51,8 +51,8 @@ func (s *accountSpy) SetPlan(_ context.Context, _ string, in hostaccounts.PlanIn
 }
 
 // An admin changes a plan, with or without its limits: the limits are an
-// object of exactly the three keys, once each, as whole numbers; anything
-// else is refused before the broker is asked.
+// object of the three keys and, if given, the two disk limits, once each, as
+// whole numbers; anything else is refused before the broker is asked.
 func TestAccountPlanAndLimits(t *testing.T) {
 	f := websiteFixture(t)
 	s := &accountSpy{}
@@ -64,6 +64,11 @@ func TestAccountPlanAndLimits(t *testing.T) {
 	want := hostaccounts.PlanInput{Plan: "gold", Limits: hostaccounts.AccountLimits{Processes: 200, MemoryMiB: 2048, CPUPercent: 150}, ExpectedRevision: 3, Reason: "Upgrade"}
 	if w.Code != 200 || s.planned != want || s.actor == "" {
 		t.Fatalf("plan with limits: %d %s %+v", w.Code, w.Body.String(), s.planned)
+	}
+	w = websiteRequest(f.handler, "POST", path, `{"plan":"gold","limits":{"processes":200,"memory_mib":2048,"cpu_percent":150,"io_mib_per_second":80,"iops":4000},"expected_revision":3,"reason":"Upgrade"}`, cookie, csrf)
+	want.Limits.IOMiBPerSecond, want.Limits.IOPS = 80, 4000
+	if w.Code != 200 || s.planned != want {
+		t.Fatalf("plan with disk limits: %d %s %+v", w.Code, w.Body.String(), s.planned)
 	}
 	w = websiteRequest(f.handler, "POST", path, `{"plan":"silver","expected_revision":4,"reason":"Plan only"}`, cookie, csrf)
 	if w.Code != 200 || s.planned != (hostaccounts.PlanInput{Plan: "silver", ExpectedRevision: 4, Reason: "Plan only"}) {
@@ -81,6 +86,14 @@ func TestAccountPlanAndLimits(t *testing.T) {
 		`{"processes":"200","memory_mib":2048,"cpu_percent":150}`,
 		`{"processes":null,"memory_mib":2048,"cpu_percent":150}`,
 		`{"processes":-200,"memory_mib":2048,"cpu_percent":150}`,
+		`{"processes":200,"memory_mib":2048,"cpu_percent":150,"io_mib_per_second":0}`,
+		`{"processes":200,"memory_mib":2048,"cpu_percent":150,"iops":0}`,
+		`{"processes":200,"memory_mib":2048,"cpu_percent":150,"iops":null}`,
+		`{"processes":200,"memory_mib":2048,"cpu_percent":150,"iops":-1}`,
+		`{"processes":200,"memory_mib":2048,"cpu_percent":150,"iops":2000,"iops":1}`,
+		`{"processes":200,"memory_mib":2048,"cpu_percent":150,"IOPS":4000}`,
+		`{"io_mib_per_second":80,"iops":4000}`,
+		`{"processes":200,"memory_mib":2048,"iops":4000}`,
 		`[200,2048,150]`,
 		`null`,
 	} {

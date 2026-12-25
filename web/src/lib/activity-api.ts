@@ -34,10 +34,12 @@ const variantShape = /^[a-z0-9-]{0,32}$/;
 const count = (v: unknown, min: number): v is number => Number.isSafeInteger(v) && (v as number) >= min;
 
 function parseEntry(v: unknown): ActivityEntry | undefined {
-  if (!object(v) || !keysWithin(v, ["id", "at", "actor", "token", "operation", "method", "route", "ids", "variant", "status", "count", "since", "skipped"])) return undefined;
+  if (!object(v) || !keysWithin(v, ["id", "at", "actor", "token", "admin", "access_key", "token_id", "token_name", "operation", "method", "route", "ids", "variant", "status", "count", "since", "skipped"])) return undefined;
   if (typeof v.variant !== "string" || !variantShape.test(v.variant) || !count(v.count, 1) || !text(v.since, 64) || !count(v.skipped, 0)) return undefined;
   if (!Number.isSafeInteger(v.id) || (v.id as number) < 1 || !text(v.at, 64) || !text(v.actor, 200) || typeof v.token !== "boolean") return undefined;
   if (!text(v.operation, 200) || !text(v.method, 10) || !text(v.route, 300) || !Number.isSafeInteger(v.status) || (v.status as number) < 100 || (v.status as number) > 999) return undefined;
+  const word = (value: unknown, max: number): value is string | undefined => value === undefined || (typeof value === "string" && value.length <= max);
+  if (!word(v.admin, 128) || !word(v.token_id, 128) || !word(v.token_name, 256) || (v.access_key !== undefined && typeof v.access_key !== "boolean")) return undefined;
   if (!object(v.ids) || Object.keys(v.ids).length > 8) return undefined;
   const ids: Record<string, string> = {};
   for (const [key, value] of Object.entries(v.ids)) {
@@ -45,7 +47,10 @@ function parseEntry(v: unknown): ActivityEntry | undefined {
     ids[key] = value;
   }
   return {
-    id: v.id as number, at: v.at, actor: v.actor, token: v.token, operation: v.operation, method: v.method, route: v.route, ids,
+    id: v.id as number, at: v.at, actor: v.actor, token: v.token,
+    ...v.admin === undefined ? {} : { admin: v.admin }, ...typeof v.access_key === "boolean" ? { access_key: v.access_key } : {},
+    ...v.token_id === undefined ? {} : { token_id: v.token_id }, ...v.token_name === undefined ? {} : { token_name: v.token_name },
+    operation: v.operation, method: v.method, route: v.route, ids,
     variant: v.variant, status: v.status as number, count: v.count, since: v.since, skipped: v.skipped,
   };
 }

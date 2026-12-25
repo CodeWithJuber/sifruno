@@ -265,8 +265,12 @@ func (s *store) migrateCertificate(ctx context.Context, id string, in MigrateCer
 	}
 	defer clear(bundle.keyPEM)
 	fits := func(_ []string, primary string, now time.Time) error { return bundle.fitsCopy(primary, now) }
+	// An old server that answers slowly uses up this request's time, which
+	// is much shorter than the copy's own limit: the install gets its own.
+	install, installed := webContext(ctx)
+	defer installed()
 	s.mu.Lock()
-	res, err := s.installCertificate(ctx, id, in.ExpectedRevision, bundle, fits, actor, in.Reason)
+	res, err := s.installCertificate(install, id, in.ExpectedRevision, bundle, fits, actor, in.Reason)
 	s.mu.Unlock()
 	if err != nil {
 		return MigrateCertificateResult{}, err

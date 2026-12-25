@@ -328,6 +328,9 @@ func TestExportUsersAreTheAccountsOwn(t *testing.T) {
 			t.Errorf("%q: accepted", bad)
 		}
 	}
+	if !strings.HasPrefix(createDumpUserSQL("my_site_wp", "sifruno_rst_0123456789abcdef", "pw"), "CREATE USER 'sifruno_rst_0123456789abcdef'@'localhost' IDENTIFIED BY 'pw' WITH MAX_USER_CONNECTIONS 5;\n") {
+		t.Fatal("the dump user needs a connection limit")
+	}
 	if !strings.Contains(createDumpUserSQL("my_site_wp", "sifruno_rst_0123456789abcdef", "pw"), "GRANT SELECT, LOCK TABLES ON `my\\_site\\_wp`.* TO 'sifruno_rst_0123456789abcdef'@'localhost'") {
 		t.Fatal("the dump user may only read its one database")
 	}

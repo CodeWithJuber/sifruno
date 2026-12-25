@@ -12,7 +12,7 @@ import { dateLabel } from "@/lib/api";
 import type { Resource } from "@/lib/api";
 import {
   ACCOUNT_RECOVERY_REQUIRED, AccountsApiError, createAccount, getAccounts, getAccountsCapability, getAccountsSession,
-  loginAccountsSession, setAccountState, validAccountDomain, validAccountReason, getAccountsWebPreview,
+  hasNoWebsite, loginAccountsSession, setAccountState, validAccountDomain, validAccountReason, getAccountsWebPreview,
 } from "@/lib/accounts-api";
 import type { Account, AccountsCapability, AccountsSession } from "@/lib/accounts-api";
 import { AccountsWebPreviewError, PreviewRequestGate } from "@/lib/accounts-web-preview";
@@ -402,7 +402,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
               {filtered.map((account) => <li key={account.id}>
                 <button type="button" className="flex w-full min-w-0 items-start gap-3 rounded-lg border-s-2 border-transparent px-3 py-3 text-start text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent aria-[current=true]:border-primary aria-[current=true]:bg-secondary pointer-coarse:min-h-12" aria-current={selectedId === account.id ? "true" : undefined} disabled={Boolean(busy)} onClick={() => setSelectedId(account.id)}>
                   <UserRound className="translate-y-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="flex min-w-0 flex-1 flex-col gap-1"><span className="font-medium wrap-anywhere" translate="no">{account.username}</span><span className="text-xs text-muted-foreground wrap-anywhere" translate="no">{account.domain}</span><span className="text-xs text-muted-foreground">UID {account.uid} · GID {account.gid}</span></span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1"><span className="font-medium wrap-anywhere" translate="no">{account.username}</span><span className="text-xs text-muted-foreground wrap-anywhere" translate="no">{account.domain}</span><span className="text-xs text-muted-foreground">UID {account.uid} · GID {account.gid}</span>{hasNoWebsite(account) && <span className="text-xs font-medium text-muted-foreground" data-testid="account-not-website">Not a website</span>}</span>
                   <Badge variant={stateTone[account.state]} className="shrink-0 capitalize">{stateLabel(account.state)}</Badge>
                 </button>
               </li>)}
@@ -415,6 +415,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
                 <span className="text-xs text-muted-foreground">Hosting account{!hasFreshList && " · refresh the list"}</span>
                 <h2 id="account-detail-heading" className="mt-1 wrap-anywhere" translate="no">{selected.username}</h2>
                 <div className="mt-1 text-sm text-muted-foreground wrap-anywhere" translate="no">{selected.domain}</div>
+                {hasNoWebsite(selected) && <div className="mt-1 text-sm font-medium text-muted-foreground" data-testid="account-detail-not-website">Not a website</div>}
               </div>
               <Badge variant={stateTone[selected.state]} className="capitalize">{stateLabel(selected.state)}</Badge>
             </div>

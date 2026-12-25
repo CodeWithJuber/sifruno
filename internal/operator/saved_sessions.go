@@ -143,7 +143,10 @@ func (m *Manager) loadSavedSessions(key [32]byte) (string, []byte) {
 		a := activeSession{expires: s.Expires, managementID: s.ManagementID, created: s.Created, username: s.Username, kept: s.Kept, customer: s.Customer, viewAs: s.ViewAs}
 		csrf, _ := base64.RawStdEncoding.DecodeString(s.CSRFHash) // checked by valid
 		copy(a.csrf[:], csrf)
-		_, admin := m.admins.find(s.Username)
+		// An admin whose sign-in was reset has no sessions, even if the
+		// panel stopped before the file without them was written.
+		i, admin := m.admins.find(s.Username)
+		admin = admin && m.admins.Admins[i].ready()
 		_, customer := logins.find(s.Username)
 		if (s.Customer && !customer) || (!s.Customer && !admin) {
 			continue

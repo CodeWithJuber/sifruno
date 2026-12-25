@@ -255,6 +255,8 @@ test("an alias without coverage distinguishes pending from a DNS problem without
   assert.deepEqual(view.aliasFact("pending"), { tone: "neutral", text: "No certificate yet" });
   assert.deepEqual(view.aliasFact("waiting_for_dns"), { tone: "attention", text: "Check DNS" });
   assert.equal(view.aliasFact("off").text, "http only");
+  // With a temporary certificate the alias answers https too.
+  assert.equal(view.aliasFact("off", true).text, "No certificate");
 });
 
 test("only the checklist lines that need the person are kept", () => {

@@ -108,13 +108,13 @@ func challengeHosts(hosts []string, sites []site) []string {
 // renderServer writes the server-level fragment: one virtualhost block per
 // site, the challenge-only vhost for the panel's names when there are any,
 // then the listeners with their map lines. A secure listener is left out
-// while no site has its own certificate, because it would map no site; it
-// never maps the panel's names.
+// while no site has its own certificate or asks for the listener's, because
+// it would map no site; it never maps the panel's names.
 func renderServer(listeners []Listener, sites []site, challenge []string, challengeUser, challengeGroup string) []byte {
-	anyCertificate := false
+	anySecured := false
 	for _, v := range sites {
-		if v.TLS.CertFile != "" {
-			anyCertificate = true
+		if secured(v) {
+			anySecured = true
 			break
 		}
 	}
@@ -157,7 +157,7 @@ func renderServer(listeners []Listener, sites []site, challenge []string, challe
 		b.WriteString("}\n")
 	}
 	for _, l := range listeners {
-		if l.Secure && !anyCertificate {
+		if l.Secure && !anySecured {
 			continue
 		}
 		addr, _ := listenerAddress(l) // validated by normalize
@@ -172,7 +172,7 @@ func renderServer(listeners []Listener, sites []site, challenge []string, challe
 			kv(&b, "secure", "0")
 		}
 		for _, v := range sites {
-			if l.Secure && v.TLS.CertFile == "" {
+			if l.Secure && !secured(v) {
 				continue
 			}
 			domains := v.Domains

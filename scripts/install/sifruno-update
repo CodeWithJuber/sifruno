@@ -91,6 +91,8 @@ read_options() {
         [ "$value" = yes ] || { echo "sifruno-update: dns=$value in $OPTIONS; only dns=yes is written."; exit 1; }
         INSTALL_OPTIONS+=(--dns)
         ;;
+      dns_ns1) INSTALL_OPTIONS+=(--dns-ns1 "$value") ;;
+      dns_ns2) INSTALL_OPTIONS+=(--dns-ns2 "$value") ;;
       *)
         echo "sifruno-update: $OPTIONS names an option it does not know: $key"
         exit 1

@@ -442,7 +442,7 @@ func TestViewAsIsAttributedToTheAdmin(t *testing.T) {
 // The admin's Customers page checks the websites it gives against the
 // account service.
 func TestCustomerWebsitesMustExist(t *testing.T) {
-	f, _, _, site, _ := domainsFixture(t)
+	f, broker, _, site, other := domainsFixture(t)
 	adminCookie, adminCSRF := websiteSignIn(t, f)
 	w := websiteRequest(f.handler, "POST", "/api/v1/session/customers", map[string]any{"username": "alice", "websites": []string{site.AccountID, strings.Repeat("d", 32)}}, adminCookie, adminCSRF)
 	if w.Code != 422 || problem(w) != "unknown_website" {
@@ -455,6 +455,16 @@ func TestCustomerWebsitesMustExist(t *testing.T) {
 		t.Fatalf("API token on customer logins: %d", w.Code)
 	}
 
+	// On a rebuilt server alice still has the lost server's website. The
+	// panel sends it back with the one she gets in its place.
+	broker.mu.Lock()
+	broker.accounts = broker.accounts[1:]
+	broker.mu.Unlock()
+	w = websiteRequest(f.handler, "POST", "/api/v1/session/customers/alice/websites", map[string]any{"websites": []string{site.AccountID, other.AccountID}}, adminCookie, adminCSRF)
+	var got operator.CustomerLogin
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !slices.Equal(got.Websites, []string{other.AccountID}) {
+		t.Fatalf("a website in place of a lost one: %d %s", w.Code, w.Body.String())
+	}
 }
 
 // A customer reaches the session list and its sign-outs through the panel's

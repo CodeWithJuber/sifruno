@@ -326,6 +326,16 @@ func TestRootOnlyWebAccessFollowsNoLink(t *testing.T) {
 		}
 	}
 
+	// The web server's user changed (OpenLiteSpeed's workerUser): the new
+	// user takes the old one's place, so the old one reads nothing more.
+	changed := &linuxSystem{opts: n.opts, webUID: 54323}
+	if e := changed.GrantWebAccess(t.Context(), r); e != nil {
+		t.Fatalf("grant for another web user: %v", e)
+	}
+	if !bytes.Equal(acl(home), webACL(54323, 1)) || !bytes.Equal(acl(public), webACL(54323, 5)) {
+		t.Fatal("the new web user did not take the old one's place")
+	}
+
 	// The tenant moves public_html away and puts a link to a root directory
 	// in its place.
 	if os.Rename(public, filepath.Join(home, "public_old")) != nil || os.Symlink(target, public) != nil {
@@ -537,5 +547,65 @@ func TestRootOnlySuspendedDir(t *testing.T) {
 	}
 	if ensureEmptyRootDir(dir) == nil {
 		t.Fatal("a directory anyone can write was accepted")
+	}
+}
+
+// A site's realm files follow the web server's user as its folders do, and
+// nothing but root's own regular files is touched.
+func TestRootOnlyRealmFilesFollowTheWebUser(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root: writes ACLs that name other users")
+	}
+	base := t.TempDir()
+	root, e := openRootDir(base)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer root.Close()
+	const site, was, now = "u" + "0123456789abcdef0123456789abcde", 65534, 54323
+	if e := grantRealms(root, site, now); e != nil {
+		t.Fatalf("a site without realm files: %v", e)
+	}
+	path := filepath.Join(base, site)
+	if os.Mkdir(path, 0750) != nil || os.Chmod(path, 0750) != nil {
+		t.Fatal("fixture")
+	}
+	dir, e := openDirectoryAt(int(root.Fd()), site)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer dir.Close()
+	const name = "realm1.htpasswd"
+	if e := writeRealmFile(dir, name, []byte("user:hash\n"), was); e != nil {
+		t.Fatal(e)
+	}
+	acl := func(p string) []byte {
+		buf := make([]byte, 256)
+		size, e := unix.Getxattr(p, aclXattr, buf)
+		if e != nil {
+			return nil
+		}
+		return buf[:size]
+	}
+	file := filepath.Join(path, name)
+	if !bytes.Equal(acl(file), realmFileACL(was)) {
+		t.Fatal("fixture: the file's ACL")
+	}
+	if e := grantRealms(root, site, now); e != nil {
+		t.Fatal(e)
+	}
+	if !bytes.Equal(acl(file), realmFileACL(now)) || !bytes.Equal(acl(path), webACL(now, 5)) {
+		t.Fatal("the realm files did not follow the web server's user")
+	}
+	// The same bytes written again for another user get that user's entry.
+	if e := writeRealmFile(dir, name, []byte("user:hash\n"), was); e != nil || !bytes.Equal(acl(file), realmFileACL(was)) {
+		t.Fatalf("an unchanged file kept the other user's entry: %v", e)
+	}
+	target := filepath.Join(base, "target")
+	if os.WriteFile(target, []byte("x"), 0600) != nil || os.Symlink(target, filepath.Join(path, "realm2.htpasswd")) != nil {
+		t.Fatal("fixture")
+	}
+	if e := grantRealms(root, site, now); e == nil || acl(target) != nil {
+		t.Fatal("a link in the site's directory was followed")
 	}
 }

@@ -200,6 +200,67 @@ test("saving the target sends the CSRF token and the exact body, and returns the
   assert.deepEqual(calls[0].body, { host: "backup.example.test", port: 2222, user: "sifbackup", path: "/srv/backups/web1", known_hosts: hostKey });
 });
 
+const savedPassword = "Ab3_-".repeat(8) + "xyz";
+const form = { host: " backup.example.test ", port: "22", user: "sifbackup", path: "/srv/backups/web1", known_hosts: hostKey };
+
+test("old backups open with the saved password, which goes out once and is in no error", async () => {
+  const { calls, mock } = server(() => json(storage({ password_saved: true })));
+  await withFetch(mock, async () => {
+    const opened = await api.openBackupStorage(form, ` ${savedPassword}\n`, true);
+    assert.equal(opened.configured, true);
+    assert.deepEqual(calls, [{ url: "/api/v1/websites/backup-storage/open", method: "POST", headers: calls[0].headers, body: { host: "backup.example.test", port: 22, user: "sifbackup", path: "/srv/backups/web1", known_hosts: hostKey, password: savedPassword, replace: true } }]);
+    assert.equal(calls[0].headers["X-CSRF-Token"], session.csrf_token);
+    for (const bad of ["", savedPassword.slice(1), `${savedPassword}x`, savedPassword.replace("_", " ")]) {
+      await assert.rejects(api.openBackupStorage(form, bad, false), (error) => error.status === 422 && !JSON.stringify([error.message, error.why, error.next, error.technical]).includes(bad || savedPassword));
+    }
+    assert.equal(calls.length, 1);
+  });
+  const refused = server(() => problem(422, "The password you gave does not open the backups in that folder, so nothing changed.", [{ message: "step: password" }]));
+  await withFetch(refused.mock, async () => {
+    await assert.rejects(api.openBackupStorage(form, savedPassword, false), (error) => error.message === "The old backups were not opened." && error.why.includes("does not open") && error.technical.includes("step: password") && !error.technical.includes(savedPassword));
+  });
+});
+
+const oldId = "9".repeat(32);
+const oldWebsite = (extra = {}) => ({ account_id: oldId, username: "olduser", domain: "old.example.test", snapshots: [snapshot()], ...extra });
+const oldTarget = (extra = {}) => ({ account_id: accountId, domain: "old.example.test", username: "newuser", revision: 4, ...extra });
+
+test("old websites are read strictly, and one without its address keeps its user name", async () => {
+  const { calls, mock } = server(() => json({ $schema: "x", old_websites: [oldWebsite(), { account_id: accountId, username: "plain", snapshots: [snapshot()] }], websites: [oldTarget()] }));
+  await withFetch(mock, async () => {
+    const got = await api.getOldWebsites();
+    assert.equal(calls[0].url, "/api/v1/websites/backup-storage/old-websites");
+    assert.equal(got.old_websites[0].domain, "old.example.test");
+    assert.equal("domain" in got.old_websites[1], false);
+    assert.deepEqual(got.websites, [oldTarget()]);
+  });
+  for (const bad of [undefined, {}, { old_websites: null, websites: [] }, { old_websites: [oldWebsite({ snapshots: [] })], websites: [] }, { old_websites: [oldWebsite({ username: "../x" })], websites: [] }, { old_websites: [], websites: [oldTarget({ revision: "4" })] }]) assert.equal(api.parseOldWebsites(bad), undefined, JSON.stringify(bad));
+});
+
+test("an old website goes into the one here with its address, once that address is typed", async () => {
+  const old = oldWebsite(), other = oldTarget({ account_id: "8".repeat(32), domain: "other.example.test" });
+  assert.equal(api.sameWebsite(old, [other, oldTarget()]).account_id, accountId);
+  assert.equal(api.sameWebsite(old, [other]), undefined);
+  assert.equal(api.sameWebsite(oldWebsite({ domain: undefined }), [oldTarget({ domain: "" })]), undefined);
+  assert.equal(api.oldRestoreBody(old, snapshot(), undefined, "").field, "target");
+  assert.equal(api.oldRestoreBody(old, snapshot(), other, "old.example.test").field, "confirm");
+  assert.match(api.oldRestoreEffect(old, snapshot(), other), /keeps the old address, old\.example\.test/);
+  assert.doesNotMatch(api.oldRestoreEffect(old, snapshot(), oldTarget()), /old address/);
+  assert.match(api.oldRestoreEffect(old, snapshot(snapshotId, { databases: [] }), oldTarget()), /holds no database/);
+  const { calls, mock } = server(() => json({ running: { kind: "restore", started_at: "2026-11-24T08:00:00Z", actor: "local-operator" } }, 202));
+  await withFetch(mock, async () => {
+    assert.equal((await api.startOldRestore(old, snapshot(), oldTarget(), "old.example.test")).kind, "restore");
+    assert.equal(calls[0].url, "/api/v1/websites/backup-storage/old-websites/restore");
+    assert.deepEqual(calls[0].body, { old_account_id: oldId, snapshot: snapshotId, account_id: accountId, confirm_domain: "old.example.test", expected_revision: 4 });
+    await assert.rejects(api.startOldRestore(old, snapshot(), oldTarget(), "old.example"), (error) => error.status === 422);
+    assert.equal(calls.length, 1);
+  });
+  const refused = server(() => problem(422, "The backup holds a database that old.example.test does not have yet, so nothing was restored."));
+  await withFetch(refused.mock, async () => {
+    await assert.rejects(api.startOldRestore(old, snapshot(), oldTarget(), "old.example.test"), (error) => error.why.includes("does not have yet") && error.next === "Put right what the message names, then try again.");
+  });
+});
+
 test("the password is shown again and confirmed saved with the CSRF token and an empty body", async () => {
   const { calls, mock } = server((url) => url.endsWith("/password") ? json({ password: "p".repeat(43) }) : json(storage({ password_saved: true })));
   await withFetch(mock, async () => {
@@ -295,7 +356,11 @@ test("the cPanel backup file's state is read strictly", () => {
   assert.equal(api.exportProgressLine({ step: "starting", bytes: 0 }), "Starting.");
   assert.match(api.exportHolds({ has_certificate: true }, true)[3], /private key/);
   assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);
-  assert.ok(api.exportLeaves.some((line) => /Email/.test(line) && /DNS/.test(line)));
+  // Email is hosted elsewhere; the DNS zone may be hosted here, so the line
+  // says where its page is and that no backup holds it.
+  assert.ok(api.exportLeaves.includes("Email accounts and mail: Sifruno does not host them, so manage them where they are now."));
+  assert.ok(api.exportLeaves.includes("The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL tab, under DNS zone; if not, they are with the domain's DNS provider."));
+  assert.match(readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8"), />DNS zone<\/h3>/);
   // GLOSSARY: SSH key, not SFTP key.
   assert.ok(api.exportLeaves.some((line) => /SSH keys/.test(line)) && !api.exportLeaves.some((line) => /SFTP keys?/i.test(line)));
   assert.equal(api.exportDownloadURL(accountId), `/api/v1/websites/sites/${accountId}/backups/export/download`);
@@ -412,6 +477,13 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
   assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
   assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);
+  // An old website's backup is not in this website's own list; and a restore
+  // that only could not set the database password is not to be repeated.
+  const old = api.jobFailure({ ...read.last_restore, old: true });
+  assert.equal(old.adminNext, "Open Technical details to see what to check, then restore the backup again from Server, Backups, Find old websites.");
+  const config = api.jobFailure({ ...read.last_restore, old: true, step: "config" });
+  assert.match(config.adminNext, /^On the Databases tab, change the password/);
+  assert.doesNotMatch(`${config.adminNext} ${config.customerNext}`, /again/);
   // What a person reads first names no internal part and no step only an
   // admin can take; the admin's step and the server's words are technical.
   for (const f of [failed, restored]) {
@@ -474,4 +546,42 @@ test("a WordPress update with nothing to update, or a name the check never liste
     await assert.rejects(api.startWordPressUpdate("nope", 7, { core: true, plugins: [], themes: [] }), /did not start/);
   });
   assert.equal(calls.length, 0);
+});
+
+const goodCopy = { status: "succeeded", started_at: "2026-11-23T22:30:00Z", finished_at: "2026-11-23T22:30:20Z", actor: "scheduler", snapshot: snapshotId, bytes: 5242880, message: "The server's own settings were copied to the backup storage." };
+const failedCopy = { status: "failed", started_at: "2026-11-24T22:30:00Z", finished_at: "2026-11-24T22:30:09Z", actor: "local-operator", bytes: 0, message: "The panel could not reach the backup storage server, so nothing was copied.", step: "connect", detail: "no route to host" };
+
+test("the server's own settings: the last copy, the last good one, and an older server's answer without any", () => {
+  const copies = { running_since: null, last: failedCopy, last_good: goodCopy };
+  const read = (value) => api.parseBackupStorage(storage({ server_copies: value }))?.server_copies;
+  assert.equal(api.parseBackupStorage(storage()).server_copies, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(read(copies))), copies);
+  assert.deepEqual(read({ running_since: null, last: null, last_good: null }), { running_since: null, last: null, last_good: null });
+  for (const bad of [null, [], {}, { ...copies, running_since: "now" }, { ...copies, last: {} }, { ...copies, last: { ...failedCopy, status: "unknown" } }, { ...copies, last: { ...failedCopy, bytes: -1 } }, { ...copies, last_good: failedCopy }, { running_since: null, last: null }]) {
+    assert.equal(api.parseBackupStorage(storage({ server_copies: bad })), undefined, JSON.stringify(bad));
+  }
+  const none = { running_since: null, last: null, last_good: null };
+  assert.deepEqual([api.serverCopyWords(none, false, "UTC").detail, api.serverCopyWords(none, true, "UTC").detail], ["Set up backup storage first.", "The next nightly backup makes the first one, or choose Copy now."]);
+  assert.equal(api.serverCopyWords({ ...copies, running_since: "2026-11-25T08:00:00Z" }, true, "UTC").label, "Copying now");
+  const good = api.serverCopyWords({ ...copies, last: goodCopy }, true, "UTC");
+  assert.deepEqual([good.tone, good.at, good.detail.replaceAll("\u00a0", " "), good.technical], ["success", goodCopy.finished_at, "5 MiB. Started by the nightly schedule.", `backup id: ${snapshotId}`]);
+  // A failure says why, what is still there, and what to do.
+  const failed = api.serverCopyWords(copies, true, "UTC");
+  assert.equal(failed.tone, "danger");
+  assert.match(failed.detail, /so nothing was copied\. The last good copy is from .*2026.*, 5\u00a0MiB\.$/);
+  assert.match(failed.next, /Copy now/);
+  assert.equal(failed.technical, "step: connect\nno route to host");
+  assert.match(api.serverCopyWords({ ...copies, last_good: null }, true, "UTC").detail, /There is no good copy yet\.$/);
+});
+
+test("Copy now sends nothing but the request, and a running copy is said as the server says it", async () => {
+  const running = { running_since: "2026-11-25T08:00:00Z", last: null, last_good: null };
+  const { calls, mock } = server(() => json(storage({ server_copies: running }), 202));
+  await withFetch(mock, async () => {
+    assert.deepEqual((await api.startServerCopy()).server_copies, running);
+    assert.deepEqual([calls[0].url, calls[0].method, calls[0].body, calls[0].headers["X-CSRF-Token"]], ["/api/v1/websites/backup-storage/server-copy", "POST", {}, session.csrf_token]);
+  });
+  await withFetch(server(() => problem(409, "A copy of the server's own settings is running already, so another was not started.")).mock, async () => {
+    await assert.rejects(api.startServerCopy(), (error) => error.message === "The copy of the server's settings did not start." && error.why.includes("running already") && !error.next.includes("website"));
+  });
 });

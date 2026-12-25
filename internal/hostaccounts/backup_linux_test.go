@@ -5,8 +5,10 @@ package hostaccounts
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -73,6 +75,7 @@ type fakeTools struct {
 	failSQL   string // a statement prefix that fails
 	missingDB bool   // the database a restore names is gone
 	failCopy  bool
+	leftOut   uint64 // files of a server copy restic does not store
 	// realCopy runs cp and the mode fix (xargs, chmod) for real, as the
 	// test's own user, to see the modes a copy leaves; restoredModes are
 	// the modes restic restores entries with (default 0600 and 0700).
@@ -86,6 +89,8 @@ type fakeTools struct {
 	// stats is what restic stats --mode restore-size prints.
 	stats     string
 	duringRun func(c backupCommand)
+	// answers are what root's SQL gets back, by a part of the statement.
+	answers map[string]string
 }
 
 func (f *fakeTools) run(_ context.Context, c backupCommand) ([]byte, int, error) {
@@ -112,6 +117,16 @@ func (f *fakeTools) run(_ context.Context, c backupCommand) ([]byte, int, error)
 					return []byte("0\n"), 0, nil
 				}
 				return []byte("1\n"), 0, nil
+			}
+			for part, answer := range f.answers {
+				if !strings.Contains(stdin, part) {
+					continue
+				}
+				if c.stdout != nil {
+					io.WriteString(c.stdout, answer)
+					return nil, 0, nil
+				}
+				return []byte(answer), 0, nil
 			}
 			return nil, 0, nil
 		}
@@ -153,7 +168,13 @@ func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
 		io.WriteString(c.stdout, f.snapshots)
 		return nil, 0, nil
 	case "backup":
-		return []byte(`{"message_type":"summary","snapshot_id":"` + strings.Repeat("e", 64) + `","backup_start":"2026-11-24T01:00:00Z","total_files_processed":2,"total_bytes_processed":99}`), 0, nil
+		// A server copy is counted as restic counts it.
+		files, size := uint64(2), uint64(99)
+		if folder := args[len(args)-1]; strings.Contains(folder, "/server/") {
+			files, size, _ = filesIn(folder)
+			files -= f.leftOut
+		}
+		return []byte(fmt.Sprintf(`{"message_type":"summary","snapshot_id":"%s","backup_start":"2026-11-24T01:00:00Z","total_files_processed":%d,"total_bytes_processed":%d}`, strings.Repeat("e", 64), files, size)), 0, nil
 	case "restore":
 		target := args[slices.Index(args, "--target")+1]
 		if err := os.MkdirAll(target, 0700); err != nil {
@@ -230,7 +251,8 @@ func testEngine(t *testing.T) (*resticEngine, *fakeTools, *[]chownCall) {
 		},
 		chmod: os.Chmod,
 		// A roomy disk unless a test says otherwise.
-		space: func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil }}
+		space: func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil },
+		panel: base + "/panel", options: base + "/install-options"}
 	e.prepare = func() error {
 		for _, d := range []string{e.dir, e.dir + "/cache", e.dir + "/tmp", e.dir + "/dump"} {
 			if err := os.MkdirAll(d, 0700); err != nil {
@@ -242,8 +264,11 @@ func testEngine(t *testing.T) (*resticEngine, *fakeTools, *[]chownCall) {
 	return e, tools, calls
 }
 
+// engineNames are the user names of every account on the test server.
+var engineNames = []string{"fixtureacct", "fixtureacct_two"}
+
 func engineRecord(base string) record {
-	return record{Account: Account{ID: strings.Repeat("a", 32), Username: "fixtureacct", Home: base + "/home/fixtureacct", PublicHTML: base + "/home/fixtureacct/public_html", UID: 20000, GID: 20000}}
+	return record{Account: Account{ID: strings.Repeat("a", 32), Username: "fixtureacct", Domain: "fixture.example", Home: base + "/home/fixtureacct", PublicHTML: base + "/home/fixtureacct/public_html", UID: 20000, GID: 20000}}
 }
 
 func engineTarget(t *testing.T) BackupTarget {
@@ -324,6 +349,64 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 	}
 }
 
+// The typed password is proven with one read-only run from files of its
+// own, and takes the broker's place only when it opens the repository.
+func TestOpenTargetProvesThePasswordFirst(t *testing.T) {
+	e, tools, _ := testEngine(t)
+	ctx := context.Background()
+	if _, _, err := e.Status(ctx); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := e.Password()
+	typed := strings.Repeat("A", 43)
+	if err := e.OpenTarget(ctx, engineTarget(t), typed+"\n"); !errors.Is(err, ErrInvalid) || len(tools.ran) != 0 {
+		t.Fatalf("a password of another form: %v", err)
+	}
+	for code, step := range map[int]string{12: "password", 10: "repository", 1: "connect"} {
+		tools.catConfig = code
+		err := e.OpenTarget(ctx, engineTarget(t), typed)
+		var failed *BackupError
+		if !errors.As(err, &failed) || failed.Step != step || strings.Contains(failed.Detail, typed) {
+			t.Fatalf("exit %d: %v", code, err)
+		}
+		if got, _ := e.Password(); got != own {
+			t.Fatal("a refused password took the broker's place")
+		}
+	}
+	tools.catConfig, tools.ran = 0, nil
+	var tried string
+	tools.duringRun = func(c backupCommand) {
+		b, _ := os.ReadFile(filepath.Join(e.dir, "password.next"))
+		tried = string(b)
+	}
+	if err := e.OpenTarget(ctx, engineTarget(t), typed); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Password(); got != typed || tried != typed {
+		t.Fatalf("password %v, tried %v", got == typed, tried == typed)
+	}
+	if len(tools.ran) != 1 || !slices.Equal(tools.ran[0].args[8:], []string{"cat", "config", "--no-lock"}) || !slices.Contains(tools.ran[0].env, "RESTIC_PASSWORD_FILE="+e.dir+"/password.next") {
+		t.Fatalf("restic ran as %+v", tools.ran)
+	}
+	if strings.Contains(strings.Join(append(tools.ran[0].args, tools.ran[0].env...), " "), typed) {
+		t.Fatal("restic got the password in an argument or its environment")
+	}
+	for _, name := range []string{"password.next", "known_hosts.next"} {
+		if _, err := os.Lstat(filepath.Join(e.dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s was left behind", name)
+		}
+	}
+	// A broker stopped in between leaves the typed password: its start
+	// takes it away.
+	os.WriteFile(filepath.Join(e.dir, "password.next"), []byte(typed), 0600)
+	if err := e.SweepDumps(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(e.dir, "password.next")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the typed password outlived the broker's start")
+	}
+}
+
 func TestBackupDumpsAndNoSecretInAnyArgument(t *testing.T) {
 	e, tools, _ := testEngine(t)
 	ctx := context.Background()
@@ -361,20 +444,182 @@ func TestBackupDumpsAndNoSecretInAnyArgument(t *testing.T) {
 	if len(tools.sql) != 1 || !strings.Contains(tools.sql[0], "information_schema.TRIGGERS") {
 		t.Fatalf("the database was not checked first: %q", tools.sql)
 	}
-	// A database with a trigger is refused before anything is dumped.
+	// A database with something a backup cannot bring back is refused
+	// before anything is dumped.
 	tools.ran = nil
-	e.run = func(ctx context.Context, c backupCommand) ([]byte, int, error) {
-		if c.path == mariadbPath {
-			return []byte("trigger\nview\ntrigger\n"), 0, nil
-		}
-		return tools.run(ctx, c)
-	}
+	tools.answers = map[string]string{"information_schema.ROUTINES": "package\t706B\n"}
 	_, err = e.Backup(ctx, engineTarget(t), r, []string{"fixtureacct_wp"})
 	var failed *BackupError
-	if !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, "The database fixtureacct_wp has views and triggers, which run as a named MariaDB user.") ||
-		!strings.HasSuffix(failed.Detail, "If the website does not use them, remove them, then back up again.") || len(tools.ran) != 0 {
-		t.Fatalf("a database with a trigger: %v %+v", err, tools.ran)
+	if !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, `has an Oracle-mode package, "pk"`) || len(tools.ran) != 1 {
+		t.Fatalf("a database with a package: %v %+v", err, tools.ran)
 	}
+}
+
+const (
+	fixtureTrigger = "CREATE DEFINER=`root`@`localhost` TRIGGER trg AFTER INSERT ON t FOR EACH ROW SET @a=1"
+	fixtureView    = "CREATE ALGORITHM=UNDEFINED DEFINER=`fixtureacct_app`@`localhost` SQL SECURITY DEFINER VIEW `v` AS select 1 AS `1`"
+	fixtureHash    = "*0123456789ABCDEF0123456789ABCDEF01234567"
+)
+
+// The views, triggers, routines and events go into a file of their own
+// beside the dump, without their DEFINER; the dump leaves the views out.
+func TestBackupKeepsDatabaseObjects(t *testing.T) {
+	e, tools, _ := testEngine(t)
+	r := engineRecord(filepath.Dir(e.dir))
+	tools.answers = map[string]string{
+		"information_schema.ROUTINES": "view\t76\ntrigger\t747267\n",
+		"SET character_set_results":   "v\t" + fixtureView + "\tutf8mb4\tutf8mb4_unicode_ci\n1\ntrg\t\t" + fixtureTrigger + "\tutf8mb4\tutf8mb4_unicode_ci\tutf8mb4_unicode_ci\t2026-12-25 01:00:00.00\n",
+	}
+	var objects string
+	var mode os.FileMode
+	tools.duringRun = func(c backupCommand) {
+		if c.path == resticPath && c.args[8] == "backup" {
+			b, _ := os.ReadFile(dumpDir(e.dir, r.Account.ID) + "/fixtureacct_wp.objects.sql")
+			objects = string(b)
+			if info, err := os.Lstat(dumpDir(e.dir, r.Account.ID) + "/fixtureacct_wp.objects.sql"); err == nil {
+				mode = info.Mode()
+			}
+		}
+	}
+	if _, err := e.Backup(context.Background(), engineTarget(t), r, []string{"fixtureacct_wp"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(objects, "-- Sifruno database objects 1: view trigger\n") || mode != 0600 {
+		t.Fatalf("objects file %o: %q", mode, objects)
+	}
+	for _, c := range tools.ran {
+		if c.path == mariadbDumpPath && !slices.Equal(c.args, dumpArgs("fixtureacct_wp", []string{"v"})) {
+			t.Fatalf("dump %q", c.args)
+		}
+	}
+	if strings.Contains(objects, hex.EncodeToString([]byte("DEFINER=`"))) {
+		t.Fatalf("a DEFINER was kept: %s", objects)
+	}
+}
+
+// restoreWithObjects is a restore whose backup holds a view and a trigger.
+func restoreWithObjects(t *testing.T) (*resticEngine, *fakeTools, record, RestoreInput, backupLeftover) {
+	t.Helper()
+	e, tools, _ := testEngine(t)
+	r := engineRecord(filepath.Dir(e.dir))
+	tools.snapshots = restoreSnapshots(r, e.dir)
+	tools.restored = map[string]string{"public_html/index.php": "hi", "fixtureacct_wp.sql": "CREATE TABLE t (a int);\n",
+		"fixtureacct_wp.objects.sql": objectsHeader + " view trigger\nSELECT 1;\n"}
+	tools.answers = map[string]string{
+		"log_bin_trust_function_creators": "everyone\n",
+		"SELECT 'user', User":             "user\tfixtureacct_app\tmysql_native_password\t" + fixtureHash + "\ngrant\tfixtureacct_app\tfixtureacct\\_wp" + strings.Repeat("\tY", len(exportPrivileges)) + "\n",
+		"SELECT Priv FROM":                `{"access":0,"plugin":"mysql_native_password","authentication_string":"` + fixtureHash + `"}` + "\n",
+		"OR mysql_native_password USING":  changedMark + "\n",
+	}
+	l := engineLeftover()
+	l.secret = strings.Repeat("5", 32)
+	l.SignIn = nativePasswordHash(l.secret)
+	tools.answers["SELECT HEX(User)"] = strings.ToUpper(hex.EncodeToString([]byte("fixtureacct_app"))) + "\t" + fixtureHash + "\n"
+	return e, tools, r, RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}, l
+}
+
+// The objects are made by the client running as the site user, signed in as
+// the account's own database user with a password that lasts only as long,
+// and only after the tables are there.
+func TestRestoreMakesObjectsAsTheAccountsDatabaseUser(t *testing.T) {
+	e, tools, r, in, l := restoreWithObjects(t)
+	var cnf []string
+	tools.duringRun = func(c backupCommand) {
+		if c.path == mariadbPath && c.uid != 0 {
+			b, _ := os.ReadFile(strings.TrimPrefix(c.args[0], "--defaults-file="))
+			cnf = append(cnf, string(b))
+		}
+	}
+	if _, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, l); err != nil {
+		t.Fatal(err)
+	}
+	var loads []ranCommand
+	for _, c := range tools.ran {
+		if c.path == mariadbPath && c.uid != 0 {
+			loads = append(loads, c)
+		}
+		if strings.Contains(strings.Join(c.args, " ")+strings.Join(c.env, " "), l.secret) {
+			t.Fatalf("%s got the temporary password as an argument", c.path)
+		}
+	}
+	if len(loads) != 2 || loads[0].stdin != tools.restored["fixtureacct_wp.sql"] || loads[1].stdin != tools.restored["fixtureacct_wp.objects.sql"] || loads[1].uid != 20000 || loads[1].gid != 20000 {
+		t.Fatalf("loads: %+v", loads)
+	}
+	if !strings.Contains(cnf[0], "user=sifruno_rst_") || !strings.Contains(cnf[1], "user=fixtureacct_app\npassword="+l.secret+"\n") {
+		t.Fatalf("signed in with %q", cnf)
+	}
+	sql := strings.Join(tools.sql, "")
+	add, remove := strings.Index(sql, addSignInSQL("fixtureacct_app", fixtureHash, l.SignIn)), strings.Index(sql, removeSignInSQL("fixtureacct_app", fixtureHash, l.SignIn))
+	if add < 0 || remove < add || strings.Contains(sql, l.secret) || strings.Contains(sql, "SUPER") || strings.Contains(sql, "SET USER") {
+		t.Fatalf("root SQL:\n%s", sql)
+	}
+	if left, _ := filepath.Glob(filepath.Join(e.stage, l.Op, "client-*")); len(left) != 0 {
+		t.Fatalf("option files stayed: %v", left)
+	}
+}
+
+// What the objects need is checked before the site's files or tables
+// change; a load that fails still takes the temporary password away.
+func TestRestoreRefusesObjectsItCannotMake(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*fakeTools)
+		want   string
+	}{
+		"a newer file": {func(f *fakeTools) { f.restored["fixtureacct_wp.objects.sql"] = "-- Sifruno database objects 2: view\n" }, "update Sifruno"},
+		"a binary log": {func(f *fakeTools) { f.answers["log_bin_trust_function_creators"] = "administrators\n" }, "log_bin_trust_function_creators=1"},
+		"a time zone it does not know": {func(f *fakeTools) {
+			f.restored["fixtureacct_wp.objects.sql"] = string(objectsFile([]databaseObject{
+				{objectName: objectName{"event", "first"}, create: []byte("CREATE EVENT first"), charset: "utf8mb4", collation: "utf8mb4_bin", timeZone: "UTC"},
+				{objectName: objectName{"event", "nightly"}, create: []byte("CREATE EVENT nightly"), charset: "utf8mb4", collation: "utf8mb4_bin", timeZone: "Europe/Berlin"},
+			}))
+			f.answers["CONVERT_TZ('2000-01-01 00:00:00', '+00:00', 'Europe/Berlin')"] = "Europe/Berlin\n"
+		}, `event "nightly" runs in the time zone Europe/Berlin`},
+		"no database user": {func(f *fakeTools) { f.answers["SELECT 'user', User"] = "" }, "every privilege on fixtureacct_wp"},
+		"only reading": {func(f *fakeTools) {
+			f.answers["SELECT 'user', User"] = strings.Replace(f.answers["SELECT 'user', User"], strings.Repeat("\tY", len(exportPrivileges)), "\tY"+strings.Repeat("\tN", len(exportPrivileges)-1), 1)
+		}, "every privilege on fixtureacct_wp"},
+		"a server-wide one": {func(f *fakeTools) {
+			f.answers["SELECT Priv FROM"] = strings.Replace(f.answers["SELECT Priv FROM"], `"access":0`, `"access":32768`, 1)
+		}, "every privilege on fixtureacct_wp"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, tools, r, in, l := restoreWithObjects(t)
+			c.change(tools)
+			_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, l)
+			var failed *BackupError
+			if !errors.As(err, &failed) || failed.Step != "objects" || !strings.Contains(failed.Detail, c.want) || !strings.Contains(failed.Detail, "nothing was restored") {
+				t.Fatalf("%v", err)
+			}
+			for _, ran := range tools.ran {
+				if ran.uid != 0 {
+					t.Fatalf("%s ran as the site user before the refusal", ran.path)
+				}
+			}
+		})
+	}
+	e, tools, r, _, l := restoreWithObjects(t)
+	tools.failLoad = true
+	err := e.makeObjects(context.Background(), r, mustStage(t, e, l), filepath.Join(e.stage, l.Op), stagedObject{db: "fixtureacct_wp", owner: "fixtureacct_app", hash: fixtureHash, file: []byte(objectsHeader + " view\n-- view \"v\"\nbroken\n")}, l)
+	var failed *BackupError
+	if !errors.As(err, &failed) || failed.Step != "objects" || strings.Contains(failed.Detail, l.secret) {
+		t.Fatalf("a failed load: %v", err)
+	}
+	if last := tools.sql[len(tools.sql)-1]; last != removeSignInSQL("fixtureacct_app", fixtureHash, l.SignIn) {
+		t.Fatalf("the temporary password stayed: %q", last)
+	}
+}
+
+func mustStage(t *testing.T, e *resticEngine, l backupLeftover) *os.File {
+	t.Helper()
+	if err := e.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := e.newStage(l.Op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stage.Close() })
+	return stage
 }
 
 func restoreSnapshots(r record, dir string) string {
@@ -421,7 +666,7 @@ func TestRestoreStagesAndRunsAsTheSiteUser(t *testing.T) {
 		}
 	}
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
-	if err := e.Restore(ctx, engineTarget(t), r, in, l); err != nil {
+	if _, err := e.Restore(ctx, engineTarget(t), r, engineNames, in, nil, l); err != nil {
 		t.Fatal(err)
 	}
 	// restic ran as root, into the staging folder; nothing else did.
@@ -507,7 +752,7 @@ func TestRestoreKeepsTheSnapshotsModes(t *testing.T) {
 	tools.restored = map[string]string{"public_html/wp-config.php": "<?php // secret", "public_html/style.css": "body{}", "public_html/private/notes.txt": "n", "public_html/assets/a.js": "a"}
 	tools.restoredModes = map[string]os.FileMode{"public_html": 0750, "public_html/style.css": 0644, "public_html/private": 0700, "public_html/assets": 0710}
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Reason: "Restore"}
-	if err := e.Restore(context.Background(), engineTarget(t), r, in, engineLeftover()); err != nil {
+	if _, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover()); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]os.FileMode{
@@ -533,7 +778,7 @@ func TestRestoreDropsTheTemporaryUserOnFailure(t *testing.T) {
 			tools.restored = map[string]string{"fixtureacct_wp.sql": "CREATE TABLE t (a int);\n"}
 			setup(tools)
 			in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
-			err := e.Restore(context.Background(), engineTarget(t), r, in, engineLeftover())
+			_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 			var failed *BackupError
 			if !errors.As(err, &failed) || failed.Step != "import" {
 				t.Fatalf("restore: %v", err)
@@ -554,7 +799,7 @@ func TestRestoreRefusesAMissingDatabase(t *testing.T) {
 	tools.restored = map[string]string{"fixtureacct_wp.sql": "CREATE TABLE t (a int);\n"}
 	tools.missingDB = true
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
-	err := e.Restore(context.Background(), engineTarget(t), r, in, engineLeftover())
+	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, "fixtureacct_wp does not exist") {
 		t.Fatalf("a missing database: %v", err)
@@ -579,7 +824,7 @@ func TestRestoreRefusesAnotherAccountsSnapshot(t *testing.T) {
 	other.Account.ID = strings.Repeat("c", 32)
 	tools.snapshots = restoreSnapshots(other, e.dir)
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Reason: "Restore"}
-	err := e.Restore(context.Background(), engineTarget(t), r, in, engineLeftover())
+	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "snapshot" {
 		t.Fatalf("another account's snapshot: %v", err)
@@ -666,7 +911,7 @@ func TestRestoreAndDrillRefuseWhatTheDiskCannotHold(t *testing.T) {
 		return 40 << 30, 100 << 30, 4096, nil
 	}
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Reason: "Restore"}
-	err := e.Restore(context.Background(), engineTarget(t), r, in, engineLeftover())
+	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "space" || !strings.Contains(failed.Detail, "500.0 GiB") || !strings.Contains(failed.Detail, "5.0 GiB must stay free") {
 		t.Fatalf("a restore larger than the disk: %v", err)
@@ -692,7 +937,7 @@ func TestRestoreAndDrillRefuseWhatTheDiskCannotHold(t *testing.T) {
 	// The same snapshot fits once it is small enough, and restic restores
 	// it sparse.
 	tools.stats = `{"total_size":1048576,"total_file_count":3,"snapshots_count":1}`
-	if err := e.Restore(context.Background(), engineTarget(t), r, in, engineLeftover()); err != nil {
+	if _, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(tools.ran, func(c ranCommand) bool { return c.args[8] == "restore" && slices.Contains(c.args, "--sparse") }) {
@@ -700,7 +945,7 @@ func TestRestoreAndDrillRefuseWhatTheDiskCannotHold(t *testing.T) {
 	}
 	// A size restic did not give is refused too.
 	tools.stats = `{"snapshots_count":1}`
-	err = e.Restore(context.Background(), engineTarget(t), r, in, backupLeftover{Op: strings.Repeat("e", 32)})
+	_, err = e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, backupLeftover{Op: strings.Repeat("e", 32)})
 	if !errors.As(err, &failed) || failed.Step != "restore" {
 		t.Fatalf("an unreadable size: %v", err)
 	}
@@ -776,6 +1021,10 @@ func TestSweepDumpsRemovesLeftDumps(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(state, "backup", "dump", "link")); err != nil {
 		t.Fatal(err)
 	}
+	unfinished := filepath.Join(state, "backup", "server", strings.Repeat("0", 16))
+	if err := os.MkdirAll(unfinished, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.SweepDumps(); err != nil {
 		t.Fatal(err)
 	}
@@ -785,5 +1034,8 @@ func TestSweepDumpsRemovesLeftDumps(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatalf("the sweep followed a link: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(unfinished)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an unfinished server copy after the sweep: %v", err)
 	}
 }

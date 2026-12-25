@@ -1,0 +1,53 @@
+# https before a website has a certificate, and what a delete leaves
+# 2026-12-25T08:23:56Z  openlitespeed-1.9.6-2.el9.x86_64  SELinux Enforcing
+PASS  the broker started with --web-user lswrkr
+
+## 1. Two websites without a certificate
+PASS  A answers on http
+  https for A answers: no connection
+PASS  A does not answer on https
+
+## 2. Temporary https for A
+PASS  https answers with A's page
+PASS  and it is A's
+  the certificate served: subject=CN=sifruno
+PASS  it is the listener's own self-signed certificate (CN=sifruno)
+PASS  a client that checks certificates refuses it
+PASS  http still answers and redirects nowhere
+PASS  the account says temporary https and has no certificate
+PASS  its revision did not change
+PASS  B, which did not ask, does not answer on https
+PASS  OpenLiteSpeed's config test has nothing against it
+
+## 3. Suspend, resume and another domain follow
+PASS  suspended, https answers 403
+PASS  resumed, https answers 200
+PASS  the added domain answers on https too
+
+## 4. A real certificate takes over
+  the certificate served: subject=CN=tha87036.proof.test
+PASS  https serves A's own certificate
+PASS  http now redirects to https
+PASS  the account no longer says temporary https
+
+## 5. A delete leaves nothing of the website in OpenLiteSpeed's folders
+  before: /usr/local/lsws/conf/vhosts/sifruno-u6abae8f95a71de4c5bdb6f1c582e163: vhconf.conf vhconf.conf0 vhconf.conf.txt
+  before: /usr/local/lsws/logs/sifruno/u6abae8f95a71de4c5bdb6f1c582e163: access.log error.log
+PASS  A has a vhost folder and logs before the delete
+PASS  A's vhost folder is gone
+PASS  A's logs are gone
+PASS  A's cache store is gone
+PASS  B's vhost folder and logs are untouched
+PASS  B still answers
+PASS  the broker logged no leftover
+
+## 6. A file that is not the website's keeps the folder, and is named
+PASS  the delete succeeds
+  left: kept-by-the-operator.txt
+PASS  the folder keeps that file alone
+  sifruno broker: cleanup: account=52f82e9db840741fe6f3c39369417f10 step="remove the site's logs /usr/local/lsws/logs/sifruno/u52f82e9db840741fe6f3c39369417f1" error="directory not empty"
+PASS  the broker's log names the folder once
+PASS  a minute later nothing came back
+PASS  OpenLiteSpeed is still running
+
+All checks passed.

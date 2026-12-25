@@ -62,7 +62,7 @@ type siteDatabaseUserCreateBody struct {
 	NameSuffix         string `json:"name_suffix" pattern:"^[a-z0-9_]{1,16}$" doc:"The part after the hosting account's name and an underscore: the user is named <username>_<name_suffix>, at most 47 characters in all."`
 	Password           string `json:"password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"12 to 128 bytes, no control characters, no space at the start or end. Sent to the database server and never stored, logged or returned."`
 	Database           string `json:"database" doc:"One of this site's databases. The new user gets every privilege on it."`
-	MaxUserConnections *int   `json:"max_user_connections,omitempty" minimum:"1" maximum:"1000" doc:"Admins only. Maximum simultaneous connections for this new user. Omit to use the server default."`
+	MaxUserConnections *int   `json:"max_user_connections,omitempty" minimum:"1" maximum:"1000" doc:"Admins only. Maximum simultaneous connections for this new user. Omit for the default, 25, or for max_user_connections when MariaDB has one set for every user."`
 }
 type siteDatabasePasswordBody struct {
 	Password string `json:"password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"The user's new password: 12 to 128 bytes, no control characters, no space at the start or end. Never stored, logged or returned."`
@@ -112,12 +112,15 @@ const (
 	databaseNotFound     = "That database was not found on this website. It may have been deleted."
 	databaseUserNotFound = "That database user was not found on this website. It may have been deleted."
 	databaseServerDown   = "The database server is not answering. Try again in a minute; if it keeps failing, ask whoever runs this server to check that the database server is running."
-	databaseRefused      = "The database server refused the request. Open Technical details to see why."
-	databaseSuffixRule   = "name_suffix must be 1 to 16 characters: lowercase letters, numbers and underscores."
-	databasePasswordRule = "password must be 12 to 128 characters, with no control characters and no space at the start or end."
-	databaseWait         = 30 * time.Second
-	databaseUndoWait     = 15 * time.Second
-	databaseTextLimit    = 512
+	// The admin's words for the same: the step itself, on the server.
+	databaseServerDownAdmin = "The database server is not answering. On the server, run systemctl status mariadb to see why; if it has stopped, start it with systemctl start mariadb."
+	databaseStateStepAdmin  = "Technical details name the file the panel could not write. On the server, check that its disk is not full (df -h) and that the panel's own user can write to its folder, then try again."
+	databaseRefused         = "The database server refused the request. Open Technical details to see why."
+	databaseSuffixRule      = "name_suffix must be 1 to 16 characters: lowercase letters, numbers and underscores."
+	databasePasswordRule    = "password must be 12 to 128 characters, with no control characters and no space at the start or end."
+	databaseWait            = 30 * time.Second
+	databaseUndoWait        = 15 * time.Second
+	databaseTextLimit       = 512
 )
 
 var (
@@ -206,7 +209,7 @@ func registerSiteDatabases(a huma.API, o Options) {
 		}
 		databases, users, err := ownDatabases(ctx, o.Databases, owner)
 		if err != nil {
-			return nil, databaseFailure(err)
+			return nil, databaseFailure(ctx, err)
 		}
 		body := siteDatabasesBody{Databases: []SiteDatabase{}, Users: []SiteDatabaseUser{}}
 		for _, d := range databases {
@@ -232,7 +235,7 @@ func registerSiteDatabases(a huma.API, o Options) {
 			// Made on the server but not recorded: remove it again, so the
 			// page never hides a database.
 			removed := errors.Is(err, dbhost.ErrNotRegistered) && undoDatabase(ctx, func(ctx context.Context) error { return o.Databases.DropDatabase(ctx, owner, name) })
-			return nil, databaseCreateFailure("database", name, removed, err)
+			return nil, databaseCreateFailure(ctx, "database", name, removed, err)
 		}
 		// The record of changes names the database this made.
 		noteActivityID(ctx, "name", name)
@@ -287,14 +290,14 @@ func registerSiteDatabases(a huma.API, o Options) {
 		}
 		if err != nil {
 			removed := errors.Is(err, dbhost.ErrNotRegistered) && undoDatabase(ctx, dropUser)
-			return nil, databaseCreateFailure("database user", name, removed, err, password)
+			return nil, databaseCreateFailure(ctx, "database user", name, removed, err, password)
 		}
 		if err = o.Databases.SetPrivileges(ctx, owner, name, database, []string{"ALL PRIVILEGES"}); err != nil {
 			message := "The database user " + name + " could not be given access to " + database + ", so the panel removed it again."
 			if !undoDatabase(ctx, dropUser) {
 				message = "The database user " + name + " could not be given access to " + database + ", and the panel could not remove it again. Delete it here if it is listed, then try again."
 			}
-			return nil, databaseFailureWith(message, err, password)
+			return nil, databaseFailureWith(ctx, message, err, password)
 		}
 		// The record of changes names the database user this made.
 		noteActivityID(ctx, "user", name)
@@ -316,7 +319,7 @@ func registerSiteDatabases(a huma.API, o Options) {
 			return nil, err
 		}
 		if err = o.Databases.SetPassword(ctx, owner, in.User, password); err != nil {
-			return nil, databaseFailure(err, password)
+			return nil, databaseFailure(ctx, err, password)
 		}
 		return named(in.User), nil
 	})
@@ -335,7 +338,7 @@ func registerSiteDatabases(a huma.API, o Options) {
 		}
 		// Only the database goes. Its users stay, and are deleted on their own.
 		if err = o.Databases.DropDatabase(ctx, owner, in.Name); err != nil {
-			return nil, databaseFailure(err)
+			return nil, databaseFailure(ctx, err)
 		}
 		return named(in.Name), nil
 	})
@@ -353,7 +356,7 @@ func registerSiteDatabases(a huma.API, o Options) {
 			return nil, err
 		}
 		if err = o.Databases.DropUser(ctx, owner, in.User); err != nil {
-			return nil, databaseFailure(err)
+			return nil, databaseFailure(ctx, err)
 		}
 		return named(in.User), nil
 	})
@@ -449,7 +452,7 @@ func ownsDatabase(ctx context.Context, db Databases, owner, name string) error {
 	}
 	databases, _, err := ownDatabases(ctx, db, owner)
 	if err != nil {
-		return databaseFailure(err)
+		return databaseFailure(ctx, err)
 	}
 	if !slices.ContainsFunc(databases, func(d dbhost.Database) bool { return d.Name == name }) {
 		return huma.Error404NotFound(databaseNotFound)
@@ -464,7 +467,7 @@ func ownsDatabaseUser(ctx context.Context, db Databases, owner, name string) err
 	}
 	_, users, err := ownDatabases(ctx, db, owner)
 	if err != nil {
-		return databaseFailure(err)
+		return databaseFailure(ctx, err)
 	}
 	if !slices.ContainsFunc(users, func(u dbhost.User) bool { return u.Name == name }) {
 		return huma.Error404NotFound(databaseUserNotFound)
@@ -494,32 +497,42 @@ func undoDatabase(ctx context.Context, drop func(context.Context) error) bool {
 	return drop(ctx) == nil
 }
 
+// databaseReader picks the words for who reads the answer: an admin gets the
+// step to take on the server, anyone else the sentence that hands it to
+// whoever runs the server.
+func databaseReader(ctx context.Context, admin, others string) string {
+	if p, ok := requestPrincipal(ctx); ok && !p.Restricted() {
+		return admin
+	}
+	return others
+}
+
 // databaseCreateFailure explains a strict create that failed. removed says
 // that what the server made without the registry recording it is gone again.
-func databaseCreateFailure(kind, name string, removed bool, err error, secrets ...string) error {
+func databaseCreateFailure(ctx context.Context, kind, name string, removed bool, err error, secrets ...string) error {
 	switch {
 	case errors.Is(err, dbhost.ErrExists):
 		// A plain message only: whose the name is stays unsaid.
 		return huma.Error409Conflict("A " + kind + " named " + name + " already exists on this server. Choose another name.")
 	case errors.Is(err, dbhost.ErrNotRegistered) && removed:
-		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it, so the panel removed it again. Try again; if it keeps failing, ask whoever runs this server to check that the panel's state folder can be written.", databaseTechnical(err, secrets...))
+		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it, so the panel removed it again. "+databaseReader(ctx, databaseStateStepAdmin, "Try again; if it keeps failing, ask whoever runs this server to check that the panel's state folder can be written."), databaseTechnical(err, secrets...))
 	case errors.Is(err, dbhost.ErrNotRegistered):
-		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it and could not remove it again. Delete it here if it is listed; ask whoever runs this server to check that the panel's state folder can be written.", databaseTechnical(err, secrets...))
+		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it and could not remove it again. "+databaseReader(ctx, "Delete it here if it is listed. "+databaseStateStepAdmin, "Delete it here if it is listed; ask whoever runs this server to check that the panel's state folder can be written."), databaseTechnical(err, secrets...))
 	default:
-		return databaseFailure(err, secrets...)
+		return databaseFailure(ctx, err, secrets...)
 	}
 }
 
 // databaseFailure turns a database service error into the panel's answer.
-func databaseFailure(err error, secrets ...string) error {
-	return databaseFailureWith("", err, secrets...)
+func databaseFailure(ctx context.Context, err error, secrets ...string) error {
+	return databaseFailureWith(ctx, "", err, secrets...)
 }
 
 // databaseFailureWith is databaseFailure with its own plain message.
-func databaseFailureWith(message string, err error, secrets ...string) error {
+func databaseFailureWith(ctx context.Context, message string, err error, secrets ...string) error {
 	if errors.Is(err, dbhost.ErrUnavailable) {
 		if message == "" {
-			message = databaseServerDown
+			message = databaseReader(ctx, databaseServerDownAdmin, databaseServerDown)
 		}
 		return huma.Error503ServiceUnavailable(message, databaseTechnical(err, secrets...))
 	}

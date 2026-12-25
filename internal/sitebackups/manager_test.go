@@ -22,6 +22,9 @@ type fakeBroker struct {
 	mu         sync.Mutex
 	accounts   []hostaccounts.Account
 	configured bool
+	target     *hostaccounts.BackupTarget // where backups go once SetBackupTarget or OpenBackupTarget was asked
+	madeNew    bool                       // SetBackupTarget made the repository
+	statusErr  error
 	// notReady: the backup tools cannot run (restic missing, or not the
 	// version the panel was built for), so the status says ready false.
 	notReady  bool
@@ -29,8 +32,17 @@ type fakeBroker struct {
 	backupErr error
 	drill     hostaccounts.DrillResult
 	restoreIn []hostaccounts.RestoreInput
+	// What opening storage and restoring an old website's backup answer.
+	openErr error
+	openIn  hostaccounts.BackupOpenInput
+	oldIn   []hostaccounts.OldRestoreInput
+	oldErr  error
+	config  string
+	// copyErr is a server copy's answer.
+	copyErr error
 	// hang names a site (by its id's first letter) whose backup waits until
-	// its context ends; during runs before a backup is answered.
+	// its context ends, or "server" for the server copy; during runs before
+	// a backup is answered.
 	hang   string
 	during func(id string)
 }
@@ -44,10 +56,33 @@ func (b *fakeBroker) List(context.Context) ([]hostaccounts.Account, error) {
 	return slices.Clone(b.accounts), nil
 }
 func (b *fakeBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
-	return hostaccounts.BackupStatus{Ready: !b.notReady, Configured: b.configured}, nil
+	return hostaccounts.BackupStatus{Ready: !b.notReady, Configured: b.configured, Target: b.target}, b.statusErr
 }
-func (b *fakeBroker) SetBackupTarget(context.Context, hostaccounts.BackupTargetInput, string) (hostaccounts.BackupTargetResult, error) {
-	return hostaccounts.BackupTargetResult{}, nil
+func (b *fakeBroker) SetBackupTarget(_ context.Context, in hostaccounts.BackupTargetInput, _ string) (hostaccounts.BackupTargetResult, error) {
+	if b.openErr != nil {
+		return hostaccounts.BackupTargetResult{}, b.openErr
+	}
+	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: []string{in.KnownHosts}}
+	return hostaccounts.BackupTargetResult{Status: hostaccounts.BackupStatus{Ready: true, Configured: true, Target: b.target}, Initialized: b.madeNew}, nil
+}
+func (b *fakeBroker) OpenBackupTarget(_ context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
+	b.openIn = in
+	if b.openErr != nil {
+		return hostaccounts.BackupStatus{}, b.openErr
+	}
+	b.configured = true
+	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: []string{in.KnownHosts}}
+	return hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: true, Target: b.target}, nil
+}
+func (b *fakeBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
+	return nil, nil
+}
+func (b *fakeBroker) RestoreOldWebsite(_ context.Context, id string, in hostaccounts.OldRestoreInput, _ string) (hostaccounts.OldRestoreResult, error) {
+	b.record("restore-old " + id[:1])
+	b.mu.Lock()
+	b.oldIn = append(b.oldIn, in)
+	b.mu.Unlock()
+	return hostaccounts.OldRestoreResult{Snapshot: in.Snapshot, Databases: in.Databases, Config: b.config}, b.oldErr
 }
 func (b *fakeBroker) ShowBackupPassword(context.Context, hostaccounts.BackupPasswordInput, string) (hostaccounts.BackupPassword, error) {
 	return hostaccounts.BackupPassword{}, hostaccounts.ErrConflict
@@ -90,6 +125,22 @@ func (b *fakeBroker) DrillAccount(_ context.Context, id string, _ hostaccounts.D
 func (b *fakeBroker) PruneBackups(context.Context, hostaccounts.PruneInput, string) (hostaccounts.PruneResult, error) {
 	b.record("prune")
 	return hostaccounts.PruneResult{Removed: 3}, nil
+}
+func (b *fakeBroker) BackupServer(ctx context.Context, _ hostaccounts.ServerCopyInput, actor string) (hostaccounts.ServerCopy, error) {
+	b.record("server copy " + actor)
+	if b.during != nil {
+		b.during("server")
+	}
+	if b.hang == "server" {
+		<-ctx.Done()
+	}
+	if ctx.Err() != nil {
+		return hostaccounts.ServerCopy{}, ctx.Err()
+	}
+	if b.copyErr != nil {
+		return hostaccounts.ServerCopy{}, b.copyErr
+	}
+	return hostaccounts.ServerCopy{ID: strings.Repeat("c", 64), Bytes: 4096, ThisServer: true}, nil
 }
 
 type fakeRegistry map[string][]string

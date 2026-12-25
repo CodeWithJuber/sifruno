@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -93,6 +93,20 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 deleted and a table dropped, both restored, the site serves
                 its title again, the restore drill passes, and no password
                 is in any process's arguments.
+  lost-server   Losing the server: an old server (a broker with its own
+                state folder) backs up a WordPress site whose database has a
+                view, trigger, function, procedure and event, and copies its
+                own settings to the storage; it is removed, and a new empty
+                one opens the storage with the saved password, restores the
+                site into a new account and fetches the copy.
+  panel-screens The panel's newer screens in a browser against the real
+                broker, at desktop and phone width: disk and connection
+                limits, a DNS zone answered by PowerDNS (run dns first),
+                customer logins, backup storage, a copy of the server's own
+                settings, a website deleted and brought back from its old
+                backup, Activity, and a new, empty panel that takes the
+                records from that copy. Needs Node and Playwright's Chromium
+                (or SIFRUNO_PROOF_CHROME).
   broker-isolation
                 A tenant renames its own public_html: only its account is
                 marked; another account still changes PHP (8.4, installed if
@@ -101,14 +115,28 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 (403), uses its new public_html (a link is refused), resumes
                 it, and deletes it after the tenant changed its home's mode.
   account-limits
-                Per-account process, memory and CPU limits: this release's
+                Per-account process, memory, CPU and disk limits: this release's
                 installer steps (pam_limits nproc for the account UIDs,
                 OpenLiteSpeed cgroups 1), the broker's slice drop-in at
                 create and plan change (also of an active slice), a runuser
                 session in the user slice with TasksMax set, a tenant's fork
                 loop stopping at the limit, the site's lsphp in its slice
-                with its rlimits read from /proc, and the delete of an
-                active site while a fork loop runs.
+                with its rlimits read from /proc, the delete of an active
+                site while a fork loop runs, and a tenant's dd held to the
+                slice's io.max, also after the broker restarts.
+  web-user      Websites follow the user OpenLiteSpeed's workers run as
+                (workerUser, from 1.9.6): with a broker that gives access to
+                `user` a website answers 403, a broker started with the
+                user the installer finds makes every website answer 200, a
+                second start touches no folder, and a config without the
+                line works as before. Needs OpenLiteSpeed 1.9.6 or later,
+                installed afresh.
+  temporary-https
+                https for a website without a certificate, as a move gives
+                it before DNS changes: OpenLiteSpeed answers with its own
+                self-signed certificate, http is not redirected, suspend and
+                another domain follow, a real certificate takes over, and a
+                deleted website leaves no vhost folder, logs or page cache.
   site-tools    A site's scheduled jobs, logs and usage at the broker: a job
                 the broker writes runs as the site's user, in its user slice,
                 under the limits.d nproc, within two minutes, and a job with
@@ -200,6 +228,30 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 OpenLiteSpeed at most once per 30 s window and its last rule
                 is served; the broker's lines name counts only. Then the
                 root-only Go test marks a filesystem the same way.
+  dns           DNS hosting with the real PowerDNS: this release's installer
+                steps for --dns run twice under enforcing SELinux (the second
+                changes nothing), PowerDNS answers on port 53 and its API on
+                loopback only, the broker makes a zone and changes its
+                records, and dig reads each one back; what the broker refuses
+                changes nothing; a website's user can read neither the API,
+                its statistics pages nor a whole zone; a customer's change
+                keeps off the records the host needs; the zone's name servers
+                are put right without touching the rest; an account is not
+                deleted while its zone is hosted or PowerDNS is stopped; and
+                no SELinux denial is logged.
+  update-rollback
+                Going back after an update with the real units: install.sh of
+                the release in artifacts/release (or SIFRUNO_RELEASE) updates
+                the installed one and keeps it, sifruno-rollback puts it back
+                byte for byte and undoes that, the records made since stay
+                unless --restore-state asks for the old ones, and a kept
+                release whose broker cannot start names the way out. It
+                leaves the VM on the newer release with both units stopped.
+  admin-reset   An admin who lost the authenticator app, on the installed
+                release: root runs panelctl admin reset, the old login and
+                its sessions end, the one-time link sets it up again, and
+                Activity names the access key, the admin and the API token.
+                The panel's logins from before are put back.
 USAGE
 }
 
@@ -484,6 +536,103 @@ case "${1:-}" in
     echo "Transcript: $transcript"
     exit "$status"
     ;;
+  web-user)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    # A broker left running by an earlier proof holds its binary open, so
+    # stop it before the copy replaces the file. Its state stays on disk.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    # The guest runs this release's own ols_worker from install.sh.
+    "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
+    "$HERE/vm.sh" put "$HERE/proofs/web-user.guest.sh" /opt/sifruno-proof/web-user.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/web-user.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/web-user-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/web-user.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  temporary-https)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    # A broker left running by an earlier proof holds its binary open, so
+    # stop it before the copy replaces the file. Its state stays on disk.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/temporary-https.guest.sh" /opt/sifruno-proof/temporary-https.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/temporary-https.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/temporary-https-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/temporary-https.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  dns)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    # A broker left running by an earlier proof holds its binary open, so
+    # stop it before the copy replaces the file. Its state stays on disk.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    # The guest runs this release's --dns steps from install.sh.
+    "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
+    "$HERE/vm.sh" put "$HERE/proofs/dns.guest.sh" /opt/sifruno-proof/dns.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/dns.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/dns-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/dns.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  admin-reset)
+    "$HERE/vm.sh" ssh 'install -d -m 0755 /opt/sifruno-proof'
+    "$HERE/vm.sh" put "$HERE/proofs/admin-reset.guest.sh" /opt/sifruno-proof/admin-reset.guest.sh
+    mkdir -p "$OUT"
+    transcript="$OUT/admin-reset-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh 'bash /opt/sifruno-proof/admin-reset.guest.sh' | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  update-rollback)
+    # The release to update to: this checkout's, or SIFRUNO_RELEASE. It must
+    # be another version than the installed one.
+    RELEASE="${SIFRUNO_RELEASE:-$REPO/artifacts/release/sifruno-linux-amd64.tar.gz}"
+    if [ ! -f "$RELEASE" ]; then
+      echo "proof.sh: no release at $RELEASE; build it with scripts/install/build-release.sh" >&2
+      exit 1
+    fi
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    "$HERE/vm.sh" ssh 'rm -rf /opt/sifruno-proof/release; install -d -m 0755 /opt/sifruno-proof /opt/sifruno-proof/release'
+    "$HERE/vm.sh" put "$stage/brokerdrive" /opt/sifruno-proof/brokerdrive
+    "$HERE/vm.sh" put "$RELEASE" /opt/sifruno-proof/release.tar.gz
+    "$HERE/vm.sh" put "$HERE/proofs/update-rollback.guest.sh" /opt/sifruno-proof/update-rollback.guest.sh
+    "$HERE/vm.sh" ssh 'tar -xzf /opt/sifruno-proof/release.tar.gz -C /opt/sifruno-proof/release --no-same-owner && chmod 0755 /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/update-rollback.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/update-rollback-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/update-rollback.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
   site-tools)
     stage="$(mktemp -d)"
     trap 'rm -rf -- "$stage"' EXIT
@@ -542,6 +691,27 @@ case "${1:-}" in
     transcript="$OUT/backups-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/backups.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  lost-server)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    build "$stage/dbdrive" ./scripts/devvm/dbdrive
+    # Stop a broker an earlier proof left running before its binary is
+    # replaced. Its state stays on disk.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive dbdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/lost-server.guest.sh" /opt/sifruno-proof/lost-server.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/dbdrive /opt/sifruno-proof/lost-server.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/lost-server-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/lost-server.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;
@@ -771,6 +941,48 @@ print(*[x.getsockname()[1] for x in s])')
     } | tee "$transcript" || status=$?
     echo "Transcript: $transcript (screenshots in $run/)"
     exit "$status"
+    ;;
+  panel-screens)
+    stage="$(mktemp -d)"
+    tunnel=""
+    trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh finish" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/screens-$stamp"
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its access key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno sifruno-broker sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    "$HERE/vm.sh" put "$stage/hostbroker" /opt/sifruno-proof/hostbroker
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/panel-screens.guest.sh" /opt/sifruno-proof/panel-screens.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panel-screens.guest.sh; restorecon -R /opt/sifruno-proof'
+    # The words the browser script gives become one quoted command in the VM.
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+[ "\$1" != rebuild ] || set -- rebuild "$guest" "$port"
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh\$(printf ' %q' "\$@")"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/panel-screens-$stamp"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel=$!
+    {
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh start $guest $port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      (cd "$REPO" && node scripts/devvm/proofs/panel-screens.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
+        "ps$(date +%s | tail -c 6).proof.test" "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+    } 2>&1 | tee "$run.txt"
+    echo "Transcript: $run.txt (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
     ;;
   *)
     usage

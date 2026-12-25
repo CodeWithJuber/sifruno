@@ -692,6 +692,7 @@ func (m *Manager) Register(mux interface {
 		{"POST /api/v1/session/sign-in-link/finish", m.finishSignInLink},
 		{"POST /api/v1/session/view-as", m.beginViewAs},
 		{"POST /api/v1/session/view-as/end", m.endViewAs},
+		{"POST /api/v1/session/admins/{username}/reset", m.resetAdminSignIn},
 		{"POST /api/v1/session/password", m.changePassword},
 		{"POST /api/v1/session/authenticator/begin", m.beginAuthenticatorChange},
 		{"POST /api/v1/session/authenticator/finish", m.finishAuthenticatorChange},
@@ -781,6 +782,17 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 	if err != nil {
 		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
 		return
+	}
+	// A reset of this admin may have landed since its password or passkey
+	// was checked. Holding adminMu until the session is in the table means
+	// the reset either refuses it here or ends it with the others.
+	if !customer && username != "" {
+		m.adminMu.Lock()
+		defer m.adminMu.Unlock()
+		if i, ok := m.admins.find(username); !ok || !m.admins.Admins[i].ready() {
+			writeLoginChanged(w)
+			return
+		}
 	}
 	m.mu.Lock()
 	m.pruneLocked()

@@ -1079,7 +1079,7 @@ func (m *migrator) Database(ctx context.Context, rec migrationRecord, source, db
 	if m.e.chown(stage, m.e.owner, r.Account.GID) != nil || stage.Chmod(0750) != nil {
 		return MigrateDatabaseResult{}, ErrUnavailable
 	}
-	if err = m.e.importDatabase(ctx, r, stage, stagePath, db, l.Users[db]); err != nil {
+	if err = m.e.importDatabase(ctx, r, stage, stagePath, db, db, l.Users[db]); err != nil {
 		var failed *BackupError
 		if errors.As(err, &failed) {
 			return MigrateDatabaseResult{}, &MigrationError{Step: "import", Detail: failed.Detail}

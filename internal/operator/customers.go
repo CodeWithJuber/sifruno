@@ -52,6 +52,12 @@ type setupLink struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// valid reports whether a stored link holds a SHA-256 and an end.
+func (l setupLink) valid() bool {
+	hash, err := base64.RawStdEncoding.Strict().DecodeString(l.Hash)
+	return err == nil && len(hash) == sha256.Size && !l.ExpiresAt.IsZero()
+}
+
 // customerRecord: Password and TOTP are set together once setup is done;
 // until then Setup holds the link. Exactly one of the two is present.
 //
@@ -203,8 +209,7 @@ func (f customerFile) validate(admins adminFile) error {
 				return errors.New("invalid customer record")
 			}
 		case c.Password == nil && c.TOTP == nil && c.Setup != nil:
-			hash, err := base64.RawStdEncoding.Strict().DecodeString(c.Setup.Hash)
-			if err != nil || len(hash) != sha256.Size || c.Setup.ExpiresAt.IsZero() || c.PasskeyUser != "" || len(c.Passkeys) > 0 {
+			if !c.Setup.valid() || c.PasskeyUser != "" || len(c.Passkeys) > 0 {
 				return errors.New("invalid customer record")
 			}
 		default:

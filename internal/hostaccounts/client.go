@@ -354,16 +354,29 @@ func (c *client) EnableDNS(ctx context.Context, id string, in EnableDNSInput, ac
 	if !idPattern.MatchString(id) || !validEnableDNS(in, actor) {
 		return DNSZone{}, ErrInvalid
 	}
-	return c.dnsChange(ctx, id, "enable", in, actor)
+	return c.dnsChange(ctx, id, "enable", in, actor, MaxRequestBytes)
 }
 
 // SetDNSRecords replaces one record set of the account's zone, or with no
 // values removes it. The broker checks the set against the zone's domain.
 func (c *client) SetDNSRecords(ctx context.Context, id string, in DNSRecordsInput, actor string) (DNSZone, error) {
-	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) || !slices.Contains(dnsTypes, in.Type) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) || !slices.Contains(dnsTypes, in.Type) || !validDNSRecordsCustomer(in) {
 		return DNSZone{}, ErrInvalid
 	}
-	return c.dnsChange(ctx, id, "records", in, actor)
+	// Checked here as well as in the broker: a set far over the bound is
+	// also over the size of a request, which is refused unread as invalid.
+	if dnsSetBytes(in.Type, in.Values) > maxDNSSetBytes {
+		return DNSZone{}, ErrDNSSetTooLarge
+	}
+	return c.dnsChange(ctx, id, "records", in, actor, maxDNSRecordsRequestBytes)
+}
+
+// SetDNSNameservers makes the account's zone name the two name servers.
+func (c *client) SetDNSNameservers(ctx context.Context, id string, in DNSNameserversInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || !validDNSNameserversInput(in, actor) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "nameservers", in, actor, MaxRequestBytes)
 }
 
 // DisableDNS removes the account's zone with every record in it.
@@ -371,15 +384,15 @@ func (c *client) DisableDNS(ctx context.Context, id string, in DisableDNSInput, 
 	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
 		return DNSZone{}, ErrInvalid
 	}
-	return c.dnsChange(ctx, id, "disable", in, actor)
+	return c.dnsChange(ctx, id, "disable", in, actor, MaxRequestBytes)
 }
 
-func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor string) (DNSZone, error) {
+func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor string, inputLimit int) (DNSZone, error) {
 	var out DNSZone
-	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/dns/"+op, struct {
+	err := c.exchange(ctx, c.slow, "POST", "/v1/accounts/"+id+"/dns/"+op, struct {
 		Input any    `json:"input"`
 		Actor string `json:"actor"`
-	}{in, actor}, &out, dnsResponseBytes)
+	}{in, actor}, inputLimit, &out, dnsResponseBytes)
 	if err != nil {
 		return DNSZone{}, err
 	}
@@ -391,7 +404,7 @@ func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor str
 // of another account.
 func checkedDNSZone(z DNSZone, id string) (DNSZone, error) {
 	if !validDomain(z.Domain) || z.RecordSets == nil || z.Recent == nil || len(z.RecordSets) > maxDNSRecordSets ||
-		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) {
+		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) || z.Unanswered && z.Hosted {
 		return DNSZone{}, ErrUnavailable
 	}
 	for _, set := range z.RecordSets {
@@ -452,6 +465,22 @@ func (c *client) SetBackupTarget(ctx context.Context, in BackupTargetInput, acto
 	err := c.send(ctx, c.slow, "POST", "/v1/backup/target", struct {
 		Input BackupTargetInput `json:"input"`
 		Actor string            `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
+// OpenBackupTarget points backups at a repository made with another
+// password, which the broker proves first. A refusal or a failed step comes
+// back as a *BackupError, with nothing changed; no answer carries the
+// password.
+func (c *client) OpenBackupTarget(ctx context.Context, in BackupOpenInput, actor string) (BackupStatus, error) {
+	if _, ok := validBackupOpen(in, actor); !ok {
+		return BackupStatus{}, ErrInvalid
+	}
+	var out BackupStatus
+	err := c.send(ctx, c.slow, "POST", "/v1/backup/open", struct {
+		Input BackupOpenInput `json:"input"`
+		Actor string          `json:"actor"`
 	}{in, actor}, &out, maxResponseBytes)
 	return out, err
 }
@@ -532,6 +561,38 @@ func (c *client) RestoreAccount(ctx context.Context, id string, in RestoreInput,
 	err := c.send(ctx, c.long, "POST", "/v1/accounts/"+id+"/restore", struct {
 		Input RestoreInput `json:"input"`
 		Actor string       `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
+// OldWebsites lists the backups in the storage of accounts not on this
+// server, by website.
+func (c *client) OldWebsites(ctx context.Context) ([]OldWebsite, error) {
+	var out struct {
+		Items []OldWebsite `json:"items"`
+	}
+	if err := c.send(ctx, c.slow, "GET", "/v1/backup/old-websites", nil, &out, maxOldWebsitesAnswer); err != nil {
+		return nil, err
+	}
+	if out.Items == nil {
+		out.Items = []OldWebsite{}
+	}
+	return out.Items, nil
+}
+
+// RestoreOldWebsite restores a former account's snapshot into the account
+// id: its files and the databases named.
+func (c *client) RestoreOldWebsite(ctx context.Context, id string, in OldRestoreInput, actor string) (OldRestoreResult, error) {
+	if !idPattern.MatchString(id) || !validOldRestore(in, actor) {
+		return OldRestoreResult{}, ErrInvalid
+	}
+	if in.Databases == nil {
+		in.Databases = []OldDatabase{}
+	}
+	var out OldRestoreResult
+	err := c.send(ctx, c.long, "POST", "/v1/accounts/"+id+"/restore-old", struct {
+		Input OldRestoreInput `json:"input"`
+		Actor string          `json:"actor"`
 	}{in, actor}, &out, maxResponseBytes)
 	return out, err
 }
@@ -660,6 +721,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrDNSZoneTaken
 		case "dns_name_taken":
 			return ErrDNSNameTaken
+		case "dns_name_kept":
+			return ErrDNSNameKept
+		case "dns_set_too_large":
+			return ErrDNSSetTooLarge
 		case "dns_off":
 			return ErrDNSOff
 		case "delete_stopped":

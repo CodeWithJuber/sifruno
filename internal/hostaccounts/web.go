@@ -19,8 +19,9 @@ import (
 
 // WebOptions turns on the web operation.
 type WebOptions struct {
-	// ServerUser is the OpenLiteSpeed process user (the `user` setting in
-	// httpd_config.conf) that reads static files from public_html.
+	// ServerUser is the user OpenLiteSpeed's workers run as, which reads
+	// static files from public_html: the `workerUser` setting in
+	// httpd_config.conf (from 1.9.6), or `user` where there is none.
 	ServerUser string
 	// PanelHosts are the panel's own host names (DNS names only, lower
 	// case, each once counting its www. form). Port 80 serves them for the
@@ -124,7 +125,9 @@ func httpsUntil(r record) int64 {
 // renders the same config as the interrupted write. A site with a
 // certificate gets its files in olsweb.TLSRoot/<site name>/, and plain
 // http for the domains it covers is redirected to https while it is valid,
-// unless the account's PlainHTTP says otherwise. A suspended
+// unless the account's PlainHTTP says otherwise. A site without
+// one whose record says TemporaryHTTPS answers https with the listener's
+// self-signed certificate, and is never redirected. A suspended
 // account's site stays in the list marked suspended, so OpenLiteSpeed
 // refuses every request for it; a state change in flight counts as done.
 // access holds what the last check of each site's .htaccess files found
@@ -204,6 +207,9 @@ func webSites(items []record, except string, access map[string]siteAccess) []ols
 			// next render after it expires serves plain http again; the
 			// broker renders at that second (https_expiry.go).
 			site.AlwaysHTTPS = time.Now().Unix() < httpsUntil(r)
+		} else {
+			// Until a certificate is installed (temporary_https.go).
+			site.ListenerTLS = r.TemporaryHTTPS
 		}
 		sites = append(sites, site)
 	}
@@ -213,7 +219,8 @@ func webSites(items []record, except string, access map[string]siteAccess) []ols
 
 // webServer is the whole OpenLiteSpeed fragment the broker owns: plain HTTP
 // on port 80 for every site, and HTTPS on 443 for the sites with their own
-// certificate. olsweb leaves the HTTPS listener out while no site has one.
+// certificate and those with temporary https. olsweb leaves the HTTPS
+// listener out while there is neither.
 func webServer(sites []olsweb.Site) olsweb.Server {
 	return olsweb.Server{Listeners: []olsweb.Listener{
 		{Name: "http", Address: "*", Port: 80},
@@ -222,10 +229,11 @@ func webServer(sites []olsweb.Site) olsweb.Server {
 }
 
 // anyCertificate reports whether a site list renders the HTTPS listener,
-// which needs the listener's own certificate on disk.
+// which needs the listener's own certificate on disk: a site has its own
+// certificate, or temporary https.
 func anyCertificate(sites []olsweb.Site) bool {
 	for _, s := range sites {
-		if s.TLS.CertFile != "" {
+		if s.TLS.CertFile != "" || s.ListenerTLS {
 			return true
 		}
 	}

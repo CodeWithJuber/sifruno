@@ -63,8 +63,9 @@ function CopyValue({ value, label, testId }: { value: string; label: string; tes
 
 // "Check now": one check at a time, its answer for this website, or why
 // there is none, and what the live region says. A check still on its way
-// when the card goes is cancelled.
-function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: string) {
+// when the card goes is cancelled. The DNS zone's box uses it too, for the
+// name servers in the same answer.
+export function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: string) {
   const [answer, setAnswer] = useState<{ accountId: string; check: DnsCheck }>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);

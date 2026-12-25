@@ -60,13 +60,22 @@ type adminTOTP struct {
 	LastStep int64  `json:"last_step"`
 }
 
+// adminRecord is an admin with a login (Password and TOTP), or one whose
+// sign-in was reset and who has not finished the setup link yet (Setup, and
+// no password, authenticator or passkey). Never both and never neither.
 type adminRecord struct {
 	Username  string       `json:"username"`
-	Password  passwordHash `json:"password"`
-	TOTP      adminTOTP    `json:"totp"`
+	Password  passwordHash `json:"password,omitzero"`
+	TOTP      adminTOTP    `json:"totp,omitzero"`
 	CreatedAt time.Time    `json:"created_at"`
+	// Setup is the pending reset (admin_reset.go). It is absent otherwise,
+	// so the file of a panel with none is the file it always was.
+	Setup *setupLink `json:"setup,omitempty"`
 	loginPasskeys
 }
+
+// ready is false while a reset waits for its setup link to be used.
+func (a adminRecord) ready() bool { return a.Setup == nil }
 
 type adminFile struct {
 	Version int           `json:"version"`
@@ -143,7 +152,11 @@ func (f adminFile) validate() error {
 	for _, a := range f.Admins {
 		_, _, hashOK := a.Password.decode()
 		_, secretOK := decodeTOTPSecret(a.TOTP.Secret)
-		if !validUsername(a.Username) || seen[a.Username] || !hashOK || !secretOK || a.TOTP.LastStep < 0 || a.CreatedAt.IsZero() || a.loginPasskeys.validate(passkeys) != nil {
+		loginOK := hashOK && secretOK && a.TOTP.LastStep >= 0
+		if !a.ready() {
+			loginOK = a.Setup.valid() && a.Password == (passwordHash{}) && a.TOTP == (adminTOTP{}) && a.PasskeyUser == "" && len(a.Passkeys) == 0
+		}
+		if !validUsername(a.Username) || seen[a.Username] || !loginOK || a.CreatedAt.IsZero() || a.loginPasskeys.validate(passkeys) != nil {
 			return errors.New("invalid admin record")
 		}
 		seen[a.Username] = true

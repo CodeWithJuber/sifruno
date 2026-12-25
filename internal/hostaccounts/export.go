@@ -288,7 +288,7 @@ func parseExportUsers(out []byte, username string, others, dbs []string) ([]cpso
 // database, for a dump that runs as the site's user. The statement travels
 // on stdin, never in an argument.
 func createDumpUserSQL(db, user, password string) string {
-	return "CREATE USER " + sqlString(user) + "@'localhost' IDENTIFIED BY " + sqlString(password) + ";\n" +
+	return "CREATE USER " + sqlString(user) + "@'localhost' IDENTIFIED BY " + sqlString(password) + temporaryUserLimit + ";\n" +
 		"GRANT " + dumpPrivileges + " ON " + grantDatabase(db) + ".* TO " + sqlString(user) + "@'localhost';\n"
 }
 

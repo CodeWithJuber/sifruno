@@ -756,7 +756,7 @@ func TestSiteDatabasesConflictAndUnavailable(t *testing.T) {
 	}
 	for _, tc := range requests {
 		w := websiteRequest(f.handler, tc.method, alphaDatabases+tc.path, tc.body, cookie, csrf)
-		if w.Code != 503 || problemDetail(t, w) != databaseServerDown || strings.Contains(w.Body.String(), databasePassword) {
+		if w.Code != 503 || problemDetail(t, w) != databaseServerDownAdmin || strings.Contains(w.Body.String(), databasePassword) {
 			t.Fatalf("database server down, %s %s: %d %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
 	}
@@ -792,8 +792,55 @@ func TestSiteDatabasesConflictAndUnavailable(t *testing.T) {
 	}
 }
 
+// When the database server is down, or the panel cannot write its record, an
+// admin reads the step to take on the server, and a customer that it is the
+// host's to take ("whoever runs this server", which the panel words as their
+// host), with no command and no file.
+func TestDatabaseFailuresNameTheStepOfWhoReads(t *testing.T) {
+	f, db, _ := databasesFixture(t)
+	admin, adminCSRF := websiteSignIn(t, f)
+	customer, customerCSRF := customerSession(t, f, admin, adminCSRF, "alice", loopback(f), alphaID)
+	detail := func(cookie *http.Cookie, csrf string, status int) string {
+		t.Helper()
+		w := websiteRequest(f.handler, "POST", alphaDatabases, map[string]string{"name_suffix": "lost"}, cookie, csrf)
+		if w.Code != status {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		return problemDetail(t, w)
+	}
+	unrecorded := func(string) error { return fmt.Errorf("%w: database alpha_lost: disk full", dbhost.ErrNotRegistered) }
+	for name, tc := range map[string]struct {
+		create, drop func(string) error
+		status       int
+		steps        []string
+	}{
+		"server down": {create: func(string) error { return dbhost.ErrUnavailable }, status: 503, steps: []string{"systemctl status mariadb", "systemctl start mariadb"}},
+		"removed":     {create: unrecorded, status: 500, steps: []string{"so the panel removed it again.", "df -h", "Technical details"}},
+		"not removed": {create: unrecorded, drop: func(string) error { return dbhost.ErrUnavailable }, status: 500, steps: []string{"could not remove it again.", "Delete it here if it is listed", "df -h"}},
+	} {
+		db.fail = map[string]func(string) error{"create-database": tc.create}
+		if tc.drop != nil {
+			db.fail["drop-database"] = tc.drop
+		}
+		d := detail(admin, adminCSRF, tc.status)
+		for _, step := range tc.steps {
+			if !strings.Contains(d, step) {
+				t.Errorf("%s: an admin reads %q, without %q", name, d, step)
+			}
+		}
+		if strings.Contains(d, "whoever runs this server") {
+			t.Errorf("%s: an admin is sent to somebody else: %q", name, d)
+		}
+		d = detail(customer, customerCSRF, tc.status)
+		if !strings.Contains(d, "ask whoever runs this server to check that") || strings.Contains(d, "systemctl") || strings.Contains(d, "df -h") {
+			t.Errorf("%s: a customer reads %q", name, d)
+		}
+	}
+}
+
 // sqlRecorder is a dbhost.Runner: it keeps each statement and answers one
-// row, which is all the service's probe needs.
+// row, which is all the service's probe needs. The server has no connection
+// limit of its own.
 type sqlRecorder struct {
 	mu         sync.Mutex
 	statements []string
@@ -803,7 +850,11 @@ type sqlRecorder struct {
 func (r *sqlRecorder) Run(_ context.Context, sql string) ([]string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if sql != "SELECT VERSION()" {
+	switch sql {
+	case "SELECT VERSION()":
+	case "SELECT @@GLOBAL.max_user_connections":
+		return []string{"0"}, nil
+	default:
 		r.statements = append(r.statements, sql)
 	}
 	if r.failGrant && strings.HasPrefix(sql, "GRANT ") {
@@ -882,7 +933,7 @@ func TestSiteDatabasesOverTheRegistry(t *testing.T) {
 	post(201, "", map[string]string{"name_suffix": "shop"}, "CREATE DATABASE `alpha_shop`"+utf8mb4)
 	post(409, "", map[string]string{"name_suffix": "shop"})
 	post(201, "/users", user,
-		"CREATE USER 'alpha_app'@'localhost' IDENTIFIED BY '"+databasePassword+"'",
+		"CREATE USER 'alpha_app'@'localhost' IDENTIFIED BY '"+databasePassword+"' WITH MAX_USER_CONNECTIONS 25",
 		// The grant names the database exactly ("_" escaped), and the
 		// revoke before it also clears a grant written with the plain name.
 		"REVOKE ALL PRIVILEGES ON `alpha\\_shop`.* FROM 'alpha_app'@'localhost'",

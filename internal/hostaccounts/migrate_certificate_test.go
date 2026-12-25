@@ -273,6 +273,29 @@ func TestMigrateCertificateCopiesTheOldSitesCertificate(t *testing.T) {
 	}
 }
 
+// TestMigrateCertificateFromASlowServer: the request's own time runs out
+// while the old server is still answering, and the certificate is installed
+// all the same.
+func TestMigrateCertificateFromASlowServer(t *testing.T) {
+	old := newOldCertificate(t, leafSpec{dns: fixtureNames})
+	s, f, native, m, live, command := certificateMigration(t, old)
+	ctx, end := context.WithCancel(context.Background())
+	defer end()
+	f.reply = func(c string, _ []byte) (string, int, bool) {
+		if c == command {
+			end()
+		}
+		return "", 0, false
+	}
+	got, err := s.migrateCertificate(ctx, live.Account.ID, MigrateCertificateInput{Migration: m.ID, ExpectedRevision: live.Account.Revision, Reason: "Move a website here"}, "test operator")
+	if err != nil || !got.Copied || ctx.Err() == nil {
+		t.Fatalf("copied %v, the request over %v: %v", got.Copied, ctx.Err(), err)
+	}
+	if native.live["fixtureacct"] != got.Certificate || got.Revision != live.Account.Revision+1 {
+		t.Fatalf("installed %+v, answered %+v", native.live["fixtureacct"], got)
+	}
+}
+
 // TestMigrateCertificateLeavesAnUnusableOneBehind: a certificate that
 // cannot be used is not copied, and nothing changes here: the answer says
 // why, and the move goes on. A failing cPanel tool is a failed step, its

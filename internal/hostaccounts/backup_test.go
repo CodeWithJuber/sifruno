@@ -1,9 +1,12 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -95,12 +98,12 @@ func TestSFTPCommandIsAnExactArgumentList(t *testing.T) {
 	if _, ok := sftpCommand("/var/lib/my state/backup", "known_hosts", target); ok {
 		t.Fatal("a state folder with a space must be refused, since restic would split it")
 	}
-	for _, env := range resticEnv(dir) {
+	for _, env := range resticEnv(dir, "password") {
 		if strings.HasPrefix(env, "RESTIC_PASSWORD=") {
 			t.Fatal("the password must reach restic as a file, never as a value")
 		}
 	}
-	if !slices.Contains(resticEnv(dir), "RESTIC_PASSWORD_FILE="+dir+"/password") {
+	if !slices.Contains(resticEnv(dir, "password"), "RESTIC_PASSWORD_FILE="+dir+"/password") {
 		t.Fatal("restic must read the root-only password file")
 	}
 }
@@ -146,7 +149,7 @@ func TestAccountDatabases(t *testing.T) {
 
 func TestRestoreUserSQL(t *testing.T) {
 	sql := createRestoreUserSQL("fixtureacct_wp", "sifruno_rst_0123456789abcdef", "00112233445566778899aabbccddeeff")
-	want := "CREATE USER 'sifruno_rst_0123456789abcdef'@'localhost' IDENTIFIED BY '00112233445566778899aabbccddeeff';\n" +
+	want := "CREATE USER 'sifruno_rst_0123456789abcdef'@'localhost' IDENTIFIED BY '00112233445566778899aabbccddeeff' WITH MAX_USER_CONNECTIONS 5;\n" +
 		"GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES ON `fixtureacct\\_wp`.* TO 'sifruno_rst_0123456789abcdef'@'localhost';\n"
 	if sql != want {
 		t.Fatalf("restore user SQL:\n got %q\nwant %q", sql, want)
@@ -176,7 +179,7 @@ func TestRestoreUserSQL(t *testing.T) {
 }
 
 func TestDatabaseToolArguments(t *testing.T) {
-	dump := dumpArgs("fixtureacct_wp")
+	dump := dumpArgs("fixtureacct_wp", []string{"a view"})
 	if dump[0] != "--no-defaults" || !slices.Contains(dump, "--skip-triggers") || !slices.Contains(dump, "--single-transaction") || dump[len(dump)-2] != "--" || dump[len(dump)-1] != "fixtureacct_wp" {
 		t.Fatalf("dump arguments %q", dump)
 	}
@@ -184,6 +187,9 @@ func TestDatabaseToolArguments(t *testing.T) {
 		if a == "--routines" || a == "--events" || a == "--triggers" || strings.HasPrefix(a, "--defaults") || strings.HasPrefix(a, "--password") {
 			t.Fatalf("dump argument %q", a)
 		}
+	}
+	if !slices.Contains(dump, "--ignore-table=fixtureacct_wp.a view") || slices.Index(dump, "--ignore-table=fixtureacct_wp.a view") > slices.Index(dump, "--") {
+		t.Fatalf("a view is not left out of the tables' dump: %q", dump)
 	}
 	imp := importArgs("/var/lib/sifruno-restore/op/client-fixtureacct_wp.cnf", "fixtureacct_wp")
 	// --defaults-file must stay first: the client reads it only there. The
@@ -225,8 +231,8 @@ func TestObjectWords(t *testing.T) {
 
 func TestResticArguments(t *testing.T) {
 	id := strings.Repeat("a", 32)
-	got := backupArgs("/home/fixtureacct", "/state/backup/dump/"+id, id, []string{"fixtureacct_wp"})
-	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",db-fixtureacct_wp", "--one-file-system", "/home/fixtureacct", "/state/backup/dump/" + id}
+	got := backupArgs(Account{ID: id, Username: "fixtureacct", Domain: "fixture.example", Home: "/home/fixtureacct"}, "/state/backup/dump/"+id, []string{"fixtureacct_wp"})
+	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",site-fixture.example,db-fixtureacct_wp", "--one-file-system", "/home/fixtureacct", "/state/backup/dump/" + id}
 	if !slices.Equal(got, want) {
 		t.Fatalf("backup arguments %q", got)
 	}
@@ -299,12 +305,36 @@ type fakeBackup struct {
 	initialized bool
 	sweeps      int
 	failSweep   bool
+	opened      string // the password OpenTarget put into place
+	failOpen    error
+	here        []string   // the accounts OldWebsites was told are here
+	old         *oldBackup // what the last Restore read from
+	copies      []copiedState
+}
+
+// copiedState is what a server copy was given.
+type copiedState struct {
+	panelUID uint32
+	accounts string
+	database []byte
 }
 
 func (f *fakeBackup) Status(context.Context) (string, bool, error) {
 	return "ssh-ed25519 AAAA sifruno-backup", true, nil
 }
-func (f *fakeBackup) Password() (string, error) { return "repository-password-fixture", nil }
+func (f *fakeBackup) Password() (string, error) {
+	if f.opened != "" {
+		return f.opened, nil
+	}
+	return "repository-password-fixture", nil
+}
+func (f *fakeBackup) OpenTarget(_ context.Context, _ BackupTarget, password string) error {
+	if f.failOpen != nil {
+		return f.failOpen
+	}
+	f.opened = password
+	return nil
+}
 func (f *fakeBackup) SetTarget(context.Context, BackupTarget) (bool, error) {
 	f.initialized = !f.initialized
 	return f.initialized, nil
@@ -318,17 +348,21 @@ func (f *fakeBackup) Backup(_ context.Context, _ BackupTarget, r record, dbs []s
 func (f *fakeBackup) Snapshots(context.Context, BackupTarget, record) ([]Snapshot, error) {
 	return []Snapshot{{ID: strings.Repeat("d", 64)}}, nil
 }
-func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, in RestoreInput, _ backupLeftover) error {
+func (f *fakeBackup) OldWebsites(_ context.Context, _ BackupTarget, here []string) ([]OldWebsite, error) {
+	f.here = here
+	return []OldWebsite{{AccountID: strings.Repeat("9", 32), Username: "olduser", Domain: "old.example", Snapshots: []Snapshot{{ID: strings.Repeat("d", 64)}}}}, nil
+}
+func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []string, in RestoreInput, old *oldBackup, _ backupLeftover) (string, error) {
 	items, _ := f.store.leftovers()
 	f.mu.Lock()
 	f.seen = items
-	f.restores = append(f.restores, in)
+	f.restores, f.old = append(f.restores, in), old
 	f.mu.Unlock()
 	if f.started != nil {
 		f.started <- struct{}{}
 		<-f.gate
 	}
-	return f.failRestore
+	return ConfigNone, f.failRestore
 }
 func (f *fakeBackup) Drill(_ context.Context, _ BackupTarget, r record, _ backupLeftover, now time.Time) (DrillResult, error) {
 	if f.drillErr != nil {
@@ -340,6 +374,20 @@ func (f *fakeBackup) Drill(_ context.Context, _ BackupTarget, r record, _ backup
 }
 func (f *fakeBackup) Prune(context.Context, BackupTarget) (PruneResult, error) {
 	return PruneResult{Removed: 2}, nil
+}
+func (f *fakeBackup) BackupServer(_ context.Context, _ BackupTarget, state serverState) (ServerCopy, error) {
+	var database bytes.Buffer
+	err := state.broker(func(from io.WriterTo, size int64) error {
+		if n, err := from.WriteTo(&database); err != nil || n != size {
+			return fmt.Errorf("wrote %d of %d: %v", n, size, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	f.copies = append(f.copies, copiedState{state.panelUID, string(state.accounts), database.Bytes()})
+	return ServerCopy{ID: strings.Repeat("c", 64), Files: 5, Bytes: 4096, ThisServer: true}, nil
 }
 func (f *fakeBackup) Cleanup(_ context.Context, l backupLeftover) error {
 	f.mu.Lock()
@@ -449,6 +497,77 @@ func TestBackupPasswordStaysUntilSaved(t *testing.T) {
 	bad.Host = "-oProxyCommand=x"
 	if _, err := s.setBackupTarget(ctx, bad, "test operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an invalid target: %v", err)
+	}
+}
+
+func openInput() BackupOpenInput {
+	t := targetInput()
+	return BackupOpenInput{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, KnownHosts: t.KnownHosts, Password: strings.Repeat("A", 43), Reason: "Open the backups of the old server"}
+}
+
+// A saved password opens an existing repository, and no answer carries it.
+// One in use is replaced only when it is saved and the admin asks for it.
+func TestOpenBackupTarget(t *testing.T) {
+	s, f := backupStore(t)
+	ctx := context.Background()
+	for _, change := range []func(*BackupOpenInput){
+		func(in *BackupOpenInput) { in.Password = "short" },
+		func(in *BackupOpenInput) { in.Password = strings.Repeat("A", 42) + "\n" },
+		func(in *BackupOpenInput) { in.Host = "-oProxyCommand=x" },
+		func(in *BackupOpenInput) { in.Reason = "" },
+	} {
+		in := openInput()
+		change(&in)
+		if _, err := s.openBackupTarget(ctx, in, "test operator"); !errors.Is(err, ErrInvalid) || f.opened != "" {
+			t.Fatalf("%+v: %v", in, err)
+		}
+	}
+	f.failOpen = &BackupError{Step: "password", Detail: "no"}
+	if _, err := s.openBackupTarget(ctx, openInput(), "test operator"); !errors.Is(err, ErrBackupFailed) {
+		t.Fatalf("a password that does not open it: %v", err)
+	}
+	if status, err := s.backupStatus(ctx); err != nil || status.Configured {
+		t.Fatalf("a refused repository was saved: %+v %v", status, err)
+	}
+	f.failOpen = nil
+	status, err := s.openBackupTarget(ctx, openInput(), "test operator")
+	raw, _ := json.Marshal(status)
+	if err != nil || !status.Configured || !status.PasswordSaved || status.Target.Path != openInput().Path || strings.Contains(string(raw), openInput().Password) {
+		t.Fatalf("opened: %s %v", raw, err)
+	}
+	if _, err := s.showBackupPassword(ctx, BackupPasswordInput{Reason: "Show"}, "test operator"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("the password the admin typed must not be shown: %v", err)
+	}
+	// The same password again only moves the target.
+	if _, err := s.openBackupTarget(ctx, openInput(), "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	other := openInput()
+	other.Password = strings.Repeat("B", 43)
+	var failed *BackupError
+	if _, err := s.openBackupTarget(ctx, other, "test operator"); !errors.As(err, &failed) || failed.Step != "in_use" || !strings.Contains(failed.Detail, "keeps no copy") || f.opened != openInput().Password {
+		t.Fatalf("a password in use was replaced without asking: %v", err)
+	}
+	other.Replace = true
+	if _, err := s.openBackupTarget(ctx, other, "test operator"); err != nil || f.opened != other.Password {
+		t.Fatalf("asked to replace: %v", err)
+	}
+}
+
+// A password nobody has confirmed saving is not replaced, whatever is asked.
+func TestOpenBackupTargetKeepsAnUnsavedPassword(t *testing.T) {
+	s, f := backupStore(t)
+	configureTarget(t, s)
+	in := openInput()
+	in.Replace = true
+	var failed *BackupError
+	if _, err := s.openBackupTarget(context.Background(), in, "test operator"); !errors.As(err, &failed) || failed.Step != "in_use" || !strings.Contains(failed.Detail, "nobody has confirmed saving") || f.opened != "" {
+		t.Fatalf("an unsaved password was replaced: %v", err)
+	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+	if _, err := s.openBackupTarget(context.Background(), in, "test operator"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a password change during a backup: %v", err)
 	}
 }
 
@@ -575,7 +694,7 @@ func TestRestoreRecordsItsLeftoversFirst(t *testing.T) {
 	if err != nil || !got.Files || !slices.Equal(got.Databases, []string{"fixtureacct_wp"}) {
 		t.Fatalf("restore: %+v %v", got, err)
 	}
-	if len(f.seen) != 1 || !f.seen[0].valid() || !restoreUserPattern.MatchString(f.seen[0].Users["fixtureacct_wp"]) {
+	if len(f.seen) != 1 || !f.seen[0].valid() || !restoreUserPattern.MatchString(f.seen[0].Users["fixtureacct_wp"]) || !nativeHashPattern.MatchString(f.seen[0].SignIn) || f.seen[0].secret != "" {
 		t.Fatalf("leftovers when the engine ran: %+v", f.seen)
 	}
 	if items, _ := s.leftovers(); len(items) != 0 || !slices.Equal(f.cleaned, []string{f.seen[0].Op}) {
@@ -779,6 +898,19 @@ func TestBackupHTTPContract(t *testing.T) {
 	if rec := call("POST", "/v1/backup/password", string(reason)); rec.Code != 409 || strings.Contains(rec.Body.String(), result.Password) {
 		t.Fatalf("the password after the confirmation over HTTP: %d %s", rec.Code, rec.Body)
 	}
+	in := openInput()
+	open, _ := json.Marshal(map[string]any{"actor": "test operator", "input": in})
+	if rec := call("POST", "/v1/backup/open", strings.Replace(string(open), `"replace"`, `"init":true,"replace"`, 1)); rec.Code != 400 {
+		t.Fatalf("an unknown key must be refused: %d", rec.Code)
+	}
+	if rec := call("POST", "/v1/backup/open", string(open)); rec.Code != 422 || !strings.Contains(rec.Body.String(), `"step":"in_use"`) || strings.Contains(rec.Body.String(), in.Password) {
+		t.Fatalf("a password in use over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	in.Replace = true
+	open, _ = json.Marshal(map[string]any{"actor": "test operator", "input": in})
+	if rec := call("POST", "/v1/backup/open", string(open)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"password_saved":true`) || strings.Contains(rec.Body.String(), in.Password) || f.opened != in.Password {
+		t.Fatalf("open over HTTP: %d %s", rec.Code, rec.Body)
+	}
 	backup, _ := json.Marshal(map[string]any{"actor": "scheduler", "input": BackupInput{Databases: []string{"fixtureacct_wp"}, Reason: "Nightly backup"}})
 	if rec := call("POST", "/v1/accounts/"+a.ID+"/backup", string(backup)); rec.Code != 200 {
 		t.Fatalf("backup over HTTP: %d %s", rec.Code, rec.Body)
@@ -800,6 +932,13 @@ func TestBackupHTTPContract(t *testing.T) {
 	prune, _ := json.Marshal(map[string]any{"actor": "scheduler", "input": PruneInput{Reason: "Weekly prune"}})
 	if rec := call("POST", "/v1/backup/prune", string(prune)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"removed":2`) {
 		t.Fatalf("prune over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	server, _ := json.Marshal(map[string]any{"actor": "scheduler", "input": ServerCopyInput{Reason: "Nightly copy"}})
+	if rec := call("POST", "/v1/backup/server", string(server)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"this_server":true`) || len(f.copies) != 1 {
+		t.Fatalf("server copy over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call("POST", "/v1/backup/server", `{"actor":"scheduler","input":{"reason":"Nightly copy","path":"/etc"}}`); rec.Code != 400 || len(f.copies) != 1 {
+		t.Fatalf("a server copy of a named folder: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -828,12 +967,21 @@ func TestRestoreGrantsWebAccessAgain(t *testing.T) {
 	if _, err := s.restoreAccount(ctx, live.Account.ID, onlyDB, "test operator"); err != nil || native.webGrants != grants+1 {
 		t.Fatalf("a database-only restore: %v, grants %d", err, native.webGrants-grants)
 	}
+	logged := captureRecoveryLog(t)
 	native.failure = "grant-acl"
 	_, err := s.restoreAccount(ctx, live.Account.ID, restoreInput(live.Account), "test operator")
 	native.failure = ""
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "copy" || !strings.Contains(failed.Detail, "files were restored") {
 		t.Fatalf("a failed grant after the copy: %v", err)
+	}
+	// Only an admin restores, so the step is the admin's own.
+	if !strings.Contains(failed.Detail, "journalctl -u sifruno-broker") || strings.Contains(failed.Detail, "whoever runs") {
+		t.Fatalf("the failed grant gives no step: %s", failed.Detail)
+	}
+	// And the log it names says why.
+	if want := `sifruno broker: restore: account=` + live.Account.ID + ` step="grant web access" error="unavailable"`; !strings.Contains(logged.String(), want) {
+		t.Fatalf("log: %q", logged.String())
 	}
 	if items, _ := s.leftovers(); len(items) != 0 {
 		t.Fatalf("leftovers after the failed grant: %+v", items)

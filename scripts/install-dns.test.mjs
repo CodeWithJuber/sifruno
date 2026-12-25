@@ -55,10 +55,12 @@ test("the API key's hash goes into PowerDNS's config as it is, $ signs and all, 
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.split("\n");
   assert.ok(lines.includes(`api-key=${hash}`), out.stdout);
-  for (const line of ["launch=lmdb", "api=yes", "webserver-address=127.0.0.1", "webserver-port=18053", "webserver-allow-from=127.0.0.1,::1", "version-string=anonymous"]) {
+  for (const line of ["launch=lmdb", "api=yes", "webserver-address=127.0.0.1", "webserver-port=18053", "webserver-allow-from=127.0.0.1,::1", "disable-axfr=yes", "version-string=anonymous"]) {
     assert.ok(lines.includes(line), `${line} in ${out.stdout}`);
   }
   assert.ok(!lines.some((line) => /^(local-port|webserver-address=0|api-key=.*[^=]\$$)/.test(line)));
+  // Its statistics pages ask for no key, and every website's processes share loopback.
+  assert.ok(!lines.some((line) => /^webserver=/.test(line)), out.stdout);
 });
 
 test("preflight refuses --dns when another program holds port 53, and lets a PowerDNS an earlier run installed keep it", () => {
@@ -79,7 +81,8 @@ test("the plan has PowerDNS's steps only with --dns", () => {
 });
 
 test("install-options records --dns as dns=yes, and an update from the panel passes it on and refuses any other value", () => {
-  assert.match(source, /\n    \[ "\$DNS" = no \] \|\| echo "dns=yes"\n/);
+  assert.match(sh('parse_args "$@"; install_options_text', { args: ["--dns"] }).stdout, /\ndns=yes\n$/);
+  assert.doesNotMatch(sh("parse_args; install_options_text").stdout, /dns/);
   // sifruno-update's read_options alone: install.sh has a readonly
   // INSTALL_OPTIONS of its own (the file's path).
   const read = (text) => {
@@ -103,6 +106,65 @@ test("install-options records --dns as dns=yes, and an update from the panel pas
   const no = read("dns=no\n");
   assert.equal(no.status, 1);
   assert.match(no.stdout, /only dns=yes is written/);
+});
+
+// --dns-ns1 and --dns-ns2 name the name servers of the zones --dns hosts.
+// The panel takes them as its own --dns-ns1 and --dns-ns2 (without them it
+// hosts no new zone), install-options keeps them,
+// and an update from the panel passes them on.
+test("--dns-ns1 and --dns-ns2 are taken only both, with --dns, as two lowercase host names", () => {
+  const take = (...args) => sh('parse_args "$@"; echo "[$DNS_NS1] [$DNS_NS2]"', { args });
+  const ok = take("--dns", "--dns-ns1", "ns1.example.com", "--dns-ns2", "ns2.example.com");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout, "[ns1.example.com] [ns2.example.com]\n");
+  assert.equal(take("--dns").stdout, "[] []\n");
+  for (const [args, words] of [
+    [["--dns-ns1", "a.example.com", "--dns-ns2", "b.example.com"], "without --dns"],
+    [["--dns", "--dns-ns1", "a.example.com"], "Only one of --dns-ns1 and --dns-ns2"],
+    [["--dns", "--dns-ns2", "b.example.com"], "Only one of --dns-ns1 and --dns-ns2"],
+    [["--dns", "--dns-ns1", "NS1.example.com", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "ns1.example.com.", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "ns1", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a.1", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "-a.example.com", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a_b.example.com", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a.example.com --listen 0.0.0.0:80", "--dns-ns2", "b.example.com"], "not a name server host name"],
+    [["--dns", "--dns-ns1", "a.example.com", "--dns-ns2", "a.example.com"], "the same name"],
+    [["--dns", "--dns-ns1", "", "--dns-ns2", ""], "--dns-ns1 was given with no name"],
+    [["--dns-ns2", ""], "--dns-ns2 was given with no name"],
+  ]) {
+    const out = take(...args);
+    assert.equal(out.status, 1, `${args.join(" ")}: ${out.stdout}`);
+    assert.match(out.stderr, new RegExp(words), args.join(" "));
+  }
+});
+
+test("the panel's unit names the name servers only when they were given", () => {
+  const unit = (...args) => sh('parse_args "$@"; panel_unit 990 | grep "^ExecStart="', { args }).stdout;
+  assert.match(unit("--dns", "--dns-ns1", "ns1.example.com", "--dns-ns2", "ns2.example.com"), / --dns-ns1 ns1\.example\.com --dns-ns2 ns2\.example\.com\n$/);
+  assert.doesNotMatch(unit("--dns"), /--dns-ns/);
+});
+
+test("install-options keeps the name servers, and an update from the panel passes them on", () => {
+  // The text install.sh writes, read back as sifruno-update reads it.
+  const written = sh('parse_args "$@"; install_options_text', { args: ["--dns", "--dns-ns1", "ns1.example.com", "--dns-ns2", "ns2.example.com"] });
+  assert.equal(written.status, 0, written.stderr);
+  assert.match(written.stdout, /\ndns=yes\ndns_ns1=ns1\.example\.com\ndns_ns2=ns2\.example\.com\n$/);
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-dns-ns-"));
+  try {
+    const out = spawnSync("bash", ["-c", [
+      'printf \'%s\' "$1" > "$CASE/install-options"',
+      'OPTIONS="$CASE/install-options"',
+      "INSTALL_OPTIONS=()",
+      readOptions,
+      "read_options",
+      "printf '%s\\n' \"${INSTALL_OPTIONS[*]}\"",
+    ].join("\n"), "read-options", written.stdout], { encoding: "utf8", env: { ...process.env, CASE: dir } });
+    assert.equal(out.status, 0, out.stdout);
+    assert.equal(out.stdout, "--dns --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // A stand-in `ss` that answers for port 53 and for the API port 18053.
@@ -129,6 +191,39 @@ test("the API key is sent only while pdns_server alone listens on the API port",
   assert.match(squat.stderr, /so the key was not sent/);
   const own = sh(probe, { ss: ssBy(":", pdnsApi) });
   assert.equal(own.stdout, "CURL-RAN\nANSWERED\n");
+});
+
+// semanage as a stand-in that keeps its local ports in a file, as
+// `semanage port -l -C` prints them, and records what it was asked.
+const semanage = [
+  "semanage() {",
+  '  printf "%s\\n" "$*" >> "$CASE/semanage-args"',
+  '  case "$2" in',
+  '    -l) [ ! -f "$CASE/ports" ] || { printf "SELinux Port Type              Proto    Port Number\\n\\n"; cat "$CASE/ports"; } ;;',
+  '    -a) [ -z "${REFUSE:-}" ] || { echo "ValueError: Port tcp/18053 already defined" >&2; return 1; }; printf "%s              tcp      %s\\n" "$4" "$7" > "$CASE/ports" ;;',
+  "  esac",
+  "}; ",
+].join("\n");
+const labelled = 'echo "restart=$PDNS_RESTART changes=${#CHANGES[@]}"; ';
+
+test("under SELinux the API's port gets the type PowerDNS may listen on, once, and a running PowerDNS restarts for it", () => {
+  const out = sh(`${semanage}selinuxenabled() { :; }; label_pdns_port; ${labelled}PDNS_RESTART=no; label_pdns_port; ${labelled}grep -c -- "-a -t" "$CASE/semanage-args"; cat "$CASE/ports"`);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^restart=yes changes=1$[^]*^restart=no changes=1$/m);
+  assert.match(out.stdout, /^1\ntransproxy_port_t +tcp +18053$/m, "added once, and only once");
+  // A line that only holds the digits, or the other protocol, is not this port.
+  const other = sh(`${semanage}selinuxenabled() { :; }; printf 'transproxy_port_t tcp 1805, 118053\\ntransproxy_port_t udp 18053\\n' > "$CASE/ports"; label_pdns_port; ${labelled}`);
+  assert.match(other.stdout, /^restart=yes changes=1$/m);
+});
+
+test("without SELinux no port is labelled, and a refused label stops the installer with what to do", () => {
+  const off = sh(`${semanage}selinuxenabled() { return 1; }; label_pdns_port; ${labelled}ls "$CASE"`);
+  assert.equal(off.stdout, "restart=no changes=0\n");
+  const refused = sh(`${semanage}REFUSE=1; selinuxenabled() { :; }; label_pdns_port; echo GOES-ON`);
+  assert.equal(refused.status, 1);
+  assert.doesNotMatch(refused.stdout, /GOES-ON/);
+  assert.match(refused.stderr, /SELinux did not take TCP port 18053/);
+  assert.match(refused.stderr, /semanage port -d -p tcp 18053/);
 });
 
 // step_pdns_key on a copy of the installer whose key paths are in the

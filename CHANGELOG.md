@@ -38,7 +38,15 @@
   servers to set at the registrar, the zone's recent changes, and "Turn off
   DNS hosting" with a confirmation. New routes: GET
   `/api/v1/websites/sites/{account_id}/dns` and POST `.../dns/enable`,
-  `.../dns/records` and `.../dns/disable`, admin only for now.
+  `.../dns/records` and `.../dns/disable`. Only an admin hosts a zone or
+  turns it off; a customer who may open the website reads its zone and
+  changes its own records (below).
+- `install.sh --dns --dns-ns1 NAME --dns-ns2 NAME` names the two name
+  servers of the DNS zones this server hosts (#159). Both or neither, with
+  `--dns`, as two different lowercase host names; they become the panel's
+  `--dns-ns1` and `--dns-ns2`, install-options keeps them, and an update
+  from the panel passes them on. Without both, the panel hosts no new zone, and the
+  installer's summary says so.
 - "Update all" after a WordPress update check: the panel backs the website
   up, updates every part the check listed with WP-CLI as the website's own
   user, then asks for the home page again. Nothing is updated when the
@@ -82,8 +90,171 @@
   says which name. Links, devices, pipes and sockets are left out, and
   permissions are kept without setuid, setgid or sticky bits. If a copy
   cannot finish (a full disk, the quota, a limit), nothing is left behind.
+- Customers read their website's DNS zone on its Domains and SSL tab and add,
+  edit and remove its records (#159). The host keeps the records the website
+  and the server depend on: the addresses of the domain, its www and its
+  other domains; every record at or below a name server or the panel's own
+  name inside the domain; the records a CNAME at one of those names leads
+  to; and any record, such as a wildcard, that changes what one of them
+  answers. The page marks those rows with the reason, and the broker refuses
+  a customer's change to them (`dns_name_kept`, 409). A domain added after
+  the zone was made may be given this server's address, and no other. A
+  website takes one customer change at a time and 30 in 10 minutes. (Needs
+  human review: root broker, permissions.)
+- "Check the name servers", under a hosted zone, says whether the domain uses
+  them yet: all, some, others or none, what DNS gives instead, and which of
+  them do not lead to this server, with the next step for each (#159).
+- An admin puts a hosted zone's name servers right when they are not the
+  panel's any more: "Use this panel's name servers" rewrites the zone's NS
+  records and the address of a name server inside the domain, and leaves
+  every other record alone (#159). New admin-only route: POST
+  `/api/v1/websites/sites/{account_id}/dns/nameservers`. (Needs human
+  review: root broker, permissions.)
+- `panelctl admin reset --username NAME` gets an admin back in who lost the
+  password or the authenticator app, over SSH, without stopping the panel or
+  moving `admins.json`. Run as root, it ends that admin's password,
+  authenticator, passkeys and sessions and prints a setup link that works
+  once, for 24 hours. Other admins, customers and API tokens are not touched.
+  It is refused over the HTTPS address and for anyone but the access key, and
+  Activity lists it. Finish the setup before going back to an older release:
+  while a reset waits for its link, such a release refuses `admins.json` and
+  does not start. (Needs human review: sign-in.)
+- Each hosting account has two disk limits beside processes, memory and CPU:
+  50 MiB and 2000 operations a second by default, for reading and again for
+  writing. **After the update they apply to existing accounts too**, from the
+  root broker's next start. A normal WordPress website should not notice
+  them; a large copy, scan or import runs slower instead of holding up every
+  other website. Raise them for one website under Settings › Limits, or with
+  `panelctl accounts plan` (`--io` and `--iops`, together with `--processes`,
+  `--memory` and `--cpu`). Where systemd finds no disk under the homes (NFS,
+  for example), those limits are skipped and the others hold. (Needs human
+  review: root broker.)
+- Every database user the panel makes may hold 25 connections at once, so one
+  website can no longer take every connection of the server. An admin can
+  choose another number, 1 to 1000, when making the user. **Existing database
+  users of Sifruno's accounts that have no limit get 25 once, at the panel's
+  first start after the update**; a limit that is already set stays, and one
+  an admin takes away later is not put back. If MariaDB has its own
+  `max_user_connections`, users without a limit follow that instead. A
+  website that needs more sees MariaDB error 1226: as MariaDB's admin, run
+  `ALTER USER 'name'@'localhost' WITH MAX_USER_CONNECTIONS 60` with the
+  number it needs. (Needs human review: permissions.)
+- A website's page changes which customers can open it, for an admin, and
+  Hosting accounts marks the accounts that have no website.
+- Search (Ctrl+K) views the panel as a customer, and suspends or resumes a
+  website after a confirmation.
+- The sign-in form says what to do after losing the password or the phone: a
+  customer asks the host for a new setup link; an admin uses the access key
+  on the server or resets the sign-in there.
+- A website moved without its old certificate answers https on this server
+  before the DNS changes, with a temporary certificate that browsers warn
+  about. The real certificate replaces it after the domain points here, when
+  certificates are set up. The Move page, Domains and SSL and the Overview say
+  so, and when the old website sends its visitors to https, the comparison
+  says why its pages could not be compared. (Needs human review: root broker,
+  migration cutover.)
+- A website whose database has views, triggers, stored functions or
+  procedures, or events is backed up and restored; until now it had no
+  backup at all. A restore makes each one as the website's own database
+  user, never as root, through a second password that user has for that
+  moment only. A restore that cannot make them is refused before anything
+  changes: no database user with the rights, a MariaDB that lets only
+  administrators make triggers, or an event in a time zone it does not
+  know, with the command that fills its time zone tables. A database with
+  an Oracle-mode package, or a view that no longer works, is not backed up,
+  and the result says why. (Needs human review: root broker, credentials.)
+- Bring back a lost server's websites from the Backups page: "Open old
+  backups" takes the storage's details and the backup password saved when
+  it was set up, "Find old websites" lists the backups of websites that are
+  not on this server, and Restore puts one into a website here, its
+  databases included. A WordPress website's `wp-config.php` is pointed at
+  its new database, and a trigger, routine, event or view that names the
+  old database is changed to name the new one; one where that is not
+  certain is left out and named. A customer login brought back from the
+  copy can be given its websites again: the lost server's drop out of it
+  when the change is saved. New routes, admins only and not for API tokens:
+  POST `/api/v1/websites/backup-storage/open`, GET `.../old-websites` and
+  POST `.../old-websites/restore`; the broker's `POST /v1/backup/open`,
+  `GET /v1/backup/old-websites` and `POST /v1/accounts/{id}/restore-old`.
+  (Needs human review: root broker, permissions, credentials.)
+- The server's own settings go off the server too: each night, before the
+  websites, the panel's state (customers, sign-ins, settings, activity) and
+  the broker's records are copied to the backup storage, and "Copy now" on
+  the Backups page does it at once. A failed copy is an alert. The backup
+  password is not in the copy: without it nothing in the storage can be
+  opened, so keep it somewhere else. `hostbroker --list-server-copies` and
+  `--fetch-server-copy` bring a copy back, and docs/installation.md has the
+  steps ("Rebuild on a new server"). (Needs human review: root broker,
+  credentials.)
+
+### Changed
+
+- Activity says who made a change: the admin's username, "Access key", or the
+  API token's name (its ID is under Technical details), also while an admin
+  views as a customer, and its search finds them. Entries made before this
+  read "Admin" or "An API token" as before. A release without this still
+  reads the new entries. (Needs human review: permissions.)
+- Activity names a website that was deleted. Its line said "a deleted website".
+- A new DNS zone carries every name that already works on this server: besides
+  the domain and its www, the website's other domains, and a name server or
+  the panel's own name inside the domain (#159). "At the domain's registrar,
+  set its name servers to" lists the zone's own name servers, not the panel's
+  options, which may have changed since.
+- The panel hosts new DNS zones only when `--dns-ns1` and `--dns-ns2` were
+  both given, and the tab says how to set them (#159). Zones already hosted
+  keep working, and the WHM API keeps its defaults.
+- The Files menu opens the only website there is. The steps of a new or moved
+  website say HTTPS, cron jobs and move key, and the Customers page says what
+  it is for.
 
 ### Fixed
+
+- A move copies the old server's certificate also when that server takes more
+  than 45 seconds to answer. Until now the move then went on without it and
+  said that the account service did not answer. (Needs human review: root
+  broker, migration cutover.)
+- The list of a website's backups is no longer cut off after a minute when
+  the storage answers slowly; it may take three.
+- Deleting a website removes its access and error logs, with their rotated
+  copies, and its folder in OpenLiteSpeed's configuration, with the copies
+  OpenLiteSpeed keeps there. Until now both stayed on the server for good. The
+  delete's confirmation says that the logs go. (Needs human review: root
+  broker.)
+- Websites answer on a server installed with OpenLiteSpeed 1.9.6 (released
+  2026-12-11). Its workers run as a user of their own, `lswrkr`, and Sifruno
+  gave read access to `nobody`, so every website answered 403 Forbidden. The
+  installer now gives the broker the user the workers really run as, and the
+  broker gives that user every website at each start, so an update repairs a
+  server installed since then without touching the websites. Servers with an
+  older OpenLiteSpeed config are unchanged. (Needs human review: root broker,
+  permissions.)
+- `sifruno-rollback --restore-state` works on a real server. Until now it left
+  every account waiting for recovery, and with an account made since the copy
+  the broker did not start at all. The command now checks the saved records
+  against the server's accounts before it stops anything, also in a dry run,
+  names each account that does not match, and makes the restored records
+  ready before they go into place. (Needs human review: root broker.)
+- `install.sh --dns` works with SELinux enforcing: PowerDNS could not open its
+  API port, so no zone could be made. The installer now gives port 18053 the
+  label PowerDNS may use, and PowerDNS copies no zone to anyone. (Needs human
+  review: credentials.)
+- One DNS record set is bounded to 16 KiB, with its own refusal
+  (`dns_set_too_large`, 422), instead of growing too large for one DNS answer
+  (#159).
+- When the DNS server does not confirm a change, the panel says it cannot tell
+  whether the change was made and to reload the page, instead of saying that
+  nothing was changed (#159).
+- The website download's list no longer says that Sifruno does not host the
+  DNS zone (#159). It says that no backup holds the zone yet, and turning DNS
+  hosting off warns to copy the records you still need first.
+- Messages only an admin reads give the next step on the server instead of
+  "ask whoever runs this server": what to check when the database server is
+  down, `openlitespeed -t` for a refused web server change, and Settings ›
+  Panel address for phpMyAdmin. A customer whose sign-in cannot be saved is
+  told to tell the host.
+- The broker logs why a restore could not give the web server access again,
+  and why an export could not read or write a file.
+- The certificate renewal notice fits a phone.
 
 - The WHMCS usage import no longer stops at one service it cannot read,
   and writes nothing to services that share one account ID: it names

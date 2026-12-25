@@ -89,6 +89,8 @@ Every other option goes to install.sh unchanged:
                       panel; accepts the certificate authority's terms
   --public-ip ADDR    this server's public IPv4 address, for DNS records
   --dns               also host DNS zones here, with PowerDNS
+  --dns-ns1 NAME      with --dns, the zones' first and second name servers
+  --dns-ns2 NAME      (both, each pointed at this server)
   --no-start          install everything, but leave the Sifruno units off
   --no-firewall       leave firewalld as it is
   --dry-run           check the server and print the plan; change nothing

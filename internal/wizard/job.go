@@ -125,7 +125,7 @@ type stepTitle struct{ name, title string }
 var stepTitles = []stepTitle{
 	{StepAccount, "Create the hosting account"},
 	{StepWeb, "Put the site live with PHP"},
-	{StepSSL, "Turn on https"},
+	{StepSSL, "Turn on HTTPS"},
 	{StepDatabase, "Create the database"},
 	{StepWordPress, "Install WordPress"},
 }
@@ -135,7 +135,7 @@ var stepTitles = []stepTitle{
 var phpStepTitles = []stepTitle{
 	{StepAccount, "Create the hosting account"},
 	{StepWeb, "Put the site live with PHP"},
-	{StepSSL, "Turn on https"},
+	{StepSSL, "Turn on HTTPS"},
 	{StepDatabase, "Create the database"},
 	{StepPlaceholder, "Add a placeholder page"},
 }

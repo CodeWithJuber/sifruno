@@ -482,6 +482,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			if isWordPressUpdatesRead(r) {
 				wait = wordPressUpdatesWait
 			}
+			if isBackupListRead(r) {
+				wait = backupListAnswerWait
+			}
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(wait))
 		}
 		if isUpdatesPath(r.URL.Path) {

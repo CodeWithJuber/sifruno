@@ -188,6 +188,7 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
 }
 
 // The outcome of the last job of a kind, as a status light with its time.
+// A finished restore says what came back and what is left to do.
 // A failure says why in the server's plain words, then the next step for
 // who is reading (restricted: a customer, or an admin viewing as one), with
 // the step, the admin's step and the server's own words under Technical
@@ -198,6 +199,7 @@ function JobLight({ label, result, timezone, testId, restricted, hostName }: { l
   const failure = ok ? undefined : jobFailure(result, hostLabel(hostName));
   return <div className="flex flex-col gap-1" data-testid={testId} data-status={result.status}>
     <StatusLight fact={{ tone: ok ? "ok" : "problem", text: `${label} ${ok ? "finished" : "failed"}`, when: formatWhen(result.finished_at, timezone) }} />
+    {ok && result.kind === "restore" && <p className="ps-4 text-sm text-muted-foreground" data-testid={`${testId}-message`}>{restricted ? serverWordsForCustomer(result.message, hostName) : result.message}</p>}
     {failure && <div className="flex flex-col gap-2 ps-4 text-sm" data-testid={`${testId}-problem`}>
       <p className="text-muted-foreground">
         {failure.why && <><span data-testid={`${testId}-why`}>{restricted ? serverWordsForCustomer(failure.why, hostName) : failure.why}</span>{" "}</>}

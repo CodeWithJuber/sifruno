@@ -73,7 +73,7 @@ echo "# /home is $(stat -f -c %T /home); site user $SITE_USER, domain $DOMAIN; q
 
 echo
 echo "## 1. The broker runs with the web operation on, and its watcher starts"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
 systemctl stop "$UNIT" 2>/dev/null
 systemctl reset-failed "$UNIT" 2>/dev/null

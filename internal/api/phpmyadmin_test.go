@@ -132,8 +132,8 @@ func TestOpenPhpMyAdminForOneWebsite(t *testing.T) {
 	}{
 		{phpmyadmin.ErrTooMany, 429, "Too many phpMyAdmin sign-ins"},
 		{phpmyadmin.ErrTooManyForOwner, 429, "already have 3 phpMyAdmin sign-ins open for this website"},
-		{phpmyadmin.ErrNotRecorded, 500, "could not record"},
-		{dbhost.ErrUnavailable, 503, "not answering"},
+		{phpmyadmin.ErrNotRecorded, 500, "On the server, check that its disk is not full"},
+		{dbhost.ErrUnavailable, 503, "not answering. On the server, run systemctl status mariadb"},
 		{errors.New("ERROR 1045 (28000): Access denied near 'IDENTIFIED BY 'x''"), 502, "temporary user"},
 	} {
 		pma.openErr = tc.err
@@ -153,9 +153,9 @@ func TestOpenPhpMyAdminForOneWebsite(t *testing.T) {
 		{Operator: f.manager, Accounts: broker, Databases: db, PhpMyAdmin: pma, AllowedOrigins: []string{"http://127.0.0.1:8080"}},
 	} {
 		w = websiteRequest(New(o), "POST", alphaPhpMyAdmin, map[string]string{}, cookie, csrf)
-		// The reason in plain words; the installer's flag, the admin's step,
+		// The reason in plain words; the admin's step (where the panel shows the command),
 		// under Technical details.
-		if detail, technical := problemTexts(t, w); w.Code != 503 || detail != phpMyAdminNotSetUp || len(technical) != 1 || !strings.Contains(technical[0], "--panel-host") {
+		if detail, technical := problemTexts(t, w); w.Code != 503 || detail != phpMyAdminNotSetUp || len(technical) != 1 || !strings.Contains(technical[0], "--panel-host") || !strings.Contains(technical[0], "Settings, Panel address") {
 			t.Fatalf("not set up: %d %s", w.Code, w.Body.String())
 		}
 	}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,18 +9,28 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { canEdit, checkName, checkTtl, checkValues, defaultTtl, displayName, editableTypes, eventWords, relativeName } from "@/lib/website-dns-api";
+import { actorWords, canEdit, checkName, checkTtl, checkValues, customerIntro, defaultTtl, displayName, editableTypes, eventWords, keptWords, nameserverRepair, relativeName, zoneNameservers } from "@/lib/website-dns-api";
 import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
+import { DnsWords, useDnsCheck } from "@/components/dns-help";
+import { StatusLight } from "@/components/ui/status-light";
+import { checkedWhen, checkingLabel, nameServersChanged, nameServersCheckIntro, nameServersCheckLabel, nameServersNotRead, nameServersResult, nameServersSummary, nameServersTiming } from "@/lib/dns-help";
+import { formatDateTime } from "@/lib/format";
 import { dayLabel } from "@/lib/websites-api";
+import { useShell } from "@/shell/context";
 import { BusyButton } from "./busy-button";
+import { useHostName } from "./state";
 import { removeKey, useWebsiteDns } from "./use-website-dns";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Outcome } from "@/WebsitesPage";
 
-// A website's DNS zone, for an admin, on its Domains and SSL tab: turn DNS
-// hosting on, the zone's records with an edit and a remove each, adding a
-// record, and turning hosting off. Each change names the zone serial the
-// page showed; a refusal says why and what to do next.
+// A website's DNS zone on its Domains and SSL tab. An admin turns DNS
+// hosting on and off, and adds, edits and removes the zone's records. A
+// customer changes the records its host does not keep, and reads why the
+// others are kept; it sees nothing here while its zone is not hosted on
+// this server, as there is nothing it could do. Both can check whether the
+// domain uses the zone's name servers yet (canCheck: the login may, and the
+// panel knows this server's address to compare with). Each change names the
+// zone serial the page showed; a refusal says why and what to do next.
 
 const panel = "rounded-lg border border-border bg-card";
 const valueHints: Record<DnsRecordType, string> = {
@@ -31,13 +41,17 @@ const valueHints: Record<DnsRecordType, string> = {
   TXT: "One text per line, such as v=spf1 include:_spf.example.net -all",
 };
 
-export function DnsZoneSection({ accountId, live }: { accountId: string; live: boolean }) {
-  const d = useWebsiteDns(accountId);
+export function DnsZoneSection({ accountId, revision, live, canCheck }: { accountId: string; revision: number; live: boolean; canCheck: boolean }) {
+  const { viewer } = useShell();
+  const hostName = useHostName();
+  const customer = viewer.restricted;
+  const d = useWebsiteDns(accountId, revision);
   const [editing, setEditing] = useState<DnsRecordSet | "new">();
   const [removing, setRemoving] = useState<DnsRecordSet>();
   const [turningOff, setTurningOff] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const zone = d.zone;
+  const canChange = live && viewer.can("POST /api/v1/websites/sites/{account_id}/dns/records");
   const region = <div aria-live="polite" className="sr-only" data-testid="dns-announcer">{d.announcement}</div>;
   const back = (ok: boolean) => { if (ok) { setEditing(undefined); setRemoving(undefined); setTurningOff(false); window.requestAnimationFrame(() => heading.current?.focus()); } };
 
@@ -46,9 +60,10 @@ export function DnsZoneSection({ accountId, live }: { accountId: string; live: b
       <h3 id="dns-heading" ref={heading} tabIndex={-1} className="outline-none">DNS zone</h3>
       {zone?.hosted && <Badge variant="outline" data-testid="dns-hosted">Hosted here</Badge>}
     </div>
-    {zone?.hosted && live && <Button variant="outline" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setEditing("new"); }} data-testid="open-add-record"><Plus aria-hidden="true" />Add record</Button>}
+    {zone?.hosted && canChange && <Button variant="outline" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setEditing("new"); }} data-testid="open-add-record"><Plus aria-hidden="true" />Add record</Button>}
   </div>;
 
+  if (customer && (zone ? !zone.hosted : !d.problem)) return null;
   if (!zone) return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="dns-heading" data-testid="dns-section">
     {header}
     {d.problem
@@ -66,13 +81,16 @@ export function DnsZoneSection({ accountId, live }: { accountId: string; live: b
     </p>}
     {zone.available && !zone.hosted && <NotHosted zone={zone} live={live} busy={d.busy === "enable"} onEnable={() => void d.enable().then(back)} />}
     {zone.hosted && <>
-      <Nameservers zone={zone} />
-      <RecordList zone={zone} live={live} busy={Boolean(d.busy)} onEdit={(set) => { d.reset(); setEditing(set); }} onRemove={(set) => { d.reset(); setRemoving(set); }} />
-      {live && <div><Button variant="ghost" className="text-destructive" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setTurningOff(true); }} data-testid="open-disable-dns">Turn off DNS hosting</Button></div>}
+      <Nameservers zone={zone} canCheck={canCheck} admin={!customer} hostName={hostName} />
+      <NameserverRepair zone={zone} busy={d.busy === "nameservers"} disabled={Boolean(d.busy)} onRepair={() => { d.reset(); void d.repair().then(back); }} />
+      {d.failed("nameservers") && <ProblemAlert problem={d.failed("nameservers")!} testId="dns-nameservers-problem" />}
+      {customer && <p className="text-sm text-muted-foreground" data-testid="dns-customer-intro">{customerIntro(hostName)}</p>}
+      <RecordList zone={zone} canChange={canChange} hostName={hostName} busy={Boolean(d.busy)} onEdit={(set) => { d.reset(); setEditing(set); }} onRemove={(set) => { d.reset(); setRemoving(set); }} />
+      {live && viewer.can("POST /api/v1/websites/sites/{account_id}/dns/disable") && <div><Button variant="ghost" className="text-destructive" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setTurningOff(true); }} data-testid="open-disable-dns">Turn off DNS hosting</Button></div>}
     </>}
     {d.failed("enable") && <ProblemAlert problem={d.failed("enable")!} testId="dns-enable-problem" />}
     {!editing && !removing && !turningOff && said && <div className="wrap-anywhere"><Outcome text={said} testId="dns-notice" /></div>}
-    {zone.recent.length > 0 && <Recent zone={zone} />}
+    {zone.recent.length > 0 && <Recent zone={zone} customer={customer} hostName={hostName} />}
 
     {zone.hosted && <RecordDialog zone={zone} editing={editing} busy={d.busy === "save"} problem={d.failed("save")}
       onClose={() => { if (!d.busy) setEditing(undefined); }} onSave={(name, type, ttl, values) => void d.save(name, type, ttl, values).then(back)} />}
@@ -81,7 +99,7 @@ export function DnsZoneSection({ accountId, live }: { accountId: string; live: b
       <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="remove-record-dialog">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere leading-snug">Remove the {removing?.type} record of <bdi translate="no">{removing ? displayName(removing.name, zone.domain) : ""}</bdi>?</DialogTitle>
-          <DialogDescription>This server stops answering with its values. Resolvers may keep the old answer for up to its time to live.</DialogDescription>
+          <DialogDescription>This server stops answering with its values. Other places can keep the old answer until its time to live has passed.</DialogDescription>
         </DialogHeader>
         {removing && d.failed(removeKey(removing)) && <ProblemAlert problem={d.failed(removeKey(removing))!} testId="remove-record-problem" />}
         <DialogFooter>
@@ -94,7 +112,7 @@ export function DnsZoneSection({ accountId, live }: { accountId: string; live: b
       <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="disable-dns-dialog">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere leading-snug">Turn off DNS hosting for <bdi translate="no">{zone.domain}</bdi>?</DialogTitle>
-          <DialogDescription>The zone and all its records are removed from this server. If the domain's name servers still point here, the domain stops working until they point at another DNS host.</DialogDescription>
+          <DialogDescription>The zone and all its records are removed from this server, and no backup holds them. Copy the records you still need first. If the domain's name servers still point here, the domain stops working until they point at another DNS host.</DialogDescription>
         </DialogHeader>
         {d.failed("disable") && <ProblemAlert problem={d.failed("disable")!} testId="disable-dns-problem" />}
         <DialogFooter>
@@ -110,7 +128,7 @@ export function DnsZoneSection({ accountId, live }: { accountId: string; live: b
 function NotHosted({ zone, live, busy, onEnable }: { zone: WebsiteDns; live: boolean; busy: boolean; onEnable: () => void }) {
   return <div className="flex flex-col gap-3 text-sm" data-testid="dns-not-hosted">
     <p className="text-muted-foreground">
-      Host this website's DNS on this server. The zone starts with this server's name servers and points <bdi translate="no">{zone.domain}</bdi> and its www at <span translate="no" className="font-mono">{zone.address || "the server"}</span>. You can add mail and other records after.
+      Host this website's DNS on this server. The zone starts with this server's name servers and points <bdi translate="no">{zone.domain}</bdi>, its www and every other name in it that already works here at <span translate="no" className="font-mono">{zone.address || "the server"}</span>. Mail and other records do not come along: add them before you change the domain's name servers.
     </p>
     {!zone.ready && <p className="text-foreground" data-testid="dns-not-ready">{zone.not_ready}</p>}
     {!live && <p className="text-foreground" data-testid="dns-not-live">The website must be live to turn DNS hosting on.</p>}
@@ -118,24 +136,82 @@ function NotHosted({ zone, live, busy, onEnable }: { zone: WebsiteDns; live: boo
   </div>;
 }
 
-function Nameservers({ zone }: { zone: WebsiteDns }) {
+// The zone's own name servers, not the panel's options: a zone keeps the
+// ones it was made with, and the registrar must name those. The button asks
+// DNS whether it does; nothing is looked up before it is pressed.
+function Nameservers({ zone, canCheck, admin, hostName }: { zone: WebsiteDns; canCheck: boolean; admin: boolean; hostName?: string }) {
+  const dns = useDnsCheck(canCheck ? zone.account_id : undefined, admin, hostName);
+  const servers = dns.check?.name_servers;
+  const own = zoneNameservers(zone);
+  const changed = servers !== undefined && (servers.expected.length !== own.length || !servers.expected.every((ns) => own.includes(ns)));
+  const result = dns.check && servers && !changed ? nameServersResult(servers, zone.domain, dns.check.point_to, admin, hostName) : undefined;
   return <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm" data-testid="dns-nameservers">
     <span className="text-foreground">At the domain's registrar, set its name servers to:</span>
-    <ul role="list" className="font-mono" translate="no">{zone.nameservers.map((ns) => <li key={ns} className="wrap-anywhere">{ns}</li>)}</ul>
+    <ul role="list" className="font-mono" translate="no">{zoneNameservers(zone).map((ns) => <li key={ns} className="wrap-anywhere">{ns}</li>)}</ul>
     <span className="text-muted-foreground">Until then, this zone is not what visitors see.</span>
+    {canCheck && <div className="mt-2 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <BusyButton type="button" variant="outline" size="sm" busy={dns.busy} busyLabel={checkingLabel} onClick={() => void dns.run()} aria-describedby="dns-nameservers-check-intro" className="pointer-coarse:min-h-11" data-testid="check-nameservers">
+          <RefreshCw aria-hidden="true" />{nameServersCheckLabel}
+        </BusyButton>
+        <span id="dns-nameservers-check-intro" className="min-w-0 text-muted-foreground">{nameServersCheckIntro}</span>
+      </div>
+      {dns.check && !servers && <p className="text-foreground" data-testid="nameservers-not-read">{nameServersNotRead}</p>}
+      {changed && <p className="text-foreground" data-testid="nameservers-changed">{nameServersChanged}</p>}
+      {result && <div className="flex min-w-0 flex-col gap-1" data-testid="nameservers-result" data-state={servers?.state}>
+        <StatusLight tone={result.tone} label={result.label} />
+        {result.found.length > 0 && <p className="text-muted-foreground" data-testid="nameservers-found">{result.foundLead} <code className="font-mono text-xs wrap-anywhere text-foreground" dir="ltr" translate="no">{result.found.join(", ")}</code></p>}
+        {result.why && <p className="text-foreground" data-testid="nameservers-why">{result.why}</p>}
+        {result.next && <p className="text-muted-foreground" data-testid="nameservers-next">{result.next}</p>}
+        {result.astray.map((name) => <div key={name.name} className="mt-1 flex flex-col gap-1 wrap-anywhere" data-testid="nameserver-astray" data-name={name.name}>
+          <p className="text-foreground"><DnsWords words={name.what} /></p>
+          <p className="text-muted-foreground">{name.next}</p>
+        </div>)}
+        {(result.technical || result.astray.some((name) => name.technical)) && <details data-testid="nameservers-technical">
+          <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>
+          <div translate="no" className="mt-2 rounded-lg border border-border bg-background p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{[result.technical, ...result.astray.map((name) => name.technical)].filter(Boolean).join("\n")}</div>
+        </details>}
+        <p className="mt-1 text-muted-foreground" data-testid="nameservers-timing">{dns.check && checkedWhen(formatDateTime(dns.check.checked_at, "auto"))} {nameServersTiming}</p>
+      </div>}
+      {dns.problem && <ProblemAlert problem={dns.problem} testId="nameservers-check-problem" />}
+      <div role="status" className="sr-only" data-testid="nameservers-announcer">{dns.busy || !dns.said ? dns.said : result ? nameServersSummary(result) : changed ? nameServersChanged : nameServersNotRead}</div>
+    </div>}
   </div>;
 }
 
-function RecordList({ zone, live, busy, onEdit, onRemove }: { zone: WebsiteDns; live: boolean; busy: boolean; onEdit: (set: DnsRecordSet) => void; onRemove: (set: DnsRecordSet) => void }) {
+// For an admin, when the zone and the panel's options name different name
+// servers, or one inside the zone has no address: what is wrong, and one
+// button that rewrites only those records. One whose address is not this
+// server's is said too, and left to the admin: it may be another DNS server.
+function NameserverRepair({ zone, busy, disabled, onRepair }: { zone: WebsiteDns; busy: boolean; disabled: boolean; onRepair: () => void }) {
+  const wrong = nameserverRepair(zone);
+  if (!wrong) return null;
+  const names = <span translate="no" className="font-mono wrap-anywhere">{zone.nameservers.join(" and ")}</span>;
+  const elsewhere = wrong.elsewhere.map((ns) => <p key={ns.name} className="text-foreground wrap-anywhere" data-testid="nameserver-elsewhere" data-name={ns.name}>
+    <span translate="no" className="font-mono">{ns.name}</span> leads to <span translate="no" className="font-mono">{ns.values.join(", ")}</span>, not to this server (<span translate="no" className="font-mono">{zone.address}</span>). Unless that is another DNS server of yours, change its A record below: whoever runs that address answers for every domain that uses this name server.
+  </p>);
+  if (!wrong.other && wrong.noAddress.length === 0) return <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid="dns-nameservers-elsewhere">{elsewhere}</div>;
+  return <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid="dns-nameservers-differ">
+    {elsewhere}
+    {wrong.other
+      ? <p className="text-foreground">This zone was made with other name servers than this panel has now: {names}. Change the zone only when both names already lead to this server, then set them at the domain's registrar.</p>
+      : <p className="text-foreground"><span translate="no" className="font-mono wrap-anywhere">{wrong.noAddress.join(" and ")}</span> {wrong.noAddress.length === 1 ? "is a name in this zone with no address" : "are names in this zone with no address"}, so nobody can look this domain up. Adding it points {wrong.noAddress.length === 1 ? "the name" : "both names"} at <span translate="no" className="font-mono">{zone.address}</span>.</p>}
+    <p className="text-muted-foreground">Only the zone's name servers change. Every other record stays as it is.</p>
+    {!zone.ready && <p className="text-foreground" data-testid="dns-repair-not-ready">{zone.not_ready}</p>}
+    <div><BusyButton variant="outline" busy={busy} busyLabel="Changing…" disabled={!zone.ready || disabled} onClick={onRepair} data-testid="repair-nameservers">{wrong.other ? "Use this panel's name servers" : "Add the missing address"}</BusyButton></div>
+  </div>;
+}
+
+function RecordList({ zone, canChange, hostName, busy, onEdit, onRemove }: { zone: WebsiteDns; canChange: boolean; hostName?: string; busy: boolean; onEdit: (set: DnsRecordSet) => void; onRemove: (set: DnsRecordSet) => void }) {
   return <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="zone-records">
     {zone.record_sets.map((set) => {
       const name = displayName(set.name, zone.domain);
-      return <li key={`${set.type} ${set.name}`} className="flex flex-col gap-1 px-3 py-2" data-testid="zone-record" data-name={set.name} data-type={set.type}>
+      return <li key={`${set.type} ${set.name}`} className="flex flex-col gap-1 px-3 py-2" data-testid="zone-record" data-name={set.name} data-type={set.type} data-kept={set.kept}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Badge variant="outline" className="font-mono">{set.type}</Badge>
           <bdi translate="no" className="min-w-0 grow basis-40 wrap-anywhere text-foreground rtl:text-right">{name}</bdi>
           <span className="text-xs text-muted-foreground tabular-nums">TTL {set.ttl}</span>
-          {live && canEdit(set) && <span className="ms-auto flex shrink-0 items-center gap-1">
+          {canChange && canEdit(set) && <span className="ms-auto flex shrink-0 items-center gap-1">
             <Button type="button" variant="ghost" size="icon-sm" disabled={busy} onClick={() => onEdit(set)} data-testid="edit-record"><Pencil aria-hidden="true" /><span className="sr-only">Edit the {set.type} record of {name}</span></Button>
             <Button type="button" variant="ghost" size="icon-sm" disabled={busy} onClick={() => onRemove(set)} data-testid="remove-record"><Trash2 aria-hidden="true" /><span className="sr-only">Remove the {set.type} record of {name}</span></Button>
           </span>}
@@ -143,18 +219,19 @@ function RecordList({ zone, live, busy, onEdit, onRemove }: { zone: WebsiteDns; 
         <ul role="list" className="flex flex-col font-mono text-sm text-muted-foreground" translate="no">
           {set.values.map((v) => <li key={v} className="wrap-anywhere">{v}</li>)}
         </ul>
+        {set.kept && <p className="text-sm wrap-anywhere text-muted-foreground" data-testid="record-kept">{keptWords(set, hostName)}</p>}
       </li>;
     })}
   </ul>;
 }
 
-function Recent({ zone }: { zone: WebsiteDns }) {
+function Recent({ zone, customer, hostName }: { zone: WebsiteDns; customer: boolean; hostName?: string }) {
   return <details className="text-sm" data-testid="dns-recent">
     <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Recent changes</summary>
     <ul role="list" className="mt-2 flex flex-col gap-1">
       {[...zone.recent].reverse().map((e) => <li key={e.sequence} className="flex flex-wrap gap-x-2 wrap-anywhere" data-testid="dns-event" data-action={e.action}>
         <span className="text-foreground">{eventWords(e)}</span>
-        <span className="text-muted-foreground">{dayLabel(e.recorded_at)} · {e.actor}</span>
+        <span className="text-muted-foreground">{dayLabel(e.recorded_at)} · {actorWords(e.actor, customer, hostName)}</span>
       </li>)}
     </ul>
   </details>;

@@ -49,7 +49,7 @@ func sqlEndSessions(user, host string) string {
 
 // CreateSignonUser makes the temporary user name with password and grants it
 // SignonPrivileges on each of databases, all of which must be owner's in the
-// registry. Each grant names its database exactly (grantDB escapes "_" and
+// registry. It gets the default connection limit. Each grant names its database exactly (grantDB escapes "_" and
 // "%"). A name already on the server is ErrExists and nothing changes. When a
 // grant fails, the user is dropped again before the error is returned.
 func (s *LocalService) CreateSignonUser(ctx context.Context, owner, name, password string, databases []string) error {
@@ -76,7 +76,8 @@ func (s *LocalService) CreateSignonUser(ctx context.Context, owner, name, passwo
 	if _, err := s.Probe(ctx); err != nil {
 		return err
 	}
-	if _, err := s.Run.Run(ctx, sqlCreateUserStrict(name, s.host(), password)); err != nil {
+	limit, _ := s.defaultCap(ctx)
+	if _, err := s.Run.Run(ctx, sqlCreateUserStrict(name, s.host(), password)+limit); err != nil {
 		if isServerError(err, 1396) {
 			return fmt.Errorf("%w: %v", ErrExists, err)
 		}

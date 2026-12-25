@@ -602,6 +602,85 @@ export function checkTiming(names: readonly CheckedName[]): string {
 // domains changed after the page read them.
 export const checkNamesChanged = "This website's domains changed after the page read them. Reload the page, then check again.";
 
+// ---- The name servers of a zone hosted here -----------------------------------
+
+// What the check says of a domain whose zone this server hosts
+// (WebsiteDNSNameServers in internal/api/dns_check.go): the zone's own name
+// servers (expected), the ones DNS gives for the domain (found), and where
+// each expected one's own A record leads. points_here: exactly the zone's.
+// partly_here: some of them, with others or without the rest.
+// points_elsewhere: none of them. no_record: no name server at all.
+export interface CheckedNameServers { state: CheckState; expected: string[]; found: string[]; addresses: CheckedName[]; problem?: CheckProblem; technical?: string }
+
+// The answer as the zone's box shows it: a light with a label, the name
+// servers DNS gave when they are not the zone's (after foundLead), why, what
+// to do next, and one entry per name server of the zone that does not lead
+// to this server.
+export interface NameServersResult {
+  tone: CheckResult["tone"];
+  label: string;
+  foundLead: string;
+  found: readonly string[];
+  why: string;
+  next: string;
+  technical?: string;
+  astray: readonly { name: string; what: Words; next: string; technical?: string }[];
+}
+
+export const nameServersCheckLabel = "Check the name servers";
+export const nameServersCheckIntro = "See whether the domain uses them yet.";
+// The answer comes from the DNS this server asks, which keeps answers.
+export const nameServersTiming = "This is what DNS tells this server. After a change at the registrar, it can keep telling the older answer for up to two days.";
+// Said when the answer has no name servers: the zone could not be read in
+// the check's few seconds, or is no longer hosted here.
+export const nameServersNotRead = "The zone's name servers could not be compared just now. Reload the page to see the zone as it is now, then check again.";
+// Said when the zone's own changed after the check: its answer is old.
+export const nameServersChanged = "The zone's name servers changed after this check. Check again.";
+
+// A name server of the zone that DNS does not lead to this server. One
+// inside the domain itself gets its address from the registrar too, or
+// nobody could look it up; another's address record is the host's to set.
+function astrayName(name: CheckedName, domain: string, ours: string, admin: boolean, hostName?: string): NameServersResult["astray"][number] {
+  const self = { name: name.name };
+  if (name.state === "not_checked") return { name: name.name, what: ["The address of ", self, " could not be checked."], next: "Check again in a minute.", technical: name.technical };
+  const what: Words = name.state === "no_record" ? [self, " has no address in DNS yet, so it cannot answer for the domain."]
+    : name.state === "partly_here" ? [self, ` leads to this server and to another address (${name.addresses.filter((address) => address !== ours).join(", ")}), so some visitors get no answer from this zone.`]
+      : [self, ` leads to ${name.addresses.join(", ")}, not to this server.`];
+  const next = name.name.endsWith(`.${domain}`) ? `At the domain's registrar, give ${ours} as this name server's address. Registrars often call it a host record or a glue record.`
+    : admin ? `Set its A record to ${ours} where the DNS of its own domain is managed.`
+      : `Contact ${hostLabel(hostName)}, and tell them which name server it is.`;
+  return { name: name.name, what, next };
+}
+
+export function nameServersResult(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string): NameServersResult {
+  const astray = servers.addresses.filter((name) => name.state !== "points_here").map((name) => astrayName(name, domain, pointTo.address, admin, hostName));
+  const base = { foundLead: "", found: [], why: "", next: "", astray };
+  const gave = { foundLead: "DNS gave:", found: servers.found };
+  switch (servers.state) {
+    case "points_here": return { ...base, tone: "success", label: "The domain uses these name servers" };
+    case "partly_here": return servers.found.some((name) => !servers.expected.includes(name))
+      ? { ...base, ...gave, tone: "warning", label: "The domain uses other name servers too", why: "Some visitors get their answers from another DNS host, which may differ from this zone.", next: "At the domain's registrar, set only the name servers above." }
+      : { ...base, ...gave, tone: "warning", label: "The domain does not use all of these name servers", why: "When one name server does not answer, there may be no other to ask.", next: "At the domain's registrar, set all the name servers above." };
+    case "points_elsewhere": return { ...base, ...gave, tone: "warning", label: "The domain uses other name servers", why: "Visitors get their answers from another DNS host, not from this zone.",
+      next: "Check that this zone has every record the domain needs, the ones for email (MX) too. Then set the name servers above at the domain's registrar." };
+    case "no_record": return { ...base, tone: "warning", label: "No name servers found", why: "DNS gives no name servers for this domain yet.",
+      next: "Set the name servers above at the domain's registrar. When the domain is a part of another one, as shop.example.com is of example.com, add them as NS records in the other one's DNS instead." };
+    case "not_checked": return {
+      ...base, ...(servers.found.length > 0 ? gave : {}), tone: "neutral", label: "Could not be checked",
+      why: servers.problem === "timeout" ? "DNS did not answer within a few seconds." : "This server could not look the domain's name servers up.",
+      next: admin
+        ? "Check again in a minute. If it keeps failing, check that this server can look up names: its DNS servers are set in /etc/resolv.conf."
+        : `Check again in a minute. If it keeps failing, contact ${hostLabel(hostName)}.`,
+      technical: servers.technical,
+    };
+  }
+}
+
+// What the screen reader hears when the name servers were checked.
+export function nameServersSummary(result: NameServersResult): string {
+  return ["Checked just now from this server.", `${result.label}.`, ...result.astray.map((name) => plain(name.what))].join(" ");
+}
+
 // ---- Reading the server's answer ----------------------------------------------
 
 const ipv4 = /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/;

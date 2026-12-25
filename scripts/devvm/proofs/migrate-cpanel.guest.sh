@@ -174,7 +174,7 @@ fi
 
 echo
 echo "## 1. The broker and the panel"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 VMIP="$(ip -4 -o route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
 systemctl stop sifruno-broker-proof 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
@@ -202,6 +202,10 @@ check "the stand-in's base image is the pinned digest" test "$(podman image insp
 # the audit record ("linux_audit_write_entry failed"), and Podman's default
 # capabilities leave it out, so without it every key is refused.
 podman run -d --name "$CTR" --cap-add AUDIT_WRITE --hostname cpanel-standin "$IMAGE" sleep infinity >/dev/null
+# Certificates an admin added to this server's trust store (a proxy that
+# signs with its own CA) go to the stand-in too, or its dnf reaches nothing.
+tar -C /etc/pki/ca-trust/source/anchors --exclude 'sifruno-proof-*' -cf - . |
+  podman exec -i "$CTR" tar -xf - -C /etc/pki/ca-trust/source/anchors && in_ctr "update-ca-trust extract"
 CIP="$(podman inspect -f '{{.NetworkSettings.IPAddress}}' "$CTR")"
 echo "  stand-in address: ${CIP:-none}"
 in_ctr "dnf -y -q module enable php:8.3 >/dev/null 2>&1 || dnf -y -q module enable php:8.2 >/dev/null 2>&1; \
@@ -1131,20 +1135,38 @@ cert_move() { # cert_move USER: the move and its comparison; JOB and $WORK/job.j
     [ "$state" != running ] && break
     sleep 2
   done
+  cert_compared
+  echo "  job $JOB: $state"
+  python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:400].rstrip())) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+  # A slow emulated server can miss the comparison's 20 s for a page right
+  # after the copy. The panel then says to press Compare again, so this does.
+  local again
+  for again in 1 2; do
+    [ "$(jm "['verify']['cutover_allowed']")" = True ] && break
+    echo "  the comparison: $(jm "['verify']['verdict']"); gate $(jm "['gate']")"
+    python3 -c "import json,sys; [print('    ' + l) for l in json.load(open(sys.argv[1]))['job']['migration']['verify']['lines'] if l.startswith('FAIL')]" "$WORK/job.json"
+    call POST "/api/v1/websites/migrations/$JOB/verify" "$(body verify '{}')"
+    echo "  Compare again ($again): $code"
+    sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+    cert_compared
+  done
+}
+cert_compared() { # waits until the comparison has ended; $WORK/job.json
   for _ in $(seq 1 150); do
     [ "$(json "$WORK/job.json" "(d['job']['migration'].get('verify') or {}).get('running')")" = False ] && break
     sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
   done
-  echo "  job $JOB: $state"
-  python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:400].rstrip())) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+}
+cert_same() { # the comparison found no difference
+  check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
 }
 jm() { json "$WORK/job.json" "d['job']['migration']$1"; }
 ssl_step() { json "$WORK/job.json" "[s for s in d['job']['steps'] if s['name']=='ssl'][0]['$1']"; }
 served() { # served DOMAIN HOST:PORT: the SHA-256 fingerprint of the certificate served there for DOMAIN
   openssl s_client -connect "$2" -servername "$1" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | sed 's/.*=//'
 }
-cert_ready() { # accepts the notes when they keep the gate closed, then marks the website ready
-  if [ "$(jm "['gate']")" = closed ]; then
+cert_ready() { # accepts notes, never a difference, when they keep the gate closed, then marks the website ready
+  if [ "$(jm "['gate']")" = closed ] && [ "$(jm "['verify']['cutover_allowed']")" = True ]; then
     call POST "/api/v1/websites/migrations/$JOB/accept" "$(body accept '{"reason":"Proof run: the notes were read and accepted"}')"
     cp "$WORK/answer.json" "$WORK/job.json"
   fi
@@ -1187,6 +1209,7 @@ cert_proof() {
   echo "  verify: $(jm "['verify']['verdict']")"
   echo "  pages $(jm "['verify']['pages_compared']") compared, $(jm "['verify']['pages_pass']") pass, $(jm "['verify']['pages_fail']") fail"
   check "the comparison ran over https on both sides (the old server's https log has its requests)" bash -c "[ '$(jm "['verify']['ran']")' = True ] && podman exec $CTR grep -q 'Sifruno-MigrationVerify' /var/log/httpd/ssl_access_log"
+  cert_same
   https="$(site_https "$account")"
   echo "  the Domains tab's record: https $https"
   check "the website's https says the certificate was copied from the old server, with its expiry" test "$(json "$WORK/answer.json" "d['https'].get('source')")" = copied -a "$(json "$WORK/answer.json" "d['https']['not_after']")" = "$(date -u -d "$(openssl x509 -noout -enddate -in "$CA/shop.pem" | cut -d= -f2)" +%FT%TZ)"
@@ -1202,16 +1225,20 @@ cert_proof() {
   cert_move "$RACE"
   check "the move succeeded" test "$state" = succeeded
   echo "  certificate step: $(ssl_step state): $(ssl_step message)"
-  check "the step says plainly that the expired certificate was not copied and https follows the DNS" bash -c "[ '$(ssl_step state)' = skipped ] && grep -q \"The old server's certificate was not copied. It expired on 2026-10-01. The site uses http on this server until $RACE_DOMAIN points here; then the panel gets it a certificate by itself.\" <<< \"\$1\"" _ "$(ssl_step message)"
+  check "the step says plainly that the expired certificate was not copied, what https does now and that the real one follows the DNS" bash -c "[ '$(ssl_step state)' = skipped ] && grep -q \"The old server's certificate was not copied. It expired on 2026-10-01. https works on this server with a temporary certificate that browsers warn about. The real one comes by itself after $RACE_DOMAIN points here.\" <<< \"\$1\"" _ "$(ssl_step message)"
   echo "  job record: certificate $(jm "['certificate']")"
   race_account="$(json "$WORK/job.json" "d['job']['result']['account_id']")"
   check "the copy answers over http" bash -c "curl -s -H 'Host: $RACE_DOMAIN' http://127.0.0.1/ | grep -q Race"
   race_fp="$(served "$RACE_DOMAIN" 127.0.0.1:443)"
   check "this server does not serve the expired certificate ($race_fp)" test "$race_fp" != "$(fingerprint_of "$CA/race.pem")"
+  check "it serves the listener's self-signed certificate for $RACE_DOMAIN before DNS changes" test -n "$race_fp" -a "$race_fp" = "$(fingerprint_of /etc/sifruno/tls/listener.crt)"
+  check "the copy answers over https, to a client that accepts that certificate" bash -c "curl -sk --resolve $RACE_DOMAIN:443:127.0.0.1 https://$RACE_DOMAIN/ | grep -q Race"
+  check "plain http is not sent to https" test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $RACE_DOMAIN" http://127.0.0.1/)" = 200
   check "the broker staged and installed nothing for it" test ! -e "/etc/sifruno/tls/u${race_account:0:31}/cert.pem" -a ! -e "/etc/sifruno/tls/u${race_account:0:31}/key.pem"
   echo "  the Domains tab's record: https $(site_https "$race_account")"
-  check "the website has no certificate yet" test "$(json "$WORK/answer.json" "d['https']['on']")" = False
+  check "the website has no certificate yet, only a temporary one" test "$(json "$WORK/answer.json" "d['https']['on']")" = False -a "$(json "$WORK/answer.json" "d['https'].get('temporary')")" = True
   check "the comparison ran over http, as before" test "$(jm "['verify']['ran']")" = True
+  cert_same
   cert_ready
   check "the move is ready for cutover all the same" test "$(jm "['gate']")" = ready
 
@@ -1238,6 +1265,7 @@ cert_proof() {
   check "its password folder answers 401 over https without the password, 200 with it" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' --cacert $CA/root.pem --resolve $STAFF_DOMAIN:443:127.0.0.1 https://$STAFF_DOMAIN/private/)\" = 401 ] && [ \"\$(curl -s -o /dev/null -w '%{http_code}' -u 'staff:$HT_PW' --cacert $CA/root.pem --resolve $STAFF_DOMAIN:443:127.0.0.1 https://$STAFF_DOMAIN/private/)\" = 200 ]"
   staff_account="$(json "$WORK/job.json" "d['job']['result']['account_id']")"
   echo "  verify: $(jm "['verify']['verdict']")"
+  cert_same
   echo "  the Domains tab's record: https $(site_https "$staff_account")"
   check "the website's https says the certificate was copied" test "$(json "$WORK/answer.json" "d['https'].get('source')")" = copied
   needle="$(key_line "$CA/staff.key")"

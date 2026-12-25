@@ -660,7 +660,7 @@ export function SuspendDialog({ open, onOpenChange, domain, onConfirm, current }
 
 // The answer's warning when a suspension's reason could not be kept. The
 // website is suspended either way; a warning mark, not the done mark.
-function ReasonWarning({ text, testId }: { text: string; testId: string }) {
+export function ReasonWarning({ text, testId }: { text: string; testId: string }) {
   return <Alert variant="warning" role="alert" data-testid={testId}>
     <TriangleAlert aria-hidden="true" />
     <AlertTitle>Suspended, but the reason was not kept</AlertTitle>

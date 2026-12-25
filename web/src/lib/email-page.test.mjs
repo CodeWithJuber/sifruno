@@ -160,7 +160,7 @@ test("what each kind of move leaves out, and what a cPanel zone does with MX", (
   for (const line of ["Email accounts and their mail stay with the old host", "Email forwarders and autoresponders are not carried.", "Mailing lists are not carried."]) assert.ok(cpmove.includes(line), line);
   assert.match(cpmove, /rd\.meta\["cron\/"\+rd\.user\]/, "a backup file's cron jobs are read");
   assert.ok(repo("internal/hostaccounts/migrate_server.go").includes("Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs."));
-  assert.match(read("./site-backups-api.ts"), /"Email accounts and mail, and the DNS zone: Sifruno does not host them/);
+  assert.match(read("./site-backups-api.ts"), /"Email accounts and mail: Sifruno does not host them/);
   // The cPanel-style default zone: MX at the domain itself, SPF +a +mx.
   const zone = repo("internal/dnshost/zone.go");
   assert.match(zone, /\{Name: "@", Type: "MX", Value: "0 " \+ d \+ "\."\}/);

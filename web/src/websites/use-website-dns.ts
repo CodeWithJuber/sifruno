@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { disableDns, enableDns, getWebsiteDns, removeRecords, repairNameservers, saveRecords, zoneBehind } from "@/lib/website-dns-api";
+import { disableDns, enableDns, getWebsiteDns, nameserverRepair, removeRecords, repairNameservers, saveRecords, zoneBehind } from "@/lib/website-dns-api";
 import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
 import { useAnnouncer, useChange, useRead } from "./state";
 
@@ -23,15 +23,17 @@ export function useWebsiteDns(accountId: string, revision: number) {
   useEffect(() => {
     if (zoneBehind(zoneRevision === undefined ? undefined : { revision: zoneRevision }, revision)) retry();
   }, [zoneRevision, revision, retry]);
-  const apply = (name: DnsChange, failed: string, work: (current: WebsiteDns) => Promise<WebsiteDns>, done: string) => {
+  const apply = (name: DnsChange, failed: string, work: (current: WebsiteDns) => Promise<WebsiteDns>, done: string | ((next: WebsiteDns) => string)) => {
     if (!zone) return Promise.resolve(false);
-    return change.run(name, failed, () => work(zone), (next) => { read.replace(next); return done; });
+    return change.run(name, failed, () => work(zone), (next) => { read.replace(next); return typeof done === "string" ? done : done(next); });
   };
   return {
     zone, problem: read.problem, loading: read.loading, reload: read.retry, announcement, ...change,
     enable: () => apply("enable", "DNS hosting was not turned on.", (z) => enableDns(z), "DNS hosting is on. Set the domain's name servers at its registrar next."),
     disable: () => apply("disable", "DNS hosting was not turned off.", (z) => disableDns(z), "DNS hosting is off. This server no longer answers for the domain."),
-    repair: () => apply("nameservers", "The zone's name servers were not changed.", (z) => repairNameservers(z), "The zone has its name servers. Check that the domain's registrar names the same two."),
+    repair: () => apply("nameservers", "The zone's name servers were not changed.", (z) => repairNameservers(z), (next) => nameserverRepair(next)?.elsewhere.length
+      ? "The zone names this panel's name servers, but not every one leads to this server. Check the address above first."
+      : "The zone has its name servers. Check that the domain's registrar names the same two."),
     save: (name: string, type: DnsRecordType, ttl: number, values: string[]) =>
       apply("save", "The record was not saved.", (z) => saveRecords(z, name, type, ttl, values), `Saved the ${type} record.`),
     remove: (set: DnsRecordSet) => apply(removeKey(set), "The record was not removed.", (z) => removeRecords(z, set), `Removed the ${set.type} record.`),

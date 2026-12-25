@@ -86,7 +86,7 @@ test("the registrar's name servers are the zone's own, and an admin is told when
   const made = { ...hosted, record_sets: hosted.record_sets.map((s) => (s.type === "NS" ? { ...s, values: ["ns1.old.test", "ns2.old.test"] } : s)) };
   const zone = api.parseWebsiteDns(made);
   assert.deepEqual(api.zoneNameservers(zone), ["ns1.old.test", "ns2.old.test"]);
-  assert.deepEqual(api.nameserverRepair(zone), { other: true, noAddress: [] });
+  assert.deepEqual(api.nameserverRepair(zone), { other: true, noAddress: [], elsewhere: [] });
   // The same two, in either order, are the same.
   assert.equal(api.nameserverRepair(api.parseWebsiteDns({ ...hosted, nameservers: ["ns2.host.test", "ns1.host.test"] })), undefined);
   // A panel with no name servers of its own has nothing to change it to.
@@ -96,10 +96,28 @@ test("the registrar's name servers are the zone's own, and an admin is told when
   const inside = { ...hosted, nameservers: ["ns1.example.com", "ns2.example.com"], record_sets: [
     { name: "@", type: "NS", ttl: 3600, values: ["ns1.example.com", "ns2.example.com"] }, { name: "ns1", type: "A", ttl: 3600, values: ["203.0.113.10"] },
   ] };
-  assert.deepEqual(api.nameserverRepair(api.parseWebsiteDns(inside)), { other: false, noAddress: ["ns2.example.com"] });
+  assert.deepEqual(api.nameserverRepair(api.parseWebsiteDns(inside)), { other: false, noAddress: ["ns2.example.com"], elsewhere: [] });
   // The page shows the zone's own, never the panel's options.
   const page = readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8");
   assert.match(page, /At the domain's registrar, set its name servers to:<\/span>\s*<ul[^>]*>\{zoneNameservers\(zone\)\.map/);
+});
+
+test("a name server that leads to another machine is said, whether or not the zone names it yet", () => {
+  const at = (ns2, more = {}) => api.nameserverRepair(api.parseWebsiteDns({ ...hosted, nameservers: ["ns1.example.com", "ns2.example.com"], record_sets: [
+    { name: "@", type: "NS", ttl: 3600, values: ["ns1.example.com", "ns2.example.com"] }, { name: "ns1", type: "A", ttl: 3600, values: ["203.0.113.10"] }, { name: "ns2", type: "A", ttl: 3600, values: ns2 },
+  ], ...more }));
+  assert.equal(at(["203.0.113.10"]), undefined);
+  assert.deepEqual(at(["192.0.2.66"]), { other: false, noAddress: [], elsewhere: [{ name: "ns2.example.com", values: ["192.0.2.66"] }] });
+  assert.equal(at(["203.0.113.10", "192.0.2.66"]).elsewhere.length, 1);
+  assert.deepEqual(at(["192.0.2.66"], { nameservers: ["ns2.example.com", "ns1.host.test"] }), { other: true, noAddress: [], elsewhere: [{ name: "ns2.example.com", values: ["192.0.2.66"] }] });
+  // A panel with no public address has none to compare with.
+  assert.equal(at(["192.0.2.66"], { ready: false, address: "127.0.0.1", not_ready: "Set --dns-ip." }), undefined);
+  // The repair keeps such an address, so its outcome does not call it good,
+  // and the page offers the button only for what the repair puts right.
+  const page = readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8");
+  assert.match(page, /if \(!wrong\.other && wrong\.noAddress\.length === 0\) return <div[^\n]*data-testid="dns-nameservers-elsewhere">\{elsewhere\}<\/div>;/);
+  const hook = readFileSync(new URL("../websites/use-website-dns.ts", import.meta.url), "utf8");
+  assert.match(hook, /nameserverRepair\(next\)\?\.elsewhere\.length\s*\? "[^"]*not every one leads to this server/);
 });
 
 test("the zone is read again once the website's own revision is ahead of it", () => {

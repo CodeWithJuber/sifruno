@@ -223,17 +223,24 @@ export const zoneNameservers = (zone: Pick<WebsiteDns, "record_sets">): string[]
 // by its domains. The section then reads the zone again.
 export const zoneBehind = (zone: Pick<WebsiteDns, "revision"> | undefined, revision: number): boolean => zone !== undefined && zone.revision < revision;
 
-// What the panel's two name servers would put right in a hosted zone: other
-// is true when the zone names other ones, and noAddress are the panel's
-// names inside the zone that have no address record there, so that nobody
-// can look them up. undefined when nothing is wrong or the panel has none.
-export function nameserverRepair(zone: Pick<WebsiteDns, "hosted" | "domain" | "record_sets" | "nameservers">): { other: boolean; noAddress: string[] } | undefined {
+// What is wrong between a hosted zone and the panel's two name servers:
+// other is true when the zone names other ones, and noAddress are the
+// panel's names inside the zone that have no address record there, so that
+// nobody can look them up; the repair puts both right. elsewhere are those
+// with an address record that is not this server's alone: the repair keeps
+// it, since it may be another DNS server of the admin's. undefined when
+// nothing is wrong or the panel has no name servers.
+export interface NameserverRepair { other: boolean; noAddress: string[]; elsewhere: { name: string; values: string[] }[] }
+export function nameserverRepair(zone: Pick<WebsiteDns, "hosted" | "domain" | "record_sets" | "nameservers" | "ready" | "address">): NameserverRepair | undefined {
   if (!zone.hosted || zone.nameservers.length !== 2) return undefined;
   const own = zoneNameservers(zone);
   const other = own.length !== 2 || !zone.nameservers.every((ns) => own.includes(ns));
   const inside = (ns: string) => ns === zone.domain || ns.endsWith(`.${zone.domain}`);
-  const noAddress = zone.nameservers.filter((ns) => inside(ns) && !zone.record_sets.some((s) => s.type === "A" && s.name === relativeName(ns, zone.domain)));
-  return other || noAddress.length > 0 ? { other, noAddress } : undefined;
+  const addresses = zone.nameservers.filter(inside).map((name) => ({ name, values: zone.record_sets.find((s) => s.type === "A" && s.name === relativeName(name, zone.domain))?.values }));
+  const noAddress = addresses.filter((ns) => !ns.values).map((ns) => ns.name);
+  // Without a public address of its own (not ready) the panel cannot tell.
+  const elsewhere = zone.ready ? addresses.flatMap(({ name, values }) => (values && values.some((v) => v !== zone.address) ? [{ name, values }] : [])) : [];
+  return other || noAddress.length > 0 || elsewhere.length > 0 ? { other, noAddress, elsewhere } : undefined;
 }
 
 export const canEdit = (set: Pick<DnsRecordSet, "type" | "kept">) => (editableTypes as string[]).includes(set.type) && !set.kept;

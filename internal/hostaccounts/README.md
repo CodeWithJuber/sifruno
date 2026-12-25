@@ -1635,8 +1635,8 @@ refused (409) rather than queued.
 
 A failed step answers 422 `backup_failed` with the step (`target`,
 `connect`, `password`, `repository`, `database`, `space`, `dump`, `backup`,
-`snapshot`, `restore`, `copy`, `import`, `compare`, `check`, `prune`) and the
-end of its output (printable ASCII, secrets removed, at most 512 bytes).
+`snapshot`, `restore`, `copy`, `import`, `objects`, `compare`, `check`,
+`prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
 Secrets stay with the broker, in `<state>/backup/` (root, 0700):
 
@@ -1665,15 +1665,64 @@ quote or backslash, so the split gives back exactly that argument list.
 
 Backup: the databases must carry the account's `<username>_` prefix, pass
 dbhost's identifier rule and not fall inside another account's prefix. Each
-is checked as root first: a database that does not exist, or has views,
-triggers, stored routines or events, is refused (`database`). Restoring such
-objects would let a `DEFINER` name another MariaDB user, so backups cover
-tables and rows only. `mariadb-dump --no-defaults --single-transaction
---skip-triggers --hex-blob` dumps each as root over the socket into
-`<state>/backup/dump/<id>/` (0700); restic backs up the home
+is checked as root first: a database that does not exist is refused
+(`database`). `mariadb-dump --no-defaults --single-transaction
+--skip-triggers --hex-blob` dumps each one's tables and rows as root over
+the socket into `<state>/backup/dump/<id>/<database>.sql` (folder 0700);
+its views, triggers, stored routines and events go into
+`<database>.objects.sql` beside it (see below). restic backs up the home
 (`--one-file-system`) and that folder as one snapshot tagged with the
 account and its databases, and the dumps are removed. A backup changes no
 account and holds no lock on it.
+
+Views, triggers, stored routines and events (`backup_objects.go`) run with
+the rights of the MariaDB user their `DEFINER` names, so a dump that named
+another user would give a tenant's code that user's rights. The backup
+therefore takes the `DEFINER` out, and a restore makes each object signed in
+as the account's own database user, so MariaDB records that user:
+
+- The broker reads each definition with `SHOW CREATE` and writes the file
+  itself. `mariadb-dump` 10.11 never returns from a trigger or event whose
+  text holds `;;` (MDEV-27571), and writes ones it cannot load again when
+  they hold a comment (MDEV-30295) or when a routine ends in one
+  (MDEV-36183), and a tenant writes that text. Every name and definition is
+  a hexadecimal literal in `EXECUTE IMMEDIATE`, so MariaDB reads it as
+  exactly one statement and no client reads the text. Each keeps its SQL
+  mode, character set, collation and, for an event, time zone; views come
+  after the functions and views they read.
+- Refused (`database`), with the object's name: an Oracle-mode package; a
+  view that no longer works, because what it reads is gone (it could not be
+  made again); a form MariaDB is not known to print; more than 1000 objects
+  or 16 MiB of definitions in one database.
+- The restore picks the database user before it changes anything: one of
+  the account's own at localhost, with the privileges the kinds in the file
+  need on that database, that signs in with a `mysql_native_password`
+  password only, is not locked and has no right on the whole server. With no
+  such user it is refused (`objects`). An object whose old `DEFINER` was
+  another user runs as this one afterwards, with the website's rights.
+- After every database's tables are in, `ALTER USER` gives that user a
+  second, random password beside its own, whose hash is listed with the
+  restore's leftovers first. The client runs as the site user with it, the
+  same way as step 5 below, and the password is taken away as soon as the
+  client ends. The user's own password works throughout; if the panel
+  changes it in that moment, the new one stays. The broker's root sign-in
+  makes none of these objects and gives nobody `SET USER` or `SUPER`:
+  MariaDB answers 1227 to a statement that still names another `DEFINER`.
+- The file refuses an administrator (`SIGNAL`): loaded by hand as root,
+  every object in it would run as root. Load it as the website's database
+  user, after the `.sql` file.
+- `event_scheduler` is off by default. Events come back as they were,
+  enabled or not, and run once an administrator turns the scheduler on. The
+  broker never does.
+- While MariaDB writes a binary log and `log_bin_trust_function_creators`
+  is off, only an administrator may make triggers and functions. A restore
+  that needs them is then refused (`objects`) before it changes anything;
+  the setting is the administrator's to change, because it is about what
+  replicas may rely on.
+
+`SIFRUNO_TEST_MARIADB_SOCKET=<socket> go test ./internal/hostaccounts -run
+Object` runs the round trip against a throwaway MariaDB that lets root in
+without a password.
 
 Restore (the account must be active or suspended, at its revision, and is
 busy meanwhile, so a delete, suspend, web change or install gets 409):
@@ -1728,6 +1777,10 @@ busy meanwhile, so a delete, suspend, web change or install gets 409):
    client's own commands, such as `\!`. Without SUPER, SET USER, TRIGGER or
    routine privileges, nothing in a dump can name another `DEFINER`. The
    user is dropped afterwards, also when the load fails.
+6. For each database whose backup has an objects file, its views, triggers,
+   stored routines and events are made as the account's own database user,
+   as described above. Each replaces the one of the same name; one added
+   since the backup stays.
 
 Nothing is written to the accounts' journal: a nightly backup would take two
 rows a night, and soon the last rows compaction keeps would hold nothing but
@@ -1735,8 +1788,9 @@ backups. A backup and a drill
 change no account; a restore changes only the tenant's own files and
 databases with the tenant's rights, as a WordPress install does, and the
 panel's job log records who asked. What a restore or drill leaves as root,
-its staging folder and its temporary users, is listed in the broker's
-database before it is made and removed afterwards. What an interrupted one
+its staging folder, its temporary users and the hash of the temporary
+password on the account's own, is listed in the broker's database before it
+is made and removed afterwards. What an interrupted one
 left, such as a staging folder whose option file holds the temporary
 user's password, is removed when the broker starts, before its socket
 accepts requests (at most 30 seconds). If that fails, for instance because
@@ -1779,8 +1833,15 @@ cannot run, or finds a difference, answers `passed: false` with the step.
 Limits for now:
 
 - SFTP only; S3 later.
-- A database with views, triggers, routines or events is not backed up.
-- A restore does not remove files added since the backup.
+- A database with an Oracle-mode package, or with a view that no longer
+  works, is not backed up.
+- A trigger, view, routine or event is made in the database's own default
+  character set and collation; one made before that default was changed may
+  read its undeclared local variables differently.
+- A cPanel export and a move from another server still refuse a database
+  with views, triggers, routines or events.
+- A restore does not remove files, tables, views, routines or events added
+  since the backup.
 - The panel cannot yet take a saved password back: a new server opens an
   old repository only if this broker's own password does.
 - `restic forget` keeps the last 7 daily and 4 weekly snapshots of a

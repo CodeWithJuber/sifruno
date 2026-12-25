@@ -1,0 +1,310 @@
+//go:build linux
+
+package hostaccounts
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// realDatabase backs up and restores with a real MariaDB, restic and cp
+// staying fakes. It needs a throwaway server of its own, named by its
+// socket, where root signs in without a password; see the README's Backups.
+type realDatabase struct {
+	t      *testing.T
+	e      *resticEngine
+	r      record
+	socket string
+	// kept is the dump folder as restic took it, by file name.
+	kept map[string]string
+	// cnf is each option file a client signed in with.
+	cnf []string
+	// during runs while a client loads a file as the site user.
+	during func()
+}
+
+func newRealDatabase(t *testing.T) *realDatabase {
+	t.Helper()
+	socket := os.Getenv("SIFRUNO_TEST_MARIADB_SOCKET")
+	if socket == "" {
+		t.Skip("set SIFRUNO_TEST_MARIADB_SOCKET to the socket of a throwaway MariaDB")
+	}
+	e, tools, _ := testEngine(t)
+	d := &realDatabase{t: t, e: e, r: engineRecord(filepath.Dir(e.dir)), socket: socket}
+	tools.snapshots = restoreSnapshots(d.r, e.dir)
+	e.run = func(ctx context.Context, c backupCommand) ([]byte, int, error) {
+		if c.path == resticPath && c.args[8] == "backup" {
+			d.kept = map[string]string{}
+			entries, _ := os.ReadDir(dumpDir(e.dir, d.r.Account.ID))
+			for _, entry := range entries {
+				b, _ := os.ReadFile(filepath.Join(dumpDir(e.dir, d.r.Account.ID), entry.Name()))
+				d.kept[entry.Name()] = string(b)
+			}
+		}
+		if c.path != mariadbPath && c.path != mariadbDumpPath {
+			tools.restored = d.kept
+			return tools.run(ctx, c)
+		}
+		args := slices.Clone(c.args)
+		for i, a := range args {
+			if cnf, ok := strings.CutPrefix(a, "--defaults-file="); ok {
+				b, _ := os.ReadFile(cnf)
+				d.cnf = append(d.cnf, string(b))
+				own := filepath.Join(t.TempDir(), "client.cnf")
+				os.WriteFile(own, []byte(strings.ReplaceAll(string(b), mariadbSocket, socket)), 0600)
+				args[i] = "--defaults-file=" + own
+				if d.during != nil {
+					d.during()
+				}
+			} else if a == "--socket="+mariadbSocket {
+				args[i] = "--socket=" + socket
+			}
+		}
+		c.args, c.dir, c.uid, c.gid = args, "/", 0, 0
+		return runBackupCommand(ctx, c)
+	}
+	d.reset()
+	t.Cleanup(d.reset)
+	return d
+}
+
+func (d *realDatabase) sql(sql string) string {
+	d.t.Helper()
+	out, code, err := d.e.rootSQL(context.Background(), sql)
+	if err != nil || code != 0 {
+		d.t.Fatalf("%s\n%s %v", sql, out, err)
+	}
+	return string(out)
+}
+
+func (d *realDatabase) reset() {
+	d.sql("DROP DATABASE IF EXISTS fixtureacct_wp; DROP DATABASE IF EXISTS fixtureacct_two; DROP USER IF EXISTS 'fixtureacct_app'@'localhost', 'fixtureacct_ro'@'localhost', 'other_app'@'localhost';")
+}
+
+// load runs a script as a client in this character set would.
+func (d *realDatabase) load(charset, db, script string) {
+	d.t.Helper()
+	out, code, err := d.e.run(context.Background(), backupCommand{path: mariadbPath, dir: "/", limit: time.Minute,
+		args:  []string{"--no-defaults", "--socket=" + d.socket, "--user=root", "--batch", "--default-character-set=" + charset, "--comments", db},
+		stdin: strings.NewReader(script)})
+	if err != nil || code != 0 {
+		d.t.Fatalf("load: %s %v", out, err)
+	}
+}
+
+// objects is every definition in the database, the DEFINER replaced by its
+// name, as MariaDB prints them.
+func (d *realDatabase) objects(db string) (map[string]databaseObject, map[string]string) {
+	d.t.Helper()
+	items, err := d.e.readObjects(context.Background(), db)
+	if err != nil {
+		d.t.Fatal(errorDetail(err))
+	}
+	all := map[string]databaseObject{}
+	for _, o := range items {
+		all[o.label()] = o
+	}
+	definers := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(d.sql("SELECT 'view', TABLE_NAME, DEFINER FROM information_schema.VIEWS WHERE TABLE_SCHEMA='"+db+"' UNION ALL SELECT 'trigger', TRIGGER_NAME, DEFINER FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='"+db+"' UNION ALL SELECT LOWER(ROUTINE_TYPE), ROUTINE_NAME, DEFINER FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='"+db+"' UNION ALL SELECT 'event', EVENT_NAME, DEFINER FROM information_schema.EVENTS WHERE EVENT_SCHEMA='"+db+"'")), "\n") {
+		if f := strings.Split(line, "\t"); len(f) == 3 {
+			definers[objectName{f[0], f[1]}.label()] = f[2]
+		}
+	}
+	return all, definers
+}
+
+func errorDetail(err error) string {
+	var failed *BackupError
+	if errors.As(err, &failed) {
+		return failed.Step + ": " + failed.Detail
+	}
+	return err.Error()
+}
+
+const fixtureUsers = `CREATE DATABASE fixtureacct_wp CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'fixtureacct_app'@'localhost' IDENTIFIED BY 'site-password' WITH MAX_USER_CONNECTIONS 20;
+GRANT ALL PRIVILEGES ON ` + "`fixtureacct\\_wp`" + `.* TO 'fixtureacct_app'@'localhost';
+CREATE USER 'fixtureacct_ro'@'localhost' IDENTIFIED BY 'read-password';
+GRANT SELECT ON ` + "`fixtureacct\\_wp`" + `.* TO 'fixtureacct_ro'@'localhost';
+CREATE USER 'other_app'@'localhost' IDENTIFIED BY 'other-password';
+`
+
+// Text a tenant can write that breaks a naive dump: the delimiter inside a
+// body (mariadb-dump 10.11 never returns from it), comments in a trigger, a
+// routine that ends in a comment, a DEFINER in a string, names that need
+// quoting, views that read views named after them, two triggers on one
+// event, and another character set.
+const fixtureObjects = "CREATE TABLE t (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) CHARACTER SET utf8mb4);\n" +
+	"CREATE TABLE log (id INT PRIMARY KEY AUTO_INCREMENT, msg TEXT CHARACTER SET utf8mb4);\n" +
+	"INSERT INTO t(name) VALUES ('one'),('zwei \U0001F600');\n" +
+	"DELIMITER //\n" +
+	"CREATE FUNCTION f(x INT) RETURNS INT DETERMINISTIC RETURN x*2//\n" +
+	"CREATE DEFINER='gone'@'%' TRIGGER trg_b AFTER INSERT ON t FOR EACH ROW BEGIN /* a comment */ INSERT INTO log(msg) VALUES (CONCAT('first ', NEW.name, ' ;; ')); END//\n" +
+	"create or replace trigger trg_a after insert on t for each row insert into log(msg) values (CONCAT('second ', CURRENT_USER()))//\n" +
+	"CREATE VIEW `z``view é` AS SELECT id, name, f(id) AS twice, 'größe' AS word FROM t//\n" +
+	"CREATE SQL SECURITY INVOKER VIEW a_view AS SELECT v.id, v.word COLLATE utf8mb4_bin AS word FROM `z``view é` v JOIN t ON t.id=v.id WHERE v.name <> 'from `never`' WITH CASCADED CHECK OPTION//\n" +
+	"CREATE EVENT ev ON SCHEDULE EVERY 1 DAY STARTS '2031-01-01 03:00:00' DISABLE COMMENT 'nächtlich ;;' DO DELETE FROM log WHERE id < 0//\n" +
+	"SET sql_mode='ANSI_QUOTES,NO_BACKSLASH_ESCAPES'//\n" +
+	"CREATE PROCEDURE quoted() SELECT \"id\", 'back\\' FROM \"t\"//\n" +
+	"DELIMITER ;\n"
+
+// fixtureProcedure ends in a comment, which the client itself cannot send.
+const fixtureProcedure = "CREATE DEFINER='fixtureacct_app'@'localhost' PROCEDURE p(IN a VARCHAR(20))\nBEGIN\n  /* kept; ;; */\n  INSERT INTO log(msg) VALUES (CONCAT('DEFINER=`root`@`localhost` ;; ', a, '\\\\ \t tab'));\nEND -- the end"
+
+func TestDatabaseObjectsSurviveABackup(t *testing.T) {
+	d := newRealDatabase(t)
+	ctx := context.Background()
+	d.sql(fixtureUsers)
+	// The same script once from a latin1 client, whose bytes MariaDB keeps
+	// as they came.
+	d.load("utf8mb4", "fixtureacct_wp", strings.Replace(fixtureObjects, "CREATE VIEW", "CREATE ALGORITHM=MERGE VIEW", 1))
+	d.sql("USE fixtureacct_wp; " + immediate([]byte(fixtureProcedure)) + ";")
+	d.load("latin1", "fixtureacct_wp", "CREATE PROCEDURE latin() SELECT 'gr\xf6\xdfe' AS w;\n")
+	before, definers := d.objects("fixtureacct_wp")
+	if len(before) != 9 || definers[`trigger "trg_b"`] != "gone@%" || definers[`function "f"`] != "root@localhost" {
+		t.Fatalf("fixture: %d objects, %v", len(before), definers)
+	}
+	rows := d.sql("SELECT * FROM fixtureacct_wp.t")
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.e.Backup(ctx, engineTarget(t), d.r, []string{"fixtureacct_wp"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(errorDetail(err))
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("the backup did not end")
+	}
+	if len(d.kept) != 2 || strings.Contains(d.kept["fixtureacct_wp.sql"], "VIEW") {
+		t.Fatalf("kept %d files; the tables' dump:\n%s", len(d.kept), d.kept["fixtureacct_wp.sql"])
+	}
+	signIn := d.sql("SELECT User, authentication_string FROM mysql.user WHERE User LIKE 'fixtureacct%' ORDER BY User")
+	restore := func(name string) {
+		t.Helper()
+		in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
+		l := engineLeftover()
+		l.Op = strings.Repeat(name, 32)
+		l.secret = strings.Repeat("5", 32)
+		l.SignIn = nativePasswordHash(l.secret)
+		d.cnf = nil
+		if err := d.e.Restore(ctx, engineTarget(t), d.r, []string{"fixtureacct", "other"}, in, l); err != nil {
+			t.Fatalf("restore: %s", errorDetail(err))
+		}
+		after, owners := d.objects("fixtureacct_wp")
+		if len(after) != len(before) {
+			t.Fatalf("%d objects came back of %d", len(after), len(before))
+		}
+		for label, want := range before {
+			got := after[label]
+			if string(got.create) != string(want.create) || got.sqlMode != want.sqlMode || got.charset != want.charset || got.collation != want.collation || got.timeZone != want.timeZone {
+				t.Errorf("%s came back as\n%s %s %s\nnot\n%s %s %s", label, got.create, got.charset, got.sqlMode, want.create, want.charset, want.sqlMode)
+			}
+			if owners[label] != "fixtureacct_app@localhost" {
+				t.Errorf("%s runs as %s", label, owners[label])
+			}
+		}
+		if got := d.sql("SELECT * FROM fixtureacct_wp.t"); got != rows {
+			t.Errorf("rows: %q", got)
+		}
+		if got := d.sql("SELECT User, authentication_string FROM mysql.user WHERE User LIKE 'fixtureacct%' ORDER BY User"); got != signIn {
+			t.Errorf("the website's database passwords changed: %q", got)
+		}
+		if got := d.sql("SELECT COUNT(*) FROM mysql.global_priv WHERE INSTR(Priv, '" + l.SignIn + "')>0 OR User LIKE 'sifruno\\_rst%'"); got != "0\n" {
+			t.Errorf("a temporary way in was left: %s", got)
+		}
+		if len(d.cnf) != 2 || !strings.Contains(d.cnf[0], "user=sifruno_rst_") || !strings.Contains(d.cnf[1], "user=fixtureacct_app\n") {
+			t.Errorf("signed in with %q", d.cnf)
+		}
+	}
+	// Over the live database, with its objects in place, and into an empty
+	// one, as on a new server.
+	d.sql("DROP TRIGGER fixtureacct_wp.trg_b; INSERT INTO fixtureacct_wp.t(name) VALUES ('later'); DROP VIEW fixtureacct_wp.a_view;")
+	restore("a")
+	d.sql("DROP DATABASE fixtureacct_wp; CREATE DATABASE fixtureacct_wp CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
+	restore("c")
+	// They work, in order, with the website's own rights.
+	d.sql("USE fixtureacct_wp; INSERT INTO t(name) VALUES ('three'); CALL p('x');")
+	if got := d.sql("SELECT msg FROM fixtureacct_wp.log ORDER BY id"); !strings.HasPrefix(got, "first three ;; \nsecond fixtureacct_app@localhost\n") {
+		t.Errorf("the triggers wrote %q", got)
+	}
+}
+
+// An objects file that names another DEFINER, or that an administrator
+// loads, makes nothing: MariaDB refuses the first and the file itself the
+// second.
+func TestObjectsFileCannotRaiseRights(t *testing.T) {
+	d := newRealDatabase(t)
+	ctx := context.Background()
+	d.sql(fixtureUsers)
+	d.sql("CREATE TABLE fixtureacct_wp.t (a int);")
+	if _, err := d.e.Backup(ctx, engineTarget(t), d.r, []string{"fixtureacct_wp"}); err != nil {
+		t.Fatal(err)
+	}
+	evil := databaseObject{objectName: objectName{"procedure", "evil"}, create: []byte("CREATE DEFINER=`root`@`localhost` PROCEDURE `evil`() SELECT * FROM mysql.global_priv"), charset: "utf8mb4", collation: "utf8mb4_unicode_ci"}
+	d.kept[objectsName("fixtureacct_wp")] = string(objectsFile([]databaseObject{evil}))
+	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
+	l := engineLeftover()
+	l.secret = strings.Repeat("5", 32)
+	l.SignIn = nativePasswordHash(l.secret)
+	err := d.e.Restore(ctx, engineTarget(t), d.r, nil, in, l)
+	var failed *BackupError
+	if !errors.As(err, &failed) || failed.Step != "objects" || !strings.Contains(failed.Detail, `procedure "evil": ERROR 1227`) {
+		t.Fatalf("another DEFINER: %s", errorDetail(err))
+	}
+	if got := d.sql("SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='fixtureacct_wp'"); got != "0\n" {
+		t.Fatalf("%s routines were made", got)
+	}
+	evil.create = []byte("CREATE PROCEDURE `evil`() SELECT 1")
+	out, code, err := d.e.rootSQL(ctx, "USE fixtureacct_wp;\n"+string(objectsFile([]databaseObject{evil})))
+	if err != nil || code == 0 || !strings.Contains(string(out), "as the website database user") {
+		t.Fatalf("an administrator loaded the file: %d %s", code, out)
+	}
+}
+
+// A password the panel sets while the objects are made is not put back, and
+// a broker that stops in between leaves nothing Cleanup does not remove.
+func TestObjectsSignInKeepsAChangedPassword(t *testing.T) {
+	d := newRealDatabase(t)
+	ctx := context.Background()
+	d.sql(fixtureUsers)
+	l := engineLeftover()
+	l.secret = strings.Repeat("5", 32)
+	l.SignIn = nativePasswordHash(l.secret)
+	own := nativePasswordHash("site-password")
+	if got := d.sql(addSignInSQL("fixtureacct_app", own, l.SignIn)); got != changedMark+"\n" {
+		t.Fatalf("adding the password: %q", got)
+	}
+	if _, ok := soleNativeHash([]byte(d.sql(userSignInSQL("fixtureacct_app")))); ok {
+		t.Fatal("a user with two passwords must not be used")
+	}
+	// As the broker's start does after a stop.
+	if err := d.e.Cleanup(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	if hash, ok := soleNativeHash([]byte(d.sql(userSignInSQL("fixtureacct_app")))); !ok || hash != own {
+		t.Fatalf("after the cleanup: %q %v", hash, ok)
+	}
+	d.sql(addSignInSQL("fixtureacct_app", own, l.SignIn))
+	d.sql("ALTER USER 'fixtureacct_app'@'localhost' IDENTIFIED BY 'new-password';")
+	if got := d.sql(removeSignInSQL("fixtureacct_app", own, l.SignIn)); got != "" {
+		t.Fatalf("a stale removal ran: %q", got)
+	}
+	if err := d.e.Cleanup(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	if hash, ok := soleNativeHash([]byte(d.sql(userSignInSQL("fixtureacct_app")))); !ok || hash != nativePasswordHash("new-password") {
+		t.Fatalf("the new password was lost: %q %v", hash, ok)
+	}
+	if got := d.sql(addSignInSQL("fixtureacct_app", own, l.SignIn)); got != "" {
+		t.Fatalf("a stale password was put back: %q", got)
+	}
+}

@@ -39,11 +39,12 @@ type backupEngine interface {
 	SetTarget(ctx context.Context, t BackupTarget) (initialized bool, err error)
 	Backup(ctx context.Context, t BackupTarget, r record, dbs []string) (Snapshot, error)
 	Snapshots(ctx context.Context, t BackupTarget, r record) ([]Snapshot, error)
-	Restore(ctx context.Context, t BackupTarget, r record, in RestoreInput, l backupLeftover) error
+	Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, l backupLeftover) error
 	Drill(ctx context.Context, t BackupTarget, r record, l backupLeftover, now time.Time) (DrillResult, error)
 	Prune(ctx context.Context, t BackupTarget) (PruneResult, error)
-	// Cleanup drops the leftover's temporary MariaDB users and removes its
-	// staging folder; it must be safe to repeat.
+	// Cleanup drops the leftover's temporary MariaDB users, takes its
+	// temporary password off the account's own, and removes its staging
+	// folder; it must be safe to repeat.
 	Cleanup(ctx context.Context, l backupLeftover) error
 	// SweepDumps removes the database dumps an interrupted backup left in
 	// the broker's state. Called at start, before any backup runs.
@@ -64,14 +65,19 @@ type storedTarget struct {
 }
 
 // backupLeftover names one restore's or drill's root-side state: its
-// staging folder (Op) and the temporary MariaDB users, one per database.
+// staging folder (Op), the temporary MariaDB users, one per database, and
+// SignIn, the hash of the password the account's own database users may
+// sign in with too while their views, triggers, routines and events are
+// made. The password itself, secret, is kept in memory only.
 type backupLeftover struct {
-	Op    string            `json:"op"`
-	Users map[string]string `json:"users,omitempty"`
+	Op     string            `json:"op"`
+	Users  map[string]string `json:"users,omitempty"`
+	SignIn string            `json:"sign_in,omitempty"`
+	secret string
 }
 
 func (l backupLeftover) valid() bool {
-	if !idPattern.MatchString(l.Op) || len(l.Users) > maxBackupDatabases {
+	if !idPattern.MatchString(l.Op) || len(l.Users) > maxBackupDatabases || l.SignIn != "" && !nativeHashPattern.MatchString(l.SignIn) {
 		return false
 	}
 	for db, user := range l.Users {
@@ -524,7 +530,7 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	if !validRestoreInput(in, actor) {
 		return RestoreResult{}, ErrInvalid
 	}
-	r, dbs, err := s.beginRestore(ctx, id, in)
+	r, dbs, names, err := s.beginRestore(ctx, id, in)
 	if err != nil {
 		return RestoreResult{}, err
 	}
@@ -551,11 +557,17 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 			return RestoreResult{}, err
 		}
 	}
+	if len(dbs) > 0 {
+		if l.secret, err = randomID(); err != nil {
+			return RestoreResult{}, err
+		}
+		l.SignIn = nativePasswordHash(l.secret)
+	}
 	if err = s.recordLeftover(l); err != nil {
 		return RestoreResult{}, err
 	}
 	defer s.finishLeftover(l)
-	if err = s.backup.Restore(work, t, r, in, l); err != nil {
+	if err = s.backup.Restore(work, t, r, names, in, l); err != nil {
 		return RestoreResult{}, err
 	}
 	// The copy into the home gives it the staged folder's mode and, with
@@ -571,24 +583,25 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	return RestoreResult{Snapshot: in.Snapshot, Files: in.Files, Databases: dbs}, nil
 }
 
-// beginRestore checks the account under the broker lock and marks it busy:
+// beginRestore checks the account under the broker lock, answers it with
+// the databases to restore and every account's user name, and marks it busy:
 // the copy and the import run as the site user, so a delete, suspend, web
 // change or WordPress install waits (409) until the restore ends.
-func (s *store) beginRestore(ctx context.Context, id string, in RestoreInput) (record, []string, error) {
+func (s *store) beginRestore(ctx context.Context, id string, in RestoreInput) (record, []string, []string, error) {
 	if snapshotReentry(ctx, s) {
-		return record{}, nil, ErrConflict
+		return record{}, nil, nil, ErrConflict
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !idPattern.MatchString(id) {
-		return record{}, nil, ErrInvalid
+		return record{}, nil, nil, ErrInvalid
 	}
 	if s.backup == nil {
-		return record{}, nil, ErrUnavailable
+		return record{}, nil, nil, ErrUnavailable
 	}
 	items, err := s.mutationReady(ctx)
 	if err != nil {
-		return record{}, nil, err
+		return record{}, nil, nil, err
 	}
 	names := make([]string, 0, len(items))
 	for _, r := range items {
@@ -600,21 +613,21 @@ func (s *store) beginRestore(ctx context.Context, id string, in RestoreInput) (r
 		}
 		dbs, ok := accountDatabases(in.Databases, r.Account.Username, names)
 		if !ok {
-			return record{}, nil, ErrInvalid
+			return record{}, nil, nil, ErrInvalid
 		}
 		if r.Account.Revision != in.ExpectedRevision || r.Account.State != "active" && r.Account.State != "suspended" || s.installing[id] {
-			return record{}, nil, ErrConflict
+			return record{}, nil, nil, ErrConflict
 		}
 		if s.native.Verify(ctx, r) != nil {
-			return record{}, nil, ErrConflict
+			return record{}, nil, nil, ErrConflict
 		}
 		if s.installing == nil {
 			s.installing = map[string]bool{}
 		}
 		s.installing[id] = true
-		return r, dbs, nil
+		return r, dbs, names, nil
 	}
-	return record{}, nil, ErrNotFound
+	return record{}, nil, nil, ErrNotFound
 }
 
 // drillAccount restores the account's latest snapshot into a root-only

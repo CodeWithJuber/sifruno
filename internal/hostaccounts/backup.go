@@ -104,7 +104,7 @@ func (e *BackupError) Error() string        { return "backup " + e.Step + " fail
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
 // The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "compare", "check", "prune"}
+var backupSteps = []string{"target", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "compare", "check", "prune"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
@@ -473,13 +473,16 @@ func drillSubset(now time.Time) string {
 }
 
 // dumpArgs dumps one database as root over the socket. No option file is
-// read. Tables and rows only: --skip-triggers, and routines and events are
-// off by default; a database that has any of them, or views, is refused
-// before the dump (see dbObjectsSQL), because restoring them would let a
-// DEFINER name another MariaDB user.
-func dumpArgs(db string) []string {
-	return []string{"--no-defaults", "--protocol=socket", "--socket=" + mariadbSocket, "--user=root",
-		"--single-transaction", "--skip-triggers", "--hex-blob", "--default-character-set=utf8mb4", "--", db}
+// read. Tables and rows only: --skip-triggers, routines and events are off
+// by default, and each view is left out by name; they go into a file of
+// their own (backup_objects.go).
+func dumpArgs(db string, views []string) []string {
+	args := []string{"--no-defaults", "--protocol=socket", "--socket=" + mariadbSocket, "--user=root",
+		"--single-transaction", "--skip-triggers", "--hex-blob", "--default-character-set=utf8mb4"}
+	for _, view := range views {
+		args = append(args, "--ignore-table="+db+"."+view)
+	}
+	return append(args, "--", db)
 }
 
 // rootSQLArgs runs SQL from stdin as root over the socket, no option file.
@@ -525,11 +528,12 @@ func sqlString(s string) string {
 }
 
 // objectWords names, in plain plural words, the kinds dbObjectsSQL and
-// cpsource.ObjectsSQL found ("view", "trigger", "routine", "event"):
+// cpsource.ObjectsSQL found ("view", "trigger", "routine", "event") or a
+// backup holds (objectKinds, where a routine is a function or procedure):
 // "views and triggers".
 func objectWords(kinds []string) string {
 	names := []string{}
-	for _, k := range []struct{ kind, words string }{{"view", "views"}, {"trigger", "triggers"}, {"routine", "stored routines"}, {"event", "events"}} {
+	for _, k := range []struct{ kind, words string }{{"view", "views"}, {"trigger", "triggers"}, {"routine", "stored routines"}, {"function", "stored functions"}, {"procedure", "stored procedures"}, {"event", "events"}} {
 		if slices.Contains(kinds, k.kind) {
 			names = append(names, k.words)
 		}
@@ -543,8 +547,9 @@ func objectWords(kinds []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// dbObjectsSQL lists what a table-and-rows dump would leave out, and
-// whether the database exists at all.
+// dbObjectsSQL lists what a table-and-rows export would leave out, and
+// whether the database exists at all. A backup keeps these too and lists
+// them itself (listObjectsSQL).
 func dbObjectsSQL(db string) string {
 	q := sqlString(db)
 	return "SELECT 'missing' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=" + q + ")" +

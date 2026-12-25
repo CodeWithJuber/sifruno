@@ -176,7 +176,7 @@ func TestRestoreUserSQL(t *testing.T) {
 }
 
 func TestDatabaseToolArguments(t *testing.T) {
-	dump := dumpArgs("fixtureacct_wp")
+	dump := dumpArgs("fixtureacct_wp", []string{"a view"})
 	if dump[0] != "--no-defaults" || !slices.Contains(dump, "--skip-triggers") || !slices.Contains(dump, "--single-transaction") || dump[len(dump)-2] != "--" || dump[len(dump)-1] != "fixtureacct_wp" {
 		t.Fatalf("dump arguments %q", dump)
 	}
@@ -184,6 +184,9 @@ func TestDatabaseToolArguments(t *testing.T) {
 		if a == "--routines" || a == "--events" || a == "--triggers" || strings.HasPrefix(a, "--defaults") || strings.HasPrefix(a, "--password") {
 			t.Fatalf("dump argument %q", a)
 		}
+	}
+	if !slices.Contains(dump, "--ignore-table=fixtureacct_wp.a view") || slices.Index(dump, "--ignore-table=fixtureacct_wp.a view") > slices.Index(dump, "--") {
+		t.Fatalf("a view is not left out of the tables' dump: %q", dump)
 	}
 	imp := importArgs("/var/lib/sifruno-restore/op/client-fixtureacct_wp.cnf", "fixtureacct_wp")
 	// --defaults-file must stay first: the client reads it only there. The
@@ -318,7 +321,7 @@ func (f *fakeBackup) Backup(_ context.Context, _ BackupTarget, r record, dbs []s
 func (f *fakeBackup) Snapshots(context.Context, BackupTarget, record) ([]Snapshot, error) {
 	return []Snapshot{{ID: strings.Repeat("d", 64)}}, nil
 }
-func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, in RestoreInput, _ backupLeftover) error {
+func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []string, in RestoreInput, _ backupLeftover) error {
 	items, _ := f.store.leftovers()
 	f.mu.Lock()
 	f.seen = items
@@ -575,7 +578,7 @@ func TestRestoreRecordsItsLeftoversFirst(t *testing.T) {
 	if err != nil || !got.Files || !slices.Equal(got.Databases, []string{"fixtureacct_wp"}) {
 		t.Fatalf("restore: %+v %v", got, err)
 	}
-	if len(f.seen) != 1 || !f.seen[0].valid() || !restoreUserPattern.MatchString(f.seen[0].Users["fixtureacct_wp"]) {
+	if len(f.seen) != 1 || !f.seen[0].valid() || !restoreUserPattern.MatchString(f.seen[0].Users["fixtureacct_wp"]) || !nativeHashPattern.MatchString(f.seen[0].SignIn) || f.seen[0].secret != "" {
 		t.Fatalf("leftovers when the engine ran: %+v", f.seen)
 	}
 	if items, _ := s.leftovers(); len(items) != 0 || !slices.Equal(f.cleaned, []string{f.seen[0].Op}) {

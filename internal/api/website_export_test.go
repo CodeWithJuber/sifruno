@@ -354,7 +354,7 @@ func TestWebsiteExportFailuresFitEachProblem(t *testing.T) {
 	said := map[string][]string{
 		"database": {
 			"The database examplecom_wp does not exist.",
-			"The database examplecom_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported.",
+			"The database examplecom_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, so this database cannot be exported.",
 			"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock'",
 		},
 		"dump": {

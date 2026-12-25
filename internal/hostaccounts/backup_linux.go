@@ -487,12 +487,14 @@ func (e *resticEngine) SetTarget(ctx context.Context, t BackupTarget) (bool, err
 // boundedBuffer keeps a whole output up to max bytes and fails the write
 // past it, which stops the program's output copy.
 type boundedBuffer struct {
-	b   []byte
-	max int
+	b    []byte
+	max  int
+	full bool
 }
 
 func (w *boundedBuffer) Write(p []byte) (int, error) {
 	if len(w.b)+len(p) > w.max {
+		w.full = true
 		return 0, ErrUnavailable
 	}
 	w.b = append(w.b, p...)
@@ -531,16 +533,10 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 	if e.tools() != nil {
 		return Snapshot{}, ErrUnavailable
 	}
+	objects := map[string][]databaseObject{}
 	for _, db := range dbs {
-		out, code, err := e.rootSQL(ctx, dbObjectsSQL(db))
-		if err != nil || code != 0 {
-			return Snapshot{}, backupFailed("database", out)
-		}
-		if kinds := strings.Fields(string(out)); len(kinds) > 0 {
-			if kinds[0] == "missing" {
-				return Snapshot{}, &BackupError{Step: "database", Detail: "The database " + db + " does not exist."}
-			}
-			return Snapshot{}, &BackupError{Step: "database", Detail: "The database " + db + " has " + objectWords(kinds) + ", which run as a named MariaDB user. Backups cover tables and their rows only, so this database cannot be backed up yet. If the website does not use them, remove them, then back up again."}
+		if objects[db], err = e.readObjects(ctx, db); err != nil {
+			return Snapshot{}, err
 		}
 	}
 	dumps, err := e.freshDumps(dir, r.Account.ID)
@@ -561,6 +557,15 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 		if room == 0 {
 			return Snapshot{}, &BackupError{Step: "space", Detail: "The server has less than " + byteSize(margin) + " of disk free, which must stay free for the server itself, so the database " + db + " was not dumped. Free up disk space on the server, then try again."}
 		}
+		var views []string
+		for _, o := range objects[db] {
+			if o.kind == "view" {
+				views = append(views, o.name)
+			}
+		}
+		if len(objects[db]) > 0 && e.writePrivate(dumps, objectsName(db), objectsFile(objects[db]), e.owner, e.owner, 0600) != nil {
+			return Snapshot{}, ErrUnavailable
+		}
 		limit := min(room, maxDumpBytes)
 		fd, err := unix.Openat(int(dumps.Fd()), db+".sql", unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 		if err != nil {
@@ -568,7 +573,7 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 		}
 		f := os.NewFile(uintptr(fd), db+".sql")
 		capped := &cappedWriter{w: f, max: limit}
-		out, code, err := e.run(ctx, backupCommand{path: mariadbDumpPath, args: dumpArgs(db), env: []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + e.dir}, dir: e.dir, stdout: capped, limit: backupTimeout})
+		out, code, err := e.run(ctx, backupCommand{path: mariadbDumpPath, args: dumpArgs(db, views), env: []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + e.dir}, dir: e.dir, stdout: capped, limit: backupTimeout})
 		if closeErr := f.Close(); err == nil && closeErr != nil {
 			err = closeErr
 		}
@@ -781,8 +786,11 @@ func (e *resticEngine) snapshotFor(ctx context.Context, t BackupTarget, r record
 // to the site's group only, and the copy into the home and each database
 // import run as the site user, so a tenant's own files can harm only that
 // tenant. Each database is loaded by a temporary MariaDB user granted only
-// on it, dropped afterwards even when the load fails.
-func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, in RestoreInput, l backupLeftover) error {
+// on it, dropped afterwards even when the load fails; its views, triggers,
+// routines and events are made after every table is there, as the account's
+// own database user (makeObjects). others are every account's user names,
+// which tell this account's database users from another's.
+func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, l backupLeftover) error {
 	if e.prepare() != nil || e.tools() != nil || r.Account.UID <= 0 || r.Account.GID <= 0 {
 		return ErrUnavailable
 	}
@@ -827,6 +835,12 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, in
 			return backupFailed("restore", out)
 		}
 	}
+	// Everything the views, triggers, routines and events need is checked
+	// before anything of the site changes.
+	objects, err := e.stagedObjects(ctx, r, others, stage, in.Databases)
+	if err != nil {
+		return err
+	}
 	if in.Files {
 		files, err := openDirectoryAt(int(stage.Fd()), "files")
 		if err != nil {
@@ -860,6 +874,11 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, in
 	}
 	for _, db := range in.Databases {
 		if err := e.importDatabase(ctx, r, stage, stagePath, db, l.Users[db]); err != nil {
+			return err
+		}
+	}
+	for _, o := range objects {
+		if err := e.makeObjects(ctx, r, stage, stagePath, o, l); err != nil {
 			return err
 		}
 	}
@@ -974,6 +993,9 @@ func (e *resticEngine) Cleanup(ctx context.Context, l backupLeftover) error {
 		if _, code, err := e.rootSQL(ctx, dropRestoreUserSQL(user)); err != nil || code != 0 {
 			failed = true
 		}
+	}
+	if l.SignIn != "" && e.removeSignIns(ctx, l.SignIn) != nil {
+		failed = true
 	}
 	// RemoveAll removes relative to each opened folder and never follows a
 	// link, so what the site user changed under its staged home cannot send

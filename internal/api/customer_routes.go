@@ -20,14 +20,16 @@ import (
 // A customer may list and open its websites, change their domains,
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
-// their PHP settings, logs and usage, check where their domains point, see
-// their backups, and download their website as a cPanel backup file, and
-// read the host's name and contact. It may not change the host's contact,
-// create, suspend, resume or delete a website, change its PHP version, PHP
-// settings, folder, plan or limits, take or restore a backup, set up backup
-// storage, see the server, use API tokens, see other customers, run the New
-// website wizard, move a website here from another server, or use the older
-// static sites.
+// their PHP settings, logs and usage, check where their domains point, read
+// their domain's DNS zone here and change the records the host does not
+// keep (website_dns.go, issue #159), see their backups, and download their
+// website as a cPanel backup file, and read the host's name and contact. It
+// may not change the host's contact, turn DNS hosting on or off, change a
+// zone's name servers or the records the host keeps, create, suspend,
+// resume or delete a website, change its PHP version, PHP settings, folder,
+// plan or limits, take or restore a backup, set up backup storage, see the
+// server, use API tokens, see other customers, run the New website wizard,
+// move a website here from another server, or use the older static sites.
 // (PHP version and the folder repair stay admin-only: Jev, 0.82. PHP
 // settings are the admin's to change for now: D-0001.)
 
@@ -131,10 +133,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/sign-in-link":                    adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/customer-login":                  adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":                adminOnly,
-	"GET /api/v1/websites/sites/{account_id}/dns":                              adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/dns":                              ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/wordpress-updates":               adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/enable":                      adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/dns/records":                     adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/dns/records":                     ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/dns/nameservers":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/disable":                     adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
@@ -353,6 +354,119 @@ func TestAdminDNSChangesAreNotACustomers(t *testing.T) {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), body, cookie, csrf); w.Code != 422 {
 			t.Fatalf("%s: %d %s", field, w.Code, w.Body.String())
 		}
+	}
+}
+
+// A customer reads its own website's zone and changes its records; the
+// broker is told whose change it is, and the panel's name in the zone. An
+// admin viewing as the customer is held to the same, and stays the actor.
+func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
+	f, runner, broker, _, site := actionsFixture(t)
+	other := makeSite(t, runner, "other.example", "8.3")
+	b := &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Hosted: true, Serial: 7, Domain: "example.com",
+		RecordSets: []hostaccounts.DNSRecordSet{{Name: "@", Type: "A", TTL: 3600, Values: []string{"203.0.113.10"}}, {Name: "blog", Type: "A", TTL: 3600, Values: []string{"192.0.2.1"}}},
+		Recent:     []hostaccounts.DNSEvent{{Sequence: 1, AccountID: site.AccountID, Domain: "example.com", Action: "enabled", Actor: "local-operator"}}}}
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", DNSNameservers: []string{"ns1.host.test", "ns2.host.test"}, PanelHosts: []string{"panel.example.com", "panel.example.org"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+
+	w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, "")
+	var got WebsiteDNS
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Hosted || got.RecordSets[0].Kept != "website" || got.RecordSets[1].Kept != "" || got.Recent[0].Actor != "host" {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	for _, own := range []string{"ns1.host.test", "local-operator", "--dns", "panel.example.com"} {
+		if strings.Contains(w.Body.String(), own) {
+			t.Errorf("a customer reads %q: %s", own, w.Body.String())
+		}
+	}
+	record := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7,"name":"@","type":"TXT","ttl":300,"values":["v=spf1 -all"]}`, site.Revision)
+	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), record, cookie, csrf); w.Code != 200 || !strings.Contains(w.Body.String(), `"kept":"website"`) {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	want := fmt.Sprintf("set %s rev=%d serial=7 @ TXT ttl=300 v=spf1 -all customer=true panel=panel.example.com actor=", site.AccountID, site.Revision)
+	if last := b.calls[len(b.calls)-1]; last != want+"customer:alice" {
+		t.Fatalf("%q, want %q", last, want+"customer:alice")
+	}
+	// The request cannot say it is an admin's, and the rest is the admin's.
+	asked := len(b.calls)
+	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), strings.Replace(record, `"name"`, `"customer":false,"name"`, 1), cookie, csrf); w.Code != 422 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"dns/enable", "dns/nameservers", "dns/disable"} {
+		if w = websiteRequest(f.handler, "POST", sitePath(site, path), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 403 || problem(w) != "customer_not_allowed" {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	for _, send := range []func() int{
+		func() int {
+			return websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+other.Result.AccountID+"/dns", nil, cookie, "").Code
+		},
+		func() int {
+			return websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+other.Result.AccountID+"/dns/records", record, cookie, csrf).Code
+		},
+	} {
+		if code := send(); code != 404 {
+			t.Fatalf("another customer's zone: %d", code)
+		}
+	}
+	if len(b.calls) != asked {
+		t.Fatalf("a refused request reached the broker: %q", b.calls[asked:])
+	}
+	// The broker's refusal in words a customer can use.
+	b.err = hostaccounts.ErrDNSNameKept
+	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), record, cookie, csrf); w.Code != 409 || problemDetail(t, w) != dnsNameKept {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.err = nil
+
+	// An admin viewing as the customer: held to the same, and named as itself.
+	if w = websiteRequest(f.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "alice"}, adminCookie, adminCSRF); w.Code != 200 {
+		t.Fatalf("view as: %d %s", w.Code, w.Body.String())
+	}
+	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), record, adminCookie, adminCSRF); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if last := b.calls[len(b.calls)-1]; last != want+"admin:local-operator as customer:alice" {
+		t.Fatalf("%q", last)
+	}
+	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/disable"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), adminCookie, adminCSRF); w.Code != 403 {
+		t.Fatalf("turning off while viewing as a customer: %d", w.Code)
+	}
+}
+
+// A customer cannot rewrite its zone in a loop: dnsChangeCount changes, then
+// 429 with the seconds to wait, whether or not the broker took them.
+func TestCustomerDNSChangesAreLimited(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	now := time.Now()
+	saved := dnsChangeNow
+	dnsChangeNow = func() time.Time { return now }
+	defer func() { dnsChangeNow = saved }()
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	record := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7,"name":"a","type":"A"}`, site.Revision)
+	send := func() *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), record, cookie, csrf)
+	}
+	b.err = hostaccounts.ErrConflict
+	for i := 0; i < dnsChangeCount; i++ {
+		if w := send(); w.Code != 409 {
+			t.Fatalf("change %d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	b.err = nil
+	w := send()
+	if w.Code != 429 || w.Header().Get("Retry-After") != "600" || problemDetail(t, w) != dnsTooManyChanges || len(b.calls) != dnsChangeCount {
+		t.Fatalf("%d %q %s, %d calls", w.Code, w.Header().Get("Retry-After"), w.Body.String(), len(b.calls))
+	}
+	// The admin is not held back, and the customer's turn comes again.
+	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), record, adminCookie, adminCSRF); w.Code != 200 {
+		t.Fatalf("admin: %d %s", w.Code, w.Body.String())
+	}
+	now = now.Add(dnsChangeWindow)
+	if w = send(); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
 

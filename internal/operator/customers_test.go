@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -525,6 +526,35 @@ func TestCustomerUsernamesAndWebsitesAreChecked(t *testing.T) {
 	}
 	if w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": []string{siteB}}), adminCookie, csrf); w.Code != 200 {
 		t.Fatalf("set websites: %d", w.Code)
+	}
+	// Alice's own website is gone from this server, as every website of a
+	// login brought back from a lost server is: giving her another one drops
+	// it, and one she did not have is still refused.
+	m.CheckWebsitesWith(func(_ context.Context, ids []string) ([]string, error) {
+		return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == siteA }), nil
+	})
+	gone := strings.Repeat("9", 32)
+	for _, tc := range []struct {
+		websites []string
+		problem  string
+	}{{[]string{siteA, siteB, gone}, "unknown_website"}, {[]string{siteB}, "invalid_websites"}, {[]string{siteA, siteB}, ""}} {
+		w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": tc.websites}), adminCookie, csrf)
+		if tc.problem == "" {
+			if got := decodeBody[CustomerLogin](t, w.Body.Bytes()); w.Code != 200 || !slices.Equal(got.Websites, []string{siteA}) {
+				t.Fatalf("a website in place of a lost one: %d %s", w.Code, w.Body.String())
+			}
+			continue
+		}
+		if w.Code != 422 || problemCode(t, w.Body.Bytes()) != tc.problem {
+			t.Fatalf("%v: %d %s", tc.websites, w.Code, w.Body.String())
+		}
+		if c, _ := m.customers.Load().find("alice"); !slices.Equal(m.customers.Load().Customers[c].Websites, []string{siteB}) {
+			t.Fatal("a refused change altered the websites")
+		}
+	}
+	m.CheckWebsitesWith(nil)
+	if w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": []string{siteB}}), adminCookie, csrf); w.Code != 200 {
+		t.Fatalf("set websites back: %d", w.Code)
 	}
 	m.CheckWebsitesWith(func(context.Context, []string) ([]string, error) { return nil, errors.New("broker down") })
 	if w := opRequest(h, "POST", "/api/v1/session/customers/alice/websites", jsonBody(map[string]any{"websites": []string{siteA}}), adminCookie, csrf); w.Code != 503 {

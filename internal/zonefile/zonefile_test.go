@@ -48,7 +48,11 @@ func TestReadExports(t *testing.T) {
 		}
 	}
 	// A key in two strings, the second as cPanel once wrote them: one text.
-	if key, ok := Find(sets, "default._domainkey", "TXT"); !ok || len(key.Values) != 1 || !strings.HasPrefix(key.Values[0], "v=DKIM1; k=rsa; p=MIIB") || !strings.HasSuffix(key.Values[0], "IDAQAB;") || strings.Contains(key.Values[0], `"`) {
+	i := slices.IndexFunc(sets, func(s Set) bool { return !s.Outside && s.Name == "default._domainkey" && s.Type == "TXT" })
+	if i < 0 {
+		t.Fatal("no DKIM key")
+	}
+	if key := sets[i]; len(key.Values) != 1 || !strings.HasPrefix(key.Values[0], "v=DKIM1; k=rsa; p=MIIB") || !strings.HasSuffix(key.Values[0], "IDAQAB;") || strings.Contains(key.Values[0], `"`) {
 		t.Errorf("%q", key.Values)
 	}
 	if len(sets) != 23 {

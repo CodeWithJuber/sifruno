@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -275,14 +274,4 @@ func relative(name, zone string) (string, bool) {
 		return name[:len(name)-len(zone)-1], false
 	}
 	return host(name), true
-}
-
-// Find is the set of name and type inside the domain, false when the file
-// has none.
-func Find(sets []Set, name, typ string) (Set, bool) {
-	i := slices.IndexFunc(sets, func(s Set) bool { return !s.Outside && s.Name == name && s.Type == typ })
-	if i < 0 {
-		return Set{}, false
-	}
-	return sets[i], true
 }

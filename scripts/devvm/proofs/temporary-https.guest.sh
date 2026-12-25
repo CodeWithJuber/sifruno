@@ -87,7 +87,7 @@ echo "  the certificate served: $(served_subject "$A.proof.test")"
 check "it is the listener's own self-signed certificate (CN=sifruno)" test "$(served_subject "$A.proof.test")" = "subject=CN=sifruno"
 check "a client that checks certificates refuses it" bash -c "! curl -s -o /dev/null --resolve '$A.proof.test:443:127.0.0.1' 'https://$A.proof.test/'"
 check "http still answers and redirects nowhere" test "$(http_code "$A.proof.test")" = 200
-check "the account says temporary https and has no certificate" listed "$A" "a.get('temporary_https') is True and not a.get('certificate', {}).get('domains')"
+check "the account says temporary https and has no certificate" listed "$A" "a.get('temporary_https') is True and 'certificate' not in a"
 check "its revision did not change" test "$(listed_revision "$A")" = "$a_rev"
 check "B, which did not ask, does not answer on https" bash -c "! curl -sk --resolve '$B.proof.test:443:127.0.0.1' 'https://$B.proof.test/' | grep -q 'page of $B'"
 report="$(test_report)"
@@ -116,7 +116,7 @@ for _ in $(seq 1 90); do [ "$(served_subject "$A.proof.test")" = "subject=CN=$A.
 echo "  the certificate served: $(served_subject "$A.proof.test")"
 check "https serves A's own certificate" test "$(served_subject "$A.proof.test")" = "subject=CN=$A.proof.test"
 check "http now redirects to https" wait_for http_code "$A.proof.test" 301
-check "the account no longer says temporary https" listed "$A" "not a.get('temporary_https') and a['certificate']['domains']"
+check "the account no longer says temporary https" listed "$A" "not a.get('temporary_https') and a['certificate']['fingerprint']"
 
 echo
 echo "## 5. A delete leaves nothing of the website in OpenLiteSpeed's folders"

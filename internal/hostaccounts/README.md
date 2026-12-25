@@ -426,8 +426,8 @@ a `sifruno broker: cleanup:` line with the path. That never changes the
 delete's answer. The logs are not kept: they hold visitors' addresses, and
 OpenLiteSpeed prunes only the logs of a vhost it still runs, so they would
 stay for good. An old OpenLiteSpeed worker that is still finishing requests
-could write a log again before the directory goes; it is then logged. This
-has not run on a server yet.
+could write a log again before the directory goes; it is then logged.
+`scripts/devvm/proof.sh temporary-https` shows both on a server.
 
 ## Deleted homes
 
@@ -1341,7 +1341,8 @@ the old home page redirects http to https, it follows that to the copy,
 whose https pages then all fail; the result says why, and the pages have
 to be checked by hand and the red lines accepted.
 
-This has not run on a server yet.
+`scripts/devvm/proof.sh temporary-https` shows this on a server; a move
+that ends on temporary https has not run on one yet.
 
 ## WordPress
 

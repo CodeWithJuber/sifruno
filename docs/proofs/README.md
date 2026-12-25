@@ -753,4 +753,10 @@ Run 2026-12-25 with `scripts/devvm/proof.sh dns` on the same VM with PowerDNS 5.
 
 Not run: a real domain delegated to the server, a query from another machine, and a second DNS server.
 
+## Temporary https, and what a deleted website leaves, on the dev VM
+
+Run 2026-12-25 with `scripts/devvm/proof.sh temporary-https` on the same VM (OpenLiteSpeed 1.9.6, SELinux enforcing). A website without a certificate did not answer on https; after the broker's temporary-https operation it did, with its own page and the listener's self-signed certificate, which a client that checks certificates refused. Plain http went on answering, a second website stayed without https, and suspend, resume and an added domain followed. A certificate of its own then took over and http began to redirect. Deleting the website removed its vhost folder, logs and cache and left the other website's alone; with a file of the operator's in the log folder, the folder stayed with that file and the broker's log named it. 30 checks passed, none failed: [transcript.txt](temporary-https-vm/transcript.txt). Two runs before it failed one check each because the script read the certificate's state under a wrong name; the script was corrected, the broker was not changed.
+
+Not run: a real move that ends on temporary https, and a proxy such as Cloudflare in front of it.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on.

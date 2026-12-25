@@ -379,6 +379,22 @@ func (c *client) SetDNSNameservers(ctx context.Context, id string, in DNSNameser
 	return c.dnsChange(ctx, id, "nameservers", in, actor, MaxRequestBytes)
 }
 
+// SignDNS signs the account's zone with DNSSEC.
+func (c *client) SignDNS(ctx context.Context, id string, in SignDNSInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "sign", in, actor, MaxRequestBytes)
+}
+
+// UnsignDNS stops signing the account's zone and deletes its keys.
+func (c *client) UnsignDNS(ctx context.Context, id string, in UnsignDNSInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "unsign", in, actor, MaxRequestBytes)
+}
+
 // DisableDNS removes the account's zone with every record in it.
 func (c *client) DisableDNS(ctx context.Context, id string, in DisableDNSInput, actor string) (DNSZone, error) {
 	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
@@ -400,11 +416,11 @@ func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor str
 }
 
 // checkedDNSZone refuses an answer the broker would not have given: a bad
-// domain, a name outside the zone, a value past the bounds, a journal row
-// of another account.
+// domain, a name outside the zone, a value past the bounds, a key that is
+// none, a journal row of another account.
 func checkedDNSZone(z DNSZone, id string) (DNSZone, error) {
 	if !validDomain(z.Domain) || z.RecordSets == nil || z.Recent == nil || len(z.RecordSets) > maxDNSRecordSets ||
-		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) || z.Unanswered && z.Hosted {
+		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) || z.Unanswered && z.Hosted || !validDNSSigning(z) {
 		return DNSZone{}, ErrUnavailable
 	}
 	for _, set := range z.RecordSets {

@@ -271,3 +271,37 @@ func (p *pdnsHTTP) DeleteZone(ctx context.Context, name string) error {
 	}
 	return pdnsStatus(status, 204)
 }
+
+// SignZone is one request either way. api_rectify keeps the signed zone's
+// proofs of absence right after each record change.
+func (p *pdnsHTTP) SignZone(ctx context.Context, name string, sign bool) error {
+	var body any = struct {
+		DNSSEC bool `json:"dnssec"`
+	}{false}
+	if sign {
+		body = struct {
+			DNSSEC     bool   `json:"dnssec"`
+			APIRectify bool   `json:"api_rectify"`
+			NSEC3Param string `json:"nsec3param"`
+		}{true, true, dnsSigningNSEC3}
+	}
+	status, err := p.do(ctx, "PUT", "/zones/"+name, body, nil)
+	if err != nil {
+		return err
+	}
+	return pdnsStatus(status, 204)
+}
+
+// Keys reads the list, which holds no private key. The path never goes on to
+// one key's number: that answer would.
+func (p *pdnsHTTP) Keys(ctx context.Context, name string) ([]pdnsKey, error) {
+	var keys []pdnsKey
+	status, err := p.do(ctx, "GET", "/zones/"+name+"/cryptokeys", nil, &keys)
+	if err != nil {
+		return nil, err
+	}
+	if err = pdnsStatus(status, 200); err != nil {
+		return nil, err
+	}
+	return keys, nil
+}

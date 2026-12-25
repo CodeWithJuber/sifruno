@@ -20,10 +20,11 @@ import (
 // DNS zones (issue #159). With --dns the installer runs PowerDNS
 // Authoritative with its HTTP API on pdnsAPIAddress and the API's key in
 // pdnsKeyPath (root's, 0600). The broker is the key's only reader: the
-// panel asks for one of five operations on one account's zone, whose name
+// panel asks for one of seven operations on one account's zone, whose name
 // is always the account's own domain, never one the request names. A
 // record set is typed (A, AAAA, CNAME, MX, TXT) and the broker writes
-// PowerDNS's content strings itself. Each change is journaled in its own
+// PowerDNS's content strings itself; signing the zone and stopping are in
+// dnssec.go. Each change is journaled in its own
 // bounded bucket (who, which account, what); a zone changes no account
 // record, so it is in no account's history.
 
@@ -91,7 +92,8 @@ type DNSRecordSet struct {
 // name (DNSRecordsInput). Recent is the account's newest journal rows,
 // oldest first. Unanswered says that PowerDNS did not answer a read, and
 // that Hosted is false by the journal alone: the account never had a zone
-// here, or its zone was turned off.
+// here, or its zone was turned off. Signed says that PowerDNS signs the zone
+// (DNSSEC), and Keys are the keys a DS record at the registrar may name.
 type DNSZone struct {
 	Available  bool           `json:"available"`
 	Domain     string         `json:"domain"`
@@ -100,6 +102,8 @@ type DNSZone struct {
 	RecordSets []DNSRecordSet `json:"record_sets"`
 	Recent     []DNSEvent     `json:"recent"`
 	Unanswered bool           `json:"unanswered,omitempty"`
+	Signed     bool           `json:"signed,omitempty"`
+	Keys       []DNSKey       `json:"keys,omitempty"`
 }
 
 // EnableDNSInput makes the account's zone: the server's two name servers,
@@ -155,8 +159,8 @@ type DisableDNSInput struct {
 
 // DNSEvent is one journal row, written before PowerDNS is asked:
 // "enabled", "set" (the values after the change; none when the set was
-// removed), "nameservers" (the values are the two name servers) or
-// "disabled"; and "failed" after one PowerDNS did not confirm, naming the
+// removed), "nameservers" (the values are the two name servers), "signed",
+// "unsigned" or "disabled"; and "failed" after one PowerDNS did not confirm, naming the
 // set when it was a "set".
 type DNSEvent struct {
 	Sequence   uint64    `json:"sequence"`
@@ -206,17 +210,21 @@ type DNSService interface {
 	EnableDNS(ctx context.Context, id string, in EnableDNSInput, actor string) (DNSZone, error)
 	SetDNSRecords(ctx context.Context, id string, in DNSRecordsInput, actor string) (DNSZone, error)
 	SetDNSNameservers(ctx context.Context, id string, in DNSNameserversInput, actor string) (DNSZone, error)
+	SignDNS(ctx context.Context, id string, in SignDNSInput, actor string) (DNSZone, error)
+	UnsignDNS(ctx context.Context, id string, in UnsignDNSInput, actor string) (DNSZone, error)
 	DisableDNS(ctx context.Context, id string, in DisableDNSInput, actor string) (DNSZone, error)
 }
 
 // ---- PowerDNS's side ----------------------------------------------------
 
-// pdnsZone and pdnsRRSet are PowerDNS's JSON (http-api/zone.html).
+// pdnsZone and pdnsRRSet are PowerDNS's JSON (http-api/zone.html). DNSSEC
+// says that the zone has a key that signs; it is read, never sent.
 type pdnsZone struct {
 	Name        string      `json:"name"`
 	Kind        string      `json:"kind,omitempty"`
 	Serial      uint32      `json:"serial,omitempty"`
 	SOAEditAPI  string      `json:"soa_edit_api,omitempty"`
+	DNSSEC      bool        `json:"dnssec,omitempty"`
 	Nameservers []string    `json:"nameservers"`
 	RRSets      []pdnsRRSet `json:"rrsets"`
 }
@@ -245,6 +253,11 @@ type dnsSystem interface {
 	CreateZone(ctx context.Context, z pdnsZone) error
 	PatchZone(ctx context.Context, name string, sets []pdnsRRSet) error
 	DeleteZone(ctx context.Context, name string) error
+	// SignZone signs the zone with a key PowerDNS makes, or stops and
+	// deletes its keys.
+	SignZone(ctx context.Context, name string, sign bool) error
+	// Keys lists the zone's keys, public parts only.
+	Keys(ctx context.Context, name string) ([]pdnsKey, error)
 }
 
 // tcpRow is one socket of /proc/net/tcp or tcp6: its local and remote
@@ -907,6 +920,15 @@ func (s *store) readDNSZone(ctx context.Context, r record) (DNSZone, error) {
 	if hosted {
 		out.Serial, out.RecordSets = z.Serial, dnsRecordSets(z, domain)
 	}
+	if out.Signed = hosted && z.DNSSEC; out.Signed {
+		listed, err := s.dns.Keys(ctx, domain+".")
+		if err != nil {
+			return DNSZone{}, ErrUnavailable
+		}
+		if out.Keys, err = dnsSigningKeys(listed); err != nil {
+			return DNSZone{}, err
+		}
+	}
 	return out, nil
 }
 
@@ -1211,7 +1233,7 @@ func (e DNSEvent) valid() bool {
 		return false
 	}
 	switch e.Action {
-	case "enabled", "disabled":
+	case "enabled", "disabled", "signed", "unsigned":
 		return e.Name == "" && e.Type == "" && e.Values == nil
 	case "nameservers":
 		return e.Name == "" && e.Type == "" && validDNSNameservers(e.Values)

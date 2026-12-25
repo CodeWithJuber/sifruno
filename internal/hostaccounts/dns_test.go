@@ -1,7 +1,9 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,13 +20,19 @@ import (
 
 // fakeDNS is PowerDNS for tests: zones by name, a serial PowerDNS bumps on
 // every change (soa_edit_api DEFAULT), and off when no key is installed.
+// Signing is as PowerDNS 5.1.8 does it, measured on one: see SignZone.
 type fakeDNS struct {
 	mu        sync.Mutex
 	off       bool
 	zones     map[string]pdnsZone
+	keys      map[string][]pdnsKey
+	made      int
 	patches   int
+	signs     int
 	failPatch error
 	failZone  error
+	failSign  error
+	failKeys  error
 }
 
 func (f *fakeDNS) Zones(context.Context) ([]string, error) {
@@ -97,7 +105,57 @@ func (f *fakeDNS) DeleteZone(_ context.Context, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.zones, name)
+	delete(f.keys, name)
 	return nil
+}
+
+// SignZone raises the serial whatever it changes. Signing adds a new key
+// unless one signs already, and leaves an inactive one beside it. Stopping
+// deletes every key when one signs, and nothing when none does. No record
+// set comes or goes.
+func (f *fakeDNS) SignZone(_ context.Context, name string, sign bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	z, ok := f.zones[name]
+	if !ok {
+		return ErrUnavailable
+	}
+	if f.failSign != nil {
+		return f.failSign
+	}
+	f.signs++
+	signs := slices.ContainsFunc(f.keys[name], func(k pdnsKey) bool { return k.Active })
+	switch {
+	case sign && !signs:
+		if f.keys == nil {
+			f.keys = map[string][]pdnsKey{}
+		}
+		f.made++
+		f.keys[name] = append(f.keys[name], testKey(f.made))
+	case !sign && signs:
+		delete(f.keys, name)
+	}
+	z.DNSSEC = slices.ContainsFunc(f.keys[name], func(k pdnsKey) bool { return k.Active })
+	z.Serial++
+	f.zones[name] = z
+	return nil
+}
+
+func (f *fakeDNS) Keys(_ context.Context, name string) ([]pdnsKey, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failKeys != nil {
+		return nil, f.failKeys
+	}
+	return slices.Clone(f.keys[name]), nil
+}
+
+// testKey is the nth key PowerDNS makes: a CSK of ECDSA P-256, in its form.
+func testKey(n int) pdnsKey {
+	key := bytes.Repeat([]byte{byte(n)}, 64)
+	digest := func(size int) string { return strings.Repeat(fmt.Sprintf("%02x", n), size) }
+	return pdnsKey{KeyType: "csk", Active: true, Published: true, DNSKey: "257 3 13 " + base64.StdEncoding.EncodeToString(key),
+		DS: []string{fmt.Sprintf("%d 13 2 %s", 50000+n, digest(32)), fmt.Sprintf("%d 13 4 %s", 50000+n, digest(48))}}
 }
 
 func dnsStore(t *testing.T) (*store, *fakeDNS, Account) {
@@ -579,6 +637,25 @@ func TestDNSRoutes(t *testing.T) {
 	body, _ = json.Marshal(map[string]any{"input": DNSNameserversInput{ExpectedRevision: 1, ExpectedSerial: z.Serial, Nameservers: []string{"ns3.host.test", "ns4.host.test"}, Address: "203.0.113.10"}, "actor": "admin"})
 	if rec = call("POST", base+"/nameservers", string(body)); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &z) != nil || !slices.Equal(setValues(z, "@", "NS"), []string{"ns3.host.test", "ns4.host.test"}) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	for _, change := range []struct {
+		path   string
+		signed bool
+	}{{"/sign", true}, {"/unsign", false}} {
+		if rec = call("POST", base+change.path, `{"input":{"expected_revision":1,"expected_serial":1,"zone":"other.test"},"actor":"admin"}`); rec.Code != 400 {
+			t.Fatalf("%s: %d %s", change.path, rec.Code, rec.Body)
+		}
+		if rec = call("POST", base+change.path, `{"input":{"expected_revision":1,"expected_serial":1},"actor":"admin"}`); rec.Code != 409 {
+			t.Fatalf("%s with an old serial: %d %s", change.path, rec.Code, rec.Body)
+		}
+		body, _ = json.Marshal(map[string]any{"input": SignDNSInput{ExpectedRevision: 1, ExpectedSerial: z.Serial}, "actor": "admin"})
+		z = DNSZone{}
+		if rec = call("POST", base+change.path, string(body)); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &z) != nil || z.Signed != change.signed || (len(z.Keys) == 1) != change.signed {
+			t.Fatalf("%s: %d %s", change.path, rec.Code, rec.Body)
+		}
+		if _, err := checkedDNSZone(z, a.ID); err != nil {
+			t.Fatalf("the client refused the broker's answer: %v", err)
+		}
 	}
 	body, _ = json.Marshal(map[string]any{"input": DisableDNSInput{ExpectedRevision: 1, ExpectedSerial: z.Serial}, "actor": "admin"})
 	z = DNSZone{}

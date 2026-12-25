@@ -59,6 +59,14 @@ func (b *dnsBroker) SetDNSNameservers(_ context.Context, id string, in hostaccou
 	return b.answer(fmt.Sprintf("nameservers %s rev=%d serial=%d ns=%s addr=%s actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, strings.Join(in.Nameservers, ","), in.Address, actor))
 }
 
+func (b *dnsBroker) SignDNS(_ context.Context, id string, in hostaccounts.SignDNSInput, actor string) (hostaccounts.DNSZone, error) {
+	return b.answer(fmt.Sprintf("sign %s rev=%d serial=%d actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, actor))
+}
+
+func (b *dnsBroker) UnsignDNS(_ context.Context, id string, in hostaccounts.UnsignDNSInput, actor string) (hostaccounts.DNSZone, error) {
+	return b.answer(fmt.Sprintf("unsign %s rev=%d serial=%d actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, actor))
+}
+
 func (b *dnsBroker) DisableDNS(_ context.Context, id string, in hostaccounts.DisableDNSInput, actor string) (hostaccounts.DNSZone, error) {
 	return b.answer(fmt.Sprintf("disable %s rev=%d serial=%d actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, actor))
 }

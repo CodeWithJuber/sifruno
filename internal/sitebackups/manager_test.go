@@ -49,6 +49,9 @@ func (b *fakeBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, e
 func (b *fakeBroker) SetBackupTarget(context.Context, hostaccounts.BackupTargetInput, string) (hostaccounts.BackupTargetResult, error) {
 	return hostaccounts.BackupTargetResult{}, nil
 }
+func (b *fakeBroker) OpenBackupTarget(context.Context, hostaccounts.BackupOpenInput, string) (hostaccounts.BackupStatus, error) {
+	return hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: true}, nil
+}
 func (b *fakeBroker) ShowBackupPassword(context.Context, hostaccounts.BackupPasswordInput, string) (hostaccounts.BackupPassword, error) {
 	return hostaccounts.BackupPassword{}, hostaccounts.ErrConflict
 }

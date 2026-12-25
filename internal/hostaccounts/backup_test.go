@@ -95,12 +95,12 @@ func TestSFTPCommandIsAnExactArgumentList(t *testing.T) {
 	if _, ok := sftpCommand("/var/lib/my state/backup", "known_hosts", target); ok {
 		t.Fatal("a state folder with a space must be refused, since restic would split it")
 	}
-	for _, env := range resticEnv(dir) {
+	for _, env := range resticEnv(dir, "password") {
 		if strings.HasPrefix(env, "RESTIC_PASSWORD=") {
 			t.Fatal("the password must reach restic as a file, never as a value")
 		}
 	}
-	if !slices.Contains(resticEnv(dir), "RESTIC_PASSWORD_FILE="+dir+"/password") {
+	if !slices.Contains(resticEnv(dir, "password"), "RESTIC_PASSWORD_FILE="+dir+"/password") {
 		t.Fatal("restic must read the root-only password file")
 	}
 }
@@ -302,12 +302,26 @@ type fakeBackup struct {
 	initialized bool
 	sweeps      int
 	failSweep   bool
+	opened      string // the password OpenTarget put into place
+	failOpen    error
 }
 
 func (f *fakeBackup) Status(context.Context) (string, bool, error) {
 	return "ssh-ed25519 AAAA sifruno-backup", true, nil
 }
-func (f *fakeBackup) Password() (string, error) { return "repository-password-fixture", nil }
+func (f *fakeBackup) Password() (string, error) {
+	if f.opened != "" {
+		return f.opened, nil
+	}
+	return "repository-password-fixture", nil
+}
+func (f *fakeBackup) OpenTarget(_ context.Context, _ BackupTarget, password string) error {
+	if f.failOpen != nil {
+		return f.failOpen
+	}
+	f.opened = password
+	return nil
+}
 func (f *fakeBackup) SetTarget(context.Context, BackupTarget) (bool, error) {
 	f.initialized = !f.initialized
 	return f.initialized, nil
@@ -452,6 +466,77 @@ func TestBackupPasswordStaysUntilSaved(t *testing.T) {
 	bad.Host = "-oProxyCommand=x"
 	if _, err := s.setBackupTarget(ctx, bad, "test operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an invalid target: %v", err)
+	}
+}
+
+func openInput() BackupOpenInput {
+	t := targetInput()
+	return BackupOpenInput{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, KnownHosts: t.KnownHosts, Password: strings.Repeat("A", 43), Reason: "Open the backups of the old server"}
+}
+
+// A saved password opens an existing repository, and no answer carries it.
+// One in use is replaced only when it is saved and the admin asks for it.
+func TestOpenBackupTarget(t *testing.T) {
+	s, f := backupStore(t)
+	ctx := context.Background()
+	for _, change := range []func(*BackupOpenInput){
+		func(in *BackupOpenInput) { in.Password = "short" },
+		func(in *BackupOpenInput) { in.Password = strings.Repeat("A", 42) + "\n" },
+		func(in *BackupOpenInput) { in.Host = "-oProxyCommand=x" },
+		func(in *BackupOpenInput) { in.Reason = "" },
+	} {
+		in := openInput()
+		change(&in)
+		if _, err := s.openBackupTarget(ctx, in, "test operator"); !errors.Is(err, ErrInvalid) || f.opened != "" {
+			t.Fatalf("%+v: %v", in, err)
+		}
+	}
+	f.failOpen = &BackupError{Step: "password", Detail: "no"}
+	if _, err := s.openBackupTarget(ctx, openInput(), "test operator"); !errors.Is(err, ErrBackupFailed) {
+		t.Fatalf("a password that does not open it: %v", err)
+	}
+	if status, err := s.backupStatus(ctx); err != nil || status.Configured {
+		t.Fatalf("a refused repository was saved: %+v %v", status, err)
+	}
+	f.failOpen = nil
+	status, err := s.openBackupTarget(ctx, openInput(), "test operator")
+	raw, _ := json.Marshal(status)
+	if err != nil || !status.Configured || !status.PasswordSaved || status.Target.Path != openInput().Path || strings.Contains(string(raw), openInput().Password) {
+		t.Fatalf("opened: %s %v", raw, err)
+	}
+	if _, err := s.showBackupPassword(ctx, BackupPasswordInput{Reason: "Show"}, "test operator"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("the password the admin typed must not be shown: %v", err)
+	}
+	// The same password again only moves the target.
+	if _, err := s.openBackupTarget(ctx, openInput(), "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	other := openInput()
+	other.Password = strings.Repeat("B", 43)
+	var failed *BackupError
+	if _, err := s.openBackupTarget(ctx, other, "test operator"); !errors.As(err, &failed) || failed.Step != "in_use" || !strings.Contains(failed.Detail, "keeps no copy") || f.opened != openInput().Password {
+		t.Fatalf("a password in use was replaced without asking: %v", err)
+	}
+	other.Replace = true
+	if _, err := s.openBackupTarget(ctx, other, "test operator"); err != nil || f.opened != other.Password {
+		t.Fatalf("asked to replace: %v", err)
+	}
+}
+
+// A password nobody has confirmed saving is not replaced, whatever is asked.
+func TestOpenBackupTargetKeepsAnUnsavedPassword(t *testing.T) {
+	s, f := backupStore(t)
+	configureTarget(t, s)
+	in := openInput()
+	in.Replace = true
+	var failed *BackupError
+	if _, err := s.openBackupTarget(context.Background(), in, "test operator"); !errors.As(err, &failed) || failed.Step != "in_use" || !strings.Contains(failed.Detail, "nobody has confirmed saving") || f.opened != "" {
+		t.Fatalf("an unsaved password was replaced: %v", err)
+	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+	if _, err := s.openBackupTarget(context.Background(), in, "test operator"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a password change during a backup: %v", err)
 	}
 }
 
@@ -781,6 +866,19 @@ func TestBackupHTTPContract(t *testing.T) {
 	}
 	if rec := call("POST", "/v1/backup/password", string(reason)); rec.Code != 409 || strings.Contains(rec.Body.String(), result.Password) {
 		t.Fatalf("the password after the confirmation over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	in := openInput()
+	open, _ := json.Marshal(map[string]any{"actor": "test operator", "input": in})
+	if rec := call("POST", "/v1/backup/open", strings.Replace(string(open), `"replace"`, `"init":true,"replace"`, 1)); rec.Code != 400 {
+		t.Fatalf("an unknown key must be refused: %d", rec.Code)
+	}
+	if rec := call("POST", "/v1/backup/open", string(open)); rec.Code != 422 || !strings.Contains(rec.Body.String(), `"step":"in_use"`) || strings.Contains(rec.Body.String(), in.Password) {
+		t.Fatalf("a password in use over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	in.Replace = true
+	open, _ = json.Marshal(map[string]any{"actor": "test operator", "input": in})
+	if rec := call("POST", "/v1/backup/open", string(open)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"password_saved":true`) || strings.Contains(rec.Body.String(), in.Password) || f.opened != in.Password {
+		t.Fatalf("open over HTTP: %d %s", rec.Code, rec.Body)
 	}
 	backup, _ := json.Marshal(map[string]any{"actor": "scheduler", "input": BackupInput{Databases: []string{"fixtureacct_wp"}, Reason: "Nightly backup"}})
 	if rec := call("POST", "/v1/accounts/"+a.ID+"/backup", string(backup)); rec.Code != 200 {

@@ -808,6 +808,20 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			}
 			result, err := s.setBackupTarget(ctx, in.Input, in.Actor)
 			answerBackup(w, result, err)
+		case r.Method == "POST" && r.URL.Path == "/v1/backup/open":
+			var in struct {
+				Input BackupOpenInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "known_hosts", "password", "replace", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTargetTimeout) {
+				return
+			}
+			result, err := s.openBackupTarget(ctx, in.Input, in.Actor)
+			answerBackup(w, result, err)
 		case r.Method == "POST" && (r.URL.Path == "/v1/backup/password" || r.URL.Path == "/v1/backup/password-saved"):
 			var in struct {
 				Input BackupPasswordInput `json:"input"`

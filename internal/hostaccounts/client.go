@@ -469,6 +469,22 @@ func (c *client) SetBackupTarget(ctx context.Context, in BackupTargetInput, acto
 	return out, err
 }
 
+// OpenBackupTarget points backups at a repository made with another
+// password, which the broker proves first. A refusal or a failed step comes
+// back as a *BackupError, with nothing changed; no answer carries the
+// password.
+func (c *client) OpenBackupTarget(ctx context.Context, in BackupOpenInput, actor string) (BackupStatus, error) {
+	if _, ok := validBackupOpen(in, actor); !ok {
+		return BackupStatus{}, ErrInvalid
+	}
+	var out BackupStatus
+	err := c.send(ctx, c.slow, "POST", "/v1/backup/open", struct {
+		Input BackupOpenInput `json:"input"`
+		Actor string          `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
 // ShowBackupPassword reads the repository password again. The broker gives
 // it only while a target is set and the admin has not confirmed saving it;
 // after that it answers ErrConflict.

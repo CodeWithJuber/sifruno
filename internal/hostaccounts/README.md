@@ -1619,6 +1619,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | --- | --- |
 | `GET /v1/backup` | The broker's public key, whether restic is ready, the target, whether the admin confirmed saving the password (`password_saved`). The first call makes the key pair and the repository password. |
 | `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/open` | The target's fields, `password`, `replace`, `reason`. Opens a repository made with another password: this server's before it was rebuilt. |
 | `POST /v1/backup/password` | `reason`. The repository password, only while a target is set and the password is not confirmed saved (409 after). |
 | `POST /v1/backup/password-saved` | `reason`. Records that the admin saved the password. |
 | `POST /v1/accounts/{id}/backup` | `databases`, `reason`. The account's home and the named databases, as one snapshot. |
@@ -1634,7 +1635,7 @@ never waits for a running operation, and a target change during one is
 refused (409) rather than queued.
 
 A failed step answers 422 `backup_failed` with the step (`target`,
-`connect`, `password`, `repository`, `database`, `space`, `dump`, `backup`,
+`in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`, `backup`,
 `snapshot`, `restore`, `copy`, `import`, `objects`, `compare`, `check`,
 `prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
@@ -1656,6 +1657,16 @@ Secrets stay with the broker, in `<state>/backup/` (root, 0700):
   the old file only when its repository opens; a refused target changes
   nothing. A path holding a repository this password does not open is
   refused (`password`).
+
+`POST /v1/backup/open` takes a saved password back. It has the form the
+broker makes (43 characters of base64url), waits as `password.next` (0600)
+and is tried with one read-only run, `restic cat config --no-lock`: it never
+makes a repository. Only when it opens do it and the host keys take the
+place of the broker's, and it counts as saved; no answer, error or argument
+carries it. When backup storage is already set up with another password, it
+is refused (`in_use`) unless `replace` is set, and always while nobody has
+confirmed saving the password in use, since the broker keeps no copy of it.
+A broker stopped while it tried one removes it at its next start.
 
 restic reaches the server with `-o sftp.command=`: restic splits that string
 and starts `/usr/bin/ssh` directly with `-F /dev/null`, `BatchMode`,
@@ -1842,8 +1853,6 @@ Limits for now:
   with views, triggers, routines or events.
 - A restore does not remove files, tables, views, routines or events added
   since the backup.
-- The panel cannot yet take a saved password back: a new server opens an
-  old repository only if this broker's own password does.
 - `restic forget` keeps the last 7 daily and 4 weekly snapshots of a
   deleted site until they are removed by hand.
 

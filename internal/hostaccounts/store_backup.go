@@ -37,6 +37,10 @@ type backupEngine interface {
 	// SetTarget opens the target's repository with the broker's password,
 	// or makes one there, before the target's host keys replace the old.
 	SetTarget(ctx context.Context, t BackupTarget) (initialized bool, err error)
+	// OpenTarget proves with a read-only call that the password opens the
+	// target's repository, then makes it and the target's host keys the
+	// broker's own. It never makes a repository.
+	OpenTarget(ctx context.Context, t BackupTarget, password string) error
 	Backup(ctx context.Context, t BackupTarget, r record, dbs []string) (Snapshot, error)
 	Snapshots(ctx context.Context, t BackupTarget, r record) ([]Snapshot, error)
 	Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, l backupLeftover) error
@@ -470,6 +474,69 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	}
 	result.Status = BackupStatus{Ready: ready, PublicKey: key, Configured: true, Target: &t, PasswordSaved: saved.PasswordSaved}
 	return result, nil
+}
+
+// openBackupTarget takes back a repository made with another password: the
+// one this server had before it was rebuilt. The password must open it
+// before anything is saved, and a password in use is replaced only when the
+// admin asks for that and has saved it, since the broker keeps no copy.
+func (s *store) openBackupTarget(ctx context.Context, in BackupOpenInput, actor string) (BackupStatus, error) {
+	if ctx == nil {
+		return BackupStatus{}, ErrInvalid
+	}
+	t, ok := validBackupOpen(in, actor)
+	if !ok {
+		return BackupStatus{}, ErrInvalid
+	}
+	if s.backup == nil {
+		return BackupStatus{}, ErrUnavailable
+	}
+	// Nothing may run restic while its password changes.
+	if !s.backupMu.TryLock() {
+		return BackupStatus{}, ErrConflict
+	}
+	defer s.backupMu.Unlock()
+	work, cancel := backupContext(ctx, backupTargetTimeout)
+	defer cancel()
+	if _, _, err := s.backupKey(work); err != nil {
+		return BackupStatus{}, err
+	}
+	if err := s.cleanBackupLeftovers(work); err != nil {
+		return BackupStatus{}, err
+	}
+	old, found, err := s.target()
+	if err != nil {
+		return BackupStatus{}, err
+	}
+	if found {
+		own, err := s.backup.Password()
+		if err != nil {
+			return BackupStatus{}, err
+		}
+		if own != in.Password {
+			where := old.Target.User + "@" + old.Target.Host + ":" + old.Target.Path
+			if !old.PasswordSaved {
+				return BackupStatus{}, &BackupError{Step: "in_use", Detail: "Backup storage is already set up (" + where + ") with another password, and nobody has confirmed saving that password. Save it first: without it the backups made there cannot be opened again."}
+			}
+			if !in.Replace {
+				return BackupStatus{}, &BackupError{Step: "in_use", Detail: "Backup storage is already set up (" + where + ") with another password. Confirm that this server should use the other storage from now on: it keeps no copy of the present password."}
+			}
+		}
+	}
+	// The status makes the password file when there is none; it waits here
+	// rather than find it half changed.
+	s.backupKeyMu.Lock()
+	err = s.backup.OpenTarget(work, t, in.Password)
+	s.backupKeyMu.Unlock()
+	if err != nil {
+		return BackupStatus{}, err
+	}
+	if _, err = s.updateTarget(func(storedTarget, bool) (storedTarget, error) {
+		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC()}, nil
+	}); err != nil {
+		return BackupStatus{}, err
+	}
+	return s.backupStatus(work)
 }
 
 func (s *store) backupAccount(ctx context.Context, id string, in BackupInput, actor string) (Snapshot, error) {

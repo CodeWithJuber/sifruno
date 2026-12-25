@@ -65,6 +65,10 @@ func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.Backup
 	return res, nil
 }
 
+func (b *backupBroker) OpenBackupTarget(ctx context.Context, _ hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
+	return b.BackupStatus(ctx)
+}
+
 // The broker's two steps: the password until the admin confirms saving it.
 func (b *backupBroker) ShowBackupPassword(context.Context, hostaccounts.BackupPasswordInput, string) (hostaccounts.BackupPassword, error) {
 	b.bmu.Lock()

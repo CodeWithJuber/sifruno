@@ -340,6 +340,64 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 	}
 }
 
+// The typed password is proven with one read-only run from files of its
+// own, and takes the broker's place only when it opens the repository.
+func TestOpenTargetProvesThePasswordFirst(t *testing.T) {
+	e, tools, _ := testEngine(t)
+	ctx := context.Background()
+	if _, _, err := e.Status(ctx); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := e.Password()
+	typed := strings.Repeat("A", 43)
+	if err := e.OpenTarget(ctx, engineTarget(t), typed+"\n"); !errors.Is(err, ErrInvalid) || len(tools.ran) != 0 {
+		t.Fatalf("a password of another form: %v", err)
+	}
+	for code, step := range map[int]string{12: "password", 10: "repository", 1: "connect"} {
+		tools.catConfig = code
+		err := e.OpenTarget(ctx, engineTarget(t), typed)
+		var failed *BackupError
+		if !errors.As(err, &failed) || failed.Step != step || strings.Contains(failed.Detail, typed) {
+			t.Fatalf("exit %d: %v", code, err)
+		}
+		if got, _ := e.Password(); got != own {
+			t.Fatal("a refused password took the broker's place")
+		}
+	}
+	tools.catConfig, tools.ran = 0, nil
+	var tried string
+	tools.duringRun = func(c backupCommand) {
+		b, _ := os.ReadFile(filepath.Join(e.dir, "password.next"))
+		tried = string(b)
+	}
+	if err := e.OpenTarget(ctx, engineTarget(t), typed); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Password(); got != typed || tried != typed {
+		t.Fatalf("password %v, tried %v", got == typed, tried == typed)
+	}
+	if len(tools.ran) != 1 || !slices.Equal(tools.ran[0].args[8:], []string{"cat", "config", "--no-lock"}) || !slices.Contains(tools.ran[0].env, "RESTIC_PASSWORD_FILE="+e.dir+"/password.next") {
+		t.Fatalf("restic ran as %+v", tools.ran)
+	}
+	if strings.Contains(strings.Join(append(tools.ran[0].args, tools.ran[0].env...), " "), typed) {
+		t.Fatal("restic got the password in an argument or its environment")
+	}
+	for _, name := range []string{"password.next", "known_hosts.next"} {
+		if _, err := os.Lstat(filepath.Join(e.dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s was left behind", name)
+		}
+	}
+	// A broker stopped in between leaves the typed password: its start
+	// takes it away.
+	os.WriteFile(filepath.Join(e.dir, "password.next"), []byte(typed), 0600)
+	if err := e.SweepDumps(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(e.dir, "password.next")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the typed password outlived the broker's start")
+	}
+}
+
 func TestBackupDumpsAndNoSecretInAnyArgument(t *testing.T) {
 	e, tools, _ := testEngine(t)
 	ctx := context.Background()

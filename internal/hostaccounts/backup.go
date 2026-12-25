@@ -104,7 +104,7 @@ func (e *BackupError) Error() string        { return "backup " + e.Step + " fail
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
 // The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "compare", "check", "prune"}
+var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "compare", "check", "prune"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
@@ -160,6 +160,25 @@ type BackupPasswordInput struct {
 // set and the admin has not yet confirmed saving it.
 type BackupPassword struct {
 	Password string `json:"password"`
+}
+
+// BackupOpenInput opens a repository made with another password, such as
+// this server's own from before it was rebuilt. Password is the repository
+// password the admin saved then. Replace is needed when backup storage is
+// already set up with another password: this server's own is not kept.
+type BackupOpenInput struct {
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	User       string `json:"user"`
+	Path       string `json:"path"`
+	KnownHosts string `json:"known_hosts"`
+	Password   string `json:"password"`
+	Replace    bool   `json:"replace"`
+	Reason     string `json:"reason"`
+}
+
+func (in BackupOpenInput) target() BackupTargetInput {
+	return BackupTargetInput{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, KnownHosts: in.KnownHosts, Reason: in.Reason}
 }
 
 // BackupInput backs up an account's home and the databases the panel names.
@@ -229,6 +248,7 @@ type PruneResult struct {
 type BackupService interface {
 	BackupStatus(ctx context.Context) (BackupStatus, error)
 	SetBackupTarget(ctx context.Context, in BackupTargetInput, actor string) (BackupTargetResult, error)
+	OpenBackupTarget(ctx context.Context, in BackupOpenInput, actor string) (BackupStatus, error)
 	ShowBackupPassword(ctx context.Context, in BackupPasswordInput, actor string) (BackupPassword, error)
 	ConfirmBackupPassword(ctx context.Context, in BackupPasswordInput, actor string) (BackupStatus, error)
 	BackupAccount(ctx context.Context, id string, in BackupInput, actor string) (Snapshot, error)
@@ -239,13 +259,16 @@ type BackupService interface {
 }
 
 var (
-	backupUserPattern     = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
-	backupHostPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
-	backupPathPattern     = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
-	snapshotIDPattern     = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	restoreUserPattern    = regexp.MustCompile(`^sifruno_rst_[a-f0-9]{16}$`)
-	restoreSecretPattern  = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	resticSafeArgumentSet = regexp.MustCompile(`^[A-Za-z0-9._/=:@,-]+$`)
+	backupUserPattern  = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+	backupHostPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	backupPathPattern  = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
+	snapshotIDPattern  = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	restoreUserPattern = regexp.MustCompile(`^sifruno_rst_[a-f0-9]{16}$`)
+	// repositoryPasswordPattern is the only form of repository password the
+	// broker makes (32 random bytes, base64url), and so takes back.
+	repositoryPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	restoreSecretPattern      = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	resticSafeArgumentSet     = regexp.MustCompile(`^[A-Za-z0-9._/=:@,-]+$`)
 )
 
 // validBackupHost accepts a lowercase DNS name or an IP address; it never
@@ -329,6 +352,15 @@ func validBackupTarget(in BackupTargetInput, actor string) (BackupTarget, bool) 
 		return BackupTarget{}, false
 	}
 	return BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: keys}, true
+}
+
+// validBackupOpen checks the form of an existing repository's address and
+// password.
+func validBackupOpen(in BackupOpenInput, actor string) (BackupTarget, bool) {
+	if !repositoryPasswordPattern.MatchString(in.Password) {
+		return BackupTarget{}, false
+	}
+	return validBackupTarget(in.target(), actor)
 }
 
 // validStoredTarget rechecks a target read back from the broker's state.
@@ -438,10 +470,24 @@ func resticGlobal(dir, knownHosts string, t BackupTarget) ([]string, bool) {
 	return []string{"--repo", "sftp::" + t.Path, "--option", "sftp.command=" + command, "--cache-dir", dir + "/cache", "--retry-lock", "10m"}, true
 }
 
-// resticEnv holds no secret: the password is a file only root can read.
-func resticEnv(dir string) []string {
-	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + dir, "TMPDIR=" + dir + "/tmp", "RESTIC_PASSWORD_FILE=" + dir + "/password"}
+// resticEnv holds no secret: the password is a file in dir only root can
+// read, the broker's own or the one being tried (passwordNext).
+func resticEnv(dir, password string) []string {
+	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + dir, "TMPDIR=" + dir + "/tmp", "RESTIC_PASSWORD_FILE=" + dir + "/" + password}
 }
+
+// The broker's files for a target, and what they are called while a new
+// one is tried: they take the place of the old only when it opens.
+const (
+	passwordFile   = "password"
+	passwordNext   = "password.next"
+	knownHosts     = "known_hosts"
+	knownHostsNext = "known_hosts.next"
+)
+
+// openArgs prove that a password opens a repository, and change nothing
+// there: not even a lock is written.
+func openArgs() []string { return []string{"cat", "config", "--no-lock"} }
 
 func accountTag(id string) string  { return "acct-" + id }
 func databaseTag(db string) string { return "db-" + db }

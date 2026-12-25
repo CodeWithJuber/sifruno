@@ -353,7 +353,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <bdi translate="no" className="min-w-0 grow basis-48 wrap-anywhere text-foreground rtl:text-right">{alias.name}</bdi>
             <span className="ms-auto flex shrink-0 items-center gap-2">
-              <span data-testid="domain-https"><StatusLight fact={aliasFact(alias.https)} /></span>
+              <span data-testid="domain-https"><StatusLight fact={aliasFact(alias.https, site.https.temporary)} /></span>
               {live && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemoving(alias.name); }} data-testid="remove-domain">
                 <Trash2 aria-hidden="true" /><span className="sr-only">Remove {alias.name}</span>
               </Button>}

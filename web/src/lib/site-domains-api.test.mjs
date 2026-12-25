@@ -615,5 +615,7 @@ test("a website with a temporary certificate says browsers warn about it and whe
   const off = api.parseSiteDomains(detail({ https: { on: false, not_after: "", temporary: true }, certificates_set_up: false }));
   assert.equal(api.certificateOrigin(off),
     "https works here with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.");
+  assert.doesNotMatch(api.alwaysHttps(off).why, /stays on http/);
+  assert.match(api.alwaysHttps(off).why, /so the website has none and visitors are not sent to https:\/\/\.$/);
   assert.equal(api.parseSiteDomains(detail({ https: { on: false, not_after: "", temporary: "yes" } })), undefined);
 });

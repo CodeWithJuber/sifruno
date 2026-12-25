@@ -307,8 +307,12 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean, canFiles
   const line = (state: HealthState, detail: string, act: Act = { fix: "domains" }): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : act) });
   const https = httpsState(site.https, now);
   if (https.kind === "off") {
-    if (!certificatesOff(site)) return line("problem", "No certificate yet: visitors reach the website over http.");
-    const none = `No certificate: visitors reach the website over http. ${renewal.offNone(restricted)}`;
+    // A temporary certificate is none: the line stays a problem.
+    const reach = site.https.temporary
+      ? "visitors reach the website over http, and over https only with a temporary certificate that browsers warn about."
+      : "visitors reach the website over http.";
+    if (!certificatesOff(site)) return line("problem", `No certificate yet: ${reach}`);
+    const none = `No certificate: ${reach} ${renewal.offNone(restricted)}`;
     return restricted ? line("problem", none, { host: renewal.offHost }) : line("problem", `${none} ${renewal.offNoneStep}`);
   }
   if (https.kind === "expired") {

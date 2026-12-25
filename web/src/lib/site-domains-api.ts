@@ -242,7 +242,7 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
     const server = admin ? "this server" : customerServer;
     const reason = site.https.on
       ? `${why} Certificates are not set up on ${server}, so the panel cannot renew it.`
-      : `Certificates are not set up on ${server}, so the website has none and stays on http://.`;
+      : `Certificates are not set up on ${server}, so the website has none and ${site.https.temporary ? "visitors are not sent to https://" : "stays on http://"}.`;
     const blocked = site.https.on ? "expired" : "no-certificates-here";
     return admin
       ? { kind: blocked, why: reason, next: "Set up certificates on this server.", install: certificatesSetUp }

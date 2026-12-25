@@ -82,7 +82,8 @@ fixed, typed operations; adapters that run in the panel only read.
      one budget, so a hostile file stops in bounded time;
    - metadata files (`cp/USER`, `userdata/main`, `userdata/DOMAIN`,
      `cron/USER`, `mysql.sql`, `sslcerts/`, `sslkeys/`, `apache_tls/`,
-     `version`) are read into memory with a 1 MiB bound each;
+     `version`) are read into memory with a 1 MiB bound each, and the
+     domain's zone file (`dnszones/DOMAIN.db`) with one of 256 KiB;
    - `homedir/` is written through an `os.Root` (Go's confined directory
      handle) into a root-only staging folder, modes without setuid, setgid
      or sticky bits; `mysql/DB.sql` dumps go to the same staging folder.
@@ -672,6 +673,40 @@ on the server and, for an admin, installs another from the same list
 
 The proof is `proof.sh migrate-cpanel php`
 (`docs/proofs/real-server-2026-11-25/migrate-php-versions.txt`).
+
+## The old server's DNS zone
+
+A move changes no DNS record. It keeps the zone file the old server had for
+the domain, and the person takes over the records they need later, on the
+website's Domains and SSL page, once this server hosts the domain's DNS
+(issue #159).
+
+- **Where it comes from.** A backup file holds it in
+  `dnszones/<domain>.db`. Over SSH the broker's plan asks WHM API 1's
+  `export_zone_files`, and with the WHM login the panel asks it. cPanel's
+  public page says that the function is off where the server's DNS role is,
+  and a cPanel support article names it from version 96 on.
+- **Where it is kept.** The panel keeps the text, at most 256 KiB, as
+  `wizard/zones/<job>.zone` in its state folder (0600), beside the job
+  records, not in them: a panel before this version refuses a job record
+  with a field it does not know. It is deleted with the website, with the
+  job, and when the move fails. The broker keeps no copy.
+- **When it cannot be had** (an older server, the DNS role off, a zone past
+  the bound), the move goes on. A note says why and what to do, and keeps
+  the cutover gate closed until someone accepts it, as every note does.
+- **Taking records over.** "Records from the old server" shows the kept
+  text in the same preview as any zone file: what is new, there already,
+  replaces something or is left out, and why. The server judges the text
+  again at the write, which goes through the broker's `SetDNSRecords`, one
+  record set at a time. The website's own addresses stay here, and an MX
+  record that names the domain itself, as cPanel writes it, is offered
+  under a name that keeps the old server's address, so mail still arrives.
+- **What it is not.** It is the old server's own zone. A domain whose name
+  servers were elsewhere, such as Cloudflare's, had other records in use;
+  the page says so and takes that host's export instead.
+
+Another Linux server's zone, and the zones of a backup's other domains, are
+not kept.
 
 ## Export: the way back
 
@@ -1270,7 +1305,7 @@ line is not carried then.
 - Running the archive's extraction in a separate process as an unprivileged
   user. The parse is memory-safe Go, confined by `os.Root`, into a
   root-only folder; a second process would also contain a parser bug.
-- Mail, DNS zones, FTP accounts, PostgreSQL and addon or sub-domains with
-  their own document roots: listed in `NotCarried`.
+- Mail, FTP accounts, PostgreSQL and addon or sub-domains with their own
+  document roots: listed in `NotCarried`.
 - Plesk's own API and HestiaCP's API for discovery: their servers are moved
   with the SSH adapter.

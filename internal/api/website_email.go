@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -63,8 +64,10 @@ type WebsiteEmail struct {
 	MailHost      string                    `json:"mail_host,omitempty" doc:"The name mail programs connect to and the MX record names."`
 	AllowanceMB   uint32                    `json:"allowance_mb,omitempty" doc:"What the mailboxes' sizes may add up to, in MiB."`
 	Mailboxes     []hostaccounts.Mailbox    `json:"mailboxes"`
-	Forwarders    []hostaccounts.Forwarder  `json:"forwarders" doc:"The addresses that pass their mail on, each with the 1 to 10 addresses it goes to."`
+	Forwarders    []hostaccounts.Forwarder  `json:"forwarders" doc:"The addresses that pass their mail on, each with the 1 to 10 addresses it goes to. lost names those of them whose domain's email is on this server and that do not exist there: mail to them is lost."`
 	CatchAll      string                    `json:"catch_all,omitempty" doc:"The address that gets the mail for addresses that do not exist; left out when that mail is refused."`
+	Missing       []string                  `json:"missing,omitempty" doc:"Addresses of the domain that forwarders on this server name and that do not exist here, at most 100. Mail to them is lost while the domain's email is on this server. Also said while it is not."`
+	Version       string                    `json:"version,omitempty" doc:"What the mailboxes' names, the forwarders and the catch-all are now, for expected_version."`
 	ForwardersOff bool                      `json:"forwarders_off,omitempty" doc:"The mail server was set up by a release without forwarders, so there are none and none can be made until install.sh has run again."`
 	Records       []WebsiteEmailRecord      `json:"records" doc:"The DNS records the domain's mail needs."`
 	DNS           WebsiteEmailDNS           `json:"dns"`
@@ -132,22 +135,32 @@ type WebsiteMailboxQuotaBody struct {
 
 type WebsiteMailboxDeleteBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
+	ExpectedVersion  string `json:"expected_version" doc:"The version the page showed. 409 when the mailboxes, forwarders or catch-all changed since."`
 	Name             string `json:"name"`
 }
 
 type WebsiteForwarderBody struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
 	Name             string   `json:"name" doc:"The part before the @."`
-	To               []string `json:"to" doc:"The whole addresses its mail goes to, 1 to 10. One of a domain hosted here must exist."`
+	To               []string `json:"to" doc:"The whole addresses its mail goes to, 1 to 10. One on a domain whose email is on this server must be a mailbox there."`
+}
+
+type WebsiteForwarderChangeBody struct {
+	ExpectedRevision uint64   `json:"expected_revision"`
+	ExpectedVersion  string   `json:"expected_version" doc:"The version the page showed. 409 when the mailboxes, forwarders or catch-all changed since."`
+	Name             string   `json:"name" doc:"The part before the @."`
+	To               []string `json:"to" doc:"The whole addresses its mail goes to from now on, 1 to 10. One on a domain whose email is on this server must be a mailbox there."`
 }
 
 type WebsiteForwarderDeleteBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
+	ExpectedVersion  string `json:"expected_version" doc:"The version the page showed. 409 when the mailboxes, forwarders or catch-all changed since."`
 	Name             string `json:"name"`
 }
 
 type WebsiteCatchAllBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
+	ExpectedVersion  string `json:"expected_version" doc:"The version the page showed. 409 when the mailboxes, forwarders or catch-all changed since."`
 	Name             string `json:"name" doc:"The part before the @ of one of the website's mailboxes; empty turns the catch-all off."`
 }
 
@@ -175,7 +188,8 @@ const (
 	emailNameForwards  = "A forwarder with this name already exists, so nothing was made. Choose another name, or change or delete that forwarder."
 	emailNoForwarder   = "There is no forwarder with this name, so nothing was changed. It may have been deleted. Reload the page to see the forwarders as they are now."
 	emailForwarderMax  = "This website has the most forwarders it may have (50), so nothing was made. Delete one you no longer need, then try again."
-	emailForwardTo     = "One of the addresses is on a domain whose email is on this server, but no mailbox or forwarder has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."
+	emailForwarderIn   = "A forwarder on this server already passes mail on to this address, and one forwarder cannot lead to another, so nothing was made. Make a mailbox with this name, or choose another name."
+	emailChanged       = "This website's mailboxes, forwarders or catch-all changed after you opened the page, so nothing was changed now. Reload the page to see them as they are, then try again."
 	emailForwardersOff = "The mail server on this server was set up before Sifruno had forwarders, so nothing was changed. Whoever runs this server can add them by updating Sifruno."
 	emailOverNew       = "With this size the mailboxes would add up to more than the website's email allowance, so nothing was made. Choose a smaller size, make another mailbox smaller, or ask whoever runs this server for a larger allowance."
 	emailOverSize      = "With this size the mailboxes would add up to more than the website's email allowance, so the size was not changed. Choose a smaller size, make another mailbox smaller, or ask whoever runs this server for a larger allowance."
@@ -208,6 +222,29 @@ const (
 	emailBlockedFullSPF = "The SPF record there asks for as many DNS lookups as mail servers allow (10), so adding this server would break it for all of the domain's mail. Remove a sender it no longer needs on the website's Domains and SSL tab first."
 	emailBlockedLongSPF = "The SPF record would become too long. Shorten the one there on the website's Domains and SSL tab first."
 )
+
+// What a refused address of a forwarder means; %s is the address, as the
+// person wrote it, or without one "One of the addresses".
+const (
+	emailForwardTo          = "%s is on a domain whose email is on this server, but no mailbox there has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."
+	emailForwardToForwarder = "%s is a forwarder itself, and one forwarder cannot lead to another, so nothing was saved. Enter the addresses that it goes to."
+	emailForwardRefused     = "The mail server does not take %s, so nothing was saved. Look for a typing error, first of all after the last dot, such as .con for .com."
+	emailOneAddress         = "one of the addresses"
+)
+
+// forwardRefusal is the text with the address the refusal was for.
+func forwardRefusal(text string, err error) string {
+	address := emailOneAddress
+	var refused *hostaccounts.ForwardAddressError
+	if errors.As(err, &refused) && refused.Address != "" {
+		address = refused.Address
+	}
+	said := fmt.Sprintf(text, address)
+	if strings.HasPrefix(said, emailOneAddress) {
+		return "O" + said[1:]
+	}
+	return said
+}
 
 // What an admin can do about it, under Technical details.
 const (
@@ -255,10 +292,12 @@ func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields = append(fields, text("name"), text("password"))
 	case "mailboxes/quota":
 		fields = append(fields, text("name"), whole("quota_mb"))
-	case "forwarders", "forwarders/change":
+	case "forwarders":
 		fields = append(fields, text("name"), wizardField{name: "to", texts: true})
+	case "forwarders/change":
+		fields = append(fields, text("expected_version"), text("name"), wizardField{name: "to", texts: true})
 	case "mailboxes/delete", "forwarders/delete", "catch-all":
-		fields = append(fields, text("name"))
+		fields = append(fields, text("expected_version"), text("name"))
 	case "dns":
 		fields = append(fields, whole("expected_serial"))
 	}
@@ -596,8 +635,16 @@ func websiteEmailError(err error, over, invalid string) error {
 		return huma.Error409Conflict(emailForwarderMax, technical)
 	case errors.Is(err, hostaccounts.ErrForwardersOff):
 		return huma.Error409Conflict(emailForwardersOff, errors.New(err.Error()+"; "+emailForwardersStep))
+	case errors.Is(err, hostaccounts.ErrForwarderNamed):
+		return huma.Error409Conflict(emailForwarderIn, technical)
 	case errors.Is(err, hostaccounts.ErrForwardTo):
-		return huma.Error422UnprocessableEntity(emailForwardTo, technical)
+		return huma.Error422UnprocessableEntity(forwardRefusal(emailForwardTo, err), technical)
+	case errors.Is(err, hostaccounts.ErrForwardToForwarder):
+		return huma.Error422UnprocessableEntity(forwardRefusal(emailForwardToForwarder, err), technical)
+	case errors.Is(err, hostaccounts.ErrForwardRefused):
+		return huma.Error422UnprocessableEntity(forwardRefusal(emailForwardRefused, err), technical)
+	case errors.Is(err, hostaccounts.ErrEmailStale):
+		return huma.Error409Conflict(emailChanged, technical)
 	case errors.Is(err, hostaccounts.ErrMailboxNotFound):
 		return huma.Error409Conflict(emailNoMailbox, technical)
 	case errors.Is(err, hostaccounts.ErrMailboxLimit):
@@ -700,6 +747,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 			AccountID: account.ID, Revision: account.Revision, Live: account.State == "active", Available: e.Available, Domain: e.Domain, Hosted: e.Hosted,
 			MailHost: e.MailHost, AllowanceMB: e.AllowanceMB, Mailboxes: append([]hostaccounts.Mailbox{}, e.Mailboxes...),
 			Forwarders: append([]hostaccounts.Forwarder{}, e.Forwarders...), CatchAll: e.CatchAll, ForwardersOff: e.ForwardersOff,
+			Missing: slices.Clone(e.Missing), Version: e.Version,
 			Records: []WebsiteEmailRecord{}, DNS: WebsiteEmailDNS{State: "elsewhere"}, Recent: append([]hostaccounts.EmailEvent{}, e.Recent...),
 		}
 		if body.Domain == "" {
@@ -836,37 +884,41 @@ func registerWebsiteEmail(a huma.API, o Options) {
 		func(ctx context.Context, in *websiteEmailInput[WebsiteMailboxDeleteBody]) (*websiteEmailOutput, error) {
 			b := in.Body
 			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
-				return s.DeleteMailbox(ctx, account.ID, hostaccounts.DeleteMailboxInput{ExpectedRevision: account.Revision, Name: b.Name}, siteActor(ctx))
+				return s.DeleteMailbox(ctx, account.ID, hostaccounts.DeleteMailboxInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name}, siteActor(ctx))
 			})
 		})
 
-	forwarder := func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderBody], isNew bool) (*websiteEmailOutput, error) {
-		b := in.Body
-		return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailBadForwarder, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
-			return s.SetForwarder(ctx, account.ID, hostaccounts.ForwarderInput{ExpectedRevision: account.Revision, Name: b.Name, New: isNew, To: b.To}, siteActor(ctx))
-		})
-	}
-	const forwarderTo = " An address of a domain whose email is on this server must be a mailbox or a forwarder there."
-	huma.Register(a, mutation("create-website-forwarder", "/forwarders", "Make a forwarder", "Makes an address of the website's domain that has no mailbox and passes its mail to 1 to 10 others. A website has at most 50. 409 when a mailbox or a forwarder has the name."+forwarderTo+limited),
+	const forwarderTo = " An address of a domain whose email is on this server must be a mailbox there: a forwarder never leads to another. 422 names the address that is not one, or that the mail server does not take."
+	huma.Register(a, mutation("create-website-forwarder", "/forwarders", "Make a forwarder", "Makes an address of the website's domain that has no mailbox and passes its mail to 1 to 10 others. A website has at most 50. 409 when a mailbox or a forwarder has the name, or a forwarder on this server names the address."+forwarderTo+limited),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderBody]) (*websiteEmailOutput, error) {
-			return forwarder(ctx, in, true)
+			b := in.Body
+			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailBadForwarder, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+				return s.SetForwarder(ctx, account.ID, hostaccounts.ForwarderInput{ExpectedRevision: account.Revision, Name: b.Name, New: true, To: b.To}, siteActor(ctx))
+			})
 		})
 	huma.Register(a, mutation("change-website-forwarder", "/forwarders/change", "Change where a forwarder's mail goes", "to replaces all the addresses it had."+forwarderTo+limited),
-		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderBody]) (*websiteEmailOutput, error) {
-			return forwarder(ctx, in, false)
+		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderChangeBody]) (*websiteEmailOutput, error) {
+			b := in.Body
+			invalid := emailBadForwarder
+			if b.ExpectedVersion == "" {
+				invalid = emailRefused
+			}
+			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", invalid, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+				return s.SetForwarder(ctx, account.ID, hostaccounts.ForwarderInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name, To: b.To}, siteActor(ctx))
+			})
 		})
-	huma.Register(a, mutation("delete-website-forwarder", "/forwarders/delete", "Delete a forwarder", "Mail to its address is refused from then on, or goes to the catch-all. Its address goes out of the website's other forwarders, and one left with no address is deleted too."+limited),
+	huma.Register(a, mutation("delete-website-forwarder", "/forwarders/delete", "Delete a forwarder", "Mail to its address is refused from then on, or goes to the catch-all."+limited),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteForwarderDeleteBody]) (*websiteEmailOutput, error) {
 			b := in.Body
 			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
-				return s.DeleteForwarder(ctx, account.ID, hostaccounts.DeleteForwarderInput{ExpectedRevision: account.Revision, Name: b.Name}, siteActor(ctx))
+				return s.DeleteForwarder(ctx, account.ID, hostaccounts.DeleteForwarderInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name}, siteActor(ctx))
 			})
 		})
 	huma.Register(a, mutation("set-website-catch-all", "/catch-all", "Choose the mailbox for addresses that do not exist", "The mailbox gets all mail for addresses of the domain that are neither a mailbox nor a forwarder. An empty name turns that off, and such mail is refused."+limited),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteCatchAllBody]) (*websiteEmailOutput, error) {
 			b := in.Body
 			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
-				return s.SetCatchAll(ctx, account.ID, hostaccounts.CatchAllInput{ExpectedRevision: account.Revision, Name: b.Name}, siteActor(ctx))
+				return s.SetCatchAll(ctx, account.ID, hostaccounts.CatchAllInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name}, siteActor(ctx))
 			})
 		})
 

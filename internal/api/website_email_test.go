@@ -66,16 +66,16 @@ func (b *emailBroker) SetMailboxQuota(_ context.Context, id string, in hostaccou
 	return b.reply(fmt.Sprintf("quota %s rev=%d name=%s quota=%d actor=%s", id, in.ExpectedRevision, in.Name, in.QuotaMB, actor))
 }
 func (b *emailBroker) DeleteMailbox(_ context.Context, id string, in hostaccounts.DeleteMailboxInput, actor string) (hostaccounts.EmailDomain, error) {
-	return b.reply(fmt.Sprintf("delete %s rev=%d name=%s actor=%s", id, in.ExpectedRevision, in.Name, actor))
+	return b.reply(fmt.Sprintf("delete %s rev=%d version=%s name=%s actor=%s", id, in.ExpectedRevision, in.ExpectedVersion, in.Name, actor))
 }
 func (b *emailBroker) SetForwarder(_ context.Context, id string, in hostaccounts.ForwarderInput, actor string) (hostaccounts.EmailDomain, error) {
-	return b.reply(fmt.Sprintf("forwarder-set %s rev=%d name=%s new=%v to=%s actor=%s", id, in.ExpectedRevision, in.Name, in.New, in.To, actor))
+	return b.reply(fmt.Sprintf("forwarder-set %s rev=%d version=%s name=%s new=%v to=%s actor=%s", id, in.ExpectedRevision, in.ExpectedVersion, in.Name, in.New, in.To, actor))
 }
 func (b *emailBroker) DeleteForwarder(_ context.Context, id string, in hostaccounts.DeleteForwarderInput, actor string) (hostaccounts.EmailDomain, error) {
-	return b.reply(fmt.Sprintf("forwarder-delete %s rev=%d name=%s actor=%s", id, in.ExpectedRevision, in.Name, actor))
+	return b.reply(fmt.Sprintf("forwarder-delete %s rev=%d version=%s name=%s actor=%s", id, in.ExpectedRevision, in.ExpectedVersion, in.Name, actor))
 }
 func (b *emailBroker) SetCatchAll(_ context.Context, id string, in hostaccounts.CatchAllInput, actor string) (hostaccounts.EmailDomain, error) {
-	return b.reply(fmt.Sprintf("catch-all %s rev=%d name=%q actor=%s", id, in.ExpectedRevision, in.Name, actor))
+	return b.reply(fmt.Sprintf("catch-all %s rev=%d version=%s name=%q actor=%s", id, in.ExpectedRevision, in.ExpectedVersion, in.Name, actor))
 }
 
 // SetDNSRecords changes the fake zone as the broker would, so that the next
@@ -158,9 +158,11 @@ func TestWebsiteEmailReadComparesTheZone(t *testing.T) {
 		{Name: "@", Type: "TXT", TTL: 300, Values: []string{"site-verification=1", "v=spf1 include:_spf.example.net ~all"}},
 		{Name: "sel._domainkey", Type: "TXT", TTL: 300, Values: []string{"v=DKIM1; p=old"}},
 	}
-	b.email.Forwarders, b.email.CatchAll = []hostaccounts.Forwarder{{Name: "sales", To: []string{"anna@example.net"}}}, "info@example.com"
+	b.email.Forwarders, b.email.CatchAll = []hostaccounts.Forwarder{{Name: "sales", To: []string{"anna@example.net", "bob@b.test"}, Lost: []string{"bob@b.test"}}}, "info@example.com"
+	b.email.Missing, b.email.Version = []string{"shop@example.com"}, "v1"
 	got := read()
-	if len(got.Forwarders) != 1 || got.Forwarders[0].Name != "sales" || !slices.Equal(got.Forwarders[0].To, []string{"anna@example.net"}) || got.CatchAll != "info@example.com" || got.ForwardersOff {
+	if len(got.Forwarders) != 1 || got.Forwarders[0].Name != "sales" || !slices.Equal(got.Forwarders[0].To, []string{"anna@example.net", "bob@b.test"}) ||
+		!slices.Equal(got.Forwarders[0].Lost, []string{"bob@b.test"}) || !slices.Equal(got.Missing, []string{"shop@example.com"}) || got.Version != "v1" || got.CatchAll != "info@example.com" || got.ForwardersOff {
 		t.Fatalf("%+v", got)
 	}
 	if !got.Available || !got.Hosted || !got.Live || got.Revision != site.Revision || got.DNS != (WebsiteEmailDNS{State: "hosted", Serial: 7}) || states(got.Records) != "ok,different,different,missing" {
@@ -379,11 +381,11 @@ func TestWebsiteEmailChangesGoToTheBroker(t *testing.T) {
 		"mailboxes":          fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":"correct horse","quota_mb":512}`, rev),
 		"mailboxes/password": fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":"battery staple"}`, rev),
 		"mailboxes/quota":    fmt.Sprintf(`{"expected_revision":%d,"name":"info","quota_mb":1024}`, rev),
-		"mailboxes/delete":   fmt.Sprintf(`{"expected_revision":%d,"name":"info"}`, rev),
+		"mailboxes/delete":   fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"info"}`, rev),
 		"forwarders":         fmt.Sprintf(`{"expected_revision":%d,"name":"sales","to":["info@example.com","anna@example.net"]}`, rev),
-		"forwarders/change":  fmt.Sprintf(`{"expected_revision":%d,"name":"sales","to":[ "info@example.com" ]}`, rev),
-		"forwarders/delete":  fmt.Sprintf(`{"expected_revision":%d,"name":"sales"}`, rev),
-		"catch-all":          fmt.Sprintf(`{"expected_revision":%d,"name":""}`, rev),
+		"forwarders/change":  fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"sales","to":[ "info@example.com" ]}`, rev),
+		"forwarders/delete":  fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"sales"}`, rev),
+		"catch-all":          fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":""}`, rev),
 	} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), body, cookie, csrf); w.Code != 200 {
 			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
@@ -393,14 +395,14 @@ func TestWebsiteEmailChangesGoToTheBroker(t *testing.T) {
 	id := site.AccountID
 	want := []string{
 		fmt.Sprintf("allowance %s rev=%d allowance=4096 actor=local-operator", id, rev),
-		fmt.Sprintf("catch-all %s rev=%d name=\"\" actor=local-operator", id, rev),
+		fmt.Sprintf("catch-all %s rev=%d version=v1 name=\"\" actor=local-operator", id, rev),
 		fmt.Sprintf("create %s rev=%d name=info quota=512 password=13 actor=local-operator", id, rev),
-		fmt.Sprintf("delete %s rev=%d name=info actor=local-operator", id, rev),
+		fmt.Sprintf("delete %s rev=%d version=v1 name=info actor=local-operator", id, rev),
 		fmt.Sprintf("disable %s rev=%d domain=example.com actor=local-operator", id, rev),
 		fmt.Sprintf("enable %s rev=%d allowance=2048 actor=local-operator", id, rev),
-		fmt.Sprintf("forwarder-delete %s rev=%d name=sales actor=local-operator", id, rev),
-		fmt.Sprintf("forwarder-set %s rev=%d name=sales new=false to=[info@example.com] actor=local-operator", id, rev),
-		fmt.Sprintf("forwarder-set %s rev=%d name=sales new=true to=[info@example.com anna@example.net] actor=local-operator", id, rev),
+		fmt.Sprintf("forwarder-delete %s rev=%d version=v1 name=sales actor=local-operator", id, rev),
+		fmt.Sprintf("forwarder-set %s rev=%d version= name=sales new=true to=[info@example.com anna@example.net] actor=local-operator", id, rev),
+		fmt.Sprintf("forwarder-set %s rev=%d version=v1 name=sales new=false to=[info@example.com] actor=local-operator", id, rev),
 		fmt.Sprintf("password %s rev=%d name=info password=14 actor=local-operator", id, rev),
 		fmt.Sprintf("quota %s rev=%d name=info quota=1024 actor=local-operator", id, rev),
 	}
@@ -421,6 +423,8 @@ func TestWebsiteEmailChangesGoToTheBroker(t *testing.T) {
 		"one text": {"forwarders", fmt.Sprintf(`{"expected_revision":%d,"name":"sales","to":"anna@example.net"}`, rev), 422},
 		"mixed":    {"forwarders", fmt.Sprintf(`{"expected_revision":%d,"name":"sales","to":["anna@example.net",null]}`, rev), 422},
 		"nested":   {"forwarders/change", fmt.Sprintf(`{"expected_revision":%d,"name":"sales","to":[["anna@example.net"]]}`, rev), 422},
+		"no text":  {"mailboxes/delete", fmt.Sprintf(`{"expected_revision":%d,"expected_version":7,"name":"info"}`, rev), 422},
+		"version":  {"forwarders", fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"sales","to":["anna@example.net"]}`, rev), 422},
 		"a new":    {"forwarders/change", fmt.Sprintf(`{"expected_revision":%d,"name":"sales","new":true,"to":["anna@example.net"]}`, rev), 422},
 	} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+c.action), c.body, cookie, csrf); w.Code != c.code {
@@ -466,6 +470,9 @@ func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
 	cookie, csrf := websiteSignIn(t, f)
 	create := fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":"correct horse","quota_mb":512}`, site.Revision)
 	seen := map[string]bool{}
+	refused := func(err error, address string) error {
+		return &hostaccounts.ForwardAddressError{Err: err, Address: address}
+	}
 	for _, c := range []struct {
 		action string
 		err    error
@@ -486,7 +493,13 @@ func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
 		{"forwarders", hostaccounts.ErrForwarderTaken, 409, emailNameForwards},
 		{"forwarders/delete", hostaccounts.ErrForwarderNotFound, 409, emailNoForwarder},
 		{"forwarders", hostaccounts.ErrForwarderLimit, 409, emailForwarderMax},
-		{"forwarders", hostaccounts.ErrForwardTo, 422, emailForwardTo},
+		{"forwarders", hostaccounts.ErrForwarderNamed, 409, emailForwarderIn},
+		{"forwarders", hostaccounts.ErrForwardTo, 422, "One of the addresses is on a domain whose email is on this server, but no mailbox there has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."},
+		{"forwarders", refused(hostaccounts.ErrForwardTo, "bob@b.test"), 422, "bob@b.test is on a domain whose email is on this server, but no mailbox there has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."},
+		{"forwarders/change", refused(hostaccounts.ErrForwardToForwarder, "team@example.com"), 422, "team@example.com is a forwarder itself, and one forwarder cannot lead to another, so nothing was saved. Enter the addresses that it goes to."},
+		{"forwarders", refused(hostaccounts.ErrForwardRefused, "anna@mail.con"), 422, "The mail server does not take anna@mail.con, so nothing was saved. Look for a typing error, first of all after the last dot, such as .con for .com."},
+		{"forwarders", hostaccounts.ErrForwardRefused, 422, "The mail server does not take one of the addresses, so nothing was saved. Look for a typing error, first of all after the last dot, such as .con for .com."},
+		{"forwarders/change", hostaccounts.ErrEmailStale, 409, emailChanged},
 		{"forwarders/change", hostaccounts.ErrInvalid, 422, emailBadForwarder},
 		{"forwarders", hostaccounts.ErrForwardersOff, 409, emailForwardersOff},
 		{"mailboxes", hostaccounts.ErrConflict, 409, emailStale},
@@ -499,10 +512,12 @@ func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
 		switch c.action {
 		case "enable", "allowance":
 			body = fmt.Sprintf(`{"expected_revision":%d,"allowance_mb":2048}`, site.Revision)
-		case "forwarders", "forwarders/change":
+		case "forwarders":
 			body = fmt.Sprintf(`{"expected_revision":%d,"name":"sales","to":["anna@example.net"]}`, site.Revision)
+		case "forwarders/change":
+			body = fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"sales","to":["anna@example.net"]}`, site.Revision)
 		case "mailboxes/delete", "forwarders/delete":
-			body = fmt.Sprintf(`{"expected_revision":%d,"name":"info"}`, site.Revision)
+			body = fmt.Sprintf(`{"expected_revision":%d,"expected_version":"v1","name":"info"}`, site.Revision)
 		case "mailboxes/quota":
 			body = fmt.Sprintf(`{"expected_revision":%d,"name":"info","quota_mb":512}`, site.Revision)
 		}

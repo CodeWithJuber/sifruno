@@ -967,6 +967,8 @@ func TestMigrationGoesOnWithoutTheCertificate(t *testing.T) {
 		{name: "certificates off", result: hostaccounts.MigrateCertificateResult{Refused: "self_signed", Detail: "It is self-signed, so visitors' browsers would warn about it."},
 			message: "The old server's certificate was not copied. It is self-signed, so visitors' browsers would warn about it. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here."},
 		{name: "no temporary https", certs: true, refused: hostaccounts.ErrNotFound, message: "The old server has no certificate for shop.example.test." + overHTTP, log: "Temporary https was not turned on"},
+		{name: "a long reason", certs: true, result: hostaccounts.MigrateCertificateResult{Refused: "unusable", Detail: strings.Repeat("x", 600)},
+			message: ("The old server's certificate was not copied. " + strings.Repeat("x", 600))[:technicalLimit-len(overTemporaryHTTPS)] + overTemporaryHTTPS},
 		{name: "a failing cPanel tool", certs: true, err: &hostaccounts.MigrationError{Step: "cpanel_tool", Output: "whmapi1: refused to run"},
 			message: "The old server's certificate was not copied: " + cpanelTools.why + follows, log: "whmapi1: refused to run"},
 	} {

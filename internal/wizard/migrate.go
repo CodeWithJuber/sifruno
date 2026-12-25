@@ -1090,6 +1090,15 @@ func (j *run) migrateCertificate(ctx context.Context) (string, *stepError) {
 	return clip("Copied the old server's certificate for " + j.job.Domain + issuer + ", valid until " + until.Format(time.DateOnly) + ": the site answers https on this server already." + renewal), nil
 }
 
+// What https does for a moved site left without a certificate. The record's
+// why ends with one of the two, and the panel looks for them
+// (certificateNote in web/src/lib/migration-record.ts): a record from before
+// temporary https has neither.
+const (
+	overTemporaryHTTPS = " https works on this server with a temporary certificate that browsers warn about."
+	overPlainHTTP      = " Until the real certificate is installed, the website uses http."
+)
+
 // certificateSkipped ends the certificate step without one. It asks the
 // broker to answer https for the site with the server's self-signed
 // certificate meanwhile, so visitors and proxies that use https still reach
@@ -1116,17 +1125,21 @@ func (j *run) certificateSkipped(ctx context.Context, i int, res hostaccounts.Mi
 		next = " The site uses http on this server: certificates are not set up here."
 	}
 	// What the Cutover step repeats after why.
-	state := " Until the real certificate is installed, the website uses http."
+	state := overPlainHTTP
 	if _, err := j.migration.options.Broker.SetTemporaryHTTPS(ctx, j.accountID, hostaccounts.TemporaryHTTPSInput{ExpectedRevision: j.revision, Reason: migrateReason}, j.actor); err != nil {
 		j.activity(j.actor, "Temporary https was not turned on ("+scrub(err.Error())+").")
 	} else {
-		state = " https works on this server with a temporary certificate that browsers warn about."
+		state = overTemporaryHTTPS
 		next = state + " The real one comes by itself after " + j.job.Domain + " points here."
 		if j.runner.certificates == nil {
 			next = state + " No real one replaces it, because certificates are not set up here."
 		}
 	}
-	j.job.Migration.Certificate = &MigrationCertificate{Why: clip(why + state)}
+	// The reason is cut, never the sentence about https.
+	if room := technicalLimit - len(state); len(why) > room {
+		why = why[:room]
+	}
+	j.job.Migration.Certificate = &MigrationCertificate{Why: why + state}
 	j.skip(i, clip(why+next))
 }
 

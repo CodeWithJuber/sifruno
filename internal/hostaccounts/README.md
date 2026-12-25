@@ -1822,8 +1822,10 @@ in the steps above, with these differences:
   user is the account's own with every privilege on that database, the one
   of the same name first; without one the restore is refused (`database`)
   before the website changes.
-- After everything is in place, that user gets the password the file holds,
-  by its `mysql_native_password` hash and only while its present one is
+- Once the files are copied and the databases' restore has ended, whether it
+  worked or not, that user gets the password the file holds: a website
+  without its triggers works, one that cannot sign in does not. It is set by
+  its `mysql_native_password` hash and only while its present one is
   unchanged (else `config`). The password is in no argument, answer or
   statement. The answer's `config` says what was found: `wordpress`, `none`,
   or `unread` for a file that builds its settings from code or names a

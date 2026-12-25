@@ -137,6 +137,8 @@ func (e *resticEngine) databaseUser(ctx context.Context, r record, others []stri
 	return "", "", nil
 }
 
+const restoredBut = "The files and databases were restored, but "
+
 // finishConfig gives the user wp-config.php names the password the file
 // holds, by its hash: the website here signs in as it did on the old
 // server. The user is the account's own.
@@ -149,7 +151,7 @@ func (e *resticEngine) finishConfig(ctx context.Context, c siteConfig) error {
 	}
 	out, code, err := e.rootSQL(ctx, replacePasswordSQL(c.user, c.hash, c.password))
 	if err != nil || code != 0 || strings.TrimSpace(string(out)) != changedMark {
-		return &BackupError{Step: "config", Detail: "The files and databases were restored, but the database user " + c.user + " could not be given the password in the backup's wp-config.php, so the website cannot reach its database. Set that user's password under Databases to the one in wp-config.php."}
+		return &BackupError{Step: "config", Detail: restoredBut + "the database user " + c.user + " could not be given the password in the backup's wp-config.php, so the website cannot reach its database. Set that user's password under Databases to the one in wp-config.php."}
 	}
 	return nil
 }

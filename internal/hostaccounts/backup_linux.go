@@ -893,8 +893,9 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", backupFailed("restore", out)
 		}
 	}
-	// Everything the views, triggers, routines and events need is checked
-	// before anything of the site changes.
+	// What the views, triggers, routines and events need is checked before
+	// anything of the site changes. MariaDB can still refuse one when it is
+	// made.
 	objects, err := e.stagedObjects(ctx, r, others, stage, in.Databases, old)
 	if err != nil {
 		return "", err
@@ -937,22 +938,46 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 		}
 	}
-	for _, db := range in.Databases {
-		if err := e.importDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db]); err != nil {
-			return "", err
-		}
-	}
-	for _, o := range objects {
-		if err := e.makeObjects(ctx, r, stage, stagePath, o, l); err != nil {
-			return "", err
-		}
-	}
+	err = e.restoreDatabases(ctx, r, stage, stagePath, in.Databases, old, objects, l)
+	// The website's files hold the old password by now, so its database user
+	// gets it whatever a database's restore ended with: a website without its
+	// triggers works, one that cannot sign in does not.
 	if found == ConfigWordPress {
-		if err := e.finishConfig(ctx, config); err != nil {
-			return "", err
-		}
+		err = alsoFailed(err, e.finishConfig(context.WithoutCancel(ctx), config))
+	}
+	if err != nil {
+		return "", err
 	}
 	return found, nil
+}
+
+// restoreDatabases loads each staged database's tables, then makes the
+// views, triggers, routines and events. Those of one database that fail do
+// not keep the next one's from being made.
+func (e *resticEngine) restoreDatabases(ctx context.Context, r record, stage *os.File, stagePath string, dbs []string, old *oldBackup, objects []stagedObject, l backupLeftover) error {
+	for _, db := range dbs {
+		if err := e.importDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db]); err != nil {
+			return err
+		}
+	}
+	var failed error
+	for _, o := range objects {
+		failed = alsoFailed(failed, e.makeObjects(ctx, r, stage, stagePath, o, l))
+	}
+	return failed
+}
+
+// alsoFailed is one error for two parts of a restore that may both have
+// failed: the first one's step, and what both say.
+func alsoFailed(first, second error) error {
+	if first == nil {
+		return second
+	}
+	var a, b *BackupError
+	if errors.As(first, &a) && errors.As(second, &b) {
+		return &BackupError{Step: a.Step, Detail: backupDetail([]byte(a.Detail + " Also: " + strings.TrimPrefix(b.Detail, restoredBut)))}
+	}
+	return first
 }
 
 func contains(items []string, item string) bool {

@@ -128,3 +128,39 @@ func TestRestoreOldBackupLooksAtTheConfiguration(t *testing.T) {
 		t.Fatalf("a password changed meanwhile: %v", err)
 	}
 }
+
+// The copied wp-config.php holds the old password, so its database user gets
+// it also when a database's tables, or its views and triggers, fail: the
+// website must not lose its sign-in with them.
+func TestRestoreOldBackupSignsInWhenADatabaseFails(t *testing.T) {
+	password := replacePasswordSQL("fixtureacct_wp", fixtureHash, nativePasswordHash("fixture-old"))
+	for step, failing := range map[string]int{"import": 1, "objects": 2} {
+		t.Run(step, func(t *testing.T) {
+			e, tools, r, old, l := oldRestoreFixture(t)
+			tools.restored["olduser_wp.objects.sql"] = string(objectsFile([]databaseObject{{objectName: objectName{"view", "v"}, create: []byte("CREATE VIEW v"), charset: "utf8mb4", collation: "utf8mb4_bin"}}))
+			loads := 0
+			tools.duringRun = func(c backupCommand) {
+				if c.path == mariadbPath && c.uid != 0 {
+					loads++
+					tools.failLoad = loads == failing
+				}
+			}
+			_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, oldRestoreInput, old, l)
+			var failed *BackupError
+			if !errors.As(err, &failed) || failed.Step != step || !strings.Contains(failed.Detail, "ERROR 1064") {
+				t.Fatalf("%s", errorDetail(err))
+			}
+			if last := tools.sql[len(tools.sql)-1]; loads != failing || last != password {
+				t.Fatalf("after %d loads root's last SQL was %s", loads, last)
+			}
+		})
+	}
+	// Both fail: the answer says both.
+	e, tools, r, old, l := oldRestoreFixture(t)
+	tools.failLoad, tools.answers["SET @sifruno="] = true, ""
+	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, oldRestoreInput, old, l)
+	var failed *BackupError
+	if !errors.As(err, &failed) || failed.Step != "import" || !strings.Contains(failed.Detail, "ERROR 1064") || !strings.Contains(failed.Detail, "Also: the database user fixtureacct_wp could not be given the password") {
+		t.Fatalf("%s", errorDetail(err))
+	}
+}

@@ -252,6 +252,7 @@ func (p *stalwartJMAP) destroy(ctx context.Context, object string, ids []string)
 }
 
 // jmapObject is the fields this client asks of a domain, an account or a key.
+// Stalwart answers only the properties asked for, "@type" among them.
 type jmapObject struct {
 	ID       string `json:"id"`
 	Type     string `json:"@type"`
@@ -356,7 +357,7 @@ func (p *stalwartJMAP) DestroyDomain(ctx context.Context, id string) error {
 }
 
 func (p *stalwartJMAP) Accounts(ctx context.Context, domainID string) ([]stalwartAccount, error) {
-	list, err := p.inDomain(ctx, "x:Account", domainID, []string{"name", "domainId", "quotas", "usedDiskQuota", "createdAt"})
+	list, err := p.inDomain(ctx, "x:Account", domainID, []string{"@type", "name", "domainId", "quotas", "usedDiskQuota", "createdAt"})
 	if err != nil {
 		return nil, err
 	}

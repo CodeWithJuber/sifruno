@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -176,7 +177,13 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ids = f.query(object, args)
 			result = map[string]any{"ids": ids}
 		case "get":
-			result = map[string]any{"list": f.get(object, ids)}
+			// As Stalwart does: the properties asked for, and the id.
+			list := f.get(object, ids)
+			asked, _ := args["properties"].([]any)
+			for _, item := range list {
+				maps.DeleteFunc(item, func(key string, _ any) bool { return key != "id" && !slices.Contains(asked, any(key)) })
+			}
+			result = map[string]any{"list": list}
 		case "set":
 			result = f.set(object, args)
 		}

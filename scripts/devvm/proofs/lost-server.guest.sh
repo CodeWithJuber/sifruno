@@ -7,6 +7,9 @@
 # the site are gone, and a "new server" (another empty state folder) opens
 # the storage with the saved password, restores the site into a new
 # website and fetches the copy of the settings. Prints PASS/FAIL per check.
+# Both servers are new, so /home has to be empty: a broker takes a new state
+# folder only on a server without websites. It stops before it changes
+# anything when it is not.
 # shellcheck disable=SC2317,SC2012 # the helpers are called through check; ls names are for the reader
 set -uo pipefail
 
@@ -118,6 +121,12 @@ echo "# $(date -u +%FT%TZ)  $(rpm -q openlitespeed mariadb-server | paste -sd ' 
 echo "# website $DOMAIN, account $OLD on the old server, $NEW on the new one"
 ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
+# A broker keeps an empty folder for deletes there, which a new server lacks.
+rmdir /home/.sifruno-trash 2>/dev/null
+if [ -n "$(ls -A /home)" ]; then
+  echo "This proof needs a server without websites, and /home holds: $(ls -A /home | paste -sd ' '). Nothing was changed. Delete them with the broker that made them, then run it again." >&2
+  exit 2
+fi
 trap cleanup EXIT
 install -d -o sifpanel -g sifpanel -m 0700 "$PANEL"
 [ -d "$PANEL_STATE" ] || install -d -o sifpanel -g sifpanel -m 0700 "$PANEL_STATE"
@@ -128,7 +137,8 @@ printf '%s' "$(head -c 32 /dev/urandom | base64 | tr '/+' '_-' | tr -d '=')" > "
 
 echo
 echo "## 1. The old server: a website, and its storage"
-check "the old server's broker starts" start_broker "$OLD_STATE"
+start_broker "$OLD_STATE" || { fail "the old server's broker starts"; exit 1; }
+pass "the old server's broker starts"
 if ! id "$STORE_USER" >/dev/null 2>&1; then
   useradd --home-dir "$STORE_HOME" --create-home --shell /sbin/nologin "$STORE_USER"
 fi
@@ -202,11 +212,13 @@ drive delete --id "$old_id" --revision "$old_rev" --reason 'Lost' >/dev/null || 
 sql "DROP DATABASE IF EXISTS \`$OLD_DB\`; DROP USER IF EXISTS '$OLD_DB'@'localhost'"
 systemctl stop sifruno-broker-proof
 rm -rf -- "$OLD_STATE" "$COPY"
+rmdir /home/.sifruno-trash 2>/dev/null
 check "its user, database and state are gone" bash -c "! getent passwd $OLD && [ ! -e $OLD_STATE ] && [ -z \"\$(mysql --protocol=socket -uroot -N -e \"SHOW DATABASES LIKE '$OLD_DB'\")\" ]"
 
 echo
 echo "## 5. A new server opens the storage with the saved password"
-check "the new server's broker starts" start_broker "$NEW_STATE"
+start_broker "$NEW_STATE" || { fail "the new server's broker starts"; exit 1; }
+pass "the new server's broker starts"
 allow_key
 cp "$PANEL/repo-password" "$PANEL/typed"
 chown sifpanel: "$PANEL/typed"

@@ -435,6 +435,23 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	}
 }
 
+// A customer's read marks every row of its zone and has no limit of its
+// own, so a full zone must cost it about what it costs an admin.
+func TestCustomerReadOfAFullZoneIsCheap(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	b.zone.Hosted, b.zone.Serial = true, 7
+	for i := range 500 {
+		b.zone.RecordSets = append(b.zone.RecordSets, hostaccounts.DNSRecordSet{Name: fmt.Sprintf("r%03d%s", i, strings.Repeat(".a", 108)), Type: "A", TTL: 300, Values: []string{"192.0.2.1"}})
+	}
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	began := time.Now()
+	w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, "")
+	if took := time.Since(began); w.Code != 200 || took > time.Second {
+		t.Fatalf("%d after %v", w.Code, took)
+	}
+}
+
 // A customer cannot rewrite its zone in a loop: dnsChangeCount changes, then
 // 429 with the seconds to wait, whether or not the broker took them.
 func TestCustomerDNSChangesAreLimited(t *testing.T) {

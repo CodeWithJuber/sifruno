@@ -956,7 +956,7 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 		if dnsOthersKept(sets, domain, otherAccountNames(items, id), change) {
 			return DNSZone{}, ErrDNSZoneTaken
 		}
-		if DNSKept(sets, domain, recordSiteDomains(r).Aliases, in.PanelHosts, change) != "" {
+		if DNSKept(sets, domain, DNSKeep{Aliases: recordSiteDomains(r).Aliases, Server: in.PanelHosts}, change) != "" {
 			return DNSZone{}, ErrDNSNameKept
 		}
 	}

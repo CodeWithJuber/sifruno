@@ -385,12 +385,8 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, panelHosts []str
 	for i, set := range body.RecordSets {
 		sets[i] = set.DNSRecordSet
 	}
-	for i, set := range sets {
-		if set.Type == "SOA" || set.Type == "NS" {
-			body.RecordSets[i].Kept = hostaccounts.DNSKeptServer
-			continue
-		}
-		body.RecordSets[i].Kept = hostaccounts.DNSKept(sets, body.Domain, aliases, panelHosts, hostaccounts.DNSRecordSet{Name: set.Name, Type: set.Type})
+	for i, kept := range hostaccounts.DNSKeptRows(sets, body.Domain, hostaccounts.DNSKeep{Aliases: aliases, Server: panelHosts}) {
+		body.RecordSets[i].Kept = kept
 	}
 	body.Recent = slices.Clone(body.Recent)
 	for i := range body.Recent {

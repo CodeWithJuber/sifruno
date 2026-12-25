@@ -1,0 +1,530 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"sifruno/internal/activitylog"
+	"sifruno/internal/hostaccounts"
+)
+
+// emailBroker adds the broker's email and DNS operations to the sites fake:
+// one mail domain and one zone, err the answer of the next email operation
+// when set, setErr that of the setFail'th record write (from 1), calls each
+// one asked, without a password.
+type emailBroker struct {
+	*dnsBroker
+	email   hostaccounts.EmailDomain
+	err     error
+	setErr  error
+	setFail int
+	sets    int
+	asked   []string
+}
+
+func (b *emailBroker) reply(call string) (hostaccounts.EmailDomain, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.asked = append(b.asked, call)
+	if b.err != nil {
+		return hostaccounts.EmailDomain{}, b.err
+	}
+	return b.email, nil
+}
+
+func (b *emailBroker) Email(_ context.Context, id string) (hostaccounts.EmailDomain, error) {
+	return b.reply("read " + id)
+}
+func (b *emailBroker) EnableEmail(_ context.Context, id string, in hostaccounts.EnableEmailInput, actor string) (hostaccounts.EmailDomain, error) {
+	return b.reply(fmt.Sprintf("enable %s rev=%d allowance=%d actor=%s", id, in.ExpectedRevision, in.AllowanceMB, actor))
+}
+func (b *emailBroker) SetEmailAllowance(_ context.Context, id string, in hostaccounts.EmailAllowanceInput, actor string) (hostaccounts.EmailDomain, error) {
+	return b.reply(fmt.Sprintf("allowance %s rev=%d allowance=%d actor=%s", id, in.ExpectedRevision, in.AllowanceMB, actor))
+}
+func (b *emailBroker) DisableEmail(_ context.Context, id string, in hostaccounts.DisableEmailInput, actor string) (hostaccounts.EmailDomain, error) {
+	return b.reply(fmt.Sprintf("disable %s rev=%d domain=%s actor=%s", id, in.ExpectedRevision, in.Domain, actor))
+}
+func (b *emailBroker) CreateMailbox(_ context.Context, id string, in hostaccounts.CreateMailboxInput, actor string) (hostaccounts.EmailDomain, error) {
+	return b.reply(fmt.Sprintf("create %s rev=%d name=%s quota=%d password=%d actor=%s", id, in.ExpectedRevision, in.Name, in.QuotaMB, len(in.Password), actor))
+}
+func (b *emailBroker) SetMailboxPassword(_ context.Context, id string, in hostaccounts.MailboxPasswordInput, actor string) (hostaccounts.EmailDomain, error) {
+	return b.reply(fmt.Sprintf("password %s rev=%d name=%s password=%d actor=%s", id, in.ExpectedRevision, in.Name, len(in.Password), actor))
+}
+func (b *emailBroker) SetMailboxQuota(_ context.Context, id string, in hostaccounts.MailboxQuotaInput, actor string) (hostaccounts.EmailDomain, error) {
+	return b.reply(fmt.Sprintf("quota %s rev=%d name=%s quota=%d actor=%s", id, in.ExpectedRevision, in.Name, in.QuotaMB, actor))
+}
+func (b *emailBroker) DeleteMailbox(_ context.Context, id string, in hostaccounts.DeleteMailboxInput, actor string) (hostaccounts.EmailDomain, error) {
+	return b.reply(fmt.Sprintf("delete %s rev=%d name=%s actor=%s", id, in.ExpectedRevision, in.Name, actor))
+}
+
+// SetDNSRecords changes the fake zone as the broker would, so that the next
+// write must name the next serial.
+func (b *emailBroker) SetDNSRecords(ctx context.Context, id string, in hostaccounts.DNSRecordsInput, actor string) (hostaccounts.DNSZone, error) {
+	if _, err := b.dnsBroker.SetDNSRecords(ctx, id, in, actor); err != nil {
+		return hostaccounts.DNSZone{}, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sets++
+	if b.sets == b.setFail {
+		return hostaccounts.DNSZone{}, b.setErr
+	}
+	if in.ExpectedSerial != b.zone.Serial {
+		return hostaccounts.DNSZone{}, hostaccounts.ErrConflict
+	}
+	b.zone.Serial++
+	sets := slices.DeleteFunc(slices.Clone(b.zone.RecordSets), func(s hostaccounts.DNSRecordSet) bool { return s.Name == in.Name && s.Type == in.Type })
+	b.zone.RecordSets = append(sets, hostaccounts.DNSRecordSet{Name: in.Name, Type: in.Type, TTL: in.TTL, Values: in.Values})
+	return b.zone, nil
+}
+
+const (
+	testDKIM  = "v=DKIM1; k=ed25519; h=sha256; p=abc"
+	testSPF   = "v=spf1 mx -all"
+	testDMARC = "v=DMARC1; p=quarantine"
+)
+
+func emailRecords() []hostaccounts.DNSRecordSet {
+	one := func(name, typ, value string) hostaccounts.DNSRecordSet {
+		return hostaccounts.DNSRecordSet{Name: name, Type: typ, TTL: 3600, Values: []string{value}}
+	}
+	return []hostaccounts.DNSRecordSet{one("@", "MX", "10 mail.host.test"), one("@", "TXT", testSPF), one("sel._domainkey", "TXT", testDKIM), one("_dmarc", "TXT", testDMARC)}
+}
+
+func emailFixture(t *testing.T) (siteFixture, *emailBroker, Website) {
+	t.Helper()
+	return emailFixtureWith(t, nil)
+}
+
+// emailFixtureWith is emailFixture with a record of changes.
+func emailFixtureWith(t *testing.T, activity *activitylog.Store) (siteFixture, *emailBroker, Website) {
+	t.Helper()
+	f, runner, broker, _, site := actionsFixture(t)
+	b := &emailBroker{
+		dnsBroker: &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Domain: "example.com", Hosted: true, Serial: 7, RecordSets: []hostaccounts.DNSRecordSet{}, Recent: []hostaccounts.DNSEvent{}}},
+		email: hostaccounts.EmailDomain{Available: true, Domain: "example.com", Hosted: true, MailHost: "mail.host.test", AllowanceMB: 2048,
+			Mailboxes: []hostaccounts.Mailbox{{Name: "info", QuotaMB: 1024, UsedBytes: 5}}, Records: emailRecords(), Recent: []hostaccounts.EmailEvent{}},
+	}
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", Activity: activity, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	return f, b, site
+}
+
+func readEmail(t *testing.T, w *httptest.ResponseRecorder) WebsiteEmail {
+	t.Helper()
+	var got WebsiteEmail
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	return got
+}
+
+func states(records []WebsiteEmailRecord) string {
+	out := make([]string, len(records))
+	for i, r := range records {
+		out[i] = r.State
+	}
+	return strings.Join(out, ",")
+}
+
+func TestWebsiteEmailReadComparesTheZone(t *testing.T) {
+	f, b, site := emailFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	read := func() WebsiteEmail {
+		return readEmail(t, websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, ""))
+	}
+	b.zone.RecordSets = []hostaccounts.DNSRecordSet{
+		{Name: "@", Type: "MX", TTL: 300, Values: []string{"5 MAIL.host.test"}},
+		{Name: "@", Type: "TXT", TTL: 300, Values: []string{"site-verification=1", "v=spf1 include:_spf.example.net ~all"}},
+		{Name: "sel._domainkey", Type: "TXT", TTL: 300, Values: []string{"v=DKIM1; p=old"}},
+	}
+	got := read()
+	if !got.Available || !got.Hosted || !got.Live || got.Revision != site.Revision || got.DNS != (WebsiteEmailDNS{State: "hosted", Serial: 7}) || states(got.Records) != "ok,different,different,missing" {
+		t.Fatalf("%+v", got)
+	}
+	spf := got.Records[1]
+	if !slices.Equal(spf.Current, []string{"v=spf1 include:_spf.example.net ~all"}) || !slices.Equal(spf.After, []string{"site-verification=1", "v=spf1 include:_spf.example.net mx ~all"}) {
+		t.Fatalf("%+v", spf)
+	}
+	// This server hosts no zone for the domain, and a DNS read that fails:
+	// the page still answers, with nothing to compare.
+	b.zone = hostaccounts.DNSZone{Available: true, Domain: "example.com"}
+	if got = read(); got.DNS.State != "elsewhere" || states(got.Records) != "unknown,unknown,unknown,unknown" || got.Records[0].After != nil {
+		t.Fatalf("%+v", got)
+	}
+	b.dnsBroker.err = hostaccounts.ErrUnavailable
+	if got = read(); got.DNS.State != "unread" || states(got.Records) != "unknown,unknown,unknown,unknown" || len(got.Mailboxes) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	// No mail server: said, not an error.
+	b.dnsBroker.err, b.err = nil, hostaccounts.ErrEmailOff
+	if got = read(); got.Available || got.Hosted || got.Domain != "example.com" || got.Mailboxes == nil || got.Records == nil || got.Recent == nil {
+		t.Fatalf("%+v", got)
+	}
+	b.err = hostaccounts.ErrUnavailable
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, ""); w.Code != 503 || !strings.Contains(w.Body.String(), "The mail server did not answer") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEmailDNSPlan(t *testing.T) {
+	for there, want := range map[string]string{
+		"v=spf1 mx -all":                          "",
+		"V=SPF1 +MX include:a.test ~all":          "",
+		"v=spf1 -all":                             "v=spf1 mx -all",
+		"v=spf1 include:a.test ?all":              "v=spf1 include:a.test mx ?all",
+		"v=spf1 -mx ip4:192.0.2.1 ~all":           "v=spf1 ip4:192.0.2.1 mx ~all",
+		"v=spf1 include:a.test redirect=b.test":   "v=spf1 include:a.test mx redirect=b.test",
+		"v=spf1 include:a.test":                   "v=spf1 include:a.test mx",
+		"v=spf1 a ip4:192.0.2.1 exp=why.%{d} all": "v=spf1 a ip4:192.0.2.1 mx exp=why.%{d} all",
+	} {
+		merged, same := spfMerge(there, testSPF)
+		if want == "" && (!same || merged != there) || want != "" && (same || merged != want) {
+			t.Errorf("%q: %q %v, want %q", there, merged, same, want)
+		}
+	}
+	set := func(name, typ string, values ...string) hostaccounts.DNSRecordSet {
+		return hostaccounts.DNSRecordSet{Name: name, Type: typ, TTL: 60, Values: values}
+	}
+	// An empty zone: everything is written, MX last.
+	records, write := emailDNSPlan(emailRecords(), nil)
+	if states(records) != "missing,missing,missing,missing" || len(write) != 4 || write[3].typ != "MX" || write[0].ttl != emailDefaultTTL {
+		t.Fatalf("%+v %+v", records, write)
+	}
+	// A CNAME, two SPF records and another DMARC policy are left alone.
+	records, write = emailDNSPlan(emailRecords(), []hostaccounts.DNSRecordSet{
+		set("@", "MX", "10 a.test", "20 mail.host.test"), set("@", "TXT", "v=spf1 -all", "v=spf1 ~all"),
+		set("sel._domainkey", "CNAME", "key.example.net"), set("_dmarc", "TXT", "v=DMARC1; p=none"),
+	})
+	if states(records) != "different,different,different,ok" || len(write) != 1 || write[0].typ != "MX" || !slices.Equal(write[0].values, []string{"10 mail.host.test"}) || write[0].ttl != 60 ||
+		records[1].Blocked != emailBlockedTwoSPF || records[2].Blocked != emailBlockedCNAME {
+		t.Fatalf("%+v %+v", records, write)
+	}
+}
+
+func TestWebsiteEmailDNSWritesOneSetAtATime(t *testing.T) {
+	f, b, site := emailFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	path, body := sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision)
+	if w := websiteRequest(f.handler, "POST", path, fmt.Sprintf(`{"expected_revision":%d,"expected_serial":6}`, site.Revision), cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), dnsStale) {
+		t.Fatalf("stale: %d %s", w.Code, w.Body.String())
+	}
+	if len(b.calls) != 1 {
+		t.Fatalf("a stale page wrote: %q", b.calls)
+	}
+	b.calls = nil
+	got := readEmail(t, websiteRequest(f.handler, "POST", path, body, cookie, csrf))
+	if states(got.Records) != "ok,ok,ok,ok" || got.DNS.Serial != 11 || len(got.Written) != 4 {
+		t.Fatalf("%+v", got)
+	}
+	want := []string{
+		"read " + site.AccountID,
+		fmt.Sprintf("set %s rev=%d serial=7 @ TXT ttl=3600 v=spf1 mx -all actor=local-operator", site.AccountID, site.Revision),
+		fmt.Sprintf("set %s rev=%d serial=8 sel._domainkey TXT ttl=3600 %s actor=local-operator", site.AccountID, site.Revision, testDKIM),
+		fmt.Sprintf("set %s rev=%d serial=9 _dmarc TXT ttl=3600 %s actor=local-operator", site.AccountID, site.Revision, testDMARC),
+		fmt.Sprintf("set %s rev=%d serial=10 @ MX ttl=3600 10 mail.host.test actor=local-operator", site.AccountID, site.Revision),
+	}
+	if !slices.Equal(b.calls, want) {
+		t.Fatalf("%q", b.calls)
+	}
+}
+
+// A write that fails midway says what was written, what stopped and why, and
+// what was not tried.
+func TestWebsiteEmailDNSSaysWhatWasWritten(t *testing.T) {
+	f, b, site := emailFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	b.setFail, b.setErr = 2, hostaccounts.ErrUnavailable
+	w := websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf)
+	for _, say := range []string{"Written: TXT of example.com.", "Stopped at TXT of sel._domainkey.example.com: the DNS server did not confirm it", "Not tried: TXT of _dmarc.example.com, MX of example.com."} {
+		if w.Code != 503 || !strings.Contains(w.Body.String(), say) {
+			t.Fatalf("%d %s, want %q", w.Code, w.Body.String(), say)
+		}
+	}
+	b.sets, b.setFail, b.setErr, b.zone.RecordSets, b.zone.Serial = 0, 1, hostaccounts.ErrDNSNameKept, nil, 7
+	w = websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "No email record was written. Stopped at TXT of example.com: your host keeps that name.") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	// A zone elsewhere, or not read, is not written.
+	b.calls, b.zone = nil, hostaccounts.DNSZone{Available: true, Domain: "example.com"}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), "does not host this website's DNS zone") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.dnsBroker.err = hostaccounts.ErrUnavailable
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 503 || !strings.Contains(w.Body.String(), emailDNSUnread[:30]) {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if len(b.calls) != 2 {
+		t.Fatalf("%q", b.calls)
+	}
+}
+
+func TestWebsiteEmailForACustomer(t *testing.T) {
+	f, b, site := emailFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	b.email.Recent = []hostaccounts.EmailEvent{
+		{Sequence: 1, Action: "enabled", Actor: "local-operator"}, {Sequence: 2, Action: "mailbox_created", Actor: "customer:alice"}, {Sequence: 3, Action: "mailbox_deleted", Actor: "customer:bob"},
+	}
+	got := readEmail(t, websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, ""))
+	if got.Recent[0].Actor != "host" || got.Recent[1].Actor != "you" || got.Recent[2].Actor != "customer" || b.email.Recent[2].Actor != "customer:bob" {
+		t.Fatalf("%+v", got.Recent)
+	}
+	for _, action := range []string{"enable", "allowance", "disable"} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), `{"expected_revision":1}`, cookie, csrf); w.Code != 403 {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	if w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+strings.Repeat("a", 32)+"/email", nil, cookie, ""); w.Code != 404 {
+		t.Fatalf("another website: %d %s", w.Code, w.Body.String())
+	}
+	// The customer's DNS write goes to the broker as a customer's.
+	b.calls = nil
+	readEmail(t, websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf))
+	if len(b.calls) != 5 || !strings.Contains(b.calls[1], "customer=true") || !strings.Contains(b.calls[1], "addr=203.0.113.10 actor=customer:alice") {
+		t.Fatalf("%q", b.calls)
+	}
+	// A customer whose website has no email sees it as off even when the
+	// mail server does not answer.
+	b.email = hostaccounts.EmailDomain{Available: true, Domain: "example.com", Unanswered: true}
+	if got := readEmail(t, websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, "")); got.Hosted {
+		t.Fatalf("%+v", got)
+	}
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, adminCookie, ""); w.Code != 503 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestWebsiteEmailChangesGoToTheBroker(t *testing.T) {
+	f, b, site := emailFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	rev := site.Revision
+	for action, body := range map[string]string{
+		"enable":             fmt.Sprintf(`{"expected_revision":%d,"allowance_mb":2048}`, rev),
+		"allowance":          fmt.Sprintf(`{"expected_revision":%d,"allowance_mb":4096}`, rev),
+		"disable":            fmt.Sprintf(`{"expected_revision":%d,"domain":"example.com"}`, rev),
+		"mailboxes":          fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":"correct horse","quota_mb":512}`, rev),
+		"mailboxes/password": fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":"battery staple"}`, rev),
+		"mailboxes/quota":    fmt.Sprintf(`{"expected_revision":%d,"name":"info","quota_mb":1024}`, rev),
+		"mailboxes/delete":   fmt.Sprintf(`{"expected_revision":%d,"name":"info"}`, rev),
+	} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), body, cookie, csrf); w.Code != 200 {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	slices.Sort(b.asked)
+	id := site.AccountID
+	want := []string{
+		fmt.Sprintf("allowance %s rev=%d allowance=4096 actor=local-operator", id, rev),
+		fmt.Sprintf("create %s rev=%d name=info quota=512 password=13 actor=local-operator", id, rev),
+		fmt.Sprintf("delete %s rev=%d name=info actor=local-operator", id, rev),
+		fmt.Sprintf("disable %s rev=%d domain=example.com actor=local-operator", id, rev),
+		fmt.Sprintf("enable %s rev=%d allowance=2048 actor=local-operator", id, rev),
+		fmt.Sprintf("password %s rev=%d name=info password=14 actor=local-operator", id, rev),
+		fmt.Sprintf("quota %s rev=%d name=info quota=1024 actor=local-operator", id, rev),
+	}
+	if !slices.Equal(b.asked, want) {
+		t.Fatalf("%q", b.asked)
+	}
+	// Nothing reaches the broker: a domain not typed, a stale page, a token,
+	// another field, a number too large.
+	b.asked = nil
+	for name, c := range map[string]struct {
+		action, body string
+		code         int
+	}{
+		"domain":   {"disable", fmt.Sprintf(`{"expected_revision":%d,"domain":"example.org"}`, rev), 422},
+		"stale":    {"mailboxes/delete", fmt.Sprintf(`{"expected_revision":%d,"name":"info"}`, rev+1), 409},
+		"field":    {"mailboxes/delete", fmt.Sprintf(`{"expected_revision":%d,"name":"info","account_id":"x"}`, rev), 422},
+		"overflow": {"mailboxes/quota", fmt.Sprintf(`{"expected_revision":%d,"name":"info","quota_mb":4294967296}`, rev), 422},
+	} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+c.action), c.body, cookie, csrf); w.Code != c.code {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	r := httptest.NewRequest("GET", "http://127.0.0.1:8080"+sitePath(site, "email"), nil)
+	r.Header.Set("Authorization", "Bearer anything")
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, r)
+	if w.Code != 403 || len(b.asked) != 0 {
+		t.Fatalf("token: %d %s %q", w.Code, w.Body.String(), b.asked)
+	}
+}
+
+// A suspended website's email is read only, but it can be turned off, so
+// that the website can be deleted.
+func TestWebsiteEmailOfASuspendedWebsite(t *testing.T) {
+	f, b, site := emailFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	b.sitesBroker.mu.Lock()
+	b.sitesBroker.accounts[0].State = "suspended"
+	rev := b.sitesBroker.accounts[0].Revision
+	b.sitesBroker.mu.Unlock()
+	if got := readEmail(t, websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, "")); got.Live {
+		t.Fatalf("%+v", got)
+	}
+	for _, action := range []string{"enable", "allowance", "mailboxes", "mailboxes/password", "mailboxes/quota", "mailboxes/delete"} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), fmt.Sprintf(`{"expected_revision":%d}`, rev), cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), "suspended") {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, rev), cookie, csrf); w.Code != 409 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/disable"), fmt.Sprintf(`{"expected_revision":%d,"domain":"example.com"}`, rev), cookie, csrf); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
+	f, b, site := emailFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	create := fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":"correct horse","quota_mb":512}`, site.Revision)
+	seen := map[string]bool{}
+	for _, c := range []struct {
+		action string
+		err    error
+		code   int
+		says   string
+	}{
+		{"mailboxes", hostaccounts.ErrEmailOff, 409, emailOff},
+		{"mailboxes", hostaccounts.ErrEmailNotHosted, 409, emailNotHosted},
+		{"enable", hostaccounts.ErrEmailDomainTaken, 409, emailDomainTaken},
+		{"mailboxes", hostaccounts.ErrMailboxTaken, 409, emailMailboxTaken},
+		{"mailboxes/delete", hostaccounts.ErrMailboxNotFound, 409, emailNoMailbox},
+		{"mailboxes", hostaccounts.ErrMailboxLimit, 409, emailMailboxLimit},
+		{"mailboxes", hostaccounts.ErrEmailAllowance, 409, emailOverNew},
+		{"mailboxes/quota", hostaccounts.ErrEmailAllowance, 409, emailOverSize},
+		{"allowance", hostaccounts.ErrEmailAllowance, 409, emailOverAllowance},
+		{"mailboxes", hostaccounts.ErrMailboxPasswordWeak, 422, emailWeakPassword},
+		{"mailboxes", hostaccounts.ErrInvalid, 422, emailBadMailbox},
+		{"mailboxes", hostaccounts.ErrConflict, 409, emailStale},
+		{"mailboxes", hostaccounts.ErrNotFound, 409, emailGone},
+		{"mailboxes", hostaccounts.ErrRecovery, 503, websiteRecovery},
+		{"mailboxes", hostaccounts.ErrUnavailable, 503, emailNotConfirmed},
+	} {
+		b.err = c.err
+		body := create
+		switch c.action {
+		case "enable", "allowance":
+			body = fmt.Sprintf(`{"expected_revision":%d,"allowance_mb":2048}`, site.Revision)
+		case "mailboxes/delete":
+			body = fmt.Sprintf(`{"expected_revision":%d,"name":"info"}`, site.Revision)
+		case "mailboxes/quota":
+			body = fmt.Sprintf(`{"expected_revision":%d,"name":"info","quota_mb":512}`, site.Revision)
+		}
+		w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+c.action), body, cookie, csrf)
+		var problem struct {
+			Detail string `json:"detail"`
+		}
+		if w.Code != c.code || json.Unmarshal(w.Body.Bytes(), &problem) != nil || problem.Detail != c.says {
+			t.Errorf("%s %v: %d %s", c.action, c.err, w.Code, w.Body.String())
+		}
+		if seen[c.says] {
+			t.Errorf("%v: the sentence is another refusal's too", c.err)
+		}
+		seen[c.says] = true
+	}
+}
+
+func TestWebsiteEmailLimitsACustomersChanges(t *testing.T) {
+	f, _, site := emailFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	dnsChangeNow = func() time.Time { return now }
+	t.Cleanup(func() { dnsChangeNow = time.Now })
+	body := fmt.Sprintf(`{"expected_revision":%d,"name":"info"}`, site.Revision)
+	for i := range dnsChangeCount {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/mailboxes/delete"), body, cookie, csrf); w.Code != 200 {
+			t.Fatalf("%d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	w := websiteRequest(f.handler, "POST", sitePath(site, "email/mailboxes/delete"), body, cookie, csrf)
+	if w.Code != 429 || w.Header().Get("Retry-After") != "600" || !strings.Contains(w.Body.String(), emailTooMany) {
+		t.Fatalf("%d %s %v", w.Code, w.Body.String(), w.Header())
+	}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/mailboxes/delete"), body, adminCookie, adminCSRF); w.Code != 200 {
+		t.Fatalf("an admin is not counted: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A mailbox's password is in no answer, error, log line or activity entry,
+// whether the change works, the broker refuses it, or the body is wrong.
+func TestWebsiteEmailKeepsPasswordsOut(t *testing.T) {
+	dir := filepath.Join(realTempDir(t), "activity")
+	store, err := activitylog.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old); log.SetOutput(os.Stderr) })
+	f, b, site := emailFixtureWith(t, store)
+	cookie, csrf := websiteSignIn(t, f)
+	const secret = "Sup3r-Secret-Passw0rd!"
+	var answers strings.Builder
+	post := func(action, body string) int {
+		w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), body, cookie, csrf)
+		answers.WriteString(w.Body.String())
+		for _, values := range w.Header() {
+			answers.WriteString(strings.Join(values, " "))
+		}
+		return w.Code
+	}
+	good := fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":%q,"quota_mb":512}`, site.Revision, secret)
+	if code := post("mailboxes", good); code != http.StatusOK {
+		t.Fatal(code, answers.String())
+	}
+	post("mailboxes/password", fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":%q}`, site.Revision, secret))
+	for _, refusal := range []error{hostaccounts.ErrMailboxPasswordWeak, hostaccounts.ErrInvalid, hostaccounts.ErrUnavailable, hostaccounts.ErrMailboxTaken} {
+		b.err = refusal
+		post("mailboxes", good)
+	}
+	for _, body := range []string{
+		fmt.Sprintf(`{"expected_revision":99999999999999999999,"name":"info","password":%q,"quota_mb":512}`, secret),
+		fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":%q,"quota_mb":"512"}`, site.Revision, secret),
+		fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":%q,"quota_mb":99999999999}`, site.Revision, secret),
+		fmt.Sprintf(`{"expected_revision":%d,"name":"info","Password":%q}`, site.Revision, secret),
+		fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":[%q]}`, site.Revision, secret),
+		fmt.Sprintf(`{"expected_revision":%d,"name":"info","password":%q`, site.Revision, secret),
+		fmt.Sprintf(`{"expected_revision":%d,"password":%q,"password":%q}`, site.Revision, secret, secret),
+		fmt.Sprintf(`{"password":%q,"name":"%s"}`, secret, strings.Repeat("a", 5000)),
+	} {
+		if code := post("mailboxes", body); code < 400 {
+			t.Fatalf("%d for %s", code, body)
+		}
+	}
+	store.Sync()
+	entries := ""
+	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			data, err := os.ReadFile(path)
+			entries += string(data)
+			return err
+		}
+		return err
+	})
+	if err != nil || !strings.Contains(entries, "create-website-mailbox") {
+		t.Fatalf("the activity record was not written: %v %q", err, entries)
+	}
+	for where, text := range map[string]string{"an answer": answers.String(), "the log": logged.String(), "the activity record": entries, "a broker call": strings.Join(b.asked, "\n")} {
+		if strings.Contains(text, "Sup3r") {
+			t.Errorf("the password is in %s: %s", where, text)
+		}
+	}
+}

@@ -62,6 +62,10 @@ func accountError(err error) error {
 		return huma.Error409Conflict("This server still hosts the account's DNS zone, so the account was not deleted. Turn off DNS hosting on its website's Domains and SSL tab, then delete it again")
 	case errors.Is(err, hostaccounts.ErrDNSUnchecked):
 		return huma.Error503ServiceUnavailable("The DNS server did not answer, so the broker could not check for the account's DNS zone and did not delete the account. Try again in a minute")
+	case errors.Is(err, hostaccounts.ErrEmailHosted):
+		return huma.Error409Conflict("This server still hosts the account's email, so the account was not deleted. Turn off email for its website on the Email page, which deletes its mailboxes and mail, then delete it again")
+	case errors.Is(err, hostaccounts.ErrEmailUnchecked):
+		return huma.Error503ServiceUnavailable("The mail server did not answer, so the broker could not check for the account's email and did not delete the account. Try again in a minute")
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict("Account identity, domain or revision changed; refresh and review before retrying")
 	case errors.Is(err, hostaccounts.ErrNotFound):

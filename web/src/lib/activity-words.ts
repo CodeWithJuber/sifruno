@@ -82,6 +82,15 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-website-dns-records": "Changed a website's DNS records",
   "set-website-dns-nameservers": "Set the name servers of a website's DNS zone",
   "disable-website-dns": "Turned off DNS hosting for a website",
+  // Email
+  "enable-website-email": "Turned on email for a website",
+  "set-website-email-allowance": "Changed a website's email allowance",
+  "disable-website-email": "Turned off email for a website, deleting its mail",
+  "create-website-mailbox": "Made a mailbox for a website",
+  "set-website-mailbox-password": "Changed a mailbox's password",
+  "set-website-mailbox-quota": "Changed a mailbox's size",
+  "delete-website-mailbox": "Deleted a mailbox",
+  "write-website-email-dns": "Wrote a website's email records into its DNS zone",
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",

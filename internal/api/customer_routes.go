@@ -23,8 +23,10 @@ import (
 // their PHP settings, logs and usage, check where their domains point, read
 // their domain's DNS zone here and change the records the host does not
 // keep (website_dns.go, issue #159), see their backups, and download their
-// website as a cPanel backup file, and read the host's name and contact. It
-// may not change the host's contact, turn DNS hosting on or off, change a
+// website as a cPanel backup file, read their website's email, make and
+// change its mailboxes and write its mail's records into its zone
+// (website_email.go, issue #158), and read the host's name and contact. It
+// may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, PHP settings, folder,
 // plan or limits, take or restore a backup, set up backup storage, see the
@@ -139,6 +141,15 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/dns/records":                     ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/dns/nameservers":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/disable":                     adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/email":                            ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/enable":                    adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/allowance":                 adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/disable":                   adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes":                 ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/password":        ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/quota":           ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/delete":          ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/dns":                       ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases/users":                 ownWebsite,

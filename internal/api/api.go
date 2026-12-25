@@ -149,6 +149,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsitePHPSettings(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteDNS(api, o)
+	registerWebsiteEmail(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
 	registerSiteBackups(api, o)
@@ -359,13 +360,13 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path)) {
+		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path)) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
@@ -447,6 +448,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				if allowedDNSMutation(r) {
 					prepare = prepareDNSJSON
 				}
+				if allowedEmailMutation(r) {
+					prepare = prepareEmailJSON
+				}
 				if allowedSFTPKeysMutation(r) {
 					prepare = prepareSFTPKeysJSON
 				}
@@ -467,7 +471,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			// site action waits for the broker, whose web change takes minutes
 			// on a busy host.
 			wait := 60 * time.Second
-			if mutation && (websiteAction(r.URL.Path) != "" || allowedPHPSettingsMutation(r) || r.URL.Path == phpInstallPath) {
+			if mutation && (websiteAction(r.URL.Path) != "" || allowedPHPSettingsMutation(r) || allowedEmailMutation(r) || r.URL.Path == phpInstallPath) {
 				wait = websiteActionWait
 			}
 			if mutation && allowedBackupMutation(r) {

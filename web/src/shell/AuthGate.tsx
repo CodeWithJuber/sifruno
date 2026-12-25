@@ -383,7 +383,7 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
     {/* The same words whoever is typing, so they say nothing about which
         usernames exist. An admin's way back is under Troubleshooting in
         docs/installation.md. */}
-    <p className="mt-4 text-sm text-muted-foreground" data-testid="sign-in-lost">Lost your password or phone? Ask your host for a new setup link. If you run this server, its access key signs you in on the server itself, and the installation guide says how to set up the admin again.</p>
+    <p className="mt-4 text-sm text-muted-foreground" data-testid="sign-in-lost">Lost your password or phone? Ask your host for a new setup link. If you run this server, its access key signs you in on the server itself, and the installation guide says how to set up the admin again with panelctl admin reset.</p>
     {onThisServer() && <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(true)}>Sign in with the server's access key instead</Button>}
   </section>;
 }

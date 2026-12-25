@@ -10,7 +10,7 @@ test("the sign-in form says how to get back in, without saying whether a usernam
   assert.ok(line.startsWith("Lost your password or phone? Ask your host for a new setup link."));
   // An admin reads both ways back, wherever the browser is.
   assert.match(line, /its access key signs you in on the server itself/);
-  assert.match(line, /the installation guide says how to set up the admin again/);
+  assert.match(line, /the installation guide says how to set up the admin again with panelctl admin reset/);
   assert.doesNotMatch(line, /\{/);
   const guide = readFileSync(new URL("../../../docs/installation.md", import.meta.url), "utf8");
   assert.match(guide, /To set up the admin again/);

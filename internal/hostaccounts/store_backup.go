@@ -564,7 +564,7 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	// works on held handles and checks the recorded identities.
 	if in.Files && r.Web.enabled() {
 		if err = s.native.GrantWebAccess(work, r); err != nil {
-			return RestoreResult{}, &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or ask whoever runs this server to check the broker."}
+			return RestoreResult{}, &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
 		}
 	}
 	return RestoreResult{Snapshot: in.Snapshot, Files: in.Files, Databases: dbs}, nil

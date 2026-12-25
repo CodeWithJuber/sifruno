@@ -835,6 +835,10 @@ func TestRestoreGrantsWebAccessAgain(t *testing.T) {
 	if !errors.As(err, &failed) || failed.Step != "copy" || !strings.Contains(failed.Detail, "files were restored") {
 		t.Fatalf("a failed grant after the copy: %v", err)
 	}
+	// Only an admin restores, so the step is the admin's own.
+	if !strings.Contains(failed.Detail, "journalctl -u sifruno-broker") || strings.Contains(failed.Detail, "whoever runs") {
+		t.Fatalf("the failed grant gives no step: %s", failed.Detail)
+	}
 	if items, _ := s.leftovers(); len(items) != 0 {
 		t.Fatalf("leftovers after the failed grant: %+v", items)
 	}

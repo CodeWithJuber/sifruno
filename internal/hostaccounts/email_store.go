@@ -3,9 +3,12 @@ package hostaccounts
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -38,11 +41,17 @@ var emailKeyWait, emailKeyPoll = 5 * time.Second, 200 * time.Millisecond
 // CatchAll the address that gets the mail for those that do not exist.
 type stalwartDomain struct{ ID, Name, ZoneFile, CatchAll string }
 
-// stalwartList is one mailing list of a domain: a forwarder, or one made by
-// hand.
+// stalwartList is one mailing list: a forwarder, or one made by hand.
 type stalwartList struct {
-	ID, Name string
-	To       []string
+	ID, DomainID, Name string
+	To                 []string
+}
+
+// foundAddress is what Stalwart has for an address: its domain's id, ""
+// when it has no such domain, and whether an account there gets its mail.
+type foundAddress struct {
+	DomainID string
+	Account  bool
 }
 
 // stalwartAccount is one account of a domain: a mailbox, or something made
@@ -73,10 +82,12 @@ type mailSystem interface {
 	// DKIMKeys lists the domain's signing keys, and only its own.
 	DKIMKeys(ctx context.Context, domainID string) ([]string, error)
 	DestroyDKIMKeys(ctx context.Context, ids []string) error
-	// Lists reads every mailing list of the domain, and only of it. It
-	// answers errStalwartForbidden when the broker's role is an older
-	// release's.
-	Lists(ctx context.Context, domainID string) ([]stalwartList, error)
+	// Addresses looks up each of the addresses, which are valid ones
+	// (validForwardAddress).
+	Addresses(ctx context.Context, addresses []string) (map[string]foundAddress, error)
+	// Lists reads every mailing list of the server. It answers
+	// errStalwartForbidden when the broker's role is an older release's.
+	Lists(ctx context.Context) ([]stalwartList, error)
 	CreateList(ctx context.Context, domainID, name string, to []string) error
 	SetListRecipients(ctx context.Context, listID string, to []string) error
 	DestroyLists(ctx context.Context, ids []string) error
@@ -87,12 +98,25 @@ type mailSystem interface {
 // emailError keeps the errors a caller acts on and makes the rest
 // ErrUnavailable.
 func emailError(err error) error {
-	for _, known := range []error{ErrEmailOff, ErrEmailDomainTaken, ErrMailboxTaken, ErrForwarderTaken, ErrMailboxPasswordWeak} {
-		if errors.Is(err, known) {
-			return known
-		}
+	var address *ForwardAddressError
+	switch {
+	case errors.As(err, &address):
+		return address
+	case errors.Is(err, ErrEmailOff), emailRefused(err):
+		return err
 	}
 	return ErrUnavailable
+}
+
+// emailRefused is whether err is Stalwart's refusal, after which nothing
+// was changed.
+func emailRefused(err error) bool {
+	for _, refusal := range []error{ErrEmailDomainTaken, ErrMailboxTaken, ErrForwarderTaken, ErrMailboxPasswordWeak, ErrForwardRefused} {
+		if errors.Is(err, refusal) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- Reading ------------------------------------------------------------
@@ -135,14 +159,107 @@ func forwarderLists(lists []stalwartList) []stalwartList {
 	return out
 }
 
-// mailLists reads the domain's mailing lists; off says that the broker's
+// mailLists reads the server's mailing lists; off says that the broker's
 // key may not, so that it never made one either.
-func (s *store) mailLists(ctx context.Context, domainID string) (lists []stalwartList, off bool, err error) {
-	lists, err = s.mail.Lists(ctx, domainID)
+func (s *store) mailLists(ctx context.Context) (lists []stalwartList, off bool, err error) {
+	lists, err = s.mail.Lists(ctx)
 	if errors.Is(err, errStalwartForbidden) {
 		return nil, true, nil
 	}
 	return lists, false, err
+}
+
+// mailState is a hosted domain as Stalwart has it. accounts and lists are
+// all there are, boxes and forwarders those this panel makes; lists alone
+// are the whole server's.
+type mailState struct {
+	domain            stalwartDomain
+	accounts, boxes   []stalwartAccount
+	lists, forwarders []stalwartList
+	off               bool
+}
+
+func (s *store) mailState(ctx context.Context, d stalwartDomain, accounts []stalwartAccount) (mailState, error) {
+	lists, off, err := s.mailLists(ctx)
+	if err != nil {
+		return mailState{}, err
+	}
+	return mailState{domain: d, accounts: accounts, boxes: mailboxAccounts(accounts), lists: lists, forwarders: forwarderLists(domainLists(lists, d.ID)), off: off}, nil
+}
+
+func domainLists(lists []stalwartList, domainID string) []stalwartList {
+	var out []stalwartList
+	for _, l := range lists {
+		if l.DomainID == domainID {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func (m mailState) hasAccount(name string) bool {
+	return slices.ContainsFunc(m.accounts, func(a stalwartAccount) bool { return a.Name == name })
+}
+
+func (m mailState) hasList(domainID, name string) bool {
+	return slices.ContainsFunc(m.lists, func(l stalwartList) bool { return l.DomainID == domainID && l.Name == name })
+}
+
+// version is EmailDomain's Version.
+func (m mailState) version() string {
+	h := sha256.New()
+	for _, a := range m.boxes {
+		fmt.Fprintf(h, "mailbox %s\n", a.Name)
+	}
+	for _, l := range m.forwarders {
+		fmt.Fprintf(h, "forwarder %s %s\n", l.Name, strings.Join(l.To, " "))
+	}
+	fmt.Fprintf(h, "catch-all %s\n", m.domain.CatchAll)
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// lost are the addresses the domain's forwarders name that Stalwart takes
+// mail for and has nothing for.
+func (s *store) lost(ctx context.Context, m mailState) (map[string]bool, error) {
+	out := map[string]bool{}
+	var elsewhere []string
+	for _, f := range m.forwarders {
+		for _, address := range f.To {
+			if _, domain, _ := strings.Cut(address, "@"); domain != m.domain.Name {
+				elsewhere = append(elsewhere, address)
+			} else if name := emailLocal(address, domain); !m.hasAccount(name) && !m.hasList(m.domain.ID, name) {
+				out[address] = true
+			}
+		}
+	}
+	found, err := s.mail.Addresses(ctx, elsewhere)
+	if err != nil {
+		return nil, err
+	}
+	for address, at := range found {
+		_, domain, _ := strings.Cut(address, "@")
+		if at.DomainID != "" && !at.Account && !m.hasList(at.DomainID, emailLocal(address, domain)) {
+			out[address] = true
+		}
+	}
+	return out, nil
+}
+
+// missingAddresses is EmailDomain's Missing: the domain's addresses that a
+// list names and that have reports as not there.
+func missingAddresses(lists []stalwartList, domain string, have func(name string) bool) []string {
+	var out []string
+	for _, l := range lists {
+		for _, address := range l.To {
+			name := emailLocal(address, domain)
+			if address = name + "@" + domain; validForwardAddress(address) && !have(name) {
+				out = append(out, address)
+			}
+		}
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	return out[:min(len(out), maxMissing)]
 }
 
 // sizeMB is a mailbox's size in MiB, rounded up.
@@ -214,8 +331,8 @@ func emailOffByJournal(events []EmailEvent) bool {
 }
 
 // readEmail reads the account's domain, mailboxes, forwarders and journal
-// rows. A
-// hosted domain without an allowance record (only a change made outside the
+// rows, and which addresses that forwarders name do not exist. A hosted
+// domain without an allowance record (only a change made outside the
 // broker leaves one) is shown with no room left: the allowance is what the
 // mailboxes' sizes add up to, and no mailbox is made or enlarged until the
 // allowance is set again.
@@ -235,13 +352,22 @@ func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
 	}
 	out.Available = true
 	if !hosted {
+		lists, _, err := s.mailLists(ctx)
+		if err != nil {
+			return EmailDomain{}, ErrUnavailable
+		}
+		out.Missing = missingAddresses(lists, out.Domain, func(string) bool { return false })
 		return out, nil
 	}
 	accounts, err := s.mail.Accounts(ctx, d.ID)
 	if err != nil {
 		return EmailDomain{}, ErrUnavailable
 	}
-	lists, off, err := s.mailLists(ctx, d.ID)
+	m, err := s.mailState(ctx, d, accounts)
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	lost, err := s.lost(ctx, m)
 	if err != nil {
 		return EmailDomain{}, ErrUnavailable
 	}
@@ -250,23 +376,28 @@ func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
 		return EmailDomain{}, ErrUnavailable
 	}
 	out.Hosted, out.MailHost, out.Records = true, host, records
-	boxes := mailboxAccounts(accounts)
 	allowance, ok, err := s.emailAllowance(r.Account.ID)
 	if err != nil {
 		return EmailDomain{}, ErrUnavailable
 	}
 	if !ok {
-		allowance = uint32(min(max(mailboxTotalMB(boxes), minEmailAllowanceMB), maxEmailAllowanceMB))
+		allowance = uint32(min(max(mailboxTotalMB(m.boxes), minEmailAllowanceMB), maxEmailAllowanceMB))
 	}
 	out.AllowanceMB = allowance
-	for _, a := range boxes[:min(len(boxes), maxMailboxes)] {
+	for _, a := range m.boxes[:min(len(m.boxes), maxMailboxes)] {
 		out.Mailboxes = append(out.Mailboxes, Mailbox{Name: a.Name, QuotaMB: uint32(sizeMB(a.QuotaBytes)), UsedBytes: a.UsedBytes, CreatedAt: a.CreatedAt})
 	}
-	forwarders := forwarderLists(lists)
-	for _, l := range forwarders[:min(len(forwarders), maxForwarders)] {
-		out.Forwarders = append(out.Forwarders, Forwarder{Name: l.Name, To: l.To})
+	for _, l := range m.forwarders[:min(len(m.forwarders), maxForwarders)] {
+		f := Forwarder{Name: l.Name, To: l.To}
+		for _, address := range l.To {
+			if lost[address] {
+				f.Lost = append(f.Lost, address)
+			}
+		}
+		out.Forwarders = append(out.Forwarders, f)
 	}
-	out.ForwardersOff = off
+	out.ForwardersOff, out.Version = m.off, m.version()
+	out.Missing = missingAddresses(m.lists, out.Domain, func(name string) bool { return m.hasAccount(name) || m.hasList(d.ID, name) })
 	if validForwardAddress(d.CatchAll) {
 		out.CatchAll = d.CatchAll
 	}
@@ -390,6 +521,24 @@ func (s *store) hostedEmail(ctx context.Context, name string) (stalwartDomain, [
 	return d, accounts, nil
 }
 
+// emailSeen reads the account's domain for a change made for what a page
+// showed, version, and refuses it when that is no longer so. An empty
+// version is a change that adds, and is right whatever else there is.
+func (s *store) emailSeen(ctx context.Context, name, version string) (mailState, error) {
+	d, accounts, err := s.hostedEmail(ctx, name)
+	if err != nil {
+		return mailState{}, err
+	}
+	m, err := s.mailState(ctx, d, accounts)
+	if err != nil {
+		return mailState{}, emailError(err)
+	}
+	if version != "" && version != m.version() {
+		return mailState{}, ErrEmailStale
+	}
+	return m, nil
+}
+
 // hostedMailbox finds one of the domain's mailboxes by name, with them all.
 func (s *store) hostedMailbox(ctx context.Context, domain, name string) (stalwartAccount, []stalwartAccount, error) {
 	_, accounts, err := s.hostedEmail(ctx, domain)
@@ -437,12 +586,16 @@ func (s *store) enableEmail(ctx context.Context, id string, in EnableEmailInput,
 		return EmailDomain{}, err
 	}
 	// MX, SPF, DMARC and the two keys a new domain gets.
-	for until := time.Now().Add(emailKeyWait); ; time.Sleep(emailKeyPoll) {
-		out, err := s.readEmail(work, r)
-		if err != nil || len(out.Records) >= 5 || time.Now().After(until) {
-			return out, err
+	for until := time.Now().Add(emailKeyWait); time.Now().Before(until); time.Sleep(emailKeyPoll) {
+		d, _, err := s.mail.Domain(work, domain)
+		if err != nil {
+			return EmailDomain{}, ErrUnavailable
+		}
+		if _, records, _ := emailRecords(d.ZoneFile, domain); len(records) >= 5 {
+			break
 		}
 	}
+	return s.readEmail(work, r)
 }
 
 // setEmailAllowance sets what the account's mailboxes may add up to; it
@@ -515,11 +668,11 @@ func (s *store) destroyMailDomain(ctx context.Context, d stalwartDomain) error {
 			return err
 		}
 	}
-	lists, _, err := s.mailLists(ctx, d.ID)
+	lists, _, err := s.mailLists(ctx)
 	if err != nil {
 		return err
 	}
-	if len(lists) > 0 {
+	if lists = domainLists(lists, d.ID); len(lists) > 0 {
 		var ids []string
 		for _, l := range lists {
 			ids = append(ids, l.ID)
@@ -650,10 +803,11 @@ func (s *store) setMailboxQuota(ctx context.Context, id string, in MailboxQuotaI
 	return s.readEmail(work, r)
 }
 
-// deleteMailbox removes a mailbox and its mail, and before it all that
-// leads to it (detachAddress). A suspended account's may go too.
+// deleteMailbox removes a mailbox and its mail, and before it all of the
+// website's that leads to it (detachAddress). A suspended account's may go
+// too.
 func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxInput, actor string) (EmailDomain, error) {
-	if !validMailboxName(in.Name) {
+	if !validMailboxName(in.Name) || !validEmailVersion(in.ExpectedVersion) {
 		return EmailDomain{}, ErrInvalid
 	}
 	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, false, actor)
@@ -661,24 +815,19 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 		return EmailDomain{}, err
 	}
 	defer done()
-	d, accounts, err := s.hostedEmail(work, r.Account.Domain)
+	m, err := s.emailSeen(work, r.Account.Domain, in.ExpectedVersion)
 	if err != nil {
 		return EmailDomain{}, err
 	}
-	boxes := mailboxAccounts(accounts)
-	i := slices.IndexFunc(boxes, func(a stalwartAccount) bool { return a.Name == in.Name })
+	i := slices.IndexFunc(m.boxes, func(a stalwartAccount) bool { return a.Name == in.Name })
 	if i < 0 {
 		return EmailDomain{}, ErrMailboxNotFound
 	}
-	lists, _, err := s.mailLists(work, d.ID)
-	if err != nil {
-		return EmailDomain{}, emailError(err)
-	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_deleted", Mailbox: in.Name, Actor: actor}
-	if err = s.detachAddress(work, d, lists, event); err != nil {
+	if err = s.detachAddress(work, m, event); err != nil {
 		return EmailDomain{}, err
 	}
-	if err = s.emailJournaled(event, func() error { return s.mail.DestroyAccounts(work, []string{boxes[i].ID}) }); err != nil {
+	if err = s.emailJournaled(event, func() error { return s.mail.DestroyAccounts(work, []string{m.boxes[i].ID}) }); err != nil {
 		return EmailDomain{}, err
 	}
 	return s.readEmail(work, r)
@@ -686,7 +835,7 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 
 // setForwarder makes a forwarder, or gives the one there is other addresses.
 func (s *store) setForwarder(ctx context.Context, id string, in ForwarderInput, actor string) (EmailDomain, error) {
-	if !validForwarder(in.Name, in.To) {
+	if !validForwarder(in.Name, in.To) || !validForwarderVersion(in) {
 		return EmailDomain{}, ErrInvalid
 	}
 	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, true, actor)
@@ -694,41 +843,36 @@ func (s *store) setForwarder(ctx context.Context, id string, in ForwarderInput, 
 		return EmailDomain{}, err
 	}
 	defer done()
-	if slices.ContainsFunc(in.To, func(to string) bool { return emailLocal(to, r.Account.Domain) == in.Name }) {
-		return EmailDomain{}, ErrInvalid
-	}
-	d, accounts, err := s.hostedEmail(work, r.Account.Domain)
+	m, err := s.emailSeen(work, r.Account.Domain, in.ExpectedVersion)
 	if err != nil {
 		return EmailDomain{}, err
 	}
-	lists, off, err := s.mailLists(work, d.ID)
-	if err != nil {
-		return EmailDomain{}, emailError(err)
-	}
-	if off {
-		return EmailDomain{}, ErrForwardersOff
-	}
-	named := func(l stalwartList) bool { return l.Name == in.Name }
-	forwarders := forwarderLists(lists)
-	i := slices.IndexFunc(forwarders, named)
+	i := slices.IndexFunc(m.forwarders, func(l stalwartList) bool { return l.Name == in.Name })
 	switch {
+	case m.off:
+		return EmailDomain{}, ErrForwardersOff
 	case !in.New && i < 0:
 		return EmailDomain{}, ErrForwarderNotFound
-	case in.New && slices.ContainsFunc(accounts, func(a stalwartAccount) bool { return a.Name == in.Name }):
+	case in.New && m.hasAccount(in.Name):
 		return EmailDomain{}, ErrMailboxTaken
-	case in.New && slices.ContainsFunc(lists, named):
+	case in.New && m.hasList(m.domain.ID, in.Name):
 		return EmailDomain{}, ErrForwarderTaken
-	case in.New && len(forwarders) >= maxForwarders:
+	case in.New && len(m.forwarders) >= maxForwarders:
 		return EmailDomain{}, ErrForwarderLimit
 	}
-	if err = s.hostedAddresses(work, d, accounts, lists, in.To); err != nil {
+	if err = s.forwardTo(work, m, in.To); err != nil {
 		return EmailDomain{}, err
 	}
+	if in.New && slices.ContainsFunc(m.lists, func(l stalwartList) bool {
+		return slices.ContainsFunc(l.To, func(address string) bool { return emailLocal(address, m.domain.Name) == in.Name })
+	}) {
+		return EmailDomain{}, ErrForwarderNamed
+	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "forwarder_changed", Mailbox: in.Name, Actor: actor}
-	change := func() error { return s.mail.SetListRecipients(work, forwarders[i].ID, in.To) }
+	change := func() error { return s.mail.SetListRecipients(work, m.forwarders[i].ID, in.To) }
 	if in.New {
 		event.Action = "forwarder_created"
-		change = func() error { return s.mail.CreateList(work, d.ID, in.Name, in.To) }
+		change = func() error { return s.mail.CreateList(work, m.domain.ID, in.Name, in.To) }
 	}
 	if err = s.emailJournaled(event, change); err != nil {
 		return EmailDomain{}, err
@@ -736,55 +880,43 @@ func (s *store) setForwarder(ctx context.Context, id string, in ForwarderInput, 
 	return s.readEmail(work, r)
 }
 
-// hostedAddresses refuses an address of a domain Stalwart has, the account's
-// own or another website's, that is neither a mailbox nor a forwarder:
-// Stalwart would take its mail and lose it, and a catch-all does not get it
-// either. It says no more than the mail port does to anyone who asks.
-func (s *store) hostedAddresses(ctx context.Context, own stalwartDomain, accounts []stalwartAccount, lists []stalwartList, to []string) error {
-	names := map[string]map[string]bool{}
-	read := func(accounts []stalwartAccount, lists []stalwartList) map[string]bool {
-		out := map[string]bool{}
-		for _, a := range accounts {
-			out[a.Name] = true
-		}
-		for _, l := range lists {
-			out[l.Name] = true
-		}
-		return out
-	}
-	names[own.Name] = read(accounts, lists)
+// forwardTo refuses an address of a domain Stalwart has, the account's own
+// or another website's, that is no mailbox: of one that does not exist
+// Stalwart would take the mail and lose it, and a catch-all does not get it
+// either; one that is a forwarder would make a chain.
+// The refusal tells which addresses another website has. Where that website
+// has a catch-all it tells more than the mail port, which then takes mail
+// for any address. The panel bounds how often a customer may ask, by its
+// limit on changes.
+func (s *store) forwardTo(ctx context.Context, m mailState, to []string) error {
+	var elsewhere []string
 	for _, address := range to {
 		_, domain, _ := strings.Cut(address, "@")
-		have, known := names[domain]
-		if !known {
-			d, hosted, err := s.mail.Domain(ctx, domain)
-			if err != nil {
-				return emailError(err)
-			}
-			if hosted {
-				accounts, err := s.mail.Accounts(ctx, d.ID)
-				if err != nil {
-					return emailError(err)
-				}
-				lists, _, err := s.mailLists(ctx, d.ID)
-				if err != nil {
-					return emailError(err)
-				}
-				have = read(accounts, lists)
-			}
-			names[domain] = have
+		name := emailLocal(address, domain)
+		switch {
+		case domain != m.domain.Name:
+			elsewhere = append(elsewhere, address)
+		case m.hasList(m.domain.ID, name):
+			return &ForwardAddressError{ErrForwardToForwarder, address}
+		case !m.hasAccount(name):
+			return &ForwardAddressError{ErrForwardTo, address}
 		}
-		if have != nil && !have[emailLocal(address, domain)] {
-			return ErrForwardTo
+	}
+	found, err := s.mail.Addresses(ctx, elsewhere)
+	if err != nil {
+		return emailError(err)
+	}
+	for _, address := range elsewhere {
+		if at := found[address]; at.DomainID != "" && !at.Account {
+			return &ForwardAddressError{ErrForwardTo, address}
 		}
 	}
 	return nil
 }
 
-// deleteForwarder removes a forwarder, and before it all that leads to it.
-// A suspended account's may go too.
+// deleteForwarder removes a forwarder. A suspended account's may go too.
 func (s *store) deleteForwarder(ctx context.Context, id string, in DeleteForwarderInput, actor string) (EmailDomain, error) {
-	if !validMailboxName(in.Name) {
+	if !validMailboxName(in.Name) || !validEmailVersion(in.ExpectedVersion) {
 		return EmailDomain{}, ErrInvalid
 	}
 	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, false, actor)
@@ -792,75 +924,51 @@ func (s *store) deleteForwarder(ctx context.Context, id string, in DeleteForward
 		return EmailDomain{}, err
 	}
 	defer done()
-	d, _, err := s.hostedEmail(work, r.Account.Domain)
+	m, err := s.emailSeen(work, r.Account.Domain, in.ExpectedVersion)
 	if err != nil {
 		return EmailDomain{}, err
 	}
-	lists, off, err := s.mailLists(work, d.ID)
-	if err != nil {
-		return EmailDomain{}, emailError(err)
-	}
-	if off {
+	if m.off {
 		return EmailDomain{}, ErrForwardersOff
 	}
-	forwarders := forwarderLists(lists)
-	i := slices.IndexFunc(forwarders, func(l stalwartList) bool { return l.Name == in.Name })
+	i := slices.IndexFunc(m.forwarders, func(l stalwartList) bool { return l.Name == in.Name })
 	if i < 0 {
 		return EmailDomain{}, ErrForwarderNotFound
 	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "forwarder_deleted", Mailbox: in.Name, Actor: actor}
-	if err = s.detachAddress(work, d, lists, event); err != nil {
-		return EmailDomain{}, err
-	}
-	if err = s.emailJournaled(event, func() error { return s.mail.DestroyLists(work, []string{forwarders[i].ID}) }); err != nil {
+	if err = s.emailJournaled(event, func() error { return s.mail.DestroyLists(work, []string{m.forwarders[i].ID}) }); err != nil {
 		return EmailDomain{}, err
 	}
 	return s.readEmail(work, r)
 }
 
-// detachAddress makes nothing of the account's lead to the mailbox or
-// forwarder e names, which is about to go: Stalwart would go on taking mail
-// for it and lose it without a word. The catch-all is turned off, the
-// address comes out of the forwarders, and one left with no address is
-// deleted, so that its senders are told that it does not exist. Each is a
-// change of its own in the journal.
-func (s *store) detachAddress(ctx context.Context, d stalwartDomain, lists []stalwartList, e EmailEvent) error {
-	forwarders := forwarderLists(lists)
-	left := func(gone map[string]bool, to []string) []string {
-		return slices.DeleteFunc(slices.Clone(to), func(address string) bool { return gone[emailLocal(address, d.Name)] })
-	}
-	// Forwarders that go lead others nowhere, so again until none does.
-	gone := map[string]bool{e.Mailbox: true}
-	var empty []stalwartList
-	for again := true; again; {
-		again = false
-		for _, f := range forwarders {
-			if !gone[f.Name] && len(left(gone, f.To)) == 0 {
-				gone[f.Name], again = true, true
-				empty = append(empty, f)
-			}
-		}
-	}
+// detachAddress makes nothing of the account's lead to the mailbox e names,
+// which is about to go: Stalwart would go on taking mail for it and lose it
+// without a word. The catch-all is turned off, the address comes out of the
+// forwarders, and one left with no address is deleted, so that its senders
+// are told that it does not exist. Each is a change of its own in the
+// journal.
+func (s *store) detachAddress(ctx context.Context, m mailState, e EmailEvent) error {
 	journaled := func(action, name string, change func() error) error {
 		return s.emailJournaled(EmailEvent{AccountID: e.AccountID, Domain: e.Domain, Action: action, Mailbox: name, Actor: e.Actor}, change)
 	}
-	if gone[emailLocal(d.CatchAll, d.Name)] {
-		if err := journaled("catch_all_off", "", func() error { return s.mail.SetCatchAll(ctx, d.ID, "") }); err != nil {
+	leads := func(address string) bool { return emailLocal(address, m.domain.Name) == e.Mailbox }
+	if leads(m.domain.CatchAll) {
+		if err := journaled("catch_all_off", "", func() error { return s.mail.SetCatchAll(ctx, m.domain.ID, "") }); err != nil {
 			return err
 		}
 	}
-	for _, f := range forwarders {
-		to := left(gone, f.To)
-		if gone[f.Name] || len(to) == len(f.To) {
-			continue
+	for _, f := range m.forwarders {
+		left := slices.DeleteFunc(slices.Clone(f.To), leads)
+		var err error
+		switch len(left) {
+		case len(f.To):
+		case 0:
+			err = journaled("forwarder_deleted", f.Name, func() error { return s.mail.DestroyLists(ctx, []string{f.ID}) })
+		default:
+			err = journaled("forwarder_changed", f.Name, func() error { return s.mail.SetListRecipients(ctx, f.ID, left) })
 		}
-		if err := journaled("forwarder_changed", f.Name, func() error { return s.mail.SetListRecipients(ctx, f.ID, to) }); err != nil {
-			return err
-		}
-	}
-	// The one found last leads to those before it.
-	for _, f := range slices.Backward(empty) {
-		if err := journaled("forwarder_deleted", f.Name, func() error { return s.mail.DestroyLists(ctx, []string{f.ID}) }); err != nil {
+		if err != nil {
 			return err
 		}
 	}
@@ -870,7 +978,7 @@ func (s *store) detachAddress(ctx context.Context, d stalwartDomain, lists []sta
 // setCatchAll names the mailbox that gets the mail for addresses that do not
 // exist, or turns that off, which a suspended account's may be too.
 func (s *store) setCatchAll(ctx context.Context, id string, in CatchAllInput, actor string) (EmailDomain, error) {
-	if in.Name != "" && !validMailboxName(in.Name) {
+	if in.Name != "" && !validMailboxName(in.Name) || !validEmailVersion(in.ExpectedVersion) {
 		return EmailDomain{}, ErrInvalid
 	}
 	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, in.Name != "", actor)
@@ -878,19 +986,19 @@ func (s *store) setCatchAll(ctx context.Context, id string, in CatchAllInput, ac
 		return EmailDomain{}, err
 	}
 	defer done()
-	d, accounts, err := s.hostedEmail(work, r.Account.Domain)
+	m, err := s.emailSeen(work, r.Account.Domain, in.ExpectedVersion)
 	if err != nil {
 		return EmailDomain{}, err
 	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "catch_all_off", Actor: actor}
 	address := ""
 	if in.Name != "" {
-		if !slices.ContainsFunc(mailboxAccounts(accounts), func(a stalwartAccount) bool { return a.Name == in.Name }) {
+		if !slices.ContainsFunc(m.boxes, func(a stalwartAccount) bool { return a.Name == in.Name }) {
 			return EmailDomain{}, ErrMailboxNotFound
 		}
 		event.Action, event.Mailbox, address = "catch_all_set", in.Name, in.Name+"@"+r.Account.Domain
 	}
-	if err = s.emailJournaled(event, func() error { return s.mail.SetCatchAll(work, d.ID, address) }); err != nil {
+	if err = s.emailJournaled(event, func() error { return s.mail.SetCatchAll(work, m.domain.ID, address) }); err != nil {
 		return EmailDomain{}, err
 	}
 	return s.readEmail(work, r)
@@ -1101,7 +1209,7 @@ func (s *store) emailJournaled(e EmailEvent, change func() error) error {
 	}
 	why := emailError(err)
 	ended := EmailEvent{AccountID: e.AccountID, Domain: e.Domain, Action: "failed", Mailbox: e.Mailbox, Actor: e.Actor}
-	if why == ErrEmailDomainTaken || why == ErrMailboxTaken || why == ErrForwarderTaken || why == ErrMailboxPasswordWeak {
+	if emailRefused(why) {
 		ended.Action = "refused"
 	}
 	if s.appendEmailEvent(ended) != nil {

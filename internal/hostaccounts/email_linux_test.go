@@ -207,7 +207,7 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				for _, id := range given {
 					ids = append(ids, id.(string))
 				}
-				if len(ids) > stalwartObjects {
+				if len(ids) > stalwartObjects || len(in.MethodCalls) > stalwartCalls {
 					out = append(out, []any{"error", map[string]any{"type": "requestTooLarge"}, call[2]})
 					continue
 				}
@@ -248,7 +248,7 @@ func (f *fakeStalwart) query(object string, args map[string]any) []string {
 		return ids
 	}
 	for _, o := range *f.objects(object) {
-		if object == "x:MailingList" && filter == nil || o.domain == filter["domainId"] {
+		if object == "x:MailingList" && filter == nil || o.domain == filter["domainId"] && (filter["name"] == nil || filter["name"] == o.name) {
 			ids = append(ids, o.id)
 		}
 	}
@@ -296,6 +296,25 @@ func (f *fakeStalwart) set(object string, args map[string]any) map[string]any {
 		}
 		return map[string]any{list: map[string]any{id: why}}
 	}
+	// It knows the endings of domains, and reads a new list's addresses
+	// before it looks for its domain.
+	unknownEnding := func(recipients any) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Keys(recipients.(map[string]any))), func(address string) bool { return strings.HasSuffix(address, ".con") })
+	}
+	if create, ok := args["create"].(map[string]any); ok && object == "x:MailingList" {
+		refused := map[string]any{}
+		for key, value := range create {
+			switch list := value.(map[string]any); {
+			case unknownEnding(list["recipients"]):
+				refused[key] = map[string]any{"type": "invalidPatch", "description": "a text of Stalwart's own", "properties": []string{"recipients"}}
+			case f.domains[list["domainId"].(string)] == "":
+				refused[key] = map[string]any{"type": "invalidForeignKey"}
+			}
+		}
+		if len(refused) > 0 {
+			return map[string]any{"notCreated": refused}
+		}
+	}
 	if create, ok := args["create"].(map[string]any); ok {
 		value := create["new"].(map[string]any)
 		name := value["name"].(string)
@@ -336,6 +355,9 @@ func (f *fakeStalwart) set(object string, args map[string]any) map[string]any {
 				l := slices.IndexFunc(f.lists, func(l *fakeMailObject) bool { return l.id == id })
 				if l < 0 {
 					return refuse("notUpdated", id, "notFound", "")
+				}
+				if unknownEnding(patch.(map[string]any)["recipients"]) {
+					return refuse("notUpdated", id, "invalidPatch", "recipients")
 				}
 				f.lists[l].to, updated[id] = slices.Collect(maps.Keys(patch.(map[string]any)["recipients"].(map[string]any))), nil
 				continue
@@ -536,9 +558,8 @@ func TestStalwartClientPages(t *testing.T) {
 	}
 }
 
-// Stalwart answers at most 5,000 ids and 500 objects, and cannot be asked
-// for one domain's lists: no other domain's is handed on.
-func TestStalwartClientListsOfOneDomain(t *testing.T) {
+// Stalwart answers at most 5,000 ids and 500 objects.
+func TestStalwartClientLists(t *testing.T) {
 	ctx := context.Background()
 	p, f := stalwartFixture(t)
 	d, other := f.addDomain("fixture.test"), f.addDomain("other.test")
@@ -547,12 +568,13 @@ func TestStalwartClientListsOfOneDomain(t *testing.T) {
 		f.addList(other, "l"+strconv.Itoa(n), "info@fixture.test")
 	}
 	f.addList(d, "last", "c@else.test")
-	lists, err := p.Lists(ctx, d)
-	if err != nil || len(lists) != 2 {
-		t.Fatal(lists, err)
+	lists, err := p.Lists(ctx)
+	if err != nil || len(lists) != stalwartIDs+stalwartObjects+2 {
+		t.Fatal(len(lists), err)
 	}
+	lists = domainLists(lists, d)
 	slices.SortFunc(lists, func(a, b stalwartList) int { return strings.Compare(a.Name, b.Name) })
-	if lists[0].Name != "first" || !slices.Equal(lists[0].To, []string{"a@else.test", "b@else.test"}) || lists[1].Name != "last" {
+	if len(lists) != 2 || lists[0].Name != "first" || !slices.Equal(lists[0].To, []string{"a@else.test", "b@else.test"}) || lists[1].Name != "last" {
 		t.Fatal(lists)
 	}
 	if err = p.CreateList(ctx, d, "last", []string{"a@else.test"}); err != ErrForwarderTaken {
@@ -566,7 +588,7 @@ func TestStalwartClientListsOfOneDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.oldRole = true
-	if _, err = p.Lists(ctx, d); err != errStalwartForbidden || !errors.Is(err, ErrUnavailable) {
+	if _, err = p.Lists(ctx); err != errStalwartForbidden || !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
 	f.oldRole = false
@@ -577,9 +599,68 @@ func TestStalwartClientListsOfOneDomain(t *testing.T) {
 		"an id that is not": map[string]any{"ids": []string{"a/b"}, "list": []any{map[string]any{"id": "a/b", "domainId": d}}},
 	} {
 		f.hook = func(method string, _ map[string]any) (string, any, bool) { return method, result, true }
-		if _, err := p.Lists(ctx, d); err != ErrUnavailable {
+		if _, err := p.Lists(ctx); err != ErrUnavailable {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// Stalwart takes sixteen questions in one request.
+func TestStalwartClientFindsAddresses(t *testing.T) {
+	ctx := context.Background()
+	p, f := stalwartFixture(t)
+	want := map[string]foundAddress{"anna@else.test": {}, "bob@else.test": {}}
+	for n := range 2*stalwartCalls + 1 {
+		name := "d" + strconv.Itoa(n) + ".test"
+		id := f.addDomain(name)
+		f.add(fakeMailObject{name: "info", kind: "User", domain: id})
+		f.addList(id, "sales", "anna@else.test")
+		want["info@"+name], want["info+shop@"+name] = foundAddress{id, true}, foundAddress{id, true}
+		want["inf@"+name], want["sales@"+name] = foundAddress{id, false}, foundAddress{id, false}
+	}
+	got, err := p.Addresses(ctx, slices.Collect(maps.Keys(want)))
+	if err != nil || !maps.Equal(got, want) {
+		t.Fatal(got, err)
+	}
+	f.calls = nil
+	if got, err = p.Addresses(ctx, nil); err != nil || len(got) != 0 || len(f.calls) != 0 {
+		t.Fatal(got, err, f.calls)
+	}
+	// An answer that names another object proves nothing.
+	f.hook = func(method string, _ map[string]any) (string, any, bool) {
+		return method, map[string]any{"ids": []string{f.domainID("d1.test")}}, method == "x:Domain/query"
+	}
+	if got, err = p.Addresses(ctx, []string{"info@d2.test"}); err != nil || got["info@d2.test"] != (foundAddress{}) {
+		t.Fatal(got, err)
+	}
+}
+
+func TestStalwartClientNamesTheAddressItRefused(t *testing.T) {
+	ctx := context.Background()
+	p, f := stalwartFixture(t)
+	d := f.addDomain("fixture.test")
+	to := []string{"anna@else.test", "bob@else.con"}
+	refused := func(err error) {
+		t.Helper()
+		at := (*ForwardAddressError)(nil)
+		if !errors.As(err, &at) || at.Address != "bob@else.con" || !errors.Is(err, ErrForwardRefused) || !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "@") {
+			t.Fatal(err)
+		}
+	}
+	refused(p.CreateList(ctx, d, "sales", to))
+	l := f.addList(d, "sales", "anna@else.test")
+	refused(p.SetListRecipients(ctx, l.id, to))
+	if got := f.forwards(); got != "sales>anna@else.test" {
+		t.Fatal(got)
+	}
+	// The second question fails: the refusal stands without the address.
+	calls := 0
+	f.hook = func(method string, _ map[string]any) (string, any, bool) {
+		calls++
+		return "error", map[string]any{"type": "serverFail"}, calls == 2
+	}
+	if err := p.CreateList(ctx, d, "more", to); err != ErrForwardRefused {
+		t.Fatal(err)
 	}
 }
 

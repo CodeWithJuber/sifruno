@@ -1093,13 +1093,13 @@ func serveEmail(ctx context.Context, w http.ResponseWriter, r *http.Request, s *
 	case op == "/mailbox-quota":
 		out, err = emailRequest(ctx, w, r, id, s.setMailboxQuota, "expected_revision", "name", "quota_mb")
 	case op == "/mailbox-delete":
-		out, err = emailRequest(ctx, w, r, id, s.deleteMailbox, "expected_revision", "name")
+		out, err = emailRequest(ctx, w, r, id, s.deleteMailbox, "expected_revision", "expected_version", "name")
 	case op == "/forwarder-set":
-		out, err = emailRequest(ctx, w, r, id, s.setForwarder, "expected_revision", "name", "new", "to")
+		out, err = emailRequest(ctx, w, r, id, s.setForwarder, "expected_revision", "expected_version", "name", "new", "to")
 	case op == "/forwarder-delete":
-		out, err = emailRequest(ctx, w, r, id, s.deleteForwarder, "expected_revision", "name")
+		out, err = emailRequest(ctx, w, r, id, s.deleteForwarder, "expected_revision", "expected_version", "name")
 	case op == "/catch-all":
-		out, err = emailRequest(ctx, w, r, id, s.setCatchAll, "expected_revision", "name")
+		out, err = emailRequest(ctx, w, r, id, s.setCatchAll, "expected_revision", "expected_version", "name")
 	}
 	if err != nil {
 		writeError(w, err)
@@ -1140,8 +1140,16 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "forwarder_not_found", 404
 	case errors.Is(err, ErrForwarderLimit):
 		code, status = "forwarder_limit", 409
+	case errors.Is(err, ErrForwarderNamed):
+		code, status = "forwarder_named", 409
 	case errors.Is(err, ErrForwardTo):
 		code, status = "forward_to", 422
+	case errors.Is(err, ErrForwardToForwarder):
+		code, status = "forward_to_forwarder", 422
+	case errors.Is(err, ErrForwardRefused):
+		code, status = "forward_refused", 422
+	case errors.Is(err, ErrEmailStale):
+		code, status = "email_stale", 409
 	case errors.Is(err, ErrForwardersOff):
 		code, status = "forwarders_off", 409
 	case errors.Is(err, ErrMailboxLimit):
@@ -1193,10 +1201,15 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrDeleteStopped):
 		code, status = "delete_stopped", 503
 	}
+	var address string
+	if at := (*ForwardAddressError)(nil); errors.As(err, &at) {
+		address = at.Address
+	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
-		Error string `json:"error"`
-	}{code})
+		Error   string `json:"error"`
+		Address string `json:"address,omitempty"`
+	}{code, address})
 }
 func decodeBody(w http.ResponseWriter, r *http.Request, out any, inputKeys []string) error {
 	return decodeBodyWithin(w, r, out, inputKeys, MaxRequestBytes)

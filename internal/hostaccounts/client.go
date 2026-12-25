@@ -716,6 +716,7 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			Output    string `json:"output"`
 			Installed bool   `json:"wordpress_installed"`
 			Reason    string `json:"reason"`
+			Address   string `json:"address"`
 		}
 		if json.Unmarshal(b, &failure) != nil {
 			return ErrUnavailable
@@ -759,8 +760,16 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrForwarderNotFound
 		case "forwarder_limit":
 			return ErrForwarderLimit
+		case "forwarder_named":
+			return ErrForwarderNamed
 		case "forward_to":
-			return ErrForwardTo
+			return forwardAddressError(ErrForwardTo, failure.Address)
+		case "forward_to_forwarder":
+			return forwardAddressError(ErrForwardToForwarder, failure.Address)
+		case "forward_refused":
+			return forwardAddressError(ErrForwardRefused, failure.Address)
+		case "email_stale":
+			return ErrEmailStale
 		case "forwarders_off":
 			return ErrForwardersOff
 		case "mailbox_limit":

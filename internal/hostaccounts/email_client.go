@@ -2,6 +2,8 @@ package hostaccounts
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -53,22 +55,22 @@ func (c *client) SetMailboxQuota(ctx context.Context, id string, in MailboxQuota
 
 // DeleteMailbox removes a mailbox and its mail.
 func (c *client) DeleteMailbox(ctx context.Context, id string, in DeleteMailboxInput, actor string) (EmailDomain, error) {
-	return c.emailChange(ctx, id, "mailbox-delete", in, in.ExpectedRevision, validMailboxName(in.Name), actor)
+	return c.emailChange(ctx, id, "mailbox-delete", in, in.ExpectedRevision, validMailboxName(in.Name) && validEmailVersion(in.ExpectedVersion), actor)
 }
 
 // SetForwarder makes or changes a forwarder.
 func (c *client) SetForwarder(ctx context.Context, id string, in ForwarderInput, actor string) (EmailDomain, error) {
-	return c.emailChange(ctx, id, "forwarder-set", in, in.ExpectedRevision, validForwarder(in.Name, in.To), actor)
+	return c.emailChange(ctx, id, "forwarder-set", in, in.ExpectedRevision, validForwarder(in.Name, in.To) && validForwarderVersion(in), actor)
 }
 
 // DeleteForwarder removes a forwarder.
 func (c *client) DeleteForwarder(ctx context.Context, id string, in DeleteForwarderInput, actor string) (EmailDomain, error) {
-	return c.emailChange(ctx, id, "forwarder-delete", in, in.ExpectedRevision, validMailboxName(in.Name), actor)
+	return c.emailChange(ctx, id, "forwarder-delete", in, in.ExpectedRevision, validMailboxName(in.Name) && validEmailVersion(in.ExpectedVersion), actor)
 }
 
 // SetCatchAll names the catch-all mailbox, or turns the catch-all off.
 func (c *client) SetCatchAll(ctx context.Context, id string, in CatchAllInput, actor string) (EmailDomain, error) {
-	return c.emailChange(ctx, id, "catch-all", in, in.ExpectedRevision, in.Name == "" || validMailboxName(in.Name), actor)
+	return c.emailChange(ctx, id, "catch-all", in, in.ExpectedRevision, (in.Name == "" || validMailboxName(in.Name)) && validEmailVersion(in.ExpectedVersion), actor)
 }
 
 func (c *client) emailChange(ctx context.Context, id, op string, in any, revision uint64, valid bool, actor string) (EmailDomain, error) {
@@ -86,15 +88,24 @@ func (c *client) emailChange(ctx context.Context, id, op string, in any, revisio
 	return checkedEmail(out, id)
 }
 
+// forwardAddressError is the broker's refusal of a forwarder's address, with
+// the address when it named one.
+func forwardAddressError(refused error, address string) error {
+	if !validForwardAddress(address) {
+		return refused
+	}
+	return &ForwardAddressError{refused, address}
+}
+
 // checkedEmail refuses an answer the broker would not have given: a bad
 // domain or mail host, a mailbox, forwarder or record outside the bounds, a
 // journal row of another account.
 func checkedEmail(e EmailDomain, id string) (EmailDomain, error) {
 	if !validDomain(e.Domain) || e.Mailboxes == nil || e.Forwarders == nil || e.Records == nil || e.Recent == nil ||
 		len(e.Mailboxes) > maxMailboxes || len(e.Forwarders) > maxForwarders || e.CatchAll != "" && !validForwardAddress(e.CatchAll) ||
-		e.ForwardersOff && len(e.Forwarders) > 0 || len(e.Records) > maxEmailRecords || len(e.Recent) > recentEmailEvents ||
-		e.Hosted && (!e.Available || e.Unanswered || !validDomain(e.MailHost) || !validEmailAllowance(e.AllowanceMB)) ||
-		!e.Hosted && (len(e.Mailboxes) > 0 || len(e.Forwarders) > 0 || e.CatchAll != "" || e.ForwardersOff || len(e.Records) > 0 || e.AllowanceMB != 0) {
+		e.ForwardersOff && len(e.Forwarders)+len(e.Missing) > 0 || len(e.Missing) > maxMissing || len(e.Records) > maxEmailRecords || len(e.Recent) > recentEmailEvents ||
+		e.Hosted && (!e.Available || e.Unanswered || !validDomain(e.MailHost) || !validEmailAllowance(e.AllowanceMB) || !validEmailVersion(e.Version)) ||
+		!e.Hosted && (len(e.Mailboxes) > 0 || len(e.Forwarders) > 0 || e.CatchAll != "" || e.Version != "" || e.ForwardersOff || len(e.Records) > 0 || e.AllowanceMB != 0) {
 		return EmailDomain{}, ErrUnavailable
 	}
 	seen := map[string]bool{}
@@ -105,10 +116,15 @@ func checkedEmail(e EmailDomain, id string) (EmailDomain, error) {
 		seen[m.Name] = true
 	}
 	for _, f := range e.Forwarders {
-		if !validForwarder(f.Name, f.To) || seen[f.Name] {
+		if !validForwarder(f.Name, f.To) || seen[f.Name] || slices.ContainsFunc(f.Lost, func(address string) bool { return !slices.Contains(f.To, address) }) {
 			return EmailDomain{}, ErrUnavailable
 		}
 		seen[f.Name] = true
+	}
+	for _, address := range e.Missing {
+		if _, domain, _ := strings.Cut(address, "@"); !validForwardAddress(address) || domain != e.Domain {
+			return EmailDomain{}, ErrUnavailable
+		}
 	}
 	for _, set := range e.Records {
 		if _, ok := dnsAbsolute(set.Name, e.Domain); !ok || set.Type != "MX" && set.Type != "TXT" || len(set.Values) != 1 {

@@ -24,8 +24,13 @@ import (
 // whose mail goes to the addresses it names. Stalwart takes mail for one of
 // its own domains' addresses as delivered even when a forwarder leads it to
 // a mailbox that is not there, and sends nobody a word: so no forwarder is
-// saved with such an address, and deleting a mailbox takes its address out
-// of the website's forwarders first.
+// saved with such an address, deleting a mailbox takes its address out of
+// the website's forwarders first, and every read names the addresses that
+// were lost otherwise, by a change to another website's email.
+//
+// A forwarder never leads to a forwarder. Stalwart would follow a chain of
+// them and send one copy for each way through it, and refuse all mail of a
+// circle.
 
 const (
 	// maxMailboxes bounds one account's mailboxes.
@@ -45,6 +50,9 @@ const (
 	// one of them names.
 	maxForwarders = 50
 	maxForwardTo  = 10
+	// maxMissing bounds the addresses of a domain that are named by a
+	// forwarder and do not exist: any website's customer can name some.
+	maxMissing = 100
 	// maxEmailEvents bounds each account's journal; its oldest rows go first.
 	maxEmailEvents    = 50
 	recentEmailEvents = 10
@@ -69,10 +77,13 @@ type Mailbox struct {
 }
 
 // Forwarder passes the mail of an address without a mailbox on to other
-// addresses, whole and in lower case, sorted.
+// addresses, whole and in lower case, sorted. Lost are those of them whose
+// domain's email is on this server and that do not exist there: Stalwart
+// takes their mail and drops it.
 type Forwarder struct {
 	Name string   `json:"name"`
 	To   []string `json:"to"`
+	Lost []string `json:"lost,omitempty"`
 }
 
 // EmailDomain is an account's email. Available is false when this server
@@ -84,6 +95,13 @@ type Forwarder struct {
 // empty while that mail is refused. ForwardersOff says that the mail
 // server's setup is older than forwarders: the broker's key may not read
 // them until the installer has run again (ErrForwardersOff).
+// Missing are the domain's own addresses that a forwarder on this server
+// names and that do not exist, the first maxMissing by name, read while
+// email is off too: turning it on makes their mail this server's to lose.
+// Whose forwarder names one is not said.
+// Version stands for the mailboxes' names, the forwarders with their
+// addresses and the catch-all: a change made for what a page showed names
+// the page's (ErrEmailStale).
 // Unanswered says that Stalwart did not answer a read, and that Hosted is
 // false by the journal alone, as DNSZone's does.
 type EmailDomain struct {
@@ -99,7 +117,9 @@ type EmailDomain struct {
 	Recent      []EmailEvent   `json:"recent"`
 	Unanswered  bool           `json:"unanswered,omitempty"`
 
-	ForwardersOff bool `json:"forwarders_off,omitempty"`
+	ForwardersOff bool     `json:"forwarders_off,omitempty"`
+	Missing       []string `json:"missing,omitempty"`
+	Version       string   `json:"version,omitempty"`
 }
 
 // EmailEvent is one journal row. Action is "enabled", "disabled",
@@ -169,25 +189,29 @@ type MailboxQuotaInput struct {
 // DeleteMailboxInput removes a mailbox with every message in it. Its address
 // is first taken out of the website's forwarders, one left with no address
 // is deleted, and a catch-all that leads to it is turned off.
+// ExpectedVersion is the EmailDomain's that the person saw, here and below.
 type DeleteMailboxInput struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
+	ExpectedVersion  string `json:"expected_version"`
 	Name             string `json:"name"`
 }
 
 // ForwarderInput makes a forwarder, or with New false gives the one there
 // is other addresses: a new one never takes the place of another that was
-// made meanwhile. To is every address its mail goes to.
+// made meanwhile, so it has no ExpectedVersion. To is every address its mail
+// goes to.
 type ForwarderInput struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
+	ExpectedVersion  string   `json:"expected_version,omitempty"`
 	Name             string   `json:"name"`
 	New              bool     `json:"new"`
 	To               []string `json:"to"`
 }
 
-// DeleteForwarderInput removes a forwarder, and its address from the
-// website's other forwarders, as DeleteMailboxInput does a mailbox's.
+// DeleteForwarderInput removes a forwarder.
 type DeleteForwarderInput struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
+	ExpectedVersion  string `json:"expected_version"`
 	Name             string `json:"name"`
 }
 
@@ -195,6 +219,7 @@ type DeleteForwarderInput struct {
 // not exist; an empty name turns that off.
 type CatchAllInput struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
+	ExpectedVersion  string `json:"expected_version"`
 	Name             string `json:"name"`
 }
 
@@ -223,10 +248,38 @@ var ErrForwarderNotFound = fmt.Errorf("%w: no such forwarder", ErrNotFound)
 // ErrForwarderLimit refuses a forwarder past maxForwarders.
 var ErrForwarderLimit = fmt.Errorf("%w: the account has the most forwarders it may have", ErrConflict)
 
+// ErrForwarderNamed refuses a new forwarder whose address a forwarder on
+// this server passes mail on to. A mailbox may still have that name.
+var ErrForwarderNamed = fmt.Errorf("%w: another forwarder leads to the address", ErrConflict)
+
 // ErrForwardTo refuses a forwarder to an address of a domain hosted here
-// that is neither a mailbox nor a forwarder: its mail would be lost without
-// a word. It is an invalid input too: errors.Is(err, ErrInvalid) holds.
+// that does not exist: its mail would be lost without a word. Another
+// website's forwarder is refused so too, as if it did not exist, so that
+// nobody learns what that website's addresses are.
 var ErrForwardTo = fmt.Errorf("%w: an address hosted here does not exist", ErrInvalid)
+
+// ErrForwardToForwarder refuses a forwarder to one of the website's own.
+var ErrForwardToForwarder = fmt.Errorf("%w: the address is a forwarder", ErrInvalid)
+
+// ErrForwardRefused: Stalwart does not take an address as one, such as an
+// address whose ending (.con) is no domain's.
+var ErrForwardRefused = fmt.Errorf("%w: the mail server refused an address", ErrInvalid)
+
+// ForwardAddressError is ErrForwardTo, ErrForwardToForwarder or
+// ErrForwardRefused with the address it was for, as the caller gave it. The
+// address is not in the error's text, which may be logged.
+type ForwardAddressError struct {
+	Err     error
+	Address string
+}
+
+func (e *ForwardAddressError) Error() string { return e.Err.Error() }
+func (e *ForwardAddressError) Unwrap() error { return e.Err }
+
+// ErrEmailStale refuses a change made for mailboxes, forwarders or a
+// catch-all that have changed since (EmailDomain.Version). Nothing was
+// changed.
+var ErrEmailStale = fmt.Errorf("%w: the email changed since it was read", ErrConflict)
 
 // ErrForwardersOff: the mail server was set up by a release that had no
 // forwarders, and the broker's key may not manage them.
@@ -275,6 +328,17 @@ var forwardLocalPattern = regexp.MustCompile("^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\
 func validForwardAddress(address string) bool {
 	local, domain, ok := strings.Cut(address, "@")
 	return ok && len(address) <= 254 && len(local) <= 64 && forwardLocalPattern.MatchString(local) && validDomain(domain) && domain != emailPanelDomain
+}
+
+// emailVersionPattern is an EmailDomain's Version.
+var emailVersionPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func validEmailVersion(version string) bool { return emailVersionPattern.MatchString(version) }
+
+// validForwarderVersion: a change of a forwarder names the version it was
+// made for, and a new one does not.
+func validForwarderVersion(in ForwarderInput) bool {
+	return in.New && in.ExpectedVersion == "" || !in.New && validEmailVersion(in.ExpectedVersion)
 }
 
 // validForwarder checks a forwarder but for its domain: between one and

@@ -2105,10 +2105,16 @@ account's email as it is afterwards. `GET /v1/accounts/{id}/email` reads it.
 | `disable` | `domain`, the account's | allowed |
 | `mailbox-create` | `name`, `password`, `quota_mb` | refused |
 | `mailbox-password`, `mailbox-quota` | `name` and `password` or `quota_mb` | refused |
-| `mailbox-delete` | `name` | allowed |
-| `forwarder-set` | `name`, `new`, `to`: 1 to 10 whole addresses | refused |
-| `forwarder-delete` | `name` | allowed |
-| `catch-all` | `name`: a mailbox, or empty for off | off is allowed |
+| `mailbox-delete` | `expected_version`, `name` | allowed |
+| `forwarder-set` | `name`, `new`, `to`: 1 to 10 whole addresses; `expected_version` unless `new` | refused |
+| `forwarder-delete` | `expected_version`, `name` | allowed |
+| `catch-all` | `expected_version`, `name`: a mailbox, or empty for off | off is allowed |
+
+The account's revision does not move with its email, so a read answers a
+`version`: a digest of the mailboxes' names, the forwarders with their
+addresses, and the catch-all. A change made for what a page showed names it,
+and is refused (409 `email_stale`), with nothing changed, when another person
+was faster. Turning email off asks for the domain instead.
 
 A forwarder is a Stalwart `MailingList`; an account has at most 50. With
 `new` true a name that is taken is refused, `mailbox_taken` or
@@ -2122,20 +2128,38 @@ the broker does about it:
 - It takes mail for a forwarder whose address leads to a mailbox that does not
   exist, and drops it: the sender gets no error and no bounce, and the
   catch-all does not get it either. So `forwarder-set` refuses an address of
-  any domain hosted here that is neither a mailbox nor a forwarder
-  (`forward_to`), and `mailbox-delete` and `forwarder-delete` first take the
-  address out of the account's other forwarders, delete one left with no
-  address (its senders then get 550) and turn off a catch-all that leads
-  there. Each is a journal row of its own. A forwarder of another account
-  that names the deleted mailbox is not changed: its mail to that address is
-  lost.
+  any domain hosted here that does not exist (422 `forward_to`), and
+  `mailbox-delete` first takes the address out of the account's forwarders,
+  deletes one left with no address (its senders then get 550) and turns off a
+  catch-all that leads there. Each is a journal row of its own.
+- Another account's change can still leave a forwarder dead: its mailbox is
+  deleted, or email is turned on for a domain that a forwarder already names.
+  Every read says so. A forwarder's `lost` are its addresses on a domain hosted
+  here that do not exist there, and `missing` are the account's own addresses
+  that some forwarder on this server names and that do not exist, at most 100,
+  also while its email is off. `missing` does not say whose forwarder it is.
+- It follows a forwarder to a forwarder, sends one copy for each way through
+  them (50 of them turned one message into 451 copies), and refuses all mail
+  for a circle. So a forwarder never leads to one: `forwarder-set` refuses an
+  address that is a forwarder, one of the account's own as
+  `forward_to_forwarder` and another account's as `forward_to`, as if it did
+  not exist; and it refuses a new forwarder whose address any forwarder on this
+  server names (409 `forwarder_named`). A mailbox may have that name.
+- It knows which endings of domains exist, and refuses a list with an address
+  under another, such as `.con`, without saying which address. The broker then
+  asks about each one alone, for a list in a domain that does not exist, so
+  that none is made, and names it (422 `forward_refused`). These three 422
+  answers have the `address`.
 - It keeps the outside sender as the envelope sender, does not sign the copy
   and asks the next server for no notice: when that server refuses the copy,
   nobody is told.
-- Forwarders that lead to each other deliver to every address once and do not
-  go round.
-- It cannot be asked for the lists of one domain, so a read goes over the ids
-  of all lists on the server (0.35 s for 6,000 of them).
+- It cannot be asked for the lists of one domain or those that name an address,
+  so a read goes over all lists on the server: 0.3 s for 6,000 of them, and
+  0.4 s for an account whose forwarders name 500 different domains.
+
+A loop through an outside address that sends the mail back is not seen here;
+the mail server's limits bound it. Lists made by hand in Stalwart count as
+forwarders above, but an alias made by hand does not count as an address.
 
 A server set up by a release without forwarders gives the broker's key no
 right to them. The read then has `forwarders_off`, `forwarder-set` and

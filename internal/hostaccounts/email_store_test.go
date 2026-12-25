@@ -49,6 +49,19 @@ func createBox(t *testing.T, s *store, a Account, name string, mb uint32) {
 	}
 }
 
+// anyVersion has the form of an EmailDomain's Version, and is no one's.
+var anyVersion = strings.Repeat("0", 32)
+
+// seen is the version a page that is read now shows.
+func seen(t *testing.T, s *store, a Account) string {
+	t.Helper()
+	e, err := s.email(context.Background(), a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.Version
+}
+
 // emailActionsOf are the journal's actions, oldest first, with the mailbox.
 func emailActionsOf(t *testing.T, s *store, id string) []string {
 	t.Helper()
@@ -106,11 +119,11 @@ func TestEmailThroughTheRoutes(t *testing.T) {
 	refused(ErrEmailAllowance, got, err)
 	got, err = c.SetEmailAllowance(ctx, a.ID, EmailAllowanceInput{a.Revision, 199}, "test operator")
 	refused(ErrEmailAllowance, got, err)
-	got, err = c.DeleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, "nobody"}, "test operator")
+	got, err = c.DeleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, seen(t, s, a), "nobody"}, "test operator")
 	refused(ErrMailboxNotFound, got, err)
 	got, err = c.DisableEmail(ctx, a.ID, DisableEmailInput{a.Revision, "other.test"}, "test operator")
 	refused(ErrInvalid, got, err)
-	got, err = c.DeleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision + 1, "info"}, "test operator")
+	got, err = c.DeleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision + 1, seen(t, s, a), "info"}, "test operator")
 	refused(ErrConflict, got, err)
 	got, err = c.EnableEmail(ctx, a.ID, EnableEmailInput{a.Revision, 200}, "test operator")
 	refused(ErrEmailDomainTaken, got, err)
@@ -125,7 +138,7 @@ func TestEmailThroughTheRoutes(t *testing.T) {
 	if e, err = c.SetEmailAllowance(ctx, a.ID, EmailAllowanceInput{a.Revision, 160}, "test operator"); err != nil || e.AllowanceMB != 160 {
 		t.Fatal(e, err)
 	}
-	if e, err = c.DeleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, "sales"}, "test operator"); err != nil || len(e.Mailboxes) != 1 {
+	if e, err = c.DeleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, seen(t, s, a), "sales"}, "test operator"); err != nil || len(e.Mailboxes) != 1 {
 		t.Fatal(e, err)
 	}
 	e, err = c.DisableEmail(ctx, a.ID, DisableEmailInput{a.Revision, a.Domain}, "test operator")
@@ -160,7 +173,8 @@ func TestEmailRoutesTakeOnlyTheirForm(t *testing.T) {
 		"a bad id":              {"POST", "/v1/accounts/nope/email/enable", `{"input":{"expected_revision":1,"allowance_mb":100},"actor":"x"}`},
 		"a read by POST":        {"POST", base, `{}`},
 		"a change by GET":       {"GET", base + "/enable", ""},
-		"no revision":           {"POST", base + "/mailbox-delete", `{"input":{"name":"info"},"actor":"x"}`},
+		"no revision":           {"POST", base + "/mailbox-delete", `{"input":{"expected_version":"` + anyVersion + `","name":"info"},"actor":"x"}`},
+		"no version":            {"POST", base + "/mailbox-delete", `{"input":{"expected_revision":1,"name":"info"},"actor":"x"}`},
 		"a small allowance":     {"POST", base + "/enable", `{"input":{"expected_revision":1,"allowance_mb":1},"actor":"x"}`},
 		"a plus in a name":      {"POST", base + "/mailbox-create", `{"input":{"expected_revision":1,"name":"a+b","password":"Correct-horse-77-staple","quota_mb":50},"actor":"x"}`},
 		// Stalwart would store these as they are, as another password's hash.
@@ -233,7 +247,7 @@ func TestEmailEnableRefusals(t *testing.T) {
 	if _, err = s.disableEmail(ctx, a.ID, DisableEmailInput{a.Revision, emailPanelDomain}, "test operator"); err != ErrEmailNotHosted {
 		t.Fatal(err)
 	}
-	if _, err = s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, "sifruno-broker"}, "test operator"); err != ErrEmailNotHosted || len(f.accounts) != 1 {
+	if _, err = s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, anyVersion, "sifruno-broker"}, "test operator"); err != ErrEmailNotHosted || len(f.accounts) != 1 {
 		t.Fatal(err)
 	}
 }
@@ -267,7 +281,7 @@ func TestEmailOfASuspendedAccount(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, "sales"}, "test operator"); err != nil {
+	if _, err := s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, seen(t, s, a), "sales"}, "test operator"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.disableEmail(ctx, a.ID, DisableEmailInput{a.Revision, a.Domain}, "test operator"); err != nil {
@@ -288,7 +302,7 @@ func TestEmailJournalsBeforeStalwartAndAfterAFailure(t *testing.T) {
 		during = emailActionsOf(t, s, a.ID)
 		return method, map[string]any{"notDestroyed": map[string]any{f.named("info").id: map[string]any{"type": "forbidden", "description": "a text of Stalwart's own"}}}, true
 	}
-	_, err := s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, "info"}, "test operator")
+	_, err := s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, seen(t, s, a), "info"}, "test operator")
 	if err != ErrUnavailable {
 		t.Fatal(err)
 	}
@@ -343,7 +357,7 @@ func TestEmailAccountsThePanelDidNotMake(t *testing.T) {
 	if _, err = checkedEmail(e, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, "unlimited"}, "test operator"); err != ErrMailboxNotFound {
+	if _, err = s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, seen(t, s, a), "unlimited"}, "test operator"); err != ErrMailboxNotFound {
 		t.Fatal(err)
 	}
 	if _, err = s.createMailbox(ctx, a.ID, CreateMailboxInput{a.Revision, "team", testMailPassword, 50}, "test operator"); err != ErrMailboxTaken {

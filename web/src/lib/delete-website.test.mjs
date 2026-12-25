@@ -35,6 +35,7 @@ test("the lists with everything known: other domains, a customer, backups set up
     "The database made with the website, or the databases copied in when it was moved here, with their database users",
     "Its 2 other domains and 1 redirect",
     "Its certificate, cron jobs and SSH keys for SFTP access",
+    "Its access and error logs on this server, which hold its visitors' requests",
     "The reason it is suspended",
     "Its cPanel backup file, if one is waiting to be downloaded",
   ]);

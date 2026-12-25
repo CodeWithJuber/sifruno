@@ -15,7 +15,8 @@ import { formatBytes, formatRelative } from "./format";
 // - internal/hostaccounts store.go delete and native_linux.go Delete: the
 //   site leaves the web server's configuration (with its other domains and
 //   redirects), the home moves to the trash and is emptied, and the
-//   certificate, SSH keys and crontab are removed (removeAccountFiles).
+//   certificate, SSH keys and crontab are removed (removeAccountFiles), and
+//   then the site's logs (store.go removeSiteFiles).
 // - internal/api/websites.go delete-website: the website leaves every
 //   customer login's list (forgetWebsite) and its suspension's reason is
 //   removed (forgetSuspension). The login itself stays.
@@ -69,6 +70,7 @@ export function deleteLists(site: DeleteSite, known: DeleteKnown): DeleteLists {
     "The database made with the website, or the databases copied in when it was moved here, with their database users",
     ...(others || redirects ? [`Its ${[others ? plural(others, "other domain", "other domains") : "", redirects ? plural(redirects, "redirect", "redirects") : ""].filter(Boolean).join(" and ")}`] : []),
     "Its certificate, cron jobs and SSH keys for SFTP access",
+    "Its access and error logs on this server, which hold its visitors' requests",
     ...(site.state === "suspended" ? ["The reason it is suspended"] : []),
     "Its cPanel backup file, if one is waiting to be downloaded",
   ];

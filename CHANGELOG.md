@@ -186,6 +186,49 @@
   `--fetch-server-copy` bring a copy back, and docs/installation.md has the
   steps ("Rebuild on a new server"). (Needs human review: root broker,
   credentials.)
+- `install.sh --email --mail-host NAME` sets up the Stalwart 1.3.2 mail
+  server as a service of its own, as its own user (#158): ports 25, 465, 587
+  and 993 over IPv4, its management port on `127.0.0.1:18054` only for a
+  caller with the broker's client certificate and API key, a spam filter
+  whose rules come with the pinned download, at most 300 messages an hour
+  from one domain, and a copy of the mail every night, of which two stay. It
+  stops before changing anything when another program holds a mail port, when
+  there is a Stalwart that Sifruno did not set up, and with too little
+  memory. An update to a newer Stalwart keeps the older program and a copy
+  of the mail, and puts both back when the newer one does not work. Email is
+  opt-in: install-options records `email=yes` and `mail_host`, so an update
+  from the panel keeps it, and adds nothing to a server installed without
+  it. (Needs human review: root installer, credentials.)
+- Email hosting for a website's own domain, on a server installed with
+  `--email` (#158). An admin turns email on or off for a website and sets
+  how much room its mailboxes may take together; the admin or the website's
+  customer makes mailboxes, gives them a new password or another size, and
+  deletes them. The Email page shows the settings for a mail program and
+  the MX, SPF, DKIM and DMARC records, and says how the zone on this server
+  stands to them. "Write these records" shows what each one replaces and
+  then writes them there, the MX record last: an SPF record already there
+  keeps its other senders, a DMARC record there stays, and two SPF records,
+  one that already asks for ten DNS lookups, or a CNAME at the name are left
+  alone with the reason. New routes: GET
+  `/api/v1/websites/sites/{account_id}/email` and eight POSTs under it. An
+  API token may use none of them, and a mailbox's password is in no answer,
+  log line or activity entry. A mailbox password may not begin with `$` or
+  `{`, which the mail server would take for another password's stored hash.
+- The broker's email operations (#158), over Stalwart's management port on
+  `127.0.0.1:18054` with a client certificate and an API key of its own. It
+  changes only the account's own domain and journals each change before it
+  asks for it. Suspending an account stops its mailboxes signing in and
+  sending while mail keeps arriving, and resuming opens them again. When
+  the mail server is stopped at that moment, the website's change stands,
+  its answer says that the mailboxes do not follow yet (the new
+  `mailboxes_pending`, which the panel shows as a warning), and the broker
+  tries again every minute, also after a restart of its own, until they
+  do. (Needs human review: root broker, credentials.)
+- The panel gets the mail host's certificate from Let's Encrypt and renews
+  it, as it does for its own name, and the broker gives it to the mail
+  server, which reads it without a restart (#158). A certificate for another
+  name, or one that its key does not fit, is refused. (Needs human review:
+  root broker, credentials.)
 
 ### Changed
 
@@ -206,6 +249,15 @@
 - The Files menu opens the only website there is. The steps of a new or moved
   website say HTTPS, cron jobs and move key, and the Customers page says what
   it is for.
+- An account cannot be deleted while its email is hosted, or while the mail
+  server does not say whether it is (#158). Nothing is removed; turning
+  email off first lets the delete go ahead. New broker error codes:
+  `email_hosted` (409) and `email_unchecked` (503).
+- The mail server's own name is kept for this server as the panel's is
+  (#158): no website may take it as a domain, and in a zone hosted here its
+  address record cannot be changed away from this server.
+- The DNS help, a move's cutover step and a website's download say when this
+  server takes a domain's email, now that it can.
 
 ### Fixed
 

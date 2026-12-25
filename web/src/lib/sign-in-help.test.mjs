@@ -8,7 +8,10 @@ test("the sign-in form says how to get back in, without saying whether a usernam
   const gate = readFileSync(new URL("../shell/AuthGate.tsx", import.meta.url), "utf8");
   const line = /<p [^>]*data-testid="sign-in-lost">(.*)<\/p>/.exec(gate)?.[1] ?? "";
   assert.ok(line.startsWith("Lost your password or phone? Ask your host for a new setup link."));
-  assert.match(line, /an admin login cannot be reset yet/);
-  // The only thing that changes the words is where the browser is.
-  assert.deepEqual(line.match(/\{[^}]*\}/g), ['{onThisServer() ? ", but the server\'s access key still signs you in" : ""}']);
+  // An admin reads both ways back, wherever the browser is.
+  assert.match(line, /its access key signs you in on the server itself/);
+  assert.match(line, /the installation guide says how to set up the admin again/);
+  assert.doesNotMatch(line, /\{/);
+  const guide = readFileSync(new URL("../../../docs/installation.md", import.meta.url), "utf8");
+  assert.match(guide, /To set up the admin again/);
 });

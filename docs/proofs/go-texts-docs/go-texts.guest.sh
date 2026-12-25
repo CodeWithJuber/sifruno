@@ -141,7 +141,7 @@ check "Done takes it off the list" test "$(stale_count)" = 0
   done
   echo "  GET backups/export -> $code"; show
   check "the export failed" grep -q '"state":"failed"' "$WORK/answer.json"
-  [ "$PHASE" = before ] || check "the export names the view and trigger in words and says what to do" grep -q 'has views and triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported yet. If the website does not use them, remove them, then export again.' "$WORK/answer.json"
+  [ "$PHASE" = before ] || check "the export names the view and trigger in words and says what to do" grep -q 'has views and triggers, which run as a named MariaDB user. The export carries tables and their rows only, so this database cannot be exported yet. If the website does not use them, remove them, then export again.' "$WORK/answer.json"
 }
 
 echo

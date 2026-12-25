@@ -240,7 +240,7 @@ The installer warns when the first two are not in place, and goes on. It refuses
 
 **What leaves the server.** For each incoming message the spam filter asks public block lists on the internet about the sender's address and the links in it. The filter's rules come with the release's pinned download and change with a Sifruno update, not by themselves; four lists that Stalwart would fetch from other sites are off. Reports about DMARC, TLS, SPF and DKIM are not sent.
 
-**Limits.** Each hosted domain sends at most 300 messages an hour; the ones above it wait and go out later. An address that keeps failing to sign in, or scans the ports, is shut out for an hour or a day, never for good.
+**Limits.** Each hosted domain sends at most 300 messages an hour; the ones above it wait and go out later. Mail for a full mailbox is taken in and waits for up to three days: it is delivered once there is room, and after that its sender gets a notice. An address that keeps failing to sign in, or scans the ports, is shut out for an hour or a day, never for good.
 
 **Copies.** Every night at 03:00, server time, Stalwart copies its data to `/var/lib/stalwart-backups` while it runs. The newest copy and the one before it stay. No copy is made when the disk has less room than the mail needs plus 1 GiB; `systemctl status sifruno-mail-backups` says so. They are on the same server: keep one somewhere else as well. Website backups do not hold mail.
 

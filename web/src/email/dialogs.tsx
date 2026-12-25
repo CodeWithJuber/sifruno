@@ -88,7 +88,7 @@ export function SizeDialog({ email, mailbox, busy, problem, onClose, onSave }: C
     setError(undefined); onSave(checked.mb);
   };
   return <Shell title={<>Size of <bdi translate="no">{address(mailbox.name, email.domain)}</bdi></>}
-    description={`It holds ${sizeOf(mailbox.used_bytes / (1024 * 1024))} now. A size below that is allowed: the mailbox then takes no new mail.`}
+    description={`It holds ${sizeOf(mailbox.used_bytes / (1024 * 1024))} now. A size below that is allowed: new mail then waits, for up to three days, until there is room, and after that its sender gets a notice.`}
     busy={busy} problem={problem} onClose={onClose} onSubmit={submit} confirm="Change size" busyLabel="Changing…" testId="size-dialog">
     <SizeField id="mailbox-size" label="Size" value={size.value} unit={size.unit} onChange={(value, unit) => setSize({ value, unit })} error={error} />
   </Shell>;

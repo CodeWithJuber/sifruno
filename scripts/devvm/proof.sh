@@ -207,7 +207,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 loopback only, the broker makes a zone and changes its
                 records, and dig reads each one back; what the broker refuses
                 changes nothing; a website's user can read neither the API,
-                its statistics pages nor a whole zone; an account is not
+                its statistics pages nor a whole zone; a customer's change
+                keeps off the records the host needs; the zone's name servers
+                are put right without touching the rest; an account is not
                 deleted while its zone is hosted or PowerDNS is stopped; and
                 no SELinux denial is logged.
   update-rollback

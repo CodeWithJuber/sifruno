@@ -23,8 +23,11 @@ A_USER="dna${RUNID}"
 B_USER="dnb${RUNID}"
 A_DOMAIN="${A_USER}.proof.test"
 B_DOMAIN="shop.${A_DOMAIN}"
-NS1="ns1.${RUNID}.proof.test"
+NS1="ns1.${A_DOMAIN}"
 NS2="ns2.${RUNID}.proof.test"
+NEW1="ns3.${A_DOMAIN}"
+NEW2="ns4.${RUNID}.proof.test"
+PANEL="panel.${A_DOMAIN}"
 ADDRESS=203.0.113.10
 fails=0
 
@@ -68,7 +71,7 @@ installer() { # the installer's DNS steps, as main runs them with --dns
 
 echo "# DNS hosting with PowerDNS"
 echo "# $(date -u +%FT%TZ)  $(cat /etc/almalinux-release)  kernel $(uname -r)  SELinux $(getenforce)"
-echo "# account A $A_USER ($A_DOMAIN), account B $B_USER ($B_DOMAIN), name servers $NS1 and $NS2, address $ADDRESS"
+echo "# account A $A_USER ($A_DOMAIN), account B $B_USER ($B_DOMAIN), name servers $NS1 and $NS2, panel $PANEL, address $ADDRESS"
 
 echo
 echo "## 1. The installer's --dns steps"
@@ -109,15 +112,17 @@ b_rev="$(revision <<<"$b")"
 check "before a zone is made the server refuses the name (REFUSED)" test "$(status "$A_DOMAIN" SOA)" = REFUSED
 refused "a zone around another account's website is refused" "taken" dns-enable --id "$a_id" --revision "$a_rev" --ns "$NS1" --ns "$NS2" --address "$ADDRESS"
 drive delete --id "$b_id" --revision "$b_rev" --reason 'DNS proof, B out of the way' >/dev/null || fail "broker deletes account B"
-zone="$(drive dns-enable --id "$a_id" --revision "$a_rev" --ns "$NS1" --ns "$NS2" --address "$ADDRESS")" || fail "the broker makes A's zone"
+refused "a panel name outside the zone is refused" "invalid" dns-enable --id "$a_id" --revision "$a_rev" --ns "$NS1" --ns "$NS2" --address "$ADDRESS" --panel-host panel.example.net
+zone="$(drive dns-enable --id "$a_id" --revision "$a_rev" --ns "$NS1" --ns "$NS2" --address "$ADDRESS" --panel-host "$PANEL")" || fail "the broker makes A's zone"
 serial="$(field '["serial"]' <<<"$zone")"
 echo "  zone serial $serial; dig answers:"
-for query in "$A_DOMAIN SOA" "$A_DOMAIN NS" "$A_DOMAIN A" "www.$A_DOMAIN A"; do
+for query in "$A_DOMAIN SOA" "$A_DOMAIN NS" "$A_DOMAIN A" "www.$A_DOMAIN A" "$NS1 A" "$PANEL A"; do
   # shellcheck disable=SC2086 # a name and a type
   ask +noall +answer $query | sed '/^$/d; s/^/    /'
 done
 check "the two name servers are the ones given" test "$(short "$A_DOMAIN" NS)" = "$NS1. $NS2."
 check "the domain and www point at this server's address" test "$(short "$A_DOMAIN" A) $(short "www.$A_DOMAIN" A)" = "$ADDRESS $ADDRESS"
+check "so do the name server and the panel's name inside the zone" test "$(short "$NS1" A) $(short "$PANEL" A)" = "$ADDRESS $ADDRESS"
 check "the answer is authoritative" bash -c "dig +norecurse @127.0.0.1 $A_DOMAIN A | grep -qE '^;; flags: qr aa'"
 check "over TCP too" test "$(short +tcp "$A_DOMAIN" A)" = "$ADDRESS"
 check "a name that is not there is NXDOMAIN" test "$(status "nothing.$A_DOMAIN" A)" = NXDOMAIN
@@ -165,10 +170,69 @@ refused "a CNAME beside other records" "CNAME" dns-set --id "$a_id" --revision "
 refused "the SOA record" "invalid" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" --name @ --type SOA --ttl 300 --value "x y 1 1 1 1 1"
 refused "the zone's name servers" "invalid" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" --name @ --type NS --ttl 300 --value "ns.example.net"
 refused "a name outside the zone" "invalid" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" --name "www.example.net." --type A --ttl 300 --value 198.51.100.1
+big="$(head -c 4000 /dev/zero | tr '\0' x)"
+refused "a record set larger than one DNS answer should carry" "larger than one DNS answer" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" --name big --type TXT --ttl 300 --value "1$big" --value "2$big" --value "3$big" --value "4$big" --value "5$big"
 check "the zone is unchanged after all of these" test "$(short "$A_DOMAIN" SOA | awk '{print $3}')" = "$serial"
 
 echo
-echo "## 5. A website's own processes on loopback"
+echo "## 5. What a customer may change, and what the host keeps"
+# As the panel sends a customer's change: with the server's own names and
+# address, which come from the panel's options and never from the request.
+as_customer=(--customer --panel-host "$PANEL" --ns "$NS1" --address "$ADDRESS")
+# customer NAME TYPE VALUES...: a customer's change is made; serial moves on.
+customer() {
+  local out name="$1" type="$2" args=() v
+  shift 2
+  for v in "$@"; do args+=(--value "$v"); done
+  out="$(drive dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" "${as_customer[@]}" --name "$name" --type "$type" --ttl 300 ${args[@]+"${args[@]}"})" || { fail "a customer sets $name $type"; return 1; }
+  serial="$(field '["serial"]' <<<"$out")"
+}
+# kept WHAT NAME TYPE VALUES...: the same, and the host keeps the record.
+kept() {
+  local what="$1" name="$2" type="$3" args=() v
+  shift 3
+  for v in "$@"; do args+=(--value "$v"); done
+  refused "$what" "the host keeps this record" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" "${as_customer[@]}" --name "$name" --type "$type" --ttl 300 ${args[@]+"${args[@]}"}
+}
+customer shop A 198.51.100.20
+customer _dmarc TXT 'v=DMARC1; p=none'
+check "a customer adds its own address and text records" test "$(short "shop.$A_DOMAIN" A) $(short "_dmarc.$A_DOMAIN" TXT | tr -d '"\\')" = "198.51.100.20 v=DMARC1; p=none"
+before="$serial"
+kept "the domain's address" @ A 198.51.100.66
+kept "www as a CNAME" www CNAME elsewhere.example.net
+kept "the name server's address" ns1 A 198.51.100.66
+kept "the panel's address" panel A 198.51.100.66
+kept "a certificate challenge under the panel's name" _acme-challenge.panel TXT stolen
+kept "removing the panel's address" panel A
+refused "the panel's names without a customer's change" "invalid" dns-set --id "$a_id" --revision "$a_rev" --serial "$serial" --panel-host "$PANEL" --name late --type A --ttl 300 --value 198.51.100.1
+check "none of these changed the zone" test "$(short "$A_DOMAIN" SOA | awk '{print $3}')" = "$before"
+echo "  the admin points the panel's name at another one with a CNAME:"
+setting panel A 0
+setting server A 300 "$ADDRESS"
+setting panel CNAME 300 "server.$A_DOMAIN"
+kept "the address the panel's CNAME leads to" server A 198.51.100.66
+echo "  the admin removes www, for which the wildcard then stands in:"
+setting www A 0
+check "www answers from the wildcard" test "$(short "www.$A_DOMAIN" A)" = 198.51.100.9
+kept "a wildcard that answers for www" '*' A 198.51.100.66
+kept "www anywhere but here" www A 198.51.100.66
+customer www A "$ADDRESS"
+check "a customer gives www this server's address, the only one it may" test "$(short "www.$A_DOMAIN" A)" = "$ADDRESS"
+
+echo
+echo "## 6. The zone's name servers, put right"
+text_before="$(short "$A_DOMAIN" MX) $(short "$A_DOMAIN" TXT)"
+repaired="$(drive dns-nameservers --id "$a_id" --revision "$a_rev" --serial "$serial" --ns "$NEW1" --ns "$NEW2" --address "$ADDRESS")" || fail "the broker changes the name servers"
+serial="$(field '["serial"]' <<<"$repaired")"
+check "the zone names the two new ones" test "$(short "$A_DOMAIN" NS)" = "$NEW1. $NEW2."
+check "its SOA too" test "$(short "$A_DOMAIN" SOA | awk '{print $1}')" = "$NEW1."
+check "the new one inside the zone has this server's address" test "$(short "$NEW1" A)" = "$ADDRESS"
+check "mail and text records are as they were" test "$(short "$A_DOMAIN" MX) $(short "$A_DOMAIN" TXT)" = "$text_before"
+again="$(drive dns-nameservers --id "$a_id" --revision "$a_rev" --serial "$serial" --ns "$NEW1" --ns "$NEW2" --address "$ADDRESS")" || fail "the same change again is accepted"
+check "the same change again changes and journals nothing" test "$(field '["serial"]' <<<"$again") $(field '["recent"]' <<<"$again")" = "$serial $(field '["recent"]' <<<"$repaired")"
+
+echo
+echo "## 7. A website's own processes on loopback"
 check "the site's user cannot read the key" bash -c "! setpriv --reuid=$(id -u "$A_USER") --regid=$(id -u "$A_USER") --clear-groups -- cat $KEY"
 for path in /api/v1/servers/localhost/zones / /metrics; do
   code="$(as_user "$A_USER" curl -s -o /dev/null -w '%{http_code}' "$API$path")"
@@ -180,7 +244,7 @@ grep -iE 'failed|refused' <<<"$axfr" | head -2 | sed 's/^/  /'
 check "it cannot copy a whole zone" bash -c "! grep -qE 'IN[[:space:]]+(SOA|MX|TXT)' <<<\"\$0\"" "$axfr"
 
 echo
-echo "## 6. Deleting, PowerDNS stopped, and a restart"
+echo "## 8. Deleting, PowerDNS stopped, and a restart"
 refused "deleting the account while its zone is hosted" "still hosted" delete --id "$a_id" --revision "$a_rev" --reason 'DNS proof'
 systemctl stop pdns
 refused "reading the zone while PowerDNS is stopped" "unavailable" dns-show --id "$a_id"
@@ -193,11 +257,16 @@ check "the broker reads them back the same" test "$(python3 -c "import json,sys;
 echo "  journal: $(python3 -c "import json,sys; print(', '.join(e['action'] for e in json.load(sys.stdin)['recent']))" <<<"$shown")"
 drive dns-disable --id "$a_id" --revision "$a_rev" --serial "$serial" >/dev/null || fail "the broker removes the zone"
 check "after hosting is turned off the server refuses the name" test "$(status "$A_DOMAIN" A)" = REFUSED
+systemctl stop pdns
+unanswered="$(drive dns-show --id "$a_id")"
+check "with PowerDNS stopped, an account without a zone is said to have none" test "$(field '["hosted"]' <<<"$unanswered") $(field '["unanswered"]' <<<"$unanswered")" = "False True"
+systemctl start pdns
+for _ in $(seq 1 30); do [ -n "$(ss -Hlnt 'sport = :18053')" ] && break; sleep 1; done
 check "and the account can be deleted" drive delete --id "$a_id" --revision "$a_rev" --reason 'DNS proof done'
 check "its user is gone" bash -c "! id $A_USER"
 
 echo
-echo "## 7. SELinux"
+echo "## 9. SELinux"
 # LMDB asks what kind of filesystem its file is on (fstatfs), which EL9's
 # policy does not let pdns_t do; LMDB carries on without the answer.
 # shellcheck disable=SC2086 # a date and a time

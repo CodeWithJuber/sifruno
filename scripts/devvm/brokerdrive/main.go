@@ -33,7 +33,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-disable [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-nameservers|dns-disable [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -75,13 +75,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	processes := command.Int("processes", 0, "Process limit of the account; with --memory-mib and --cpu-percent, or none to keep the limits (plan)")
 	memoryMiB := command.Int("memory-mib", 0, "Memory limit of the account in MiB (plan)")
 	cpuPercent := command.Int("cpu-percent", 0, "CPU limit of the account, 100 is one CPU (plan)")
-	serial := command.Uint("serial", 0, "The zone serial the change was made against (dns-set, dns-disable)")
+	serial := command.Uint("serial", 0, "The zone serial the change was made against (dns-set, dns-nameservers, dns-disable)")
 	recordName := command.String("name", "", "Record name inside the zone, @ for the domain itself (dns-set)")
 	recordType := command.String("type", "", "Record type (dns-set)")
 	recordTTL := command.Uint("ttl", 0, "Record TTL in seconds, 0 for the default (dns-set)")
-	address := command.String("address", "", "Public IPv4 address the zone points at (dns-enable)")
-	var nameservers, values multiFlag
-	command.Var(&nameservers, "ns", "Name server of the zone (dns-enable); give two")
+	address := command.String("address", "", "The server's public IPv4 address (dns-enable, dns-nameservers, dns-set with --customer)")
+	customer := command.Bool("customer", false, "The change is a customer's, which keeps to what the host does not keep (dns-set)")
+	var nameservers, panelHosts, values multiFlag
+	command.Var(&nameservers, "ns", "Name server of the server (dns-enable, dns-nameservers, dns-set with --customer); give two")
+	command.Var(&panelHosts, "panel-host", "The panel's own name inside the zone (dns-enable, dns-set with --customer); repeat for several")
 	command.Var(&values, "value", "Record value (dns-set); repeat for several, omit all to remove the set")
 	ioMiB := command.Int("io-mib", 0, "Disk limit in MiB a second, for reads and for writes; 0 keeps it (plan)")
 	iops := command.Int("iops", 0, "Disk limit in operations a second, for reads and for writes; 0 keeps it (plan)")
@@ -190,7 +192,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		case "usage-all":
 			result, err = tools.UsageAll(ctx)
 		}
-	case "dns-show", "dns-enable", "dns-set", "dns-disable":
+	case "dns-show", "dns-enable", "dns-set", "dns-nameservers", "dns-disable":
 		zones, ok := service.(hostaccounts.DNSService)
 		if !ok {
 			fmt.Fprintln(stderr, "this client has no DNS surface")
@@ -204,9 +206,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		case "dns-show":
 			result, err = zones.DNSZone(ctx, *id)
 		case "dns-enable":
-			result, err = zones.EnableDNS(ctx, *id, hostaccounts.EnableDNSInput{ExpectedRevision: *revision, Nameservers: nameservers, Address: *address}, *actor)
+			result, err = zones.EnableDNS(ctx, *id, hostaccounts.EnableDNSInput{ExpectedRevision: *revision, Nameservers: nameservers, Address: *address, PanelHosts: panelHosts}, *actor)
 		case "dns-set":
-			result, err = zones.SetDNSRecords(ctx, *id, hostaccounts.DNSRecordsInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial), Name: *recordName, Type: *recordType, TTL: uint32(*recordTTL), Values: values}, *actor)
+			result, err = zones.SetDNSRecords(ctx, *id, hostaccounts.DNSRecordsInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial), Name: *recordName, Type: *recordType, TTL: uint32(*recordTTL), Values: values,
+				Customer: *customer, PanelHosts: panelHosts, Nameservers: nameservers, Address: *address}, *actor)
+		case "dns-nameservers":
+			result, err = zones.SetDNSNameservers(ctx, *id, hostaccounts.DNSNameserversInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial), Nameservers: nameservers, Address: *address}, *actor)
 		case "dns-disable":
 			result, err = zones.DisableDNS(ctx, *id, hostaccounts.DisableDNSInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial)}, *actor)
 		}

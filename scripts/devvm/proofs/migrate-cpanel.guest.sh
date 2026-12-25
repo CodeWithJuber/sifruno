@@ -202,6 +202,10 @@ check "the stand-in's base image is the pinned digest" test "$(podman image insp
 # the audit record ("linux_audit_write_entry failed"), and Podman's default
 # capabilities leave it out, so without it every key is refused.
 podman run -d --name "$CTR" --cap-add AUDIT_WRITE --hostname cpanel-standin "$IMAGE" sleep infinity >/dev/null
+# Certificates an admin added to this server's trust store (a proxy that
+# signs with its own CA) go to the stand-in too, or its dnf reaches nothing.
+tar -C /etc/pki/ca-trust/source/anchors --exclude 'sifruno-proof-*' -cf - . |
+  podman exec -i "$CTR" tar -xf - -C /etc/pki/ca-trust/source/anchors && in_ctr "update-ca-trust extract"
 CIP="$(podman inspect -f '{{.NetworkSettings.IPAddress}}' "$CTR")"
 echo "  stand-in address: ${CIP:-none}"
 in_ctr "dnf -y -q module enable php:8.3 >/dev/null 2>&1 || dnf -y -q module enable php:8.2 >/dev/null 2>&1; \

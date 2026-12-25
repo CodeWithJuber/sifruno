@@ -80,7 +80,7 @@ type WebsiteEmailRecord struct {
 	Value   string   `json:"value"`
 	State   string   `json:"state" enum:"ok,missing,different,unknown" doc:"unknown: this server does not host the zone, or could not read it."`
 	Current []string `json:"current,omitempty" doc:"What the zone holds in its place, when different."`
-	After   []string `json:"after,omitempty" doc:"The set's values once the DNS action has written it; left out when it writes nothing here."`
+	After   []string `json:"after,omitempty" doc:"What the DNS action writes in the place of current, or adds when there is no current; other values of the set stay. Left out when it writes nothing here."`
 	Blocked string   `json:"blocked,omitempty" doc:"Why the DNS action leaves this record as it is, when it is not ok."`
 }
 
@@ -351,7 +351,8 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 		if there != nil {
 			values, ttl = there.Values, there.TTL
 		}
-		var after []string
+		// after is what the page shows as new; whole is the set as written.
+		var after, whole []string
 		_, spf := spfTerms(value)
 		switch {
 		case find(want.Name, "CNAME") != nil:
@@ -364,7 +365,7 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 				if len(values) > 0 {
 					record.State, record.Current = "different", slices.Clone(values)
 				}
-				after = []string{value}
+				after, whole = []string{value}, []string{value}
 			}
 		case spf:
 			var found, rest []string
@@ -377,7 +378,7 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 			}
 			switch len(found) {
 			case 0:
-				after = append(rest, value)
+				after, whole = []string{value}, append(rest, value)
 			case 1:
 				merged, same := spfMerge(found[0], value)
 				switch {
@@ -387,8 +388,8 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 					record.State, record.Current, record.Blocked = "different", found, emailBlockedLongSPF
 				default:
 					record.State, record.Current = "different", found
-					after = slices.Clone(values)
-					after[slices.Index(after, found[0])] = merged
+					after, whole = []string{merged}, slices.Clone(values)
+					whole[slices.Index(whole, found[0])] = merged
 				}
 			default:
 				record.State, record.Current, record.Blocked = "different", found, emailBlockedTwoSPF
@@ -397,7 +398,7 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 			if slices.ContainsFunc(values, isDMARC) {
 				record.State = "ok"
 			} else {
-				after = append(slices.Clone(values), value)
+				after, whole = []string{value}, append(slices.Clone(values), value)
 			}
 		default:
 			if len(values) == 1 && values[0] == value {
@@ -406,13 +407,13 @@ func emailDNSPlan(records []hostaccounts.DNSRecordSet, zone []hostaccounts.DNSRe
 				if len(values) > 0 {
 					record.State, record.Current = "different", slices.Clone(values)
 				}
-				after = []string{value}
+				after, whole = []string{value}, []string{value}
 			}
 		}
 		record.After = after
 		out[i] = record
-		if after != nil {
-			set := emailDNSSet{want.Name, want.Type, ttl, after}
+		if whole != nil {
+			set := emailDNSSet{want.Name, want.Type, ttl, whole}
 			if want.Type == "MX" {
 				last = append(last, set)
 			} else {

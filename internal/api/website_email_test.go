@@ -154,7 +154,7 @@ func TestWebsiteEmailReadComparesTheZone(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	spf := got.Records[1]
-	if !slices.Equal(spf.Current, []string{"v=spf1 include:_spf.example.net ~all"}) || !slices.Equal(spf.After, []string{"site-verification=1", "v=spf1 include:_spf.example.net mx ~all"}) {
+	if !slices.Equal(spf.Current, []string{"v=spf1 include:_spf.example.net ~all"}) || !slices.Equal(spf.After, []string{"v=spf1 include:_spf.example.net mx ~all"}) {
 		t.Fatalf("%+v", spf)
 	}
 	// This server hosts no zone for the domain, and a DNS read that fails:
@@ -196,6 +196,11 @@ func TestEmailDNSPlan(t *testing.T) {
 	}
 	set := func(name, typ string, values ...string) hostaccounts.DNSRecordSet {
 		return hostaccounts.DNSRecordSet{Name: name, Type: typ, TTL: 60, Values: values}
+	}
+	// The other values at the domain are written back beside the new SPF.
+	_, kept := emailDNSPlan(emailRecords(), []hostaccounts.DNSRecordSet{set("@", "TXT", "site-verification=1", "v=spf1 -all")})
+	if i := slices.IndexFunc(kept, func(s emailDNSSet) bool { return s.name == "@" && s.typ == "TXT" }); i < 0 || !slices.Equal(kept[i].values, []string{"site-verification=1", "v=spf1 mx -all"}) {
+		t.Fatalf("%+v", kept)
 	}
 	// An empty zone: everything is written, MX last.
 	records, write := emailDNSPlan(emailRecords(), nil)

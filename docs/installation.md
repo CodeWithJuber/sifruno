@@ -429,15 +429,18 @@ The installer prints these steps with the real backup names at the end of every 
    firewall-cmd --reload
    ```
 
-7. With `--email`: stop the mail server and remove its units, programs, settings and keys. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`:
+7. With `--email`: stop the mail server and remove its units, programs and settings. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`:
 
    ```bash
    systemctl disable --now stalwart.service sifruno-mail-backups.timer
    rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
    systemctl daemon-reload
    rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups
-   rm -rf /etc/stalwart /etc/sifruno/mail
+   rm -rf /etc/stalwart
+   rm -f /etc/sifruno/mail/api.key
    ```
+
+   Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
 
 Packages, the `sifpanel` user, websites and databases stay. Remove them by hand if you want them gone.
 

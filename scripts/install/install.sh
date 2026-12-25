@@ -3587,16 +3587,21 @@ print_email_rollback() {
   fi
   cat <<TEXT
  11. Email: the Stalwart mail server ($STALWART_CHANGE in this run): stop it, then
-     remove its units, programs, settings and keys, and run the installer
-     again without --email. The mail stays in $STALWART_DATA and
-     its copies in $STALWART_BACKUPS.
+     remove its units, programs and settings, and run the installer again
+     without --email. The mail stays in $STALWART_DATA and its
+     copies in $STALWART_BACKUPS. Leave the folder
+     $MAIL_ETC, without the API key: by it a later run with --email
+     knows the mail as its own and takes it up again. Without the folder that
+     run refuses, as it would for somebody else's mail server; and with the
+     key still in it, the broker would wait for a mail server that is gone.
        systemctl disable --now $STALWART_UNIT $STALWART_BACKUPS_UNIT.timer
        rm $UNIT_DIR/$STALWART_UNIT $UNIT_DIR/$STALWART_BACKUPS_UNIT.service $UNIT_DIR/$STALWART_BACKUPS_UNIT.timer
        systemctl daemon-reload
-       rm -f $STALWART_BIN $STALWART_BIN.previous $STALWART_BACKUPS_BIN && rm -rf $STALWART_ETC $MAIL_ETC
+       rm -f $STALWART_BIN $STALWART_BIN.previous $STALWART_BACKUPS_BIN && rm -rf $STALWART_ETC
+       rm -f $MAIL_ETC/api.key
        semanage fcontext -d "$STALWART_BIN(-backups)?"   # where SELinux is on
-     To host email again later with the same mail, make the folder $MAIL_ETC
-     first (install -d -m 0700 $MAIL_ETC), so the installer knows the mail is its own.
+     Remove $MAIL_ETC only together with $STALWART_DATA, once
+     you do not need the mail.
 TEXT
 }
 

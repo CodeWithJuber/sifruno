@@ -610,5 +610,14 @@ test("the release holds both programs, and install.sh wants them", () => {
   assert.match(build, /find bin ui phpmyadmin email install\.sh -type f/);
   assert.match(source, /for name in [^;]*email\/stalwart-setup\.py email\/stalwart-backups; do/);
   assert.match(sh("print_email_rollback").stdout, /^ 11\. Email: not installed \(it needs --email\)\.\n$/);
-  assert.match(sh('parse_args "$@"; print_email_rollback', { args: email }).stdout, /systemctl disable --now stalwart\.service sifruno-mail-backups\.timer/);
+  const rollback = sh('parse_args "$@"; print_email_rollback', { args: email }).stdout;
+  assert.match(rollback, /systemctl disable --now stalwart\.service sifruno-mail-backups\.timer/);
+  // The mail stays, so the folder that says it is Sifruno's stays with it.
+  const docs = readFileSync(at("../docs/installation.md"), "utf8");
+  for (const text of [rollback, /\n7\. With `--email`[^]*?\n   ```\n/.exec(docs)[0]]) {
+    assert.match(text, /rm -rf \/etc\/stalwart$/m);
+    // Its API key goes: with one, the broker waits for a mail server.
+    assert.match(text, /rm -f \/etc\/sifruno\/mail\/api\.key$/m);
+    assert.doesNotMatch(text, /\brm\b[^\n]*(\/etc\/sifruno(\/mail)?\/?( |$)|\/var\/lib)/m);
+  }
 });

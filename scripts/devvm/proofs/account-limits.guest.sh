@@ -117,6 +117,9 @@ disk_of() { # disk_of PATH
 io_max_is() { # io_max_is UID PATH BYTES_PER_SECOND IOPS
   grep -qxF "$(disk_of "$2") rbps=$3 wbps=$3 riops=$4 wiops=$4" "$(slice_dir "$1")/io.max"
 }
+io_max_none() { # io_max_none UID PATH
+  ! grep -q "^$(disk_of "$2") " "$(slice_dir "$1")/io.max"
+}
 # dd's own seconds, run by the tenant in a login session.
 tenant_dd() { # tenant_dd USER DD_ARGUMENTS...
   tenant_session "$1" /usr/bin/env LC_ALL=C /bin/sh -c 'dd "$@" 2>&1' dd "${@:2}" | sed -nE 's/.* copied, ([0-9.e-]+) s, .*/\1/p'
@@ -430,7 +433,10 @@ check "root's own writes are not held" bash -c "python3 -c 'import sys; sys.exit
 systemctl stop sifruno-broker-proof
 sed -i '/^IO/d' "$c_dropin"
 systemctl daemon-reload
-echo "  a drop-in as an earlier broker wrote it, io.max: $(paste -sd ' ' "$(slice_dir "$c_uid")/io.max")"
+# systemd 252 leaves the kernel's io.max as it was when the lines go, so it
+# is cleared here: what stands in it after the start is the start's work.
+echo "$(disk_of /home) rbps=max wbps=max riops=max wiops=max" > "$(slice_dir "$c_uid")/io.max"
+check "a drop-in as an earlier broker wrote it, without a limit on the disk of /home" io_max_none "$c_uid" /home
 start_broker
 check "the broker started again" systemctl is-active --quiet sifruno-broker-proof
 check "its start put the disk limits back into the drop-in" grep -qx 'IOWriteBandwidthMax=/home 2097152' "$c_dropin"

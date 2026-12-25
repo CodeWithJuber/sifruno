@@ -163,6 +163,8 @@ const (
 	// The broker makes a change and then reads the zone again: no answer, or
 	// a failed one, may come after the change was made.
 	dnsNotConfirmed = "The DNS server did not confirm the change, so the panel cannot tell whether it was made. Reload the page to see the zone as it is now before you try again."
+	// An admin's: signing, stopping it and the zone's name servers.
+	dnsOlderService = "The account service on this server is older than this panel and does not know this change, so nothing was changed. Update Sifruno on the server, then restart the account service."
 	dnsNoNameserver = "The panel does not know two different name servers of this server's own, so DNS hosting cannot be turned on. Run the installer again with --dns, --dns-ns1 and --dns-ns2, giving this server's two name server host names."
 	dnsNoAddress    = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
 )
@@ -177,6 +179,8 @@ const (
 func dnsNote(err error, step string) error { return errors.New(err.Error() + "; " + step) }
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
+
+var dnsOlderServiceNote = errors.New("account service: not_found for this operation, and the zone is still here; update Sifruno, then restart the account service (sifruno-broker)")
 
 var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|sign|unsign|disable)$`)
 
@@ -605,7 +609,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 				return nil, huma.Error409Conflict(dnsNSCNAME, err)
 			}
 			if err != nil {
-				return nil, websiteDNSError(err, dnsNSTaken, dnsNSRefused)
+				return nil, dnsNewChangeError(ctx, service, account.ID, err, dnsNSTaken, dnsNSRefused)
 			}
 			return answer(ctx, account, z), nil
 		})
@@ -630,6 +634,19 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		})
 	registerDNSSigning(a, dnsSigning{zoneSite: zoneSite, answer: answer, mutation: mutation, stopping: stopping})
 	registerDNSImport(a, dnsImporting{o: o, changes: changes, zoneSite: zoneSite, answer: answer})
+}
+
+// dnsNewChangeError is websiteDNSError for a change that an account service
+// older than the panel may not know, which is what a panel updated by itself
+// talks to. It answers not_found to such a change, as it does when the zone
+// is gone; reading the zone again tells one from the other.
+func dnsNewChangeError(ctx context.Context, service hostaccounts.DNSService, id string, err error, taken, invalid string) error {
+	if errors.Is(err, hostaccounts.ErrNotFound) {
+		if z, readErr := service.DNSZone(ctx, id); readErr == nil && z.Hosted {
+			return huma.Error503ServiceUnavailable(dnsOlderService, dnsOlderServiceNote)
+		}
+	}
+	return websiteDNSError(err, taken, invalid)
 }
 
 // websiteDNSError says what a refused zone read or change means. taken is

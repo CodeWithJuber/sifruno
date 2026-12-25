@@ -173,6 +173,34 @@ func TestACustomersChecksDoNotKeepAnAdminFromStopping(t *testing.T) {
 	}
 }
 
+// An account service older than the panel answers not_found to a change it
+// does not know, as it does when the zone is gone. The panel tells one from
+// the other by reading the zone again.
+func TestAnOlderAccountServiceIsNotAZoneThatIsGone(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	b.err, b.changesOnly = hostaccounts.ErrNotFound, true
+	for _, change := range []string{"sign", "unsign", "nameservers"} {
+		send := func() *httptest.ResponseRecorder {
+			return websiteRequest(f.handler, "POST", sitePath(site, "dns/"+change), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf)
+		}
+		b.zone.Hosted = true
+		w := send()
+		if _, technical := problemField(t, w); w.Code != 503 || problemDetail(t, w) != dnsOlderService || technical != dnsOlderServiceNote.Error() {
+			t.Fatalf("%s: %d %s", change, w.Code, w.Body.String())
+		}
+		b.zone.Hosted = false
+		if w := send(); w.Code != 409 || problemDetail(t, w) != dnsGone {
+			t.Fatalf("%s, zone gone: %d %s", change, w.Code, w.Body.String())
+		}
+	}
+	// It does not answer the second time either: the zone may be gone.
+	b.changesOnly = false
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/sign"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 409 || problemDetail(t, w) != dnsGone {
+		t.Fatalf("no zone read: %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestWebsiteDNSUnsignBody(t *testing.T) {
 	f, b, site := dnsFixture(t, "203.0.113.10")
 	cookie, csrf := websiteSignIn(t, f)

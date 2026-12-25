@@ -80,7 +80,7 @@ func registerDNSSigning(a huma.API, d dnsSigning) {
 			}
 			z, err := service.SignDNS(ctx, account.ID, hostaccounts.SignDNSInput{ExpectedRevision: account.Revision, ExpectedSerial: in.Body.ExpectedSerial}, siteActor(ctx))
 			if err != nil {
-				return nil, websiteDNSError(err, "", dnsRefused)
+				return nil, dnsNewChangeError(ctx, service, account.ID, err, "", dnsRefused)
 			}
 			return d.answer(ctx, account, z), nil
 		})
@@ -99,7 +99,7 @@ func registerDNSSigning(a huma.API, d dnsSigning) {
 			}
 			z, err := service.UnsignDNS(ctx, account.ID, hostaccounts.UnsignDNSInput{ExpectedRevision: account.Revision, ExpectedSerial: in.Body.ExpectedSerial}, siteActor(ctx))
 			if err != nil {
-				return nil, websiteDNSError(err, "", dnsRefused)
+				return nil, dnsNewChangeError(ctx, service, account.ID, err, "", dnsRefused)
 			}
 			return d.answer(ctx, account, z), nil
 		})

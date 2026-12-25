@@ -93,7 +93,52 @@ test("the live result reads like the Overview", () => {
   assert.equal(api.sameLimits(limits, { ...limits }), true);
   assert.equal(api.sameLimits(limits, { ...limits, cpu_percent: 200 }), false);
   assert.equal(api.sameLimits(limits, undefined), false);
-  assert.deepEqual(api.defaultLimits, { processes: 100, memory_mib: 1024, cpu_percent: 100 });
+  assert.deepEqual(api.defaultLimits, { processes: 100, memory_mib: 1024, cpu_percent: 100, io_mib_per_second: 50, iops: 2000 });
+});
+
+const withDisk = { ...limits, io_mib_per_second: 50, iops: 2000 };
+
+test("disk speed is said, edited and sent only when the server limits it", () => {
+  const speed = "Disk speed: up to 50 MB and 2000 operations a second, for reading and for writing each.";
+  assert.equal(api.limitsInForce(withDisk), `Up to 100 processes, 1 GB of memory and 1 CPU at one time. ${speed}`);
+  assert.equal(api.limitsPreview(withDisk), `This website may use: Up to 100 processes, 1 GB of memory and 1 CPU at one time. ${speed}`);
+  assert.equal(api.changedSentence("example.com", withDisk), `The limits of example.com changed. It may now use: Up to 100 processes, 1 GB of memory and 1 CPU at one time. ${speed}`);
+  assert.deepEqual(api.draftOf(withDisk), { processes: "100", memory: "1", cpu: "1", speed: "50", operations: "2000" });
+  assert.deepEqual(api.readDraft({ processes: "100", memory: "1", cpu: "1", speed: "120", operations: " 8000 " }, withDisk).limits, { ...limits, io_mib_per_second: 120, iops: 8000 });
+  assert.equal(api.sameLimits(withDisk, { ...withDisk }), true);
+  assert.equal(api.sameLimits(withDisk, { ...withDisk, iops: 2001 }), false);
+  assert.equal(api.sameLimits(withDisk, { ...withDisk, io_mib_per_second: 51 }), false);
+  assert.deepEqual(api.planBody("p", withDisk, 1, "n").limits, withDisk);
+  assert.deepEqual(api.defaultsFor(withDisk), withDisk);
+  assert.match(api.defaultsSentence(withDisk), /50 MB and 2000 operations a second/);
+  // An older server: no fields, no defaults and nothing sent for it.
+  assert.equal(api.hasDiskSpeed(limits), false);
+  assert.deepEqual(api.defaultsFor(limits), limits);
+  assert.deepEqual(api.defaultsFor(undefined), limits);
+  assert.doesNotMatch(api.defaultsSentence(limits), /disk/i);
+  assert.deepEqual(api.readDraft({ processes: "200", memory: "1", cpu: "1", speed: "7", operations: "7" }, limits), { limits: { ...limits, processes: 200 }, errors: {} });
+});
+
+test("disk speed out of its range is refused in its own field", () => {
+  const read = (change) => api.readDraft({ processes: "100", memory: "1", cpu: "1", speed: "50", operations: "2000", ...change }, withDisk);
+  for (const speed of ["0", "10241", "1.5", "", "fast", "-1"]) {
+    assert.deepEqual(read({ speed }), { errors: { speed: api.fieldRange.speed } }, speed);
+  }
+  for (const operations of ["99", "1000001", "100.5", "", undefined]) {
+    assert.deepEqual(read({ operations }), { errors: { operations: api.fieldRange.operations } }, String(operations));
+  }
+  assert.deepEqual(read({ speed: "1", operations: "100" }).limits, { ...limits, io_mib_per_second: 1, iops: 100 });
+  assert.deepEqual(read({ speed: "10240", operations: "1000000" }).limits, { ...limits, io_mib_per_second: 10240, iops: 1000000 });
+  assert.match(api.fieldRange.speed, /1 to 10240/);
+  assert.match(api.fieldRange.operations, /100 to 1000000/);
+});
+
+test("the answer's disk speed is the website's, and out of bounds is not read", () => {
+  const next = { ...limits, io_mib_per_second: 80, iops: 4000 };
+  assert.deepEqual(api.siteAfter(site(), account({ revision: 8, limits: next })), site({ revision: 8, limits: next }));
+  for (const bad of [{ iops: 99 }, { io_mib_per_second: 0 }, { iops: undefined }, { io_mib_per_second: "80" }]) {
+    assert.equal(api.siteAfter(site(), account({ revision: 8, limits: { ...next, ...bad } })), undefined, JSON.stringify(bad));
+  }
 });
 
 test("an empty note sends the fixed reason; a note is trimmed and bounded", () => {

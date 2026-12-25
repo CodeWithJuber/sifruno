@@ -19,7 +19,7 @@ import { limitsAnchor } from "@/lib/site-limits";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
-import { canIncreaseDisk, deletedSummary, limitsSummary } from "@/lib/websites-api";
+import { canIncreaseDisk, deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { needsAttention } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
@@ -399,8 +399,8 @@ export function WebsiteOverviewTab() {
           {site.limits && <>
             <dt className="text-muted-foreground">Limits</dt>
             <dd className="text-foreground">
-              <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>
-              {canLimits && <>. <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
+              <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs. {diskSpeedSummary(site.limits)}</span>
+              {canLimits && <> <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
             </dd>
           </>}
         </dl> : <div className="text-sm text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "The usage could not be read." : "Reading the usage…"}</div>}
@@ -451,7 +451,7 @@ function DetailsSection() {
       <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
         <dt className={fact}>Resource limits</dt>
-        <dd className={`${value} tabular-nums`} data-testid="website-limits">{site.limits ? `${formatNumber(site.limits.processes)} processes, ${formatNumber(site.limits.memory_mib)} MiB of memory, ${formatNumber(site.limits.cpu_percent)}% CPU (100% is one CPU)` : "Not reported"}</dd>
+        <dd className={`${value} tabular-nums`} data-testid="website-limits">{site.limits ? `${formatNumber(site.limits.processes)} processes, ${formatNumber(site.limits.memory_mib)} MiB of memory, ${formatNumber(site.limits.cpu_percent)}% CPU (100% is one CPU)${site.limits.io_mib_per_second !== undefined && site.limits.iops !== undefined ? `, ${formatNumber(site.limits.io_mib_per_second)} MiB and ${formatNumber(site.limits.iops)} disk operations a second for reads and again for writes` : ""}` : "Not reported"}</dd>
         {usage && <>
           <dt className={fact}>Disk</dt>
           <dd className={`${value} tabular-nums`} data-testid="website-disk-raw">{formatNumber(usage.disk_used_bytes)} bytes used{usage.disk_limit_bytes > 0 ? ` of ${formatNumber(usage.disk_limit_bytes)}` : ", no limit set"}</dd>

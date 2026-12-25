@@ -1,9 +1,9 @@
 import { validSession } from "./sites-api";
-import { limitsSummary, validAccountId } from "./websites-api";
+import { diskSpeedSummary, limitsSummary, validAccountId } from "./websites-api";
 import type { WebsiteDetail, WebsiteLimits } from "./websites-api";
 
 // A website's limits as the admin changes them on its Settings: the form's
-// fields in plain units (processes, GB of memory, CPUs), what they mean in
+// fields in plain units (processes, GB of memory, CPUs, disk speed), what they mean in
 // words, and the request that sets them. The limits belong to the website's
 // hosting account; POST /api/v1/accounts/{id}/plan sets them together with
 // the account's plan name, which this form reads and sends back unchanged.
@@ -11,8 +11,9 @@ import type { WebsiteDetail, WebsiteLimits } from "./websites-api";
 // What the server takes (internal/hostaccounts/types.go validPlan,
 // limits.go validLimits, internal/api/accounts.go prepareAccountJSON):
 // plan, 1 to 64 bytes with no leading or trailing space or control
-// character; limits with exactly processes, memory_mib and cpu_percent, each
-// a whole number in its bounds; expected_revision, the account's revision
+// character; limits with processes, memory_mib and cpu_percent and, if given,
+// io_mib_per_second and iops, each a whole number in its bounds;
+// expected_revision, the account's revision
 // (a website's revision is its account's); reason, 1 to 500 bytes, likewise
 // untrimmed text. It answers the hosting account.
 
@@ -20,18 +21,40 @@ import type { WebsiteDetail, WebsiteLimits } from "./websites-api";
 // Overview's Limits line links to.
 export const limitsAnchor = "limits";
 
-export const defaultLimits: WebsiteLimits = { processes: 100, memory_mib: 1024, cpu_percent: 100 };
+export const defaultLimits: WebsiteLimits = { processes: 100, memory_mib: 1024, cpu_percent: 100, io_mib_per_second: 50, iops: 2000 };
 export const limitBounds = {
   processes: { min: 32, max: 4096 },
   memory_mib: { min: 256, max: 65536 },
   cpu_percent: { min: 10, max: 6400 },
+  io_mib_per_second: { min: 1, max: 10240 },
+  iops: { min: 100, max: 1000000 },
 } as const;
+
+// Whether the server limits disk speed. One that does not leaves it out of
+// the website's limits; the form then has no fields for it and sends none.
+export const hasDiskSpeed = (limits: WebsiteLimits | undefined): boolean => limits?.io_mib_per_second !== undefined && limits.iops !== undefined;
+
+// The defaults for a website with these limits: with disk speed only when
+// its server knows it.
+export function defaultsFor(limits: WebsiteLimits | undefined): WebsiteLimits {
+  const { processes, memory_mib, cpu_percent } = defaultLimits;
+  return hasDiskSpeed(limits) ? defaultLimits : { processes, memory_mib, cpu_percent };
+}
+
+export function defaultsSentence(limits: WebsiteLimits | undefined): string {
+  return hasDiskSpeed(limits)
+    ? "The defaults are 100 processes, 1 GB of memory, 1 CPU, and 50 MB and 2000 operations a second of disk speed."
+    : "The defaults are 100 processes, 1 GB of memory and 1 CPU.";
+}
 
 // ---- What the section shows ------------------------------------------------
 
-// The state line: the limits in force, in limitsSummary's words.
+// The limits in limitsSummary's words, and the disk speed when there is one.
+const inWords = (limits: WebsiteLimits) => [`${limitsSummary(limits)} at one time.`, diskSpeedSummary(limits)].filter(Boolean).join(" ");
+
+// The state line: the limits in force.
 export function limitsInForce(limits: WebsiteLimits | undefined): string {
-  return limits ? `${limitsSummary(limits)} at one time.` : "Not reported by the server.";
+  return limits ? inWords(limits) : "Not reported by the server.";
 }
 
 // Whether the limits can change now, by what the server refuses. A plan
@@ -59,8 +82,8 @@ export function limitsEffect(site: Pick<WebsiteDetail, "php_version">): string {
 
 // ---- The form ---------------------------------------------------------------
 
-export type LimitField = "processes" | "memory" | "cpu";
-export interface LimitsDraft { processes: string; memory: string; cpu: string }
+export type LimitField = "processes" | "memory" | "cpu" | "speed" | "operations";
+export interface LimitsDraft { processes: string; memory: string; cpu: string; speed?: string; operations?: string }
 
 // Up to two decimals, without trailing zeros: 1.5, 0.25, 2.
 function decimal(value: number): string {
@@ -70,7 +93,10 @@ export const memoryText = (mib: number) => decimal(mib / 1024);
 export const cpuText = (percent: number) => decimal(percent / 100);
 
 export function draftOf(limits: WebsiteLimits): LimitsDraft {
-  return { processes: String(limits.processes), memory: memoryText(limits.memory_mib), cpu: cpuText(limits.cpu_percent) };
+  return {
+    processes: String(limits.processes), memory: memoryText(limits.memory_mib), cpu: cpuText(limits.cpu_percent),
+    ...(hasDiskSpeed(limits) ? { speed: String(limits.io_mib_per_second), operations: String(limits.iops) } : {}),
+  };
 }
 
 // A number as a person types it: digits with one decimal point or comma.
@@ -85,7 +111,15 @@ export const fieldRange: Record<LimitField, string> = {
   processes: "Enter a whole number from 32 to 4096 processes.",
   memory: "Enter from 0.25 GB (256 MB) to 64 GB of memory.",
   cpu: "Enter from 0.1 to 64 CPUs.",
+  speed: "Enter a whole number from 1 to 10240 MB a second.",
+  operations: "Enter a whole number from 100 to 1000000 operations a second.",
 };
+
+// A whole number in its bounds, or undefined.
+function whole(text: string | undefined, bounds: { min: number; max: number }): number | undefined {
+  const n = amount(text ?? "");
+  return n !== undefined && Number.isInteger(n) && n >= bounds.min && n <= bounds.max ? n : undefined;
+}
 
 // The draft as limits, field by field. A field whose text is still the one
 // the form started with keeps its exact value, so 1000 MB shown as 0.98 GB
@@ -94,10 +128,8 @@ export function readDraft(draft: LimitsDraft, start: WebsiteLimits): { limits?: 
   const errors: Partial<Record<LimitField, string>> = {};
   const startDraft = draftOf(start);
 
-  let processes: number | undefined;
-  const p = amount(draft.processes);
-  if (p !== undefined && Number.isInteger(p) && p >= limitBounds.processes.min && p <= limitBounds.processes.max) processes = p;
-  else errors.processes = fieldRange.processes;
+  const processes = whole(draft.processes, limitBounds.processes);
+  if (processes === undefined) errors.processes = fieldRange.processes;
 
   let memory: number | undefined;
   if (draft.memory.trim() === startDraft.memory) memory = start.memory_mib;
@@ -114,16 +146,24 @@ export function readDraft(draft: LimitsDraft, start: WebsiteLimits): { limits?: 
   if (percent !== undefined && percent >= limitBounds.cpu_percent.min && percent <= limitBounds.cpu_percent.max) cpu = percent;
   else errors.cpu = fieldRange.cpu;
 
-  if (processes === undefined || memory === undefined || cpu === undefined) return { errors };
-  return { limits: { processes, memory_mib: memory, cpu_percent: cpu }, errors };
+  let disk: Pick<WebsiteLimits, "io_mib_per_second" | "iops"> = {};
+  if (hasDiskSpeed(start)) {
+    disk = { io_mib_per_second: whole(draft.speed, limitBounds.io_mib_per_second), iops: whole(draft.operations, limitBounds.iops) };
+    if (disk.io_mib_per_second === undefined) errors.speed = fieldRange.speed;
+    if (disk.iops === undefined) errors.operations = fieldRange.operations;
+  }
+
+  if (processes === undefined || memory === undefined || cpu === undefined || Object.keys(errors).length > 0) return { errors };
+  return { limits: { processes, memory_mib: memory, cpu_percent: cpu, ...disk }, errors };
 }
 
 export const sameLimits = (a: WebsiteLimits | undefined, b: WebsiteLimits | undefined) =>
-  Boolean(a && b) && a!.processes === b!.processes && a!.memory_mib === b!.memory_mib && a!.cpu_percent === b!.cpu_percent;
+  Boolean(a && b) && a!.processes === b!.processes && a!.memory_mib === b!.memory_mib && a!.cpu_percent === b!.cpu_percent &&
+  a!.io_mib_per_second === b!.io_mib_per_second && a!.iops === b!.iops;
 
 // The live result under the fields.
 export function limitsPreview(limits: WebsiteLimits | undefined): string {
-  return limits ? `This website may use: ${limitsSummary(limits)} at one time.` : "Fix the marked fields to see what this website may use.";
+  return limits ? `This website may use: ${inWords(limits)}` : "Fix the marked fields to see what this website may use.";
 }
 
 // ---- The note and the reason ------------------------------------------------
@@ -175,10 +215,16 @@ export function accountPlan(list: unknown, accountId: string): AccountPlan {
 
 export interface PlanBody { plan: string; limits: WebsiteLimits; expected_revision: number; reason: string }
 
+// Only the keys the server takes, and disk speed only when it is set.
+const known = (l: WebsiteLimits): WebsiteLimits => ({
+  processes: l.processes, memory_mib: l.memory_mib, cpu_percent: l.cpu_percent,
+  ...(hasDiskSpeed(l) ? { io_mib_per_second: l.io_mib_per_second, iops: l.iops } : {}),
+});
+
 export function planBody(plan: string, limits: WebsiteLimits, revision: number, note: string): PlanBody {
   return {
     plan,
-    limits: { processes: limits.processes, memory_mib: limits.memory_mib, cpu_percent: limits.cpu_percent },
+    limits: known(limits),
     expected_revision: revision,
     reason: reasonOf(note),
   };
@@ -189,7 +235,11 @@ function inBounds(v: unknown): v is WebsiteLimits {
   return object(v) && positive(v.processes) && positive(v.memory_mib) && positive(v.cpu_percent) &&
     v.processes >= limitBounds.processes.min && v.processes <= limitBounds.processes.max &&
     v.memory_mib >= limitBounds.memory_mib.min && v.memory_mib <= limitBounds.memory_mib.max &&
-    v.cpu_percent >= limitBounds.cpu_percent.min && v.cpu_percent <= limitBounds.cpu_percent.max;
+    v.cpu_percent >= limitBounds.cpu_percent.min && v.cpu_percent <= limitBounds.cpu_percent.max &&
+    (v.io_mib_per_second === undefined && v.iops === undefined ||
+      positive(v.io_mib_per_second) && positive(v.iops) &&
+      v.io_mib_per_second >= limitBounds.io_mib_per_second.min && v.io_mib_per_second <= limitBounds.io_mib_per_second.max &&
+      v.iops >= limitBounds.iops.min && v.iops <= limitBounds.iops.max);
 }
 
 // The website after the change, from the server's answer (the hosting
@@ -197,12 +247,11 @@ function inBounds(v: unknown): v is WebsiteLimits {
 // give both for this account; the page then reads the website again.
 export function siteAfter(site: WebsiteDetail, answer: unknown): WebsiteDetail | undefined {
   if (!object(answer) || answer.id !== site.account_id || !positive(answer.revision) || !inBounds(answer.limits)) return undefined;
-  const l = answer.limits;
-  return { ...site, revision: answer.revision, limits: { processes: l.processes, memory_mib: l.memory_mib, cpu_percent: l.cpu_percent } };
+  return { ...site, revision: answer.revision, limits: known(answer.limits) };
 }
 
 export function changedSentence(domain: string, limits: WebsiteLimits): string {
-  return `The limits of ${domain} changed. It may now use: ${limitsSummary(limits)} at one time.`;
+  return `The limits of ${domain} changed. It may now use: ${inWords(limits)}`;
 }
 
 // ---- Errors -----------------------------------------------------------------

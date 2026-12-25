@@ -68,8 +68,8 @@ The Admin's sidebar today:
 
 | | |
 |---|---|
-| Model [E] | `Plan` is "reserved package metadata" (`internal/hostaccounts/types.go:109`). `PlanInput.Limits` (`:118-124`) are `AccountLimits{Processes, MemoryMiB, CPUPercent}`, defaulting to 100 / 1024 / 100 (`internal/hostaccounts/limits.go:17-38`). The disk quota is a separate field, `WebInput.QuotaMiB` (`internal/hostaccounts/web.go:40-51`), from 64 MiB to 1 TiB (`:63-66`). |
-| API (Phase 1 update) | `POST /api/v1/websites/sites/{account_id}/disk` takes `quota_mib` and `expected_revision`. Processes, memory and CPU use `POST /api/v1/accounts/{id}/plan`. |
+| Model [E] | `Plan` is "reserved package metadata" (`internal/hostaccounts/types.go:109`). `PlanInput.Limits` (`:118-124`) are `AccountLimits{Processes, MemoryMiB, CPUPercent, IOMiBPerSecond, IOPS}`, defaulting to 100 / 1024 / 100 / 50 / 2000 (`internal/hostaccounts/limits.go`). The disk quota is a separate field, `WebInput.QuotaMiB` (`internal/hostaccounts/web.go:40-51`), from 64 MiB to 1 TiB (`:63-66`). |
+| API (Phase 1 update) | `POST /api/v1/websites/sites/{account_id}/disk` takes `quota_mib` and `expected_revision`. Processes, memory, CPU and disk speed use `POST /api/v1/accounts/{id}/plan`. |
 | UI (Phase 1 update) | Website Settings separates **Disk space** from **Limits** (`web/src/WebsiteLayout.tsx`, `web/src/websites/LimitsSection.tsx`). |
 | Full disk (Phase 1 update) | Increase the disk limit if available, or remove unneeded files in Files. Changing the limit keeps the current PHP version. |
 | Roadmap [E] | "Resellers and plans (Phase 2)." (`internal/operator/README.md:120`). The README status claims "per-account limits" for Phase 1 (`README.md:9`). |

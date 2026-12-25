@@ -23,6 +23,11 @@ export interface WebsiteLimits {
   memory_mib: number;
   // 100 is one CPU.
   cpu_percent: number;
+  // What the account may read from a disk each second, in MiB and in
+  // operations, and as much again it may write. A server that does not
+  // limit them leaves both out, and refuses a change that names them.
+  io_mib_per_second?: number;
+  iops?: number;
 }
 export interface Website {
   account_id: string;
@@ -277,7 +282,10 @@ function parseAliasSummaries(v: unknown): WebsiteAliasSummary[] | undefined {
 const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 function parseLimits(v: unknown): WebsiteLimits | undefined {
   if (!object(v) || !positive(v.processes) || !positive(v.memory_mib) || !positive(v.cpu_percent)) return undefined;
-  return { processes: v.processes, memory_mib: v.memory_mib, cpu_percent: v.cpu_percent };
+  const limits = { processes: v.processes, memory_mib: v.memory_mib, cpu_percent: v.cpu_percent };
+  if (v.io_mib_per_second === undefined && v.iops === undefined) return limits;
+  if (!positive(v.io_mib_per_second) || !positive(v.iops)) return undefined;
+  return { ...limits, io_mib_per_second: v.io_mib_per_second, iops: v.iops };
 }
 
 // The limits in plain words: "up to 100 processes, 1 GB of memory and 1 CPU".
@@ -287,6 +295,14 @@ export function limitsSummary(limits: WebsiteLimits): string {
   const cpus = limits.cpu_percent / 100;
   const cpu = Number.isInteger(cpus) ? `${cpus} CPU${cpus === 1 ? "" : "s"}` : `${limits.cpu_percent}% of one CPU`;
   return `Up to ${limits.processes} processes, ${memory} of memory and ${cpu}`;
+}
+
+// The disk limits as a sentence of their own, empty when the server does not
+// report them: "Disk speed: up to 50 MB and 2000 operations a second, for
+// reading and for writing each."
+export function diskSpeedSummary(limits: WebsiteLimits): string {
+  if (limits.io_mib_per_second === undefined || limits.iops === undefined) return "";
+  return `Disk speed: up to ${limits.io_mib_per_second} MB and ${limits.iops} operations a second, for reading and for writing each.`;
 }
 
 const versionList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 10 && v.every(phpVersion);

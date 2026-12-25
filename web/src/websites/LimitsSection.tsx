@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
-  changedSentence, changeSiteLimits, defaultLimits, defaultReason, draftOf, limitsAnchor, limitsChange, limitsEffect, limitsInForce, limitsPreview,
+  changedSentence, changeSiteLimits, defaultReason, defaultsFor, defaultsSentence, draftOf, hasDiskSpeed, limitsAnchor, limitsChange, limitsEffect, limitsInForce, limitsPreview,
   noteLimit, noteProblem, readAccountPlan, readDraft, sameLimits,
 } from "@/lib/site-limits";
 import type { LimitField, LimitsDraft } from "@/lib/site-limits";
@@ -17,7 +17,8 @@ import type { Announcer } from "./state";
 import { useChange, useRead } from "./state";
 
 // The Settings tab's Limits: how many processes, how much memory and how
-// much CPU a website may use at one time, with the form that changes them.
+// much CPU a website may use at one time and how fast it may read and write
+// the disk, with the form that changes them.
 // The website page shows it to a viewer who may change an account's plan
 // (the server's admin). What the form checks, sends and says is in
 // lib/site-limits.ts; this file is the layout. The section's id, limitsAnchor,
@@ -76,13 +77,16 @@ const fields: { name: LimitField; label: string; hint?: string; mode: "numeric" 
   { name: "processes", label: "Processes", mode: "numeric" },
   { name: "memory", label: "Memory, in GB", mode: "decimal" },
   { name: "cpu", label: "CPUs", hint: "1 is one CPU's full time; 0.5 is half of it.", mode: "decimal" },
+  { name: "speed", label: "Disk speed, in MB a second", hint: "Reading and writing may each go this fast.", mode: "numeric" },
+  { name: "operations", label: "Disk operations a second", hint: "Many small files need more of these.", mode: "numeric" },
 ];
-const order: LimitField[] = ["processes", "memory", "cpu"];
+const order: LimitField[] = ["processes", "memory", "cpu", "speed", "operations"];
+const diskFields: readonly LimitField[] = ["speed", "operations"];
 
 export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSectionProps) {
   const ids = useId();
   const change = limitsChange(site);
-  const start = site.limits ?? defaultLimits;
+  const start = site.limits ?? defaultsFor(undefined);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<LimitsDraft>(() => draftOf(start));
   const [note, setNote] = useState("");
@@ -115,6 +119,8 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
     after.current = undefined;
   }, [open]);
 
+  // A server that does not limit disk speed gets no fields for it.
+  const shownFields = fields.filter((f) => hasDiskSpeed(start) || !diskFields.includes(f.name));
   const read = readDraft(draft, start);
   const noteError = noteProblem(note);
   const busy = c.busy === "limits";
@@ -122,12 +128,12 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
 
   const begin = () => {
     c.reset();
-    setDraft(draftOf(site.limits ?? defaultLimits)); setNote(""); setTouched({}); setTried(false); setUnchanged(false);
+    setDraft(draftOf(start)); setNote(""); setTouched({}); setTried(false); setUnchanged(false);
     setOpen(true);
   };
   const cancel = () => { c.reset(); after.current = "button"; setOpen(false); };
   const edit = (name: LimitField, value: string) => { setDraft((d) => ({ ...d, [name]: value })); setUnchanged(false); };
-  const toDefaults = () => { setDraft(draftOf(defaultLimits)); setUnchanged(false); setTouched({ processes: true, memory: true, cpu: true }); };
+  const toDefaults = () => { setDraft(draftOf(defaultsFor(start))); setUnchanged(false); setTouched({ processes: true, memory: true, cpu: true, speed: true, operations: true }); };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -176,14 +182,14 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
       onPointerDownCapture={(event) => { pressing.current = event.target instanceof Element && event.target.closest("button") !== null; }}
       onClickCapture={() => { pressing.current = false; }} aria-label={`Change the limits of ${site.domain}`} data-testid="site-limits-form">
       <div className="grid gap-4 sm:grid-cols-3">
-        {fields.map((f) => {
+        {shownFields.map((f) => {
           const error = shown(f.name);
           const describedBy = [f.hint ? `${ids}-${f.name}-hint` : "", error ? `${ids}-${f.name}-error` : ""].filter(Boolean).join(" ") || undefined;
           return <Field key={f.name} data-invalid={error ? "true" : undefined}>
             <FieldLabel htmlFor={`${ids}-${f.name}`}>{f.label}</FieldLabel>
             <Input id={`${ids}-${f.name}`} ref={(el) => { inputs.current[f.name] = el; }}
               type="text" inputMode={f.mode} autoComplete="off" spellCheck={false} maxLength={12}
-              value={draft[f.name]} readOnly={busy} aria-invalid={error ? true : undefined} aria-describedby={describedBy}
+              value={draft[f.name] ?? ""} readOnly={busy} aria-invalid={error ? true : undefined} aria-describedby={describedBy}
               onChange={(event) => edit(f.name, event.target.value)} onBlur={() => { if (pressing.current) { pressing.current = false; return; } setTouched((t) => ({ ...t, [f.name]: true })); }}
               data-testid={`limits-${f.name}`} />
             {f.hint && <FieldDescription id={`${ids}-${f.name}-hint`}>{f.hint}</FieldDescription>}
@@ -193,14 +199,14 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <output htmlFor={`${ids}-processes ${ids}-memory ${ids}-cpu`} aria-live="off" className="min-w-0 grow basis-64 text-sm font-medium text-foreground" data-testid="limits-preview">
+        <output htmlFor={shownFields.map((f) => `${ids}-${f.name}`).join(" ")} aria-live="off" className="min-w-0 grow basis-64 text-sm font-medium text-foreground" data-testid="limits-preview">
           {limitsPreview(read.limits)}
         </output>
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={toDefaults} data-testid="limits-defaults">
           <RotateCcw aria-hidden="true" />Use the defaults
         </Button>
       </div>
-      <div className="-mt-2 text-sm text-muted-foreground">The defaults are 100 processes, 1 GB of memory and 1 CPU.</div>
+      <div className="-mt-2 text-sm text-muted-foreground">{defaultsSentence(start)}</div>
 
       <Field data-invalid={noteError ? "true" : undefined}>
         <FieldLabel htmlFor={`${ids}-note`}>Why, for the server's history (optional)</FieldLabel>

@@ -81,7 +81,7 @@ export const websiteSettingsTools: readonly Tool[] = [
   { id: "php-settings", label: "PHP settings", description: "The limits PHP applies to each request to the website.", group: "advanced", icon: SlidersHorizontal,
     keywords: "php.ini ini memory_limit upload_max_filesize post_max_size max_execution_time max_input_time max_input_vars upload size largest upload memory per request run time timeout form fields",
     target: { kind: "tab", tab: "settings", section: phpSettingsSection } },
-  { id: "limits", label: "Limits", description: "How many processes, how much memory and CPU the website may use.", group: "advanced", icon: Cpu, keywords: "limit resources processes memory ram cpu", target: { kind: "tab", tab: "settings", section: limitsSection }, adminOnly: true },
+  { id: "limits", label: "Limits", description: "How many processes, how much memory and CPU, and how much disk speed the website may use.", group: "advanced", icon: Cpu, keywords: "limit resources processes memory ram cpu disk speed io iops", target: { kind: "tab", tab: "settings", section: limitsSection }, adminOnly: true },
 ];
 
 // The tools a customer's search finds: its Home's tools, then the parts of

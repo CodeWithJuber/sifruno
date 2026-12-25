@@ -390,6 +390,14 @@ test("a site's resource limits are read when present and said in plain words", (
     assert.equal(api.parseWebsite(site({ limits: bad })), undefined, JSON.stringify(bad));
   }
   assert.equal(api.limitsSummary(limits), "Up to 100 processes, 1 GB of memory and 1 CPU");
+  // Disk speed came later: both numbers or neither.
+  const disk = { ...limits, io_mib_per_second: 50, iops: 2000 };
+  assert.deepEqual(api.parseWebsite(site({ limits: disk })).limits, disk);
+  for (const bad of [{ iops: undefined }, { io_mib_per_second: undefined }, { iops: 0 }, { io_mib_per_second: 1.5 }, { iops: "2000" }]) {
+    assert.equal(api.parseWebsite(site({ limits: { ...disk, ...bad } })), undefined, JSON.stringify(bad));
+  }
+  assert.equal(api.diskSpeedSummary(limits), "");
+  assert.equal(api.diskSpeedSummary(disk), "Disk speed: up to 50 MB and 2000 operations a second, for reading and for writing each.");
   assert.equal(api.limitsSummary({ processes: 200, memory_mib: 1536, cpu_percent: 200 }), "Up to 200 processes, 1.5 GB of memory and 2 CPUs");
   assert.equal(api.limitsSummary({ processes: 32, memory_mib: 512, cpu_percent: 50 }), "Up to 32 processes, 512 MB of memory and 50% of one CPU");
 });

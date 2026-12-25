@@ -276,6 +276,7 @@ func (x *exporter) Archive(ctx context.Context, job exportJob, users []cpsource.
 	}
 	home, err := os.OpenRoot(r.Account.Home)
 	if err != nil {
+		logFailure("export", r.Account.ID, "open the home folder", err)
 		return 0, false, &BackupError{Step: "files", Detail: "The website's home folder could not be opened, so nothing was exported."}
 	}
 	defer home.Close()
@@ -346,8 +347,10 @@ func (x *exporter) Archive(ctx context.Context, job exportJob, users []cpsource.
 	case ctx.Err() != nil:
 		return 0, false, &BackupError{Step: "time", Detail: "The export took longer than two hours, so it was stopped. Make the website smaller, then try again."}
 	case errors.Is(err, cpmove.ErrExport):
+		logFailure("export", r.Account.ID, "read the website's files", err)
 		return 0, false, &BackupError{Step: "files", Detail: "A file of the website changed while it was read (it shrank, or stopped being a plain file of the site's own), so the export was stopped. Try again when the site is quieter."}
 	case err != nil:
+		logFailure("export", r.Account.ID, "write the file", err)
 		return 0, false, &BackupError{Step: "files", Detail: "The website's files could not all be read, so the export was stopped. Try again; if it fails again, the server's log has more."}
 	}
 	if unix.Renameat(int(folder.Fd()), part, int(folder.Fd()), name) != nil || folder.Sync() != nil {

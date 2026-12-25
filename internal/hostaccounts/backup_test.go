@@ -828,6 +828,7 @@ func TestRestoreGrantsWebAccessAgain(t *testing.T) {
 	if _, err := s.restoreAccount(ctx, live.Account.ID, onlyDB, "test operator"); err != nil || native.webGrants != grants+1 {
 		t.Fatalf("a database-only restore: %v, grants %d", err, native.webGrants-grants)
 	}
+	logged := captureRecoveryLog(t)
 	native.failure = "grant-acl"
 	_, err := s.restoreAccount(ctx, live.Account.ID, restoreInput(live.Account), "test operator")
 	native.failure = ""
@@ -838,6 +839,10 @@ func TestRestoreGrantsWebAccessAgain(t *testing.T) {
 	// Only an admin restores, so the step is the admin's own.
 	if !strings.Contains(failed.Detail, "journalctl -u sifruno-broker") || strings.Contains(failed.Detail, "whoever runs") {
 		t.Fatalf("the failed grant gives no step: %s", failed.Detail)
+	}
+	// And the log it names says why.
+	if want := `sifruno broker: restore: account=` + live.Account.ID + ` step="grant web access" error="unavailable"`; !strings.Contains(logged.String(), want) {
+		t.Fatalf("log: %q", logged.String())
 	}
 	if items, _ := s.leftovers(); len(items) != 0 {
 		t.Fatalf("leftovers after the failed grant: %+v", items)

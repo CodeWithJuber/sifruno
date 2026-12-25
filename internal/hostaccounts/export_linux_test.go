@@ -185,3 +185,21 @@ func TestExporterStaysWithinTheDisk(t *testing.T) {
 		t.Fatalf("root SQL:\n%s", sql)
 	}
 }
+
+// The panel tells the admin that the service log says why the files could not
+// be read, so it must.
+func TestExporterLogsWhyTheFilesCouldNotBeRead(t *testing.T) {
+	x, _, r := testExporter(t)
+	logged := captureRecoveryLog(t)
+	if err := os.RemoveAll(r.Account.Home); err != nil {
+		t.Fatal(err)
+	}
+	var failed *BackupError
+	if _, _, err := x.Archive(context.Background(), exportJob{Record: r, Now: time.Now()}, nil, &exportProgress{}); !errors.As(err, &failed) || failed.Step != "files" {
+		t.Fatalf("no home: %v", err)
+	}
+	want := `sifruno broker: export: account=` + r.Account.ID + ` step="open the home folder" error="no such file or directory"` + "\n"
+	if logged.String() != want {
+		t.Fatalf("log: %q", logged.String())
+	}
+}

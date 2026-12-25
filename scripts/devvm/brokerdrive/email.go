@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+
+	"sifruno/internal/hostaccounts"
+)
+
+// emailOptions are the flags the email commands read.
+type emailOptions struct {
+	id, domain, mailbox    string
+	revision               uint64
+	allowanceMB, quotaMB   uint32
+	passwordFile, certFile string
+	keyFiles               []string
+	actor                  string
+}
+
+// emailService is the client's email surface.
+type emailService interface {
+	Email(ctx context.Context, id string) (hostaccounts.EmailDomain, error)
+	EnableEmail(ctx context.Context, id string, in hostaccounts.EnableEmailInput, actor string) (hostaccounts.EmailDomain, error)
+	SetEmailAllowance(ctx context.Context, id string, in hostaccounts.EmailAllowanceInput, actor string) (hostaccounts.EmailDomain, error)
+	DisableEmail(ctx context.Context, id string, in hostaccounts.DisableEmailInput, actor string) (hostaccounts.EmailDomain, error)
+	CreateMailbox(ctx context.Context, id string, in hostaccounts.CreateMailboxInput, actor string) (hostaccounts.EmailDomain, error)
+	SetMailboxPassword(ctx context.Context, id string, in hostaccounts.MailboxPasswordInput, actor string) (hostaccounts.EmailDomain, error)
+	SetMailboxQuota(ctx context.Context, id string, in hostaccounts.MailboxQuotaInput, actor string) (hostaccounts.EmailDomain, error)
+	DeleteMailbox(ctx context.Context, id string, in hostaccounts.DeleteMailboxInput, actor string) (hostaccounts.EmailDomain, error)
+}
+
+var errNoEmail = errors.New("this client has no email surface")
+
+// email runs one of the email commands, as the panel would.
+func email(ctx context.Context, service hostaccounts.Service, command string, o emailOptions) (any, error) {
+	if command == "mail-certificate-show" || command == "mail-certificate" {
+		certificates, ok := service.(hostaccounts.MailCertificateService)
+		if !ok {
+			return nil, errNoEmail
+		}
+		if command == "mail-certificate-show" {
+			return certificates.MailCertificate(ctx)
+		}
+		if len(o.keyFiles) != 1 {
+			return nil, errors.New("mail-certificate needs --cert-file and one --key-file")
+		}
+		chain, err := os.ReadFile(o.certFile)
+		if err != nil {
+			return nil, err
+		}
+		key, err := os.ReadFile(o.keyFiles[0])
+		if err != nil {
+			return nil, err
+		}
+		return certificates.SetMailCertificate(ctx, hostaccounts.MailCertificateInput{CertPEM: string(chain), KeyPEM: string(key)}, o.actor)
+	}
+	mail, ok := service.(emailService)
+	if !ok {
+		return nil, errNoEmail
+	}
+	password := ""
+	if o.passwordFile != "" {
+		var err error
+		if password, err = readSecret(o.passwordFile); err != nil {
+			return nil, err
+		}
+	}
+	switch command {
+	case "email-show":
+		return mail.Email(ctx, o.id)
+	case "email-enable":
+		return mail.EnableEmail(ctx, o.id, hostaccounts.EnableEmailInput{ExpectedRevision: o.revision, AllowanceMB: o.allowanceMB}, o.actor)
+	case "email-allowance":
+		return mail.SetEmailAllowance(ctx, o.id, hostaccounts.EmailAllowanceInput{ExpectedRevision: o.revision, AllowanceMB: o.allowanceMB}, o.actor)
+	case "email-disable":
+		return mail.DisableEmail(ctx, o.id, hostaccounts.DisableEmailInput{ExpectedRevision: o.revision, Domain: o.domain}, o.actor)
+	case "mailbox-create":
+		return mail.CreateMailbox(ctx, o.id, hostaccounts.CreateMailboxInput{ExpectedRevision: o.revision, Name: o.mailbox, Password: password, QuotaMB: o.quotaMB}, o.actor)
+	case "mailbox-password":
+		return mail.SetMailboxPassword(ctx, o.id, hostaccounts.MailboxPasswordInput{ExpectedRevision: o.revision, Name: o.mailbox, Password: password}, o.actor)
+	case "mailbox-quota":
+		return mail.SetMailboxQuota(ctx, o.id, hostaccounts.MailboxQuotaInput{ExpectedRevision: o.revision, Name: o.mailbox, QuotaMB: o.quotaMB}, o.actor)
+	case "mailbox-delete":
+		return mail.DeleteMailbox(ctx, o.id, hostaccounts.DeleteMailboxInput{ExpectedRevision: o.revision, Name: o.mailbox}, o.actor)
+	}
+	return nil, errors.New("not an email command: " + command)
+}

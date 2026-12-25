@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -102,7 +102,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   panel-screens The panel's newer screens in a browser against the real
                 broker, at desktop and phone width: disk and connection
                 limits, a DNS zone answered by PowerDNS (run dns first),
-                customer logins, backup storage, a copy of the server's own
+                email on Stalwart (after email has set it up): turned on, a
+                mailbox made and its records written into that zone, a
+                message read with its password, turned off; customer logins, backup storage, a copy of the server's own
                 settings, a website deleted and brought back from its old
                 backup, Activity, and a new, empty panel that takes the
                 records from that copy. Needs Node and Playwright's Chromium
@@ -239,6 +241,17 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 are put right without touching the rest; an account is not
                 deleted while its zone is hosted or PowerDNS is stopped; and
                 no SELinux denial is logged.
+  email         Email with the real Stalwart: this release's installer steps
+                for --email run twice under enforcing SELinux (the second
+                changes nothing); the broker turns email on for a website and
+                makes mailboxes; a mail program and an outside mail server
+                deliver, send and read, with DKIM; relaying, a forged sender,
+                a wrong password and a mailbox past its size are refused; a
+                suspended website's mailboxes cannot sign in and keep taking
+                mail; a website's user reaches neither the keys, the mail
+                store nor the management port; the mail host's certificate is
+                replaced without a restart; and an account is not deleted
+                while its email is hosted or Stalwart is stopped.
   update-rollback
                 Going back after an update with the real units: install.sh of
                 the release in artifacts/release (or SIFRUNO_RELEASE) updates
@@ -597,6 +610,32 @@ case "${1:-}" in
     transcript="$OUT/dns-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/dns.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  email)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    # As for dns: a broker an earlier proof left running holds its binary.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    # The guest runs this release's --email steps from install.sh.
+    "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
+    "$HERE/vm.sh" ssh 'install -d -m 0755 /opt/sifruno-proof/email'
+    for file in stalwart-setup.py stalwart-backups; do
+      "$HERE/vm.sh" put "$REPO/scripts/install/email/$file" "/opt/sifruno-proof/email/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/email.guest.sh" /opt/sifruno-proof/email.guest.sh
+    "$HERE/vm.sh" put "$HERE/proofs/email.client.py" /opt/sifruno-proof/email.client.py
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/email.guest.sh; chmod 0644 /opt/sifruno-proof/email.client.py; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/email-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/email.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;
@@ -963,6 +1002,7 @@ print(*[x.getsockname()[1] for x in s])')
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done
     "$HERE/vm.sh" put "$HERE/proofs/panel-screens.guest.sh" /opt/sifruno-proof/panel-screens.guest.sh
+    "$HERE/vm.sh" put "$HERE/proofs/email.client.py" /opt/sifruno-proof/email.client.py
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panel-screens.guest.sh; restorecon -R /opt/sifruno-proof'
     # The words the browser script gives become one quoted command in the VM.
     cat > "$stage/guest" <<GUEST

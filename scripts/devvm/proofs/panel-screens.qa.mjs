@@ -1,10 +1,12 @@
 // Browser checks of the panel's newer screens, run by `proof.sh panel-screens`
 // against a real panel, broker, MariaDB, OpenLiteSpeed, PowerDNS and SFTP
-// storage in the dev VM: a website's limits, its DNS zone, its customers, the
+// storage in the dev VM: a website's limits, its DNS zone, its email when
+// proof.sh email has set the mail server up, its customers, the
 // backup storage, the copy of the server's settings, and a deleted website
 // brought back from its backup. It takes screenshots at 1440 and 390 px and
 // checks that no page scrolls sideways. The admin's password, authenticator
-// key and the backup password exist only in this process.
+// key and the backup password exist only in this process, and so does the
+// mailbox's, which the VM reads from stdin.
 //   node panel-screens.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 // guest-command runs panel-screens.guest.sh in the VM with the words after it.
 import { execFileSync } from "node:child_process";
@@ -21,6 +23,7 @@ const checks = [], errors = [];
 const check = (name, ok, detail = "") => { checks.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`); return Boolean(ok); };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const guest = (...words) => execFileSync(guestCommand, words, { encoding: "utf8", timeout: 600_000 }).trim();
+const guestReads = (input, ...words) => execFileSync(guestCommand, words, { encoding: "utf8", timeout: 600_000, input }).trim();
 
 // RFC 6238 with the panel's parameters, to act as the authenticator app.
 function totp(secret, step) {
@@ -71,7 +74,7 @@ async function shoot(name) {
     await sleep(600);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(`${name} fits at ${width} px`, wide <= 1, `${wide} px too wide`);
-    await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("backup-password")] });
+    await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("backup-password"), by("mailbox-password"), by("password-value")] });
   }
 }
 
@@ -138,6 +141,46 @@ try {
   check("dig reads the MX record added in the browser", mx === "10 mail.example.com.", mx);
   await by("record-dialog").waitFor({ state: "detached" });
   await shoot("dns-zone");
+
+  const mailHost = guest("mail-host");
+  if (mailHost) {
+    console.log(`## Its email, on the real mail server ${mailHost}`);
+    await page.goto(`${origin}/email?site=${id}`);
+    await by("open-enable-email").click();
+    await shoot("email-turn-on");
+    await by("allowance-dialog-confirm").click();
+    await by("no-mailboxes").waitFor();
+    check("email is on", (await by("email-state").innerText()) === "On");
+    await by("open-new-mailbox").click();
+    await by("mailbox-name").fill("info");
+    await by("generate-password").click();
+    const mailPassword = await by("mailbox-password").inputValue();
+    await shoot("email-new-mailbox");
+    await by("new-mailbox-dialog-confirm").click();
+    await page.locator('[data-testid="mailbox"][data-name="info"]').waitFor();
+    // The server makes the signing keys right after it takes the domain.
+    await until("the signing keys", 180, async () => { await page.reload(); await by("email-records").waitFor(); return (await by("dkim-pending").count()) === 0; });
+    await shoot("email-mailboxes");
+    await by("open-write-dns").click();
+    await shoot("email-write-dns");
+    await by("confirm-write-dns").click();
+    await by("records-all-ok").waitFor();
+    await shoot("email-records-written");
+    const moved = guest("dig", domain, "MX"), spf = guest("dig", domain, "TXT");
+    check("dig reads the MX record the page wrote, in place of the one before", moved === `10 ${mailHost}.`, moved);
+    check("and the SPF record", spf.includes("v=spf1"), spf);
+    const read = guestReads(mailPassword, "mail", `info@${domain}`);
+    check("a message from outside is read with the password the page made", read.includes("from outside"), read);
+    await page.reload();
+    await by("open-disable-email").click();
+    await by("disable-domain").fill(domain);
+    await shoot("email-turn-off");
+    await by("disable-email-dialog-confirm").click();
+    await by("email-off").waitFor();
+    check("email is off again", (await by("email-state").innerText()) === "Off");
+    await by("email-recent").locator("summary").click();
+    await shoot("email-off");
+  }
 
   console.log("## Its customers, from the website's own page");
   const customer = `qacust${run}`;

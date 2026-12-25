@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""A mail program and an outside mail server for email.guest.sh.
+
+email.client.py --host NAME [--ca FILE] COMMAND ...
+
+Prints what the server answered and exits 0 when it accepted, 1 when it
+refused, 2 when it could not be asked. The mail server is always 127.0.0.1;
+NAME is the name its certificate is checked against. Passwords are read from
+files, never from the arguments.
+"""
+import argparse
+import email.utils
+import hashlib
+import imaplib
+import smtplib
+import socket
+import ssl
+import sys
+import time
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--host", required=True)
+parser.add_argument("--ca", help="authority to trust; without it the certificate is only read, not checked")
+sub = parser.add_subparsers(dest="command", required=True)
+p = sub.add_parser("deliver", help="as another mail server, on port 25")
+p.add_argument("sender")
+p.add_argument("to")
+p.add_argument("--subject", default="hello")
+p.add_argument("--mib", type=int, default=0, help="size of the message")
+p = sub.add_parser("submit", help="as a mail program, signed in")
+p.add_argument("user")
+p.add_argument("password_file")
+p.add_argument("to")
+p.add_argument("--sender")
+p.add_argument("--port", type=int, default=465)
+p.add_argument("--subject", default="submitted")
+p = sub.add_parser("read", help="sign in over IMAP and list the subjects")
+p.add_argument("user")
+p.add_argument("password_file")
+p.add_argument("--headers", action="store_true")
+p = sub.add_parser("certificate", help="the certificate a port shows")
+p.add_argument("--port", type=int, default=993)
+sub.add_parser("before-tls", help="what 587 offers before TLS")
+args = parser.parse_args()
+
+if args.ca:
+    tls = ssl.create_default_context(cafile=args.ca)
+else:
+    tls = ssl.create_default_context()
+    tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
+
+real = socket.getaddrinfo
+socket.getaddrinfo = lambda host, *a, **k: real("127.0.0.1" if host == args.host else host, *a, **k)
+
+
+def secret(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read().rstrip("\n")
+
+
+def message(sender, to, subject, mib=0):
+    domain = sender.split("@")[1]
+    head = (f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\nMessage-ID: <{time.time_ns()}@{domain}>\r\n"
+            f"Date: {email.utils.formatdate()}\r\n\r\n")
+    return head + "hello\r\n" + ("x" * 72 + "\r\n") * (mib * 1024 * 1024 // 74)
+
+
+def deliver():
+    with smtplib.SMTP(args.host, 25, timeout=120, local_hostname="mx.outside.example.org") as s:
+        s.starttls(context=tls)
+        s.ehlo()
+        s.sendmail(args.sender, [args.to], message(args.sender, args.to, args.subject, args.mib))
+    return "accepted"
+
+
+def submit():
+    sender = args.sender or args.user
+    if args.port == 465:
+        s = smtplib.SMTP_SSL(args.host, 465, timeout=120, context=tls)
+    else:
+        s = smtplib.SMTP(args.host, args.port, timeout=120)
+        s.starttls(context=tls)
+    with s:
+        s.login(args.user, secret(args.password_file))
+        s.sendmail(sender, [args.to], message(sender, args.to, args.subject))
+    return "accepted"
+
+
+def read():
+    box = imaplib.IMAP4_SSL(args.host, 993, ssl_context=tls, timeout=120)
+    box.login(args.user, secret(args.password_file))
+    fields = "SUBJECT" + (" DKIM-SIGNATURE AUTHENTICATION-RESULTS" if args.headers else "")
+    out = []
+    for folder in ("INBOX", "Junk Mail"):
+        ok, _ = box.select(f'"{folder}"', readonly=True)
+        if ok != "OK":
+            continue
+        for number in box.search(None, "ALL")[1][0].split():
+            raw = box.fetch(number, f"(BODY.PEEK[HEADER.FIELDS ({fields})])")[1][0][1].decode()
+            out.append(f"{folder}: " + " ".join(raw.split()))
+    box.logout()
+    return "\n".join(out) or "no messages"
+
+
+def certificate():
+    with socket.create_connection((args.host, args.port), timeout=60) as raw, tls.wrap_socket(raw, server_hostname=args.host) as s:
+        return hashlib.sha256(s.getpeercert(binary_form=True)).hexdigest()
+
+
+def before_tls():
+    with smtplib.SMTP(args.host, 587, timeout=60) as s:
+        s.ehlo()
+        return " ".join(sorted(s.esmtp_features))
+
+
+try:
+    print({"deliver": deliver, "submit": submit, "read": read, "certificate": certificate, "before-tls": before_tls}[args.command]())
+except smtplib.SMTPRecipientsRefused as e:
+    print("; ".join(f"{code} {text.decode()}" for code, text in e.recipients.values()))
+    sys.exit(1)
+except (smtplib.SMTPResponseException,) as e:
+    print(e.smtp_code, e.smtp_error.decode())
+    sys.exit(1)
+except imaplib.IMAP4.error as e:
+    print("IMAP:", e)
+    sys.exit(1)
+except (OSError, smtplib.SMTPException) as e:
+    print(f"not asked: {type(e).__name__}: {e}")
+    sys.exit(2)

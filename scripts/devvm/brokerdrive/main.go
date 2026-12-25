@@ -33,7 +33,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-nameservers|dns-disable [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|dns-show|dns-enable|dns-set|dns-nameservers|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|mail-certificate-show|mail-certificate [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -85,6 +85,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	command.Var(&nameservers, "ns", "Name server of the server (dns-enable, dns-nameservers, dns-set with --customer); give two")
 	command.Var(&panelHosts, "panel-host", "The panel's own name inside the zone (dns-enable, dns-set with --customer); repeat for several")
 	command.Var(&values, "value", "Record value (dns-set); repeat for several, omit all to remove the set")
+	mailbox := command.String("mailbox", "", "Mailbox name, the part before the @ (mailbox-*)")
+	allowanceMiB := command.Uint("allowance-mib", 0, "Space for all of the website's mailboxes in MiB (email-enable, email-allowance)")
+	mailboxMiB := command.Uint("mailbox-mib", 0, "Space for one mailbox in MiB (mailbox-create, mailbox-quota)")
 	ioMiB := command.Int("io-mib", 0, "Disk limit in MiB a second, for reads and for writes; 0 keeps it (plan)")
 	iops := command.Int("iops", 0, "Disk limit in operations a second, for reads and for writes; 0 keeps it (plan)")
 	php := command.String("php", "8.3", "PHP version for the site (web)")
@@ -107,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// The repository password is shown until it is confirmed saved; it goes
 	// to this file, never to the output.
 	passwordOut := command.String("password-out", "", "File (0600) that receives the repository password when it is shown (backup-target, backup-password)")
-	repositoryPasswordFile := command.String("password-file", "", "File holding the saved repository password (backup-open)")
+	repositoryPasswordFile := command.String("password-file", "", "File holding the saved repository password (backup-open) or a mailbox's password (mailbox-create, mailbox-password)")
 	replace := command.Bool("replace", false, "Use this storage in place of the one set up with another password (backup-open)")
 	oldID := command.String("old-id", "", "Account ID the old website had (restore-old)")
 	snapshot := command.String("snapshot", "", "Snapshot ID (restore, restore-old)")
@@ -218,6 +221,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		case "dns-disable":
 			result, err = zones.DisableDNS(ctx, *id, hostaccounts.DisableDNSInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial)}, *actor)
 		}
+	case "email-show", "email-enable", "email-allowance", "email-disable", "mailbox-create", "mailbox-password", "mailbox-quota", "mailbox-delete", "mail-certificate-show", "mail-certificate":
+		if *allowanceMiB > math.MaxUint32 || *mailboxMiB > math.MaxUint32 {
+			fmt.Fprintln(stderr, "the sizes are too large")
+			return 2
+		}
+		result, err = email(ctx, service, global.Arg(0), emailOptions{id: *id, domain: *domain, mailbox: *mailbox, revision: *revision, allowanceMB: uint32(*allowanceMiB), quotaMB: uint32(*mailboxMiB), passwordFile: *repositoryPasswordFile, certFile: *certFile, keyFiles: keyFiles, actor: *actor})
 	case "public-html":
 		folders, ok := service.(hostaccounts.SiteFolderService)
 		if !ok {

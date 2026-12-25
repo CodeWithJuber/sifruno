@@ -2,12 +2,15 @@ import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { address, checkMailboxName, checkPassword, checkSize, givenMb, mailboxName, maxAllowanceMb, sizeFields, startingMb } from "@/lib/website-email-api";
-import type { Mailbox, SizeUnit, WebsiteEmail } from "@/lib/website-email-api";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { address, checkForwardTo, checkMailboxName, checkPassword, checkSize, elsewhere, forwardAddresses, givenMb, goesToo, localName, mailboxName, maxAllowanceMb, maxForwardTo, sizeFields, startingMb } from "@/lib/website-email-api";
+import type { Forwarder, Mailbox, SizeUnit, WebsiteEmail } from "@/lib/website-email-api";
 import { BusyButton } from "@/websites/busy-button";
 import { PasswordField, SizeField, sizeOf } from "./parts";
 
@@ -48,7 +51,7 @@ export function NewMailboxDialog({ email, busy, problem, onClose, onSave }: Comm
   const left = Math.max(0, email.allowance_mb - givenMb(email.mailboxes));
   const submit = () => {
     const checked = checkSize(size.value, size.unit);
-    const next = { name: checkMailboxName(name, email.domain, email.mailboxes), password: checkPassword(password), size: "problem" in checked ? checked.problem : undefined };
+    const next = { name: checkMailboxName(name, email.domain, email.mailboxes, email.forwarders), password: checkPassword(password), size: "problem" in checked ? checked.problem : undefined };
     setErrors(next);
     if (next.name || next.password || "problem" in checked) return;
     onSave(name, password, checked.mb);
@@ -94,11 +97,95 @@ export function SizeDialog({ email, mailbox, busy, problem, onClose, onSave }: C
   </Shell>;
 }
 
+// Where mail to a deleted address goes: the catch-all, unless that goes too.
+const newMailTo = (email: WebsiteEmail, name: string) => email.catch_all && !goesToo(email, name).catchAll
+  ? <>New mail to the address goes to <bdi translate="no">{email.catch_all}</bdi>, the catch-all.</> : "New mail to the address is refused.";
+
+// What else changes when a mailbox or a forwarder is deleted.
+function GoesTooList({ email, name }: { email: WebsiteEmail; name: string }) {
+  const { catchAll, changed, deleted } = goesToo(email, name);
+  if (!catchAll && !changed.length && !deleted.length) return null;
+  const names = (list: string[]) => list.map((n) => <li key={n}><bdi translate="no" className="wrap-anywhere">{address(n, email.domain)}</bdi></li>);
+  return <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid="goes-too">
+    <p className="font-medium">This changes too:</p>
+    {catchAll && <p data-testid="goes-too-catch-all">The catch-all is turned off, because it goes to this address. Mail for addresses that do not exist is then refused.</p>}
+    {changed.length > 0 && <div data-testid="goes-too-changed"><p>{changed.length === 1 ? "This forwarder stops" : "These forwarders stop"} passing mail to it and {changed.length === 1 ? "keeps its" : "keep their"} other addresses:</p><ul className="list-disc ps-5">{names(changed)}</ul></div>}
+    {deleted.length > 0 && <div data-testid="goes-too-deleted"><p>{deleted.length === 1 ? "This forwarder is" : "These forwarders are"} deleted, with nowhere left to pass mail to:</p><ul className="list-disc ps-5">{names(deleted)}</ul></div>}
+  </div>;
+}
+
 export function DeleteMailboxDialog({ email, mailbox, busy, problem, onClose, onDelete }: Common & { mailbox: Mailbox; onDelete: () => void }) {
   const full = address(mailbox.name, email.domain);
   return <Shell title={<>Delete <bdi translate="no">{full}</bdi>?</>}
-    description={<>Every message in <bdi translate="no">{full}</bdi> is deleted with it. The mail is gone for good: no backup of this website holds it. New mail to the address is refused.</>}
-    busy={busy} problem={problem} onClose={onClose} onSubmit={onDelete} confirm="Delete mailbox" busyLabel="Deleting…" cancel="Keep it" danger testId="delete-mailbox-dialog" />;
+    description={<>Every message in <bdi translate="no">{full}</bdi> is deleted with it. The mail is gone for good: no backup of this website holds it. {newMailTo(email, mailbox.name)}</>}
+    busy={busy} problem={problem} onClose={onClose} onSubmit={onDelete} confirm="Delete mailbox" busyLabel="Deleting…" cancel="Keep it" danger testId="delete-mailbox-dialog">
+    <GoesTooList email={email} name={mailbox.name} />
+  </Shell>;
+}
+
+// A new forwarder, or with forwarder the addresses of one that is there.
+export function ForwarderDialog({ email, forwarder, busy, problem, onClose, onSave }: Common & { forwarder?: Forwarder; onSave: (name: string, to: string[]) => void }) {
+  const [name, setName] = useState(forwarder?.name ?? "");
+  const [typed, setTyped] = useState(forwarder?.to.join("\n") ?? "");
+  const [errors, setErrors] = useState<{ name?: string; to?: string }>({});
+  const local = mailboxName(name, email.domain), to = forwardAddresses(typed);
+  const outside = elsewhere(to, email.domain).length > 0, keeps = to.some((a) => localName(a, email.domain));
+  const submit = () => {
+    const next = { name: forwarder ? undefined : checkMailboxName(name, email.domain, email.mailboxes, email.forwarders), to: checkForwardTo(to, local, email) };
+    setErrors(next);
+    if (!next.name && !next.to) onSave(local, to);
+  };
+  return <Shell title={forwarder ? <>Change <bdi translate="no">{address(forwarder.name, email.domain)}</bdi></> : "New forwarder"}
+    description={forwarder ? "Choose where its mail goes from now on." : <>An address of <bdi translate="no">{email.domain}</bdi> without a mailbox, which passes its mail on.</>}
+    busy={busy} problem={problem} onClose={onClose} onSubmit={submit} confirm={forwarder ? "Save addresses" : "Make forwarder"} busyLabel={forwarder ? "Saving…" : "Making…"} testId="forwarder-dialog">
+    {!forwarder && <Field data-invalid={errors.name ? true : undefined}>
+      <FieldLabel htmlFor="forwarder-name">Name, before the @</FieldLabel>
+      <Input id="forwarder-name" dir="ltr" value={name} autoComplete="off" spellCheck={false} autoCapitalize="none" maxLength={320} aria-describedby="forwarder-address" aria-invalid={errors.name ? true : undefined}
+        onChange={(e) => { setName(e.target.value); setErrors({ ...errors, name: undefined }); }} data-testid="forwarder-name" />
+      <FieldDescription id="forwarder-address" className="wrap-anywhere">Address: <bdi translate="no">{address(local || "name", email.domain)}</bdi></FieldDescription>
+      {errors.name && <FieldError data-testid="forwarder-name-error">{errors.name}</FieldError>}
+    </Field>}
+    <Field data-invalid={errors.to ? true : undefined}>
+      <FieldLabel htmlFor="forwarder-to">Pass mail on to</FieldLabel>
+      <Textarea id="forwarder-to" dir="ltr" rows={3} value={typed} autoComplete="off" spellCheck={false} autoCapitalize="none" inputMode="email" className="max-h-48" aria-describedby="forwarder-to-hint" aria-invalid={errors.to ? true : undefined}
+        onChange={(e) => { setTyped(e.target.value); setErrors({ ...errors, to: undefined }); }} data-testid="forwarder-to" />
+      <FieldDescription id="forwarder-to-hint">Whole addresses, one on each line, at most {maxForwardTo}.</FieldDescription>
+      {errors.to && <FieldError className="wrap-anywhere" data-testid="forwarder-to-error">{errors.to}</FieldError>}
+    </Field>
+    <div role="status">{outside && <Alert variant="warning" data-testid="forward-elsewhere">
+      <AlertTitle>Mail passed on to another provider may not arrive</AlertTitle>
+      <AlertDescription className="flex min-w-0 flex-col gap-2 text-foreground">
+        <div>It still shows the original sender, so a provider with strict checks, such as Gmail, may put it in spam or refuse it. Nobody is told when that happens.{keeps ? "" : " To keep a copy here, add one of this website's mailboxes too."}</div>
+        <details>
+          <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>
+          <p className="mt-2">The envelope sender stays the original one (no SRS), so SPF fails at the other provider: the sender's domain does not name this server. DMARC then passes only by the sender's own DKIM signature. No bounce is sent when the other provider refuses the message. The server passes on at most 1,000 messages an hour to one provider's domain; more wait, for up to three days.</p>
+        </details>
+      </AlertDescription>
+    </Alert>}</div>
+  </Shell>;
+}
+
+export function DeleteForwarderDialog({ email, forwarder, busy, problem, onClose, onDelete }: Common & { forwarder: Forwarder; onDelete: () => void }) {
+  return <Shell title={<>Delete <bdi translate="no">{address(forwarder.name, email.domain)}</bdi>?</>}
+    description={<>Its mail is no longer passed on. {newMailTo(email, forwarder.name)} Mail it passed on before stays where it went.</>}
+    busy={busy} problem={problem} onClose={onClose} onSubmit={onDelete} confirm="Delete forwarder" busyLabel="Deleting…" cancel="Keep it" danger testId="delete-forwarder-dialog">
+    <GoesTooList email={email} name={forwarder.name} />
+  </Shell>;
+}
+
+export function CatchAllDialog({ email, busy, problem, onClose, onSave }: Common & { onSave: (name: string) => void }) {
+  const [name, setName] = useState(() => { const now = localName(email.catch_all, email.domain); return email.mailboxes.some((m) => m.name === now) ? now : ""; });
+  return <Shell title="Mail for addresses that do not exist" description={<>What happens to mail for an address of <bdi translate="no">{email.domain}</bdi> that is neither a mailbox nor a forwarder, a misspelled one for example.</>}
+    busy={busy} problem={problem} onClose={onClose} onSubmit={() => onSave(name)} confirm="Save" busyLabel="Saving…" testId="catch-all-dialog">
+    <Field>
+      <FieldLabel htmlFor="catch-all-mailbox">This mail</FieldLabel>
+      <NativeSelect id="catch-all-mailbox" className="w-full" value={name} onChange={(e) => setName(e.target.value)} aria-describedby="catch-all-hint" data-testid="catch-all-mailbox">
+        <NativeSelectOption value="">is refused, and the sender is told</NativeSelectOption>
+        {email.mailboxes.map((m) => <NativeSelectOption key={m.name} value={m.name}>goes to {address(m.name, email.domain)}</NativeSelectOption>)}
+      </NativeSelect>
+      <FieldDescription id="catch-all-hint">A mailbox chosen here also gets the spam sent to guessed addresses, which can be a lot and fills the mailbox.</FieldDescription>
+    </Field>
+  </Shell>;
 }
 
 // Turning email on, or changing what the mailboxes may add up to.
@@ -123,9 +210,10 @@ export function AllowanceDialog({ email, busy, problem, onClose, onSave }: Commo
 
 export function DisableDialog({ email, busy, problem, onClose, onDisable }: Common & { onDisable: (domain: string) => void }) {
   const [typed, setTyped] = useState("");
-  const count = email.mailboxes.length;
+  const count = email.mailboxes.length, forwarders = email.forwarders.length;
+  const holds = [count && `${count} ${count === 1 ? "mailbox" : "mailboxes"}`, forwarders && `${forwarders} ${forwarders === 1 ? "forwarder" : "forwarders"}`].filter(Boolean).join(" and ");
   return <Shell title={<>Turn off email for <bdi translate="no">{email.domain}</bdi>?</>}
-    description={`Every mailbox and every message is deleted${count ? ` (${count} ${count === 1 ? "mailbox" : "mailboxes"})` : ""}, and this cannot be undone. If the domain's MX record still points here, move it first: new mail is refused.`}
+    description={`Every mailbox, message and forwarder is deleted${holds ? ` (${holds})` : ""}, and this cannot be undone. If the domain's MX record still points here, move it first: new mail is refused.`}
     busy={busy} problem={problem} onClose={onClose} onSubmit={() => onDisable(typed)} confirm="Delete all mail and turn off" busyLabel="Turning off…" cancel="Keep email on" danger disabled={typed !== email.domain} testId="disable-email-dialog">
     <Field>
       <FieldLabel htmlFor="disable-domain">Type <bdi translate="no" className="wrap-anywhere">{email.domain}</bdi> to confirm</FieldLabel>

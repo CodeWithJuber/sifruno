@@ -9,22 +9,23 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { websiteEmail } from "@/lib/email-page";
 import type { EmailView } from "@/lib/email-page";
 import { dayLabel } from "@/lib/websites-api";
-import { actorWords, address, createMailbox, deleteMailbox, disableEmail, enableEmail, givenMb, imapPort, maxMailboxes, recentChanges, setAllowance, setMailboxPassword, setMailboxQuota, smtpPort, writeEmailDns } from "@/lib/website-email-api";
-import type { Mailbox, WebsiteEmail } from "@/lib/website-email-api";
+import { actorWords, address, changeForwarder, createForwarder, createMailbox, deleteForwarder, deleteMailbox, disableEmail, enableEmail, givenMb, imapPort, maxMailboxes, recentChanges, setAllowance, setCatchAll, setMailboxPassword, setMailboxQuota, smtpPort, writeEmailDns } from "@/lib/website-email-api";
+import type { Forwarder, Mailbox, WebsiteEmail } from "@/lib/website-email-api";
 import { useShell } from "@/shell/context";
 import { Outcome } from "@/WebsitesPage";
 import { useAnnouncer, useChange, useHostName } from "@/websites/state";
-import { AllowanceDialog, DeleteMailboxDialog, DisableDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
+import { AllowanceDialog, CatchAllDialog, DeleteForwarderDialog, DeleteMailboxDialog, DisableDialog, ForwarderDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
+import { CatchAll, Forwarders } from "./forwarders";
 import { panel, sizeOf } from "./parts";
 import { MailRecords } from "./records";
 
 // One website's email on a server that hosts it: off, or on with its
-// mailboxes, how to set up a mail program, the DNS records, and for an
-// admin the allowance and turning it off. Every change answers with the
+// mailboxes, forwarders and catch-all, how to set up a mail program, the
+// DNS records, and for an admin the allowance and turning it off. Every change answers with the
 // email as it is now, which replaces the page's read.
 
-type Change = "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "dns";
-type Open = { kind: "allowance" | "disable" | "create" } | { kind: "password" | "quota" | "delete"; mailbox: Mailbox } | undefined;
+type Change = "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "forward" | "forward-change" | "forward-delete" | "catch-all" | "dns";
+type Open = { kind: "allowance" | "disable" | "create" | "forward" | "catch-all" } | { kind: "forward-change" | "forward-delete"; forwarder: Forwarder } | { kind: "password" | "quota" | "delete"; mailbox: Mailbox } | undefined;
 
 const route = (action: string) => `POST /api/v1/websites/sites/{account_id}/email/${action}`;
 
@@ -56,7 +57,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     <div aria-live="polite" className="sr-only">{announcement}</div>
     {!email.live && <Alert variant="warning" data-testid="email-not-live">
       <AlertTitle>This website is suspended or not set up yet</AlertTitle>
-      <AlertDescription>Its mailboxes and DNS records can be read here but not changed. While a website is suspended, its mailboxes cannot sign in or send; mail for them is still received and kept.{view === "customer" ? ` Ask ${hostName ?? "your host"} to resume it.` : " Resume it on the website's page to change its email."}</AlertDescription>
+      <AlertDescription>Its email and DNS records can be read here but not changed. While a website is suspended, its mailboxes cannot sign in or send; mail for them is still received and kept, and forwarders still pass their mail on.{view === "customer" ? ` Ask ${hostName ?? "your host"} to resume it.` : " Resume it on the website's page to change its email."}</AlertDescription>
     </Alert>}
     {change.notice && !busy && <Outcome text={change.notice} testId="email-notice" />}
 
@@ -78,7 +79,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
         {email.mailboxes.length === 0
           ? <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm" data-testid="no-mailboxes">
             <p className="font-medium">No mailboxes yet</p>
-            <p className="text-muted-foreground">Mail to an address without a mailbox is refused. Make one before you point the MX record here.</p>
+            <p className="text-muted-foreground">Mail to an address that has no mailbox or forwarder is refused. Make one before you point the MX record here.</p>
           </div>
           : <Table data-testid="mailboxes">
             <TableHeader><TableRow>
@@ -109,6 +110,10 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
           </Table>}
       </>}
     </section>
+
+    {!off && <Forwarders email={email} busy={busy} host={view === "customer" ? hostName ?? "your host" : undefined} allows={allows}
+      onNew={() => show({ kind: "forward" })} onChange={(forwarder) => show({ kind: "forward-change", forwarder })} onDelete={(forwarder) => show({ kind: "forward-delete", forwarder })} />}
+    {!off && <CatchAll email={email} busy={busy} allows={allows} onOpen={() => show({ kind: "catch-all" })} />}
 
     {!off && <section id="email-setup" aria-labelledby="email-setup-heading" className={panel} data-testid="email-setup">
       <h2 id="email-setup-heading">Set up your mail program</h2>
@@ -170,6 +175,14 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
       onSave={(quotaMb) => void apply("quota", "The size was not changed.", () => setMailboxQuota(email, open.mailbox.name, quotaMb), `Changed the size of ${address(open.mailbox.name, email.domain)}.`)} />}
     {open?.kind === "delete" && <DeleteMailboxDialog email={email} mailbox={open.mailbox} busy={change.busy === "delete"} problem={change.failed("delete")} onClose={close}
       onDelete={() => void apply("delete", "The mailbox was not deleted.", () => deleteMailbox(email, open.mailbox.name), `Deleted ${address(open.mailbox.name, email.domain)}.`)} />}
+    {open?.kind === "forward" && <ForwarderDialog email={email} busy={change.busy === "forward"} problem={change.failed("forward")} onClose={close}
+      onSave={(name, to) => void apply("forward", "The forwarder was not made.", () => createForwarder(email, name, to), `Made the forwarder ${address(name, email.domain)}.`)} />}
+    {open?.kind === "forward-change" && <ForwarderDialog email={email} forwarder={open.forwarder} busy={change.busy === "forward-change"} problem={change.failed("forward-change")} onClose={close}
+      onSave={(name, to) => void apply("forward-change", "The forwarder was not changed.", () => changeForwarder(email, name, to), `Changed where ${address(name, email.domain)} passes mail on to.`)} />}
+    {open?.kind === "forward-delete" && <DeleteForwarderDialog email={email} forwarder={open.forwarder} busy={change.busy === "forward-delete"} problem={change.failed("forward-delete")} onClose={close}
+      onDelete={() => void apply("forward-delete", "The forwarder was not deleted.", () => deleteForwarder(email, open.forwarder.name), `Deleted the forwarder ${address(open.forwarder.name, email.domain)}.`)} />}
+    {open?.kind === "catch-all" && <CatchAllDialog email={email} busy={change.busy === "catch-all"} problem={change.failed("catch-all")} onClose={close}
+      onSave={(name) => void apply("catch-all", "The catch-all was not changed.", () => setCatchAll(email, name), name ? `Mail for addresses that do not exist now goes to ${address(name, email.domain)}.` : "Mail for addresses that do not exist is now refused.")} />}
     {open?.kind === "allowance" && <AllowanceDialog email={email} busy={change.busy === "allowance" || change.busy === "enable"} problem={change.failed("allowance") ?? change.failed("enable")} onClose={close}
       onSave={(mb) => void (email.hosted
         ? apply("allowance", "The allowance was not changed.", () => setAllowance(email, mb), "Changed the allowance.")

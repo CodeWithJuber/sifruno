@@ -92,7 +92,7 @@ export const pages: readonly Page[] = [
   // view (Email.tsx); only a customer's menu lists it (docs/ux-workflows.md
   // plans it there), and an admin reaches it from Settings, Other settings,
   // and from search. It reads the host's contact to say who to ask.
-  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders autoresponder smtp inbox", needs: ["GET /api/v1/host-contact", ...websitesRead, "GET /api/v1/websites/sites/{account_id}/email"] },
+  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: ["GET /api/v1/host-contact", ...websitesRead, "GET /api/v1/websites/sites/{account_id}/email"] },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
   // The server's health: its readings, services, storage and network. Its

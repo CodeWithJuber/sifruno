@@ -565,6 +565,38 @@ func (c *client) RestoreAccount(ctx context.Context, id string, in RestoreInput,
 	return out, err
 }
 
+// OldWebsites lists the backups in the storage of accounts not on this
+// server, by website.
+func (c *client) OldWebsites(ctx context.Context) ([]OldWebsite, error) {
+	var out struct {
+		Items []OldWebsite `json:"items"`
+	}
+	if err := c.send(ctx, c.slow, "GET", "/v1/backup/old-websites", nil, &out, maxOldWebsitesAnswer); err != nil {
+		return nil, err
+	}
+	if out.Items == nil {
+		out.Items = []OldWebsite{}
+	}
+	return out.Items, nil
+}
+
+// RestoreOldWebsite restores a former account's snapshot into the account
+// id: its files and the databases named.
+func (c *client) RestoreOldWebsite(ctx context.Context, id string, in OldRestoreInput, actor string) (OldRestoreResult, error) {
+	if !idPattern.MatchString(id) || !validOldRestore(in, actor) {
+		return OldRestoreResult{}, ErrInvalid
+	}
+	if in.Databases == nil {
+		in.Databases = []OldDatabase{}
+	}
+	var out OldRestoreResult
+	err := c.send(ctx, c.long, "POST", "/v1/accounts/"+id+"/restore-old", struct {
+		Input OldRestoreInput `json:"input"`
+		Actor string          `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
 // DrillAccount runs a restore drill of the account's latest snapshot.
 func (c *client) DrillAccount(ctx context.Context, id string, in DrillInput, actor string) (DrillResult, error) {
 	if !idPattern.MatchString(id) || !validText(in.Reason, 500) || !validText(actor, 120) {

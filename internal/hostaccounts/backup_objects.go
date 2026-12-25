@@ -487,7 +487,17 @@ const changedMark = "changed"
 // moment is never put back. It prints "changed" when it did. The hashes are
 // fixed-form (nativeHashPattern).
 func alterSignInSQL(user, hash, condition, methods string) string {
-	alter := "ALTER USER " + sqlString(user) + "@'localhost' IDENTIFIED VIA mysql_native_password USING '" + hash + "'" + methods
+	return whileSignInSQL(user, hash, condition, hash, methods)
+}
+
+// replacePasswordSQL gives the user another password, by its hash, while
+// its own is still the one hash names.
+func replacePasswordSQL(user, hash, password string) string {
+	return whileSignInSQL(user, hash, "", password, "")
+}
+
+func whileSignInSQL(user, hash, condition, password, methods string) string {
+	alter := "ALTER USER " + sqlString(user) + "@'localhost' IDENTIFIED VIA mysql_native_password USING '" + password + "'" + methods
 	return "SET @sifruno=(SELECT IF(COUNT(*)=1, " + sqlString(alter) + ", 'DO 0') FROM mysql.global_priv WHERE Host='localhost' AND User=" + sqlString(user) +
 		" AND JSON_VALUE(Priv, '$.authentication_string')='" + hash + "'" + condition + ");\n" +
 		"EXECUTE IMMEDIATE @sifruno;\nSELECT '" + changedMark + "' FROM DUAL WHERE @sifruno<>'DO 0';\n"

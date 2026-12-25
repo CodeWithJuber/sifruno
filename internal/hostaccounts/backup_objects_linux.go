@@ -61,10 +61,10 @@ type stagedObject struct {
 // no such user, or a server that lets only an administrator make triggers
 // and functions, is refused here. A backup without such a file, made before
 // Sifruno kept them or of tables alone, has none to make.
-func (e *resticEngine) stagedObjects(ctx context.Context, r record, others []string, stage *os.File, dbs []string) ([]stagedObject, error) {
+func (e *resticEngine) stagedObjects(ctx context.Context, r record, others []string, stage *os.File, dbs []string, old *oldBackup) ([]stagedObject, error) {
 	staged := []stagedObject{}
 	for _, db := range dbs {
-		file, found, err := readStaged(stage, objectsName(db), maxObjectsFile)
+		file, found, err := readStaged(stage, objectsName(old.name(db)), maxObjectsFile)
 		if err != nil {
 			return nil, err
 		}

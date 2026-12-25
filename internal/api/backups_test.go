@@ -68,6 +68,12 @@ func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.Backup
 func (b *backupBroker) OpenBackupTarget(ctx context.Context, _ hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
 	return b.BackupStatus(ctx)
 }
+func (b *backupBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
+	return nil, nil
+}
+func (b *backupBroker) RestoreOldWebsite(context.Context, string, hostaccounts.OldRestoreInput, string) (hostaccounts.OldRestoreResult, error) {
+	return hostaccounts.OldRestoreResult{}, nil
+}
 
 // The broker's two steps: the password until the admin confirms saving it.
 func (b *backupBroker) ShowBackupPassword(context.Context, hostaccounts.BackupPasswordInput, string) (hostaccounts.BackupPassword, error) {

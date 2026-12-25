@@ -52,6 +52,12 @@ func (b *fakeBroker) SetBackupTarget(context.Context, hostaccounts.BackupTargetI
 func (b *fakeBroker) OpenBackupTarget(context.Context, hostaccounts.BackupOpenInput, string) (hostaccounts.BackupStatus, error) {
 	return hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: true}, nil
 }
+func (b *fakeBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
+	return nil, nil
+}
+func (b *fakeBroker) RestoreOldWebsite(context.Context, string, hostaccounts.OldRestoreInput, string) (hostaccounts.OldRestoreResult, error) {
+	return hostaccounts.OldRestoreResult{}, nil
+}
 func (b *fakeBroker) ShowBackupPassword(context.Context, hostaccounts.BackupPasswordInput, string) (hostaccounts.BackupPassword, error) {
 	return hostaccounts.BackupPassword{}, hostaccounts.ErrConflict
 }

@@ -903,6 +903,37 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			}
 			result, err := s.restoreAccount(ctx, id, in.Input, in.Actor)
 			answerBackup(w, result, err)
+		case r.Method == "GET" && r.URL.Path == "/v1/backup/old-websites":
+			if r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupListTimeout) {
+				return
+			}
+			items, err := s.oldWebsites(ctx)
+			answerBackup(w, struct {
+				Items []OldWebsite `json:"items"`
+			}{items}, err)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/restore-old"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/restore-old")
+			if !idPattern.MatchString(id) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			var in struct {
+				Input OldRestoreInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"expected_revision", "account_id", "snapshot", "databases", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTimeout) {
+				return
+			}
+			result, err := s.restoreOldWebsite(ctx, id, in.Input, in.Actor)
+			answerBackup(w, result, err)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/drill"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/drill")
 			if !idPattern.MatchString(id) {

@@ -104,7 +104,7 @@ func (e *BackupError) Error() string        { return "backup " + e.Step + " fail
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
 // The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "compare", "check", "prune"}
+var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
@@ -254,6 +254,8 @@ type BackupService interface {
 	BackupAccount(ctx context.Context, id string, in BackupInput, actor string) (Snapshot, error)
 	ListBackups(ctx context.Context, id string) ([]Snapshot, error)
 	RestoreAccount(ctx context.Context, id string, in RestoreInput, actor string) (RestoreResult, error)
+	OldWebsites(ctx context.Context) ([]OldWebsite, error)
+	RestoreOldWebsite(ctx context.Context, id string, in OldRestoreInput, actor string) (OldRestoreResult, error)
 	DrillAccount(ctx context.Context, id string, in DrillInput, actor string) (DrillResult, error)
 	PruneBackups(ctx context.Context, in PruneInput, actor string) (PruneResult, error)
 }
@@ -496,12 +498,12 @@ func databaseTag(db string) string { return "db-" + db }
 // fixed per account so restic finds the previous snapshot as its parent.
 func dumpDir(dir, id string) string { return dir + "/dump/" + id }
 
-func backupArgs(home, dumps, id string, dbs []string) []string {
-	tags := []string{"sifruno", accountTag(id)}
+func backupArgs(a Account, dumps string, dbs []string) []string {
+	tags := []string{"sifruno", accountTag(a.ID), siteTag(a.Domain)}
 	for _, db := range dbs {
 		tags = append(tags, databaseTag(db))
 	}
-	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", home, dumps}
+	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", a.Home, dumps}
 }
 
 func snapshotsArgs(id string) []string {
@@ -753,14 +755,7 @@ func parseSnapshots(out []byte, id, home, dumps string) ([]Snapshot, error) {
 		if !slices.Equal(paths, want) {
 			continue
 		}
-		dbs := []string{}
-		for _, tag := range s.Tags {
-			if db, ok := strings.CutPrefix(tag, "db-"); ok && validDatabaseName(db) {
-				dbs = append(dbs, db)
-			}
-		}
-		sort.Strings(dbs)
-		items = append(items, Snapshot{ID: s.ID, Time: s.Time.UTC(), Bytes: s.Summary.TotalBytes, Files: s.Summary.TotalFiles, Databases: dbs})
+		items = append(items, snapshotOf(s))
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Time.After(items[j].Time) })
 	return items, nil

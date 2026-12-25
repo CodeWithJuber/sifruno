@@ -259,7 +259,7 @@ func testEngine(t *testing.T) (*resticEngine, *fakeTools, *[]chownCall) {
 var engineNames = []string{"fixtureacct", "fixtureacct_two"}
 
 func engineRecord(base string) record {
-	return record{Account: Account{ID: strings.Repeat("a", 32), Username: "fixtureacct", Home: base + "/home/fixtureacct", PublicHTML: base + "/home/fixtureacct/public_html", UID: 20000, GID: 20000}}
+	return record{Account: Account{ID: strings.Repeat("a", 32), Username: "fixtureacct", Domain: "fixture.example", Home: base + "/home/fixtureacct", PublicHTML: base + "/home/fixtureacct/public_html", UID: 20000, GID: 20000}}
 }
 
 func engineTarget(t *testing.T) BackupTarget {
@@ -521,7 +521,7 @@ func TestRestoreMakesObjectsAsTheAccountsDatabaseUser(t *testing.T) {
 			cnf = append(cnf, string(b))
 		}
 	}
-	if err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, l); err != nil {
+	if _, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, l); err != nil {
 		t.Fatal(err)
 	}
 	var loads []ranCommand
@@ -569,7 +569,7 @@ func TestRestoreRefusesObjectsItCannotMake(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e, tools, r, in, l := restoreWithObjects(t)
 			c.change(tools)
-			err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, l)
+			_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, l)
 			var failed *BackupError
 			if !errors.As(err, &failed) || failed.Step != "objects" || !strings.Contains(failed.Detail, c.want) || !strings.Contains(failed.Detail, "nothing was restored") {
 				t.Fatalf("%v", err)
@@ -650,7 +650,7 @@ func TestRestoreStagesAndRunsAsTheSiteUser(t *testing.T) {
 		}
 	}
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
-	if err := e.Restore(ctx, engineTarget(t), r, engineNames, in, l); err != nil {
+	if _, err := e.Restore(ctx, engineTarget(t), r, engineNames, in, nil, l); err != nil {
 		t.Fatal(err)
 	}
 	// restic ran as root, into the staging folder; nothing else did.
@@ -736,7 +736,7 @@ func TestRestoreKeepsTheSnapshotsModes(t *testing.T) {
 	tools.restored = map[string]string{"public_html/wp-config.php": "<?php // secret", "public_html/style.css": "body{}", "public_html/private/notes.txt": "n", "public_html/assets/a.js": "a"}
 	tools.restoredModes = map[string]os.FileMode{"public_html": 0750, "public_html/style.css": 0644, "public_html/private": 0700, "public_html/assets": 0710}
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Reason: "Restore"}
-	if err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, engineLeftover()); err != nil {
+	if _, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover()); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]os.FileMode{
@@ -762,7 +762,7 @@ func TestRestoreDropsTheTemporaryUserOnFailure(t *testing.T) {
 			tools.restored = map[string]string{"fixtureacct_wp.sql": "CREATE TABLE t (a int);\n"}
 			setup(tools)
 			in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
-			err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, engineLeftover())
+			_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 			var failed *BackupError
 			if !errors.As(err, &failed) || failed.Step != "import" {
 				t.Fatalf("restore: %v", err)
@@ -783,7 +783,7 @@ func TestRestoreRefusesAMissingDatabase(t *testing.T) {
 	tools.restored = map[string]string{"fixtureacct_wp.sql": "CREATE TABLE t (a int);\n"}
 	tools.missingDB = true
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}
-	err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, engineLeftover())
+	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, "fixtureacct_wp does not exist") {
 		t.Fatalf("a missing database: %v", err)
@@ -808,7 +808,7 @@ func TestRestoreRefusesAnotherAccountsSnapshot(t *testing.T) {
 	other.Account.ID = strings.Repeat("c", 32)
 	tools.snapshots = restoreSnapshots(other, e.dir)
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Reason: "Restore"}
-	err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, engineLeftover())
+	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "snapshot" {
 		t.Fatalf("another account's snapshot: %v", err)
@@ -895,7 +895,7 @@ func TestRestoreAndDrillRefuseWhatTheDiskCannotHold(t *testing.T) {
 		return 40 << 30, 100 << 30, 4096, nil
 	}
 	in := RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Reason: "Restore"}
-	err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, engineLeftover())
+	_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover())
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "space" || !strings.Contains(failed.Detail, "500.0 GiB") || !strings.Contains(failed.Detail, "5.0 GiB must stay free") {
 		t.Fatalf("a restore larger than the disk: %v", err)
@@ -921,7 +921,7 @@ func TestRestoreAndDrillRefuseWhatTheDiskCannotHold(t *testing.T) {
 	// The same snapshot fits once it is small enough, and restic restores
 	// it sparse.
 	tools.stats = `{"total_size":1048576,"total_file_count":3,"snapshots_count":1}`
-	if err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, engineLeftover()); err != nil {
+	if _, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, engineLeftover()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(tools.ran, func(c ranCommand) bool { return c.args[8] == "restore" && slices.Contains(c.args, "--sparse") }) {
@@ -929,7 +929,7 @@ func TestRestoreAndDrillRefuseWhatTheDiskCannotHold(t *testing.T) {
 	}
 	// A size restic did not give is refused too.
 	tools.stats = `{"snapshots_count":1}`
-	err = e.Restore(context.Background(), engineTarget(t), r, engineNames, in, backupLeftover{Op: strings.Repeat("e", 32)})
+	_, err = e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, backupLeftover{Op: strings.Repeat("e", 32)})
 	if !errors.As(err, &failed) || failed.Step != "restore" {
 		t.Fatalf("an unreadable size: %v", err)
 	}

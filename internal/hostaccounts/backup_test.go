@@ -228,8 +228,8 @@ func TestObjectWords(t *testing.T) {
 
 func TestResticArguments(t *testing.T) {
 	id := strings.Repeat("a", 32)
-	got := backupArgs("/home/fixtureacct", "/state/backup/dump/"+id, id, []string{"fixtureacct_wp"})
-	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",db-fixtureacct_wp", "--one-file-system", "/home/fixtureacct", "/state/backup/dump/" + id}
+	got := backupArgs(Account{ID: id, Username: "fixtureacct", Domain: "fixture.example", Home: "/home/fixtureacct"}, "/state/backup/dump/"+id, []string{"fixtureacct_wp"})
+	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",site-fixture.example,db-fixtureacct_wp", "--one-file-system", "/home/fixtureacct", "/state/backup/dump/" + id}
 	if !slices.Equal(got, want) {
 		t.Fatalf("backup arguments %q", got)
 	}
@@ -304,6 +304,8 @@ type fakeBackup struct {
 	failSweep   bool
 	opened      string // the password OpenTarget put into place
 	failOpen    error
+	here        []string   // the accounts OldWebsites was told are here
+	old         *oldBackup // what the last Restore read from
 }
 
 func (f *fakeBackup) Status(context.Context) (string, bool, error) {
@@ -335,17 +337,21 @@ func (f *fakeBackup) Backup(_ context.Context, _ BackupTarget, r record, dbs []s
 func (f *fakeBackup) Snapshots(context.Context, BackupTarget, record) ([]Snapshot, error) {
 	return []Snapshot{{ID: strings.Repeat("d", 64)}}, nil
 }
-func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []string, in RestoreInput, _ backupLeftover) error {
+func (f *fakeBackup) OldWebsites(_ context.Context, _ BackupTarget, here []string) ([]OldWebsite, error) {
+	f.here = here
+	return []OldWebsite{{AccountID: strings.Repeat("9", 32), Username: "olduser", Domain: "old.example", Snapshots: []Snapshot{{ID: strings.Repeat("d", 64)}}}}, nil
+}
+func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []string, in RestoreInput, old *oldBackup, _ backupLeftover) (string, error) {
 	items, _ := f.store.leftovers()
 	f.mu.Lock()
 	f.seen = items
-	f.restores = append(f.restores, in)
+	f.restores, f.old = append(f.restores, in), old
 	f.mu.Unlock()
 	if f.started != nil {
 		f.started <- struct{}{}
 		<-f.gate
 	}
-	return f.failRestore
+	return ConfigNone, f.failRestore
 }
 func (f *fakeBackup) Drill(_ context.Context, _ BackupTarget, r record, _ backupLeftover, now time.Time) (DrillResult, error) {
 	if f.drillErr != nil {

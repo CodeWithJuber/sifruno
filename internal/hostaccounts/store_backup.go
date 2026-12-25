@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -43,7 +44,9 @@ type backupEngine interface {
 	OpenTarget(ctx context.Context, t BackupTarget, password string) error
 	Backup(ctx context.Context, t BackupTarget, r record, dbs []string) (Snapshot, error)
 	Snapshots(ctx context.Context, t BackupTarget, r record) ([]Snapshot, error)
-	Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, l backupLeftover) error
+	// OldWebsites lists the storage's backups of accounts not here.
+	OldWebsites(ctx context.Context, t BackupTarget, here []string) ([]OldWebsite, error)
+	Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, old *oldBackup, l backupLeftover) (string, error)
 	Drill(ctx context.Context, t BackupTarget, r record, l backupLeftover, now time.Time) (DrillResult, error)
 	Prune(ctx context.Context, t BackupTarget) (PruneResult, error)
 	// Cleanup drops the leftover's temporary MariaDB users, takes its
@@ -597,9 +600,90 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	if !validRestoreInput(in, actor) {
 		return RestoreResult{}, ErrInvalid
 	}
-	r, dbs, names, err := s.beginRestore(ctx, id, in)
+	dbs, _, err := s.restoreInto(ctx, id, in, nil)
 	if err != nil {
 		return RestoreResult{}, err
+	}
+	return RestoreResult{Snapshot: in.Snapshot, Files: in.Files, Databases: dbs}, nil
+}
+
+// oldWebsites lists the backups in the storage whose account is not on this
+// server. It does not wait for a running backup.
+func (s *store) oldWebsites(ctx context.Context) ([]OldWebsite, error) {
+	if ctx == nil {
+		return nil, ErrInvalid
+	}
+	here, err := s.accountsHere(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, err := s.configuredTarget()
+	if err != nil {
+		return nil, err
+	}
+	work, cancel := backupContext(ctx, backupListTimeout)
+	defer cancel()
+	return s.backup.OldWebsites(work, t, here)
+}
+
+// accountsHere are the IDs of the accounts on this server, an error rather
+// than a shorter list when one cannot be read.
+func (s *store) accountsHere(ctx context.Context) ([]string, error) {
+	if snapshotReentry(ctx, s) {
+		return nil, ErrConflict
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.backup == nil || ctx.Err() != nil || s.healthy() != nil {
+		return nil, ErrUnavailable
+	}
+	items, err := s.records()
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, r := range items {
+		ids = append(ids, r.Account.ID)
+	}
+	return ids, nil
+}
+
+// restoreOldWebsite restores a former account's snapshot into the account.
+// The snapshot of an account that is on this server is refused: its backups
+// go back into its own website only.
+func (s *store) restoreOldWebsite(ctx context.Context, id string, in OldRestoreInput, actor string) (OldRestoreResult, error) {
+	if ctx == nil || !validOldRestore(in, actor) {
+		return OldRestoreResult{}, ErrInvalid
+	}
+	here, err := s.accountsHere(ctx)
+	if err != nil {
+		return OldRestoreResult{}, err
+	}
+	if slices.Contains(here, in.AccountID) {
+		return OldRestoreResult{}, ErrConflict
+	}
+	old := &oldBackup{account: in.AccountID, names: map[string]string{}}
+	own := RestoreInput{ExpectedRevision: in.ExpectedRevision, Snapshot: in.Snapshot, Files: true, Databases: []string{}, Reason: in.Reason}
+	for _, d := range in.Databases {
+		old.names[d.To] = d.From
+		own.Databases = append(own.Databases, d.To)
+	}
+	_, config, err := s.restoreInto(ctx, id, own, old)
+	if err != nil {
+		return OldRestoreResult{}, err
+	}
+	if in.Databases == nil {
+		in.Databases = []OldDatabase{}
+	}
+	return OldRestoreResult{Snapshot: in.Snapshot, Databases: in.Databases, Config: config}, nil
+}
+
+// restoreInto restores a snapshot into the account, its own or, with old, a
+// former account's, and answers the databases it loaded.
+func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old *oldBackup) ([]string, string, error) {
+	r, dbs, names, err := s.beginRestore(ctx, id, in)
+	if err != nil {
+		return nil, "", err
 	}
 	defer s.endInstall(id)
 	in.Databases = dbs
@@ -609,33 +693,34 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	defer cancel()
 	t, err := s.configuredTarget()
 	if err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	if err = s.cleanBackupLeftovers(work); err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	op, err := randomID()
 	if err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	l := backupLeftover{Op: op, Users: map[string]string{}}
 	for _, db := range dbs {
 		if l.Users[db], err = restoreUserName(); err != nil {
-			return RestoreResult{}, err
+			return nil, "", err
 		}
 	}
 	if len(dbs) > 0 {
 		if l.secret, err = randomID(); err != nil {
-			return RestoreResult{}, err
+			return nil, "", err
 		}
 		l.SignIn = nativePasswordHash(l.secret)
 	}
 	if err = s.recordLeftover(l); err != nil {
-		return RestoreResult{}, err
+		return nil, "", err
 	}
 	defer s.finishLeftover(l)
-	if err = s.backup.Restore(work, t, r, names, in, l); err != nil {
-		return RestoreResult{}, err
+	config, err := s.backup.Restore(work, t, r, names, in, old, l)
+	if err != nil {
+		return nil, "", err
 	}
 	// The copy into the home gives it the staged folder's mode and, with
 	// it, that folder's ACL, which has no entry for the web server: a live
@@ -644,10 +729,10 @@ func (s *store) restoreAccount(ctx context.Context, id string, in RestoreInput, 
 	if in.Files && r.Web.enabled() {
 		if err = s.native.GrantWebAccess(work, r); err != nil {
 			logFailure("restore", r.Account.ID, "grant web access", err)
-			return RestoreResult{}, &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
+			return nil, "", &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
 		}
 	}
-	return RestoreResult{Snapshot: in.Snapshot, Files: in.Files, Databases: dbs}, nil
+	return dbs, config, nil
 }
 
 // beginRestore checks the account under the broker lock, answers it with

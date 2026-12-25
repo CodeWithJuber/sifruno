@@ -1626,6 +1626,8 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `GET /v1/accounts/{id}/backups` | The account's snapshots, newest first. |
 | `POST /v1/accounts/{id}/restore` | `expected_revision`, `snapshot`, `files`, `databases`, `reason`. |
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
+| `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
+| `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
 | `POST /v1/backup/prune` | `reason`. Keeps 7 daily and 4 weekly snapshots per site. |
 
 One backup operation runs at a time, outside the broker lock, so a long
@@ -1636,8 +1638,8 @@ refused (409) rather than queued.
 
 A failed step answers 422 `backup_failed` with the step (`target`,
 `in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`, `backup`,
-`snapshot`, `restore`, `copy`, `import`, `objects`, `compare`, `check`,
-`prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
+`snapshot`, `restore`, `copy`, `import`, `objects`, `config`, `compare`,
+`check`, `prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
 Secrets stay with the broker, in `<state>/backup/` (root, 0700):
 
@@ -1683,8 +1685,8 @@ the socket into `<state>/backup/dump/<id>/<database>.sql` (folder 0700);
 its views, triggers, stored routines and events go into
 `<database>.objects.sql` beside it (see below). restic backs up the home
 (`--one-file-system`) and that folder as one snapshot tagged with the
-account and its databases, and the dumps are removed. A backup changes no
-account and holds no lock on it.
+account, the website's address and its databases, and the dumps are
+removed. A backup changes no account and holds no lock on it.
 
 Views, triggers, stored routines and events (`backup_objects.go`) run with
 the rights of the MariaDB user their `DEFINER` names, so a dump that named
@@ -1793,6 +1795,44 @@ busy meanwhile, so a delete, suspend, web change or install gets 409):
    as described above. Each replaces the one of the same name; one added
    since the backup stays.
 
+Backups of websites that are not here (`backup_old.go`): a rebuilt server
+opens its old storage with the saved password, and the websites get new
+accounts, so the account's own list stays empty for them.
+`GET /v1/backup/old-websites` lists every snapshot in the storage in the
+form a backup has, by the account it was made of, with the user name and
+the address on the newest one that has it (`site-<domain>`; backups made
+before that tag have the user name only). A website deleted here is listed
+too, one whose account is on this server never. The list names other
+people's websites, so the panel shows it to an admin only.
+
+`POST /v1/accounts/{id}/restore-old` restores one of them into the account,
+in the steps above, with these differences:
+
+- The snapshot must be of the account the request names, and that account
+  must not be on this server (409): one website's backup cannot be put into
+  another while both are here. Its paths in the snapshot are the ones to
+  restore from. The files always come back, with the databases named, each
+  into the one here it is given (`from`, `to`), which must exist and be this
+  account's.
+- While the staging folder is still root's alone, the broker reads
+  `wp-config.php` in public_html, or else the one above it, as a move from
+  another server does, without running it. When it names one of the restored
+  databases, its `DB_NAME` and `DB_USER` are changed to the ones here. The
+  user is the account's own with every privilege on that database, the one
+  of the same name first; without one the restore is refused (`database`)
+  before the website changes.
+- After everything is in place, that user gets the password the file holds,
+  by its `mysql_native_password` hash and only while its present one is
+  unchanged (else `config`). The password is in no argument, answer or
+  statement. The answer's `config` says what was found: `wordpress`, `none`,
+  or `unread` for a file that builds its settings from code or names a
+  database that was not restored. In that case the website's own
+  configuration must be edited by hand.
+
+`SIFRUNO_TEST_RESTIC=<restic> SIFRUNO_TEST_MARIADB_SOCKET=<socket> go test
+./internal/hostaccounts -run TestAnotherServer` runs this from one server's
+backup to another's restore, with both programs.
+
 Nothing is written to the accounts' journal: a nightly backup would take two
 rows a night, and soon the last rows compaction keeps would hold nothing but
 backups. A backup and a drill
@@ -1854,7 +1894,11 @@ Limits for now:
 - A restore does not remove files, tables, views, routines or events added
   since the backup.
 - `restic forget` keeps the last 7 daily and 4 weekly snapshots of a
-  deleted site until they are removed by hand.
+  deleted site, or of one from another server, until they are removed by
+  hand.
+- A website restored into another account keeps what its files and database
+  say about the old one: a web address or a home path that has changed is
+  not rewritten, and other database users of the old account are not made.
 
 ## Scheduled jobs
 

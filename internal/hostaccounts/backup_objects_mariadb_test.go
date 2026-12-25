@@ -120,6 +120,9 @@ func (d *realDatabase) objects(db string) (map[string]databaseObject, map[string
 }
 
 func errorDetail(err error) string {
+	if err == nil {
+		return ""
+	}
 	var failed *BackupError
 	if errors.As(err, &failed) {
 		return failed.Step + ": " + failed.Detail
@@ -196,7 +199,7 @@ func TestDatabaseObjectsSurviveABackup(t *testing.T) {
 		l.secret = strings.Repeat("5", 32)
 		l.SignIn = nativePasswordHash(l.secret)
 		d.cnf = nil
-		if err := d.e.Restore(ctx, engineTarget(t), d.r, []string{"fixtureacct", "other"}, in, l); err != nil {
+		if _, err := d.e.Restore(ctx, engineTarget(t), d.r, []string{"fixtureacct", "other"}, in, nil, l); err != nil {
 			t.Fatalf("restore: %s", errorDetail(err))
 		}
 		after, owners := d.objects("fixtureacct_wp")
@@ -255,7 +258,7 @@ func TestObjectsFileCannotRaiseRights(t *testing.T) {
 	l := engineLeftover()
 	l.secret = strings.Repeat("5", 32)
 	l.SignIn = nativePasswordHash(l.secret)
-	err := d.e.Restore(ctx, engineTarget(t), d.r, nil, in, l)
+	_, err := d.e.Restore(ctx, engineTarget(t), d.r, nil, in, nil, l)
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "objects" || !strings.Contains(failed.Detail, `procedure "evil": ERROR 1227`) {
 		t.Fatalf("another DEFINER: %s", errorDetail(err))
@@ -306,5 +309,113 @@ func TestObjectsSignInKeepsAChangedPassword(t *testing.T) {
 	}
 	if got := d.sql(addSignInSQL("fixtureacct_app", own, l.SignIn)); got != "" {
 		t.Fatalf("a stale password was put back: %q", got)
+	}
+}
+
+// A server is lost: another one opens its repository with the saved
+// password, finds the website by its address and brings it back into an
+// account made again under another name, with a real restic and MariaDB.
+// SFTP is left out: restic opens the same folder directly.
+func TestAnotherServerBringsAWebsiteBack(t *testing.T) {
+	restic := os.Getenv("SIFRUNO_TEST_RESTIC")
+	if restic == "" {
+		t.Skip("set SIFRUNO_TEST_RESTIC to restic's path")
+	}
+	d := newRealDatabase(t)
+	ctx := context.Background()
+	repo := t.TempDir()
+	mariadb := d.e.run
+	real := func(ctx context.Context, c backupCommand) ([]byte, int, error) {
+		switch c.path {
+		case resticPath:
+			c.path, c.args = restic, append([]string{"--repo", repo}, c.args[4:]...)
+		case mariadbPath, mariadbDumpPath:
+			return mariadb(ctx, c)
+		}
+		// The test's folders are root's alone, so nothing here can run as
+		// the site user.
+		c.uid, c.gid = 0, 0
+		return runBackupCommand(ctx, c)
+	}
+	target := engineTarget(t)
+	d.sql("DROP DATABASE IF EXISTS olduser_wp; DROP USER IF EXISTS 'olduser_wp'@'localhost', 'fixtureacct_wp'@'localhost';")
+	t.Cleanup(func() {
+		d.sql("DROP DATABASE IF EXISTS olduser_wp; DROP USER IF EXISTS 'olduser_wp'@'localhost', 'fixtureacct_wp'@'localhost';")
+	})
+
+	// The old server.
+	was, _, _ := testEngine(t)
+	was.run = real
+	site := record{Account: Account{ID: strings.Repeat("9", 32), Username: "olduser", Domain: "old.example", Home: filepath.Join(filepath.Dir(was.dir), "home/olduser"), UID: 20001, GID: 20001}}
+	public := filepath.Join(site.Account.Home, "public_html")
+	os.MkdirAll(public, 0750)
+	os.WriteFile(filepath.Join(public, "wp-config.php"), []byte(oldConfigFile), 0600)
+	os.WriteFile(filepath.Join(public, "index.php"), []byte("old"), 0644)
+	d.sql("CREATE DATABASE olduser_wp CHARACTER SET utf8mb4; CREATE USER 'olduser_wp'@'localhost' IDENTIFIED BY 'fixture-old'; GRANT ALL PRIVILEGES ON `olduser\\_wp`.* TO 'olduser_wp'@'localhost';")
+	d.load("utf8mb4", "olduser_wp", "CREATE TABLE t (a INT); INSERT INTO t VALUES (7); CREATE VIEW v AS SELECT a+1 AS b FROM t; CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW SET NEW.a=NEW.a*2;\n")
+	if _, _, err := was.Status(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if made, err := was.SetTarget(ctx, target); err != nil || !made {
+		t.Fatalf("a new repository: %v %s", made, errorDetail(err))
+	}
+	if _, err := was.Backup(ctx, target, site, []string{"olduser_wp"}); err != nil {
+		t.Fatal(errorDetail(err))
+	}
+	password, _ := was.Password()
+	d.sql("DROP DATABASE olduser_wp; DROP USER 'olduser_wp'@'localhost';")
+
+	// The new one, with a password of its own.
+	e, _, _ := testEngine(t)
+	e.run = real
+	if _, _, err := e.Status(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var failed *BackupError
+	if err := e.OpenTarget(ctx, target, strings.Repeat("A", 43)); !errors.As(err, &failed) || failed.Step != "password" {
+		t.Fatalf("a wrong password: %v", err)
+	}
+	if _, err := e.SetTarget(ctx, target); !errors.As(err, &failed) || failed.Step != "password" {
+		t.Fatalf("the new server's own password: %v", err)
+	}
+	if err := e.OpenTarget(ctx, target, password); err != nil {
+		t.Fatal(errorDetail(err))
+	}
+	r := engineRecord(filepath.Dir(e.dir))
+	r.Account.Domain = "old.example"
+	os.MkdirAll(r.Account.PublicHTML, 0750)
+	os.WriteFile(filepath.Join(r.Account.PublicHTML, "wp-config.php"), []byte("<?php // the new one"), 0600)
+	d.sql("CREATE DATABASE fixtureacct_wp CHARACTER SET utf8mb4; CREATE USER 'fixtureacct_wp'@'localhost' IDENTIFIED BY 'made-here'; GRANT ALL PRIVILEGES ON `fixtureacct\\_wp`.* TO 'fixtureacct_wp'@'localhost';")
+	items, err := e.OldWebsites(ctx, target, []string{r.Account.ID})
+	if err != nil || len(items) != 1 || items[0].Domain != "old.example" || items[0].Username != "olduser" || len(items[0].Snapshots) != 1 {
+		t.Fatalf("old websites: %+v %v", items, err)
+	}
+	in := oldRestoreInput
+	in.Snapshot = items[0].Snapshots[0].ID
+	l := engineLeftover()
+	l.secret = strings.Repeat("5", 32)
+	l.SignIn = nativePasswordHash(l.secret)
+	found, err := e.Restore(ctx, target, r, engineNames, in, &oldBackup{account: site.Account.ID, names: map[string]string{"fixtureacct_wp": "olduser_wp"}}, l)
+	if err != nil || found != ConfigWordPress {
+		t.Fatalf("restore: %q %s", found, errorDetail(err))
+	}
+	config, _ := os.ReadFile(filepath.Join(r.Account.PublicHTML, "wp-config.php"))
+	index, _ := os.ReadFile(filepath.Join(r.Account.PublicHTML, "index.php"))
+	info, _ := os.Stat(filepath.Join(r.Account.PublicHTML, "wp-config.php"))
+	if !strings.Contains(string(config), "'DB_NAME', 'fixtureacct_wp'") || !strings.Contains(string(config), "'DB_PASSWORD', 'fixture-old'") || string(index) != "old" || info == nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("the files: %s, %s, %v", config, index, info)
+	}
+	// The website signs in with the password in its file, and its trigger
+	// and view work there.
+	out, code, err := d.e.run(ctx, backupCommand{path: mariadbPath, dir: "/", limit: time.Minute, stdin: strings.NewReader("INSERT INTO t VALUES (1); SELECT * FROM t; SELECT * FROM v; SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_NAME='v';"),
+		args: []string{"--no-defaults", "--socket=" + d.socket, "--user=fixtureacct_wp", "--password=fixture-old", "--batch", "--skip-column-names", "fixtureacct_wp"}})
+	if err != nil || code != 0 || string(out) != "7\n2\n8\n3\nfixtureacct_wp@localhost\n" {
+		t.Fatalf("the website's database: %d %s", code, out)
+	}
+	if got, err := e.Snapshots(ctx, target, r); err != nil || len(got) != 0 {
+		t.Fatalf("the account has backups of its own already: %+v %v", got, err)
+	}
+	if got, err := e.Prune(ctx, target); err != nil || got.Removed != 0 {
+		t.Fatalf("prune: %+v %v", got, err)
 	}
 }

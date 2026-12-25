@@ -634,7 +634,7 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 	} else if room == 0 {
 		return Snapshot{}, &BackupError{Step: "space", Detail: "The server has less than " + byteSize(margin) + " of disk free, which must stay free for the server itself, so nothing was backed up. Free up disk space on the server, then try again."}
 	}
-	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, backupArgs(r.Account.Home, dumpDir(e.dir, r.Account.ID), r.Account.ID, dbs)...)
+	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, backupArgs(r.Account, dumpDir(e.dir, r.Account.ID), dbs)...)
 	if err != nil || code != 0 {
 		return Snapshot{}, backupFailed("backup", out)
 	}
@@ -830,62 +830,82 @@ func (e *resticEngine) snapshotFor(ctx context.Context, t BackupTarget, r record
 // on it, dropped afterwards even when the load fails; its views, triggers,
 // routines and events are made after every table is there, as the account's
 // own database user (makeObjects). others are every account's user names,
-// which tell this account's database users from another's.
-func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, l backupLeftover) error {
+// which tell this account's database users from another's. The snapshot is
+// the account's own, or with old a former account's, whose files and
+// databases then go into this account's; the first answer says how the
+// website's configuration was matched to them (OldRestoreResult.Config).
+func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, old *oldBackup, l backupLeftover) (string, error) {
 	if e.prepare() != nil || e.tools() != nil || r.Account.UID <= 0 || r.Account.GID <= 0 {
-		return ErrUnavailable
+		return "", ErrUnavailable
 	}
-	snap, err := e.snapshotFor(ctx, t, r, in.Snapshot)
+	home, dumps := r.Account.Home, dumpDir(e.dir, r.Account.ID)
+	var snap Snapshot
+	var err error
+	if old == nil {
+		snap, err = e.snapshotFor(ctx, t, r, in.Snapshot)
+	} else {
+		var list []byte
+		if list, err = e.oldSnapshots(ctx, t); err == nil {
+			snap, home, dumps, err = findOldSnapshot(list, old.account, in.Snapshot)
+		}
+	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, db := range in.Databases {
 		if l.Users[db] == "" {
-			return ErrUnavailable
+			return "", ErrUnavailable
 		}
-		if !contains(snap.Databases, db) {
-			return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + db + "."}
+		if name := old.name(db); !contains(snap.Databases, name) {
+			return "", &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + name + "."}
 		}
 		// The database must still exist: the broker never makes one.
 		out, code, err := e.rootSQL(ctx, databaseExistsSQL(db))
 		if err != nil || code != 0 {
-			return backupFailed("database", out)
+			return "", backupFailed("database", out)
 		}
 		if strings.TrimSpace(string(out)) != "1" {
-			return &BackupError{Step: "database", Detail: "The database " + db + " does not exist on this server, so it cannot be restored into. Create it again for this site with the same name, then restore it."}
+			return "", &BackupError{Step: "database", Detail: "The database " + db + " does not exist on this server, so it cannot be restored into. Create it again for this site with the same name, then restore it."}
 		}
 	}
 	if err := e.fitsStage(ctx, t, in.Snapshot); err != nil {
-		return err
+		return "", err
 	}
 	stage, err := e.newStage(l.Op)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer stage.Close()
 	stagePath := filepath.Join(e.stage, l.Op)
 	if in.Files {
-		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(in.Snapshot+":"+r.Account.Home, stagePath+"/files", false)...)
+		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(in.Snapshot+":"+home, stagePath+"/files", false)...)
 		if err != nil || code != 0 {
-			return backupFailed("restore", out)
+			return "", backupFailed("restore", out)
 		}
 	}
 	if len(in.Databases) > 0 {
-		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(in.Snapshot+":"+dumpDir(e.dir, r.Account.ID), stagePath+"/db", false)...)
+		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(in.Snapshot+":"+dumps, stagePath+"/db", false)...)
 		if err != nil || code != 0 {
-			return backupFailed("restore", out)
+			return "", backupFailed("restore", out)
 		}
 	}
 	// Everything the views, triggers, routines and events need is checked
 	// before anything of the site changes.
-	objects, err := e.stagedObjects(ctx, r, others, stage, in.Databases)
+	objects, err := e.stagedObjects(ctx, r, others, stage, in.Databases, old)
 	if err != nil {
-		return err
+		return "", err
 	}
+	found, config := ConfigNone, siteConfig{}
 	if in.Files {
 		files, err := openDirectoryAt(int(stage.Fd()), "files")
 		if err != nil {
-			return ErrUnavailable
+			return "", ErrUnavailable
+		}
+		if old != nil {
+			if found, config, err = e.adoptConfig(ctx, r, others, files, old); err != nil {
+				files.Close()
+				return "", err
+			}
 		}
 		// restic gave the staged files their owner, the site's user; they
 		// go to root and the site's group (groupStaged). The copy gives the
@@ -897,33 +917,38 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 		}
 		files.Close()
 		if err != nil {
-			return ErrUnavailable
+			return "", ErrUnavailable
 		}
 	}
 	// Only the site's private group may enter the staging folder now.
 	if e.chown(stage, e.owner, r.Account.GID) != nil || stage.Chmod(0750) != nil {
-		return ErrUnavailable
+		return "", ErrUnavailable
 	}
 	if in.Files {
 		out, code, err := e.run(ctx, backupCommand{path: cpPath, args: copyArgs(stagePath+"/files", r.Account.Home), env: siteEnv(r), dir: r.Account.Home, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 		if err != nil || code != 0 {
-			return backupFailed("copy", out)
+			return "", backupFailed("copy", out)
 		}
 		if out, err := e.stagedModes(ctx, stage, r); err != nil {
-			return &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
+			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 		}
 	}
 	for _, db := range in.Databases {
-		if err := e.importDatabase(ctx, r, stage, stagePath, db, l.Users[db]); err != nil {
-			return err
+		if err := e.importDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db]); err != nil {
+			return "", err
 		}
 	}
 	for _, o := range objects {
 		if err := e.makeObjects(ctx, r, stage, stagePath, o, l); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	if found == ConfigWordPress {
+		if err := e.finishConfig(ctx, config); err != nil {
+			return "", err
+		}
+	}
+	return found, nil
 }
 
 func contains(items []string, item string) bool {
@@ -936,18 +961,19 @@ func contains(items []string, item string) bool {
 }
 
 // importDatabase loads one database's dump as the site user, through a
-// temporary MariaDB user that exists only while it runs.
-func (e *resticEngine) importDatabase(ctx context.Context, r record, stage *os.File, stagePath, db, user string) error {
+// temporary MariaDB user that exists only while it runs. name is what the
+// database is called in the backup.
+func (e *resticEngine) importDatabase(ctx context.Context, r record, stage *os.File, stagePath, db, name, user string) error {
 	dumps, err := openDirectoryAt(int(stage.Fd()), "db")
 	if err != nil {
-		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + db + "."}
+		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + name + "."}
 	}
 	defer dumps.Close()
-	fd, err := unix.Openat(int(dumps.Fd()), db+".sql", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(int(dumps.Fd()), dumpName(name), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + db + "."}
+		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + name + "."}
 	}
-	dump := os.NewFile(uintptr(fd), db+".sql")
+	dump := os.NewFile(uintptr(fd), dumpName(name))
 	defer dump.Close()
 	if info, err := dump.Stat(); err != nil || !info.Mode().IsRegular() {
 		return ErrUnavailable

@@ -31,11 +31,13 @@ var dnsAddressTypes = []string{"A", "AAAA", "CNAME"}
 const dnsChallenge = "_acme-challenge."
 
 // DNSKeep is what the host keeps names for in a zone: the website's own
-// other domains, and the server's own names (the panel's, and the name
-// servers the panel is set to). Names outside the zone count for nothing.
+// other domains, the server's own names (the panel's, and the name servers
+// the panel is set to), and the server's public address, "" when it has
+// none. Names outside the zone count for nothing.
 type DNSKeep struct {
 	Aliases []string
 	Server  []string
+	Address string
 }
 
 // DNSKept says why a customer may not make change in a zone holding sets,
@@ -43,7 +45,9 @@ type DNSKeep struct {
 // removes it when it has no values. The rule:
 //
 //   - at the domain, its www and each alias, no A, AAAA or CNAME: the host
-//     keeps the website's address, which is IPv4 only;
+//     keeps the website's address, which is IPv4 only. One that has none of
+//     them yet, as an alias added after the zone was made, may be given
+//     the server's own address and no other;
 //   - at an in-zone name server or panel name, and at any name inside it,
 //     no record at all. A TXT record at _acme-challenge inside the panel's
 //     name would get its holder a certificate for the panel;
@@ -67,6 +71,13 @@ func DNSKeptRows(sets []DNSRecordSet, domain string, keep DNSKeep) []string {
 		}
 	}
 	return rows
+}
+
+// DNSWebsiteAddress says whether a record of name (relative to domain) and
+// typ is the address of the website itself: of the domain, its www or one
+// of its aliases.
+func DNSWebsiteAddress(domain string, aliases []string, name, typ string) bool {
+	return slices.Contains(dnsAddressTypes, typ) && slices.Contains(dnsWebsiteNames(domain, aliases), dnsFullName(name, domain))
 }
 
 // dnsWebsiteNames are the absolute names, without the final dot, that the
@@ -127,7 +138,7 @@ func dnsFullName(name, domain string) string {
 // dnsKeeper answers DNSKept for one zone. It reads the zone once, so that
 // asking about every row of a full zone costs little more than one.
 type dnsKeeper struct {
-	domain          string
+	domain, address string
 	website, server []string
 	zone            dnsTree
 	guards          []dnsGuard
@@ -144,7 +155,7 @@ type dnsGuard struct {
 
 func newDNSKeeper(sets []DNSRecordSet, domain string, keep DNSKeep) *dnsKeeper {
 	k := &dnsKeeper{
-		domain: domain, zone: newDNSTree(sets, domain),
+		domain: domain, address: keep.Address, zone: newDNSTree(sets, domain),
 		website: dnsWebsiteNames(domain, keep.Aliases), server: dnsServerNames(sets, domain, keep.Server),
 	}
 	k.guard()
@@ -182,7 +193,8 @@ func (k *dnsKeeper) kept(change DNSRecordSet) string {
 	if slices.ContainsFunc(k.server, func(n string) bool { return dnsUnder(name, n) }) {
 		return DNSKeptServer
 	}
-	if slices.Contains(k.website, name) && slices.Contains(dnsAddressTypes, change.Type) {
+	address := slices.Contains(k.website, name) && slices.Contains(dnsAddressTypes, change.Type)
+	if address && !k.addsAddress(name, change) {
 		return DNSKeptWebsite
 	}
 	// The zone as change would leave it, while this function runs.
@@ -191,13 +203,24 @@ func (k *dnsKeeper) kept(change DNSRecordSet) string {
 	defer k.zone.put(name, change.Type, values)
 	base, wildcard := strings.CutPrefix(name, "*.")
 	if slices.ContainsFunc(k.guards, func(g dnsGuard) bool {
+		if g.name == name {
+			// The website's missing address, which addsAddress allows.
+			return !address && k.changes(g)
+		}
 		// Only a wildcard, or a name that comes or goes, changes what
 		// another name answers.
-		return (g.name == name || top != "" && dnsUnder(g.name, top) || wildcard && dnsUnder(g.name, base)) && k.changes(g)
+		return (top != "" && dnsUnder(g.name, top) || wildcard && dnsUnder(g.name, base)) && k.changes(g)
 	}) {
 		return DNSKeptAnswer
 	}
 	return ""
+}
+
+// addsAddress says whether change gives the server's address, and only
+// that, to a name of the website that has no address record.
+func (k *dnsKeeper) addsAddress(name string, change DNSRecordSet) bool {
+	return k.address != "" && change.Type == "A" && slices.Equal(change.Values, []string{k.address}) &&
+		!slices.ContainsFunc(dnsAddressTypes, func(typ string) bool { return k.zone.sets[name][typ] != "" })
 }
 
 // changes says whether g's name answers otherwise than when it was noted. A

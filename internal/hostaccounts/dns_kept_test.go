@@ -150,21 +150,26 @@ func slowKept(sets []DNSRecordSet, domain string, keep DNSKeep, change DNSRecord
 		challenges = append(challenges, "_acme-challenge."+n)
 	}
 	name := dnsFullName(change.Name, domain)
-	differs := func(names, types []string) bool {
+	differs := func(names, types []string, but string) bool {
 		return slices.ContainsFunc(names, func(n string) bool {
-			return slices.ContainsFunc([]bool{true, false}, func(above bool) bool {
+			return n != but && slices.ContainsFunc([]bool{true, false}, func(above bool) bool {
 				before, after := answers(sets, n, above), answers(next, n, above)
 				return slices.ContainsFunc(types, func(typ string) bool { return before[typ] != after[typ] })
 			})
 		})
 	}
+	but := ""
 	switch {
 	case slices.ContainsFunc(server, func(n string) bool { return dnsUnder(name, n) }):
 		return DNSKeptServer
-	case slices.Contains(website, name) && slices.Contains(dnsAddressTypes, change.Type):
-		return DNSKeptWebsite
+	case DNSWebsiteAddress(domain, keep.Aliases, change.Name, change.Type):
+		now := at(sets, name)
+		if change.Type != "A" || keep.Address == "" || !slices.Equal(change.Values, []string{keep.Address}) || now["A"]+now["AAAA"]+now["CNAME"] != "" {
+			return DNSKeptWebsite
+		}
+		but = name
 	}
-	if differs(server, dnsTypes) || differs(lead(slices.Concat(website, inside)), dnsAddressTypes) || differs(lead(challenges), []string{"TXT", "CNAME"}) {
+	if differs(server, dnsTypes, but) || differs(lead(slices.Concat(website, inside)), dnsAddressTypes, but) || differs(lead(challenges), []string{"TXT", "CNAME"}, but) {
 		return DNSKeptAnswer
 	}
 	return ""
@@ -217,7 +222,7 @@ func TestDNSKeptSaysWhatAskingEverythingWould(t *testing.T) {
 				sets = append(sets, s)
 			}
 		}
-		keep := DNSKeep{Aliases: []string{"late.fixture.test", "a.b.fixture.test", "other.example"}}
+		keep := DNSKeep{Aliases: []string{"late.fixture.test", "a.b.fixture.test", "other.example"}, Address: "203.0.113.10"}
 		if r.IntN(2) == 0 {
 			keep.Server = []string{"panel.fixture.test"}
 		}
@@ -251,7 +256,7 @@ func TestDNSKeptSaysWhatAskingEverythingWould(t *testing.T) {
 // cheap, since every read of the page does it.
 func TestDNSKeptRowsOfAFullZoneAreCheap(t *testing.T) {
 	deep := strings.TrimSuffix(strings.Repeat("a.", 108), ".")
-	keep := DNSKeep{Server: []string{"panel.fixture.test", "ns1.fixture.test"}}
+	keep := DNSKeep{Server: []string{"panel.fixture.test", "ns1.fixture.test"}, Address: "203.0.113.10"}
 	for i := range MaxSiteAliases {
 		keep.Aliases = append(keep.Aliases, fmt.Sprintf("s%02d.%s.fixture.test", i, deep))
 	}
@@ -295,7 +300,7 @@ func TestDNSKeptFollowsCNAMEs(t *testing.T) {
 		set("shop", "CNAME", "missing.fixture.test"), set("_acme-challenge.panel", "CNAME", "proof.fixture.test"),
 		set("blog", "CNAME", "pages.fixture.test"), set("pages", "A", "192.0.2.1"),
 	}
-	keep := DNSKeep{Aliases: []string{"shop.fixture.test"}, Server: []string{"panel.fixture.test"}}
+	keep := DNSKeep{Aliases: []string{"shop.fixture.test"}, Server: []string{"panel.fixture.test"}, Address: "203.0.113.10"}
 	for _, tc := range []struct {
 		change DNSRecordSet
 		want   string
@@ -326,6 +331,42 @@ func TestDNSKeptFollowsCNAMEs(t *testing.T) {
 	}
 	if got := DNSKept(append(wild, set("panel", "A", "203.0.113.10")), "fixture.test", keep, set("@", "TXT", "token")); got != "" {
 		t.Errorf("a text the panel's name no longer leads to: %q", got)
+	}
+}
+
+// A domain of the website with no address yet, such as one added after the
+// zone was made, may be given the server's address by its customer, and
+// nothing else.
+func TestDNSKeptLetsAMissingAddressBeAdded(t *testing.T) {
+	sets, aliases, panel := keptZone()
+	keep := DNSKeep{Aliases: aliases, Server: panel, Address: "203.0.113.10"}
+	kept := func(name, typ string, values ...string) string {
+		return DNSKept(sets, "fixture.test", keep, DNSRecordSet{Name: name, Type: typ, TTL: 300, Values: values})
+	}
+	if got := kept("late", "A", "203.0.113.10"); got != "" {
+		t.Fatalf("the server's address at a domain without one: %q", got)
+	}
+	for _, values := range [][]string{{"192.0.2.1"}, {"203.0.113.10", "192.0.2.1"}, nil} {
+		if got := kept("late", "A", values...); got != DNSKeptWebsite {
+			t.Errorf("late A %q: %q", values, got)
+		}
+	}
+	// One that has an address stays the host's, whatever it is.
+	for _, set := range []DNSRecordSet{{Name: "late", Type: "A", Values: []string{"192.0.2.1"}}, {Name: "late", Type: "AAAA", Values: []string{"2001:db8::1"}}, {Name: "late", Type: "CNAME", Values: []string{"x.example.net"}}} {
+		if got := DNSKept(append(slices.Clone(sets), set), "fixture.test", keep, DNSRecordSet{Name: "late", Type: "A", TTL: 300, Values: []string{"203.0.113.10"}}); got != DNSKeptWebsite {
+			t.Errorf("over %s %q: %q", set.Type, set.Values, got)
+		}
+	}
+	// Without the server's address there is none to give.
+	keep.Address = ""
+	if got := kept("late", "A", "203.0.113.10"); got != DNSKeptWebsite {
+		t.Errorf("no address known: %q", got)
+	}
+	// It may not take another kept name out of a wildcard's reach.
+	keep = DNSKeep{Aliases: aliases, Server: []string{"panel.late.fixture.test"}, Address: "203.0.113.10"}
+	sets = append(sets, DNSRecordSet{Name: "*", Type: "A", TTL: 300, Values: []string{"203.0.113.10"}})
+	if got := kept("late", "A", "203.0.113.10"); got != DNSKeptAnswer {
+		t.Errorf("over a panel name that only a wildcard answers: %q", got)
 	}
 }
 
@@ -464,6 +505,46 @@ func TestCustomerRecordsKeepThePanelsNameServers(t *testing.T) {
 	}
 }
 
+// A customer adds a domain to its website after the zone was made: nothing
+// writes its address, so the customer may, with the server's address only.
+func TestCustomerPointsAnAddedDomainAtTheServer(t *testing.T) {
+	ctx := context.Background()
+	s, _, a := dnsLiveStore(t)
+	z := enableFixture(t, s, a)
+	r, _, err := s.dnsAccount(ctx, a.ID, 0, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := s.setSiteDomains(ctx, a.ID, domainsInput(r, []string{"shop.fixture.test"}), "customer:shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := DNSRecordsInput{ExpectedRevision: added.Account.Revision, ExpectedSerial: z.Serial, Name: "shop", Type: "A", TTL: 300, Values: []string{"192.0.2.66"}, Customer: true, Address: "203.0.113.10"}
+	if _, err = s.setDNSRecords(ctx, a.ID, in, "customer:shop"); !errors.Is(err, ErrDNSNameKept) {
+		t.Fatalf("another address: %v", err)
+	}
+	for _, address := range []string{"192.168.0.1", "2001:db8::1", "shop.fixture.test"} {
+		wrong := in
+		wrong.Address = address
+		if _, err = s.setDNSRecords(ctx, a.ID, wrong, "customer:shop"); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: %v", address, err)
+		}
+	}
+	in.Values = []string{"203.0.113.10"}
+	if z, err = s.setDNSRecords(ctx, a.ID, in, "customer:shop"); err != nil || !slices.Equal(setValues(z, "shop", "A"), in.Values) {
+		t.Fatalf("%+v %v", z, err)
+	}
+	// From then on it is the host's, as at every other domain.
+	in.ExpectedSerial, in.TTL, in.Values = z.Serial, 0, nil
+	if _, err = s.setDNSRecords(ctx, a.ID, in, "customer:shop"); !errors.Is(err, ErrDNSNameKept) {
+		t.Fatalf("removing it again: %v", err)
+	}
+	in.Customer = false
+	if _, err = s.setDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an address without a customer: %v", err)
+	}
+}
+
 // Another account's names inside the zone are out of a customer's reach for
 // removing too, which an admin may do.
 func TestCustomerRecordsLeaveAnotherAccountsNames(t *testing.T) {
@@ -519,7 +600,7 @@ func TestCustomerRecordsThroughTheClient(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Result(), nil
 	})}}
-	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "panel", Type: "A", TTL: 300, Values: []string{"192.0.2.1"}, Customer: true, PanelHosts: []string{"panel.fixture.test"}, Nameservers: []string{"ns1.fixture.test"}}
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "panel", Type: "A", TTL: 300, Values: []string{"192.0.2.1"}, Customer: true, PanelHosts: []string{"panel.fixture.test"}, Nameservers: []string{"ns1.fixture.test"}, Address: "203.0.113.10"}
 	if _, err := c.SetDNSRecords(ctx, a.ID, in, "customer:shop"); !errors.Is(err, ErrDNSNameKept) || asked != 1 {
 		t.Fatalf("%v, asked %d", err, asked)
 	}
@@ -535,7 +616,7 @@ func TestCustomerRecordsThroughTheClient(t *testing.T) {
 	if _, err := c.SetDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrInvalid) || asked != 3 {
 		t.Fatalf("panel names without a customer: %v, asked %d", err, asked)
 	}
-	for _, bad := range []string{`"customer":"yes"`, `"customer":true,"panel_hosts":"panel.fixture.test"`, `"customer":null`, `"customer":true,"customer":false`, `"customer":true,"nameservers":"ns1.fixture.test"`} {
+	for _, bad := range []string{`"customer":"yes"`, `"customer":true,"panel_hosts":"panel.fixture.test"`, `"customer":null`, `"customer":true,"customer":false`, `"customer":true,"nameservers":"ns1.fixture.test"`, `"customer":true,"address":["203.0.113.10"]`} {
 		req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/dns/records", strings.NewReader(`{"input":{"expected_revision":1,"expected_serial":1,"name":"www","type":"A",`+bad+`},"actor":"customer:shop"}`))
 		req.Host = "unix"
 		req.Header.Set("Content-Type", "application/json")

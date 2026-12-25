@@ -117,7 +117,9 @@ type EnableDNSInput struct {
 // the names the host keeps are then refused (DNSKept). With it, and only
 // with it, go the panel's own names (--panel-host) and the name servers it
 // is set to (--dns-ns1 and --dns-ns2) that lie in the zone, whether or not
-// the zone names those.
+// the zone names those, and Address, the server's public IPv4 address
+// (--dns-ip): the one address a customer may give a domain of its website
+// that has none.
 type DNSRecordsInput struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
 	ExpectedSerial   uint32   `json:"expected_serial"`
@@ -128,6 +130,7 @@ type DNSRecordsInput struct {
 	Customer         bool     `json:"customer,omitempty"`
 	PanelHosts       []string `json:"panel_hosts,omitempty"`
 	Nameservers      []string `json:"nameservers,omitempty"`
+	Address          string   `json:"address,omitempty"`
 }
 
 // DNSNameserversInput makes the zone name the server's two name servers as
@@ -557,12 +560,14 @@ func validDNSPanelHosts(hosts []string) bool {
 }
 
 // validDNSRecordsCustomer checks who a record change is for: the server's
-// own names are well formed, and come only with a customer's change.
+// own names and address are well formed, and come only with a customer's
+// change.
 func validDNSRecordsCustomer(in DNSRecordsInput) bool {
 	if !in.Customer {
-		return len(in.PanelHosts) == 0 && len(in.Nameservers) == 0
+		return len(in.PanelHosts) == 0 && len(in.Nameservers) == 0 && in.Address == ""
 	}
-	return validDNSPanelHosts(in.PanelHosts) && len(in.Nameservers) <= 2 && validDNSPanelHosts(in.Nameservers)
+	return validDNSPanelHosts(in.PanelHosts) && len(in.Nameservers) <= 2 && validDNSPanelHosts(in.Nameservers) &&
+		(in.Address == "" || ValidDNSZoneAddress(in.Address))
 }
 
 // dnsPanelHostsIn is whether every one of the panel's names in a request is
@@ -961,7 +966,7 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 		if dnsOthersKept(sets, domain, otherAccountNames(items, id), change) {
 			return DNSZone{}, ErrDNSZoneTaken
 		}
-		keep := DNSKeep{Aliases: recordSiteDomains(r).Aliases, Server: slices.Concat(in.PanelHosts, in.Nameservers)}
+		keep := DNSKeep{Aliases: recordSiteDomains(r).Aliases, Server: slices.Concat(in.PanelHosts, in.Nameservers), Address: in.Address}
 		if DNSKept(sets, domain, keep, change) != "" {
 			return DNSZone{}, ErrDNSNameKept
 		}

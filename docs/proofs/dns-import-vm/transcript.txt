@@ -1,0 +1,98 @@
+# Importing a zone file into a website's DNS zone
+# 2026-12-25T22:13:52Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  pdns-5.1.8-1pdns.el9.x86_64 pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64  SELinux Enforcing
+# website dni36832.proof.test, name servers ns1.proof.test and ns2.proof.test, this server 203.0.113.10, the old one 198.51.100.7
+
+## 1. The broker, the panel and a website with a zone
+PASS  the broker started
+PASS  the panel answers on 127.0.0.1:46919 as sifpanel
+PASS  the panel signs in with the server's access key
+PASS  the website dni36832.proof.test is made
+PASS  its DNS zone is made (HTTP 200)
+PASS  dig reads the website's address from this server
+
+## 2. cPanel's zone file: the preview changes nothing
+PASS  the preview is answered (HTTP 200)
+  [ ] left_out  SOA    @                          This server writes the zone's SOA record itself.
+  [ ] left_out  NS     @                          The zone names this server's own name servers.
+  [ ] left_out  A      @                          The website is on this server now, so its address here stays.
+  [x] new       MX     @                          In the file, mail goes to the domain's own address, which was the old server and is this one now. This server
+  [x] new       A      mail                       In the file this name follows the domain, which was the old server and is this one now. Written with the old s
+  [ ] left_out  CNAME  www                        The website is on this server now, so its address here stays.
+  [ ] new       A      ftp                        cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [x] new       TXT    @
+  [x] new       TXT    default._domainkey
+  [ ] new       A      cpanel                     cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       A      webdisk                    cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       A      whm                        cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       A      webmail                    cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       A      cpcontacts                 cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       A      cpcalendars                cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       A      autoconfig                 cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       A      autodiscover               cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] left_out  SRV    _autodiscover._tcp         It tells programs where to find cPanel's services, and there is no cPanel here.
+  [ ] left_out  SRV    _caldavs._tcp              It tells programs where to find cPanel's services, and there is no cPanel here.
+  [ ] new       TXT    _caldavs._tcp              cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still
+  [ ] new       TXT    _cpanel-dcv-test-record    This was a one-time proof for a certificate or for cPanel. Nothing needs it any more.
+  [x] new       A      blog                       It points at the old server, so it stops working when that one is switched off.
+  [x] new       CNAME  shop
+PASS  the zone's serial is as it was
+PASS  the domain's address stays with this server
+PASS  www's too
+PASS  mail goes to a name that keeps the old server's address
+PASS  which is an address of its own, and no longer the domain's
+PASS  cPanel's own names are not ticked
+
+## 3. What is ticked is written, and dig reads it
+PASS  the import is answered (HTTP 200)
+    dni36832.proof.test.	3600	IN	SOA	ns1.proof.test. hostmaster.dni36832.proof.test. 2026122507 10800 3600 604800 3600
+    dni36832.proof.test.	3600	IN	NS	ns1.proof.test.
+    dni36832.proof.test.	3600	IN	NS	ns2.proof.test.
+    dni36832.proof.test.	3600	IN	A	203.0.113.10
+    www.dni36832.proof.test. 3600	IN	A	203.0.113.10
+    dni36832.proof.test.	14400	IN	MX	0 mail.dni36832.proof.test.
+    mail.dni36832.proof.test. 14400	IN	A	198.51.100.7
+    dni36832.proof.test.	14400	IN	TXT	"v=spf1 +a +mx +ip4:198.51.100.7 ~all"
+    blog.dni36832.proof.test. 14400	IN	A	198.51.100.7
+    shop.dni36832.proof.test. 14400	IN	CNAME	shops.example.org.
+PASS  the zone's serial is the one the panel answers, and moved on
+PASS  the website still points at this server
+PASS  the zone still names this server's name servers
+PASS  the domain's mail goes to mail.dni36832.proof.test
+PASS  which is the old server
+PASS  SPF lets the old server send
+PASS  the DKIM key, in two strings there, answers whole
+PASS  blog and shop answer as in the file
+PASS  a name of cPanel's that was not ticked is not there
+PASS  the same file again finds these records there already
+
+## 4. Cloudflare's export, on a zone that has records
+PASS  the preview is answered (HTTP 200)
+PASS  the domain's other MX records are not ticked: they replace what is there
+PASS  ticked by the person, they are written (HTTP 200)
+PASS  dig reads both mail servers and the IPv6 address
+PASS  Cloudflare's TTL of 1 second is written as the lowest here, 60
+
+## 5. Odd values, as PowerDNS answers them
+PASS  they are written (HTTP 200)
+PASS  quotes, a semicolon and a backslash stay
+PASS  a text of 400 signs, longer than one string, answers whole
+PASS  two texts at one name stay two
+PASS  a wildcard answers below its name
+PASS  a TTL outside 60 to 86400 gets the nearest, others stay
+
+## 6. What is refused writes nothing
+PASS  an import against an older serial (HTTP 409): The DNS zone changed after the page loaded it, so nothing was changed. Reload the page to see the zone as it is now, then try again.
+PASS  a record the preview leaves out (HTTP 422): Something these records depend on changed since you looked at them, so they would not be written as shown, and nothing was changed. Look at the records again, then try again.
+PASS  another file than the one looked at (HTTP 422): Something these records depend on changed since you looked at them, so they would not be written as shown, and nothing was changed. Look at the records again, then try again.
+PASS  a file with $INCLUDE (HTTP 422): This zone file says $INCLUDE or $GENERATE, which read other files or make many records at once, so it was not read. Remove those lines, then try again.
+PASS  a file with $GENERATE (HTTP 422): This zone file says $INCLUDE or $GENERATE, which read other files or make many records at once, so it was not read. Remove those lines, then try again.
+PASS  a file over 256 KiB (HTTP 422): This zone file is larger than 256 KiB, so it was not read. Paste only the records you need, in parts.
+PASS  an MX record for a name without an address (HTTP 422): The record MX of dni36832.proof.test sends mail to gone.dni36832.proof.test, which would have no address in the zone, so nothing was changed. Tick the record that gives gone.dni36832.proof.test its address too, or leave the MX record out.
+PASS  an import while PowerDNS is stopped (HTTP 503): The DNS server did not answer, so the zone is not shown. Try again in a minute. If it keeps failing, whoever runs this server can check it.
+PASS  the zone's serial is as it was after all of these
+
+## 7. Taking it down
+PASS  DNS hosting is turned off (HTTP 200)
+PASS  the website is deleted (HTTP 200)
+
+All checks passed.

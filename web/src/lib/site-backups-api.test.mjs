@@ -540,3 +540,41 @@ test("a WordPress update with nothing to update, or a name the check never liste
   });
   assert.equal(calls.length, 0);
 });
+
+const goodCopy = { status: "succeeded", started_at: "2026-11-23T22:30:00Z", finished_at: "2026-11-23T22:30:20Z", actor: "scheduler", snapshot: snapshotId, bytes: 5242880, message: "The server's own settings were copied to the backup storage." };
+const failedCopy = { status: "failed", started_at: "2026-11-24T22:30:00Z", finished_at: "2026-11-24T22:30:09Z", actor: "local-operator", bytes: 0, message: "The panel could not reach the backup storage server, so nothing was copied.", step: "connect", detail: "no route to host" };
+
+test("the server's own settings: the last copy, the last good one, and an older server's answer without any", () => {
+  const copies = { running_since: null, last: failedCopy, last_good: goodCopy };
+  const read = (value) => api.parseBackupStorage(storage({ server_copies: value }))?.server_copies;
+  assert.equal(api.parseBackupStorage(storage()).server_copies, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(read(copies))), copies);
+  assert.deepEqual(read({ running_since: null, last: null, last_good: null }), { running_since: null, last: null, last_good: null });
+  for (const bad of [null, [], {}, { ...copies, running_since: "now" }, { ...copies, last: {} }, { ...copies, last: { ...failedCopy, status: "unknown" } }, { ...copies, last: { ...failedCopy, bytes: -1 } }, { ...copies, last_good: failedCopy }, { running_since: null, last: null }]) {
+    assert.equal(api.parseBackupStorage(storage({ server_copies: bad })), undefined, JSON.stringify(bad));
+  }
+  const none = { running_since: null, last: null, last_good: null };
+  assert.deepEqual([api.serverCopyWords(none, false, "UTC").detail, api.serverCopyWords(none, true, "UTC").detail], ["Set up backup storage first.", "The next nightly backup makes the first one, or choose Copy now."]);
+  assert.equal(api.serverCopyWords({ ...copies, running_since: "2026-11-25T08:00:00Z" }, true, "UTC").label, "Copying now");
+  const good = api.serverCopyWords({ ...copies, last: goodCopy }, true, "UTC");
+  assert.deepEqual([good.tone, good.at, good.detail.replaceAll("\u00a0", " "), good.technical], ["success", goodCopy.finished_at, "5 MiB. Started by the nightly schedule.", `backup id: ${snapshotId}`]);
+  // A failure says why, what is still there, and what to do.
+  const failed = api.serverCopyWords(copies, true, "UTC");
+  assert.equal(failed.tone, "danger");
+  assert.match(failed.detail, /so nothing was copied\. The last good copy is from .*2026.*, 5\u00a0MiB\.$/);
+  assert.match(failed.next, /Copy now/);
+  assert.equal(failed.technical, "step: connect\nno route to host");
+  assert.match(api.serverCopyWords({ ...copies, last_good: null }, true, "UTC").detail, /There is no good copy yet\.$/);
+});
+
+test("Copy now sends nothing but the request, and a running copy is said as the server says it", async () => {
+  const running = { running_since: "2026-11-25T08:00:00Z", last: null, last_good: null };
+  const { calls, mock } = server(() => json(storage({ server_copies: running }), 202));
+  await withFetch(mock, async () => {
+    assert.deepEqual((await api.startServerCopy()).server_copies, running);
+    assert.deepEqual([calls[0].url, calls[0].method, calls[0].body, calls[0].headers["X-CSRF-Token"]], ["/api/v1/websites/backup-storage/server-copy", "POST", {}, session.csrf_token]);
+  });
+  await withFetch(server(() => problem(409, "A copy of the server's own settings is running already, so another was not started.")).mock, async () => {
+    await assert.rejects(api.startServerCopy(), (error) => error.message === "The copy of the server's settings did not start." && error.why.includes("running already") && !error.next.includes("website"));
+  });
+});

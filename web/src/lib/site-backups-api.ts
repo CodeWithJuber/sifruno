@@ -53,7 +53,18 @@ export interface BackupStorage {
   ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; password_saved: boolean;
   nightly_at: string; timezone: string; last_nightly_started_at?: string | null; last_drill: DrillRecord | null; last_prune: PruneRecord | null;
   websites?: WebsiteLastBackup[]; websites_error?: string; websites_error_technical?: string;
+  // The copies of the server's own settings; a server older than them
+  // sends none.
+  server_copies?: ServerCopies;
 }
+// A copy of the server's own settings (its customers, sign-ins, settings
+// and account records) in the backup storage: the one running, the last
+// that ended, and the last that succeeded.
+export interface ServerCopy {
+  status: "succeeded" | "failed"; started_at: string; finished_at: string; actor: string;
+  snapshot?: string; bytes: number; message: string; step?: string; detail?: string;
+}
+export interface ServerCopies { running_since: string | null; last: ServerCopy | null; last_good: ServerCopy | null }
 export interface BackupStorageSaved extends BackupStorage { initialized: boolean; password?: string }
 export interface RunningJob { kind: JobKind; started_at: string; actor: string }
 export interface JobResult {
@@ -296,6 +307,20 @@ export function drillLine(drill: DrillRecord | null, timezone: string): string {
   return `${drill.passed ? "Passed" : "Failed"}, ${formatWhen(drill.checked_at, timezone)}, ${drill.domain || "a website"}.`;
 }
 
+// The copies of the server's own settings as the Backups page says them:
+// the state of the last one, and the last good one's line when the last one
+// failed. A size is what was read, before the storage compresses it.
+export interface ServerCopyWords { tone: "success" | "danger" | "neutral" | "info"; label: string; at?: string; detail: string; next?: string; technical: string }
+export function serverCopyWords(copies: ServerCopies, configured: boolean, timezone: string): ServerCopyWords {
+  const { last, last_good: good, running_since: running } = copies;
+  if (running) return { tone: "info", label: "Copying now", detail: `Started ${formatWhen(running, timezone)}.`, technical: "" };
+  if (!configured) return { tone: "neutral", label: "No copy yet", detail: "Set up backup storage first.", technical: "" };
+  if (!last) return { tone: "neutral", label: "No copy yet", detail: "The next nightly backup makes the first one, or choose Copy now.", technical: "" };
+  if (last.status === "succeeded") return { tone: "success", label: "Copied", at: last.finished_at, detail: `${formatBytes(last.bytes)}. Started by ${actorLabel(last.actor)}.`, technical: resultTechnical(last) };
+  const kept = good ? `The last good copy is from ${formatWhen(good.finished_at, timezone)}, ${formatBytes(good.bytes)}.` : "There is no good copy yet.";
+  return { tone: "danger", label: "Failed", at: last.finished_at, detail: `${last.message} ${kept}`, next: "Put right what stopped it, then choose Copy now.", technical: resultTechnical(last) };
+}
+
 // Technical details of a result: the step and the server's own words, then the
 // backup's id, which only belongs here.
 export function resultTechnical(result: { step?: string; detail?: string; snapshot?: string; subset?: string }): string {
@@ -323,6 +348,24 @@ function parsePrune(v: unknown): PruneRecord | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !date(v.at) || !bool(v.passed) || !count(v.removed) || !text(v.message) || !optionalText(v.step, 32) || !optionalText(v.detail)) return undefined;
   return { at: v.at, passed: v.passed, removed: v.removed, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined };
+}
+
+function parseServerCopy(v: unknown): ServerCopy | null | undefined {
+  if (v === null) return null;
+  if (!object(v) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !count(v.bytes) || !text(v.message)) return undefined;
+  if (!optionalText(v.snapshot, 64) || !optionalText(v.step, 32) || !optionalText(v.detail)) return undefined;
+  return { status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, bytes: v.bytes, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined };
+}
+
+// The copies of the server's own settings: {} for an older server, which
+// sends none; null for an answer not in the agreed form.
+function parseServerCopies(v: ObjectValue): Pick<BackupStorage, "server_copies"> | null {
+  const copies = v.server_copies;
+  if (copies === undefined) return {};
+  if (!object(copies) || !(copies.running_since === null || date(copies.running_since))) return null;
+  const last = parseServerCopy(copies.last), good = parseServerCopy(copies.last_good);
+  if (last === undefined || good === undefined || (good !== null && good.status !== "succeeded")) return null;
+  return { server_copies: { running_since: copies.running_since as string | null, last, last_good: good } };
 }
 
 const lastStatuses: readonly string[] = ["failed", "succeeded", "never"];
@@ -376,8 +419,9 @@ export function parseBackupStorage(v: unknown): BackupStorage | undefined {
   const prune = parsePrune(v.last_prune);
   const websites = parseLastBackups(v);
   const lastNightly = parseLastNightly(v);
-  if (target === undefined || drill === undefined || prune === undefined || websites === null || lastNightly === undefined || !bool(v.password_saved)) return undefined;
-  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites };
+  const copies = parseServerCopies(v);
+  if (target === undefined || drill === undefined || prune === undefined || websites === null || copies === null || lastNightly === undefined || !bool(v.password_saved)) return undefined;
+  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites, ...copies };
 }
 
 // The password shown again: exactly the field, 43 base64url characters.
@@ -487,12 +531,13 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
   saveStorage: "The backup storage was not saved.",
   openStorage: "The old backups were not opened.",
+  copyServer: "The copy of the server's settings did not start.",
   oldWebsites: "The old websites could not be listed.",
   restoreOld: "The restore did not start.",
   showPassword: "The backup password could not be shown.",
@@ -665,6 +710,16 @@ export async function openBackupStorage(form: TargetForm, password: string, repl
   const csrf = await csrfToken("openStorage", options.signal);
   const value = parseBackupStorage(await request("openStorage", url, { method: "POST", body: { ...checked.body, password: secret, replace }, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
   if (!value) throw unexpected("openStorage", `POST ${url}`);
+  return value;
+}
+
+// Starts a copy of the server's own settings. Answers the page's settings,
+// with the copy running.
+export async function startServerCopy(options: { signal?: AbortSignal } = {}): Promise<BackupStorage> {
+  const url = `${storageURL}/server-copy`;
+  const csrf = await csrfToken("copyServer", options.signal);
+  const value = parseBackupStorage(await request("copyServer", url, { method: "POST", body: {}, csrf, timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("copyServer", `POST ${url}`);
   return value;
 }
 

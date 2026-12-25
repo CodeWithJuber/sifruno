@@ -42,7 +42,7 @@ export const whatIsChecked: readonly string[] = [
   `A disk volume is ${diskFullPercent}% full or more.`,
   `A website has used ${websiteDiskPercent}% or more of its disk space.`,
   `A website's certificate ends within ${certificateDays} days, or has ended.`,
-  "A website's last backup failed.",
+  "A website's last backup failed, or the last copy of the server's own settings did.",
   "A hosting account needs a check, which holds up every change to every hosting account.",
   "The last restore test failed.",
   "OpenLiteSpeed, MariaDB or the Sifruno broker has stopped.",
@@ -66,14 +66,17 @@ export type FixLink =
 // A website near or at its disk limit: Settings > Disk space. A
 // hosting account that needs a check: a website's Settings tab, where Use
 // current public_html is, or the Hosting accounts list for another
-// account. The restore test is the server's: Server, Backups.
-export function fixLink(f: Pick<Finding, "kind" | "website">): FixLink | undefined {
+// account. The restore test and the copy of the server's own settings are
+// the server's: Server, Backups.
+export function fixLink(f: Pick<Finding, "kind" | "website"> & Partial<Pick<Finding, "key">>): FixLink | undefined {
   switch (f.kind) {
     case "web-service": case "database-service": case "broker-service": return { page: "server", label: "Open Server health" };
     case "disk": return { page: "storage", label: "Open Server, Storage" };
     case "website-disk": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : undefined;
     case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL tab" } : undefined;
-    case "backup": return f.website ? { page: "site-backups", accountId: f.website, label: "Open its Backups tab" } : undefined;
+    case "backup":
+      if (f.key === "backup:server") return { page: "backups", label: "Open Server, Backups" };
+      return f.website ? { page: "site-backups", accountId: f.website, label: "Open its Backups tab" } : undefined;
     case "recovery": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : { page: "accounts", label: "Open Hosting accounts" };
     case "restore-test": return { page: "backups", label: "Open Server, Backups" };
     default: return undefined;

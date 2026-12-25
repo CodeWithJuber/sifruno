@@ -26,6 +26,7 @@ import type { Website } from "@/lib/websites-api";
 import { CopyButton, panel, problemFrom, PruneSummary, TechnicalDetails } from "@/BackupParts";
 import { ProblemAlert } from "@/components/problem-alert";
 import { OldWebsites } from "@/OldWebsites";
+import { ServerCopy } from "@/ServerCopy";
 import type { Problem } from "@/BackupParts";
 import { resultTechnical } from "@/lib/site-backups-api";
 import { useShell } from "@/shell/context";
@@ -42,7 +43,8 @@ import { useShell } from "@/shell/context";
 // password only while it is open. The same dialog opens storage that already
 // holds a lost server's backups, with the password saved for it; its
 // websites are then restored from the section under the storage
-// (OldWebsites.tsx).
+// (OldWebsites.tsx). The copies of the server's own settings have a section
+// of their own (ServerCopy.tsx).
 
 interface Saved { initialized: boolean; opened?: boolean; path: string; password?: string; storage: Storage }
 
@@ -510,12 +512,14 @@ export function BackupStorage() {
       </section>
     </div>
 
+    <ServerCopy storage={storage} onStorage={model.setStorage} />
+
     <OldWebsites configured={storage.configured} round={formRound} openButton={<Button type="button" variant="outline" disabled={!storage.ready} onClick={() => openForm(true)} data-testid="open-old-backups"><ArchiveRestore aria-hidden="true" data-icon="inline-start" />Open old backups</Button>} />
 
     <details className={`${panel} p-4 text-sm md:px-6`} data-testid="backup-how">
       <summary className="w-fit cursor-pointer font-medium text-foreground">How backups work</summary>
       <div className="mt-3 flex flex-col gap-2 text-muted-foreground">
-        <div>Every night the panel copies each website's files and databases to the backup storage, encrypted with a password only this server holds.</div>
+        <div>Every night the panel copies its own settings, then each website's files and databases, to the backup storage, encrypted with a password only this server holds.</div>
         <div>The storage must be another server you can reach over SSH, such as a storage box or a second Sifruno server, so the backups survive if this one fails.</div>
         <div>Each week the panel restores one website's newest backup into a private folder and compares it with its file list. Old backups beyond {retention} are removed.</div>
       </div>

@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -236,6 +236,17 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 nothing, dig reads each record that was taken, the website's
                 own addresses stay, the domain's mail still goes to the old
                 server, and what is refused writes nothing.
+  dnssec        Run dns first: it installs PowerDNS. A website's zone signed
+                through the panel's API, the real broker and the real
+                PowerDNS, and judged by a resolver that checks DNSSEC
+                (unbound, installed from AlmaLinux when missing) and by delv.
+                The registry, the domain's old DNS host and the resolver run
+                in a network namespace that is removed at the end. An old DS
+                record that does not fit, the DS record the panel shows,
+                records added, changed, imported and removed, a DS record
+                with a mistake, stopping with and without a DS record at the
+                registrar, and the private key looked for where it must not
+                be.
   dns           DNS hosting with the real PowerDNS: this release's installer
                 steps for --dns run twice under enforcing SELinux (the second
                 changes nothing), PowerDNS answers on port 53 and its API on
@@ -597,11 +608,12 @@ case "${1:-}" in
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  dns-import)
+  dns-import | dnssec)
+    proof="$1"
     stage="$(mktemp -d)"
     trap 'rm -rf -- "$stage"' EXIT
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-    guest="/var/lib/sifpanel/dns-import-$stamp"
+    guest="/var/lib/sifpanel/$proof-$stamp"
     port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
     build "$stage/sifruno" ./cmd/sifruno
     build "$stage/hostbroker" ./cmd/hostbroker
@@ -620,12 +632,12 @@ case "${1:-}" in
     for file in cpanel.db cloudflare.txt; do
       "$HERE/vm.sh" put "$REPO/internal/zonefile/testdata/$file" "$guest/$file"
     done
-    "$HERE/vm.sh" put "$HERE/proofs/dns-import.guest.sh" /opt/sifruno-proof/dns-import.guest.sh
-    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/dns-import.guest.sh; restorecon -R /opt/sifruno-proof'
+    "$HERE/vm.sh" put "$HERE/proofs/$proof.guest.sh" "/opt/sifruno-proof/$proof.guest.sh"
+    "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/$proof.guest.sh; restorecon -R /opt/sifruno-proof"
     mkdir -p "$OUT"
-    transcript="$OUT/dns-import-$stamp.txt"
+    transcript="$OUT/$proof-$stamp.txt"
     status=0
-    "$HERE/vm.sh" ssh "/opt/sifruno-proof/dns-import.guest.sh $guest $port" | tee "$transcript" || status=$?
+    "$HERE/vm.sh" ssh "/opt/sifruno-proof/$proof.guest.sh $guest $port" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

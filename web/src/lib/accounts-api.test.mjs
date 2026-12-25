@@ -8,7 +8,9 @@ import test from "node:test";
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const sitesURL = moduleURL(read("./sites-api.ts"));
-const accounts = await import(moduleURL(read("./accounts-api.ts").replaceAll('"@/lib/sites-api"', JSON.stringify(sitesURL))));
+// The preview read is another module's and not under test.
+const previewURL = moduleURL("export const fetchAccountsWebPreview = () => {};");
+const accounts = await import(moduleURL(read("./accounts-api.ts").replaceAll('"@/lib/sites-api"', JSON.stringify(sitesURL)).replace('"./accounts-web-preview"', JSON.stringify(previewURL))));
 
 test("an account without a website is told apart by what the list already answers", () => {
   assert.equal(accounts.hasNoWebsite({ state: "active" }), true);

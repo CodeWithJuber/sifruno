@@ -49,8 +49,8 @@ func (b *dnsBroker) EnableDNS(_ context.Context, id string, in hostaccounts.Enab
 
 func (b *dnsBroker) SetDNSRecords(_ context.Context, id string, in hostaccounts.DNSRecordsInput, actor string) (hostaccounts.DNSZone, error) {
 	customer := ""
-	if in.Customer || in.PanelHosts != nil {
-		customer = fmt.Sprintf(" customer=%t panel=%s", in.Customer, strings.Join(in.PanelHosts, ","))
+	if in.Customer || in.PanelHosts != nil || in.Nameservers != nil || in.Address != "" {
+		customer = fmt.Sprintf(" customer=%t panel=%s ns=%s addr=%s", in.Customer, strings.Join(in.PanelHosts, ","), strings.Join(in.Nameservers, ","), in.Address)
 	}
 	return b.answer(fmt.Sprintf("set %s rev=%d serial=%d %s %s ttl=%d %s%s actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, in.Name, in.Type, in.TTL, strings.Join(in.Values, "|"), customer, actor))
 }
@@ -238,7 +238,7 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		"record not confirmed":          {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNotConfirmed},
 		"zone not confirmed":            {hostaccounts.ErrUnavailable, "dns/enable", enable, 503, dnsNotConfirmed},
 		"name servers not confirmed":    {hostaccounts.ErrUnavailable, "dns/nameservers", serial, 503, dnsNotConfirmed},
-		"record kept by the host":       {hostaccounts.ErrDNSNameKept, "dns/records", set, 409, dnsNameKept},
+		"record kept by the host":       {fmt.Errorf("broker: %w", hostaccounts.ErrDNSNameKept), "dns/records", set, 409, dnsNameKept},
 		"end not confirmed":             {hostaccounts.ErrUnavailable, "dns/disable", serial, 503, dnsNotConfirmed},
 	} {
 		b.mu.Lock()
@@ -364,9 +364,10 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	f, runner, broker, _, site := actionsFixture(t)
 	other := makeSite(t, runner, "other.example", "8.3")
 	b := &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Hosted: true, Serial: 7, Domain: "example.com",
-		RecordSets: []hostaccounts.DNSRecordSet{{Name: "@", Type: "A", TTL: 3600, Values: []string{"203.0.113.10"}}, {Name: "blog", Type: "A", TTL: 3600, Values: []string{"192.0.2.1"}}},
-		Recent:     []hostaccounts.DNSEvent{{Sequence: 1, AccountID: site.AccountID, Domain: "example.com", Action: "enabled", Actor: "local-operator"}}}}
-	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", DNSNameservers: []string{"ns1.host.test", "ns2.host.test"}, PanelHosts: []string{"panel.example.com", "panel.example.org"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+		RecordSets: []hostaccounts.DNSRecordSet{{Name: "@", Type: "A", TTL: 3600, Values: []string{"203.0.113.10"}}, {Name: "blog", Type: "A", TTL: 3600, Values: []string{"192.0.2.1"}},
+			{Name: "panel", Type: "A", TTL: 3600, Values: []string{"203.0.113.10"}}, {Name: "ns1", Type: "A", TTL: 3600, Values: []string{"203.0.113.10"}}, {Name: "ns2", Type: "A", TTL: 3600, Values: []string{"192.0.2.1"}}},
+		Recent: []hostaccounts.DNSEvent{{Sequence: 1, AccountID: site.AccountID, Domain: "example.com", Action: "enabled", Actor: "local-operator"}}}}
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", DNSNameservers: []string{"ns1.example.com", "ns2.host.test"}, PanelHosts: []string{"panel.example.com", "panel.example.org"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	adminCookie, adminCSRF := websiteSignIn(t, f)
 	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
 
@@ -375,7 +376,16 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Hosted || got.RecordSets[0].Kept != "website" || got.RecordSets[1].Kept != "" || got.Recent[0].Actor != "host" {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	for _, own := range []string{"ns1.host.test", "local-operator", "--dns", "panel.example.com"} {
+	// The panel's own name, and the name servers it is set to though the zone
+	// does not name them, are the host's: no control for them is shown.
+	kept := []string{}
+	for _, set := range got.RecordSets {
+		kept = append(kept, set.Name+"="+set.Kept)
+	}
+	if want := "@=website,blog=,panel=server,ns1=server,ns2="; strings.Join(kept, ",") != want {
+		t.Errorf("kept %q, want %q", strings.Join(kept, ","), want)
+	}
+	for _, own := range []string{"ns2.host.test", "ns1.example.com", "local-operator", "--dns", "panel.example.com"} {
 		if strings.Contains(w.Body.String(), own) {
 			t.Errorf("a customer reads %q: %s", own, w.Body.String())
 		}
@@ -384,7 +394,7 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), record, cookie, csrf); w.Code != 200 || !strings.Contains(w.Body.String(), `"kept":"website"`) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	want := fmt.Sprintf("set %s rev=%d serial=7 @ TXT ttl=300 v=spf1 -all customer=true panel=panel.example.com actor=", site.AccountID, site.Revision)
+	want := fmt.Sprintf("set %s rev=%d serial=7 @ TXT ttl=300 v=spf1 -all customer=true panel=panel.example.com ns=ns1.example.com addr=203.0.113.10 actor=", site.AccountID, site.Revision)
 	if last := b.calls[len(b.calls)-1]; last != want+"customer:alice" {
 		t.Fatalf("%q, want %q", last, want+"customer:alice")
 	}
@@ -413,10 +423,16 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	if len(b.calls) != asked {
 		t.Fatalf("a refused request reached the broker: %q", b.calls[asked:])
 	}
-	// The broker's refusal in words a customer can use.
+	// The broker's refusal in words a customer can use: what the record is,
+	// and what it can do instead.
 	b.err = hostaccounts.ErrDNSNameKept
-	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), record, cookie, csrf); w.Code != 409 || problemDetail(t, w) != dnsNameKept {
-		t.Fatalf("%d %s", w.Code, w.Body.String())
+	for change, want := range map[string]string{
+		`"name":"@","type":"TXT"`: dnsNameKept, `"name":"ns1","type":"A"`: dnsNameKept, `"name":"www","type":"TXT"`: dnsNameKept,
+		`"name":"@","type":"A"`: dnsAddressKept, `"name":"www","type":"CNAME"`: dnsAddressKept, `"name":"*","type":"A"`: dnsWildcardKept, `"name":"*.shop","type":"TXT"`: dnsWildcardKept,
+	} {
+		if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), strings.Replace(record, `"name":"@","type":"TXT"`, change, 1), cookie, csrf); w.Code != 409 || problemDetail(t, w) != want {
+			t.Fatalf("%s: %d %s", change, w.Code, w.Body.String())
+		}
 	}
 	b.err = nil
 
@@ -432,6 +448,31 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	}
 	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/disable"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), adminCookie, adminCSRF); w.Code != 403 {
 		t.Fatalf("turning off while viewing as a customer: %d", w.Code)
+	}
+}
+
+// What the panel sends with a customer's change is what the broker takes: a
+// name server or an address it would refuse is left out, since it would
+// refuse every change that carries one.
+func TestCustomerDNSChangeCarriesOnlyWhatTheBrokerTakes(t *testing.T) {
+	names := []string{"ns1.example.com", "ns2.example.com"}
+	for want, given := range map[string][]string{
+		"ns1.example.com,ns2.example.com": names, "ns1.example.com": {"ns1.example.com", "ns1.example.com"}, "ns2.example.com": {"NS1.example.com", "ns2.example.com"}, "": {"ns1.host.test", "example.com.evil.test"},
+	} {
+		if got := strings.Join(dnsZoneNameservers(given, "example.com"), ","); got != want {
+			t.Errorf("%q: %q, want %q", given, got, want)
+		}
+	}
+	if names[0] != "ns1.example.com" || names[1] != "ns2.example.com" {
+		t.Errorf("the panel's own option was changed: %q", names)
+	}
+	for _, address := range []string{"127.0.0.1", "10.0.0.5", "2001:db8::1", ""} {
+		if got := dnsCustomerAddress(address); got != "" {
+			t.Errorf("%q: %q", address, got)
+		}
+	}
+	if dnsCustomerAddress("203.0.113.10") != "203.0.113.10" {
+		t.Error("the server's public address was left out")
 	}
 }
 
@@ -497,7 +538,7 @@ func TestCustomerDNSSentencesUsePlainWords(t *testing.T) {
 	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
 	for name, text := range map[string]string{
 		"dnsNotSetUp": dnsNotSetUp, "dnsOff": dnsOff, "dnsNoAnswer": dnsNoAnswer, "dnsRefused": dnsRefused, "dnsGone": dnsGone, "dnsStale": dnsStale, "dnsNoSerial": dnsNoSerial,
-		"dnsRecordsNotLive": dnsRecordsNotLive, "dnsNameTaken": dnsNameTaken, "dnsNameKept": dnsNameKept, "dnsCNAMEAlone": dnsCNAMEAlone, "dnsBadRecord": dnsBadRecord,
+		"dnsRecordsNotLive": dnsRecordsNotLive, "dnsNameTaken": dnsNameTaken, "dnsNameKept": dnsNameKept, "dnsAddressKept": dnsAddressKept, "dnsWildcardKept": dnsWildcardKept, "dnsCNAMEAlone": dnsCNAMEAlone, "dnsBadRecord": dnsBadRecord,
 		"dnsSetTooLarge": dnsSetTooLarge, "dnsNotConfirmed": dnsNotConfirmed, "dnsChangeStillOn": dnsChangeStillOn, "dnsTooManyChanges": dnsTooManyChanges,
 	} {
 		if m := internal.FindString(text); m != "" {

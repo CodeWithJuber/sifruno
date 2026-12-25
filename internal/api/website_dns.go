@@ -126,7 +126,9 @@ const (
 	dnsNotLive        = "This website is suspended or not set up yet, so DNS hosting cannot be turned on for it. Whoever runs this server can resume it."
 	dnsZoneTaken      = "This server already hosts a DNS zone for this domain, or for a domain around or inside it, or another website uses a name under it, so DNS hosting was not turned on. Check the other websites' domains on this server."
 	dnsNameTaken      = "Another website on this server uses that name, so nothing was changed. Choose a name that belongs to this website only."
-	dnsNameKept       = "The website's address, a name server or the control panel depends on this record, so nothing was changed. Mail (MX) and text (TXT) records of the website's own names, and the records of every other name, are yours to change. Whoever runs this server can change this one."
+	dnsNameKept       = "The website, a name server or the control panel depends on this record, so nothing was changed. Choose another name for a record of your own. Whoever runs this server can change this one."
+	dnsAddressKept    = "This record is the website's own address, so nothing was changed. Only a domain of the website that has no address in the zone yet can get one here: an A record with this server's address, and no other. Whoever runs this server can change this one."
+	dnsWildcardKept   = "A wildcard record also answers for every name below it that has no record of its own, and the website or its hosting needs one of those names, so nothing was changed. Add a record for each name you need instead. Whoever runs this server can change this one."
 	dnsChangeStillOn  = "Another change to this website's DNS records is still running, so nothing was changed. Wait for its answer, then try again."
 	dnsTooManyChanges = "This website's DNS records were changed many times in the last few minutes, so nothing was changed now. Wait a few minutes, then try again."
 	dnsCNAMEAlone     = "A CNAME record must be the only record of its name, so the record was not saved. Remove the other records of that name first, or choose another name."
@@ -300,6 +302,43 @@ func dnsPanelHosts(hosts []string, domain string) []string {
 	return in
 }
 
+// dnsZoneNameservers are the panel's own two name servers (--dns-ns1 and
+// --dns-ns2) that lie in domain's zone. The broker keeps them as it keeps
+// the panel's names, whether or not the zone names them yet: an admin may
+// make it do so later. One the broker would refuse to host with is left
+// out, as it would refuse every change that carries it.
+func dnsZoneNameservers(names []string, domain string) []string {
+	return slices.Compact(slices.DeleteFunc(dnsPanelHosts(names, domain), func(n string) bool { return !hostaccounts.ValidDNSNameserver(n) }))
+}
+
+// dnsCustomerAddress is the address a customer may give a domain of its
+// website that has none: this server's, "" when it is not a public IPv4 one.
+func dnsCustomerAddress(address string) string {
+	if !hostaccounts.ValidDNSZoneAddress(address) {
+		return ""
+	}
+	return address
+}
+
+// dnsKeptWords says why the broker kept a record from a customer's change.
+func dnsKeptWords(domain string, aliases []string, change hostaccounts.DNSRecordsInput) string {
+	switch {
+	case change.Name == "*" || strings.HasPrefix(change.Name, "*."):
+		return dnsWildcardKept
+	case change.Address != "" && hostaccounts.DNSWebsiteAddress(domain, aliases, change.Name, change.Type):
+		return dnsAddressKept
+	}
+	return dnsNameKept
+}
+
+// siteAliases are the website's own other domains.
+func siteAliases(account hostaccounts.Account) []string {
+	if account.SiteDomains == nil {
+		return nil
+	}
+	return account.SiteDomains.Aliases
+}
+
 // tokenRefusedDNS is true on a website's DNS routes, which an API token may
 // neither read nor change.
 func tokenRefusedDNS(p string) bool {
@@ -375,17 +414,14 @@ func dnsActorFor(own, actor string) string {
 
 // customerDNS is the zone as a customer reads it: which rows the host
 // keeps, by the broker's own rule, and none of the panel's own settings or
-// anyone else's name.
-func customerDNS(body WebsiteDNS, account hostaccounts.Account, panelHosts []string, customer string) WebsiteDNS {
-	var aliases []string
-	if account.SiteDomains != nil {
-		aliases = account.SiteDomains.Aliases
-	}
+// anyone else's name. server are the server's own names in the zone: the
+// panel's and its name servers.
+func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string, customer string) WebsiteDNS {
 	sets := make([]hostaccounts.DNSRecordSet, len(body.RecordSets))
 	for i, set := range body.RecordSets {
 		sets[i] = set.DNSRecordSet
 	}
-	for i, kept := range hostaccounts.DNSKeptRows(sets, body.Domain, hostaccounts.DNSKeep{Aliases: aliases, Server: panelHosts}) {
+	for i, kept := range hostaccounts.DNSKeptRows(sets, body.Domain, hostaccounts.DNSKeep{Aliases: siteAliases(account), Server: server}) {
 		body.RecordSets[i].Kept = kept
 	}
 	body.Recent = slices.Clone(body.Recent)
@@ -410,7 +446,8 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		}
 		if !mayNameOthers(ctx) {
 			p, _ := requestPrincipal(ctx)
-			body = customerDNS(body, account, dnsPanelHosts(o.PanelHosts, account.Domain), p.Customer)
+			server := slices.Concat(dnsPanelHosts(o.PanelHosts, account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))
+			body = customerDNS(body, account, server, p.Customer)
 		}
 		return &websiteDNSOutput{Body: body}
 	}
@@ -478,7 +515,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			return answer(ctx, account, z), nil
 		})
 	huma.Register(a, mutation("set-website-dns-records", "/records", "Replace or remove one record set of a website's DNS zone",
-		"Replaces the set of the name and type with the values given, or removes it when values is empty. The zone's serial must still be expected_serial. 409 when the zone changed, a CNAME would share its name, or the name is another website's. A customer's change is refused (409) for a record the host keeps, and with 429 and Retry-After while another runs or after 30 within 10 minutes."),
+		"Replaces the set of the name and type with the values given, or removes it when values is empty. The zone's serial must still be expected_serial. 409 when the zone changed, a CNAME would share its name, or the name is another website's. A customer's change is refused (409) for a record the host keeps, except to give a domain of its website that has no address yet this server's address, and with 429 and Retry-After while another runs or after 30 within 10 minutes."),
 		func(ctx context.Context, in *websiteDNSRecordsInput) (*websiteDNSOutput, error) {
 			b := in.Body
 			account, service, err := zoneSite(ctx, in.AccountID, b.ExpectedRevision, true)
@@ -497,6 +534,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			// admin's viewing as one, keeps to what is the customer's.
 			if !mayNameOthers(ctx) {
 				change.Customer, change.PanelHosts = true, dnsPanelHosts(o.PanelHosts, account.Domain)
+				change.Nameservers, change.Address = dnsZoneNameservers(o.DNSNameservers, account.Domain), dnsCustomerAddress(o.ServerAddress)
 				wait, why, ok := changes.start(account.ID, dnsChangeNow())
 				if !ok {
 					return nil, huma.ErrorWithHeaders(huma.Error429TooManyRequests(why), http.Header{"Retry-After": {retryAfter(wait)}})
@@ -504,6 +542,9 @@ func registerWebsiteDNS(a huma.API, o Options) {
 				defer changes.done(account.ID)
 			}
 			z, err := service.SetDNSRecords(ctx, account.ID, change, siteActor(ctx))
+			if errors.Is(err, hostaccounts.ErrDNSNameKept) {
+				return nil, huma.Error409Conflict(dnsKeptWords(account.Domain, siteAliases(account), change), err)
+			}
 			if err != nil {
 				return nil, websiteDNSError(err, dnsNameTaken, dnsBadRecord)
 			}
@@ -561,8 +602,6 @@ func websiteDNSError(err error, taken, invalid string) error {
 		return huma.Error409Conflict(dnsOff, dnsNote(err, dnsOffStep))
 	case errors.Is(err, hostaccounts.ErrDNSZoneTaken) && taken != "":
 		return huma.Error409Conflict(taken, technical)
-	case errors.Is(err, hostaccounts.ErrDNSNameKept):
-		return huma.Error409Conflict(dnsNameKept, technical)
 	case errors.Is(err, hostaccounts.ErrDNSNameTaken):
 		return huma.Error409Conflict(dnsCNAMEAlone, technical)
 	case errors.Is(err, hostaccounts.ErrNotFound):

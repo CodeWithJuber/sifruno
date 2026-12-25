@@ -23,7 +23,7 @@ import (
 
 // A website's DNS zone, on its Domains and SSL tab: the zone this server
 // hosts in PowerDNS for the website's own domain, through the root broker's
-// five DNS operations (internal/hostaccounts/dns.go). The name servers and
+// seven DNS operations (internal/hostaccounts/dns.go). The name servers and
 // the address the zone starts with come from the panel's own flags
 // (--dns-ns1, --dns-ns2 and --dns-ip), never from the request. The routes
 // sit under /api/v1/websites/, so the wizard's admission applies: a
@@ -177,9 +177,9 @@ func dnsNote(err error, step string) error { return errors.New(err.Error() + "; 
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|disable)$`)
+var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|sign|disable)$`)
 
-// allowedDNSMutation is one of the zone's six POSTs.
+// allowedDNSMutation is one of the zone's seven POSTs.
 func allowedDNSMutation(r *http.Request) bool {
 	return r.Method == http.MethodPost && dnsMutationPath.MatchString(r.URL.Path)
 }
@@ -196,7 +196,7 @@ func prepareDNSJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields, limit = append(fields, wizardField{name: "text"}), dnsImportBodyLimit
 	case "import":
 		fields, limit = append(fields, serial, wizardField{name: "expected_plan"}, wizardField{name: "text"}, wizardField{name: "take", rows: true}), dnsImportBodyLimit
-	case "nameservers", "disable":
+	case "nameservers", "sign", "disable":
 		fields = append(fields, serial)
 	}
 	if !prepareStrictJSONWithin(w, r, fields, limit) {
@@ -453,7 +453,7 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 }
 
 // registerWebsiteDNS adds the zone's routes; the import's are in
-// website_dns_import.go.
+// website_dns_import.go and DNSSEC's in website_dns_sign.go.
 func registerWebsiteDNS(a huma.API, o Options) {
 	changes := &dnsChangeLimiter{running: map[string]bool{}, began: map[string][]time.Time{}}
 	answer := func(ctx context.Context, account hostaccounts.Account, z hostaccounts.DNSZone) *websiteDNSOutput {
@@ -620,6 +620,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			}
 			return answer(ctx, account, z), nil
 		})
+	registerDNSSigning(a, dnsSigning{zoneSite: zoneSite, answer: answer, mutation: mutation})
 	registerDNSImport(a, dnsImporting{o: o, changes: changes, zoneSite: zoneSite, answer: answer})
 }
 

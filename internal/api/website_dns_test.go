@@ -97,6 +97,53 @@ func TestWebsiteDNSReadsTheZoneAndWhatANewOneUses(t *testing.T) {
 	}
 }
 
+// An admin signs a live website's zone, with the serial the page showed.
+func TestWebsiteDNSSign(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	b.zone.Hosted, b.zone.Serial, b.zone.Signed, b.zone.Keys = true, 8, true, []hostaccounts.DNSKey{labKey}
+	send := func(body string) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", sitePath(site, "dns/sign"), body, cookie, csrf)
+	}
+	for body, status := range map[string]int{
+		fmt.Sprintf(`{"expected_revision":%d}`, site.Revision):                                                    422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":4294967296}`, site.Revision):                       422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7,"algorithm":"rsasha1"}`, site.Revision):          422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7,"confirm_domain":"example.com"}`, site.Revision): 422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision+1):                              409,
+	} {
+		if w := send(body); w.Code != status {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if len(b.calls) != 0 {
+		t.Fatalf("a refused request reached the broker: %q", b.calls)
+	}
+	body := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision)
+	var got WebsiteDNS
+	if w := send(body); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Signed || got.Serial != 8 || len(got.Keys) != 1 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if want := fmt.Sprintf("sign %s rev=%d serial=7 actor=local-operator", site.AccountID, site.Revision); len(b.calls) != 1 || b.calls[0] != want {
+		t.Fatalf("%q, want %q", b.calls, want)
+	}
+	b.err = hostaccounts.ErrConflict
+	if w := send(body); w.Code != 409 || problemDetail(t, w) != dnsStale {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.err = hostaccounts.ErrUnavailable
+	if w := send(body); w.Code != 503 || problemDetail(t, w) != dnsNotConfirmed {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.err = nil
+	b.sitesBroker.mu.Lock()
+	b.sitesBroker.accounts[0].State = "suspended"
+	b.sitesBroker.mu.Unlock()
+	if w := send(body); w.Code != 409 || problemDetail(t, w) != dnsSignNotLive {
+		t.Fatalf("suspended: %d %s", w.Code, w.Body.String())
+	}
+}
+
 // A signed zone's DS record and DNSKEY are read by an admin and a customer
 // alike; a zone that is not signed has neither.
 func TestWebsiteDNSShowsTheDSRecordOfASignedZone(t *testing.T) {
@@ -439,7 +486,7 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), strings.Replace(record, `"name"`, `"customer":false,"name"`, 1), cookie, csrf); w.Code != 422 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	for _, path := range []string{"dns/enable", "dns/nameservers", "dns/disable"} {
+	for _, path := range []string{"dns/enable", "dns/nameservers", "dns/sign", "dns/disable"} {
 		if w = websiteRequest(f.handler, "POST", sitePath(site, path), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 403 || problem(w) != "customer_not_allowed" {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
@@ -727,7 +774,7 @@ func TestWebsiteDNSRefusesAnAPIToken(t *testing.T) {
 		t.Fatalf("token %d %s", w.Code, w.Body.String())
 	}
 	revision := map[string]any{"expected_revision": site.Revision, "expected_serial": 1}
-	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"GET", "dns/import/old"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/disable"}} {
+	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"GET", "dns/import/old"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/sign"}, {"POST", "dns/disable"}} {
 		var body any
 		if call.method == "POST" {
 			body = revision

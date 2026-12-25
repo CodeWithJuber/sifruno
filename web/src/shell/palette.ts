@@ -28,7 +28,12 @@ export interface PaletteCommand {
   toHash?: string;
   href?: string;
   run?: "theme" | "refresh" | "sign-out";
+  // A change the shell starts the way the buttons do (PaletteAction.tsx).
+  act?: PaletteAct;
 }
+export type PaletteAct =
+  | { verb: "view-as"; username: string }
+  | { verb: "suspend" | "resume"; accountId: string };
 export interface PaletteGroup { value: string; items: PaletteCommand[] }
 
 // The website fields a tool needs to know where it goes; the admin's
@@ -80,6 +85,8 @@ export interface PaletteInput {
   // The customer logins, for an admin who may list them; left out
   // otherwise, and while they are not read (search works without them).
   customers?: readonly PaletteCustomer[];
+  // What this admin's session may do from search; left out for none.
+  acts?: { viewAs: boolean; changeState: boolean };
 }
 
 export const siteLimit = 8;
@@ -130,9 +137,11 @@ export function filterCustomers<T extends PaletteCustomer>(logins: readonly T[],
 // and email the admin keeps for it, and by the domains (and aliases) of the
 // websites it can open, as Customers' own search does, once something is
 // typed: every typed word is in one of those. At most customerLimit, by
-// username. Choosing one opens Customers filtered on that login.
-export function customerCommands(customers: readonly PaletteCustomer[], websites: readonly PaletteWebsite[], query: string): PaletteCommand[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word && !customerWords.has(word));
+// username. Choosing one opens Customers filtered on that login; with
+// viewAs, "View as" that login follows it ("view as alice" finds that).
+export function customerCommands(customers: readonly PaletteCustomer[], websites: readonly PaletteWebsite[], query: string, viewAs = false): PaletteCommand[] {
+  let words = query.trim().toLowerCase().split(/\s+/).filter((word) => word && !customerWords.has(word));
+  if (viewAs && words[0] === "view") words = words.slice(words[1] === "as" ? 2 : 1);
   if (words.length === 0) return [];
   const byId = new Map(websites.map((site) => [site.account_id, site]));
   const sitesOf = (login: PaletteCustomer) => login.websites.flatMap((id) => byId.get(id) ?? []).sort((a, b) => a.domain.localeCompare(b.domain));
@@ -141,7 +150,7 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
     .filter((login) => customerMatches(customerSearchFields(login, namesOf(login)), words))
     .sort((a, b) => a.username.localeCompare(b.username))
     .slice(0, customerLimit)
-    .map((login) => ({
+    .flatMap((login): PaletteCommand[] => [{
       id: `customer-${login.username}`,
       label: customerCommandLabel(login.username, sitesOf(login).map((site) => site.domain), login.name ?? ""),
       hint: "Customer",
@@ -150,7 +159,13 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
       search: [login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
       to: "/customers",
       toSearch: { q: login.username },
-    }));
+    }, ...(viewAs ? [{
+      id: `view-as-${login.username}`,
+      label: `View as ${login.username}`,
+      hint: "Action",
+      search: ["view as", login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
+      act: { verb: "view-as" as const, username: login.username },
+    }] : [])]);
 }
 
 // Whether a command matches what is typed: every typed word appears in its
@@ -310,15 +325,21 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     { id: "refresh", label: "Refresh data", hint: "Action", search: "refresh reload update data", run: "refresh" },
     ...(input.signedIn ? [{ id: "sign-out", label: "Sign out", hint: "Action", search: "sign out log out logout", run: "sign-out" as const }] : []),
   ];
-  const word = (input.query ?? "").trim().toLowerCase().split(/\s+/)[0] ?? "";
+  // "suspend shop" looks for the website shop, not one named suspend.
+  const typedWords = wordsOf(input.query ?? "");
+  const word = (input.acts?.changeState ? typedWords.find((w) => w !== "suspend" && w !== "resume") : typedWords[0]) ?? "";
   const matching = word ? input.websites.filter((site) => siteNames(site).some((name) => name.toLowerCase().includes(word))) : [];
-  const sites = [...matching].sort(byDomain).slice(0, siteLimit).flatMap((site) => {
+  const sites = [...matching].sort(byDomain).slice(0, siteLimit).flatMap((site): PaletteCommand[] => {
     const words = siteNames(site).join(" ");
     const base = `/websites/sites/${site.account_id}`;
     return [
       { id: `site-${site.account_id}`, label: site.domain, hint: "Website", search: `${words} website site`, to: base },
       { id: `site-${site.account_id}-files`, label: `${site.domain} › Files`, hint: "Website", search: `${words} files file manager`, to: `${base}/files` },
       { id: `site-${site.account_id}-backups`, label: `${site.domain} › Backups`, hint: "Website", search: `${words} backups restore`, to: `${base}/backups` },
+      // After the entries that only open something, so typing a domain
+      // never leads with one that changes the website.
+      ...(input.acts?.changeState && site.state === "active" ? [{ id: `site-${site.account_id}-suspend`, label: `${site.domain} › Suspend website…`, hint: "Action", search: `${words} suspend take offline`, act: { verb: "suspend" as const, accountId: site.account_id } }] : []),
+      ...(input.acts?.changeState && site.state === "suspended" ? [{ id: `site-${site.account_id}-resume`, label: `${site.domain} › Resume website`, hint: "Action", search: `${words} resume bring online`, act: { verb: "resume" as const, accountId: site.account_id } }] : []),
     ];
   });
   const typed = input.query ?? "";
@@ -329,7 +350,7 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   // only those that match what is typed, ahead of the pages so Enter opens
   // the part.
   const settings = input.admin && can("settings") && word ? settingsCommands().filter((c) => paletteMatch(c.search, typed)) : [];
-  const customers = input.admin && input.customers ? customerCommands(input.customers, input.websites, input.query ?? "") : [];
+  const customers = input.admin && input.customers ? customerCommands(input.customers, input.websites, input.query ?? "", input.acts?.viewAs) : [];
   const pageCommands = input.pages.map((p) => {
     const place = input.placeLabel(p);
     const label = place ? `${place} › ${p.label}` : p.label;

@@ -30,12 +30,14 @@ import { customerPage, pageById, pagePlace, pageSubtitle, pages, visiblePages } 
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
 import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
+import type { PaletteActionAsked } from "@/shell/PaletteAction";
 import { PanelSidebar, RoleChip } from "@/shell/Sidebar";
 import type { Tool } from "@/shell/tools";
 import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 import { LoadingState } from "@/shell/views";
 
+const PaletteAction = lazy(() => import("@/shell/PaletteAction"));
 const Websites = lazy(() => import("@/Websites"));
 const Accounts = lazy(() => import("@/Accounts"));
 const Backups = lazy(() => import("@/Backups"));
@@ -100,6 +102,10 @@ export function AppShell() {
   const [paletteSites, setPaletteSites] = useState<Website[]>([]);
   // The customer logins in the admin's search; undefined until read.
   const [paletteCustomers, setPaletteCustomers] = useState<PaletteCustomer[]>();
+  // A change chosen in search; round tells two choices of one apart. It
+  // belongs to the page it was chosen on.
+  const [paletteAct, setPaletteAct] = useState<{ round: number; asked: PaletteActionAsked }>();
+  useEffect(() => { setPaletteAct(undefined); }, [pathname]);
   // What is typed in the sidebar's search field; Enter hands it to the palette.
   const [menuQuery, setMenuQuery] = useState("");
   const menuSearch = useRef<HTMLInputElement>(null);
@@ -330,13 +336,20 @@ export function AppShell() {
       admin: menuRole === "admin" && signedIn, signedIn, theme,
       websites: paletteSites, services: limited ? [] : splitServices(services.data?.items ?? []).hosting.map((h) => ({ id: h.item.id, name: h.item.name, display_name: `${h.title} (${h.software})` })), query: paletteQuery,
       tools: toolAccess, customers: limited ? undefined : paletteCustomers,
+      acts: limited || !signedIn ? undefined : { viewAs: allows(auth.session, "POST /api/v1/session/view-as"), changeState: allows(auth.session, "POST /api/v1/websites/sites/{account_id}/state") },
     });
+    const start = (asked: PaletteActionAsked) => setPaletteAct((before) => ({ round: (before?.round ?? 0) + 1, asked }));
     const runs: Record<string, () => void> = { theme: toggleTheme, refresh, "sign-out": signOutNow };
     return groups.map((group) => ({ value: group.value, items: group.items.map((c): Command => ({
       id: c.id, label: c.label, hint: c.hint, search: c.search, external: Boolean(c.href),
-      run: c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
+      run: c.act ? () => {
+        const act = c.act!;
+        if (act.verb === "view-as") { start(act); return; }
+        const site = paletteSites.find((s) => s.account_id === act.accountId);
+        if (site) start({ verb: act.verb, site });
+      } : c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
     })) }));
-  }, [publicPreview, menuRole, signedIn, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
+  }, [publicPreview, menuRole, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
   // Enter in the sidebar's field: the full search, with the words typed.
   const searchEverything = useCallback(() => {
     setPaletteQuery(menuQuery.trim());
@@ -441,6 +454,7 @@ export function AppShell() {
           <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-400 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
             {heading && <div className="mb-6"><h1 id="page-title" className="text-balance">{heading}</h1>{subtitle && <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>}</div>}
             {publicPreview && page && page.id !== "home" && <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground" role="status"><Info className="size-4" aria-hidden="true" /><span>{page.id === "tour" ? "Sample content. Changes stay in the local panel." : "Public preview of this server's readings."}</span></div>}
+              {signedIn && !limited && paletteAct && <Suspense fallback={null}><PaletteAction key={paletteAct.round} asked={paletteAct.asked} /></Suspense>}
               <Suspense fallback={<LoadingState label="Loading page" />}>
                 {gated && (auth.checked
                   ? <>{auth.error && <SignInCheckProblem error={auth.error} />}<AuthGate adminRequired={auth.adminRequired} keySession={auth.session} onSession={onSession} /></>

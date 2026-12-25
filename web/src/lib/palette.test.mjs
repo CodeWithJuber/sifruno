@@ -269,3 +269,22 @@ test("the panel's own address is found by its words, and ssl or certificate stil
     assert.ok(!shown(adminGroups(query), query).some((c) => c.id === "settings-panel-address"), query);
   }
 });
+
+test("the admin's search suspends, resumes and views as, after the entries that only open something", () => {
+  const acts = { viewAs: true, changeState: true };
+  const customers = [{ username: "alice", websites: [shop.account_id] }];
+  const found = (query, extra = { acts }) => shown(palette.paletteGroups({ ...adminInput(query), customers, ...extra }), query);
+  // Typing a domain opens the website: a change is never the first entry.
+  assert.equal(found("shop")[0].id, `site-${shop.account_id}`);
+  assert.deepEqual(found("suspend shop")[0].act, { verb: "suspend", accountId: shop.account_id });
+  assert.deepEqual(found("resume oldblog")[0].act, { verb: "resume", accountId: oldblog.account_id });
+  assert.ok(!found("oldblog").some((c) => c.act?.verb === "suspend"), "a suspended website is not suspended again");
+  assert.ok(!found("gone").some((c) => c.act), "a partly deleted website has no actions");
+  assert.deepEqual(found("view as alice")[0].act, { verb: "view-as", username: "alice" });
+  assert.equal(found("alice")[0].id, "customer-alice");
+  assert.ok(found("alice").some((c) => c.id === "view-as-alice"));
+  // Without the permission there is nothing to run.
+  for (const query of ["suspend shop", "resume oldblog", "view as alice", "shop", "alice"]) assert.ok(!found(query, {}).some((c) => c.act), query);
+  // "suspend" alone still leads to suspending a customer's websites.
+  assert.equal(found("suspend")[0].to, "/customers");
+});

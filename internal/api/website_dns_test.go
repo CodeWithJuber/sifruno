@@ -476,6 +476,27 @@ func TestCustomerDNSChangeCarriesOnlyWhatTheBrokerTakes(t *testing.T) {
 	}
 }
 
+// While PowerDNS does not answer, a customer whose website has no zone here
+// sees none, as always; an admin is told that the DNS server is silent.
+func TestWebsiteDNSWithoutAZoneWhileTheDNSServerIsSilent(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	b.zone.Unanswered = true
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	var got WebsiteDNS
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Hosted || len(got.RecordSets) != 0 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, adminCookie, ""); w.Code != 503 || problemDetail(t, w) != dnsNoAnswer {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	// A zone that may be there is never answered as absent.
+	b.err = hostaccounts.ErrUnavailable
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 503 || problemDetail(t, w) != dnsNoAnswer {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
 // A customer's read marks every row of its zone and has no limit of its
 // own, so a full zone must cost it about what it costs an admin.
 func TestCustomerReadOfAFullZoneIsCheap(t *testing.T) {

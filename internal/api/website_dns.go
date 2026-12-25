@@ -493,6 +493,13 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		if err != nil {
 			return nil, websiteDNSError(err, "", dnsRefused)
 		}
+		// The website has no zone by the account service's own records, but
+		// PowerDNS did not answer. A customer without a zone sees nothing
+		// here either way; an admin is told, since nothing works until it
+		// answers.
+		if z.Unanswered && mayNameOthers(ctx) {
+			return nil, huma.Error503ServiceUnavailable(dnsNoAnswer, dnsNote(hostaccounts.ErrUnavailable, dnsNoAnswerStep))
+		}
 		return answer(ctx, account, z), nil
 	})
 	huma.Register(a, mutation("enable-website-dns", "/enable", "Host a website's DNS zone on this server",

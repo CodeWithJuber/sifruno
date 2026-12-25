@@ -28,9 +28,10 @@ with you. We credit reporters in the advisory unless they ask us not to.
 
 ## Supported versions
 
-Sifruno is in Phase 1 and has no releases yet. Security fixes go to the `main`
-branch. The root broker, sign-in and permissions code has not yet had an
-outside review; do not use Sifruno for paying customers' sites yet.
+Sifruno is in Phase 1, and its releases so far are early 0.x versions. Security
+fixes go to the `main` branch and are in the next release. The root broker,
+sign-in and permissions code has not yet had an outside review; do not use
+Sifruno for paying customers' sites yet.
 
 ## In scope
 

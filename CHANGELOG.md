@@ -168,6 +168,14 @@
 
 ### Fixed
 
+- Websites answer on a server installed with OpenLiteSpeed 1.9.6 (released
+  2026-12-11). Its workers run as a user of their own, `lswrkr`, and Sifruno
+  gave read access to `nobody`, so every website answered 403 Forbidden. The
+  installer now gives the broker the user the workers really run as, and the
+  broker gives that user every website at each start, so an update repairs a
+  server installed since then without touching the websites. Servers with an
+  older OpenLiteSpeed config are unchanged. (Needs human review: root broker,
+  permissions.)
 - `sifruno-rollback --restore-state` works on a real server. Until now it left
   every account waiting for recovery, and with an account made since the copy
   the broker did not start at all. The command now checks the saved records

@@ -153,7 +153,7 @@ func (n *linuxSystem) WriteSiteRealms(ctx context.Context, site string, files ma
 
 func writeRealmFile(dir *os.File, name string, data []byte, webUID int) error {
 	if old, meta, ok, e := readAt(dir, name); e == nil && ok && bytes.Equal(old, data) && meta.uid == 0 && meta.gid == 0 && meta.mode == 0640 {
-		return nil
+		return grantRealmFile(dir, name, webUID)
 	}
 	suffix, e := randomID()
 	if e != nil {
@@ -179,6 +179,71 @@ func writeRealmFile(dir *os.File, name string, data []byte, webUID int) error {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// GrantSiteRealms gives the web server user of now the site's realm files:
+// the site's directory and the files in it get the ACLs WriteSiteRealms
+// gives new ones. A site without the directory has none.
+func (n *linuxSystem) GrantSiteRealms(ctx context.Context, site string) error {
+	if ctx == nil || ctx.Err() != nil || n.webUID <= 0 {
+		return ErrUnavailable
+	}
+	if !siteDirPattern.MatchString(site) {
+		return ErrInvalid
+	}
+	root, e := openRealmRoot(false)
+	if e != nil {
+		if errors.Is(e, ErrRecovery) {
+			return nil // no RealmRoot, as in RemoveSiteRealms
+		}
+		return e
+	}
+	defer root.Close()
+	return grantRealms(root, site, n.webUID)
+}
+
+// grantRealms is GrantSiteRealms below the open RealmRoot. Only root writes
+// there, so anything in the site's directory that is not root's own regular
+// file with one name stops it.
+func grantRealms(root *os.File, site string, webUID int) error {
+	var st unix.Stat_t
+	if e := unix.Fstatat(int(root.Fd()), site, &st, unix.AT_SYMLINK_NOFOLLOW); errors.Is(e, unix.ENOENT) {
+		return nil
+	} else if e != nil {
+		return ErrUnavailable
+	}
+	dir, e := openDirectoryAt(int(root.Fd()), site)
+	if e != nil {
+		return ErrUnavailable
+	}
+	defer dir.Close()
+	if owner, group, mode, e := ownerOfHandle(dir); e != nil || owner != 0 || group != 0 || mode != 0750 {
+		return ErrUnavailable
+	}
+	names, e := dir.Readdirnames(-1)
+	if e != nil {
+		return ErrUnavailable
+	}
+	for _, name := range names {
+		if e := grantRealmFile(dir, name, webUID); e != nil {
+			return e
+		}
+	}
+	return setACL(dir, webACL(webUID, 5))
+}
+
+func grantRealmFile(dir *os.File, name string, webUID int) error {
+	fd, e := unix.Openat(int(dir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if e != nil {
+		return ErrUnavailable
+	}
+	f := os.NewFile(uintptr(fd), name)
+	defer f.Close()
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Uid != 0 || st.Gid != 0 || st.Mode&0007 != 0 {
+		return ErrUnavailable
+	}
+	return setACL(f, realmFileACL(webUID))
 }
 
 func (n *linuxSystem) RemoveSiteRealms(ctx context.Context, site string) error {

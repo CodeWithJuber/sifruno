@@ -62,9 +62,9 @@ var (
 	phpVersions      = map[string]bool{"8.1": true, "8.2": true, "8.3": true, "8.4": true}
 )
 
-// deniedNames mirrors hostaccounts.deniedNames: the broker refuses these
-// usernames. TestDerivedNamesPassTheBroker keeps the two in step.
-var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sys": true, "sync": true, "games": true, "man": true, "lp": true, "mail": true, "news": true, "uucp": true, "proxy": true, "www_data": true, "backup": true, "list": true, "irc": true, "gnats": true, "nobody": true, "systemd_network": true, "systemd_resolve": true, "dbus": true, "polkitd": true, "sshd": true, "apache": true, "nginx": true, "mysql": true, "postgres": true, "ftp": true, "operator": true, "sifruno": true}
+// deniedNames mirrors hostaccounts.deniedNames and webServerNames: the
+// broker refuses these usernames. TestDerivedNamesPassTheBroker keeps the two in step.
+var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sys": true, "sync": true, "games": true, "man": true, "lp": true, "mail": true, "news": true, "uucp": true, "proxy": true, "www_data": true, "backup": true, "list": true, "irc": true, "gnats": true, "nobody": true, "systemd_network": true, "systemd_resolve": true, "dbus": true, "polkitd": true, "sshd": true, "apache": true, "nginx": true, "mysql": true, "postgres": true, "ftp": true, "operator": true, "sifruno": true, "lsadm": true, "lswrkr": true}
 
 // Validate checks every field the way the broker will, so a request it
 // would refuse is refused here, before anything is created. It returns the

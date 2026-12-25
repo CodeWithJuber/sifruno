@@ -220,6 +220,10 @@ type nativeSystem interface {
 	// exactly these realm user files (path: bytes), root's own and readable
 	// by the web server user alone, written without following a link.
 	WriteSiteRealms(ctx context.Context, site string, files map[string][]byte) error
+	// GrantSiteRealms lets the web server's user of now read the site's
+	// realm files, as WriteSiteRealms does for new ones. None there is no
+	// error.
+	GrantSiteRealms(ctx context.Context, site string) error
 	// RemoveSiteRealms removes the site's directory in olsweb.RealmRoot and
 	// everything in it, without following a link. None there is no error.
 	RemoveSiteRealms(ctx context.Context, site string) error

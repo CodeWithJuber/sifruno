@@ -871,12 +871,27 @@ latest_backup() { # the newest PATH.bak-* by name, or nothing
   printf '%s' "$last"
 }
 
+# OpenLiteSpeed's user (the 'user' line of its config): it owned everything
+# before 1.9.6, and still the folders the workers' own ones sit in.
 ols_user() {
   local user=""
   if [ -r "$OLS_CONF" ]; then
     user="$(awk '$1=="user"{print $2; exit}' "$OLS_CONF")"
   fi
   printf '%s' "${user:-nobody}"
+}
+
+# The user OpenLiteSpeed's workers run as, which reads the websites' files:
+# the 'workerUser' line, new in 1.9.6, whose package makes the user lswrkr
+# for it and names it in a new config (dist/conf/httpd_config.conf.in and
+# ServerProcessConfig::configWorkerUser in its source). Without the line,
+# as in every config made before, the workers run as 'user'.
+ols_worker() {
+  local user=""
+  if [ -r "$OLS_CONF" ]; then
+    user="$(awk 'tolower($1)=="workeruser"{print $2; exit}' "$OLS_CONF")"
+  fi
+  printf '%s' "${user:-$(ols_user)}"
 }
 
 # -------------------------------------------------------------------- steps
@@ -2429,10 +2444,10 @@ step_units() {
   local uid web_user pma_uid
   uid="$(id -u "$PANEL_USER")"
   pma_uid="$(id -u "$PMA_USER")"
-  web_user="$(ols_user)"
-  id "$web_user" >/dev/null 2>&1 || die "OpenLiteSpeed's user '$web_user' (from $OLS_CONF) is not a user on this server." \
+  web_user="$(ols_worker)"
+  id "$web_user" >/dev/null 2>&1 || die "OpenLiteSpeed's workers run as '$web_user' (from $OLS_CONF), which is not a user on this server." \
     "The broker gives exactly that user read access to each website's files." \
-    "Check the 'user' line in $OLS_CONF, then run this again."
+    "Check the 'workerUser' and 'user' lines in $OLS_CONF, then run this again."
   write_unit "$BROKER_UNIT" "$(broker_unit "$uid" "$web_user")"
   write_unit "$PANEL_UNIT" "$(panel_unit "$pma_uid")"
   write_install_options
@@ -2566,8 +2581,8 @@ print_units() {
   local uid web_user pma_uid
   uid="$(id -u "$PANEL_USER" 2>/dev/null || true)"
   pma_uid="$(id -u "$PMA_USER" 2>/dev/null || true)"
-  web_user="$(ols_user)"
-  [ -r "$OLS_CONF" ] || web_user="<OpenLiteSpeed's user>"
+  web_user="$(ols_worker)"
+  [ -r "$OLS_CONF" ] || web_user="<the user OpenLiteSpeed's workers run as>"
   printf '\n%s\n' "--- $UNIT_DIR/$BROKER_UNIT"
   broker_unit "${uid:-<user ID of $PANEL_USER>}" "$web_user"
   printf '\n%s\n' "--- $UNIT_DIR/$PANEL_UNIT"

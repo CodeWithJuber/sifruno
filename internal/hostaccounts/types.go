@@ -154,6 +154,13 @@ var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sy
 func validText(s string, max int) bool {
 	return s != "" && strings.TrimSpace(s) == s && len(s) <= max && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
+
+// webServerNames are the accounts OpenLiteSpeed's package makes, lswrkr from
+// 1.9.6. No new account takes one: a package installed later would run the
+// web server as that customer. They are not in deniedNames, which every
+// stored record is checked against.
+var webServerNames = map[string]bool{"lsadm": true, "lswrkr": true}
+
 func validUsername(s string) bool { return usernamePattern.MatchString(s) && !deniedNames[s] }
 func validDomain(s string) bool {
 	if s == "" || len(s) > 253 || s != strings.ToLower(s) || net.ParseIP(s) != nil {
@@ -177,7 +184,7 @@ func validDomain(s string) bool {
 }
 func validCreate(in CreateInput, actor string) bool {
 	validPlan := in.Plan == "" || validText(in.Plan, 64)
-	return validUsername(in.Username) && validDomain(in.Domain) && validPlan && validText(in.Reason, 500) && validText(actor, 120)
+	return validUsername(in.Username) && !webServerNames[in.Username] && validDomain(in.Domain) && validPlan && validText(in.Reason, 500) && validText(actor, 120)
 }
 func validState(in StateInput, actor string) bool {
 	return (in.State == "active" || in.State == "suspended") && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)

@@ -89,6 +89,13 @@ func (f *fakeNative) WriteSiteRealms(_ context.Context, site string, files map[s
 	f.realms[site] = files
 	return nil
 }
+func (f *fakeNative) GrantSiteRealms(_ context.Context, site string) error {
+	if !siteDirPattern.MatchString(site) {
+		return ErrInvalid
+	}
+	f.realmGrants = append(f.realmGrants, site)
+	return nil
+}
 func (f *fakeNative) RemoveSiteRealms(_ context.Context, site string) error {
 	if !siteDirPattern.MatchString(site) {
 		return ErrInvalid

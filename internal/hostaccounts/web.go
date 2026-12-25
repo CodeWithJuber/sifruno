@@ -19,8 +19,9 @@ import (
 
 // WebOptions turns on the web operation.
 type WebOptions struct {
-	// ServerUser is the OpenLiteSpeed process user (the `user` setting in
-	// httpd_config.conf) that reads static files from public_html.
+	// ServerUser is the user OpenLiteSpeed's workers run as, which reads
+	// static files from public_html: the `workerUser` setting in
+	// httpd_config.conf (from 1.9.6), or `user` where there is none.
 	ServerUser string
 	// PanelHosts are the panel's own host names (DNS names only, lower
 	// case, each once counting its www. form). Port 80 serves them for the

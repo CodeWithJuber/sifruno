@@ -593,9 +593,9 @@ Limits for now:
 `SetWeb` puts an account's site live on OpenLiteSpeed with a PHP version
 (7.4, 8.0, 8.1, 8.2, 8.3 or 8.4, installed on this server: PHP versions,
 below) and a disk quota (64 MiB to 1 TiB). It is off unless hostbroker
-runs with `--web-user` (OpenLiteSpeed's `user` from `httpd_config.conf`); only
-then does the broker admit its tools (`xfs_quota`, `openlitespeed`
-and `systemctl`). The web settings are not part of
+runs with `--web-user`, the user OpenLiteSpeed's workers run as (`workerUser`
+in `httpd_config.conf`, or `user` where there is none); only then does the
+broker admit its tools (`xfs_quota`, `openlitespeed` and `systemctl`). The web settings are not part of
 the pinned broker options, so the operation can be turned on for an existing
 broker.
 
@@ -605,6 +605,18 @@ broker.
   A tenant who swaps public_html for a symlink gets a refusal, not a grant on
   the target; `setfacl` is not used because it follows a symlink argument.
   The mode stays 0750.
+- The web server's user can change. OpenLiteSpeed 1.9.6 (2026-12-11) runs its
+  workers as `lswrkr` in the config a new install gets, while `user` stays
+  `nobody`; an updated server keeps its config without the line. A broker
+  that granted `nobody` there left every website at 403. So each start gives
+  the user of now every live or suspended website, before the socket accepts
+  requests (`web_access.go`): the home, public_html and the realm files of
+  protected folders. An ACL that is right already is not written again, and a
+  website whose folders its tenant changed is left out. Two things stay with
+  the earlier user when it changes on a server that already has websites: the
+  single files a move made readable for it ("Group read" below), and old
+  rotated logs, which the Logs tab then refuses. Neither concerns a server
+  whose OpenLiteSpeed config was never edited by hand.
 - Quota: `xfs_quota` sets a hard limit and a soft limit 10% lower by numeric
   UID on the homes filesystem, which must have user quota enforced.
 - Config: olsweb renders every live site from the broker's own records (no

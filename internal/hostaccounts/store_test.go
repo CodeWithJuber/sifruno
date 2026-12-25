@@ -33,10 +33,16 @@ type fakeNative struct {
 	// them; realmsRemoved lists the sites RemoveSiteRealms emptied.
 	realms        map[string]map[string][]byte
 	realmsRemoved []string
-	users         map[string]record
-	calls         int
-	failure       string
-	changed       bool
+	// webGranted and realmGrants list, in order, the usernames
+	// GrantWebAccess and the sites GrantSiteRealms were called for;
+	// grantRefused is a username GrantWebAccess fails for.
+	webGranted   []string
+	realmGrants  []string
+	grantRefused string
+	users        map[string]record
+	calls        int
+	failure      string
+	changed      bool
 	// refuseState names a state SetState fails to set, changing nothing.
 	refuseState string
 	// stateTimeLeft is how long the context of the last SetState had left.
@@ -200,6 +206,10 @@ func (f *fakeNative) InstallWordPress(_ context.Context, r record, in WordPressI
 
 func (f *fakeNative) GrantWebAccess(_ context.Context, r record) error {
 	f.webGrants++
+	f.webGranted = append(f.webGranted, r.Account.Username)
+	if r.Account.Username == f.grantRefused {
+		return ErrUnavailable
+	}
 	switch f.failure {
 	case "grant":
 		return ErrRecovery

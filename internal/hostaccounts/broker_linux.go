@@ -263,6 +263,15 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 		fmt.Fprintln(os.Stderr, "sifruno broker: the accounts' process, memory, CPU and disk limits could not all be written to their systemd slices at start; a plan change of an account writes its limits again")
 	}
 	cancelSyncing()
+	// Every website is readable for the user OpenLiteSpeed's workers run as
+	// now, which an OpenLiteSpeed update or a change of its config can make
+	// another one (web_access.go). A failure does not stop the broker: each
+	// web change grants its own website again.
+	granting, cancelGranting := context.WithTimeout(ctx, 2*time.Minute)
+	if s.grantWebAccessAtStart(granting) != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: not every website could be made readable for the web server's user at start, so some may answer 403; saving a website's PHP version or disk limit grants it again")
+	}
+	cancelGranting()
 	// The panel's own names are served on port 80 for its certificate
 	// challenges from the first render; a server with no website yet has
 	// had none, and a changed --panel-host is in none. So the web config is

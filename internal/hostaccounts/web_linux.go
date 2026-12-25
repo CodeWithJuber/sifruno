@@ -314,6 +314,22 @@ func webACL(webUID int, perm uint16) []byte {
 	return b.Bytes()
 }
 
+// setACL makes an open file's access ACL exactly want and reads it back.
+// One that is right already is left alone.
+func setACL(f *os.File, want []byte) error {
+	got := make([]byte, 256)
+	if size, e := unix.Fgetxattr(int(f.Fd()), aclXattr, got); e == nil && bytes.Equal(got[:size], want) {
+		return nil
+	}
+	if unix.Fsetxattr(int(f.Fd()), aclXattr, want, 0) != nil {
+		return ErrUnavailable
+	}
+	if size, e := unix.Fgetxattr(int(f.Fd()), aclXattr, got); e != nil || !bytes.Equal(got[:size], want) {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 // GrantWebAccess sets the ACLs on the home and public_html handles that
 // match the identities recorded when the account was created.
 func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
@@ -345,14 +361,8 @@ func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
 		f    *os.File
 		perm uint16
 	}{{home, 1}, {public, 5}} {
-		want := webACL(n.webUID, d.perm)
-		if unix.Fsetxattr(int(d.f.Fd()), aclXattr, want, 0) != nil {
-			return ErrUnavailable
-		}
-		got := make([]byte, 256)
-		size, e := unix.Fgetxattr(int(d.f.Fd()), aclXattr, got)
-		if e != nil || !bytes.Equal(got[:size], want) {
-			return ErrUnavailable
+		if e := setACL(d.f, webACL(n.webUID, d.perm)); e != nil {
+			return e
 		}
 		if _, e := heldIdentity(d.f, r.Account.UID, r.Account.GID, 0750); e != nil {
 			return ErrRecovery

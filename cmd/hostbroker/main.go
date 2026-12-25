@@ -57,7 +57,8 @@ func restoredState(args []string, stdout, stderr io.Writer, check func(dir, home
 // features are the opt-ins that are not part of the pinned broker options.
 type features struct {
 	webPreview bool
-	// web enables the web operation (--web-user names OpenLiteSpeed's user).
+	// web enables the web operation (--web-user names the user
+	// OpenLiteSpeed's workers run as).
 	web *hostaccounts.WebOptions
 }
 
@@ -128,7 +129,7 @@ func runWithPreviewServices(args []string, stdout, stderr io.Writer, probe func(
 	var webPreview bool
 	var webUser string
 	f.BoolVar(&webPreview, "web-preview", false, "Opt in to named native web configuration preview; no activation")
-	f.StringVar(&webUser, "web-user", "", "Enable the web operation; the OpenLiteSpeed user that reads public_html (the `user` in httpd_config.conf)")
+	f.StringVar(&webUser, "web-user", "", "Enable the web operation; the user OpenLiteSpeed's workers run as, which reads public_html (`workerUser` in httpd_config.conf, or `user` without it)")
 	panelHost := f.String("panel-host", "", "The panel's --panel-host value; with --web-user, port 80 serves its DNS names for the panel's certificate challenges only")
 	f.StringVar(&opts.StateDir, "state", "", "New dedicated root-only broker state")
 	f.StringVar(&opts.SocketPath, "socket", "", "Exclusive absolute Unix socket")

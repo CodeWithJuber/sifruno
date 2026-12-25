@@ -804,7 +804,7 @@ func TestFinishProvesTheKeyGoneWithoutARefusedSignIn(t *testing.T) {
 		m := pinnedMigration(t, s)
 		before := len(f.commands)
 		got, err := s.finishMigration(ctx, m.ID, MigrationFinishInput{Reason: "Migration ended"}, "test operator")
-		if err != nil || !got.RemovedFromSource || got.Detail != "The old server removed the migration key: root's authorized_keys there no longer holds it." {
+		if err != nil || !got.RemovedFromSource || got.Detail != "The old server removed the move key: root's authorized_keys there no longer holds it." {
 			t.Fatalf("finish: %+v %v", got, err)
 		}
 		if ran := f.commands[before:]; !slices.Equal(ran, []string{removeAndCount(m.ID, keyBlob(m))}) {
@@ -830,7 +830,7 @@ func TestFinishKeepsALineNotProvedGone(t *testing.T) {
 		fail   *fakeFailure
 		detail string
 	}{
-		{name: "another line holds the key", kept: 1, detail: "still holds the migration key on 1 line"},
+		{name: "another line holds the key", kept: 1, detail: "still holds the move key on 1 line"},
 		{name: "grep cannot read the file", fail: &fakeFailure{out: "grep: /root/.ssh/authorized_keys: Permission denied", code: 2}, detail: "grep: /root/.ssh/authorized_keys: Permission denied"},
 		{name: "sed failed with grep's exit", fail: &fakeFailure{out: "sed: -e expression #1, char 3: unterminated address regex", code: 1}, detail: "unterminated address regex"},
 	} {

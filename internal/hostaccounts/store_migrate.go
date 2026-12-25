@@ -1365,9 +1365,9 @@ func (s *store) removeSourceKey(ctx context.Context, m migrationRecord) Migratio
 	count := string(stdout.b)
 	switch {
 	case err == nil && code == 1 && count == "0\n":
-		return MigrationFinishResult{RemovedFromSource: true, Detail: "The old server removed the migration key: root's authorized_keys there no longer holds it."}
+		return MigrationFinishResult{RemovedFromSource: true, Detail: "The old server removed the move key: root's authorized_keys there no longer holds it."}
 	case err == nil && code == 0 && keyLineCount.MatchString(count):
-		return MigrationFinishResult{Detail: "The old server ran the removal, but root's authorized_keys there still holds the migration key on " + strings.TrimSuffix(count, "\n") + " line(s) the removal does not match." + manual}
+		return MigrationFinishResult{Detail: "The old server ran the removal, but root's authorized_keys there still holds the move key on " + strings.TrimSuffix(count, "\n") + " line(s) the removal does not match." + manual}
 	}
 	return MigrationFinishResult{Detail: "The old server did not remove the key: " + installDetail(out) + "." + manual}
 }

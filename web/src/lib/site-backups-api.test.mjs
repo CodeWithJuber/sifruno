@@ -477,6 +477,13 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
   assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
   assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);
+  // An old website's backup is not in this website's own list; and a restore
+  // that only could not set the database password is not to be repeated.
+  const old = api.jobFailure({ ...read.last_restore, old: true });
+  assert.equal(old.adminNext, "Open Technical details to see what to check, then restore the backup again from Server, Backups, Find old websites.");
+  const config = api.jobFailure({ ...read.last_restore, old: true, step: "config" });
+  assert.match(config.adminNext, /^On the Databases tab, change the password/);
+  assert.doesNotMatch(`${config.adminNext} ${config.customerNext}`, /again/);
   // What a person reads first names no internal part and no step only an
   // admin can take; the admin's step and the server's words are technical.
   for (const f of [failed, restored]) {

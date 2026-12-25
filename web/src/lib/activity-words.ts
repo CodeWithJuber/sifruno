@@ -92,7 +92,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "show-backup-password": "Showed the backup storage password",
   "confirm-backup-password-saved": "Confirmed the backup password is kept safe",
   "open-backup-storage": "Opened old backups with their saved password",
-  "copy-server-settings": "Copied the server's own settings to the backup storage",
+  "copy-server-settings": "Started copying the server's own settings to the backup storage",
   "restore-old-website": "Started restoring an old website's backup into a website",
   // Moving a website here
   "open-migration-source": "Connected to another server to move a website",

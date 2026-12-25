@@ -72,6 +72,9 @@ export interface JobResult {
   snapshot?: string; what?: RestoreWhat; message: string; step?: string; detail?: string;
   // For an update: the WordPress version after it, when it could be read.
   version?: string;
+  // For a restore: of a backup of a website that is not on this server, so
+  // it is not in this website's own list.
+  old?: boolean;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
 // snapshots_error is why the backups could not be listed, in plain words
@@ -445,8 +448,8 @@ function parseRunning(v: unknown): RunningJob | null | undefined {
 function parseResult(v: unknown): JobResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !text(v.kind) || !kinds.includes(v.kind) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !text(v.message)) return undefined;
-  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40)) return undefined;
-  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}) };
+  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old))) return undefined;
+  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}) };
 }
 
 function parseSnapshot(v: unknown): Snapshot | undefined {
@@ -494,10 +497,17 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // server's own words, then the backup's id. host is the screen's words for
 // the customer's host (hostLabel in lib/your-host.ts). A customer cannot
 // back up or restore itself. Even a failed scheduled job says nothing about
-// whether another backup will run.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+// whether another backup will run. A restore that only could not set the
+// database password (step config) is not to be repeated, and an old
+// website's backup is restored again from Server, Backups.
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "old">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
-  const again = result.kind === "restore" ? "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";
+  if (result.kind === "restore" && result.step === "config") return {
+    why: result.message, technical,
+    adminNext: "On the Databases tab, change the password of the database user named in the website's wp-config.php to the one in that file.",
+    customerNext: `Ask ${host} to set the website's database password. The files and databases are back.`,
+  };
+  const again = result.kind === "restore" ? result.old ? "restore the backup again from Server, Backups, Find old websites" : "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,

@@ -136,7 +136,7 @@ export function OldWebsites({ configured, round, openButton }: { configured: boo
       </Button>}
     </div>
     <span role="status" className={listing && items.length === 0 ? "text-sm text-foreground" : "sr-only"} data-testid="old-websites-status">
-      {busy ? "Looking in the backup storage. This can take a minute." : listing ? items.length === 0 ? "Every website in the backup storage is on this server." : `${items.length === 1 ? "1 old website" : `${items.length} old websites`} found.` : ""}
+      {busy ? "Looking in the backup storage. This can take a minute." : listing ? items.length === 0 ? "The backup storage holds no backup of a website that is not on this server." : `${items.length === 1 ? "1 old website" : `${items.length} old websites`} found.` : ""}
     </span>
     {problem && <ProblemAlert problem={problem} onRetry={() => void find()} testId="old-websites-problem" />}
     {started && <Alert variant="success" role="status" data-testid="old-restore-started">

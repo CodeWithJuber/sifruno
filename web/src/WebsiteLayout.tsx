@@ -250,9 +250,9 @@ function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: 
 
 // The sections: a row of tabs where they fit, else one "Section" button that
 // opens the list. Never sticky, so it does not stack under the shell's bar.
-// After a delete: where the website's backups are. The panel can no longer
-// list them, so an admin whose server has backup storage is told that they
-// stay there, with the storage's own words under Technical details. Read
+// After a delete: where the website's backups are. No website
+// lists them any more, so an admin whose server has backup storage is told
+// that they stay there and how to bring one back, with the storage's own words under Technical details. Read
 // only by an admin's own session; nothing shows while it is not known.
 function DeletedBackups({ accountId }: { accountId: string }) {
   const { viewer } = useShell();

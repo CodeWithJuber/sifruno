@@ -40,7 +40,7 @@ test("the lists with everything known: other domains, a customer, backups set up
     "Its cPanel backup file, if one is waiting to be downloaded",
   ]);
   assert.deepEqual(lists.stays, [
-    "Its backups on your backup storage. The panel no longer lists or restores them.",
+    "Its backups on your backup storage. An admin can restore them into another website, with Find old websites on the Backups page.",
     "The customer login alice, without this website",
     "Its entries in Activity",
     "Its DNS records at the domain's registrar or DNS host. Change them there.",
@@ -55,7 +55,7 @@ test("the lists say less, never more, when a part is not known", () => {
   // Backups set up, and the storage lists none of this website: nothing stays, so no line.
   assert.ok(!d.deleteLists(site(), { backups: true, snapshots: 0 }).stays.some((line) => line.includes("backup")));
   // Backups set up, but the list could not be read: the line says "any".
-  assert.equal(d.deleteLists(site(), { backups: true }).stays[0], "Any backups of it on your backup storage. The panel no longer lists or restores them.");
+  assert.equal(d.deleteLists(site(), { backups: true }).stays[0], "Any backups of it on your backup storage. An admin can restore them into another website, with Find old websites on the Backups page.");
   assert.ok(lists.stays.includes("Any customer login that opens it, without this website"));
   // No customer login opens it: no line about one.
   const moved = d.deleteLists(site(), { logins: [], backups: false });
@@ -153,7 +153,7 @@ test("after the delete: where the backups are, with the repository's words kept 
   assert.equal(d.afterDeleteBackups(false), "");
   assert.equal(d.afterDeleteBackups(undefined), "");
   // The page no longer knows whether the website had backups, so it says "if".
-  assert.equal(d.afterDeleteBackups(true), "If this website had backups, they are still on your backup storage. The panel no longer lists them; restoring one needs the backup password you saved.");
+  assert.equal(d.afterDeleteBackups(true), "If this website had backups, they are still on your backup storage. To bring it back, make a website, then choose Find old websites on the Backups page and restore the backup into it.");
   assert.ok(!/restic/.test(d.afterDeleteBackups(true)));
   assert.equal(d.afterDeleteTechnical("a".repeat(32)), `restic snapshots tagged acct-${"a".repeat(32)}, host sifruno`);
 });

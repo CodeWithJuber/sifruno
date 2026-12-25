@@ -210,6 +210,8 @@ echo
 echo "## 4. The server is lost"
 drive delete --id "$old_id" --revision "$old_rev" --reason 'Lost' >/dev/null || fail "the website goes"
 sql "DROP DATABASE IF EXISTS \`$OLD_DB\`; DROP USER IF EXISTS '$OLD_DB'@'localhost'"
+# The broker empties its trash after the delete has answered.
+for _ in $(seq 1 180); do [ -z "$(ls -A /home/.sifruno-trash 2>/dev/null)" ] && break; sleep 2; done
 systemctl stop sifruno-broker-proof
 rm -rf -- "$OLD_STATE" "$COPY"
 rmdir /home/.sifruno-trash 2>/dev/null

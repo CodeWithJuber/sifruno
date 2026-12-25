@@ -236,7 +236,7 @@ The installer warns when the first two are not in place, and goes on. It refuses
 | Settings files | `/etc/stalwart` (root's; the `stalwart` user reads them) |
 | The mail host's certificate and key | `/etc/stalwart/tls/mail.pem`, self-signed at first. The panel replaces it with one from Let's Encrypt when `--acme-email` is given and the mail host's name leads here. The installer keeps the file as long as it covers the mail host |
 | The broker's client certificate and API key | `/etc/sifruno/mail` (root's, 0700). The key can manage domains, mailboxes and DKIM signatures and reload certificates; it cannot change the server's settings |
-| Memory | Around 125 MB when idle. The service is held to 40% of the server's memory and ended at 50% |
+| Memory | Around 180 MB when idle. The service is held to 40% of the server's memory and ended at 50% |
 
 **What leaves the server.** For each incoming message the spam filter asks public block lists on the internet about the sender's address and the links in it. The filter's rules come with the release's pinned download and change with a Sifruno update, not by themselves; four lists that Stalwart would fetch from other sites are off. Reports about DMARC, TLS, SPF and DKIM are not sent.
 

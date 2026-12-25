@@ -16,7 +16,7 @@ export type DnsRecordType = "A" | "AAAA" | "CNAME" | "MX" | "TXT";
 // Why the host keeps a record, in a customer's answer only (WebsiteDNSRecordSet).
 export type DnsKept = "website" | "server" | "answer";
 export interface DnsRecordSet { name: string; type: string; ttl: number; values: string[]; kept?: DnsKept }
-export interface DnsEvent { sequence: number; action: "enabled" | "set" | "nameservers" | "disabled" | "failed"; name?: string; type?: string; values?: string[]; actor: string; recorded_at: string }
+export interface DnsEvent { sequence: number; action: "enabled" | "set" | "nameservers" | "signed" | "unsigned" | "disabled" | "failed"; name?: string; type?: string; values?: string[]; actor: string; recorded_at: string }
 export interface WebsiteDns {
   account_id: string;
   revision: number;
@@ -79,7 +79,7 @@ function parseSets(v: unknown): DnsRecordSet[] | undefined {
   return out;
 }
 
-const actions = new Set(["enabled", "set", "nameservers", "disabled", "failed"]);
+const actions = new Set(["enabled", "set", "nameservers", "signed", "unsigned", "disabled", "failed"]);
 function parseEvents(v: unknown, domain: string): DnsEvent[] | undefined {
   if (!Array.isArray(v) || v.length > 50) return undefined;
   const out: DnsEvent[] = [];
@@ -302,6 +302,8 @@ export function eventWords(e: DnsEvent): string {
     case "disabled": return "Turned off DNS hosting";
     case "set": return e.values && e.values.length > 0 ? `Saved ${what}` : `Removed ${what}`;
     case "nameservers": return `Set the zone's name servers to ${(e.values ?? []).join(" and ")}`;
+    case "signed": return "Signed the zone (DNSSEC)";
+    case "unsigned": return "Stopped signing the zone (DNSSEC)";
     case "failed": return what ? `A change to ${what} was not confirmed by the DNS server` : "A change was not confirmed by the DNS server";
   }
 }

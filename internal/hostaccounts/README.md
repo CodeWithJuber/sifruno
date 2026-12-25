@@ -578,6 +578,11 @@ Limits for now:
   the account elsewhere: MariaDB's, a backup's, or the filesystem's own
   journal. `/var/tmp` on a disk of its own, apart from `/` and the homes,
   has no limit.
+- The slice does not bound what MariaDB does for a website. Its database
+  users are bounded there: each may hold 25 connections at once, or the
+  number an admin chose (`internal/dbhost/limits.go`). MariaDB counts them
+  per database user, not per account, so a website with several users has
+  that many each.
 - systemctl is pinned at start like the other fixed utilities, so after a
   systemd package update creates and plan changes answer 503 until the
   broker restarts.
@@ -1329,7 +1334,10 @@ database would not.
   answers "Unit <name> not loaded.", which counts as done, because systemd
   never unloads a unit whose cgroup still holds a process; any other
   failure fails the step. RuntimeMaxSec stops the scope even if the broker
-  is gone. Not yet run on the dev VM (account-limits proof, section 8).
+  is gone. The account-limits proof (section 8,
+  `docs/proofs/real-server-2026-11-25/account-limits.txt`) saw a loop that
+  called setsid held in the scope and gone after the step; RuntimeMaxSec
+  with the broker gone is not proven.
 - Its environment is `PATH=/usr/bin:/bin`, `LANG=C.UTF-8`, `USER` and
   `LOGNAME` (the account), `HOME=/var/lib/sifruno-site-home`,
   `WP_CLI_CACHE_DIR=/dev/null` and `WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1`.

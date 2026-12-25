@@ -566,7 +566,7 @@ func TestCustomerDNSSentencesUsePlainWords(t *testing.T) {
 		"importOutside": importOutside, "importSOA": importSOA, "importNS": importNS, "importNSBelow": importNSBelow, "importNoType": importNoType, "importCPanelSRV": importCPanelSRV, "importCPanel": importCPanel, "importProof": importProof,
 		"importName": importName, "importDot": importDot, "importNoMail": importNoMail, "importText": importText, "importValue": importValue, "importTooLarge": importTooLarge, "importCNAMEFile": importCNAMEFile, "importCNAMEThere": importCNAMEThere,
 		"importOthersThere": importOthersThere, "importNameTaken": importNameTaken, "importWebsite": importWebsite, "importWebsiteSix": importWebsiteSix, "importKept": importKept, "importKeptAnswer": importKeptAnswer,
-		"importReplaces": importReplaces, "importOldServer": importOldServer, "importFollows": importFollows, "importFollowsHere": importFollowsHere, "importMX": importMX, "importMXHere": importMXHere, "importMXName": importMXName, "importMXHosted": importMXHosted,
+		"importReplaces": importReplaces, "importOldServer": importOldServer, "importFollows": importFollows, "importFollowsHere": importFollowsHere, "importMX": importMX, "importMXHere": importMXHere, "importMXName": importMXName, "importMXHosted": importMXHosted, "importMXOwn": importMXOwn,
 		"importSPF": importSPF, "importSPFHere": importSPFHere, "importSPFHosted": importSPFHosted, "importDKIMHosted": importDKIMHosted, "importMailHosted": importMailHosted,
 	} {
 		if m := internal.FindString(text); m != "" {

@@ -142,7 +142,7 @@ func TestDNSImportPlan(t *testing.T) {
 		"an SPF record beside the zone's": {"@ TXT \"v=spf1 include:a.test ~all\"\n@ TXT proof=1", newZone(dnsSet("@", "TXT", "keep=1", "v=spf1 include:b.test ~all")), []string{
 			"[ ] @ TXT replaces keep=1|v=spf1 include:a.test ~all|proof=1; " + importReplaces}},
 		"a server that takes the domain's mail": {old + "@ MX 0 @\nmail CNAME @\n@ TXT \"v=spf1 a mx ~all\"\n@ TXT proof=1\nsel._domainkey TXT \"v=DKIM1; p=theirs\"\ndefault._domainkey TXT \"v=DKIM1; p=theirs\"\n_dmarc TXT \"v=DMARC1; p=none\"", hosted(), []string{
-			"[ ] @ A left_out ; " + importWebsite, "[ ] @ MX replaces 0 example.com; " + importMXHosted, "[ ] mail A new 198.51.100.7; " + importMailHosted, "[x] @ TXT adds v=spf1 mx -all|proof=1; " + importSPFHosted,
+			"[ ] @ A left_out ; " + importWebsite, "[ ] @ MX left_out ; " + importMXOwn, "[ ] mail A new 198.51.100.7; " + importMailHosted, "[x] @ TXT adds v=spf1 mx -all|proof=1; " + importSPFHosted,
 			"[ ] sel._domainkey TXT left_out ; " + importDKIMHosted, "[x] default._domainkey TXT new v=DKIM1; p=theirs;", "[x] _dmarc TXT new v=DMARC1; p=none;"}},
 		"only an SPF record, there": {"@ TXT \"v=spf1 include:a.test ~all\"", hosted(), []string{"[ ] @ TXT replaces v=spf1 include:a.test ~all; " + importSPFHosted}},
 		"what no zone here can hold": {"shop NS ns1.example.net.\n@ CAA 0 issue \"ca.test\"\nv CH TXT x\nother.test. A 192.0.2.1\nm\u00fcnchen A 192.0.2.1\na\\.b A 192.0.2.1\nmail.example.com A 192.0.2.1\nq CNAME www.example.com\n@ MX 0 .\nt TXT caf\u00e9\n_sip._tcp SRV 0 5 5060 sip.example.net.", newZone(), []string{

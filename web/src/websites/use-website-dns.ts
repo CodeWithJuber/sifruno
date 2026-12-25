@@ -1,14 +1,16 @@
-import { useEffect } from "react";
-import { disableDns, enableDns, getWebsiteDns, nameserverRepair, removeRecords, repairNameservers, saveRecords, zoneBehind } from "@/lib/website-dns-api";
-import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
+import { useEffect, useState } from "react";
+import { disableDns, enableDns, getWebsiteDns, importDnsRecords, nameserverRepair, previewDnsImport, removeRecords, repairNameservers, saveRecords, zoneBehind } from "@/lib/website-dns-api";
+import { recordCount } from "@/lib/dns-import";
+import type { DnsImportPreview, DnsImportRecord, DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
 import { useAnnouncer, useChange, useRead } from "./state";
 
-// A website's DNS zone on its Domains and SSL tab: one read, and the five
+// A website's DNS zone on its Domains and SSL tab: one read, and the six
 // changes, each answering with the zone as it is now, which becomes the
-// section's read. revision is the website's as the rest of the tab has it:
+// section's read. An import has a preview first, which stays with the text
+// it is of. revision is the website's as the rest of the tab has it:
 // when a change there raises it, the zone is read again (zoneBehind).
 
-export type DnsChange = "enable" | "disable" | "nameservers" | "save" | `remove:${string}`;
+export type DnsChange = "enable" | "disable" | "nameservers" | "save" | "preview" | "import" | `remove:${string}`;
 export const removeKey = (set: Pick<DnsRecordSet, "name" | "type">) => `remove:${set.type} ${set.name}` as const;
 
 export function useWebsiteDns(accountId: string, revision: number) {
@@ -17,6 +19,7 @@ export function useWebsiteDns(accountId: string, revision: number) {
   const change = useChange<DnsChange>(announcer);
   const zone = read.data;
   const { retry } = read;
+  const [importing, setImporting] = useState<{ text: string; preview: DnsImportPreview }>();
   // Once for each pair of revisions, so an answer that is still behind is
   // not asked for in a loop.
   const zoneRevision = zone?.revision;
@@ -36,6 +39,14 @@ export function useWebsiteDns(accountId: string, revision: number) {
       : "The zone has its name servers. Check that the domain's registrar names the same two."),
     save: (name: string, type: DnsRecordType, ttl: number, values: string[]) =>
       apply("save", "The record was not saved.", (z) => saveRecords(z, name, type, ttl, values), `Saved the ${type} record.`),
+    importing, forgetImport: () => setImporting(undefined),
+    preview: (text: string) => zone
+      ? change.run("preview", "The zone file was not read.", () => previewDnsImport(zone, text), (preview) => { setImporting({ text, preview }); return ""; })
+      : Promise.resolve(false),
+    // A write that stopped half way left the zone changed: it is read again.
+    take: (records: Pick<DnsImportRecord, "name" | "type">[]) => importing
+      ? apply("import", "The import did not finish.", (z) => importDnsRecords(z, importing.preview, importing.text, records), `Imported ${recordCount(records.length)}.`).then((ok) => { if (!ok) retry(); return ok; })
+      : Promise.resolve(false),
     remove: (set: DnsRecordSet) => apply(removeKey(set), "The record was not removed.", (z) => removeRecords(z, set), `Removed the ${set.type} record.`),
   };
 }

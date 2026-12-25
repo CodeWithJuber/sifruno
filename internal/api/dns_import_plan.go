@@ -41,7 +41,7 @@ const (
 	importNSBelow     = "The panel cannot hand a part of the domain to other name servers yet."
 	importNoType      = "The panel does not host records of this type yet."
 	importCPanelSRV   = "It tells programs where to find cPanel's services, and there is no cPanel here."
-	importCPanel      = "This name belongs to cPanel's own pages and services, and there is no cPanel here. Tick it only if you still use them on the old server."
+	importCPanel      = "cPanel makes this name for its own pages and services, and there is no cPanel here. Tick it only if you still use it on the old server."
 	importProof       = "This was a one-time proof for a certificate or for cPanel. Nothing needs it any more."
 	importName        = "A name may hold the letters a to z, digits, hyphens and underscores here. Write a name in another alphabet in its xn-- form."
 	importDot         = "The file has no dot at the end of this name, so the domain is in it twice. Correct the file, or add the record by hand."
@@ -67,6 +67,7 @@ const (
 	importMXHere      = "It sends the domain's mail to this server, which does not take it. Add an A record such as mail with the old mail server's address first, then an MX record that names it."
 	importMXName      = "The file does not have this one. The MX record needs a name that still leads to the old server."
 	importMXHosted    = "This server takes the domain's mail, and the Email page writes the MX record for it. This one would send the mail elsewhere."
+	importMXOwn       = "This server takes the domain's mail, and the Email page writes the MX record for it."
 	importSPF         = "In the file, a and mx meant the old server, and they mean this one now. The old server's address is added, so it may still send the domain's mail."
 	importSPFHere     = "Its a and mx meant the old server, and they mean this one now. Add ip4: and the old server's address after v=spf1 if that server still sends the domain's mail."
 	importSPFHosted   = "This server sends the domain's mail, and the Email page keeps the SPF record for it. Add the senders you still use to that one instead."
@@ -585,6 +586,8 @@ func (p *dnsImporter) judge(r *WebsiteDNSImportRecord, kept string, taken bool) 
 		untick(importServer)
 	case kept == hostaccounts.DNSKeptAnswer:
 		untick(importAnswer)
+	case p.hosted && r.Name == "@" && r.Type == "MX" && slices.ContainsFunc(r.After, func(v string) bool { _, host, _ := strings.Cut(v, " "); return p.leadsHere(host) }):
+		r.leaveOut(importMXOwn)
 	case p.hosted && r.Name == "@" && r.Type == "MX":
 		untick(importMXHosted)
 	case p.cpanelName(*r):

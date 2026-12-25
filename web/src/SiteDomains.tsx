@@ -274,6 +274,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
   const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
+  const canZone = viewer.can("GET /api/v1/websites/sites/{account_id}/dns");
   const canFiles = siteTab("files").needs.every(viewer.can);
   const d = useSiteDomains(accountId);
   const [adding, setAdding] = useState<"domain" | "redirect">();
@@ -400,8 +401,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       {!adding && !removingRoute && redirectsSaid && <div className="wrap-anywhere"><Outcome text={redirectsSaid} testId="redirects-notice" /></div>}
     </section>
 
-    {/* The zone's routes are the admin's (customer_routes.go). */}
-    {!viewer.restricted && <DnsZoneSection accountId={site.account_id} live={live} />}
+    {/* A hosting account that needs a check has no zone to read; the alert
+        above tells a customer so. */}
+    {canZone && !(viewer.restricted && site.state === "recovery_required") && <DnsZoneSection accountId={site.account_id} live={live} />}
 
     <AddDomainDialog site={site} open={adding === "domain"} onOpenChange={(next) => setAdding(next ? "domain" : undefined)} busy={d.busy === "add-domain"} problem={d.failed("add-domain")} announcer={d.announcer}
       onAdd={(name) => void d.addAlias(name).then(finish(domainsHeading.current))} />

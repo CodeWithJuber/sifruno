@@ -1,0 +1,37 @@
+;;
+;; Domain:     example.com.
+;; Exported:   2026-12-20 09:14:55
+;;
+;; This file is intended for use for informational and archival
+;; purposes ONLY and MUST be edited before use on a production
+;; DNS server.  In particular, you must:
+;;   -- update the SOA record with the correct authoritative name server
+;;   -- update the SOA record with the contact e-mail address information
+;;   -- update the NS record(s) with the authoritative name servers for this domain.
+;;
+;; SOA Record
+example.com	3600	IN	SOA	ada.ns.cloudflare.com. dns.cloudflare.com. 2050000000 10000 2400 604800 3600
+
+;; NS Records
+example.com.	86400	IN	NS	ada.ns.cloudflare.com.
+example.com.	86400	IN	NS	bob.ns.cloudflare.com.
+
+;; A Records
+example.com.	1	IN	A	198.51.100.7 ; cf_tags=cf-proxied:true
+
+;; AAAA Records
+v6.example.com.	1	IN	AAAA	2001:DB8::0:10 ; cf_tags=cf-proxied:false
+
+;; CAA Records
+example.com.	1	IN	CAA	0 issue "letsencrypt.org"
+
+;; CNAME Records
+www.example.com.	1	IN	CNAME	example.com. ; cf_tags=cf-proxied:true
+
+;; MX Records
+example.com.	1	IN	MX	10 mx1.mail.example.net.
+example.com.	1	IN	MX	20 mx2.mail.example.net.
+
+;; TXT Records
+example.com.	1	IN	TXT	"site-verification=abc123"
+example.com.	1	IN	TXT	"v=spf1 include:_spf.mail.example.net ~all"

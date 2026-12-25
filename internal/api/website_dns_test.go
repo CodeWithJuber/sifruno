@@ -279,6 +279,23 @@ func TestWebsiteDNSRefusesAMissingOrOversizedSerial(t *testing.T) {
 	}
 }
 
+// A panel without its own name servers answers an empty list, never null,
+// and why DNS hosting cannot be turned on; a hosted zone still shows its own.
+func TestWebsiteDNSWithoutNameServersOfItsOwn(t *testing.T) {
+	f, runner, broker, _, site := actionsFixture(t)
+	b := &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Domain: "example.com", Hosted: true, Serial: 5, Recent: []hostaccounts.DNSEvent{},
+		RecordSets: []hostaccounts.DNSRecordSet{{Name: "@", Type: "NS", TTL: 3600, Values: []string{"ns1.old.test", "ns2.old.test"}}}}}
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, csrf := websiteSignIn(t, f)
+	w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"nameservers":[]`) || !strings.Contains(w.Body.String(), `"ready":false`) || !strings.Contains(w.Body.String(), "--dns-ns1") || !strings.Contains(w.Body.String(), "ns1.old.test") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "dns/enable"), fmt.Sprintf(`{"expected_revision":%d}`, site.Revision), cookie, csrf); w.Code != 409 || !strings.Contains(w.Body.String(), dnsNoNameserver) || len(b.calls) != 1 {
+		t.Fatalf("%d %s %q", w.Code, w.Body.String(), b.calls)
+	}
+}
+
 // Name servers the broker would refuse keep the button off, with the reason.
 func TestWebsiteDNSNameServersAsTheBrokerTakesThem(t *testing.T) {
 	for _, ns := range [][]string{{"NS1.host.test", "ns2.host.test"}, {"ns1", "ns2.host.test"}, {"ns1.host.test.", "ns2.host.test"}, {"ns1.host.test", "ns1.host.test"}, {"ns1.host.test"}} {

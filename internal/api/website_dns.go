@@ -43,7 +43,7 @@ type WebsiteDNS struct {
 	Serial      uint32                      `json:"serial,omitempty" doc:"The zone's serial, for expected_serial."`
 	RecordSets  []hostaccounts.DNSRecordSet `json:"record_sets" doc:"The zone's record sets, names relative to the domain (@ is the domain itself)."`
 	Recent      []hostaccounts.DNSEvent     `json:"recent" doc:"The website's newest DNS changes, oldest first."`
-	Nameservers []string                    `json:"nameservers" doc:"The name servers a new zone names, from the panel's --dns-ns1 and --dns-ns2."`
+	Nameservers []string                    `json:"nameservers" doc:"The name servers a new zone names, from the panel's --dns-ns1 and --dns-ns2; empty unless both are set."`
 	Address     string                      `json:"address" doc:"The address a new zone's A records point at, from the panel's --dns-ip."`
 	Ready       bool                        `json:"ready" doc:"The name servers and address can make a zone; when false, not_ready says why."`
 	NotReady    string                      `json:"not_ready,omitempty"`
@@ -124,7 +124,7 @@ const (
 	dnsRefused        = "The server refused the request as it was sent, so nothing was changed. Reload the page, then try again. If it happens again, the panel and the server may be different versions."
 	dnsNoSerial       = "The request did not name the zone's serial, so nothing was changed. Reload the page, then try again."
 	dnsNoAnswer       = "The DNS server did not answer, so nothing is shown or changed. Try again in a minute. If it keeps failing, check the pdns service on this server."
-	dnsNoNameserver   = "The panel has no two different name servers set, so DNS hosting cannot be turned on. Set --dns-ns1 and --dns-ns2 for the panel service to this server's name server host names, then restart it."
+	dnsNoNameserver   = "The panel does not know two different name servers of this server's own, so DNS hosting cannot be turned on. Run the installer again with --dns, --dns-ns1 and --dns-ns2, giving this server's two name server host names."
 	dnsNoAddress      = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
 )
 
@@ -286,7 +286,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		notReady := dnsReadiness(o.DNSNameservers, o.ServerAddress)
 		return &websiteDNSOutput{Body: WebsiteDNS{
 			AccountID: account.ID, Revision: account.Revision, Available: z.Available, Domain: z.Domain, Hosted: z.Hosted, Serial: z.Serial,
-			RecordSets: z.RecordSets, Recent: z.Recent, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress,
+			RecordSets: z.RecordSets, Recent: z.Recent, Nameservers: append([]string{}, o.DNSNameservers...), Address: o.ServerAddress,
 			Ready: notReady == "", NotReady: notReady,
 		}}
 	}

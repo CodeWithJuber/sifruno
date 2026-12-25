@@ -580,9 +580,10 @@ Limits for now:
   has no limit.
 - The slice does not bound what MariaDB does for a website. Its database
   users are bounded there: each may hold 25 connections at once, or the
-  number an admin chose (`internal/dbhost/limits.go`). MariaDB counts them
-  per database user, not per account, so a website with several users has
-  that many each.
+  number an admin chose (`internal/dbhost/limits.go`). When MariaDB's own
+  `max_user_connections` is set, a user nobody chose a number for follows
+  that instead. MariaDB counts them per database user, not per account, so a
+  website with several users has that many each.
 - systemctl is pinned at start like the other fixed utilities, so after a
   systemd package update creates and plan changes answer 503 until the
   broker restarts.

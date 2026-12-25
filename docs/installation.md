@@ -367,7 +367,7 @@ These steps build the source and run a private loopback panel for development. T
    - Choose a username and a password of at least 12 characters.
    - Add the key the panel shows to an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), then enter the 6-digit code it shows.
 
-   From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost. Sessions last 15 minutes.
+   From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost; to replace a lost password or authenticator app, see **Lost the admin password or authenticator app** under [Troubleshooting](#troubleshooting-the-local-panel). Sessions last 15 minutes.
 
 7. Optional: reach the panel from another machine. Add `--https-listen 0.0.0.0:2083 --panel-host panel.example.com` (your server's name or IP; several names are comma-separated). Without `--tls-cert` and `--tls-key` the panel makes a self-signed certificate and prints its SHA-256 fingerprint; your browser warns until you use a real certificate, so compare the fingerprint before you continue. With `--acme-email` and `--accounts-socket` as well, the panel asks Let's Encrypt for a certificate for its public `--panel-host` names over HTTP-01 on port 80 (the broker started with the same `--panel-host` serves the challenge), keeps it in its state folder, renews it 30 days before it ends and serves it without a restart; an IP address keeps the self-signed one. A line in its log that starts `Panel certificate:` says what happened and, on a failure, what to do. Over HTTPS only the admin sign-in works: the access key and first-run setup stay on the server. Open the port in your firewall yourself; this guide does not change firewall rules.
 
@@ -431,7 +431,15 @@ Accounts and websites need the Linux account broker, which the local-panel steps
 - **UI or modules missing:** run both `npm ci` commands, then `npm run panel:build`. `--ui web/dist` is relative to the process working directory; start from the repository root.
 - **Port already in use:** stop your own earlier panel, or choose unused loopback ports with `--listen` and `--sites-listen`. Use the same panel URL for CLI requests. Do not change firewall rules to make this guide work.
 - **State appears empty or sign-in differs:** confirm the panel and CLI use the same absolute state directory. Do not replace an existing access key or delete state as a quick fix.
-- **Lost the admin password or authenticator app:** sign in with the access key from this machine to keep working. To set up the admin again, stop the panel, move `operator/admins.json` out of the state directory, and start the panel; it asks for first-run setup. Keep the moved file until the new admin works.
+- **Lost the admin password or authenticator app:** sign in to the server over SSH as root and, with the panel running, reset that one admin. To set up the admin again:
+
+  ```bash
+  /usr/local/lib/sifruno/bin/panelctl --state /var/lib/sifpanel/state admin reset --username NAME
+  ```
+
+  `NAME` is the admin's username; a wrong one is answered with the names the panel has. The old password, authenticator app and passkeys stop working at once and that admin is signed out everywhere. Other admins, customers and API tokens are not touched. The command prints a setup link once: open it, choose a new password and connect an authenticator app. The link works once and for 24 hours; run the command again for a new one. With `--panel-host` the link is an `https://` address that works from your computer; without it, forward the port first (`ssh -L 8080:127.0.0.1:8080 root@SERVER`) and open the printed address. The access key still signs in on the server meanwhile. The reset is listed in **Activity**. The command works only as root or the panel's own user, over the server's own address. In a source checkout, run `go run ./cmd/panelctl --state YOUR_STATE_DIRECTORY admin reset --username NAME`.
+
+  A release without this command has one way only: stop the panel, move `operator/admins.json` out of the state directory, start the panel and do first-run setup again. Keep the moved file until the new admin works.
 - **"Too many sign-in attempts":** each account allows five tries, then one more per minute. Wait a minute; the access key is not affected.
 - **Accounts unavailable:** the local-panel steps do not set up the account broker. Use the installer on an AlmaLinux 9 server, or the dev VM.
 - **Build fails:** verify tool versions and run from the repository root. Source builds and runtime qualification are separate; no prebuilt release asset is promised here.

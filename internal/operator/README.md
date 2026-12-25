@@ -56,6 +56,16 @@ A signed-in admin or customer changes its own password, or moves its codes to a 
 - They need the person's own session with Origin and CSRF, signed in with a username: not an API token, not the access key (403 `admin_sign_in_required`; it has no password), and not an admin viewing as a customer (403 `viewing_as_customer`; the login is the customer's). A customer's whose login was turned off has no session left.
 - A customer that lost its phone still asks an admin for a new setup link: re-enrolling needs a code from the app in use.
 
+## An admin who lost its password or authenticator app
+
+`panelctl admin reset --username NAME`, run on the server as root or the panel's user (`cmd/panelctl/admin.go`, `admin_reset.go`; docs/installation.md, Troubleshooting). It reads the access key, signs in over loopback and calls `POST /api/v1/session/admins/{username}/reset` on the running panel, which holds the admins in memory; editing `admins.json` behind it would be undone by its next save.
+
+- Only an access-key session on the server itself is admitted: not the HTTPS listener (403 `local_access_required`), not a session signed in with a username (403 `access_key_required`), not an API token, a customer or a view-as session. 409 `no_admin` before first-run setup; 404 `admin_not_found` for any other name.
+- One atomic write of `admins.json` replaces the admin's password, authenticator secret and passkeys with the SHA-256 and expiry of a setup link, so a crash leaves the old login or the pending link. Then every session of that admin ends, the saved ones too; a panel started before `sessions.json` was rewritten drops them, and a sign-in checked just before the reset gets no session after it.
+- The link is a customer setup link in every way (above): 256 random bits in the fragment, 24 hours, once, the same `customer-setup` routes and the same limit on wrong links. It is in the answer only; the command prints it and nothing logs it. Finishing it saves the new login and starts an admin session.
+- A link that expires unused locks nobody out: the access key still signs in, and another reset replaces the link.
+- While a reset is pending, a release from before this one refuses `admins.json` and does not start. Finish the reset before going back to an older release.
+
 ## Passkeys
 
 A passkey signs an admin or a customer in on its own; a password and a code stay the way in when no passkey is at hand (Jev, 0.96). Code in `passkeys.go`; the WebAuthn checks are go-webauthn's (v0.18.2, BSD-3-Clause, in the plan's stack table).
@@ -87,7 +97,7 @@ An admin's changes are still recorded as `local-operator`; the admin's username 
 
 All in the private state directory (0700, owner only, no symlinks), next to `access.key` and `session.keys`:
 
-- `admins.json` (0600, at most 1 MiB, 16 admins): username, Argon2id hash, authenticator secret, last used code step, creation time, and passkeys (above). Written atomically (new file, fsync, rename).
+- `admins.json` (0600, at most 1 MiB, 16 admins): username, Argon2id hash, authenticator secret, last used code step, creation time, and passkeys (above); or, while a reset waits for its link, the username, creation time and the SHA-256 and expiry of the link. Written atomically (new file, fsync, rename).
 - Passwords: Argon2id, 19 MiB memory, 2 passes, 1 lane, 16-byte salt, 32-byte key (the OWASP Password Storage Cheat Sheet minimum). Parameters are stored per hash, bounded on read, so they can be raised later.
 - Authenticator: RFC 6238, HMAC-SHA1, 6 digits, 30-second steps, one step of drift either way. The secret is 160 random bits. It is stored in the clear because the server must compute codes; the file's permissions are its protection, as for `session.keys`.
 - `tokens.json` (0600, at most 64 KiB, 32 tokens), written the same way as `admins.json`: per token a public ID, name, shown prefix, HMAC-SHA256 of the token, creation, expiry and last-use times, and the scope. A record without a scope (written before scopes) is an admin token; new records always name it, so an older panel refuses the file rather than read a websites token as an admin one. Never the token.
@@ -120,7 +130,7 @@ The plan moves this file into the single SQLite store with the broker rework.
 
 ## Not done yet
 
-- Adding a second admin from the panel, and a reset for an admin who lost its password or phone. Passkeys cannot be renamed yet, and Account does not show which password manager holds one.
+- Adding a second admin from the panel. Passkeys cannot be renamed yet, and Account does not show which password manager holds one.
 - Resellers and plans (Phase 2).
 - Activity does not say which admin or which token made a change.
 - An outside review of this package and the broker, which the plan requires before a paying customer.

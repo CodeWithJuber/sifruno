@@ -186,6 +186,24 @@
   `--fetch-server-copy` bring a copy back, and docs/installation.md has the
   steps ("Rebuild on a new server"). (Needs human review: root broker,
   credentials.)
+- A website's DNS zone can take records from a zone file (#159): one that
+  cPanel, Cloudflare or BIND wrote, pasted or chosen from the computer, by
+  the admin or the website's customer. The page shows which records are
+  new, which are there already, what each one replaces and what is left out
+  with the reason, and writes only what is ticked, MX last. The website's
+  own address, the name servers and the names the host keeps are never
+  taken from the file. Mail goes on to the old server: an MX record that
+  names the domain itself gets a name with the old address, and one whose
+  server would have no address is refused. When anything changed since the
+  person looked, nothing is written. New routes: POST
+  `/api/v1/websites/sites/{account_id}/dns/import/preview` and
+  `.../dns/import`, GET `.../dns/import/old`. API tokens are refused.
+- A move from cPanel keeps the old server's DNS zone file with the
+  website, read over SSH, with the WHM login or from the backup file, and
+  the website's Domains and SSL page offers its records under "Records from
+  the old server" (#159). The move itself changes no DNS record. A zone
+  that the old server does not give is a note of the move and never stops
+  it; a backup file that holds none says so.
 - `install.sh --email --mail-host NAME` sets up the Stalwart 1.3.2 mail
   server as a service of its own, as its own user (#158): ports 25, 465, 587
   and 993 over IPv4, its management port on `127.0.0.1:18054` only for a

@@ -460,3 +460,10 @@ test("a copied move whose comparison or key step still runs is finishing, and sa
   assert.deepEqual(finishingRoute(job("done", "done"), red), ["compare:locked:10/12 pages · 2/2 closed URLs", "cutover:locked:Locked"], "once every step ended, it waits for the person");
   assert.equal(page.rereadSoon(job("done", "done")), false);
 });
+
+test("the move key has one name under its step", () => {
+  const api = readFileSync(new URL("./migration-api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes('"The move key was not removed."'));
+  const wizard = readFileSync(new URL("../../../internal/wizard/migrate.go", import.meta.url), "utf8");
+  assert.doesNotMatch(wizard, /(accepts|deleted) the migration key|The migration key could not be removed/);
+});

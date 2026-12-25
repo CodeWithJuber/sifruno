@@ -627,7 +627,7 @@ func TestKeyStepNeverClaimsARemovalItDidNotSee(t *testing.T) {
 // key is gone from root's authorized_keys there.
 func TestKeyStepSaysWhatTheOldServerShowed(t *testing.T) {
 	f := newMigrationFixture(t)
-	f.broker.detail = "The old server removed the migration key: root's authorized_keys there no longer holds it."
+	f.broker.detail = "The old server removed the move key: root's authorized_keys there no longer holds it."
 	job := f.migrate(t)
 	key := job.Steps[len(job.Steps)-1]
 	if key.State != StepDone || !job.Migration.KeyRemoved || key.Message != f.broker.detail+" This server deleted its own copy of the key." {
@@ -1349,7 +1349,7 @@ func ownStepsKept(t *testing.T, j Job) {
 	if j.State != StateSucceeded || !strings.HasSuffix(stepStates(j), "verify=done key=done") || !j.Migration.KeyRemoved || j.Migration.Verify == nil || !j.Migration.Verify.Ran || j.Migration.Verify.Running {
 		t.Fatalf("the move's own steps were lost: %s %+v %+v", stepStates(j), j.Migration.Verify, j.Migration)
 	}
-	if last := j.Migration.Activity[len(j.Migration.Activity)-1].What; !strings.Contains(last, "no longer accepts the migration key") {
+	if last := j.Migration.Activity[len(j.Migration.Activity)-1].What; !strings.Contains(last, "no longer accepts the move key") {
 		t.Fatalf("the key step's activity row was lost: %q", last)
 	}
 }

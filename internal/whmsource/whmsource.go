@@ -635,7 +635,7 @@ func (c *Client) RemoveKey(ctx context.Context, line, id string) (bool, error) {
 	blob := strings.Fields(text)[1]
 	for _, k := range raw.Data.Keys {
 		if strings.Contains(k.Text, blob) && strings.Trim(string(k.Authorized), `"`) == "1" {
-			return false, errors.Join(&hostaccounts.MigrationError{Step: "whm_failed", Detail: "WHM still lists the migration key as authorized for root."}, deauthorize, remove)
+			return false, errors.Join(&hostaccounts.MigrationError{Step: "whm_failed", Detail: "WHM still lists the move key as authorized for root."}, deauthorize, remove)
 		}
 	}
 	return true, nil

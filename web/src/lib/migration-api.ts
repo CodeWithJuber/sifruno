@@ -301,7 +301,7 @@ export async function listSourceAccounts(id: string, options: { signal?: AbortSi
 }
 
 export async function cancelSource(id: string, options: { signal?: AbortSignal } = {}): Promise<{ removed_from_source: boolean; detail: string }> {
-  const what = "The migration key was not removed.";
+  const what = "The move key was not removed.";
   const csrf = await csrfToken(options.signal);
   const url = `${base}/sources/${id}/cancel`;
   const value = await request("move", url, { method: "POST", body: {}, csrf, timeoutMs: slowMs, signal: options.signal, what });

@@ -562,7 +562,7 @@ var migrationCases = map[string]migrationCase{
 	"dump":             {why: "A database could not be copied: the old server's dump tool stopped.", next: "Check the database on the old server (Technical details has the dump tool's message)", detail: true},
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
-	"remove_key":       {why: "The migration key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
+	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
 	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file cPanel's backup made for one account (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), then upload it again", detail: true},
 	// The WHM login's own failures (internal/whmsource).
 	"whm_unreachable": {why: "Sifruno could not reach WHM on the old server: nothing answered at that address and port, or the connection was cut.", next: "Check the WHM address (WHM listens on port 2087), that the old server is running, and that its firewall accepts connections from this server", detail: true},
@@ -1314,14 +1314,14 @@ func (j *run) removeKey() {
 		j.end(i, StepFailed, message+" "+j.technical(err))
 	case res.RemovedFromSource:
 		m.KeyRemoved = true
-		message = "The old server no longer accepts the migration key, and this server deleted it."
+		message = "The old server no longer accepts the move key, and this server deleted it."
 		if res.Detail != "" {
 			// It says how the key went: proved over SSH, or through WHM.
 			message = clip(res.Detail + " This server deleted its own copy of the key.")
 		}
 		j.end(i, StepDone, message)
 	default:
-		message = "This server deleted the migration key, but the old server did not show it gone. " + clip(res.Detail)
+		message = "This server deleted the move key, but the old server did not show it gone. " + clip(res.Detail)
 		if !strings.Contains(res.Detail, "sifruno-migration-"+m.Source) {
 			message += " " + manual
 		}

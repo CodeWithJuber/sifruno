@@ -807,9 +807,14 @@ func dnsUnder(name, base string) bool {
 // their own). A zone made after such an account exists never reaches here
 // (dnsZoneTaken); one made before it does.
 func dnsNameTakenByOther(abs, domain string, items []record, accountID string) bool {
-	name := strings.TrimSuffix(abs, ".")
+	return dnsNameOf(strings.TrimSuffix(abs, "."), domain, otherAccountNames(items, accountID))
+}
+
+// dnsNameOf is dnsNameTakenByOther for name, without its final dot, and the
+// other accounts' names.
+func dnsNameOf(name, domain string, others []string) bool {
 	base, wildcard := strings.CutPrefix(name, "*.")
-	return slices.ContainsFunc(otherAccountNames(items, accountID), func(n string) bool {
+	return slices.ContainsFunc(others, func(n string) bool {
 		// A name above the zone (example.com over this a.example.com) owns
 		// nothing the zone's own names could take.
 		if n != domain && dnsUnder(domain, n) {

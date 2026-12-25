@@ -251,6 +251,11 @@ export const whatFailed: Record<Operation, string> = {
 };
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
 const seeItNow = "Reload the page to see the zone as it is now before you try again.";
+const notConfirmed = "The panel could not confirm the change.";
+// The server's own words for a change it cannot vouch for
+// (internal/api/website_dns.go dnsNotConfirmed): it may have been made, so
+// it is never titled as one that was not.
+const cannotTell = /cannot tell whether/;
 
 // The same shape as the websites area's other errors (problemFrom in
 // websites/state.ts): what happened, why, the next step, and the request.
@@ -311,7 +316,7 @@ async function request(operation: Operation, url: string, options: RequestOption
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       });
     } catch {
-      const what = sent ? "The panel could not confirm the change." : whatFailed[operation];
+      const what = sent ? notConfirmed : whatFailed[operation];
       const seconds = Math.round(options.timeoutMs / 1000);
       if (timedOut) throw new DnsApiError(0, what, `The server did not answer within ${seconds} seconds.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s${note}`);
       const cancelled = Boolean(options.signal?.aborted);
@@ -323,8 +328,12 @@ async function request(operation: Operation, url: string, options: RequestOption
       const problem = object(value) ? value : {};
       const title = serverText(problem.title, 100);
       const said = Array.isArray(problem.errors) ? problem.errors.map((e) => (object(e) ? serverText(e.message, 300) : "")).filter(Boolean).join("; ") : "";
-      const { why, next } = explain(operation, response.status, serverText(problem.detail, 900));
-      throw new DnsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}${note}`);
+      const detail = serverText(problem.detail, 900);
+      const { why, next } = explain(operation, response.status, detail);
+      // An answer that is not one of the handler's own refusals (a proxy's
+      // 502, a crash's 500) says nothing about the change either.
+      const unknown = sent && operation !== "read" && (cannotTell.test(detail) || (response.status >= 500 && detail === ""));
+      throw new DnsApiError(response.status, unknown ? notConfirmed : whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}${note}`);
     }
     return value;
   } finally {
@@ -338,7 +347,7 @@ const notAWebsite = (operation: Operation) => new DnsApiError(404, whatFailed[op
 function unexpected(operation: Operation, where: string): DnsApiError {
   return operation === "read"
     ? new DnsApiError(0, whatFailed.read, "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the website DNS contract`)
-    : new DnsApiError(0, "The panel could not confirm the change.", "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the website DNS contract`);
+    : new DnsApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the website DNS contract`);
 }
 
 export async function getWebsiteDns(accountId: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteDns> {

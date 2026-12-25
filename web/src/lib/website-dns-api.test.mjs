@@ -197,6 +197,21 @@ test("a refusal says what happened, why and what to do, with the server's words"
   await assert.rejects(api.disableDns(zone), (e) => e.status === 401);
 });
 
+test("a change the server cannot vouch for is never called not made", async () => {
+  const go = readFileSync(new URL("../../../internal/api/website_dns.go", import.meta.url), "utf8");
+  const detail = /\tdnsNotConfirmed +(?:= )"([^"]+)"/.exec(go)[1];
+  const zone = api.parseWebsiteDns(hosted);
+  for (const change of [() => api.saveRecords(zone, "www", "A", 300, ["192.0.2.1"]), () => api.removeRecords(zone, { name: "www", type: "A" }), () => api.repairNameservers(zone), () => api.disableDns(zone), () => api.enableDns(api.parseWebsiteDns(off))]) {
+    server([200, session], [503, { title: "Service Unavailable", status: 503, detail, errors: [{ message: "hostaccounts: unavailable" }] }]);
+    await assert.rejects(change(), (e) => e.status === 503 && e.message === "The panel could not confirm the change." && e.why === detail && e.technical.includes("hostaccounts: unavailable"));
+    server([200, session], [502, undefined]);
+    await assert.rejects(change(), (e) => e.status === 502 && e.message === "The panel could not confirm the change." && e.next.includes("Reload the page to see the zone"));
+  }
+  // A 503 that came before any change keeps its own title.
+  server([200, session], [503, { status: 503, detail: "This panel cannot manage DNS zones yet, so none are shown. Update Sifruno on the server, then try again." }]);
+  await assert.rejects(api.disableDns(zone), (e) => e.message === api.whatFailed.disable);
+});
+
 test("nothing is sent for an address that does not name a website", async () => {
   const calls = server([200, hosted]);
   await assert.rejects(api.getWebsiteDns("../x"), (e) => e.status === 404 && e.technical.includes("nothing was sent"));

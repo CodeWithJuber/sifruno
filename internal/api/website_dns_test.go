@@ -228,7 +228,10 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		"name server's name of another": {hostaccounts.ErrDNSZoneTaken, "dns/nameservers", serial, 409, dnsNSTaken},
 		"CNAME at a name server":        {hostaccounts.ErrDNSNameTaken, "dns/nameservers", serial, 409, dnsNSCNAME},
 		"name servers refused":          {hostaccounts.ErrInvalid, "dns/nameservers", serial, 422, dnsNSRefused},
-		"PowerDNS silent":               {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNoAnswer},
+		"record not confirmed":          {hostaccounts.ErrUnavailable, "dns/records", set, 503, dnsNotConfirmed},
+		"zone not confirmed":            {hostaccounts.ErrUnavailable, "dns/enable", enable, 503, dnsNotConfirmed},
+		"name servers not confirmed":    {hostaccounts.ErrUnavailable, "dns/nameservers", serial, 503, dnsNotConfirmed},
+		"end not confirmed":             {hostaccounts.ErrUnavailable, "dns/disable", serial, 503, dnsNotConfirmed},
 	} {
 		b.mu.Lock()
 		b.err = tc.err
@@ -237,6 +240,29 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.words) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
+	}
+}
+
+// A change that was not confirmed may have been made: the answer never says
+// that nothing changed, and sends the person to look first. A read that
+// fails says only that nothing is shown.
+func TestWebsiteDNSNeverSaysAnUnconfirmedChangeChangedNothing(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	b.err = hostaccounts.ErrUnavailable
+	for path, body := range map[string]string{
+		"dns/enable":      fmt.Sprintf(`{"expected_revision":%d}`, site.Revision),
+		"dns/records":     fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"a","type":"A"}`, site.Revision),
+		"dns/nameservers": fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
+		"dns/disable":     fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
+	} {
+		w := websiteRequest(f.handler, "POST", sitePath(site, path), body, cookie, csrf)
+		if detail := problemDetail(t, w); w.Code != 503 || strings.Contains(detail, "nothing") || !strings.Contains(detail, "cannot tell whether") || !strings.Contains(detail, "Reload the page to see the zone") {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 503 || problemDetail(t, w) != dnsNoAnswer || strings.Contains(dnsNoAnswer, "changed") {
+		t.Fatalf("read: %d %s", w.Code, w.Body.String())
 	}
 }
 

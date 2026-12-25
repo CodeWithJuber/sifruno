@@ -123,10 +123,15 @@ const (
 	dnsNSRefused      = "The server refused to change the zone's name servers, so nothing was changed. The zone may hold 500 record sets already: remove one, then try again."
 	dnsRefused        = "The server refused the request as it was sent, so nothing was changed. Reload the page, then try again. If it happens again, the panel and the server may be different versions."
 	dnsNoSerial       = "The request did not name the zone's serial, so nothing was changed. Reload the page, then try again."
-	dnsNoAnswer       = "The DNS server did not answer, so nothing is shown or changed. Try again in a minute. If it keeps failing, check the pdns service on this server."
-	dnsNoNameserver   = "The panel does not know two different name servers of this server's own, so DNS hosting cannot be turned on. Run the installer again with --dns, --dns-ns1 and --dns-ns2, giving this server's two name server host names."
-	dnsNoAddress      = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
+	dnsNoAnswer       = "The DNS server did not answer, so the zone is not shown. Try again in a minute. If it keeps failing, check the pdns service on this server."
+	// The broker makes a change and then reads the zone again: no answer, or
+	// a failed one, may come after the change was made.
+	dnsNotConfirmed = "The DNS server did not confirm the change, so the panel cannot tell whether it was made. Reload the page to see the zone as it is now before you try again."
+	dnsNoNameserver = "The panel does not know two different name servers of this server's own, so DNS hosting cannot be turned on. Run the installer again with --dns, --dns-ns1 and --dns-ns2, giving this server's two name server host names."
+	dnsNoAddress    = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
 )
+
+var dnsNotConfirmedNote = errors.New("account service: no answer, or PowerDNS did not confirm the change; if it happens again, check the pdns and sifruno-broker services on the server")
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
 
@@ -326,6 +331,9 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			return nil, err
 		}
 		z, err := service.DNSZone(ctx, account.ID)
+		if errors.Is(err, hostaccounts.ErrUnavailable) {
+			return nil, huma.Error503ServiceUnavailable(dnsNoAnswer, err)
+		}
 		if err != nil {
 			return nil, websiteDNSError(err, "", dnsRefused)
 		}
@@ -414,7 +422,8 @@ func registerWebsiteDNS(a huma.API, o Options) {
 // websiteDNSError says what a refused zone read or change means. taken is
 // what dns_zone_taken means for this route: a zone around or inside it for
 // enable, another website's name for a record; invalid is what a refused
-// input means for it.
+// input means for it. Anything else, no answer first of all, may have come
+// after the change was made, so it is never said to have changed nothing.
 func websiteDNSError(err error, taken, invalid string) error {
 	technical := errors.New(err.Error())
 	switch {
@@ -435,6 +444,6 @@ func websiteDNSError(err error, taken, invalid string) error {
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 	default:
-		return huma.Error503ServiceUnavailable(dnsNoAnswer, technical)
+		return huma.Error503ServiceUnavailable(dnsNotConfirmed, technical, dnsNotConfirmedNote)
 	}
 }

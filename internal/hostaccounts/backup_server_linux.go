@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
+	bolt "go.etcd.io/bbolt"
 	"golang.org/x/sys/unix"
 )
 
@@ -258,4 +260,105 @@ func (e *resticEngine) copyInstallOptions(folder *os.File) error {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// serverCopies lists the server copies in the storage as restic does, and
+// this server's ID.
+func (e *resticEngine) serverCopies(ctx context.Context, t BackupTarget) ([]byte, string, error) {
+	dir, err := e.openDir()
+	if err != nil {
+		return nil, "", err
+	}
+	defer dir.Close()
+	server, err := e.serverID(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	stdout := &boundedBuffer{max: maxOldSnapshotsList}
+	out, code, err := e.restic(ctx, t, knownHosts, backupListTimeout, stdout, serverCopiesArgs()...)
+	if err != nil || code != 0 {
+		return nil, "", backupFailed("snapshot", out)
+	}
+	return stdout.b, server, nil
+}
+
+// fetchServerCopy restores the copy into to, a folder it makes, and removes
+// that folder again when it fails.
+func (e *resticEngine) fetchServerCopy(ctx context.Context, t BackupTarget, id, to string) error {
+	raw, _, err := e.serverCopies(ctx, t)
+	if err != nil {
+		return err
+	}
+	source, err := serverCopySource(raw, id)
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(to, 0700); err != nil {
+		return ErrInvalid
+	}
+	err = e.fits(ctx, t, id, to)
+	if err == nil {
+		out, code, runErr := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(source, to, true)...)
+		if runErr != nil || code != 0 {
+			err = backupFailed("restore", out)
+		} else if info, statErr := os.Lstat(filepath.Join(to, serverCopyPanel)); statErr != nil || !info.Mode().IsRegular() {
+			err = &BackupError{Step: "snapshot", Detail: "That copy does not hold the panel's settings. Choose another one."}
+		} else {
+			err = os.Chmod(to, 0700)
+		}
+	}
+	if err != nil {
+		os.RemoveAll(to)
+	}
+	return err
+}
+
+// withServerCopies gives do the storage the stopped broker's state in dir is
+// set up with. A broker that runs holds its database, and is refused
+// (ErrConflict).
+func withServerCopies(dir string, do func(*resticEngine, BackupTarget) error) error {
+	path := filepath.Join(dir, "hostaccounts.db")
+	if authority(dir) != nil {
+		return ErrUnavailable
+	}
+	if _, err := trustedFile(path, true); err != nil {
+		return ErrUnavailable
+	}
+	db, err := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second, ReadOnly: true})
+	if errors.Is(err, bolt.ErrTimeout) {
+		return ErrConflict
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer db.Close()
+	t, err := (&store{db: db}).configuredTarget()
+	if err != nil {
+		return err
+	}
+	return do(newResticEngine(dir), t)
+}
+
+// ListServerCopies lists the server copies in the storage the broker's
+// state in dir is set up with, newest first, while no broker runs on it.
+func ListServerCopies(ctx context.Context, dir string) ([]ServerCopy, error) {
+	var copies []ServerCopy
+	err := withServerCopies(dir, func(e *resticEngine, t BackupTarget) error {
+		raw, server, err := e.serverCopies(ctx, t)
+		if err == nil {
+			copies, err = parseServerCopies(raw, server)
+		}
+		return err
+	})
+	return copies, err
+}
+
+// FetchServerCopy restores one of them into to, a folder that must not exist
+// yet, below folders only root can change. It touches nothing else: what
+// goes back into place, and where, is for an admin to do by hand.
+func FetchServerCopy(ctx context.Context, dir, id, to string) error {
+	if !snapshotIDPattern.MatchString(id) || authority(filepath.Dir(to)) != nil || filepath.Clean(to) != to {
+		return ErrInvalid
+	}
+	return withServerCopies(dir, func(e *resticEngine, t BackupTarget) error { return e.fetchServerCopy(ctx, t, id, to) })
 }

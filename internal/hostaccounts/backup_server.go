@@ -135,6 +135,22 @@ func parseServerCopies(out []byte, server string) ([]ServerCopy, error) {
 	return items, nil
 }
 
+// serverCopySource names the folder of one server copy for restic restore,
+// so the copy's own files come out and not the folders above them. Any other
+// snapshot is refused.
+func serverCopySource(out []byte, id string) (string, error) {
+	var raw []resticSnapshot
+	if json.Unmarshal(out, &raw) != nil {
+		return "", &BackupError{Step: "snapshot", Detail: "restic's snapshot list could not be read"}
+	}
+	for _, s := range raw {
+		if _, ok := serverCopyOf(s); ok && s.ID == id {
+			return id + ":" + s.Paths[0], nil
+		}
+	}
+	return "", ErrNotFound
+}
+
 // BackupServer copies the panel's and the broker's state to the storage. The
 // panel packs its own state first (PanelCopyName).
 func (c *client) BackupServer(ctx context.Context, in ServerCopyInput, actor string) (ServerCopy, error) {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,7 +26,62 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "--check-state" || args[0] == "--rebind-state") {
 		return restoredState(args, stdout, stderr, hostaccounts.CheckRestoredState)
 	}
+	if len(args) > 0 && (args[0] == "--list-server-copies" || args[0] == "--fetch-server-copy") {
+		return serverCopies(args, stdout, stderr, hostaccounts.ListServerCopies, hostaccounts.FetchServerCopy)
+	}
 	return runWithPreviewServices(args, stdout, stderr, hostaccounts.CheckHostPolicy, hostaccounts.CheckBrokerAdmission, serveBroker)
+}
+
+// serverCopies is the first step of putting a lost server's settings on a
+// new one (docs/installation.md, "Rebuild on a new server"), with no broker
+// running on the state folder: --list-server-copies --state DIR lists the
+// copies in the backup storage that folder is set up with, newest first;
+// --fetch-server-copy ID --to DIR --state DIR restores one into a new
+// folder and changes nothing else. It answers 0 when it did, 1 when it could
+// not, and 2 to arguments it does not know.
+func serverCopies(args []string, stdout, stderr io.Writer, list func(context.Context, string) ([]hostaccounts.ServerCopy, error), fetch func(ctx context.Context, state, id, to string) error) int {
+	var err error
+	ctx := context.Background()
+	switch {
+	case len(args) == 3 && args[0] == "--list-server-copies" && args[1] == "--state":
+		var copies []hostaccounts.ServerCopy
+		if copies, err = list(ctx, args[2]); err != nil {
+			break
+		}
+		if len(copies) == 0 {
+			fmt.Fprintln(stderr, "The backup storage holds no copy of a server's own settings.")
+		}
+		for _, c := range copies {
+			from := "another server"
+			if c.ThisServer {
+				from = "this server"
+			}
+			fmt.Fprintf(stdout, "%s  %s  %d bytes  %s\n", c.ID, c.Time.Format(time.RFC3339), c.Bytes, from)
+		}
+		return 0
+	case len(args) == 6 && args[0] == "--fetch-server-copy" && args[2] == "--to" && args[4] == "--state":
+		if err = fetch(ctx, args[5], args[1], args[3]); err == nil {
+			fmt.Fprintln(stdout, "The copy is in "+args[3]+".")
+			return 0
+		}
+	default:
+		fmt.Fprintln(stderr, "Invalid native broker configuration")
+		return 2
+	}
+	var failed *hostaccounts.BackupError
+	switch {
+	case errors.As(err, &failed):
+		fmt.Fprintln(stderr, "The backup storage could not be read. "+failed.Step+": "+failed.Detail)
+	case errors.Is(err, hostaccounts.ErrConflict):
+		fmt.Fprintln(stderr, "The broker is running. Stop it first: systemctl stop sifruno sifruno-broker")
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		fmt.Fprintln(stderr, "The backup storage holds no copy with that ID. --list-server-copies shows the ones it holds.")
+	case errors.Is(err, hostaccounts.ErrInvalid):
+		fmt.Fprintln(stderr, "Give the copy's whole ID, and a folder that does not exist yet, inside one that only root can change (such as /root/old-server).")
+	default:
+		fmt.Fprintln(stderr, "The broker's state in the --state folder could not be read, or restic is missing: "+err.Error())
+	}
+	return 1
 }
 
 // restoredState serves sifruno-rollback --restore-state, with no broker

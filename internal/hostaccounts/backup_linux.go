@@ -105,12 +105,12 @@ func (e *resticEngine) room(dir string) (uint64, uint64, error) {
 	return roomLeft(avail, total), freeMargin(total), nil
 }
 
-// fitsStage refuses a restore or drill of the snapshot that would not leave
-// the margin free where it is staged. restic's restore size counts each
+// fits refuses a restore or drill of the snapshot that would not leave the
+// margin free in the folder it is written to. restic's restore size counts each
 // file at its full length, so a tenant's sparse file counts whole although
 // --sparse writes only its data: such a site may be refused a restore it
 // would have fitted, but the server's disk never fills.
-func (e *resticEngine) fitsStage(ctx context.Context, t BackupTarget, snapshot string) error {
+func (e *resticEngine) fits(ctx context.Context, t BackupTarget, snapshot, dir string) error {
 	stdout := &boundedBuffer{max: 64 << 10}
 	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, stdout, restoreSizeArgs(snapshot)...)
 	if err != nil || code != 0 {
@@ -120,7 +120,7 @@ func (e *resticEngine) fitsStage(ctx context.Context, t BackupTarget, snapshot s
 	if !ok {
 		return &BackupError{Step: "restore", Detail: "restic's size of the backup could not be read"}
 	}
-	avail, total, block, err := e.space(e.stage)
+	avail, total, block, err := e.space(dir)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -872,7 +872,7 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", &BackupError{Step: "database", Detail: "The database " + db + " does not exist on this server, so it cannot be restored into. Create it again for this site with the same name, then restore it."}
 		}
 	}
-	if err := e.fitsStage(ctx, t, in.Snapshot); err != nil {
+	if err := e.fits(ctx, t, in.Snapshot, e.stage); err != nil {
 		return "", err
 	}
 	stage, err := e.newStage(l.Op)
@@ -1093,7 +1093,7 @@ func (e *resticEngine) Drill(ctx context.Context, t BackupTarget, r record, l ba
 		return DrillResult{}, &BackupError{Step: "snapshot", Detail: "This site has no backup yet."}
 	}
 	latest := items[0]
-	if err := e.fitsStage(ctx, t, latest.ID); err != nil {
+	if err := e.fits(ctx, t, latest.ID, e.stage); err != nil {
 		return DrillResult{}, err
 	}
 	stage, err := e.newStage(l.Op)

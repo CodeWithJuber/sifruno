@@ -1860,6 +1860,19 @@ rebuilt server never pushes the lost one's out. The repository password and
 the SSH key are not in it: the password is what opens the copy, so the admin
 keeps it somewhere else.
 
+A copy comes back by hand, with both services stopped (docs/installation.md,
+"Rebuild on a new server"). `hostbroker --list-server-copies --state DIR`
+lists the copies in the storage that state folder is set up with and which
+server made each; `hostbroker --fetch-server-copy ID --to DIR --state DIR`
+restores one, with `--verify`, into a folder it makes itself below folders
+only root can change, and puts nothing into place. It refuses while a broker
+runs. The broker's own state in a copy does not fit a new server: each
+account records the device and inode of its home, its public_html and its
+marker file (`--check-state` names them).
+
+`SIFRUNO_TEST_RESTIC=<restic> go test ./internal/hostaccounts -run
+TestAnotherServersCopy` runs this from one server to another with restic.
+
 Nothing is written to the accounts' journal: a nightly backup would take two
 rows a night, and soon the last rows compaction keeps would hold nothing but
 backups. A backup and a drill

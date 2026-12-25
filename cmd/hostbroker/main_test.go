@@ -230,3 +230,45 @@ func TestRestoredStateAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestServerCopiesAnswers(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	made := time.Date(2026, 12, 1, 1, 0, 0, 0, time.UTC)
+	copies := []hostaccounts.ServerCopy{{ID: id, Time: made, Bytes: 4096}, {ID: strings.Repeat("b", 64), Time: made, Bytes: 5, ThisServer: true}}
+	for _, c := range []struct {
+		args   []string
+		copies []hostaccounts.ServerCopy
+		err    error
+		code   int
+		asked  []string
+		out    string
+		errs   string
+	}{
+		{args: []string{"--list-server-copies", "--state", "/state"}, copies: copies, asked: []string{"/state"},
+			out: id + "  2026-12-01T01:00:00Z  4096 bytes  another server\n" + strings.Repeat("b", 64) + "  2026-12-01T01:00:00Z  5 bytes  this server\n"},
+		{args: []string{"--list-server-copies", "--state", "/state"}, asked: []string{"/state"}, errs: "holds no copy"},
+		{args: []string{"--list-server-copies", "--state", "/state"}, err: &hostaccounts.BackupError{Step: "snapshot", Detail: "no route to host"}, asked: []string{"/state"}, code: 1, errs: "no route to host"},
+		{args: []string{"--fetch-server-copy", id, "--to", "/root/old", "--state", "/state"}, asked: []string{"/state", id, "/root/old"}, out: "The copy is in /root/old.\n"},
+		{args: []string{"--fetch-server-copy", id, "--to", "/root/old", "--state", "/state"}, err: hostaccounts.ErrConflict, asked: []string{"/state", id, "/root/old"}, code: 1, errs: "systemctl stop sifruno sifruno-broker"},
+		{args: []string{"--fetch-server-copy", id, "--to", "/root/old", "--state", "/state"}, err: hostaccounts.ErrNotFound, asked: []string{"/state", id, "/root/old"}, code: 1, errs: "no copy with that ID"},
+		{args: []string{"--fetch-server-copy", id, "--to", "/root/old", "--state", "/state"}, err: hostaccounts.ErrInvalid, asked: []string{"/state", id, "/root/old"}, code: 1, errs: "does not exist yet"},
+		{args: []string{"--list-server-copies"}, code: 2, errs: "Invalid"},
+		{args: []string{"--fetch-server-copy", id, "--state", "/state"}, code: 2, errs: "Invalid"},
+		{args: []string{"--fetch-server-copy", id, "--state", "/state", "--to", "/root/old"}, code: 2, errs: "Invalid"},
+	} {
+		var asked []string
+		var out, errs strings.Builder
+		code := serverCopies(c.args, &out, &errs,
+			func(_ context.Context, state string) ([]hostaccounts.ServerCopy, error) {
+				asked = []string{state}
+				return c.copies, c.err
+			},
+			func(_ context.Context, state, id, to string) error {
+				asked = []string{state, id, to}
+				return c.err
+			})
+		if code != c.code || out.String() != c.out || !strings.Contains(errs.String(), c.errs) || c.errs == "" && errs.Len() != 0 || !reflect.DeepEqual(asked, c.asked) {
+			t.Errorf("%v: %d %q %q, asked %v", c.args, code, out.String(), errs.String(), asked)
+		}
+	}
+}

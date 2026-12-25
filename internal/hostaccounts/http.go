@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -422,6 +423,8 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case emailRoutePattern.MatchString(r.URL.Path):
+			serveEmail(ctx, w, r, s)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns"):
 			// The account's zone (dns.go): PowerDNS's answer, typed.
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns")
@@ -1031,6 +1034,55 @@ func answerBackup(w http.ResponseWriter, result any, err error) {
 	}
 	json.NewEncoder(w).Encode(result)
 }
+
+// emailRoutePattern matches the account's email routes (email.go).
+var emailRoutePattern = regexp.MustCompile(`^/v1/accounts/([^/]+)/email(|/enable|/allowance|/disable|/mailbox-create|/mailbox-password|/mailbox-quota|/mailbox-delete)$`)
+
+func serveEmail(ctx context.Context, w http.ResponseWriter, r *http.Request, s *store) {
+	match := emailRoutePattern.FindStringSubmatch(r.URL.Path)
+	id, op := match[1], match[2]
+	var out EmailDomain
+	err := ErrInvalid
+	switch {
+	case !idPattern.MatchString(id):
+	case r.Method == "GET" && op == "" && r.ContentLength == 0:
+		out, err = s.email(ctx, id)
+	case r.Method != "POST":
+	case op == "/enable":
+		out, err = emailRequest(ctx, w, r, id, s.enableEmail, "expected_revision", "allowance_mb")
+	case op == "/allowance":
+		out, err = emailRequest(ctx, w, r, id, s.setEmailAllowance, "expected_revision", "allowance_mb")
+	case op == "/disable":
+		out, err = emailRequest(ctx, w, r, id, s.disableEmail, "expected_revision", "domain")
+	case op == "/mailbox-create":
+		out, err = emailRequest(ctx, w, r, id, s.createMailbox, "expected_revision", "name", "password", "quota_mb")
+	case op == "/mailbox-password":
+		out, err = emailRequest(ctx, w, r, id, s.setMailboxPassword, "expected_revision", "name", "password")
+	case op == "/mailbox-quota":
+		out, err = emailRequest(ctx, w, r, id, s.setMailboxQuota, "expected_revision", "name", "quota_mb")
+	case op == "/mailbox-delete":
+		out, err = emailRequest(ctx, w, r, id, s.deleteMailbox, "expected_revision", "name")
+	}
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	json.NewEncoder(w).Encode(out)
+}
+
+// emailRequest reads one email change's input, with only its keys, and
+// makes the change.
+func emailRequest[T any](ctx context.Context, w http.ResponseWriter, r *http.Request, id string, change func(context.Context, string, T, string) (EmailDomain, error), keys ...string) (EmailDomain, error) {
+	var in struct {
+		Input T      `json:"input"`
+		Actor string `json:"actor"`
+	}
+	if decodeBody(w, r, &in, keys) != nil {
+		return EmailDomain{}, ErrInvalid
+	}
+	return change(ctx, id, in.Input, in.Actor)
+}
+
 func writeError(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {

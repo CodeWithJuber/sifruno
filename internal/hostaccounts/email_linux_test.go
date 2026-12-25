@@ -1,0 +1,525 @@
+package hostaccounts
+
+import (
+	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"log"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const testStalwartKey = "API_TestKeyOnlyForTheseTests0123456789_-"
+
+// testCA issues certificates for one test.
+type testCA struct {
+	cert *x509.Certificate
+	key  crypto.Signer
+	pem  []byte
+}
+
+func newTestCA(t *testing.T) testCA {
+	t.Helper()
+	ca := testCA{}
+	ca.cert, ca.pem, ca.key = issue(t, nil, &x509.Certificate{Subject: pkix.Name{CommonName: "test mail CA"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign})
+	return ca
+}
+
+func issue(t *testing.T, ca *testCA, template *x509.Certificate) (*x509.Certificate, []byte, crypto.Signer) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template.SerialNumber = big.NewInt(time.Now().UnixNano())
+	template.NotBefore, template.NotAfter = time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	parent, signer := template, crypto.Signer(key)
+	if ca != nil {
+		parent, signer = ca.cert, ca.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, key.Public(), signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), key
+}
+
+type fakeMailObject struct {
+	id, name, kind, domain string
+	quota, used            uint64
+	password               string
+	suspended              bool
+}
+
+// fakeStalwart answers the JMAP calls the client makes, over TLS that
+// requires the client certificate.
+type fakeStalwart struct {
+	mu       sync.Mutex
+	next     int
+	domains  map[string]string // id -> name
+	accounts []*fakeMailObject
+	keys     []*fakeMailObject
+	newKeys  int
+	// calls are the methods received, in order.
+	calls []string
+	// hook answers one method instead, when it says so.
+	hook func(method string, args map[string]any) (name string, result any, handled bool)
+	// down makes every request fail; redirect answers each with one.
+	down     bool
+	redirect string
+}
+
+func (f *fakeStalwart) id() string { f.next++; return "o" + strconv.Itoa(f.next) }
+
+func (f *fakeStalwart) addDomain(name string) string {
+	id := f.id()
+	f.domains[id] = name
+	for n := 0; n < f.newKeys; n++ {
+		f.keys = append(f.keys, &fakeMailObject{id: f.id(), domain: id})
+	}
+	return id
+}
+
+func (f *fakeStalwart) add(a fakeMailObject) *fakeMailObject {
+	a.id = f.id()
+	f.accounts = append(f.accounts, &a)
+	return &a
+}
+
+func (f *fakeStalwart) domainID(name string) string {
+	for id, n := range f.domains {
+		if n == name {
+			return id
+		}
+	}
+	return ""
+}
+
+func (f *fakeStalwart) named(name string) *fakeMailObject {
+	for _, a := range f.accounts {
+		if a.name == name {
+			return a
+		}
+	}
+	return nil
+}
+
+// zoneText is a zone as Stalwart 1.3.2 writes it, with keys DKIM keys.
+func zoneText(domain string, keys int) string {
+	zone := ""
+	if keys > 0 {
+		zone += "v1-ed25519-20261225._domainkey." + domain + ". IN TXT \"v=DKIM1; k=ed25519; h=sha256; p=SVavNP9h+nla+QspGbVPdw2d4mgsukDiLq/HMrDGJjI=\"\n"
+	}
+	if keys > 1 {
+		zone += "v1-rsa-20261225._domainkey." + domain + ". IN TXT (\n    \"v=DKIM1; k=rsa; h=sha256; p=MIIBIjANBgkqhkiG9w0BAQEFAAOC\"\n    \"AQ8AMIIBCgKCAQEA+/w==\"\n)\n"
+	}
+	return zone + "_25._tcp.mail." + domain + ". IN TLSA 3 1 1 e582886f\nmail." + domain + ". IN TXT \"v=spf1 a -all\"\n" +
+		domain + ". IN TXT \"v=spf1 mx -all\"\n" + domain + ". IN MX 10 mail." + domain + ".\n" +
+		"_dmarc." + domain + ". IN TXT \"v=DMARC1; p=reject\"\n_imaps._tcp." + domain + ". IN SRV 0 1 993 mail." + domain + ".\n"
+}
+
+func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.redirect != "" {
+		http.Redirect(w, r, f.redirect, http.StatusTemporaryRedirect)
+		return
+	}
+	if f.down || r.Method != "POST" || r.URL.Path != "/jmap/" || r.Header.Get("Authorization") != "Bearer "+testStalwartKey {
+		w.WriteHeader(503)
+		return
+	}
+	var in struct {
+		MethodCalls [][]any `json:"methodCalls"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		w.WriteHeader(400)
+		return
+	}
+	var out [][]any
+	var ids []string
+	for _, call := range in.MethodCalls {
+		method, args := call[0].(string), call[1].(map[string]any)
+		f.calls = append(f.calls, method)
+		if f.hook != nil {
+			if name, result, handled := f.hook(method, args); handled {
+				out = append(out, []any{name, result, call[2]})
+				continue
+			}
+		}
+		object, verb, _ := strings.Cut(method, "/")
+		var result map[string]any
+		switch verb {
+		case "query":
+			ids = f.query(object, args)
+			result = map[string]any{"ids": ids}
+		case "get":
+			result = map[string]any{"list": f.get(object, ids)}
+		case "set":
+			result = f.set(object, args)
+		}
+		out = append(out, []any{method, result, call[2]})
+	}
+	json.NewEncoder(w).Encode(map[string]any{"methodResponses": out, "sessionState": "1"})
+}
+
+func (f *fakeStalwart) objects(object string) *[]*fakeMailObject {
+	if object == "x:DkimSignature" {
+		return &f.keys
+	}
+	return &f.accounts
+}
+
+func (f *fakeStalwart) query(object string, args map[string]any) []string {
+	filter := args["filter"].(map[string]any)
+	ids := []string{}
+	if object == "x:Domain" {
+		if id := f.domainID(filter["name"].(string)); id != "" {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	for _, o := range *f.objects(object) {
+		if o.domain == filter["domainId"] {
+			ids = append(ids, o.id)
+		}
+	}
+	ids = ids[min(int(args["position"].(float64)), len(ids)):]
+	return ids[:min(int(args["limit"].(float64)), len(ids))]
+}
+
+func (f *fakeStalwart) get(object string, ids []string) []map[string]any {
+	list := []map[string]any{}
+	for _, id := range ids {
+		if object == "x:Domain" {
+			list = append(list, map[string]any{"id": id, "name": f.domains[id], "dnsZoneFile": zoneText(f.domains[id], f.newKeys)})
+			continue
+		}
+		for _, o := range *f.objects(object) {
+			if o.id == id {
+				quotas := map[string]any{}
+				if o.quota > 0 {
+					quotas["maxDiskQuota"] = o.quota
+				}
+				list = append(list, map[string]any{"id": id, "@type": o.kind, "name": o.name, "domainId": o.domain, "quotas": quotas, "usedDiskQuota": o.used, "createdAt": "2026-12-25T20:00:00Z"})
+			}
+		}
+	}
+	return list
+}
+
+func (f *fakeStalwart) set(object string, args map[string]any) map[string]any {
+	refuse := func(list, id, typ, property string) map[string]any {
+		why := map[string]any{"type": typ, "description": "a text of Stalwart's own"}
+		if property != "" {
+			why["properties"] = []string{property}
+		}
+		return map[string]any{list: map[string]any{id: why}}
+	}
+	if create, ok := args["create"].(map[string]any); ok {
+		value := create["new"].(map[string]any)
+		name := value["name"].(string)
+		if object == "x:Domain" {
+			if f.domainID(name) != "" {
+				return refuse("notCreated", "new", "primaryKeyViolation", "name")
+			}
+			return map[string]any{"created": map[string]any{"new": map[string]any{"id": f.addDomain(name)}}}
+		}
+		secret := value["credentials"].(map[string]any)["0"].(map[string]any)["secret"].(string)
+		domain := value["domainId"].(string)
+		if slices.ContainsFunc(f.accounts, func(a *fakeMailObject) bool { return a.name == name && a.domain == domain }) {
+			return refuse("notCreated", "new", "primaryKeyViolation", "email")
+		}
+		if strings.HasPrefix(secret, "password") {
+			return refuse("notCreated", "new", "invalidProperties", "secret")
+		}
+		a := f.add(fakeMailObject{name: name, kind: "User", domain: domain, password: secret, quota: uint64(value["quotas"].(map[string]any)["maxDiskQuota"].(float64))})
+		return map[string]any{"created": map[string]any{"new": map[string]any{"id": a.id}}}
+	}
+	if update, ok := args["update"].(map[string]any); ok {
+		updated := map[string]any{}
+		for id, patch := range update {
+			i := slices.IndexFunc(f.accounts, func(a *fakeMailObject) bool { return a.id == id })
+			if i < 0 {
+				return refuse("notUpdated", id, "notFound", "")
+			}
+			for key, v := range patch.(map[string]any) {
+				switch key {
+				case "credentials/0/secret":
+					if strings.HasPrefix(v.(string), "password") {
+						return refuse("notUpdated", id, "invalidProperties", "secret")
+					}
+					f.accounts[i].password = v.(string)
+				case "quotas":
+					f.accounts[i].quota = uint64(v.(map[string]any)["maxDiskQuota"].(float64))
+				case "permissions":
+					f.accounts[i].suspended = v.(map[string]any)["@type"] == "Merge"
+				}
+			}
+			updated[id] = nil
+		}
+		return map[string]any{"updated": updated}
+	}
+	destroyed := []string{}
+	for _, raw := range args["destroy"].([]any) {
+		id := raw.(string)
+		if object == "x:Domain" {
+			linked := func(o *fakeMailObject) bool { return o.domain == id }
+			if slices.ContainsFunc(f.accounts, linked) || slices.ContainsFunc(f.keys, linked) {
+				return refuse("notDestroyed", id, "objectIsLinked", "")
+			}
+			delete(f.domains, id)
+		} else {
+			list := f.objects(object)
+			*list = slices.DeleteFunc(*list, func(o *fakeMailObject) bool { return o.id == id })
+		}
+		destroyed = append(destroyed, id)
+	}
+	return map[string]any{"destroyed": destroyed}
+}
+
+// stalwartFixture is the fake on loopback and a client with its files,
+// owned by the test's user.
+func stalwartFixture(t *testing.T) (*stalwartJMAP, *fakeStalwart) {
+	t.Helper()
+	ca := newTestCA(t)
+	_, serverPEM, serverKey := issue(t, &ca, &x509.Certificate{DNSNames: []string{stalwartServerName}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
+	_, clientPEM, clientKey := issue(t, &ca, &x509.Certificate{DNSNames: []string{"broker.sifruno.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+	keyPEM := func(key crypto.Signer) []byte {
+		der, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	}
+	pair, err := tls.X509KeyPair(serverPEM, keyPEM(serverKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients := x509.NewCertPool()
+	clients.AddCert(ca.cert)
+	f := &fakeStalwart{domains: map[string]string{}, newKeys: 2}
+	server := httptest.NewUnstartedServer(f)
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clients}
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+	for name, content := range map[string][]byte{"api.key": []byte(testStalwartKey + "\n"), "ca.pem": ca.pem, "client.pem": clientPEM, "client.key": keyPEM(clientKey)} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &stalwartJMAP{server.Listener.Addr().String(), dir, uint32(os.Getuid())}, f
+}
+
+func TestStalwartClientRefusesBadFilesAndServers(t *testing.T) {
+	ctx := context.Background()
+	for name, spoil := range map[string]func(t *testing.T, p *stalwartJMAP){
+		"no key":                          func(t *testing.T, p *stalwartJMAP) { os.Remove(filepath.Join(p.dir, "api.key")) },
+		"key others can read":             func(t *testing.T, p *stalwartJMAP) { os.Chmod(filepath.Join(p.dir, "api.key"), 0o644) },
+		"certificate key others can read": func(t *testing.T, p *stalwartJMAP) { os.Chmod(filepath.Join(p.dir, "client.key"), 0o640) },
+		"another owner":                   func(t *testing.T, p *stalwartJMAP) { p.owner++ },
+		"a linked key": func(t *testing.T, p *stalwartJMAP) {
+			path := filepath.Join(p.dir, "api.key")
+			os.Rename(path, path+".real")
+			os.Symlink(path+".real", path)
+		},
+		"no client certificate": func(t *testing.T, p *stalwartJMAP) { os.Remove(filepath.Join(p.dir, "client.pem")) },
+		"another CA": func(t *testing.T, p *stalwartJMAP) {
+			os.WriteFile(filepath.Join(p.dir, "ca.pem"), newTestCA(t).pem, 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, f := stalwartFixture(t)
+			spoil(t, p)
+			_, _, err := p.Domain(ctx, "fixture.test")
+			want := ErrUnavailable
+			if name == "no key" {
+				want = ErrEmailOff
+			}
+			if err != want {
+				t.Fatal(err)
+			}
+			if len(f.calls) != 0 {
+				t.Fatal("a request reached the server")
+			}
+		})
+	}
+}
+
+func TestStalwartClientTakesOnlyTheExpectedAnswers(t *testing.T) {
+	ctx := context.Background()
+	p, f := stalwartFixture(t)
+	d := f.addDomain("fixture.test")
+	a := f.add(fakeMailObject{name: "info", kind: "User", domain: d, quota: 50 << 20})
+	answer := func(name string, result any) {
+		f.hook = func(method string, _ map[string]any) (string, any, bool) {
+			if name == "" {
+				name = method
+			}
+			return name, result, true
+		}
+	}
+	read := func() error { _, err := p.Accounts(ctx, d); return err }
+	change := func() error { return p.SetQuota(ctx, a.id, 60<<20) }
+	for label, c := range map[string]struct {
+		name   string
+		result any
+		do     func() error
+	}{
+		"a method error":      {"error", map[string]any{"type": "forbidden", "description": "secret text"}, read},
+		"another method":      {"x:Other/get", map[string]any{}, read},
+		"no list":             {"", map[string]any{}, read},
+		"refused with 200":    {"", map[string]any{"notUpdated": map[string]any{a.id: map[string]any{"type": "forbidden"}}}, change},
+		"refused and updated": {"", map[string]any{"updated": map[string]any{a.id: nil}, "notUpdated": map[string]any{"x": map[string]any{"type": "forbidden"}}}, change},
+		"nothing updated":     {"", map[string]any{}, change},
+		"nothing destroyed":   {"", map[string]any{}, func() error { return p.DestroyAccounts(ctx, []string{a.id}) }},
+		"nothing created":     {"", map[string]any{}, func() error { return p.CreateDomain(ctx, "other.test") }},
+		"too long an answer":  {"", map[string]any{"list": strings.Repeat("x", maxStalwartResponse)}, read},
+	} {
+		answer(c.name, c.result)
+		if err := c.do(); err != ErrUnavailable {
+			t.Errorf("%s: %v", label, err)
+		}
+	}
+	f.hook = nil
+	if err := read(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CreateDomain(ctx, "fixture.test"); err != ErrEmailDomainTaken {
+		t.Fatal(err)
+	}
+	if err := p.CreateMailbox(ctx, d, "info", "Correct-horse-77-staple", 50<<20); err != ErrMailboxTaken {
+		t.Fatal(err)
+	}
+	if err := p.CreateMailbox(ctx, d, "sales", "password1234", 50<<20); err != ErrMailboxPasswordWeak {
+		t.Fatal(err)
+	}
+	if err := p.SetPassword(ctx, a.id, "password1234"); err != ErrMailboxPasswordWeak || !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+// A redirect is not followed: the key and the request go to Stalwart only.
+func TestStalwartClientFollowsNoRedirect(t *testing.T) {
+	p, f := stalwartFixture(t)
+	followed := false
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed = true }))
+	defer target.Close()
+	f.redirect = target.URL
+	if _, _, err := p.Domain(context.Background(), "fixture.test"); err != ErrUnavailable || followed {
+		t.Fatal(err, followed)
+	}
+}
+
+func TestStalwartClientPages(t *testing.T) {
+	p, f := stalwartFixture(t)
+	d := f.addDomain("fixture.test")
+	for n := range 2*stalwartPage + 1 {
+		f.add(fakeMailObject{name: "box" + strconv.Itoa(n), kind: "User", domain: d, quota: 50 << 20})
+	}
+	accounts, err := p.Accounts(context.Background(), d)
+	if err != nil || len(accounts) != 2*stalwartPage+1 {
+		t.Fatal(len(accounts), err)
+	}
+	var ids []string
+	for _, a := range accounts {
+		ids = append(ids, a.ID)
+	}
+	if err := p.SetSuspended(context.Background(), ids, true); err != nil || !f.accounts[2*stalwartPage].suspended {
+		t.Fatal(err)
+	}
+	if err := p.DestroyAccounts(context.Background(), ids); err != nil || len(f.accounts) != 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestEmailRecordsTakeOnlyTheMXAndDKIM(t *testing.T) {
+	host, records, ok := emailRecords(zoneText("fixture.test", 2), "fixture.test")
+	want := []DNSRecordSet{
+		{"@", "MX", 3600, []string{"10 mail.fixture.test"}},
+		{"@", "TXT", 3600, []string{"v=spf1 mx ~all"}},
+		{"_dmarc", "TXT", 3600, []string{"v=DMARC1; p=none"}},
+		{"v1-ed25519-20261225._domainkey", "TXT", 3600, []string{"v=DKIM1; k=ed25519; h=sha256; p=SVavNP9h+nla+QspGbVPdw2d4mgsukDiLq/HMrDGJjI="}},
+		{"v1-rsa-20261225._domainkey", "TXT", 3600, []string{"v=DKIM1; k=rsa; h=sha256; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+/w=="}},
+	}
+	got, _ := json.Marshal(records)
+	expected, _ := json.Marshal(want)
+	if !ok || host != "mail.fixture.test" || string(got) != string(expected) {
+		t.Fatalf("%v %s %s", ok, host, got)
+	}
+	// Lines that are not the MX or a key change nothing, whatever they say.
+	noise := "other.test. IN MX 10 evil.test.\nevil._domainkey.other.test. IN TXT \"v=DKIM1; p=AAAA\"\nsub.fixture.test. IN MX 1 evil.test.\n  fixture.test. IN MX 1 evil.test.\n"
+	if h, r, ok := emailRecords(noise+zoneText("fixture.test", 2), "fixture.test"); !ok || h != host || len(r) != len(want) {
+		t.Fatal(ok, h, r)
+	}
+	mx := "fixture.test. IN MX 10 mail.fixture.test.\n"
+	key := "s._domainkey.fixture.test. IN TXT "
+	for name, zone := range map[string]string{
+		"no MX":                "",
+		"a second mail host":   mx + "fixture.test. IN MX 20 evil.test.\n",
+		"a relative host":      "fixture.test. IN MX 10 mail\n",
+		"a host with spaces":   "fixture.test. IN MX 10 mail.test. ; x.\n",
+		"not DKIM":             mx + key + "\"v=spf1 +all\"\n",
+		"more after the key":   mx + key + "\"v=DKIM1; k=rsa; p=AAAA; <script>\"\n",
+		"unquoted":             mx + key + "v=DKIM1; p=AAAA\n",
+		"an unfinished string": mx + key + "\"v=DKIM1; p=AAAA\n",
+		"an open parenthesis":  mx + key + "(\n \"v=DKIM1; p=AAAA\"\n",
+		"a key twice":          mx + key + "\"v=DKIM1; p=AAAA\"\n" + key + "\"v=DKIM1; p=BBBB\"\n",
+		"a wildcard selector":  mx + "*._domainkey.fixture.test. IN TXT \"v=DKIM1; p=AAAA\"\n",
+		"a bad selector":       mx + "a;b._domainkey.fixture.test. IN TXT \"v=DKIM1; p=AAAA\"\n",
+		"too long":             mx + key + "\"v=DKIM1; p=" + strings.Repeat("A", maxDNSText) + "\"\n",
+		"too many keys": mx + func() (s string) {
+			for n := range maxEmailRecords {
+				s += "k" + strconv.Itoa(n) + "._domainkey.fixture.test. IN TXT \"v=DKIM1; p=AAAA\"\n"
+			}
+			return s
+		}(),
+	} {
+		if _, _, ok := emailRecords(zone, "fixture.test"); ok {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}
+
+func TestStalwartClientReloadsCertificates(t *testing.T) {
+	p, f := stalwartFixture(t)
+	answer := map[string]any{"created": map[string]any{"new": map[string]any{"id": "a"}}}
+	f.hook = func(method string, args map[string]any) (string, any, bool) {
+		value := args["create"].(map[string]any)["new"].(map[string]any)
+		if method != "x:Action/set" || value["@type"] != "ReloadTlsCertificates" || len(value) != 1 {
+			t.Fatal(method, args)
+		}
+		return method, answer, true
+	}
+	if err := p.ReloadCertificates(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	answer = map[string]any{"notCreated": map[string]any{"new": map[string]any{"type": "forbidden"}}}
+	if err := p.ReloadCertificates(context.Background()); err != ErrUnavailable {
+		t.Fatal(err)
+	}
+}

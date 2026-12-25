@@ -199,6 +199,10 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()
+	// Email: Stalwart's management API on loopback, with the installer's
+	// client certificate and key (email_store.go); without --email there is
+	// no key and email answers off.
+	s.mail = newLinuxEmail()
 	// "Always use HTTPS" stops at a certificate's NotAfter: with the web
 	// operation on, the expiry loop renders the config again then
 	// (https_expiry.go). Every journaled change wakes it from here on; it

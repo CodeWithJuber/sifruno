@@ -1,0 +1,716 @@
+package hostaccounts
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+)
+
+// The broker's side of the email operations (email.go). One email change
+// runs at a time (emailMu), outside mu, so its checks hold until Stalwart
+// has made it. The mail domain is always the account's own, and every
+// Stalwart id a change names was read in the same operation from that
+// domain.
+
+const (
+	// emailPanelDomain is the installer's own domain in Stalwart, which holds
+	// the broker's service account. No account's email is ever that domain.
+	emailPanelDomain = "panel.sifruno.internal"
+	// emailTimeout bounds one operation's calls to Stalwart.
+	emailTimeout = 40 * time.Second
+	bytesPerMiB  = 1 << 20
+)
+
+// emailKeyWait is how long enable waits for the domain's DKIM keys, which
+// Stalwart makes shortly after the domain.
+var emailKeyWait, emailKeyPoll = 5 * time.Second, 200 * time.Millisecond
+
+// stalwartDomain is a domain Stalwart has; ZoneFile is its zone text.
+type stalwartDomain struct{ ID, Name, ZoneFile string }
+
+// stalwartAccount is one account of a domain: a mailbox, or something made
+// by hand (a group, a mailbox without a size).
+type stalwartAccount struct {
+	ID, Name, Type        string
+	QuotaBytes, UsedBytes uint64
+	CreatedAt             time.Time
+}
+
+// mailSystem is Stalwart's management API (email_linux.go); tests use a
+// fake. Every call answers ErrEmailOff when the API key file is not there.
+type mailSystem interface {
+	// Domain reads one domain; false when Stalwart has none of that name.
+	Domain(ctx context.Context, name string) (stalwartDomain, bool, error)
+	CreateDomain(ctx context.Context, name string) error
+	DestroyDomain(ctx context.Context, id string) error
+	// Accounts lists every account of the domain, and only of it.
+	Accounts(ctx context.Context, domainID string) ([]stalwartAccount, error)
+	CreateMailbox(ctx context.Context, domainID, name, password string, size uint64) error
+	SetPassword(ctx context.Context, accountID, password string) error
+	SetQuota(ctx context.Context, accountID string, size uint64) error
+	// SetSuspended stops or restores signing in and sending; mail still
+	// arrives.
+	SetSuspended(ctx context.Context, accountIDs []string, suspended bool) error
+	DestroyAccounts(ctx context.Context, ids []string) error
+	// DKIMKeys lists the domain's signing keys, and only its own.
+	DKIMKeys(ctx context.Context, domainID string) ([]string, error)
+	DestroyDKIMKeys(ctx context.Context, ids []string) error
+}
+
+// emailError keeps the errors a caller acts on and makes the rest
+// ErrUnavailable.
+func emailError(err error) error {
+	for _, known := range []error{ErrEmailOff, ErrEmailDomainTaken, ErrMailboxTaken, ErrMailboxPasswordWeak} {
+		if errors.Is(err, known) {
+			return known
+		}
+	}
+	return ErrUnavailable
+}
+
+// ---- Reading ------------------------------------------------------------
+
+// mailDomain reads the account's domain from Stalwart. The installer's own
+// domain is never an account's.
+func (s *store) mailDomain(ctx context.Context, name string) (stalwartDomain, bool, error) {
+	d, found, err := s.mail.Domain(ctx, name)
+	if err != nil || name == emailPanelDomain {
+		return stalwartDomain{}, false, err
+	}
+	return d, found, nil
+}
+
+// mailboxAccounts are the accounts that are mailboxes as this panel makes
+// them, by name: a user with a name of the pattern and a size. Anything
+// else in the domain was made by hand: it is not listed, counted or changed
+// one by one, but suspend reaches every user and disable removes everything.
+func mailboxAccounts(accounts []stalwartAccount) []stalwartAccount {
+	var out []stalwartAccount
+	for _, a := range accounts {
+		if a.Type == "User" && validMailboxName(a.Name) && a.QuotaBytes > 0 {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(a, b stalwartAccount) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// sizeMB is a mailbox's size in MiB, rounded up.
+func sizeMB(size uint64) uint64 {
+	mb := size / bytesPerMiB
+	if size%bytesPerMiB != 0 {
+		mb++
+	}
+	return min(mb, math.MaxUint32)
+}
+
+func mailboxTotalMB(boxes []stalwartAccount) uint64 {
+	var total uint64
+	for _, a := range boxes {
+		total += sizeMB(a.QuotaBytes)
+	}
+	return total
+}
+
+// email reads the account's email. While Stalwart does not answer, an
+// account whose journal says its email is off is answered so (Unanswered),
+// for dnsZone's reasons: a domain is only ever made after its row is
+// journaled (emailJournaled).
+func (s *store) email(ctx context.Context, id string) (EmailDomain, error) {
+	if ctx == nil {
+		return EmailDomain{}, ErrInvalid
+	}
+	if s.mail == nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	r, _, err := s.dnsAccount(ctx, id, 0, false, false)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	out, err := s.readEmail(ctx, r)
+	if err != nil {
+		if events, e := s.emailEvents(id); e == nil && (len(events) == 0 || events[len(events)-1].Action == "disabled") {
+			return EmailDomain{Available: true, Domain: r.Account.Domain, Mailboxes: []Mailbox{}, Records: []DNSRecordSet{}, Recent: events, Unanswered: true}, nil
+		}
+		return EmailDomain{}, err
+	}
+	return out, nil
+}
+
+// readEmail reads the account's domain, mailboxes and journal rows. A
+// hosted domain without an allowance record (only a change made outside the
+// broker leaves one) is shown with no room left: the allowance is what the
+// mailboxes' sizes add up to, and no mailbox is made or enlarged until the
+// allowance is set again.
+func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
+	out := EmailDomain{Domain: r.Account.Domain, Mailboxes: []Mailbox{}, Records: []DNSRecordSet{}}
+	events, err := s.emailEvents(r.Account.ID)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	out.Recent = events
+	d, hosted, err := s.mailDomain(ctx, out.Domain)
+	if errors.Is(err, ErrEmailOff) {
+		return out, nil
+	}
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	out.Available = true
+	if !hosted {
+		return out, nil
+	}
+	accounts, err := s.mail.Accounts(ctx, d.ID)
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	host, records, ok := emailRecords(d.ZoneFile, out.Domain)
+	if !ok {
+		return EmailDomain{}, ErrUnavailable
+	}
+	out.Hosted, out.MailHost, out.Records = true, host, records
+	boxes := mailboxAccounts(accounts)
+	allowance, ok, err := s.emailAllowance(r.Account.ID)
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	if !ok {
+		allowance = uint32(min(max(mailboxTotalMB(boxes), minEmailAllowanceMB), maxEmailAllowanceMB))
+	}
+	out.AllowanceMB = allowance
+	for _, a := range boxes[:min(len(boxes), maxMailboxes)] {
+		out.Mailboxes = append(out.Mailboxes, Mailbox{Name: a.Name, QuotaMB: uint32(sizeMB(a.QuotaBytes)), UsedBytes: a.UsedBytes, CreatedAt: a.CreatedAt})
+	}
+	return out, nil
+}
+
+// ---- The DNS records ------------------------------------------------------
+
+// dkimValue is a DKIM key record's text as Stalwart writes it.
+var dkimValue = regexp.MustCompile(`^v=DKIM1(; (k=(rsa|ed25519)|h=sha256))*; p=[A-Za-z0-9+/]+={0,2}$`)
+
+// emailRecords are the records the domain's DNS needs, and the mail host,
+// from Stalwart's zone text. Only the MX host and the DKIM keys are taken
+// from it; the SPF and DMARC records are the broker's own, and every other
+// line (Stalwart also suggests TLSA, SRV, CNAME, MTA-STS and p=reject) is
+// left out. An MX or DKIM line in another form is not ok.
+func emailRecords(zone, domain string) (string, []DNSRecordSet, bool) {
+	host, keys := "", map[string]string{}
+	lines := strings.Split(zone, "\n")
+	for i := 0; i < len(lines); i++ {
+		name, rest, found := strings.Cut(lines[i], " IN ")
+		if !found || strings.ContainsAny(name, " \t") {
+			continue
+		}
+		typ, data, _ := strings.Cut(rest, " ")
+		switch {
+		case typ == "MX" && name == domain+".":
+			priority, target, _ := strings.Cut(data, " ")
+			target, absolute := strings.CutSuffix(target, ".")
+			if !isDigits(priority) || !absolute || !validDNSHost(target) || host != "" && host != target {
+				return "", nil, false
+			}
+			host = target
+		case typ == "TXT":
+			relative, inZone := dnsRelative(name, domain)
+			selector, isKey := strings.CutSuffix(relative, "._domainkey")
+			if !inZone || !isKey {
+				continue
+			}
+			// A long key is on lines of its own between parentheses.
+			if data == "(" {
+				var quoted []string
+				for i++; i < len(lines) && strings.TrimSpace(lines[i]) != ")"; i++ {
+					quoted = append(quoted, strings.TrimSpace(lines[i]))
+				}
+				if i == len(lines) {
+					return "", nil, false
+				}
+				data = strings.Join(quoted, " ")
+			}
+			text, ok := dnsTXTText(data)
+			_, named := dnsAbsolute(relative, domain)
+			if _, twice := keys[relative]; twice || !ok || !named || strings.Contains(selector, "*") || len(text) > maxDNSText || !dkimValue.MatchString(text) {
+				return "", nil, false
+			}
+			keys[relative] = text
+		}
+	}
+	set := func(name, typ, value string) DNSRecordSet {
+		return DNSRecordSet{Name: name, Type: typ, TTL: dnsDefaultTTL, Values: []string{value}}
+	}
+	records := []DNSRecordSet{
+		set("@", "MX", "10 "+host),
+		set("@", "TXT", "v=spf1 mx ~all"),
+		set("_dmarc", "TXT", "v=DMARC1; p=none"),
+	}
+	names := make([]string, 0, len(keys))
+	for name := range keys {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		records = append(records, set(name, "TXT", keys[name]))
+	}
+	return host, records, host != "" && len(records) <= maxEmailRecords
+}
+
+// ---- Changing -------------------------------------------------------------
+
+// emailWork is the context of one change's calls: a caller that gives up
+// does not stop a change half made.
+func emailWork(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), emailTimeout)
+}
+
+// emailChange starts one change: emailMu held, then the account at the
+// caller's revision, active when the change gives or keeps access. The
+// caller runs done when it returns.
+func (s *store) emailChange(ctx context.Context, id string, revision uint64, active bool, actor string) (r record, items []record, work context.Context, done func(), err error) {
+	if ctx == nil || revision == 0 || !validText(actor, 120) {
+		return record{}, nil, nil, nil, ErrInvalid
+	}
+	if s.mail == nil {
+		return record{}, nil, nil, nil, ErrUnavailable
+	}
+	// emailMu before the account, as in delete: an account deleted while
+	// this waited is not found, so no mail domain outlives its account.
+	s.emailMu.Lock()
+	r, items, err = s.dnsAccount(ctx, id, revision, true, active)
+	if err != nil {
+		s.emailMu.Unlock()
+		return record{}, nil, nil, nil, err
+	}
+	work, cancel := emailWork(ctx)
+	return r, items, work, func() { cancel(); s.emailMu.Unlock() }, nil
+}
+
+// hostedEmail reads the account's domain and its accounts for a change.
+func (s *store) hostedEmail(ctx context.Context, name string) (stalwartDomain, []stalwartAccount, error) {
+	d, hosted, err := s.mailDomain(ctx, name)
+	if err != nil {
+		return stalwartDomain{}, nil, emailError(err)
+	}
+	if !hosted {
+		return stalwartDomain{}, nil, ErrEmailNotHosted
+	}
+	accounts, err := s.mail.Accounts(ctx, d.ID)
+	if err != nil {
+		return stalwartDomain{}, nil, emailError(err)
+	}
+	return d, accounts, nil
+}
+
+// hostedMailbox finds one of the domain's mailboxes by name, with them all.
+func (s *store) hostedMailbox(ctx context.Context, domain, name string) (stalwartAccount, []stalwartAccount, error) {
+	_, accounts, err := s.hostedEmail(ctx, domain)
+	if err != nil {
+		return stalwartAccount{}, nil, err
+	}
+	boxes := mailboxAccounts(accounts)
+	for _, a := range boxes {
+		if a.Name == name {
+			return a, boxes, nil
+		}
+	}
+	return stalwartAccount{}, nil, ErrMailboxNotFound
+}
+
+// enableEmail makes the account's domain a mail domain of this server.
+func (s *store) enableEmail(ctx context.Context, id string, in EnableEmailInput, actor string) (EmailDomain, error) {
+	if !validEmailAllowance(in.AllowanceMB) {
+		return EmailDomain{}, ErrInvalid
+	}
+	r, items, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, true, actor)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	defer done()
+	domain := r.Account.Domain
+	if domain == emailPanelDomain || domainTaken(items, id, domain) {
+		return EmailDomain{}, ErrEmailDomainTaken
+	}
+	_, hosted, err := s.mail.Domain(work, domain)
+	if err != nil {
+		return EmailDomain{}, emailError(err)
+	}
+	if hosted {
+		return EmailDomain{}, ErrEmailDomainTaken
+	}
+	event := EmailEvent{AccountID: id, Domain: domain, Action: "enabled", SizeMB: in.AllowanceMB, Actor: actor}
+	// The allowance is recorded first: a domain Stalwart made has one.
+	if err = s.emailJournaled(event, func() error {
+		if s.putEmailAllowance(id, in.AllowanceMB) != nil {
+			return ErrUnavailable
+		}
+		return s.mail.CreateDomain(work, domain)
+	}); err != nil {
+		return EmailDomain{}, err
+	}
+	// MX, SPF, DMARC and the two keys a new domain gets.
+	for until := time.Now().Add(emailKeyWait); ; time.Sleep(emailKeyPoll) {
+		out, err := s.readEmail(work, r)
+		if err != nil || len(out.Records) >= 5 || time.Now().After(until) {
+			return out, err
+		}
+	}
+}
+
+// setEmailAllowance sets what the account's mailboxes may add up to; it
+// changes nothing in Stalwart.
+func (s *store) setEmailAllowance(ctx context.Context, id string, in EmailAllowanceInput, actor string) (EmailDomain, error) {
+	if !validEmailAllowance(in.AllowanceMB) {
+		return EmailDomain{}, ErrInvalid
+	}
+	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, true, actor)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	defer done()
+	_, accounts, err := s.hostedEmail(work, r.Account.Domain)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	if mailboxTotalMB(mailboxAccounts(accounts)) > uint64(in.AllowanceMB) {
+		return EmailDomain{}, ErrEmailAllowance
+	}
+	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "allowance", SizeMB: in.AllowanceMB, Actor: actor}
+	if err = s.emailJournaled(event, func() error { return s.putEmailAllowance(id, in.AllowanceMB) }); err != nil {
+		return EmailDomain{}, err
+	}
+	return s.readEmail(work, r)
+}
+
+// disableEmail removes the account's mail domain with everything in it. A
+// suspended account's may go too: removing gives nobody anything.
+func (s *store) disableEmail(ctx context.Context, id string, in DisableEmailInput, actor string) (EmailDomain, error) {
+	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, false, actor)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	defer done()
+	domain := r.Account.Domain
+	if in.Domain != domain {
+		return EmailDomain{}, ErrInvalid
+	}
+	d, hosted, err := s.mailDomain(work, domain)
+	if err != nil {
+		return EmailDomain{}, emailError(err)
+	}
+	if !hosted {
+		// A broker stopped after the removal left the record.
+		if s.removeEmailAllowance(id) != nil {
+			return EmailDomain{}, ErrUnavailable
+		}
+		return EmailDomain{}, ErrEmailNotHosted
+	}
+	event := EmailEvent{AccountID: id, Domain: domain, Action: "disabled", Actor: actor}
+	if err = s.emailJournaled(event, func() error { return s.destroyMailDomain(work, d) }); err != nil {
+		return EmailDomain{}, err
+	}
+	if s.removeEmailAllowance(id) != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	return s.readEmail(work, r)
+}
+
+// destroyMailDomain removes the domain's accounts, then its keys, then the
+// domain, which Stalwart refuses to remove with anything left in it. It
+// succeeds only once a read shows the domain gone; a repeat after a failure
+// removes what is left.
+func (s *store) destroyMailDomain(ctx context.Context, d stalwartDomain) error {
+	accounts, err := s.mail.Accounts(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	// Users before the groups they may belong to.
+	slices.SortStableFunc(accounts, func(a, b stalwartAccount) int { return strings.Compare(b.Type, a.Type) })
+	ids := make([]string, 0, len(accounts))
+	for _, a := range accounts {
+		ids = append(ids, a.ID)
+	}
+	if len(ids) > 0 {
+		if err = s.mail.DestroyAccounts(ctx, ids); err != nil {
+			return err
+		}
+	}
+	keys, err := s.mail.DKIMKeys(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		if err = s.mail.DestroyDKIMKeys(ctx, keys); err != nil {
+			return err
+		}
+	}
+	if err = s.mail.DestroyDomain(ctx, d.ID); err != nil {
+		return err
+	}
+	if _, hosted, err := s.mail.Domain(ctx, d.Name); err != nil || hosted {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// createMailbox makes a mailbox within the account's allowance.
+func (s *store) createMailbox(ctx context.Context, id string, in CreateMailboxInput, actor string) (EmailDomain, error) {
+	if !validMailboxName(in.Name) || !validMailboxPassword(in.Password) || !validMailboxQuota(in.QuotaMB) {
+		return EmailDomain{}, ErrInvalid
+	}
+	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, true, actor)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	defer done()
+	d, accounts, err := s.hostedEmail(work, r.Account.Domain)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	if slices.ContainsFunc(accounts, func(a stalwartAccount) bool { return a.Name == in.Name }) {
+		return EmailDomain{}, ErrMailboxTaken
+	}
+	boxes := mailboxAccounts(accounts)
+	if len(boxes) >= maxMailboxes {
+		return EmailDomain{}, ErrMailboxLimit
+	}
+	allowance, ok, err := s.emailAllowance(id)
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	if !ok || mailboxTotalMB(boxes)+uint64(in.QuotaMB) > uint64(allowance) {
+		return EmailDomain{}, ErrEmailAllowance
+	}
+	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_created", Mailbox: in.Name, SizeMB: in.QuotaMB, Actor: actor}
+	if err = s.emailJournaled(event, func() error {
+		return s.mail.CreateMailbox(work, d.ID, in.Name, in.Password, uint64(in.QuotaMB)*bytesPerMiB)
+	}); err != nil {
+		return EmailDomain{}, err
+	}
+	return s.readEmail(work, r)
+}
+
+// setMailboxPassword gives a mailbox a new password.
+func (s *store) setMailboxPassword(ctx context.Context, id string, in MailboxPasswordInput, actor string) (EmailDomain, error) {
+	if !validMailboxName(in.Name) || !validMailboxPassword(in.Password) {
+		return EmailDomain{}, ErrInvalid
+	}
+	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, true, actor)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	defer done()
+	box, _, err := s.hostedMailbox(work, r.Account.Domain, in.Name)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_password", Mailbox: in.Name, Actor: actor}
+	if err = s.emailJournaled(event, func() error { return s.mail.SetPassword(work, box.ID, in.Password) }); err != nil {
+		return EmailDomain{}, err
+	}
+	return s.readEmail(work, r)
+}
+
+// setMailboxQuota changes a mailbox's size. Making one smaller is allowed
+// even while the sizes add up to more than the allowance.
+func (s *store) setMailboxQuota(ctx context.Context, id string, in MailboxQuotaInput, actor string) (EmailDomain, error) {
+	if !validMailboxName(in.Name) || !validMailboxQuota(in.QuotaMB) {
+		return EmailDomain{}, ErrInvalid
+	}
+	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, true, actor)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	defer done()
+	box, boxes, err := s.hostedMailbox(work, r.Account.Domain, in.Name)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	allowance, ok, err := s.emailAllowance(id)
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	now, next := sizeMB(box.QuotaBytes), uint64(in.QuotaMB)
+	if next > now && (!ok || mailboxTotalMB(boxes)-now+next > uint64(allowance)) {
+		return EmailDomain{}, ErrEmailAllowance
+	}
+	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_quota", Mailbox: in.Name, SizeMB: in.QuotaMB, Actor: actor}
+	if err = s.emailJournaled(event, func() error { return s.mail.SetQuota(work, box.ID, next*bytesPerMiB) }); err != nil {
+		return EmailDomain{}, err
+	}
+	return s.readEmail(work, r)
+}
+
+// deleteMailbox removes a mailbox and its mail. A suspended account's may
+// go too.
+func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxInput, actor string) (EmailDomain, error) {
+	if !validMailboxName(in.Name) {
+		return EmailDomain{}, ErrInvalid
+	}
+	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, false, actor)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	defer done()
+	box, _, err := s.hostedMailbox(work, r.Account.Domain, in.Name)
+	if err != nil {
+		return EmailDomain{}, err
+	}
+	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_deleted", Mailbox: in.Name, Actor: actor}
+	if err = s.emailJournaled(event, func() error { return s.mail.DestroyAccounts(work, []string{box.ID}) }); err != nil {
+		return EmailDomain{}, err
+	}
+	return s.readEmail(work, r)
+}
+
+// emailJournaled journals a change, then makes it: a change that cannot be
+// journaled is not made. One Stalwart did not confirm is followed by a
+// "failed" row; Stalwart may still have made it when the answer was lost.
+// No row holds a password.
+func (s *store) emailJournaled(e EmailEvent, change func() error) error {
+	if s.appendEmailEvent(e) != nil {
+		return ErrUnavailable
+	}
+	err := change()
+	if err == nil {
+		return nil
+	}
+	failed := EmailEvent{AccountID: e.AccountID, Domain: e.Domain, Action: "failed", Mailbox: e.Mailbox, Actor: e.Actor}
+	if s.appendEmailEvent(failed) != nil {
+		return ErrUnavailable
+	}
+	return emailError(err)
+}
+
+// ---- The journal and the allowance ---------------------------------------
+
+// emailBucket keys rows as dnsBucket does, and each account keeps its own
+// newest maxEmailEvents. emailAllowanceBucket keys each hosted account's
+// allowance in MiB, 4 bytes big-endian, by account id.
+var (
+	emailBucket          = []byte("hostbroker-email-v1")
+	emailAllowanceBucket = []byte("hostbroker-email-allowance-v1")
+)
+
+// emailEvents is the account's newest recentEmailEvents journal rows,
+// oldest first. A row that does not read back as one the broker wrote is
+// ErrUnavailable.
+func (s *store) emailEvents(accountID string) ([]EmailEvent, error) {
+	out := []EmailEvent{}
+	prefix := []byte(accountID + "/")
+	err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(emailBucket)
+		if b == nil {
+			return nil
+		}
+		c := b.Cursor()
+		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
+			var e EmailEvent
+			d := json.NewDecoder(bytes.NewReader(v))
+			d.DisallowUnknownFields()
+			if len(out) >= maxEmailEvents+1 || d.Decode(&e) != nil || !e.valid() || e.AccountID != accountID || !bytes.Equal(k, dnsEventKey(accountID, e.Sequence)) {
+				return ErrUnavailable
+			}
+			out = append(out, e)
+		}
+		return nil
+	})
+	if len(out) > recentEmailEvents {
+		out = out[len(out)-recentEmailEvents:]
+	}
+	return out, err
+}
+
+// appendEmailEvent journals one row after the account's newest, and drops
+// its oldest rows past maxEmailEvents, in one transaction.
+func (s *store) appendEmailEvent(e EmailEvent) error {
+	e.RecordedAt = time.Now().UTC()
+	prefix := []byte(e.AccountID + "/")
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists(emailBucket)
+		if err != nil {
+			return err
+		}
+		var keys [][]byte
+		c := b.Cursor()
+		for k, _ := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = c.Next() {
+			if len(k) != len(prefix)+8 {
+				return ErrUnavailable
+			}
+			keys = append(keys, slices.Clone(k))
+		}
+		e.Sequence = 1
+		if len(keys) > 0 {
+			e.Sequence = binary.BigEndian.Uint64(keys[len(keys)-1][len(prefix):]) + 1
+		}
+		if !e.valid() {
+			return ErrInvalid
+		}
+		raw, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		key := dnsEventKey(e.AccountID, e.Sequence)
+		if err = b.Put(key, raw); err != nil {
+			return err
+		}
+		keys = append(keys, key)
+		for len(keys) > maxEmailEvents {
+			if b.Delete(keys[0]) != nil {
+				return ErrUnavailable
+			}
+			keys = keys[1:]
+		}
+		return nil
+	})
+}
+
+// emailAllowance is the account's recorded allowance; false when none is.
+func (s *store) emailAllowance(accountID string) (uint32, bool, error) {
+	var mb uint32
+	var found bool
+	err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(emailAllowanceBucket)
+		if b == nil {
+			return nil
+		}
+		v := b.Get([]byte(accountID))
+		if v == nil {
+			return nil
+		}
+		if len(v) != 4 || !validEmailAllowance(binary.BigEndian.Uint32(v)) {
+			return ErrUnavailable
+		}
+		mb, found = binary.BigEndian.Uint32(v), true
+		return nil
+	})
+	return mb, found, err
+}
+
+func (s *store) putEmailAllowance(accountID string, mb uint32) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists(emailAllowanceBucket)
+		if err != nil {
+			return err
+		}
+		return b.Put([]byte(accountID), binary.BigEndian.AppendUint32(nil, mb))
+	})
+}
+
+func (s *store) removeEmailAllowance(accountID string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(emailAllowanceBucket)
+		if b == nil {
+			return nil
+		}
+		return b.Delete([]byte(accountID))
+	})
+}

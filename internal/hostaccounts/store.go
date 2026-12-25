@@ -292,6 +292,12 @@ type store struct {
 	// mailTLS is the mail host's certificate (mail_certificate.go; nil system:
 	// off).
 	mailTLS mailTLSState
+	// mail is Stalwart's management API (email_store.go; nil: off; the
+	// broker always sets it). emailMu lets one email change run at a time,
+	// outside mu. A delete holds dnsMu, then emailMu, then mu; nothing
+	// takes them in another order.
+	mail    mailSystem
+	emailMu sync.Mutex
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool

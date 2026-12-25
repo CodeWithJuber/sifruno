@@ -43,6 +43,7 @@ type stalwartAccount struct {
 	ID, Name, Type        string
 	QuotaBytes, UsedBytes uint64
 	CreatedAt             time.Time
+	Suspended             bool
 }
 
 // mailSystem is Stalwart's management API (email_linux.go); tests use a
@@ -608,45 +609,62 @@ func (s *store) emailGone(ctx context.Context, id string) error {
 // suspended account may not sign in or send (mail still arrives), and those
 // of an active one may again. It runs after mu is released, under emailMu,
 // and applies the account's state as it is then, so no email change and no
-// other state change crosses it. ErrUnavailable means the mailboxes may not
-// match the account: the same suspend or resume again repeats this step. An
-// account that never had email does not depend on Stalwart being up.
+// other state change crosses it. ErrUnavailable means the mailboxes do not
+// match the account yet: the same suspend or resume again repeats this
+// step, and the follower does without being asked. An account that never
+// had email does not depend on Stalwart being up.
 func (s *store) emailFollowsState(ctx context.Context, id, actor string) error {
 	if s.mail == nil {
 		return nil
 	}
 	s.emailMu.Lock()
 	defer s.emailMu.Unlock()
+	domain, err := s.mailboxesFollow(ctx, id)
+	if err == nil {
+		return nil
+	}
+	if domain != "" {
+		// The journal says why the mailboxes and the account may differ.
+		s.appendEmailEvent(EmailEvent{AccountID: id, Domain: domain, Action: "failed", Actor: actor})
+	}
+	if s.emailWake != nil {
+		s.emailWake()
+	}
+	return ErrUnavailable
+}
+
+// mailboxesFollow gives the account's mailboxes the account's state, with
+// emailMu held; the domain is the account's, once it was read.
+func (s *store) mailboxesFollow(ctx context.Context, id string) (string, error) {
 	r, _, err := s.dnsAccount(ctx, id, 0, false, false)
+	if errors.Is(err, ErrNotFound) {
+		return "", nil // deleted since, and its mail before it
+	}
 	if err != nil {
-		return ErrUnavailable
+		return "", ErrUnavailable
 	}
 	suspended := r.Account.State == "suspended"
 	if !suspended && r.Account.State != "active" {
-		return nil
+		return "", nil
 	}
 	events, err := s.emailEvents(id)
 	if err != nil {
-		return ErrUnavailable
+		return "", ErrUnavailable
 	}
 	work, cancel := emailWork(ctx)
 	defer cancel()
 	d, hosted, err := s.mailDomain(work, r.Account.Domain)
 	switch {
 	case errors.Is(err, ErrEmailOff), err != nil && len(events) == 0, err == nil && !hosted:
-		return nil
+		return "", nil
 	case err == nil:
 		err = s.suspendMailboxes(work, d.ID, suspended)
 	}
-	if err == nil {
-		return nil
-	}
-	// The journal says why the mailboxes and the account may differ.
-	s.appendEmailEvent(EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "failed", Actor: actor})
-	return ErrUnavailable
+	return r.Account.Domain, err
 }
 
-// suspendMailboxes sets every user of the domain, listed or not.
+// suspendMailboxes sets every user of the domain, listed or not, that is
+// not so already.
 func (s *store) suspendMailboxes(ctx context.Context, domainID string, suspended bool) error {
 	accounts, err := s.mail.Accounts(ctx, domainID)
 	if err != nil {
@@ -654,11 +672,82 @@ func (s *store) suspendMailboxes(ctx context.Context, domainID string, suspended
 	}
 	var users []string
 	for _, a := range accounts {
-		if a.Type == "User" {
+		if a.Type == "User" && a.Suspended != suspended {
 			users = append(users, a.ID)
 		}
 	}
 	return s.mail.SetSuspended(ctx, users, suspended)
+}
+
+// emailFollower puts right the mailboxes a suspend or resume did not reach
+// because Stalwart, or the broker itself, had stopped: without it, a website
+// suspended for sending spam could go on sending. It looks at every account
+// with email when the broker starts, after each step that failed, and every
+// retry while one is left.
+type emailFollower struct {
+	retry  time.Duration
+	wakeup chan struct{}
+	failed bool // said in the log, until it is put right
+}
+
+func newEmailFollower() *emailFollower {
+	return &emailFollower{retry: time.Minute, wakeup: make(chan struct{}, 1)}
+}
+
+// wake asks the follower to look again soon; it never waits.
+func (f *emailFollower) wake() {
+	select {
+	case f.wakeup <- struct{}{}:
+	default:
+	}
+}
+
+// run looks until ctx ends: now, and a retry after each look or step that
+// did not put everything right.
+func (f *emailFollower) run(ctx context.Context, s *store) {
+	for {
+		if f.follow(ctx, s) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-f.wakeup:
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(f.retry):
+		}
+	}
+}
+
+// follow goes over the accounts once, and says whether all of their
+// mailboxes match them. It stops at the first that does not: the next is
+// asked of the same Stalwart.
+func (f *emailFollower) follow(ctx context.Context, s *store) bool {
+	s.mu.Lock()
+	items, err := s.records()
+	s.mu.Unlock()
+	id := "-"
+	for i := 0; err == nil && i < len(items) && ctx.Err() == nil; i++ {
+		id = items[i].Account.ID
+		var events []EmailEvent
+		if events, err = s.emailEvents(id); err != nil || len(events) == 0 {
+			continue
+		}
+		s.emailMu.Lock()
+		_, err = s.mailboxesFollow(ctx, id)
+		s.emailMu.Unlock()
+	}
+	switch {
+	case ctx.Err() != nil:
+	case err != nil && !f.failed:
+		logFailure("email", id, "suspend or resume the mailboxes with their account (tried again every minute)", err)
+	case err == nil && f.failed:
+		logFailure("email", "-", "the mailboxes match their accounts again", nil)
+	}
+	f.failed = err != nil
+	return err == nil
 }
 
 // ---- Journaled changes ------------------------------------------------------

@@ -298,6 +298,9 @@ type store struct {
 	// takes them in another order.
 	mail    mailSystem
 	emailMu sync.Mutex
+	// emailWake asks the follower to put mailboxes right (emailFollower;
+	// nil: none runs).
+	emailWake func()
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool

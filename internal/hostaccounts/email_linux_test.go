@@ -230,7 +230,11 @@ func (f *fakeStalwart) get(object string, ids []string) []map[string]any {
 				if o.quota > 0 {
 					quotas["maxDiskQuota"] = o.quota
 				}
-				list = append(list, map[string]any{"id": id, "@type": o.kind, "name": o.name, "domainId": o.domain, "quotas": quotas, "usedDiskQuota": o.used, "createdAt": "2026-12-25T20:00:00Z"})
+				permissions := map[string]any{"@type": "Inherit"}
+				if o.suspended {
+					permissions = map[string]any{"@type": "Merge", "enabledPermissions": map[string]any{}, "disabledPermissions": map[string]any{"authenticate": true, "emailSend": true}}
+				}
+				list = append(list, map[string]any{"id": id, "@type": o.kind, "name": o.name, "domainId": o.domain, "quotas": quotas, "usedDiskQuota": o.used, "createdAt": "2026-12-25T20:00:00Z", "permissions": permissions})
 			}
 		}
 	}

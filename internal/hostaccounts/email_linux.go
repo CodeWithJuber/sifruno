@@ -41,7 +41,7 @@ var stalwartID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 
 // newLinuxEmail is Stalwart's management API on this server, with root's
 // files.
-func newLinuxEmail() mailSystem { return &stalwartJMAP{stalwartAddress, stalwartDir, 0} }
+func newLinuxEmail() *stalwartJMAP { return &stalwartJMAP{stalwartAddress, stalwartDir, 0} }
 
 // stalwartJMAP talks JMAP to Stalwart. The server is known by its
 // certificate, signed by the CA in dir alone, so whoever else listens on
@@ -264,6 +264,15 @@ type jmapObject struct {
 	} `json:"quotas"`
 	UsedDiskQuota uint64    `json:"usedDiskQuota"`
 	CreatedAt     time.Time `json:"createdAt"`
+	Permissions   struct {
+		Type     string          `json:"@type"`
+		Disabled map[string]bool `json:"disabledPermissions"`
+	} `json:"permissions"`
+}
+
+// suspended is what SetSuspended leaves: neither signing in nor sending.
+func (o jmapObject) suspended() bool {
+	return o.Permissions.Type == "Merge" && o.Permissions.Disabled["authenticate"] && o.Permissions.Disabled["emailSend"]
 }
 
 // query reads one page of the objects filter matches, in one request: their
@@ -357,7 +366,7 @@ func (p *stalwartJMAP) DestroyDomain(ctx context.Context, id string) error {
 }
 
 func (p *stalwartJMAP) Accounts(ctx context.Context, domainID string) ([]stalwartAccount, error) {
-	list, err := p.inDomain(ctx, "x:Account", domainID, []string{"@type", "name", "domainId", "quotas", "usedDiskQuota", "createdAt"})
+	list, err := p.inDomain(ctx, "x:Account", domainID, []string{"@type", "name", "domainId", "quotas", "usedDiskQuota", "createdAt", "permissions"})
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +375,7 @@ func (p *stalwartJMAP) Accounts(ctx context.Context, domainID string) ([]stalwar
 		if o.Type != "User" && o.Type != "Group" {
 			return nil, ErrUnavailable
 		}
-		out = append(out, stalwartAccount{ID: o.ID, Name: o.Name, Type: o.Type, QuotaBytes: o.Quotas.MaxDiskQuota, UsedBytes: o.UsedDiskQuota, CreatedAt: o.CreatedAt})
+		out = append(out, stalwartAccount{ID: o.ID, Name: o.Name, Type: o.Type, QuotaBytes: o.Quotas.MaxDiskQuota, UsedBytes: o.UsedDiskQuota, CreatedAt: o.CreatedAt, Suspended: o.suspended()})
 	}
 	return out, nil
 }

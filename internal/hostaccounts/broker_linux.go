@@ -202,7 +202,15 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// Email: Stalwart's management API on loopback, with the installer's
 	// client certificate and key (email_store.go); without --email there is
 	// no key and email answers off.
-	s.mail = newLinuxEmail()
+	stalwart := newLinuxEmail()
+	s.mail = stalwart
+	// The mail host's certificate is a file Stalwart reads again when told.
+	s.mailTLS.system = linuxMailTLS{dir: mailTLSDir, gid: stalwartGID, reload: stalwart.ReloadCertificates}
+	// Mailboxes a suspend or resume did not reach follow their account now,
+	// and after each step that failed.
+	follower := newEmailFollower()
+	s.emailWake = follower.wake
+	go follower.run(ctx, s)
 	// "Always use HTTPS" stops at a certificate's NotAfter: with the web
 	// operation on, the expiry loop renders the config again then
 	// (https_expiry.go). Every journaled change wakes it from here on; it

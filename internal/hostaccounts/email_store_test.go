@@ -584,3 +584,69 @@ func TestEmailSuspendOfAnAccountThatNeverHadIt(t *testing.T) {
 		t.Fatal("a row for an account without email")
 	}
 }
+
+// A website suspended while Stalwart is stopped may not go on sending once
+// it is back, also when the broker stopped before its mailboxes followed.
+func TestEmailFollowerPutsMailboxesRight(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := emailTestStore(t)
+	enableEmailFixture(t, s, a, 200)
+	createBox(t, s, a, "info", 50)
+	log := captureRecoveryLog(t)
+	follower := newEmailFollower()
+	s.emailWake = follower.wake
+	if !follower.follow(ctx, s) {
+		t.Fatal("nothing to put right was not right")
+	}
+	f.down = true
+	if _, err := s.setState(ctx, a.ID, StateInput{"suspended", a.Revision, "Synthetic"}, "test operator"); err != ErrUnavailable {
+		t.Fatal(err)
+	}
+	select {
+	case <-follower.wakeup:
+	default:
+		t.Fatal("the follower was not asked to look")
+	}
+	rows := len(emailActionsOf(t, s, a.ID))
+	for range 3 {
+		if follower.follow(ctx, s) || f.named("info").suspended {
+			t.Fatal("done with Stalwart stopped")
+		}
+	}
+	if got := strings.Count(log.String(), "tried again every minute"); got != 1 || len(emailActionsOf(t, s, a.ID)) != rows {
+		t.Fatalf("%d log lines, %d rows after %d: %s", got, len(emailActionsOf(t, s, a.ID)), rows, log.String())
+	}
+	f.down = false
+	if !follower.follow(ctx, s) || !f.named("info").suspended || !strings.Contains(log.String(), "match their accounts again") {
+		t.Fatal("not put right: ", log.String())
+	}
+	// What is right already is only read.
+	f.calls = nil
+	if !follower.follow(ctx, s) || slices.Contains(f.calls, "x:Account/set") {
+		t.Fatal(f.calls)
+	}
+	// A broker started again finds an active account's locked mailbox.
+	accounts, err := s.list(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.setAccountState(ctx, a.ID, StateInput{"active", accounts[0].Revision, "Synthetic"}, "test operator"); err != nil || !f.named("info").suspended {
+		t.Fatal(err)
+	}
+	running, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); newEmailFollower().run(running, s) }()
+	for until := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		f.mu.Lock()
+		locked := f.named("info").suspended
+		f.mu.Unlock()
+		if !locked {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("the mailbox stayed locked")
+		}
+	}
+	stop()
+	<-done
+}

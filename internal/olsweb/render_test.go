@@ -448,3 +448,43 @@ func TestDenyRules(t *testing.T) {
 		}
 	}
 }
+
+// TestListenerTLS: a site without a certificate that asks for the
+// listener's is mapped on the secure listener with every domain, gets no
+// vhssl and no redirect, and brings the listener into the config by itself.
+func TestListenerTLS(t *testing.T) {
+	s := baseServer()
+	for i := range s.Sites {
+		s.Sites[i].TLS = TLS{}
+	}
+	s.Sites[0].ListenerTLS = true
+	files, err := Render(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := string(files[ServerConfigPath])
+	start := strings.Index(server, "listener sifruno-https {")
+	if start < 0 {
+		t.Fatalf("no secure listener:\n%s", server)
+	}
+	https := server[start:]
+	if strings.Count(https, "map ") != 1 || !strings.Contains(https, "map                     sifruno-blog example.com, www.example.com\n") || !strings.Contains(https, "certFile                "+TLSRoot+"/listener-fullchain.pem\n") {
+		t.Errorf("secure listener:\n%s", https)
+	}
+	vhost := string(files[VhostConfigPath("blog")])
+	if strings.Contains(vhost, "vhssl") || strings.Contains(vhost, "HTTPS") {
+		t.Errorf("a site with the listener's certificate got its own or a redirect:\n%s", vhost)
+	}
+
+	for name, change := range map[string]func(*Site){
+		"with its own certificate": func(v *Site) { v.TLS = TLS{CertFile: TLSRoot + "/blog/cert.pem", KeyFile: TLSRoot + "/blog/key.pem"} },
+		"with a redirect to https": func(v *Site) { v.AlwaysHTTPS = true },
+	} {
+		bad := baseServer()
+		bad.Sites[0].TLS, bad.Sites[0].ListenerTLS = TLS{}, true
+		change(&bad.Sites[0])
+		if _, err := Render(bad); err == nil {
+			t.Errorf("%s: rendered", name)
+		}
+	}
+}

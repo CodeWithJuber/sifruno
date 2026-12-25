@@ -103,10 +103,11 @@ type Server struct {
 }
 
 // Listener is one Sifruno-owned listener. Plain listeners map every site; a
-// secure listener maps only the sites that have their own certificate, so no
-// site is served under another name's certificate. A secure listener is
-// rendered only while at least one site has a certificate: with none it
-// would serve no site.
+// secure listener maps the sites that have their own certificate, and those
+// that ask for the listener's own self-signed one (Site.ListenerTLS), so no
+// site is served under another site's certificate. A secure listener is
+// rendered only while at least one site is mapped on it: with none it would
+// serve no site.
 type Listener struct {
 	Name string `json:"name"`
 	// Address is "*" for all interfaces or a literal IPv4/IPv6 address.
@@ -133,6 +134,13 @@ type Site struct {
 	Limits     Limits    `json:"limits"`
 	Isolation  Isolation `json:"isolation"`
 	TLS        TLS       `json:"tls"`
+	// ListenerTLS maps all of the site's domains on the secure listeners
+	// without a certificate of its own, so OpenLiteSpeed answers https for
+	// them with the listener's self-signed certificate, which browsers warn
+	// about. It is for a site that has no certificate yet and must answer
+	// https all the same (a moved site before its DNS changes). Only for a
+	// site with an empty TLS.
+	ListenerTLS bool `json:"listener_tls,omitempty"`
 	// Redirects are rendered as the vhost's own rewrite rules, after the
 	// deny rules, for an active site only: a suspended site refuses every
 	// request and redirects none.

@@ -172,6 +172,10 @@ func checkCovered(field string, in Site) error {
 	return nil
 }
 
+// secured reports whether the secure listeners map the site: it has its own
+// certificate, or it asks for the listener's (ListenerTLS).
+func secured(v site) bool { return v.TLS.CertFile != "" || v.ListenerTLS }
+
 // securedDomains are the domains the secure listener maps for a site with a
 // certificate: those it covers, in the order of the site's domains.
 func securedDomains(v site) []string {

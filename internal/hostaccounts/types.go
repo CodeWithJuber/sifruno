@@ -69,6 +69,12 @@ type Account struct {
 	// is none. It always equals the record's TLS, so the account list shows
 	// it and the journal's before and after rows record it.
 	Certificate CertificateState `json:"certificate,omitzero"`
+	// TemporaryHTTPS says the live site has no certificate and answers
+	// https with the server's own self-signed one, which browsers warn
+	// about (temporary_https.go). Like Web, only the account list fills it
+	// in, from the record; the stored account and the journal's rows never
+	// carry it.
+	TemporaryHTTPS bool `json:"temporary_https,omitempty"`
 	// Limits are the account's process, memory, CPU and disk limits; the stored
 	// account and the journal's rows carry them, so every plan change that
 	// sets them is recorded. An account made before limits were recorded has

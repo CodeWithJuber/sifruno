@@ -65,6 +65,13 @@ type record struct {
 	// installs; its files were staged before the intent was journaled.
 	TLS     CertificateState `json:"tls"`
 	TLSNext CertificateState `json:"tls_next"`
+	// TemporaryHTTPS marks the site as one to answer on https with the
+	// server's own self-signed certificate while TLS is empty
+	// (temporary_https.go). It is not a certificate: nothing that reads TLS
+	// or Account.Certificate sees one. It is set only after the config with
+	// it passed its test, and is left out when false, so a broker from
+	// before it reads the record the same and serves the site on http.
+	TemporaryHTTPS bool `json:"temporary_https,omitempty"`
 	// LimitsNext is what an unfinished plan operation applies (empty: the
 	// limits stay), durable before the slice drop-in changes.
 	LimitsNext AccountLimits `json:"limits_next,omitzero"`
@@ -497,7 +504,7 @@ func (s *store) records() ([]record, error) {
 			if !canonicalSSHKeys(r.SSHKeys) || (r.SSHKeysNext != "" && (r.Pending == nil || r.Pending.Action != "ssh_keys")) {
 				return ErrRecovery
 			}
-			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged {
+			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged || r.Account.TemporaryHTTPS {
 				return ErrRecovery
 			}
 			if (r.TLS.installed() && !validCertificateState(r.TLS)) || (!r.TLS.installed() && r.TLS != CertificateState{}) || r.Account.Certificate != r.TLS || (r.TLSNext != CertificateState{} && (r.Pending == nil || r.Pending.Action != "certificate")) {
@@ -1409,6 +1416,7 @@ func (s *store) list(ctx context.Context) ([]Account, error) {
 		a.Web = r.Web
 		a.Limits = limitsOf(r.Account)
 		a.SiteDomains = siteDomainsSummary(r)
+		a.TemporaryHTTPS = r.TemporaryHTTPS && !r.TLS.installed()
 		a.SiteFolderChanged = r.Pending == nil && s.native.VerifySiteFiles(r) != nil
 		out = append(out, a)
 	}

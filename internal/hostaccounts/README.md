@@ -1289,6 +1289,32 @@ Limits for now:
   `/var/lib/sifruno-acme` must exist before any site's config is tested; the
   installer makes it, owned by the panel user, 0755.
 
+### Temporary https
+
+A moved site with no certificate answers only on http until its domain
+points here, so at the moment of the switch visitors who use https, and a
+proxy that connects to this server over https (Cloudflare in "Full" mode),
+reach nothing. `SetTemporaryHTTPS` maps such a site on the HTTPS listener
+without a certificate of its own, so OpenLiteSpeed answers it with the
+listener's self-signed certificate (above). Browsers warn about it, and one
+that was told to use HSTS for the domain still refuses until the real
+certificate is installed; Cloudflare's "Full (strict)" refuses it too.
+
+The input is exactly `expected_revision` and `reason`: the names mapped are
+the site's domain and aliases from the broker's own record at each render.
+It is refused (409) unless the site is active and live with no certificate.
+No certificate or key is made, `certificate` stays empty, so the panel,
+alerts and renewals treat the site as having none, and no http request is
+redirected. The record's `temporary_https` is set only after the config
+passed its test; the account and its revision do not change, so the journal
+has no row. The account list shows `temporary_https` while there is no
+certificate. The first certificate installed takes over in the same render;
+suspend, resume, alias changes, delete and the start render the site from
+the record like any other. A broker from before it ignores the field and
+serves the site on http.
+
+This has not run on a server yet.
+
 ## WordPress
 
 `InstallWordPress` (`POST /v1/accounts/{id}/wordpress`) installs WordPress
@@ -2075,6 +2101,8 @@ root step. The design, with the owner's choices recorded from Jev on
   words in `detail`, and changes nothing; the move goes on. The key is in
   no record, journal row, answer or error: only in the staged pair and the
   site's live files, as an issued certificate's.
+- `POST /v1/accounts/{id}/temporary-https` (`expected_revision`, `reason`)
+  is for a moved site left without a certificate (Temporary https, below).
 - `POST /v1/migrations/{id}/finish` (`reason`) removes the key's line from
   the source (`sed` on whole lines `restrict ssh-ed25519 <blob>
   sifruno-migration-<id>`), proves it in the same sign-in (`grep -c -F`
@@ -2112,8 +2140,8 @@ root step. The design, with the owner's choices recorded from Jev on
   backup leftover list.
 
 Not in v1: IPv6 source addresses, a certificate the old server's
-authority does not vouch for (the copy then runs over http until DNS
-points here), parked and addon domains (listed, not added), the Compat
+authority does not vouch for (the copy then has temporary https until a
+certificate for it is issued), parked and addon domains (listed, not added), the Compat
 tier, and a panel page to change a converted password folder's users.
 
 Known gaps, found in review and not fixed in v1:

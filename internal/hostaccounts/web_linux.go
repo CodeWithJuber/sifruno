@@ -610,9 +610,9 @@ func (n *linuxSystem) configDirSafe(uid, gid int, mode os.FileMode) bool {
 
 // writeSites renders the site list and installs it below the OpenLiteSpeed
 // root as part of t: changed files are replaced atomically and broker vhosts
-// no longer listed lose their config file. When a site has a certificate it
-// first makes sure the HTTPS listener's own certificate exists. It returns
-// the vhosts whose config bytes changed, so the test can tell this change's
+// no longer listed lose their config file. When the list renders the HTTPS
+// listener it first makes sure that listener's own certificate exists. It
+// returns the vhosts whose config bytes changed, so the test can tell this change's
 // problems from a tenant's. On an error the caller restores t.
 func (n *linuxSystem) writeSites(t *configTxn, sites []olsweb.Site) (map[string]bool, error) {
 	server := webServer(sites)

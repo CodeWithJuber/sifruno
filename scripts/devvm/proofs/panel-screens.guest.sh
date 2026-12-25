@@ -44,7 +44,9 @@ start_broker() {
   [ -S "$SOCKET" ] || fail "the broker runs"
 }
 start_panel() { # start_panel DIR PORT
-  runuser -u sifpanel -- sh -c "cd $1 && nohup ./sifruno --listen 127.0.0.1:$2 --sites-listen '' --state $PANEL_STATE --ui ./dist \
+  # "cd && nohup &" would leave a shell that holds this script's output open,
+  # and ssh waits for that.
+  runuser -u sifpanel -- sh -c "cd $1 || exit 1; nohup ./sifruno --listen 127.0.0.1:$2 --sites-listen '' --state $PANEL_STATE --ui ./dist \
     --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf \
     --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 >> panel.log 2>&1 &"
   for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$2/" && return 0; sleep 2; done

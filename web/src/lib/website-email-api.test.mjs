@@ -20,7 +20,7 @@ const on = {
   $schema: "http://127.0.0.1/schemas/WebsiteEmail.json",
   account_id: id, revision: 7, live: true, available: true, domain: "example.com", hosted: true, mail_host: "mail.host.test", allowance_mb: 2048,
   mailboxes: [{ name: "info", quota_mb: 1024, used_bytes: 5, created_at: "2026-12-25T10:00:00Z" }],
-  forwarders: [{ name: "sales", to: ["info@example.com", "o'neil+shop@example.net"] }], catch_all: "info@example.com",
+  forwarders: [{ name: "sales", to: ["info@example.com", "o'neil+shop@example.net"] }], catch_all: "info@example.com", version: "0a".repeat(16),
   records: [
     { name: "@", type: "MX", value: "10 mail.host.test", state: "different", current: ["10 other.test"], after: ["10 mail.host.test"] },
     { name: "@", type: "TXT", value: "v=spf1 mx -all", state: "ok" },
@@ -46,18 +46,25 @@ test("the answer is read strictly", () => {
   assert.equal(got.mailboxes[0].name, "info");
   assert.deepEqual(got.records[1].after, []);
   assert.deepEqual(got.written, []);
-  assert.deepEqual(got.forwarders, on.forwarders);
+  assert.deepEqual(got.forwarders, [{ ...on.forwarders[0], lost: [] }]);
+  assert.deepEqual([got.missing, got.version], [[], on.version]);
   assert.equal(got.catch_all, "info@example.com");
   assert.equal(got.forwarders_off, false);
   // A server set up before forwarders has none, and says so.
   assert.equal(api.parseWebsiteEmail({ ...on, forwarders: [], catch_all: undefined, forwarders_off: true }).forwarders_off, true);
-  const off = { ...on, available: false, hosted: false, mail_host: undefined, allowance_mb: undefined, mailboxes: [], forwarders: [], catch_all: undefined, records: [], dns: { state: "elsewhere" }, recent: [] };
+  const dead = api.parseWebsiteEmail({ ...on, forwarders: [{ ...on.forwarders[0], lost: ["info@example.com"] }], missing: ["shop@example.com"] });
+  assert.deepEqual([dead.forwarders[0].lost, dead.missing], [["info@example.com"], ["shop@example.com"]]);
+  const off = { ...on, version: undefined, available: false, hosted: false, mail_host: undefined, allowance_mb: undefined, mailboxes: [], forwarders: [], catch_all: undefined, records: [], dns: { state: "elsewhere" }, recent: [] };
   assert.equal(api.parseWebsiteEmail(off).available, false);
+  // Forwarders may name the domain's addresses before its email is on.
+  assert.deepEqual(api.parseWebsiteEmail({ ...off, available: true, missing: ["shop@example.com"] }).missing, ["shop@example.com"]);
   for (const wrong of [
     { ...on, account_id: "x" }, { ...on, mail_host: "" }, { ...on, dns: { state: "hosted" } }, { ...on, dns: { state: "maybe" } },
     { ...on, mailboxes: [{ ...on.mailboxes[0], name: "Info" }] }, { ...on, mailboxes: null },
     { ...on, forwarders: undefined }, { ...on, forwarders: [{ name: "sales", to: [] }] }, { ...on, forwarders: [{ name: "Sales", to: ["a@b.test"] }] },
     { ...on, forwarders: [{ name: "sales", to: ["not an address"] }] }, { ...on, forwarders: Array(51).fill(on.forwarders[0]) },
+    { ...on, forwarders: [{ ...on.forwarders[0], lost: ["bob@example.net"] }] }, { ...on, forwarders: [{ ...on.forwarders[0], lost: "info@example.com" }] },
+    { ...on, missing: ["shop@example.net"] }, { ...on, missing: ["shop"] }, { ...on, missing: Array(101).fill("shop@example.com") }, { ...on, version: undefined }, { ...on, version: "1" }, { ...off, version: on.version },
     { ...on, catch_all: "info" }, { ...on, forwarders_off: true }, { ...on, forwarders_off: "no" }, { ...off, forwarders: on.forwarders }, { ...off, catch_all: "info@example.com" },
     { ...on, records: [{ ...on.records[0], state: "fine" }] }, { ...off, mailboxes: on.mailboxes }, { ...on, recent: [{ ...on.recent[0], action: "read" }] },
   ]) assert.equal(api.parseWebsiteEmail(wrong), undefined, JSON.stringify(wrong).slice(0, 80));
@@ -90,7 +97,7 @@ test("a forwarder is checked as the broker checks it, and the sentence names the
   assert.deepEqual(api.forwardAddresses(" Anna@Example.net,\nbob@example.org; anna@example.net\n\n"), ["anna@example.net", "bob@example.org"]);
   assert.deepEqual(api.forwardAddresses(" \n"), []);
   const check = (...to) => api.checkForwardTo(to, "team", email);
-  assert.equal(check("info@example.com", "info+shop@example.com", "sales@example.com", "someone@example.net"), undefined);
+  assert.equal(check("info@example.com", "info+shop@example.com", "someone@example.net"), undefined);
   assert.equal(check(...Array.from({ length: 10 }, (_, i) => `a${i}@example.net`)), undefined);
   assert.match(check(...Array.from({ length: 11 }, (_, i) => `a${i}@example.net`)), /at most 10 addresses\. There are 11/);
   assert.match(check(), /at least one/);
@@ -100,6 +107,7 @@ test("a forwarder is checked as the broker checks it, and the sentence names the
   assert.match(check("team@example.com"), /own address/);
   assert.match(check("team+x@example.com"), /own address/);
   assert.match(check("inof@example.com"), /^inof@example\.com does not exist/);
+  assert.match(check("info@example.com", "sales+x@example.com"), /^sales\+x@example\.com is a forwarder itself.*Enter the addresses that it goes to\.$/);
   assert.deepEqual(api.elsewhere(["info@example.com", "a@sub.example.com", "b@example.net", "half"], "example.com"), ["a@sub.example.com", "b@example.net"]);
   // The bounds and the pattern are the broker's.
   const go = readFileSync(new URL("../../../internal/hostaccounts/email.go", import.meta.url), "utf8");
@@ -108,20 +116,14 @@ test("a forwarder is checked as the broker checks it, and the sentence names the
   assert.ok(go.includes("^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\\\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$"));
 });
 
-// The same case as the broker's own (email_forward_test.go) and the lab's.
-test("what goes too when a mailbox or a forwarder is deleted", () => {
+test("what goes too when a mailbox is deleted", () => {
   const email = {
     domain: "example.com", catch_all: "info@example.com",
-    forwarders: [
-      { name: "sales", to: ["info@example.com", "anna@example.net"] }, { name: "only", to: ["info+x@example.com"] }, { name: "chain", to: ["only@example.com"] },
-      { name: "other", to: ["info@example.net"] }, { name: "a", to: ["b@example.com"] }, { name: "b", to: ["a@example.com", "bob@example.com"] },
-    ],
+    forwarders: [{ name: "sales", to: ["info@example.com", "anna@example.net"] }, { name: "only", to: ["info+x@example.com", "info@example.com"] }, { name: "other", to: ["info@example.net"] }],
   };
-  assert.deepEqual(api.goesToo(email, "info"), { catchAll: true, changed: ["sales"], deleted: ["only", "chain"] });
-  assert.deepEqual(api.goesToo(email, "only"), { catchAll: false, changed: [], deleted: ["chain"] });
-  assert.deepEqual(api.goesToo(email, "bob"), { catchAll: false, changed: ["b"], deleted: [] });
+  assert.deepEqual(api.goesToo(email, "info"), { catchAll: true, changed: ["sales"], deleted: ["only"] });
   assert.deepEqual(api.goesToo(email, "nobody"), { catchAll: false, changed: [], deleted: [] });
-  assert.deepEqual(api.goesToo({ ...email, catch_all: "" }, "sales"), { catchAll: false, changed: [], deleted: [] });
+  assert.deepEqual(api.goesToo({ ...email, catch_all: "" }, "anna"), { catchAll: false, changed: [], deleted: [] });
 });
 
 test("a generated password comes from the random source, evenly, and passes the check", () => {
@@ -136,7 +138,7 @@ test("a generated password comes from the random source, evenly, and passes the 
   assert.equal(calls, 2);
 });
 
-test("a change names the revision, the DNS one the zone serial too", async () => {
+test("a change names the revision, the DNS one the zone serial too, and those someone else may cross the version", async () => {
   const email = api.parseWebsiteEmail(on);
   let calls = server([200, session], [200, on]);
   await api.createMailbox(email, "Sales@example.com", "correct horse", 512);
@@ -145,9 +147,10 @@ test("a change names the revision, the DNS one the zone serial too", async () =>
   assert.deepEqual(JSON.parse(calls[1].init.body), { expected_revision: 7, name: "sales", password: "correct horse", quota_mb: 512 });
   const sent = async (work) => { const all = server([200, session], [200, on]); await work(); return [all[1].url.split("/email/")[1], JSON.parse(all[1].init.body)]; };
   assert.deepEqual(await sent(() => api.createForwarder(email, " Team@example.com", ["info@example.com"])), ["forwarders", { expected_revision: 7, name: "team", to: ["info@example.com"] }]);
-  assert.deepEqual(await sent(() => api.changeForwarder(email, "sales", ["a@example.net"])), ["forwarders/change", { expected_revision: 7, name: "sales", to: ["a@example.net"] }]);
-  assert.deepEqual(await sent(() => api.deleteForwarder(email, "sales")), ["forwarders/delete", { expected_revision: 7, name: "sales" }]);
-  assert.deepEqual(await sent(() => api.setCatchAll(email, "")), ["catch-all", { expected_revision: 7, name: "" }]);
+  assert.deepEqual(await sent(() => api.changeForwarder(email, "sales", ["a@example.net"])), ["forwarders/change", { expected_revision: 7, expected_version: on.version, name: "sales", to: ["a@example.net"] }]);
+  assert.deepEqual(await sent(() => api.deleteForwarder(email, "sales")), ["forwarders/delete", { expected_revision: 7, expected_version: on.version, name: "sales" }]);
+  assert.deepEqual(await sent(() => api.setCatchAll(email, "")), ["catch-all", { expected_revision: 7, expected_version: on.version, name: "" }]);
+  assert.deepEqual(await sent(() => api.deleteMailbox(email, "info")), ["mailboxes/delete", { expected_revision: 7, expected_version: on.version, name: "info" }]);
   calls = server([200, session], [200, { ...on, written: [{ name: "@", type: "MX" }] }]);
   assert.equal((await api.writeEmailDns(email)).written.length, 1);
   assert.deepEqual(JSON.parse(calls[1].init.body), { expected_revision: 7, expected_serial: 12 });
@@ -187,8 +190,13 @@ test("words for events and for who did them", () => {
   assert.deepEqual(words(row(1, "mailbox_created", "info", 50), row(2, "refused", "info"), row(3, "mailbox_deleted", "info"), row(4, "failed", "info"), row(5, "enabled", "", 1024), row(6, "refused")), [
     "Tried to turn on email with 1024 MiB; the mail server refused it", "Tried to delete info@example.com; the mail server did not confirm it", "Tried to make info@example.com (50 MiB); the mail server refused it",
   ]);
-  // A suspend whose mailboxes did not follow says nothing about the change before it.
-  assert.deepEqual(words(row(1, "enabled", "", 1024), row(2, "failed")), ["The mail server did not confirm a change", "Turned on email with 1024 MiB"]);
+  // Turning email off, the allowance and the catch-all have no mailbox to name.
+  assert.deepEqual(words(row(1, "allowance", "", 200), row(2, "failed"), row(3, "disabled"), row(4, "failed"), row(5, "catch_all_off"), row(6, "refused")), [
+    "Tried to turn off the catch-all; the mail server refused it", "Tried to turn off email and delete its mail; the mail server did not confirm it", "Tried to change the allowance to 200 MiB; the mail server did not confirm it",
+  ]);
+  // A suspend whose mailboxes did not follow says nothing about the change before it, nor does another person's row.
+  assert.deepEqual(words(row(1, "enabled", "", 1024), { ...row(2, "failed"), recorded_at: "2026-12-25T10:03:00Z" }), ["The mail server did not confirm a change", "Turned on email with 1024 MiB"]);
+  assert.deepEqual(words(row(1, "disabled"), { ...row(2, "failed"), actor: "host" }), ["The mail server did not confirm a change", "Turned off email and deleted its mail"]);
   // The change of the oldest row shown is not shown itself.
   assert.deepEqual(words(row(9, "refused", "info")), ["The mail server refused a change to info@example.com"]);
   assert.equal(api.actorWords("local-operator", false), "local-operator");

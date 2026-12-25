@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { FocusEvent, FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
-import { CommandLine, InstallerSteps } from "@/components/command-line";
+import { CommandLine, InstallerFill, InstallerSteps } from "@/components/command-line";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -99,7 +99,7 @@ function RenewalMissed({ site, admin, hostName, canCheck, canFiles }: { site: Do
       {go?.to === "files" && <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
       {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}</div>}
       {words.command && <CommandLine command={words.command} testId="certificate-not-renewed-command" />}
-      {words.fill && <div className="text-muted-foreground" data-testid="certificate-not-renewed-fill">{words.fill}</div>}
+      {words.fill && <InstallerFill fill={words.fill} testId="certificate-not-renewed-fill" />}
     </AlertDescription>
   </Alert>;
 }

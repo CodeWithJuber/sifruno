@@ -36,14 +36,12 @@ export function CommandLine({ command, testId }: { command: string; testId: stri
   </div>;
 }
 
-// The installer's step (dns-help.ts): what to do, the command, and what to
-// put in place of its capitalised words.
-export function InstallerSteps({ step, testId, className = "" }: { step: InstallerStep; testId: string; className?: string }) {
-  return <div className={`flex min-w-0 flex-col gap-1.5 ${className}`} data-testid={testId}>
-    <p data-testid={`${testId}-after`}>{step.after}</p>
-    <CommandLine command={step.command} testId={`${testId}-command`} />
-    <ul className="text-muted-foreground max-sm:list-disc max-sm:space-y-2 max-sm:ps-5 max-sm:wrap-anywhere" data-testid={`${testId}-fill`}>
-      {installerRows(step.fill).map(({ label, description, command, intro, examples, note }, index) =>
+// What to put in place of a command's capitalised words (installerRows):
+// one inline run on a wide screen, a list on a narrow one.
+export function InstallerFill({ fill, testId }: { fill: string; testId: string }) {
+  return (
+    <ul className="text-muted-foreground max-sm:list-disc max-sm:space-y-2 max-sm:ps-5 max-sm:wrap-anywhere" data-testid={testId}>
+      {installerRows(fill).map(({ label, description, command, intro, examples, note }, index) =>
         <li key={index} className="sm:inline">
           {index > 0 && " "}
           {label && <><bdi dir="ltr" translate="no" className="max-sm:font-semibold max-sm:text-foreground">{label}</bdi>: </>}
@@ -55,5 +53,15 @@ export function InstallerSteps({ step, testId, className = "" }: { step: Install
           {note && ` ${note}`}
         </li>)}
     </ul>
+  );
+}
+
+// The installer's step (dns-help.ts): what to do, the command, and what to
+// put in place of its capitalised words.
+export function InstallerSteps({ step, testId, className = "" }: { step: InstallerStep; testId: string; className?: string }) {
+  return <div className={`flex min-w-0 flex-col gap-1.5 ${className}`} data-testid={testId}>
+    <p data-testid={`${testId}-after`}>{step.after}</p>
+    <CommandLine command={step.command} testId={`${testId}-command`} />
+    <InstallerFill fill={step.fill} testId={`${testId}-fill`} />
   </div>;
 }

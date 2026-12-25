@@ -141,7 +141,17 @@ func (s *Store) acquire() error {
 	}
 	return nil
 }
-func (s *Store) release()    { _ = s.lock.Unlock(); s.mu.Unlock() }
+func (s *Store) release() { _ = s.lock.Unlock(); s.mu.Unlock() }
+
+// Hold runs do while nothing writes to the trail, so a copy of its folder
+// holds a whole journal. do must not call the store.
+func (s *Store) Hold(do func() error) error {
+	if e := s.acquire(); e != nil {
+		return e
+	}
+	defer s.release()
+	return do()
+}
 func digest(b []byte) string { x := sha256.Sum256(b); return hex.EncodeToString(x[:]) }
 func id() (string, error) {
 	b := make([]byte, 16)

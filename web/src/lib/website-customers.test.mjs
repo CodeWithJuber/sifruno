@@ -58,3 +58,11 @@ test("a login's only website, and a full login, cannot be changed from the websi
   assert.equal(owners.fixedChoice(logins[1], siteC, 2), "full");
   assert.equal(owners.fixedChoice(logins[2], siteA, 64), "");
 });
+
+test("the dialog keeps a failed save's words when it reads the logins again", () => {
+  const dialog = readFileSync(new URL("../websites/ChangeCustomersDialog.tsx", import.meta.url), "utf8");
+  const read = dialog.slice(dialog.indexOf("useEffect(() => {"), dialog.indexOf("}, [websiteId, attempt]);"));
+  assert.ok(read.includes("listCustomers("));
+  assert.doesNotMatch(read, /setProblem\(undefined\)/);
+  assert.match(read, /setProblem\(\(before\) => before \?\? /);
+});

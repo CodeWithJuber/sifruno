@@ -47,9 +47,10 @@ function ChangeCustomers({ websiteId, domain, onSaved, onClose }: { websiteId: s
       (list) => {
         const now = new Set(loginsOfWebsite(list.items, websiteId));
         setLogins([...list.items].sort((a, b) => a.username.localeCompare(b.username)));
-        setHad(now); setPicked(now); setProblem(undefined);
+        // A failed save reads again; what it said stays on screen.
+        setHad(now); setPicked(now);
       },
-      (error: unknown) => { if (!controller.signal.aborted) setProblem(problemFrom(error, "The customer logins could not be read.")); },
+      (error: unknown) => { if (!controller.signal.aborted) setProblem((before) => before ?? problemFrom(error, "The customer logins could not be read.")); },
     );
     return () => controller.abort();
   }, [websiteId, attempt]);

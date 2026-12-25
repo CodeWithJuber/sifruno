@@ -392,6 +392,7 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
   assert.deepEqual(Object.keys(role.enabledPermissions).sort(), [
     "actionReloadTlsCertificates", "sysAccountCreate", "sysAccountDestroy", "sysAccountGet", "sysAccountQuery", "sysAccountUpdate", "sysActionCreate",
     "sysDkimSignatureDestroy", "sysDkimSignatureGet", "sysDkimSignatureQuery", "sysDomainCreate", "sysDomainDestroy", "sysDomainGet", "sysDomainQuery", "sysDomainUpdate",
+    "sysMailingListCreate", "sysMailingListDestroy", "sysMailingListGet", "sysMailingListQuery", "sysMailingListUpdate",
   ]);
   const account = list("Account").find((a) => a.name === "sifruno-broker");
   assert.deepEqual([account.domainId, account.roles, account.permissions], [own.id, { "@type": "Custom", roleIds: { [role.id]: true } }, { "@type": "Inherit" }]);
@@ -429,6 +430,27 @@ print(json.dumps({"moved": moved, "host": host, "kept": kept, "update": update, 
   assert.equal(out.differ, 3);
   assert.equal(out.keys, 1, "the key before it no longer works");
   assert.match(key, /^API_secret-/);
+});
+
+test("setup gives a mail server of an older release the forwarders' permissions once, and says so", () => {
+  const { out } = python(String.raw`
+import contextlib, io
+def said():
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text): result = rounds()
+    return [result, text.getvalue()]
+said(); fake.start(); new = said()
+role = next(r for r in fake.kinds["Role"].values() if r["description"] == "Sifruno panel")
+for name in list(role["enabledPermissions"]):
+    if name.startswith("sysMailingList"): del role["enabledPermissions"][name]
+key = open(options.key_file).read()
+print(json.dumps({"new": new[1], "older": said(), "again": said(), "kept": key == open(options.key_file).read(),
+                  "has": sorted(p for p in role["enabledPermissions"] if "MailingList" in p)}))`);
+  assert.doesNotMatch(out.new, /role/, "a new server's role is not reported as a change");
+  assert.deepEqual(out.older, [[[], 1], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
+  assert.deepEqual(out.again, [[[], 0], ""], "a second run changes nothing");
+  assert.equal(out.kept, true, "the broker's key stays");
+  assert.deepEqual(out.has, ["Create", "Destroy", "Get", "Query", "Update"].map((verb) => `sysMailingList${verb}`));
 });
 
 test("setup stops at a change Stalwart refuses, although the answer is HTTP 200", () => {

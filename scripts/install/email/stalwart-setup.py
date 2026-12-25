@@ -61,6 +61,7 @@ DAY = 24 * HOUR
 BROKER_PERMISSIONS = (
     ["sysDomain" + v for v in ("Get", "Query", "Create", "Update", "Destroy")]
     + ["sysAccount" + v for v in ("Get", "Query", "Create", "Update", "Destroy")]
+    + ["sysMailingList" + v for v in ("Get", "Query", "Create", "Update", "Destroy")]
     + ["sysDkimSignature" + v for v in ("Get", "Query", "Destroy")]
     + ["sysActionCreate", "actionReloadTlsCertificates"]
 )
@@ -340,7 +341,10 @@ def converge(jmap, options):
     found = [r for r in jmap.all("Role") if r.get("description") == ROLE]
     if found:
         role_id = found[0]["id"]
-        bring(jmap, "Role", found[0], role)
+        have = found[0].get("enabledPermissions") or {}
+        added = sorted(p for p in BROKER_PERMISSIONS if not have.get(p))
+        if bring(jmap, "Role", found[0], role) and added:
+            print("The broker's role in the mail server got: " + ", ".join(added))
     else:
         role_id = jmap.create("Role", role)["id"]
 

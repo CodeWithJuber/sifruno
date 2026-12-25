@@ -93,6 +93,11 @@ read_options() {
         ;;
       dns_ns1) INSTALL_OPTIONS+=(--dns-ns1 "$value") ;;
       dns_ns2) INSTALL_OPTIONS+=(--dns-ns2 "$value") ;;
+      email)
+        [ "$value" = yes ] || { echo "sifruno-update: email=$value in $OPTIONS; only email=yes is written."; exit 1; }
+        INSTALL_OPTIONS+=(--email)
+        ;;
+      mail_host) INSTALL_OPTIONS+=(--mail-host "$value") ;;
       *)
         echo "sifruno-update: $OPTIONS names an option it does not know: $key"
         exit 1

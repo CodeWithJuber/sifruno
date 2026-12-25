@@ -1,0 +1,614 @@
+// install.sh's --email: the Stalwart mail server for the domains this
+// server hosts. As in install-dns.test.mjs, each case runs bash on the
+// installer's own functions with stand-ins for the programs that look at or
+// change the server; stalwart-setup.py runs against a stand-in for
+// Stalwart's API that keeps what it is told. Nothing is installed, no port
+// is opened, and it runs as any user. Email is opt-in: without --email a
+// server stays as it is.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const at = (path) => fileURLToPath(new URL(path, import.meta.url));
+const installer = at("./install/install.sh");
+const setupProgram = at("./install/email/stalwart-setup.py");
+const backupsProgram = at("./install/email/stalwart-backups");
+const source = readFileSync(installer, "utf8");
+const readOptions = /\nread_options\(\) \{\n[^]*?\n\}\n/.exec(readFileSync(at("./install/sifruno-update"), "utf8"))?.[0];
+assert.ok(readOptions, "sifruno-update has read_options");
+
+function inTemp(run) {
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-email-"));
+  try {
+    return run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The installer with its paths inside DIR, and programs the cases do not
+// want run: file owners need root, and SELinux and systemd are the server's.
+function copyIn(dir) {
+  const paths = {
+    PREFIX: "prefix", UNIT_DIR: "units", MAIL_ETC: "mail", STALWART_ETC: "etc", STALWART_DATA: "data", STALWART_BACKUPS: "backups", STALWART_WORK: "work",
+  };
+  let text = source;
+  for (const [name, folder] of Object.entries(paths)) {
+    const line = new RegExp(`^readonly ${name}=.*$`, "m");
+    assert.match(text, line);
+    text = text.replace(line, `readonly ${name}='${dir}/${folder}'`);
+    mkdirSync(join(dir, folder), { recursive: true });
+  }
+  mkdirSync(join(dir, "etc/tls"), { recursive: true });
+  const copy = join(dir, "install.sh");
+  writeFileSync(copy, text);
+  return copy;
+}
+const standIns = [
+  "relabel() { :; }",
+  "label_stalwart() { :; }",
+  'chown() { :; }',
+  'install() { while [ "$1" = -o ] || [ "$1" = -g ]; do shift 2; done; command install "$@"; }',
+  'stat() { echo "root:stalwart 640"; }',
+  "",
+].join("\n");
+
+// sh SCRIPT with the installer sourced first; programs: stand-ins by name,
+// which go before the real ones in PATH.
+function sh(script, { args = [], programs = {}, dir = null, script: file = installer, env = {} } = {}) {
+  const run = (home) => {
+    const bin = join(home, "bin");
+    mkdirSync(bin, { recursive: true });
+    for (const [name, body] of Object.entries(programs)) {
+      writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const result = spawnSync("bash", ["-c", `source "$INSTALLER"\n${script}`, "install-email", ...args], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: file, CASE: home, ...env },
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  };
+  return dir ? run(dir) : inTemp(run);
+}
+const email = ["--email", "--mail-host", "mail.example.com"];
+
+test("email is off unless --email is given, and --email opens the four mail ports in firewalld", () => {
+  const show = 'parse_args "$@"; echo "EMAIL=$EMAIL"; firewall_wanted; firewall_words; echo';
+  assert.equal(sh(show).stdout, "EMAIL=no\nservice http\nservice https\nhttp and https\n");
+  assert.equal(sh(show, { args: email }).stdout, [
+    "EMAIL=yes", "service http", "service https", "port 25/tcp", "port 465/tcp", "port 587/tcp", "port 993/tcp",
+    "http, https, 25/tcp, 465/tcp, 587/tcp and 993/tcp", "",
+  ].join("\n"));
+  const plan = /\n  if \[ "\$EMAIL" = yes \]; then\n((?:    step "[^\n]+\n)+)  fi\n/.exec(source)?.[1] ?? "";
+  assert.deepEqual([...plan.matchAll(/" (\w+)$/gm)].map((m) => m[1]), ["step_stalwart_files", "step_stalwart_tls", "step_stalwart_setup", "step_stalwart_start"]);
+  assert.equal((source.match(/^ +step "[^\n]*" step_stalwart/gm) ?? []).length, 4, "and nowhere else");
+});
+
+test("--mail-host is one lowercase host name, and neither option goes without the other", () => {
+  const take = (...args) => sh('parse_args "$@"; echo "[$MAIL_HOST]"', { args });
+  assert.equal(take(...email).stdout, "[mail.example.com]\n");
+  assert.equal(take("--panel-host", "mail.example.com", ...email).stdout, "[mail.example.com]\n", "the panel's own name will do");
+  for (const [args, words] of [
+    [["--email"], "without --mail-host"],
+    [["--mail-host", "mail.example.com"], "without --email"],
+    [["--email", "--mail-host", ""], "with no name"],
+    ...["Mail.example.com", "mail.example.com.", "mail", "203.0.113.10", "a_b.example.com", "-a.example.com", "mail.example.com,b.example.com",
+      "mail.example.com --state /", "stalwart.sifruno.internal", `${"a.".repeat(130)}com`].map((name) => [["--email", "--mail-host", name], "not a host name the mail server can use"]),
+  ]) {
+    const out = take(...args);
+    assert.equal(out.status, 1, `${args.join(" ")}: ${out.stdout}`);
+    assert.match(out.stderr, new RegExp(words), args.join(" "));
+  }
+});
+
+// What preflight looks at, all well: no listener, memory for it, no other
+// Stalwart, DNS set. Each case changes one of them.
+const well = {
+  ss: ":",
+  systemctl: "exit 1",
+  getent: 'case "$*" in *ahostsv4*) echo "203.0.113.10 STREAM mail.example.com" ;; *hosts*) echo "203.0.113.10 mail.example.com" ;; esac',
+};
+const preflight = (programs = {}, { args = email, before = "" } = {}) =>
+  inTemp((dir) => sh(`mem_mib() { [ "$1" = MemTotal ] && echo 1800 || echo 900; }\n${before}\nparse_args --public-ip 203.0.113.10 "$@"; preflight_email; echo "REFUSALS=$REFUSALS"`,
+    { args, programs: { ...well, ...programs }, dir, script: copyInFresh(dir) }));
+// Folders that are not there yet, as on a server without email.
+function copyInFresh(dir) {
+  const copy = copyIn(dir);
+  for (const name of ["mail", "etc", "data", "backups"]) rmSync(join(dir, name), { recursive: true });
+  return copy;
+}
+
+test("preflight takes a server with free ports, memory and DNS, and looks at nothing without --email", () => {
+  const ok = preflight();
+  assert.equal(ok.stderr, "");
+  assert.match(ok.stdout, /^ok: the mail ports are free for Stalwart$/m);
+  assert.match(ok.stdout, /^ok: mail\.example\.com points at 203\.0\.113\.10$/m);
+  assert.match(ok.stdout, /block outgoing port 25/);
+  assert.match(ok.stdout, /^REFUSALS=0$/m);
+  const off = preflight({ ss: "echo LISTEN 0 5 0.0.0.0:25 x y" }, { args: [] });
+  assert.equal(off.stdout, "Email hosting: not installed (it needs --email)\nREFUSALS=0\n");
+  assert.equal(off.stderr, "");
+});
+
+test("preflight refuses when another mail server holds a port, and lets the stalwart user keep them", () => {
+  const listener = (port, who, uid) => `echo 'LISTEN 0 100 ${port} 0.0.0.0:* users:(("${who}",pid=700,fd=13))${uid ? ` uid:${uid}` : ""} ino:40 sk:1 <->'`;
+  const postfix = preflight({ ss: `[[ "$*" == *"sport = :25 or sport = :465 or sport = :587 or sport = :993 or sport = :18054"* ]] && ${listener("127.0.0.1:25", "master", "")}` });
+  assert.match(postfix.stdout, /^REFUSALS=1$/m);
+  assert.match(postfix.stderr, /^REFUSED: Another program listens on a port the mail server needs: 127\.0\.0\.1:25 users:\(\("master"/m);
+  assert.match(postfix.stderr, /never stops or removes a mail server/);
+  const user = 'id() { case "$*" in "-u stalwart") echo 990 ;; *) command id "$@" ;; esac; }';
+  assert.match(preflight({ ss: listener("127.0.0.1:18054", "squatter", 1000) }, { before: user }).stdout, /^REFUSALS=1$/m, "the management port too");
+  assert.match(preflight({ ss: listener("0.0.0.0:25", "stalwart", 990) }, { before: user }).stdout, /^REFUSALS=0$/m, "its own");
+  assert.match(preflight({ ss: listener("0.0.0.0:25", "stalwart", 9901) }, { before: user }).stdout, /^REFUSALS=1$/m, "an ID that only starts like it");
+});
+
+test("preflight refuses too little memory, a Stalwart that is not Sifruno's, and one newer than the release's", () => {
+  const small = preflight({}, { before: "mem_mib() { echo 960; }" });
+  assert.match(small.stderr, /^REFUSED: This server has 960 MiB of memory/m);
+  const full = preflight({}, { before: 'mem_mib() { [ "$1" = MemTotal ] && echo 1800 || echo 300; }' });
+  assert.match(full.stderr, /^REFUSED: Only 300 of this server's 1800 MiB/m);
+  assert.match(preflight({ systemctl: '[ "$1" = is-active ]' }, { before: 'mem_mib() { [ "$1" = MemTotal ] && echo 1800 || echo 300; }' }).stdout, /^REFUSALS=0$/m, "the mail server already runs");
+  assert.match(preflight({ systemctl: '[ "$1" = cat ]' }).stderr, /^REFUSED: This server already has a Stalwart that Sifruno did not set up \(the service stalwart\.service\)/m);
+  assert.match(preflight({}, { before: 'mkdir -p "$STALWART_DATA/x"' }).stderr, /did not set up \(the folder .*\/data\)/);
+  assert.match(preflight({ systemctl: '[ "$1" = cat ]' }, { before: 'mkdir -p "$MAIL_ETC" "$STALWART_DATA/x"' }).stdout, /^REFUSALS=0$/m, "an earlier run's own");
+  const version = (v) => preflight({}, { before: `mkdir -p "$PREFIX" "$MAIL_ETC"; printf '#!/bin/sh\\necho ${v}\\n' > "$STALWART_BIN"; chmod 755 "$STALWART_BIN"; id() { echo 0; }` });
+  assert.match(version("1.10.0").stderr, /^REFUSED: The mail server here is Stalwart 1\.10\.0, newer than this release's 1\.3\.2/m);
+  for (const v of ["1.3.2", "1.3.1"]) assert.match(version(v).stdout, /^REFUSALS=0$/m, v);
+});
+
+test("preflight only warns when DNS or the reverse name is not set yet", () => {
+  const none = preflight({ getent: "exit 2" });
+  assert.match(none.stdout, /^REFUSALS=0$/m);
+  assert.match(none.stderr, /^WARNING: mail\.example\.com does not resolve in DNS\.$/m);
+  assert.match(none.stderr, /^WARNING: The reverse name \(PTR\) of 203\.0\.113\.10 is not set, not mail\.example\.com\.$/m);
+  const other = preflight({ getent: 'case "$*" in *ahostsv4*) printf "198.51.100.7 STREAM x\\n198.51.100.7 DGRAM\\n" ;; *) echo "203.0.113.10 VPS7.provider.example" ;; esac' });
+  assert.match(other.stderr, /^WARNING: mail\.example\.com points at 198\.51\.100\.7, not at this server \(203\.0\.113\.10\)\.$/m);
+  assert.match(other.stderr, /is vps7\.provider\.example, not mail\.example\.com/);
+});
+
+test("install-options keeps the mail host, and an update from the panel passes both options on", () => {
+  assert.doesNotMatch(sh("parse_args; install_options_text").stdout, /mail/);
+  const written = sh('parse_args "$@"; install_options_text', { args: email }).stdout;
+  assert.match(written, /\nemail=yes\nmail_host=mail\.example\.com\n$/);
+  const read = (text) => inTemp((dir) => spawnSync("bash", ["-c", [
+    'printf \'%s\' "$1" > "$CASE/install-options"', 'OPTIONS="$CASE/install-options"', "INSTALL_OPTIONS=()", readOptions, "read_options",
+    "printf '%s\\n' \"${INSTALL_OPTIONS[*]}\"",
+  ].join("\n"), "read-options", text], { encoding: "utf8", env: { ...process.env, CASE: dir } }));
+  assert.equal(read(written).stdout, "--email --mail-host mail.example.com\n");
+  const no = read("email=no\n");
+  assert.equal(no.status, 1);
+  assert.match(no.stdout, /only email=yes is written/);
+});
+
+test("the panel and the broker get the mail host, each name once", () => {
+  const units = (...args) => sh('parse_args "$@"; panel_unit 990 | grep "^ExecStart="; broker_unit 991 lswrkr | grep "^ExecStart="', { args }).stdout.split("\n");
+  const [panel, broker] = units("--panel-host", "panel.acme.io,203.0.113.10", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io");
+  assert.match(panel, / --mail-host mail\.acme\.io$/);
+  assert.match(broker, / --web-user lswrkr --panel-host panel\.acme\.io,mail\.acme\.io$/);
+  assert.match(units("--panel-host", "mail.acme.io", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io$/);
+  assert.match(units("--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io$/, "without a --panel-host too");
+  const without = units("--panel-host", "panel.acme.io");
+  assert.doesNotMatch(without.join("\n"), /mail/);
+  assert.match(without[1], / --web-user lswrkr$/);
+});
+
+test("the mail server's unit has one capability, its two folders, a memory limit and no recovery variable", () => {
+  const unit = sh('parse_args "$@"; stalwart_unit', { args: email }).stdout.split("\n");
+  for (const line of [
+    "User=stalwart", "ExecStart=/usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json", "Restart=on-failure",
+    "AmbientCapabilities=CAP_NET_BIND_SERVICE", "CapabilityBoundingSet=CAP_NET_BIND_SERVICE", "NoNewPrivileges=yes",
+    "ProtectSystem=strict", "ReadWritePaths=/var/lib/stalwart /var/lib/stalwart-backups", "ProtectHome=yes", "PrivateTmp=yes",
+    "MemoryHigh=40%", "MemoryMax=50%",
+  ]) assert.ok(unit.includes(line), line);
+  assert.ok(!unit.some((line) => /^(Environment|EnvironmentFile|PassEnvironment)=/.test(line) || /RECOVERY/.test(line)));
+  // The variable is stalwart-setup.py's alone; install.sh only looks for it.
+  assert.deepEqual([...source.matchAll(/STALWART_RECOVERY\w*/g)].map((m) => m[0]), ["STALWART_RECOVERY", "STALWART_RECOVERY"]);
+  assert.ok(unit.includes("AssertDirectoryNotEmpty=/var/lib/stalwart"), "on an empty folder Stalwart would open its own default ports");
+  assert.match(source, /unshare --net -- \/usr\/bin\/python3 -I "\$HERE\/email\/stalwart-setup\.py" setup/);
+});
+
+const openssl = (...args) => spawnSync("openssl", args, { encoding: "utf8" });
+
+test("the management certificates are made once, checked as strict clients do, and the CA's key is not kept", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const make = (host = "mail.example.com") => {
+    const out = sh(`${standIns}parse_args --email --mail-host "$1"; step_stalwart_tls; echo "changes=\${#CHANGES[@]} restart=$STALWART_RESTART,$RESTART_NEEDED"`, { args: [host], dir, script: copy });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout;
+  };
+  const file = (name) => join(dir, name);
+  const all = ["mail/ca.pem", "mail/client.pem", "mail/client.key", "etc/tls/ca.pem", "etc/tls/mgmt.pem", "etc/tls/mgmt.key"];
+  const read = () => all.map((name) => readFileSync(file(name), "utf8")).join("");
+  assert.match(make(), /changes=2 restart=yes,yes\n$/);
+  assert.deepEqual(readdirSync(join(dir, "mail")).sort(), ["ca.pem", "client.key", "client.pem"]);
+  assert.deepEqual(readdirSync(join(dir, "etc/tls")).sort(), ["ca.pem", "mail.pem", "mgmt.key", "mgmt.pem"]);
+  assert.ok(!readdirSync(dir).some((name) => name.startsWith("work.")), "the folder with the CA's key is gone");
+  for (const [cert, purpose, name] of [["etc/tls/mgmt.pem", "sslserver", "stalwart.sifruno.internal"], ["mail/client.pem", "sslclient", "broker.sifruno.internal"]]) {
+    assert.equal(openssl("verify", "-x509_strict", "-purpose", purpose, "-verify_hostname", name, "-CAfile", file("mail/ca.pem"), file(cert)).status, 0, cert);
+    assert.notEqual(openssl("verify", "-purpose", purpose === "sslserver" ? "sslclient" : "sslserver", "-CAfile", file("mail/ca.pem"), file(cert)).status, 0, `${cert} is for one purpose`);
+  }
+  assert.match(openssl("x509", "-in", file("mail/ca.pem"), "-noout", "-text").stdout, /CA:TRUE[^]*Certificate Sign, CRL Sign/);
+  for (const name of ["mail/client.key", "mail/client.pem", "mail/ca.pem"]) assert.equal(statSync(file(name)).mode & 0o777, 0o600, name);
+  for (const name of ["etc/tls/mgmt.key", "etc/tls/mail.pem"]) assert.equal(statSync(file(name)).mode & 0o777, 0o640, name);
+
+  // mail.pem: the certificate, then its key, for exactly the mail host.
+  const mail = readFileSync(file("etc/tls/mail.pem"), "utf8");
+  assert.match(mail, /^-----BEGIN CERTIFICATE-----[^]+-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----[^]+-----END PRIVATE KEY-----\n$/);
+  assert.match(openssl("x509", "-in", file("etc/tls/mail.pem"), "-noout", "-ext", "subjectAltName").stdout, /\n\s+DNS:mail\.example\.com\n$/);
+
+  const before = read();
+  assert.match(make(), /changes=0 restart=no,no\n$/);
+  assert.equal(read(), before, "a second run keeps them");
+  assert.equal(readFileSync(file("etc/tls/mail.pem"), "utf8"), mail);
+  // Another mail host: a new certificate for it, and the management ones stay.
+  assert.match(make("mx.example.org"), /changes=1 restart=yes,no\n$/);
+  assert.equal(read(), before);
+  assert.match(openssl("x509", "-in", file("etc/tls/mail.pem"), "-noout", "-ext", "subjectAltName").stdout, /\n\s+DNS:mx\.example\.org\n$/);
+  // One the panel put there, a wildcard say, covers the host and stays.
+  assert.equal(openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-noenc", "-subj", "/CN=x", "-addext", "subjectAltName=DNS:*.example.net",
+    "-keyout", file("key"), "-out", file("cert")).status, 0);
+  const wildcard = readFileSync(file("cert"), "utf8") + readFileSync(file("key"), "utf8");
+  writeFileSync(file("etc/tls/mail.pem"), wildcard);
+  assert.match(make("mail.example.net"), /changes=0 restart=no,no\n$/);
+  assert.equal(readFileSync(file("etc/tls/mail.pem"), "utf8"), wildcard);
+  // A cut-off run leaves a pair that does not fit: all are made again.
+  writeFileSync(file("mail/client.key"), readFileSync(file("etc/tls/mgmt.key")));
+  mkdirSync(file("work.cutoff"));
+  writeFileSync(file("work.cutoff/ca.key"), "left by the run that was cut off");
+  assert.match(make("mail.example.net"), /changes=1 restart=yes,yes\n$/);
+  assert.notEqual(read(), before);
+  assert.ok(!existsSync(file("work.cutoff")), "with the CA's key that run left");
+}));
+
+// ---- stalwart-setup.py against a stand-in for Stalwart's API ---------------
+
+// It keeps objects by kind, adds Stalwart's own defaults, and has the
+// built-in roles, the route and the spam rules only after start(), as the
+// real one has them only after its first normal start.
+const fakeStalwart = String.raw`
+import importlib.util, json, os, sys, types
+spec = importlib.util.spec_from_file_location("setup", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+sys.dont_write_bytecode = True
+spec.loader.exec_module(m)
+folder = sys.argv[2]
+
+class Fake(m.Jmap):
+    def __init__(self):
+        self.kinds, self.sets, self.next, self.refuse = {}, [], 0, None
+        for kind in ("Security", "ReportSettings", "DmarcReportSettings", "TlsReportSettings", "SpfReportSettings",
+                     "DkimReportSettings", "Asn", "SpamPyzor", "DataRetention", "SystemSettings", "SpamSettings", "Authentication"):
+            self.kinds[kind] = {"singleton": {"id": "singleton"}}
+        self.kinds["Tracer"] = {"t1": {"id": "t1", "@type": "Log"}}
+        self.kinds["Application"] = {"a1": {"id": "a1", "enable": True}}
+        self.kinds["NetworkListener"] = {"l1": {"id": "l1", "name": "pop3s", "protocol": "pop3", "bind": {"[::]:995": True}}}
+        self.kinds["Domain"] = {"d0": {"id": "d0", "name": "customer.example", "enable": True}}
+        self.kinds["Account"] = {"u0": {"id": "u0", "name": "info", "domainId": "d0"}}
+    def start(self):
+        self.kinds["Role"] = {"r1": {"id": "r1", "description": "User"}}
+        self.kinds["Authentication"]["singleton"]["defaultUserRoleIds"] = {"r1": True}
+        self.kinds["MtaRoute"] = {"m1": {"id": "m1", "@type": "Mx", "ipLookupStrategy": "v4ThenV6"}, "m2": {"id": "m2", "@type": "Local"}}
+        self.kinds["SpamRule"] = {"s1": {"id": "s1"}}
+        self.kinds["HttpLookup"] = {"h1": {"id": "h1", "enable": True}}
+        self.kinds["Task"] = {}
+    def exchange(self, method, a):
+        kind, verb = method[2:].split("/")
+        have = self.kinds.setdefault(kind, {})
+        if verb == "query":
+            wanted = (a.get("filter") or {}).get("domainId")
+            return {"ids": [k for k, v in have.items() if wanted is None or v.get("domainId") == wanted]}
+        if verb == "get":
+            ids = a["ids"]
+            return {"list": [dict(v) for k, v in have.items() if ids is None or k in ids]}
+        self.sets.append(method + " " + json.dumps(a, sort_keys=True))
+        if self.refuse == kind:
+            return {"notCreated": {"n": {"type": "invalidProperties"}}, "notUpdated": {"singleton": {"type": "invalidProperties"}}}
+        answer = {"created": {}, "updated": {}, "destroyed": []}
+        for ref, value in (a.get("create") or {}).items():
+            self.next += 1
+            ident = "n%d" % self.next
+            have[ident] = dict(value, id=ident)
+            answer["created"][ref] = {"id": ident}
+            if kind == "ApiKey":
+                answer["created"][ref]["secret"] = "API_secret-%d" % self.next
+        for ident, value in (a.get("update") or {}).items():
+            have[ident].update(value)
+            answer["updated"][ident] = None
+        for ident in a.get("destroy") or []:
+            del have[ident]
+            answer["destroyed"].append(ident)
+        return answer
+
+# The HTTP layer below Jmap.call stays the real one's shape: it answers 200.
+class Connection:
+    def __init__(self, fake): self.fake = fake
+    def request(self, verb, path, body, headers):
+        assert (verb, path, headers["Authorization"]) == ("POST", "/jmap/", "Basic x")
+        (method, a, ref), = json.loads(body)["methodCalls"]
+        self.body = json.dumps({"methodResponses": [[method, self.fake.exchange(method, a), ref]]}).encode()
+    def getresponse(self): return types.SimpleNamespace(status=200, read=lambda: self.body)
+    def close(self): pass
+
+fake = Fake()
+jmap = m.Jmap(lambda: Connection(fake), "Basic x")
+options = types.SimpleNamespace(mail_host="mail.example.com", tls="/etc/stalwart/tls", rules="/etc/stalwart/rules.json.gz",
+                                backups="/var/lib/stalwart-backups", key_file=folder + "/api.key", new_key=False)
+def rounds():
+    before = len(fake.sets)
+    missing = m.converge(jmap, options)
+    return missing, len(fake.sets) - before
+`;
+const python = (script) => inTemp((dir) => {
+  const run = spawnSync("python3", ["-I", "-", setupProgram, dir], { encoding: "utf8", input: `${fakeStalwart}\n${script}` });
+  assert.equal(run.status, 0, run.stderr);
+  return { out: JSON.parse(run.stdout.trim().split("\n").at(-1)), text: run.stdout, key: existsSync(join(dir, "api.key")) ? readFileSync(join(dir, "api.key"), "utf8") : null };
+});
+
+test("setup sets the mail server up in two rounds, then changes nothing", () => {
+  const { out, text, key } = python(String.raw`
+first = rounds()
+key_after_first = os.path.exists(options.key_file)
+fake.start()
+second = rounds()
+mode = os.stat(options.key_file).st_mode & 0o777
+third = rounds()
+print(json.dumps({"first": first, "second": second[0], "third": third, "early": key_after_first, "mode": mode, "kinds": fake.kinds, "sets": fake.sets}))`);
+  assert.deepEqual(out.first[0], ["the spam filter's rules", "the delivery route", "the built-in roles"], "what only a normal start makes");
+  assert.equal(out.early, false, "no key before the roles are there");
+  assert.deepEqual(out.second, []);
+  assert.deepEqual(out.third, [[], 0], "a further run sends no change");
+  assert.match(key, /^API_secret-\d+\n$/);
+  assert.equal(out.mode, 0o600);
+  assert.ok(!text.split("\n").slice(0, -2).join("\n").includes("API_secret"), "the key is not printed");
+
+  const list = (kind) => Object.values(out.kinds[kind]);
+  const listeners = Object.fromEntries(list("NetworkListener").map((l) => [l.name, l]));
+  assert.deepEqual(Object.fromEntries(Object.entries(listeners).map(([name, l]) => [name, [Object.keys(l.bind).join(), l.protocol, l.implicitTls]])), {
+    smtp: ["0.0.0.0:25", "smtp", false], submissions: ["0.0.0.0:465", "smtp", true], submission: ["0.0.0.0:587", "smtp", false],
+    imaps: ["0.0.0.0:993", "imap", true], management: ["127.0.0.1:18054", "http", true],
+  }, "these five, without POP3");
+  assert.deepEqual(listeners.management.tlsClientAuth, { "@type": "Required", caCertificates: { "@type": "File", filePath: "/etc/stalwart/tls/ca.pem" } });
+  for (const period of ["authBanPeriod", "abuseBanPeriod", "loiterBanPeriod", "scanBanPeriod"]) assert.ok(out.kinds.Security.singleton[period] > 0, `${period} ends`);
+  assert.deepEqual(list("Tracer").map((t) => t["@type"]), ["Journal"]);
+  assert.deepEqual(list("Application").map((a) => a.enable), [false]);
+  assert.deepEqual(list("HttpLookup").map((h) => h.enable), [false]);
+  assert.equal(out.kinds.Asn.singleton["@type"], "Disabled");
+  assert.equal(out.kinds.SpamSettings.singleton.spamFilterRulesUrl, "file:///etc/stalwart/rules.json.gz");
+  assert.equal(out.kinds.MtaRoute.m1.ipLookupStrategy, "v4Only");
+
+  const own = list("Domain").find((d) => d.name === "panel.sifruno.internal");
+  assert.equal(own.enable, false);
+  const mail = list("Certificate").find((c) => c.certificate.filePath === "/etc/stalwart/tls/mail.pem");
+  assert.equal(mail.privateKey.filePath, "/etc/stalwart/tls/mail.pem");
+  assert.deepEqual([out.kinds.SystemSettings.singleton].map((s) => [s.defaultHostname, s.defaultDomainId, s.defaultCertificateId]), [["mail.example.com", own.id, mail.id]]);
+
+  const role = list("Role").find((r) => r.description === "Sifruno panel");
+  assert.deepEqual(role.roleIds, { r1: true });
+  assert.deepEqual(Object.keys(role.enabledPermissions).sort(), [
+    "actionReloadTlsCertificates", "sysAccountCreate", "sysAccountDestroy", "sysAccountGet", "sysAccountQuery", "sysAccountUpdate", "sysActionCreate",
+    "sysDkimSignatureDestroy", "sysDkimSignatureGet", "sysDkimSignatureQuery", "sysDomainCreate", "sysDomainDestroy", "sysDomainGet", "sysDomainQuery", "sysDomainUpdate",
+  ]);
+  const account = list("Account").find((a) => a.name === "sifruno-broker");
+  assert.deepEqual([account.domainId, account.roles, account.permissions], [own.id, { "@type": "Custom", roleIds: { [role.id]: true } }, { "@type": "Inherit" }]);
+  assert.deepEqual(list("ApiKey").map((k) => k.allowedIps), [{ "127.0.0.1": true }]);
+
+  // The customer's domain and mailbox are there as before.
+  assert.deepEqual(out.kinds.Domain.d0, { id: "d0", name: "customer.example", enable: true });
+  assert.deepEqual(out.kinds.Account.u0, { id: "u0", name: "info", domainId: "d0" });
+  for (const line of out.sets) assert.doesNotMatch(line, /^x:(Domain|Account|Certificate|DkimSignature)\/set .*"destroy"/);
+});
+
+test("setup keeps the key unless it is gone or refused, and follows a new mail host and new spam rules", () => {
+  const { out, key } = python(String.raw`
+rounds(); fake.start(); rounds()
+first = open(options.key_file).read()
+options.mail_host = "mx.example.org"
+moved = rounds()
+host = [fake.kinds["SystemSettings"]["singleton"]["defaultHostname"], fake.kinds["ReportSettings"]["singleton"]["outboundReportDomain"]]
+kept = open(options.key_file).read() == first
+options.rules = "/etc/stalwart/rules-2.json.gz"
+update = m.converge(jmap, options)
+tasks = list(fake.kinds["Task"].values())
+os.unlink(options.key_file); options.new_key = False
+m.converge(jmap, options)
+lost = open(options.key_file).read()
+options.new_key = True
+m.converge(jmap, options)
+again = open(options.key_file).read()
+print(json.dumps({"moved": moved, "host": host, "kept": kept, "update": update, "tasks": tasks, "keys": len(fake.kinds["ApiKey"]), "differ": len({first, lost, again})}))`);
+  assert.deepEqual(out.moved, [[], 2]);
+  assert.deepEqual(out.host, ["mx.example.org", "mx.example.org"]);
+  assert.equal(out.kept, true);
+  assert.deepEqual(out.update, ["the spam filter's rules"], "a normal start imports them");
+  assert.deepEqual(out.tasks.map((t) => [t["@type"], t.maintenanceType]), [["SpamFilterMaintenance", "updateRules"]]);
+  assert.equal(out.differ, 3);
+  assert.equal(out.keys, 1, "the key before it no longer works");
+  assert.match(key, /^API_secret-/);
+});
+
+test("setup stops at a change Stalwart refuses, although the answer is HTTP 200", () => {
+  const { out } = python(String.raw`
+said = {}
+for kind in ("NetworkListener", "Certificate", "Security", "Domain"):
+    fake = Fake(); fake.kinds["NetworkListener"] = {}
+    fake.refuse = kind
+    try:
+        m.converge(m.Jmap(lambda: Connection(fake), "Basic x"), options)
+        said[kind] = None
+    except m.SetupError as error:
+        said[kind] = str(error)
+print(json.dumps(said))`);
+  for (const [kind, said] of Object.entries(out)) assert.match(said ?? "went on", new RegExp(`^Stalwart refused ${kind}/set: .*invalidProperties`), kind);
+});
+
+test("setup runs in a network namespace of its own only", () => inTemp((dir) => {
+  const args = ["binary", "config", "user", "tls", "mail-host", "rules", "backups", "key-file"].flatMap((name) => [`--${name}`, join(dir, name)]);
+  const out = spawnSync("python3", ["-I", setupProgram, "setup", ...args], { encoding: "utf8" });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /^setup runs in a network namespace of its own only/);
+  const text = readFileSync(setupProgram, "utf8");
+  assert.match(text, /"--no-new-privs", "--inh-caps=-all", "--bounding-set=-all"/);
+  assert.match(text, /STALWART_RECOVERY_MODE_BIND="127\.0\.0\.1"/);
+  // Stalwart reads a recovery password that begins with "_", "$" or "{" as a hash.
+  assert.match(text, /self\.password = secrets\.token_hex\(32\)\n/);
+}));
+
+test("a run that finds this release's settings in place leaves the mail server alone", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const log = join(dir, "ran");
+  const run = (args = email, extra = "") => sh(`${standIns}parse_args "$@"; HERE="$SETUP_FROM"; systemctl() { echo "systemctl $*" >> "$CASE/ran"; }
+unshare() { echo "unshare $*" >> "$CASE/ran"; echo key > "$MAIL_ETC/api.key"; ${extra || ":"}; }
+step_stalwart_setup; echo "changes=\${#CHANGES[@]} restart=$STALWART_RESTART"`, { args, dir, script: copy, env: { SETUP_FROM: at("./install") } });
+  const ran = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+  // A first setup that fails: the settings were never complete, so the
+  // service must not run on them, unit or not.
+  const refused = "echo 'Stalwart refused NetworkListener/set'; return 1";
+  writeFileSync(join(dir, "units/stalwart.service"), "");
+  const never = run(email, refused);
+  assert.equal(never.status, 1);
+  assert.match(never.stderr, /The mail server is stopped\. No mail was deleted\./);
+  assert.match(ran(), /systemctl stop stalwart\.service\n$/);
+  assert.doesNotMatch(ran(), /systemctl start/);
+  assert.ok(!existsSync(join(dir, "mail/setup")));
+  for (const path of [log, join(dir, "mail/api.key"), join(dir, "units/stalwart.service")]) rmSync(path);
+
+  writeFileSync(join(dir, "data/CURRENT"), "x");
+  const first = run();
+  assert.match(first.stdout, /changes=1 restart=yes\n$/, first.stderr);
+  assert.match(ran(), /^unshare --net -- \/usr\/bin\/python3 -I \S+\/email\/stalwart-setup\.py setup .* --mail-host mail\.example\.com .*--key-file \S+\/api\.key\n$/);
+  rmSync(log);
+  assert.match(run().stdout, /not touched\nchanges=0 restart=no\n$/);
+  assert.equal(ran(), "");
+  // Another mail host, or a lost key, sets it up again.
+  run(["--email", "--mail-host", "mx.example.org"]);
+  assert.match(ran(), /--mail-host mx\.example\.org/);
+  rmSync(log);
+  rmSync(join(dir, "mail/api.key"));
+  run(["--email", "--mail-host", "mx.example.org"]);
+  assert.match(ran(), /^unshare/);
+  // A later one that fails leaves no word that it worked, and starts the
+  // service again: its settings were complete before.
+  writeFileSync(join(dir, "units/stalwart.service"), "");
+  const failed = run(email, refused);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /The mail server's settings could not be set\.[^]*The mail server runs with the settings it has[^]*Technical details:\n +Stalwart refused NetworkListener\/set/);
+  assert.match(ran(), /systemctl stop stalwart\.service\nunshare[^\n]+\nsystemctl start stalwart\.service\n$/);
+  assert.equal(readFileSync(join(dir, "mail/setup"), "utf8"), "");
+  run();
+  assert.match(readFileSync(join(dir, "mail/setup"), "utf8"), / mail\.example\.com /);
+  // Without the data folder's content the settings are gone, whatever the file says.
+  rmSync(join(dir, "data/CURRENT"));
+  rmSync(log);
+  run();
+  assert.match(ran(), /unshare/);
+}));
+
+test("the check after the start wants the stalwart user on all five ports and no recovery administrator", () => {
+  const sockets = (ports, uid = 990) => ports.map((p) => `echo 'LISTEN 0 1024 ${p} 0.0.0.0:* uid:${uid} ino:1 sk:1 <->'`).join("; ");
+  const five = ["0.0.0.0:25", "0.0.0.0:465", "0.0.0.0:587", "0.0.0.0:993", "127.0.0.1:18054"];
+  const missing = (ss) => sh('id() { echo 990; }; stalwart_ports_missing', { programs: { ss: `case "$*" in *sport*) ;; *) ${ss} ;; esac` } }).stdout;
+  assert.equal(missing(sockets(five)), "");
+  assert.equal(missing(sockets(five.slice(0, 4))), "127.0.0.1:18054\n");
+  assert.equal(missing(sockets(five, 1000)), `${five.join("\n")}\n`);
+  assert.equal(missing(sockets(["[::]:25", ...five.slice(1)])), "0.0.0.0:25\n");
+  // $$ is a shell whose environment the case sets.
+  const check = (env) => sh('id() { echo 990; }; stalwart_ports_missing() { :; }; systemctl() { echo $$; }; status=0; stalwart_check || status=$?; echo "$status"; echo "$STALWART_WRONG"',
+    { env, programs: { python3: "exit 0" } }).stdout;
+  assert.match(check({ STALWART_RECOVERY_ADMIN: "admin:not-shown" }), /^1\nIts environment has a STALWART_RECOVERY variable/);
+  // Such a server is not left running.
+  const unsafe = inTemp((dir) => {
+    const copy = copyIn(dir);
+    writeFileSync(join(dir, "units/stalwart.service"), "");
+    writeFileSync(join(dir, "mail/setup"), "x");
+    return sh('systemctl() { echo "systemctl $*" >&2; }; STALWART_UNSAFE=yes; stalwart_failed "What." "Why." "details"', { dir, script: copy });
+  });
+  assert.match(unsafe.stderr, /^systemctl stop stalwart\.service\n[^]*The mail server is stopped/);
+  assert.doesNotMatch(check({ STALWART_RECOVERY_ADMIN: "admin:not-shown" }), /not-shown/);
+  assert.doesNotMatch(check({}), /RECOVERY/);
+});
+
+test("an update to a newer Stalwart keeps the old program and the mail, and a failed one puts both back", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const calls = join(dir, "calls");
+  writeFileSync(join(dir, "data/mail"), "old mail");
+  writeFileSync(join(dir, "prefix/stalwart"), "old program");
+  writeFileSync(join(dir, "mail/setup"), "x");
+  const run = (script) => sh(`${standIns}relabel() { :; }; systemctl() { echo "$*" >> "$CASE/calls"; }; parse_args "$@"\n${script}`, { args: email, dir, script: copy });
+  const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
+  const kept = run('stalwart_keep_old "$CASE/none"; echo "new program" > "$STALWART_BIN"');
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.equal(text("data.before-upgrade/mail"), "old mail");
+  assert.equal(text("prefix/stalwart.previous"), "old program");
+  assert.equal(text("mail/setup"), "", "the settings are looked at again");
+  assert.equal(readFileSync(calls, "utf8"), "stop stalwart.service\n");
+  // The newer one writes something and then does not work.
+  writeFileSync(join(dir, "data/mail"), "new mail");
+  const failed = run('stalwart_failed "It does not work." "Because." "the details"');
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /The older version is back and running[^]*the details/);
+  assert.equal(text("data/mail"), "old mail");
+  assert.equal(text("prefix/stalwart"), "old program");
+  const aside = readdirSync(dir).find((name) => name.startsWith("data.failed-"));
+  assert.equal(text(`${aside}/mail`), "new mail", "moved aside, not deleted");
+  assert.equal(text("prefix/stalwart.upgrading"), null);
+  assert.match(readFileSync(calls, "utf8"), /stop stalwart\.service\nstart stalwart\.service\n$/);
+  // Without room for the copy nothing stops.
+  rmSync(calls);
+  const full = run(`df() { printf 'h\\nx 1 1 7 1%% /\\n'; }; stalwart_keep_old "$CASE/none"`);
+  assert.equal(full.status, 1);
+  assert.match(full.stderr, /There is no room for a copy of the mail/);
+  assert.equal(existsSync(calls), false, "the mail server ran on");
+}));
+
+test("the nightly helper keeps one finished copy before the next, and closes the folder when the disk is short", () => inTemp((dir) => {
+  const data = join(dir, "data");
+  const backups = join(dir, "backups");
+  mkdirSync(data);
+  const copyOf = (name, finished, hours) => {
+    const folder = join(backups, name);
+    mkdirSync(folder, { recursive: true });
+    const chunk = join(folder, "chunk");
+    writeFileSync(chunk, "x");
+    if (finished) writeFileSync(join(folder, "manifest.json"), "{}");
+    const when = Date.now() / 1000 - hours * 3600;
+    utimesSync(chunk, when, when);
+    utimesSync(folder, when, when);
+  };
+  copyOf("backup-20261223T030000Z", true, 48);
+  copyOf("backup-20261224T030000Z", true, 24);
+  copyOf("backup-20261224T150000Z", false, 12);
+  copyOf("backup-20261225T020000Z", false, 1);
+  mkdirSync(join(backups, "notes"));
+  const run = (programs = {}) => {
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    let text = readFileSync(backupsProgram, "utf8");
+    for (const [name, body] of Object.entries(programs)) text = text.replace("set -euo pipefail\n", `set -euo pipefail\n${name}() { ${body}; }\n`);
+    writeFileSync(join(dir, "bin/helper"), text);
+    return spawnSync("bash", [join(dir, "bin/helper"), data, backups], { encoding: "utf8" });
+  };
+  const roomy = { df: "printf 'h\\nx 1 1 900000 1%% /\\n'" };
+  const ok = run(roomy);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(readdirSync(backups).sort(), ["backup-20261224T030000Z", "backup-20261225T020000Z", "notes"], "the newest finished one, and one still being written");
+  const short = run({ df: "printf 'h\\nx 1 1 7 1%% /\\n'" });
+  assert.equal(short.status, 1);
+  assert.match(short.stderr, /No copy of the mail is made tonight: \S+ has 7 MiB free/);
+  assert.equal(statSync(backups).mode & 0o777, 0o500);
+  assert.ok(existsSync(join(backups, "backup-20261224T030000Z/manifest.json")), "the finished copy stays");
+  assert.equal(run(roomy).status, 0);
+  assert.equal(statSync(backups).mode & 0o777, 0o700, "open again");
+}));
+
+test("the release holds both programs, and install.sh wants them", () => {
+  const build = readFileSync(at("./install/build-release.sh"), "utf8");
+  assert.match(build, /cp -- "\$HERE\/email\/stalwart-setup\.py" "\$HERE\/email\/stalwart-backups" "\$root\/email\/"/);
+  assert.match(build, /find bin ui phpmyadmin email install\.sh -type f/);
+  assert.match(source, /for name in [^;]*email\/stalwart-setup\.py email\/stalwart-backups; do/);
+  assert.match(sh("print_email_rollback").stdout, /^ 11\. Email: not installed \(it needs --email\)\.\n$/);
+  assert.match(sh('parse_args "$@"; print_email_rollback', { args: email }).stdout, /systemctl disable --now stalwart\.service sifruno-mail-backups\.timer/);
+});

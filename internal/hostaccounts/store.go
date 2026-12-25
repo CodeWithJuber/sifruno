@@ -1352,11 +1352,12 @@ func (s *store) removeLimits(ctx context.Context, uid int) {
 // interrupted delete before it turns the web operation on.
 func (s *store) hadSite(r record) bool { return s.web != nil || r.Web.enabled() }
 
-// removeSiteCache takes a deleted site's LSCache store away once the site has left OpenLiteSpeed's config and its user
-// is gone. Like removeLimits it cannot change the delete's answer: a store
-// left behind holds only cached pages of a site no config names, under a
-// name no new account gets, since account IDs are random. A failure is
-// logged with the store's path, so the operator can remove it.
+// removeSiteCache takes a deleted site's LSCache store away once the site
+// has left OpenLiteSpeed's config and its user is gone. Like removeLimits it
+// cannot change the delete's answer: a store left behind holds only cached
+// pages of a site no config names, under a name no new account gets, since
+// account IDs are random. A failure is logged with the store's path, so the
+// operator can remove it.
 func (s *store) removeSiteCache(ctx context.Context, r record) {
 	id := r.Account.ID
 	if !s.hadSite(r) {

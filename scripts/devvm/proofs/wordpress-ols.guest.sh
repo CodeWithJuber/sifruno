@@ -76,7 +76,7 @@ check "the account exists as a regular Linux user" bash -c "getent passwd $SITE_
 
 echo
 echo "## 2. Web server access and quota (stand-ins for broker operations still to build)"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
 # OpenLiteSpeed reads static files as its own user. A named ACL entry gives it
 # traverse on the home and read on public_html without changing the owner,

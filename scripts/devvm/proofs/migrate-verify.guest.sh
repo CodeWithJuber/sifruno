@@ -155,7 +155,7 @@ echo "## Native tier: the same files on a website the broker makes"
 # compares through 127.0.0.1:80 with the site's Host header. The account is
 # deleted at the end. Nothing here needs OpenLiteSpeed's sample site, which
 # the installer removes.
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 systemctl stop "$UNIT" 2>/dev/null
 systemctl reset-failed "$UNIT" 2>/dev/null
 systemd-run --quiet --unit "$UNIT" --collect \

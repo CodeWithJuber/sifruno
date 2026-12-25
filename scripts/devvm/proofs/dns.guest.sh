@@ -96,7 +96,7 @@ check "and leaves PowerDNS running as it was" test "$(systemctl show -P MainPID 
 
 echo
 echo "## 2. The broker makes a zone, and dig reads it"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 systemctl stop sifruno-broker-proof 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 systemd-run --quiet --unit sifruno-broker-proof --collect \

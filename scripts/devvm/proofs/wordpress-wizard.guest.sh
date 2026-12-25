@@ -70,7 +70,7 @@ case "${1:-}" in
     port="$3"
     echo "# guest: $(cat /etc/almalinux-release), kernel $(uname -r), SELinux $(getenforce)"
     echo "# $(rpm -q openlitespeed lsphp83 mariadb-server | paste -sd ' ')"
-    ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+    ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
     # The VM may come from an older installer: make the LSCache stores
     # folder with this release's install.sh step, as an upgrade would. In a
     # subshell, because install.sh turns on errexit, which this script does
@@ -165,7 +165,7 @@ case "${1:-}" in
     # LSCache: the site's vhost has the cache module with its own store, the
     # plugin is active at its pinned version, and the second anonymous GET of
     # the home page is a hit.
-    ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+    ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
     vhconf="$LSWS/conf/vhosts/sifruno-u${account:0:31}/vhconf.conf"
     store="$(site_store "$account")"
     check "the site's vhconf.conf turns the cache module on with its own store" bash -c \

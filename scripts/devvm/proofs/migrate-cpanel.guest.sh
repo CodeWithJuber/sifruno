@@ -174,7 +174,7 @@ fi
 
 echo
 echo "## 1. The broker and the panel"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 VMIP="$(ip -4 -o route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
 systemctl stop sifruno-broker-proof 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null

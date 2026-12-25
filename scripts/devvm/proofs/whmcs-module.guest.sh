@@ -38,7 +38,7 @@ echo "# module PHP: $("$PHP_CLI" -r 'echo PHP_VERSION, " curl ", curl_version()[
 check "lsphp's PHP CLI has the curl and openssl extensions the module needs" \
   bash -c "'$PHP_CLI' -m | grep -qx curl && '$PHP_CLI' -m | grep -qx openssl"
 
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 systemctl stop sifruno-broker-proof 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 systemd-run --quiet --unit sifruno-broker-proof --collect \

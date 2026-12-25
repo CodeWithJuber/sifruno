@@ -186,7 +186,7 @@ check "OpenLiteSpeed is running" systemctl is-active --quiet lsws
 
 echo
 echo "## 2. The broker writes each account's slice limits"
-ols_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
 start_broker
 check "the broker started with --web-user $ols_user" test -S "$SOCKET"

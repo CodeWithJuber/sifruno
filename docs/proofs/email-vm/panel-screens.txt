@@ -1,0 +1,94 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), openlitespeed-1.9.6-2.el9.x86_64 pdns-5.1.8-1pdns.el9.x86_64, SELinux Enforcing
+PASS  the broker and the panel run, the panel as sifpanel
+## The admin signs in
+PASS  the admin is signed in
+PASS  the website ps35977.proof.test is made
+PASS  it holds a page of its own
+## Limits on its Settings tab
+PASS  limits-form fits at 390 px
+PASS  limits-form fits at 1440 px
+  the panel answers: {"processes":50,"memory_mib":1024,"cpu_percent":100,"io_mib_per_second":20,"iops":500}
+PASS  the new limits are in force
+PASS  limits-changed fits at 390 px
+PASS  limits-changed fits at 1440 px
+## Its DNS zone, on real PowerDNS
+PASS  dig reads the website's address from this server
+PASS  dig reads the MX record added in the browser
+PASS  dns-zone fits at 390 px
+PASS  dns-zone fits at 1440 px
+## Its email, on the real mail server mail.proof.test
+PASS  email-turn-on fits at 390 px
+PASS  email-turn-on fits at 1440 px
+PASS  email is on
+PASS  email-new-mailbox fits at 390 px
+PASS  email-new-mailbox fits at 1440 px
+PASS  email-mailboxes fits at 390 px
+PASS  email-mailboxes fits at 1440 px
+PASS  email-write-dns fits at 390 px
+PASS  email-write-dns fits at 1440 px
+PASS  email-records-written fits at 390 px
+PASS  email-records-written fits at 1440 px
+PASS  dig reads the MX record the page wrote, in place of the one before
+PASS  and the SPF record
+PASS  a message from outside is read with the password the page made
+PASS  email-turn-off fits at 390 px
+PASS  email-turn-off fits at 1440 px
+PASS  email is off again
+PASS  email-off fits at 390 px
+PASS  email-off fits at 1440 px
+## Its customers, from the website's own page
+PASS  the website other-ps35977.proof.test is made
+PASS  a customer login for another website is made
+PASS  customers-dialog fits at 390 px
+PASS  customers-dialog fits at 1440 px
+PASS  the login now has both websites
+## Backup storage, and the copy of the server's settings
+PASS  backup-storage-form fits at 390 px
+PASS  backup-storage-form fits at 1440 px
+PASS  the copy of the server's settings succeeded
+PASS  the page says so
+## Back the website up, delete it, and bring it back
+PASS  the backup succeeded
+PASS  the website is deleted
+PASS  the website ps35977.proof.test is made
+PASS  made again, it does not have the page
+PASS  the storage lists the deleted website by its address
+PASS  old-websites fits at 390 px
+PASS  old-websites fits at 1440 px
+PASS  the website with the same address is chosen
+PASS  old-restore-dialog fits at 390 px
+PASS  old-restore-dialog fits at 1440 px
+PASS  the restore succeeded
+PASS  the website has its page again
+PASS  the Backups tab says what came back
+PASS  restored-backups-tab fits at 390 px
+PASS  restored-backups-tab fits at 1440 px
+PASS  backup-storage fits at 390 px
+PASS  backup-storage fits at 1440 px
+## Activity
+PASS  Activity names the admin and the website
+PASS  Activity names the website that was deleted
+PASS  Activity shows no raw route or account id
+PASS  activity fits at 390 px
+PASS  activity fits at 1440 px
+## A new, empty panel takes the records from the server copy
+PASS  ps35977.proof.test is deleted
+PASS  other-ps35977.proof.test is deleted
+The copy is in /root/old-server-screens.
+  brought back: operator
+  brought back: host-contact
+  brought back: alerts
+  brought back: activity
+PASS  a new panel starts with the records of the copy, and the access key is the lost server's again
+PASS  the admin signs in with the old password and app
+PASS  the customer login of the copy is back
+PASS  rebuilt-customers fits at 390 px
+PASS  rebuilt-customers fits at 1440 px
+PASS  the website ps35977.proof.test is made
+PASS  rebuilt-change-websites fits at 390 px
+PASS  rebuilt-change-websites fits at 1440 px
+PASS  the customer has its website again, and none of the lost ids
+## Tidy up
+PASS  ps35977.proof.test is deleted
+PASS  no unexpected browser errors
+74 passed, 0 failed

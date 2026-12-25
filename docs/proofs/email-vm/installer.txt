@@ -1,0 +1,384 @@
+# install.sh --email on the AlmaLinux 9 dev VM. Connections to the mail ports are made on the VM itself.
+# Sections A, A2, H and I: the installer of commit b849f3c. J: of commit 81d8f60. B to G ran just before the last change to
+# the setup code, which only removes the work folders of a run that was cut off. In B, 1.1.0 is a stand-in for an older release:
+# its setup leaves out the client certificate and the nightly copy, which that version does not have.
+
+## A. A first install cut off in its setup, three times, then finished
+  (the rollback's step 11 first, and the test mail folder emptied: this VM's own)
+  marker: absent, key: absent, service: inactive, stalwart processes: 0, listening for the network: 0
+  killed (group) 4 s into "step setup"; at that moment: step setup
+  marker: absent, key: absent, service: inactive, stalwart processes: 0, listening for the network: 0
+  killed (group) 14 s into "step setup"; at that moment: step setup
+  marker: absent, key: absent, service: inactive, stalwart processes: 0, listening for the network: 0
+  killed (group) 25 s into "step setup"; at that moment: step setup
+  marker: absent, key: there, service: inactive, stalwart processes: 0, listening for the network: 0
+PASS  the next run of install.sh finishes
+  - the mail server's settings set for mail.example.test
+  - /etc/systemd/system/stalwart.service written
+  - /etc/systemd/system/sifruno-mail-backups.service written
+  - /etc/systemd/system/sifruno-mail-backups.timer written
+  - stalwart.service enabled
+  - sifruno-mail-backups.timer enabled
+  - stalwart.service started
+  - mail.example.test needs an A record with this server's public address.
+  - That address's reverse name (PTR) must be mail.example.test. Your provider sets it.
+  marker: there, key: there, service: active, stalwart processes: 1, listening for the network: 4
+PASS  and the steps after it change nothing
+
+## A2. The unit does not start on an empty data folder
+  Assertion failed on job for stalwart.service.
+PASS  refused
+PASS  and works with its data back
+  marker: there, key: there, service: active, stalwart processes: 1, listening for the network: 4
+END
+
+## B. An update from Stalwart 1.1.0, an older release, to the pinned 1.3.2
+readonly STALWART_VERSION=1.1.0
+readonly STALWART_X86_64_SHA256=62e6fdaf68f6ddfb45aa0dc1c28578a7e05f1e5e9a0c95fccfe1eae709d4ecbc
+readonly STALWART_X86_64_PROGRAM_SHA256=97dce1a2d60e09f2cee8fb74f2514da5a576cc79e5204d16d7fcdade181ba05d
+PASS  1.1.0 is set up by the same steps
+  version: 1.1.0
+  mailbox info@seed.example.test holds: kept before the update
+
+## C. The newer one does not work: the older is put back
+  exit status 1
+install.sh: The mail server does not work as it must.
+  Why: After its start, its ports, its management port's certificate check or the broker's API key was not right. The older version is back and running, with the mail it had before the update. What the newer one left is in /var/lib/stalwart.failed-20261225-2048; remove it once you do not need it.
+  What to do: Read the details below and journalctl -u stalwart.service, put the cause right, then run this again; it continues where this run stopped.
+  Technical details:
+    made to fail for this proof
+PASS  1.1.0 is back
+PASS  and runs
+  mailbox info@seed.example.test holds: kept before the update
+PASS  with its mail
+PASS  the marker of an unfinished update is gone
+/var/lib/stalwart
+/var/lib/stalwart-backups
+/var/lib/stalwart.failed-20261225-2048
+PASS  what the newer one left is moved aside
+  mailbox info@seed.example.test holds: kept after the failed update, kept before the update
+
+## D. The update that works
+  exit status 0
+step setup
+step start
+The mail server runs Stalwart 1.3.2. The older version's program and data stay in /usr/local/lib/sifruno/stalwart.previous and /var/lib/stalwart.before-upgrade until the next update; remove them earlier if you need the room.
+The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and key, and nobody without them
+CHANGED 5
+  - the mail server stopped for an update; its data kept in /var/lib/stalwart.before-upgrade and its program in /usr/local/lib/sifruno/stalwart.previous
+  - Stalwart 1.3.2 installed at /usr/local/lib/sifruno/stalwart
+  - SELinux labels restored on: /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart-backups
+  - the mail server's settings set for mail.example.test
+  - stalwart.service started
+PASS  the program is 1.3.2
+  mailbox info@seed.example.test holds: kept after the failed update, kept before the update
+PASS  both messages are there
+PASS  the older program is kept
+PASS  and the older data
+  disk used: data 77 MiB, kept copy 2 MiB
+PASS  a run after it changes nothing
+END
+
+## E. Another mail host, cut off half way, with mail on the server
+  mailbox info@seed.example.test holds: kept after the failed update, kept before the update
+  killed 9 s into the setup; service inactive, stalwart processes 0
+  the next run: exit status 0
+CHANGED 2
+  - the mail server's settings set for mx.example.test
+  - stalwart.service started
+PASS  the certificate is for the new host
+PASS  and the server says that name (mx.example.test)
+  mailbox info@seed.example.test holds: kept after the failed update, kept before the update
+PASS  the mail is there
+PASS  the API key is the one from before
+PASS  and back to mail.example.test
+
+## F. The nightly copy, by the real service in its sandbox
+  (for this proof the copy is due at 20:59 server time instead of 03:00)
+  set: exit status 0, at 20:55:21
+  mailbox info@seed.example.test holds: kept after the failed update, kept before the copy, kept before the update
+  sifruno-mail-backups.service: success
+  sifruno-mail-backups.service: Deactivated successfully.
+  Finished Make room for the nightly copy of the mail.
+  sifruno-mail-backups.service: Consumed 1.876s CPU time.
+  at 20:59:08:
+  total 4
+  drwx------.  3 stalwart stalwart   37 Dec 25 20:59 .
+  drwxr-xr-x. 50 root     root     4096 Dec 25 20:50 ..
+  drwx------.  3 stalwart stalwart   39 Dec 25 20:59 backup-20261225T205900Z
+PASS  a finished copy is there
+PASS  it is the stalwart user's alone
+  mailbox info@seed.example.test holds: kept after the copy, kept after the failed update, kept before the copy, kept before the update
+
+## G. The copy put back
+  Restored backup backup-20261225T205900Z (387248 bytes).
+  mailbox info@seed.example.test holds: kept after the failed update, kept before the copy, kept before the update
+PASS  the mail up to the copy is back, and nothing after it
+  the installer's steps after it: exit status 0
+CHANGED 2
+  - the mail server's settings set for mail.example.test
+  - stalwart.service started
+PASS  and then nothing to change
+  SELinux denials today: 47
+END
+
+## H. A clean install from the final release, and a second run
+  (first the installer's own rollback step 11, then this VM's test mail folders emptied)
+  $ systemctl disable --now stalwart.service sifruno-mail-backups.timer
+  $ rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+  $ systemctl daemon-reload
+  $ rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups && rm -rf /etc/stalwart /etc/sifruno/mail
+  $ semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"   # where SELinux is on
+  Removed "/etc/systemd/system/multi-user.target.wants/stalwart.service".
+  Removed "/etc/systemd/system/timers.target.wants/sifruno-mail-backups.timer".
+  left of it:
+  $ ./install.sh --no-firewall --email --mail-host mail.example.test
+  exit status 0
+Changed in this run:
+  - folder /etc/sifruno/mail set to root:root 0700
+  - folder /etc/stalwart set to root:stalwart 0750
+  - folder /etc/stalwart/tls set to root:stalwart 0750
+  - folder /var/lib/stalwart set to stalwart:stalwart 0700
+  - folder /var/lib/stalwart-backups set to stalwart:stalwart 0700
+  - /etc/stalwart/config.json written
+  - spam filter rules 3.0.8 saved in /etc/stalwart/spam-filter-rules-3.0.8.json.gz
+  - Stalwart 1.3.2 installed at /usr/local/lib/sifruno/stalwart
+  - program /usr/local/lib/sifruno/stalwart-backups installed
+  - SELinux file type bin_t recorded for the mail server's programs
+  - SELinux labels restored on: /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart-backups
+  - certificates made for the mail server's management port (10 years; the CA's key was not kept)
+  - a self-signed certificate made for mail.example.test in /etc/stalwart/tls/mail.pem, until the panel has one from Let's Encrypt
+  - the mail server's settings set for mail.example.test
+  - /etc/systemd/system/stalwart.service written
+  - /etc/systemd/system/sifruno-mail-backups.service written
+  - /etc/systemd/system/sifruno-mail-backups.timer written
+  - stalwart.service enabled
+  - sifruno-mail-backups.timer enabled
+  - stalwart.service started
+  - sifruno-broker.service restarted with the new files
+  - sifruno.service restarted with the new files
+  $ ./install.sh --no-firewall --email --mail-host mail.example.test     (again)
+  exit status 0
+Changed in this run: nothing
+PASS  the mail server ran on (PID 33553)
+PASS  keys, certificates, settings files and units are the same bytes
+END
+
+## I. The state after a reboot (up since 2026-12-25 21:06:38)
+# 2026-12-25T21:08:37Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+
+## 1. The service, its ports and their owner
+uid=990(stalwart) gid=989(stalwart) groups=989(stalwart)
+stalwart:x:990:989::/var/lib/stalwart:/usr/sbin/nologin
+    PID USER     LABEL                             RSS COMMAND
+   1255 stalwart system_u:system_r:unconfined_service_t:s0 170840 /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json
+  0.0.0.0:465 users:(("stalwart",pid=1255,fd=28)) uid:990
+  0.0.0.0:25 users:(("stalwart",pid=1255,fd=27)) uid:990
+  0.0.0.0:993 users:(("stalwart",pid=1255,fd=30)) uid:990
+  0.0.0.0:587 users:(("stalwart",pid=1255,fd=29)) uid:990
+  127.0.0.1:18054 users:(("stalwart",pid=1255,fd=31)) uid:990
+PASS  exactly the five sockets, IPv4 only
+PASS  each belongs to the stalwart user
+  effective capabilities 0000000000000400 (cap_net_bind_service), NoNewPrivs 1, Seccomp 2
+PASS  its only capability is cap_net_bind_service
+
+## 2. No recovery administrator
+  names in /proc/1255/environ: HOME INVOCATION_ID JOURNAL_STREAM LANG LOGNAME PATH SYSTEMD_EXEC_PID USER
+PASS  no STALWART_RECOVERY variable in the process
+PASS  nor in the unit
+PASS  nor in the journal
+
+## 3. The management port
+  without a client certificate: 000 OpenSSL SSL_read: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0
+PASS  refused without the client certificate
+  with a self-made certificate: 000 OpenSSL SSL_read: error:0A000416:SSL routines::ssl/tls alert certificate unknown, errno 0
+PASS  refused with a certificate its CA did not sign
+  with Stalwart's own server certificate: 000 OpenSSL SSL_read: error:0A000413:SSL routines::ssl/tls alert unsupported certificate, errno 0
+PASS  refused with its own server certificate (not for clients)
+  with the certificate, without the key, x:Domain/get: 401
+PASS  with the certificate and a wrong key: 401
+PASS  with the certificate but no key: 401
+  plain HTTP: 000
+PASS  no plain HTTP
+PASS  the broker's certificate and key work (stalwart-setup.py check)
+
+## 4. A website's user
+  account uid=20001(emi32927) gid=20001(emi32927) groups=20001(emi32927)
+PASS  cannot read /etc/stalwart/config.json (root:stalwart 640)
+PASS  cannot read /etc/stalwart/spam-filter-rules-3.0.8.json.gz (root:stalwart 640)
+PASS  cannot read /etc/stalwart/tls/mail.pem (root:stalwart 640)
+PASS  cannot read /etc/stalwart/tls/mgmt.key (root:stalwart 640)
+PASS  cannot read /etc/stalwart/tls/ca.pem (root:stalwart 640)
+PASS  cannot read /etc/sifruno/mail/api.key (root:root 600)
+PASS  cannot read /etc/sifruno/mail/client.key (root:root 600)
+PASS  cannot read /etc/sifruno/mail/client.pem (root:root 600)
+PASS  cannot read /etc/sifruno/mail/ca.pem (root:root 600)
+PASS  cannot read /var/lib/stalwart/CURRENT (stalwart:stalwart 600)
+PASS  cannot read /proc/1255/environ (stalwart:stalwart 400)
+PASS  cannot list /etc/stalwart (root:stalwart 750)
+PASS  cannot list /etc/stalwart/tls (root:stalwart 750)
+PASS  cannot list /etc/sifruno/mail (root:root 700)
+PASS  cannot list /var/lib/stalwart (stalwart:stalwart 700)
+PASS  cannot list /var/lib/stalwart-backups (stalwart:stalwart 700)
+  it asks the management port: 000 OpenSSL SSL_read: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0
+PASS  the management port refuses it
+PASS  it cannot stop the service's process
+
+## 5. What the stalwart user cannot read
+PASS  (inside the unit's sandbox the program can list its own data)
+  in the sandbox, /etc/sifruno: ls: cannot open directory '/etc/sifruno': Permission denied
+PASS  in the unit's sandbox /etc/sifruno shows nothing
+  in the sandbox, /home: ls: cannot open directory '/home': Permission denied
+PASS  in the unit's sandbox /home shows nothing
+  in the sandbox, /root: ls: cannot open directory '/root': Permission denied
+PASS  in the unit's sandbox /root shows nothing
+  in the sandbox, /var/lib/sifpanel: ls: cannot open directory '/var/lib/sifpanel': Permission denied
+PASS  in the unit's sandbox /var/lib/sifpanel shows nothing
+  in the sandbox, /var/lib/sifruno-broker: ls: cannot open directory '/var/lib/sifruno-broker': Permission denied
+PASS  in the unit's sandbox /var/lib/sifruno-broker shows nothing
+PASS  in the sandbox it cannot write /etc/stalwart, even as its owner root would
+PASS  stalwart cannot list /etc/sifruno/mail
+PASS  stalwart cannot list /var/lib/sifruno-broker
+PASS  stalwart cannot list /home/emi32927/public_html
+PASS  stalwart cannot list /var/lib/sifpanel/state
+PASS  stalwart cannot write /etc/stalwart/config.json
+PASS  stalwart cannot write /etc/stalwart/tls/mail.pem
+PASS  stalwart cannot write /etc/stalwart/tls/mgmt.key
+PASS  stalwart cannot write /usr/local/lib/sifruno/stalwart
+
+## 6. Mail ports from outside
+PASS  port 25: STARTTLS shows DNS:mail.example.test
+PASS  port 25 relays nothing for a stranger: 550 5.7.1 Relay not allowed.
+PASS  port 587: STARTTLS shows DNS:mail.example.test
+PASS  port 587 relays nothing for a stranger: 503 5.5.1 You must authenticate first.
+PASS  port 465: TLS from the start, DNS:mail.example.test
+PASS  port 993: IMAP over TLS, DNS:mail.example.test
+PASS  port 110 is closed
+PASS  port 143 is closed
+PASS  port 995 is closed
+PASS  port 4190 is closed
+
+## 7. Units, options, labels, denials
+Restart=on-failure
+NRestarts=0
+MemoryCurrent=289001472
+MemoryHigh=1639505920
+MemoryMax=2049380352
+/etc/sifruno/install-options:# Written by Sifruno's install.sh: the options of its last run. An update
+/etc/sifruno/install-options:# from the panel runs the next release's install.sh with the same ones.
+/etc/sifruno/install-options:firewall=no
+/etc/sifruno/install-options:email=yes
+/etc/sifruno/install-options:mail_host=mail.example.test
+ExecStart=/usr/local/lib/sifruno/bin/sifruno --listen 127.0.0.1:8080 --sites-listen= --state /var/lib/sifpanel/state --ui /usr/local/lib/sifruno/ui --accounts-socket /run/sifruno-broker/control.sock --db-defaults-file /var/lib/sifpanel/db-admin.cnf --mail-host mail.example.test
+ExecStart=/usr/local/lib/sifruno/bin/hostbroker --state /var/lib/sifruno-broker --socket /run/sifruno-broker/control.sock --homes /home --controller-uid 993 --web-user lswrkr --panel-host mail.example.test
+PASS  the panel has --mail-host
+PASS  the broker's --panel-host lists the mail host
+PASS  both run
+-rwxr-xr-x. 1 root root     system_u:object_r:bin_t:s0     172079432 Dec 25 21:01 /usr/local/lib/sifruno/stalwart
+-rwxr-xr-x. 1 root root     system_u:object_r:bin_t:s0          2093 Dec 25 21:01 /usr/local/lib/sifruno/stalwart-backups
+
+/etc/sifruno/mail:
+total 20
+drwx------. 2 root root unconfined_u:object_r:etc_t:s0  84 Dec 25 21:03 .
+drwxr-xr-x. 6 root root unconfined_u:object_r:etc_t:s0 122 Dec 25 21:06 ..
+-rw-------. 1 root root unconfined_u:object_r:etc_t:s0  43 Dec 25 21:02 api.key
+-rw-------. 1 root root system_u:object_r:etc_t:s0     603 Dec 25 21:02 ca.pem
+-rw-------. 1 root root system_u:object_r:etc_t:s0     241 Dec 25 21:02 client.key
+-rw-------. 1 root root system_u:object_r:etc_t:s0     713 Dec 25 21:02 client.pem
+-rw-------. 1 root root system_u:object_r:etc_t:s0     154 Dec 25 21:03 setup
+
+/etc/stalwart:
+total 40
+drwxr-x---.  3 root stalwart unconfined_u:object_r:etc_t:s0    75 Dec 25 21:01 .
+drwxr-xr-x. 98 root root     system_u:object_r:etc_t:s0      8192 Dec 25 21:08 ..
+-rw-r-----.  1 root stalwart system_u:object_r:etc_t:s0        48 Dec 25 21:01 config.json
+-rw-r-----.  1 root stalwart system_u:object_r:etc_t:s0     21889 Dec 25 21:01 spam-filter-rules-3.0.8.json.gz
+drwxr-x---.  2 root stalwart unconfined_u:object_r:etc_t:s0    68 Dec 25 21:02 tls
+
+/etc/stalwart/tls:
+total 16
+drwxr-x---. 2 root stalwart unconfined_u:object_r:etc_t:s0  68 Dec 25 21:02 .
+drwxr-x---. 3 root stalwart unconfined_u:object_r:etc_t:s0  75 Dec 25 21:01 ..
+-rw-r-----. 1 root stalwart system_u:object_r:etc_t:s0     603 Dec 25 21:02 ca.pem
+-rw-r-----. 1 root stalwart system_u:object_r:etc_t:s0     925 Dec 25 21:02 mail.pem
+-rw-r-----. 1 root stalwart system_u:object_r:etc_t:s0     241 Dec 25 21:02 mgmt.key
+-rw-r-----. 1 root stalwart system_u:object_r:etc_t:s0     717 Dec 25 21:02 mgmt.pem
+→ Overall exposure level for stalwart.service: 1.4 OK 🙂
+→ Overall exposure level for sifruno-mail-backups.service: 3.4 OK 🙂
+PASS  the API key is not in the journal
+PASS  nor in the installer's output
+  audit log today: 50 denials in all, of which PowerDNS (pdns_t) 49, naming the mail server 0
+PASS  no SELinux or system-call denial names the mail server
+PASS  the CA's key is nowhere under /run, /tmp, /etc
+  (the test account is deleted)
+
+failed checks: 0
+
+## J. The rollback's step 11 as it is printed, then email again with the kept mail
+  installed: exit status 0
+  mailbox info@seed.example.test holds: kept before the rollback, kept before this rollback
+  $ systemctl disable --now stalwart.service sifruno-mail-backups.timer
+  $ rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+  $ systemctl daemon-reload
+  $ rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups && rm -rf /etc/stalwart
+  $ rm -f /etc/sifruno/mail/api.key
+  $ semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"   # where SELinux is on
+  Removed "/etc/systemd/system/multi-user.target.wants/stalwart.service".
+  Removed "/etc/systemd/system/timers.target.wants/sifruno-mail-backups.timer".
+  left: /etc/sifruno/mail /var/lib/stalwart /var/lib/stalwart-backups
+PASS  the program, its settings folder and its unit are gone
+PASS  the folder is kept, without the API key
+PASS  nothing listens on the mail ports
+  without /etc/sifruno/mail (as the docs said until now): exit status 1: REFUSED: This server already has a Stalwart that Sifruno did not set up (the folder /var/lib/stalwart).
+  $ ./install.sh --no-firewall (as the step says): exit status 0
+Changed in this run:
+  - /etc/systemd/system/sifruno-broker.service written
+  - /etc/systemd/system/sifruno.service written
+  - /etc/sifruno/install-options written
+  - sifruno-broker.service restarted with the new files
+  - sifruno.service restarted with the new files
+PASS  the panel and the broker know no mail host
+PASS  and the mail is still in its folder
+  $ ./install.sh --no-firewall --email --mail-host mail.example.test: exit status 0
+Changed in this run:
+  - folder /etc/stalwart set to root:stalwart 0750
+  - folder /etc/stalwart/tls set to root:stalwart 0750
+  - /etc/stalwart/config.json written
+  - spam filter rules 3.0.8 saved in /etc/stalwart/spam-filter-rules-3.0.8.json.gz
+  - Stalwart 1.3.2 installed at /usr/local/lib/sifruno/stalwart
+  - program /usr/local/lib/sifruno/stalwart-backups installed
+  - SELinux file type bin_t recorded for the mail server's programs
+  - SELinux labels restored on: /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart-backups
+  - certificates made for the mail server's management port (10 years; the CA's key was not kept)
+  - a self-signed certificate made for mail.example.test in /etc/stalwart/tls/mail.pem, until the panel has one from Let's Encrypt
+  - the mail server's settings set for mail.example.test
+  - /etc/systemd/system/stalwart.service written
+  - /etc/systemd/system/sifruno-mail-backups.service written
+  - /etc/systemd/system/sifruno-mail-backups.timer written
+  - stalwart.service enabled
+  - sifruno-mail-backups.timer enabled
+  - stalwart.service started
+  - /etc/systemd/system/sifruno-broker.service written
+  - /etc/systemd/system/sifruno.service written
+  - /etc/sifruno/install-options written
+  - sifruno-broker.service restarted with the new files
+  - sifruno.service restarted with the new files
+  mailbox info@seed.example.test holds: kept before the rollback, kept before this rollback
+PASS  the mail from before the rollback is there
+PASS  the broker has a new API key
+PASS  the broker's certificate and key work
+PASS  the steps run again change nothing
+END
+
+## K. How the VM is left
+domains left in Stalwart: panel.sifruno.internal
+1.3.2
+active active active active
+firewall=no
+email=yes
+mail_host=mail.example.test
+/usr/local/lib/sifruno/stalwart
+/usr/local/lib/sifruno/stalwart-backups
+/var/lib/stalwart
+/var/lib/stalwart-backups
+the broker's certificate and key work

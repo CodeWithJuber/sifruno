@@ -1,0 +1,132 @@
+# Email with Stalwart
+# 2026-12-25T21:48:26Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+# account A ema35305 (ema35305.proof.test), account B emb35305 (shop.ema35305.proof.test), mail host mail.proof.test
+
+## 1. The installer's --email steps
+PASS  SELinux is enforcing
+The management port's certificates are in place
+The mail host's certificate covers mail.proof.test and is kept
+The mail server's settings are this release's; not touched
+The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and key, and nobody without them
+  pid 17950, stalwart system_u:system_r:unconfined_service_t:s0, 198 MiB in memory
+PASS  stalwart is enabled and active
+PASS  it runs as its own user, not as root
+  port 25: 0.0.0.0:25
+  port 465: 0.0.0.0:465
+  port 587: 0.0.0.0:587
+  port 993: 0.0.0.0:993
+  port 18054: 127.0.0.1:18054
+PASS  mail port 25 listens for the network
+PASS  mail port 465 listens for the network
+PASS  mail port 587 listens for the network
+PASS  mail port 993 listens for the network
+PASS  the management port listens on 127.0.0.1 and nowhere else
+PASS  nothing else of Stalwart's listens
+PASS  the broker's mail secrets are root's alone
+PASS  the mail host's certificate is root:stalwart, 0640
+PASS  the broker's key is in no process's arguments
+PASS  nor in the journal
+PASS  a second run changes nothing
+PASS  and leaves Stalwart running as it was
+
+## 2. The broker turns email on for a website
+PASS  the broker started
+PASS  before that email is off
+PASS  and has no mailboxes to make: broker refused: native account identity or revision conflict: email is off for the account's domain
+PASS  mail for the domain is not taken in: 550 5.7.1 Relay not allowed.
+  DNS records it needs:
+    @ MX 10 mail.proof.test
+    @ TXT v=spf1 mx ~all
+    _dmarc TXT v=DMARC1; p=none
+    v1-ed25519-20261225._domainkey TXT v=DKIM1; k=ed25519; h=sha256; p=R77Bv42WAexITMFHJXIi/cTJi1CMlC3TzJ2tbw7MZjA=
+    v1-rsa-20261225._domainkey TXT v=DKIM1; k=rsa; h=sha256; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx20pVLksYCmiS2R...
+PASS  MX, SPF, DMARC and two DKIM keys are named
+PASS  a second mailbox of the same name: broker refused: native account identity or revision conflict: the mailbox exists
+PASS  a password that is easy to guess: broker refused: invalid native account input: the mailbox password is easy to guess
+PASS  one that the mail server would store as another one's hash: broker refused: invalid native account input
+PASS  a mailbox past the website's allowance: broker refused: native account identity or revision conflict: the mailbox sizes add up to more than the allowance
+PASS  the website has the two mailboxes
+PASS  another account's website under this domain does not get its mail: broker refused: native account identity or revision conflict: email is off for the account's domain
+PASS  no password reached the broker's records or the journal
+
+## 3. Mail
+PASS  a message from outside is accepted
+PASS  and is in the mailbox
+PASS  a mailbox that does not exist: 550 5.1.1 Mailbox does not exist.
+PASS  mail for elsewhere is not passed on (no open relay): 550 5.7.1 Relay not allowed.
+PASS  nor with a hosted address as its sender: 550 5.7.1 Relay not allowed.
+PASS  the panel's own mail account takes nothing: 550 5.7.1 Relay not allowed.
+  587 before TLS offers: 8bitmime binarymime chunking enhancedstatuscodes no-soliciting pipelining requiretls size smtputf8 starttls
+PASS  587 offers no sign-in before TLS
+PASS  a mail program signs in on 465 and sends
+PASS  and on 587 with STARTTLS
+PASS  both arrive
+PASS  signed with the domain's DKIM key
+PASS  one mailbox cannot send as another: 501 5.5.4 You are not allowed to send from this address.
+PASS  a wrong password: 535 5.7.8 Authentication credentials invalid.
+
+## 4. A new password, a full mailbox and a suspended website
+PASS  the old password stops at once: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  the new one works, and the mail is still there
+PASS  20 MiB message 1 is accepted
+PASS  20 MiB message 2 is accepted
+PASS  both are in the mailbox
+PASS  a third, past the mailbox's 50 MiB, is taken in all the same
+PASS  and is not put in the mailbox: it waits
+  the panel shows 40 MiB used
+PASS  the space shown is what the messages take
+PASS  once the mailbox is larger, the waiting message arrives
+PASS  a suspended website's mailbox cannot sign in: IMAP: command: LOGIN => socket error: EOF
+PASS  nor send: 550 5.7.1 Your account is not authorized to use this service.
+PASS  mail to it is still taken in
+PASS  and is there after it is resumed
+PASS  a suspend among 20 reads of the Email page reaches the mailboxes at once
+PASS  and the mailbox is locked: IMAP: command: LOGIN => socket error: EOF
+PASS  a suspend while the mail server is stopped says that its mailboxes do not follow yet
+PASS  once it runs again, the broker locks them by itself
+PASS  and a resume opens them
+
+## 5. What a website's own processes can reach
+PASS  the site's user cannot read /etc/sifruno/mail/api.key
+PASS  the site's user cannot read /etc/sifruno/mail/client.key
+PASS  the site's user cannot read /etc/stalwart/tls/mail.pem
+PASS  the site's user cannot read /etc/stalwart/config.json
+PASS  the site's user cannot read /etc/stalwart/tls/mgmt.key
+PASS  nor list the mail store
+  the management port says to it: curl: (56) OpenSSL SSL_read: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0
+PASS  the management port refuses a caller without the broker's certificate
+
+## 6. The mail host's certificate
+  now: mail.proof.test issued 36c3b705b57720cad92218fb998787bf8dd9735c292d9e8f1e1885609d82c364
+PASS  it is for mail.proof.test
+PASS  the mail ports show it
+PASS  a certificate for another host: broker refused: certificate rejected
+PASS  a certificate with another one's key: broker refused: invalid native account input
+PASS  neither changed the file
+PASS  the mail server confirmed that it reads the new one
+  new: dcce9751a0723bb4295f25fdab27b3b4d5b4ff35d1fe398cf93213be44883a05
+PASS  993 and 465 show it
+PASS  without a restart
+PASS  a mail program that checks certificates signs in
+PASS  the file is still root:stalwart, 0640
+PASS  the installer run again keeps it
+
+## 7. A restart, and deleting
+PASS  after a restart the mail is there
+PASS  and the new certificate is shown
+PASS  an account is not deleted while its email is hosted: broker refused: native account identity or revision conflict: the account's email is still hosted
+PASS  nor while the mail server cannot say: broker refused: native account service unavailable: Stalwart did not say whether the account's email is hosted
+PASS  a deleted mailbox takes no mail: 550 5.1.1 Mailbox does not exist.
+PASS  one made again under its name is empty
+PASS  turning email off for a domain typed wrong: broker refused: invalid native account input
+PASS  after that no mail is taken in: 550 5.7.1 Relay not allowed.
+PASS  and no one signs in: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+  journal: mailbox_created, refused, mailbox_created, mailbox_password, allowance, mailbox_quota, failed, mailbox_deleted, mailbox_created, disabled
+PASS  the account can then be deleted
+PASS  and the other one
+
+## 8. SELinux and secrets
+PASS  no denial for Stalwart or the broker during this proof
+PASS  the broker's key is still nowhere in the journal
+
+All checks passed.

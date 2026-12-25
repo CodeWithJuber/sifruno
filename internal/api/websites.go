@@ -520,10 +520,19 @@ func registerWebsites(a huma.API, o Options) {
 		case in.Body.ExpectedRevision == 0:
 			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
 		}
+		// Once the website is gone the list cannot name it, so the record of
+		// changes does: by the server's own record, never what was typed.
+		for _, j := range o.Wizard.Succeeded() {
+			if j.Result.AccountID == in.AccountID {
+				noteActivityID(ctx, "domain", j.Domain)
+				break
+			}
+		}
 		done, err := o.Wizard.RemoveSite(ctx, in.AccountID, in.Body.ConfirmDomain, in.Body.ExpectedRevision, siteActor(ctx))
 		if err != nil {
 			return nil, websiteRemoveError(err)
 		}
+		noteActivityID(ctx, "domain", done.Domain)
 		forgetWebsite(o, in.AccountID)
 		forgetSuspension(o, in.AccountID)
 		out := WebsiteDeleted{Domain: done.Domain, Removed: done.Removed, Kept: done.Kept, SuspendedFirst: done.SuspendedFirst}

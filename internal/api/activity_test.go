@@ -612,3 +612,22 @@ func TestActivityReadCountAndLimit(t *testing.T) {
 		}
 	}
 }
+
+// The line for a deleted website is the one that has to name it: nothing
+// else does once it is gone. The name is the server's, never the typed one.
+func TestActivityNamesADeletedWebsite(t *testing.T) {
+	a := newActivityFixture(t)
+	cookie, csrf := websiteSignIn(t, a.siteFixture)
+	named := map[string]string{"account_id": a.site.AccountID, "domain": "example.com"}
+	remove := func(domain string) int {
+		return websiteRequest(a.handler, "POST", sitePath(a.site, "delete"), map[string]any{"confirm_domain": domain, "expected_revision": a.site.Revision}, cookie, csrf).Code
+	}
+	if code := remove("typed.example.net"); code != 422 {
+		t.Fatalf("a wrong domain: HTTP %d", code)
+	}
+	wantEntry(t, a.newest(t), "local-operator", false, "delete-website", named, 422)
+	if code := remove("example.com"); code != 200 {
+		t.Fatalf("delete: HTTP %d", code)
+	}
+	wantEntry(t, a.newest(t), "local-operator", false, "delete-website", named, 200)
+}

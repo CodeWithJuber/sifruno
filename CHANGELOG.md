@@ -194,6 +194,7 @@
   views as a customer, and its search finds them. Entries made before this
   read "Admin" or "An API token" as before. A release without this still
   reads the new entries. (Needs human review: permissions.)
+- Activity names a website that was deleted. Its line said "a deleted website".
 - A new DNS zone carries every name that already works on this server: besides
   the domain and its www, the website's other domains, and a name server or
   the panel's own name inside the domain (#159). "At the domain's registrar,

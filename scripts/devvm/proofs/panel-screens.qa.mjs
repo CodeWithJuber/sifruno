@@ -231,6 +231,7 @@ try {
   await page.getByText(domain).first().waitFor();
   const trail = await page.locator("main").innerText();
   check("Activity names the admin and the website", trail.includes("admin") && trail.includes(domain));
+  check("Activity names the website that was deleted", !trail.includes("a deleted website"));
   check("Activity shows no raw route or account id", !/\/api\/v1\/|\b[0-9a-f]{32}\b/.test(trail), (trail.match(/\/api\/v1\/\S+|\b[0-9a-f]{32}\b/) ?? [""])[0]);
   await shoot("activity");
 

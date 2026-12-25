@@ -31,7 +31,8 @@ import (
 // kinds of fixed fact: an id the address does not hold (noteActivityID)
 // and a variant word from activityVariants (noteActivityVariant). The ids
 // handlers add today: "domain", the website's or account's domain as the
-// server has it (findWebsite, the Hosting accounts routes) or as a create
+// server has it (findWebsite, a website's delete, the Hosting accounts
+// routes) or as a create
 // accepted it, so an entry still names a website that was deleted since;
 // "account_id" for the account a create made; "name" and "user" for the
 // database or database user a create made. Never a body, query string,

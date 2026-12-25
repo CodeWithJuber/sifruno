@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	mdns "github.com/miekg/dns"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
 )
@@ -29,8 +30,9 @@ func init() {
 }
 
 // fakeDNS answers lookups from a table, keyed "ip4 example.com." or, for
-// name servers, "ns example.com.", and records each one asked. A name not in the table does not exist. While
-// block is set, every lookup waits for it to close, or gives up when the
+// name servers, "ns example.com." and for DS records "ds example.com.", and
+// records each one asked. A name not in the table does not exist. While block
+// is set, every lookup waits for it to close, or gives up when the
 // check's time is up, as Go's resolver does.
 type fakeDNS struct {
 	mu      sync.Mutex
@@ -41,10 +43,13 @@ type fakeDNS struct {
 	refuse  bool
 }
 
-// names are an NS answer's, given beside err as LookupNS may.
+// names are an NS answer's, given beside err as LookupNS may; ds are a DS
+// answer's records, as a zone file writes them, and ttl their time to live.
 type fakeAnswer struct {
 	addrs []string
 	names []string
+	ds    []string
+	ttl   uint32
 	err   error
 }
 
@@ -92,6 +97,22 @@ func (f *fakeDNS) LookupNS(ctx context.Context, name string) ([]*net.NS, error) 
 	var out []*net.NS
 	for _, n := range answer.names {
 		out = append(out, &net.NS{Host: n})
+	}
+	return out, err
+}
+
+func (f *fakeDNS) LookupDS(ctx context.Context, name string) (dsRecords, error) {
+	answer, err := f.answer(ctx, "ds", name)
+	if dnsProblem(err) == "" {
+		err = nil
+	}
+	out := dsRecords{ttl: answer.ttl}
+	for _, text := range answer.ds {
+		rr, parseErr := mdns.NewRR(name + " 3600 IN DS " + text)
+		if parseErr != nil {
+			panic(parseErr)
+		}
+		out.records = append(out.records, rr.(*mdns.DS))
 	}
 	return out, err
 }
@@ -171,7 +192,7 @@ func decodeDNSCheck(t *testing.T, w *httptest.ResponseRecorder) WebsiteDNSCheck 
 	}
 	want := []string{"checked_at", "names", "point_to"}
 	if raw["name_servers"] != nil {
-		want = []string{"checked_at", "name_servers", "names", "point_to"}
+		want = []string{"checked_at", "ds", "name_servers", "names", "point_to"}
 	}
 	if keys := slices.Sorted(maps.Keys(withoutSchema(raw))); !slices.Equal(keys, want) {
 		t.Fatalf("dns check keys %v", keys)
@@ -585,7 +606,7 @@ func TestDNSCheckSaysWhetherTheRegistrarPointsHere(t *testing.T) {
 				t.Fatalf("names %+v", got.Names)
 			}
 			// The domain's name servers and the zone's own names, nothing else.
-			if asked := dns.lookups(); !slices.Equal(asked, []string{"ip4 example.com.", "ip4 ns1.host.test.", "ip4 ns2.host.test.", "ip6 example.com.", "ns example.com."}) {
+			if asked := dns.lookups(); !slices.Equal(asked, []string{"ds example.com.", "ip4 example.com.", "ip4 ns1.host.test.", "ip4 ns2.host.test.", "ip6 example.com.", "ns example.com."}) {
 				t.Fatalf("asked %q", asked)
 			}
 		})
@@ -609,7 +630,7 @@ func TestDNSCheckSkipsNameServersWithoutAZoneHere(t *testing.T) {
 		dns.set(map[string]fakeAnswer{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}})
 		clock.add(time.Minute)
 		got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
-		if got.NameServers != nil || len(got.Names) != 1 || got.Names[0].State != "points_here" {
+		if got.NameServers != nil || got.DS != nil || len(got.Names) != 1 || got.Names[0].State != "points_here" {
 			t.Fatalf("%s: %+v", name, got)
 		}
 		if asked := dns.lookups(); !slices.Equal(asked, []string{"ip4 example.com.", "ip6 example.com."}) {
@@ -633,12 +654,50 @@ func TestDNSCheckOfNameServersEndsInAFewSecondsForACustomer(t *testing.T) {
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("the check took %v", took)
 	}
-	got := decodeDNSCheck(t, w).NameServers
+	check := decodeDNSCheck(t, w)
+	if want := (WebsiteDNSDS{State: "not_checked", Found: []WebsiteDNSDSRecord{}, Problem: "timeout", Technical: "DS record: lookup example.com.: i/o timeout"}); check.DS == nil || !reflect.DeepEqual(*check.DS, want) {
+		t.Fatalf("DS %+v", check.DS)
+	}
+	got := check.NameServers
 	if got == nil || got.State != "not_checked" || got.Problem != "timeout" || got.Technical != "NS record: lookup example.com.: i/o timeout" || len(got.Addresses) != 2 || got.Addresses[0].State != "not_checked" {
 		t.Fatalf("%+v", got)
 	}
 	if strings.Contains(w.Body.String(), "192.0.2.53") {
 		t.Fatalf("a customer reads the resolver: %s", w.Body.String())
+	}
+}
+
+// A DS record at the registrar that does not belong to the zone here breaks
+// the domain, also while the zone is not signed, so the check says so: which
+// ones there are, whether one fits, and how long they are kept.
+func TestDNSCheckSaysWhatDSRecordTheRegistrarHas(t *testing.T) {
+	f, _, dns, clock, site := zoneCheckFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	const old = "12345 13 2 2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881"
+	digest := "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+	for _, c := range []struct {
+		name   string
+		answer *fakeAnswer
+		want   WebsiteDNSDS
+	}{
+		{"none", nil, WebsiteDNSDS{State: "none", Found: []WebsiteDNSDSRecord{}}},
+		{"the old host's, on a zone that is not signed", &fakeAnswer{ds: []string{old}, ttl: 86400},
+			WebsiteDNSDS{State: "does_not_fit", TTL: 86400, Found: []WebsiteDNSDSRecord{{KeyTag: 12345, Algorithm: 13, DigestType: 2, Digest: digest}}}},
+		{"two, without their time", &fakeAnswer{ds: []string{old, "7 8 1 0000000000000000000000000000000000000001"}},
+			WebsiteDNSDS{State: "does_not_fit", Found: []WebsiteDNSDSRecord{{KeyTag: 7, Algorithm: 8, DigestType: 1, Digest: "0000000000000000000000000000000000000001"}, {KeyTag: 12345, Algorithm: 13, DigestType: 2, Digest: digest}}}},
+		{"a failure", &fakeAnswer{err: &net.DNSError{Err: "SERVFAIL", Name: "example.com.", Server: testResolver}},
+			WebsiteDNSDS{State: "not_checked", Found: []WebsiteDNSDSRecord{}, Problem: "failed", Technical: "DS record: lookup example.com. on 192.0.2.53:53: SERVFAIL"}},
+	} {
+		answers := map[string]fakeAnswer{}
+		if c.answer != nil {
+			answers["ds example.com."] = *c.answer
+		}
+		dns.set(answers)
+		clock.add(time.Minute)
+		got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
+		if got.DS == nil || !reflect.DeepEqual(*got.DS, c.want) {
+			t.Fatalf("%s:\n got %+v\nwant %+v", c.name, got.DS, c.want)
+		}
 	}
 }
 
@@ -698,6 +757,9 @@ func TestOpenAPIDescribesTheDNSCheck(t *testing.T) {
 	name := spec.Components.Schemas["WebsiteDNSName"]
 	if fmt.Sprint(name.Properties["state"]["enum"]) != "[points_here partly_here points_elsewhere no_record not_checked]" || fmt.Sprint(name.Properties["problem"]["enum"]) != "[timeout failed]" {
 		t.Fatalf("name schema %+v", name.Properties)
+	}
+	if ds := spec.Components.Schemas["WebsiteDNSDS"]; fmt.Sprint(ds.Properties["state"]["enum"]) != "[none fits does_not_fit not_checked]" || slices.Contains(ds.Required, "ttl") || !slices.Contains(ds.Required, "found") {
+		t.Fatalf("DS schema %+v", ds)
 	}
 	if slices.Contains(name.Required, "problem") || slices.Contains(name.Required, "technical") || !slices.Contains(name.Required, "addresses") {
 		t.Fatalf("required %v", name.Required)

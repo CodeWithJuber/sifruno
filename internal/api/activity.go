@@ -24,7 +24,8 @@ import (
 // in sites.go).
 //
 // What an entry holds: when, the principal's actor as the gate has it,
-// whether an API token sent it, the route's operation id (or its method
+// which admin or API token that is (the admin's username, the access key, or
+// the token's ID and name), whether an API token sent it, the route's operation id (or its method
 // and pattern), the values the address held for the pattern's {names}
 // (activitylog.CleanID), and the status answered. A handler may add two
 // kinds of fixed fact: an id the address does not hold (noteActivityID)
@@ -47,6 +48,10 @@ type ActivityEntry struct {
 	At        time.Time         `json:"at" doc:"When the panel answered, in UTC."`
 	Actor     string            `json:"actor" doc:"Who: local-operator (an admin, or an API token), customer:<name>, or admin:<name> as customer:<name>."`
 	Token     bool              `json:"token" doc:"Whether the change came with an API token rather than a signed-in session."`
+	Admin     string            `json:"admin" doc:"The signed-in admin's username; empty for the access key, a token, a customer, and entries made before admins were named."`
+	AccessKey bool              `json:"access_key" doc:"Whether the session was opened with the server's access key, which names nobody."`
+	TokenID   string            `json:"token_id" doc:"The API token's ID (never the token); empty otherwise."`
+	TokenName string            `json:"token_name" doc:"The API token's name when the change was made; empty otherwise."`
 	Operation string            `json:"operation" doc:"The route's operation id, or its method and pattern when it has none."`
 	Method    string            `json:"method"`
 	Route     string            `json:"route" doc:"The route's pattern, with {names} where the address holds an id."`
@@ -112,7 +117,8 @@ func registerActivity(a huma.API, o Options) {
 				if ids == nil {
 					ids = map[string]string{}
 				}
-				out.Items = append(out.Items, ActivityEntry{ID: e.Seq, At: e.At, Actor: e.Actor, Token: e.Token, Operation: e.Operation, Method: e.Method,
+				out.Items = append(out.Items, ActivityEntry{ID: e.Seq, At: e.At, Actor: e.Actor, Token: e.Token, Admin: e.Admin, AccessKey: e.AccessKey,
+					TokenID: e.TokenID, TokenName: e.TokenName, Operation: e.Operation, Method: e.Method,
 					Route: e.Route, IDs: ids, Variant: e.Variant, Status: e.Status, Count: e.Times(), Since: e.First(), Skipped: e.Skipped})
 			}
 			if page.Next != 0 {
@@ -346,5 +352,6 @@ func (rec *activityRecorder) record(r *http.Request, note *activityNote, status 
 	if !slices.Contains(activityVariants[operation], variant) {
 		variant = ""
 	}
-	rec.store.Record(activitylog.Entry{At: time.Now(), Actor: principal.Actor, Token: token, Operation: operation, Method: r.Method, Route: route, IDs: ids, Variant: variant, Status: status})
+	rec.store.Record(activitylog.Entry{At: time.Now(), Actor: principal.Actor, Token: token,
+		Admin: principal.Admin, AccessKey: principal.AccessKey, TokenID: principal.TokenID, TokenName: principal.TokenName, Operation: operation, Method: r.Method, Route: route, IDs: ids, Variant: variant, Status: status})
 }

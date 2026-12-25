@@ -22,10 +22,12 @@ type Principal struct {
 	Customer string
 	// Websites are the hosting account IDs Customer may reach, sorted.
 	Websites []string
-	// TokenID is the ID (never the token) of the API token that made the
-	// request; Admin is the signed-in admin's name, when it has one. The
-	// activity record names them for a sign-in link.
-	TokenID, Admin string
+	// TokenID and TokenName are the ID and name (never the token) of the API
+	// token that made the request; Admin is the signed-in admin's name, when
+	// it has one; AccessKey says the session was opened with the access key,
+	// which names nobody. The activity record keeps them beside Actor.
+	TokenID, TokenName, Admin string
+	AccessKey                 bool
 }
 
 // Restricted reports whether the principal is limited to one customer's
@@ -64,7 +66,7 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 		}
 		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites)}, true
 	default:
-		return Principal{Actor: "local-operator", Admin: a.username}, true
+		return Principal{Actor: "local-operator", Admin: a.username, AccessKey: a.username == ""}, true
 	}
 }
 

@@ -11,6 +11,12 @@ export interface ActivityEntry {
   at: string;
   actor: string;
   token: boolean;
+  // Which admin or API token "local-operator" is. Empty or absent for
+  // entries made before the panel kept them.
+  admin?: string;
+  access_key?: boolean;
+  token_id?: string;
+  token_name?: string;
   operation: string;
   method: string;
   route: string;
@@ -179,11 +185,15 @@ export function known(e: Pick<ActivityEntry, "operation">): boolean {
 }
 
 // Who made the change, in a person's words.
-export function who(e: Pick<ActivityEntry, "actor" | "token">): string {
-  // An API token acts as the admin; the record does not yet say which
-  // token (the sign-in code does not tell the API). A token entry with any
-  // other actor names that actor.
-  if (e.actor === "local-operator") return e.token ? "An API token" : "Admin";
+export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access_key" | "token_name">): string {
+  // An API token and every admin act as "local-operator"; the fields beside
+  // the actor say which. Entries from before them name neither. A token
+  // entry with any other actor names that actor.
+  if (e.actor === "local-operator") {
+    if (e.token) return e.token_name ? `API token ${e.token_name}` : "An API token";
+    if (e.admin) return `Admin ${e.admin}`;
+    return e.access_key ? "Access key" : "Admin";
+  }
   const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
   if (viewing) return viewing[1] === "local-operator" ? `Admin, viewing as ${viewing[2]}` : `Admin ${viewing[1]}, viewing as ${viewing[2]}`;
   if (e.actor.startsWith("customer:")) return `Customer ${e.actor.slice("customer:".length)}`;
@@ -246,6 +256,7 @@ export function technical(e: ActivityEntry): string {
   const lines = [`HTTP ${e.status}`, `${e.method} ${e.route}`, `Operation ${e.operation}${e.variant ? ` (${e.variant})` : ""}`, `Entry ${e.id}`];
   if (e.count > 1) lines.push(`${e.count} times, ${e.since} to ${e.at}`);
   else lines.push(`At ${e.at}`);
+  if (e.token_id) lines.push(`API token ID ${e.token_id}`);
   if (e.skipped > 0) lines.push(`Not listed before it: ${e.skipped}`);
   for (const [k, v] of Object.entries(e.ids)) lines.push(`${k} ${v}`);
   return lines.join("\n");

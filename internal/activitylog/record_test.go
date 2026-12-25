@@ -1,6 +1,7 @@
 package activitylog
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +86,45 @@ func TestCleanVariantAndStoreFields(t *testing.T) {
 	}
 	if run.Times() != 3 || ok.Times() != 1 || !run.First().Equal(when.Add(-time.Minute)) || !ok.First().Equal(when) {
 		t.Fatal("Times or First")
+	}
+}
+
+// Which admin or token made a change is kept beside the actor, bounded, and
+// two of them are not one repeat. No part of a token is kept, and a line
+// written before these fields still reads.
+func TestWhichAdminOrTokenIsKept(t *testing.T) {
+	at := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	base := Entry{Seq: 1, At: at, Actor: "local-operator", Operation: "op", Method: "POST", Route: "/r", Status: 200}
+	full := base
+	full.Admin, full.AccessKey, full.TokenID, full.TokenName = "root", true, "0123456789abcdef0123456789abcdef", "Billing for\nshop "+strings.Repeat("é", 200)
+	got := Clean(full)
+	if got.Admin != "root" || !got.AccessKey || got.TokenID != full.TokenID || !strings.HasPrefix(got.TokenName, "Billing forshop ") || len(got.TokenName) > maxTokenName || !valid(got) {
+		t.Fatalf("kept %+v", got)
+	}
+	bad := base
+	bad.Admin, bad.TokenID, bad.TokenName = "a b", "sfr_AbCdEf", "old sfr_AbCdEf"
+	if got = Clean(bad); got.Admin != "" || got.TokenID != "" || got.TokenName != "" {
+		t.Fatalf("kept %+v", got)
+	}
+	if valid(bad) {
+		t.Fatal("a line with a token's prefix reads as sound")
+	}
+	for name, change := range map[string]func(*Entry){
+		"admin":      func(e *Entry) { e.Admin = "second" },
+		"access key": func(e *Entry) { e.AccessKey = true },
+		"token":      func(e *Entry) { e.TokenID = "f" },
+		"token name": func(e *Entry) { e.TokenName = "Other" },
+	} {
+		other := base
+		change(&other)
+		if same(base, other) {
+			t.Errorf("%s: folded into one line", name)
+		}
+	}
+	var old Entry
+	dec := json.NewDecoder(strings.NewReader(`{"seq":1,"at":"2026-12-25T09:00:00Z","actor":"local-operator","operation":"op","method":"POST","route":"/r","status":200}`))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&old); err != nil || !valid(old) || !same(old, base) {
+		t.Fatalf("an older line: %+v %v", old, err)
 	}
 }

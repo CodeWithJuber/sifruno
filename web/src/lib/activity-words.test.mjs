@@ -170,3 +170,15 @@ test("a reset names the admin, not a customer login", () => {
   assert.equal(aw.what(reset), "Reset an admin's sign-in");
   assert.deepEqual(aw.targets(reset, domains), [{ kind: "named", label: "Admin", value: "root" }]);
 });
+
+test("which admin or token is shown and searchable, and old entries read as before", () => {
+  const token = entry({ token: true, token_name: "Billing", token_id: "0123456789abcdef0123456789abcdef" });
+  assert.equal(aw.who(token), "API token Billing");
+  assert.equal(aw.who(entry({ admin: "root" })), "Admin root");
+  assert.equal(aw.who(entry({ access_key: true })), "Access key");
+  assert.equal(aw.who(entry({ admin: "", access_key: false, token_name: "" })), "Admin");
+  assert.equal(aw.who(entry({ token: true, token_name: "" })), "An API token");
+  assert.ok(aw.matches(token, "billing", domains));
+  assert.ok(aw.matches(entry({ admin: "root" }), "root", domains));
+  assert.match(aw.technical(token), /^API token ID 0123456789abcdef0123456789abcdef$/m);
+});

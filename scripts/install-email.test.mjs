@@ -282,7 +282,7 @@ class Fake(m.Jmap):
     def __init__(self):
         self.kinds, self.sets, self.next, self.refuse = {}, [], 0, None
         for kind in ("Security", "ReportSettings", "DmarcReportSettings", "TlsReportSettings", "SpfReportSettings",
-                     "DkimReportSettings", "Asn", "SpamPyzor", "DataRetention", "SystemSettings", "SpamSettings", "Authentication"):
+                     "DkimReportSettings", "Asn", "MtaExtensions", "SpamPyzor", "DataRetention", "SystemSettings", "SpamSettings", "Authentication"):
             self.kinds[kind] = {"singleton": {"id": "singleton"}}
         self.kinds["Tracer"] = {"t1": {"id": "t1", "@type": "Log"}}
         self.kinds["Application"] = {"a1": {"id": "a1", "enable": True}}
@@ -380,6 +380,11 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
   assert.equal(out.kinds.Asn.singleton["@type"], "Disabled");
   assert.equal(out.kinds.SpamSettings.singleton.spamFilterRulesUrl, "file:///etc/stalwart/rules.json.gz");
   assert.equal(out.kinds.MtaRoute.m1.ipLookupStrategy, "v4Only");
+  assert.equal(out.kinds.MtaExtensions.singleton.expn.else, "false", "no mailbox reads another website's forwarders");
+  assert.deepEqual(list("MtaOutboundThrottle").map((t) => [Object.keys(t.key).join(), t.match.else, t.rate.count, t.rate.period]), [
+    ["senderDomain", "source == 'authenticated'", 300, 3600000],
+    ["rcptDomain", "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000, 3600000],
+  ]);
 
   const own = list("Domain").find((d) => d.name === "panel.sifruno.internal");
   assert.equal(own.enable, false);
@@ -443,14 +448,19 @@ said(); fake.start(); new = said()
 role = next(r for r in fake.kinds["Role"].values() if r["description"] == "Sifruno panel")
 for name in list(role["enabledPermissions"]):
     if name.startswith("sysMailingList"): del role["enabledPermissions"][name]
+for ident in [k for k, v in fake.kinds["MtaOutboundThrottle"].items() if "rcptDomain" in v["key"]]: del fake.kinds["MtaOutboundThrottle"][ident]
+fake.kinds["MtaExtensions"]["singleton"]["expn"] = {"match": {"0": {"if": "!is_empty(authenticated_as)", "then": "true"}}, "else": "false"}
 key = open(options.key_file).read()
 print(json.dumps({"new": new[1], "older": said(), "again": said(), "kept": key == open(options.key_file).read(),
-                  "has": sorted(p for p in role["enabledPermissions"] if "MailingList" in p)}))`);
+                  "has": sorted(p for p in role["enabledPermissions"] if "MailingList" in p),
+                  "expn": fake.kinds["MtaExtensions"]["singleton"]["expn"], "limits": len(fake.kinds["MtaOutboundThrottle"])}))`);
   assert.doesNotMatch(out.new, /role/, "a new server's role is not reported as a change");
-  assert.deepEqual(out.older, [[[], 1], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
+  assert.deepEqual(out.older, [[[], 3], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
   assert.deepEqual(out.again, [[[], 0], ""], "a second run changes nothing");
   assert.equal(out.kept, true, "the broker's key stays");
   assert.deepEqual(out.has, ["Create", "Destroy", "Get", "Query", "Update"].map((verb) => `sysMailingList${verb}`));
+  assert.deepEqual(out.expn, { match: {}, else: "false" });
+  assert.equal(out.limits, 2);
 });
 
 test("setup stops at a change Stalwart refuses, although the answer is HTTP 200", () => {

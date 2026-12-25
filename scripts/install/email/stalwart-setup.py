@@ -50,6 +50,7 @@ ACCOUNT = "sifruno-broker"
 ROLE = "Sifruno panel"
 KEY_DESCRIPTION = "sifruno broker"
 THROTTLE = "Sifruno: messages an hour from one sending domain"
+FORWARDED = "Sifruno: messages an hour from outside passed on to one receiving domain"
 RECOVERY_PORT = 18099
 HOUR = 3600 * 1000
 DAY = 24 * HOUR
@@ -121,6 +122,9 @@ def singletons(options):
         # Country and network tables: four files a day from GitHub, held in
         # memory, that nothing here uses.
         "Asn": {"@type": "Disabled"},
+        # Stalwart answers EXPN to whoever signed in: any mailbox on the
+        # server could read where any website's forwarders send their mail.
+        "MtaExtensions": {"expn": off},
         # A digest of every message would go to a public server.
         "SpamPyzor": {"enable": False},
         # Stalwart copies its database itself, while it runs. It never
@@ -280,19 +284,28 @@ def converge(jmap, options):
             jmap.create("NetworkListener", dict(want, name=name))
 
     # Mail that signed-in senders of one domain send out: 300 messages an
-    # hour. More than that waits in the queue; nothing is refused or lost.
-    throttle = {
-        "enable": True,
-        "description": THROTTLE,
-        "key": {"senderDomain": True},
-        "match": expression("source == 'authenticated'"),
-        "rate": {"count": 300, "period": HOUR},
-    }
-    found = [t for t in jmap.all("MtaOutboundThrottle") if t.get("description") == THROTTLE]
-    if found:
-        bring(jmap, "MtaOutboundThrottle", found[0], throttle)
-    else:
-        jmap.create("MtaOutboundThrottle", throttle)
+    # hour. Mail from outside that a forwarder sends out again has the
+    # outside sender's domain, which a spammer makes up anew for each
+    # message, so it is counted by the domain that receives it: 1,000 an
+    # hour, for the whole server. More than that waits in the queue; nothing
+    # is refused.
+    throttles = [
+        (THROTTLE, "senderDomain", "source == 'authenticated'", 300),
+        (FORWARDED, "rcptDomain", "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000),
+    ]
+    present = {t.get("description"): t for t in jmap.all("MtaOutboundThrottle")}
+    for description, key, match, count in throttles:
+        throttle = {
+            "enable": True,
+            "description": description,
+            "key": {key: True},
+            "match": expression(match),
+            "rate": {"count": count, "period": HOUR},
+        }
+        if description in present:
+            bring(jmap, "MtaOutboundThrottle", present[description], throttle)
+        else:
+            jmap.create("MtaOutboundThrottle", throttle)
 
     # The spam filter's rules come from the release install.sh pinned and
     # checked. The import is a task of its own, which runs at a normal start.

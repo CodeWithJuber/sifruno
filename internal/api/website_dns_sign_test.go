@@ -50,7 +50,7 @@ func TestStoppingASignedZoneLooksForTheDSRecordFirst(t *testing.T) {
 		}{
 			"its own":                 {fakeAnswer{ds: []string{labDS}, ttl: 7200}, []string{"has the DS record of this zone's key", "Remove the DS record at the domain's registrar first", "wait 2 hours"}, "DS records at the registrar: " + labDS},
 			"its own, time not known": {fakeAnswer{ds: []string{labDS}}, []string{"has the DS record of this zone's key", "wait two days"}, labDS},
-			"another's":               {fakeAnswer{ds: []string{"12345 13 2 " + strings.Repeat("AB", 32)}, ttl: 3600}, []string{"not one of this zone's keys", "that record is for the other host: leave it", "wait 1 hour,"}, "12345 13 2 " + strings.Repeat("ab", 32)},
+			"another's":               {fakeAnswer{ds: []string{"12345 13 2 " + strings.Repeat("AB", 32)}, ttl: 3600}, []string{"not one of this zone's keys", "The name servers that the domain uses now decide what to do", "If they are this server's", "wait 1 hour,", "If they are another DNS host's", "ask that host whether the DS record is its own"}, "12345 13 2 " + strings.Repeat("ab", 32)},
 			"SERVFAIL":                {fakeAnswer{err: &net.DNSError{Err: "SERVFAIL", Name: "example.com.", Server: testResolver}}, []string{"could not find out whether", "wait two days"}, "DS record: "},
 			"no answer in time":       {fakeAnswer{err: &net.DNSError{Err: "i/o timeout", Name: "example.com.", Server: testResolver, IsTimeout: true}}, []string{"could not find out whether"}, "DS record: "},
 			"no proof of none":        {fakeAnswer{err: &net.DNSError{Err: errDSNoProof, Name: "example.com."}}, []string{"could not find out whether"}, errDSNoProof},
@@ -216,6 +216,28 @@ func TestWebsiteDNSUnsignBody(t *testing.T) {
 	}
 	if len(b.calls) != 0 {
 		t.Fatalf("%q", b.calls)
+	}
+}
+
+// The descriptions say when the DS record goes to the registrar, and that a
+// look which finds none proves nothing.
+func TestOpenAPIDescribesDNSSigning(t *testing.T) {
+	f, _, _ := dnsFixture(t, "203.0.113.10")
+	cookie, _ := websiteSignIn(t, f)
+	var spec struct {
+		Paths map[string]map[string]struct{ Description string }
+	}
+	if w := websiteRequest(f.handler, "GET", "/openapi.json", nil, cookie, ""); json.Unmarshal(w.Body.Bytes(), &spec) != nil {
+		t.Fatalf("openapi: %d", w.Code)
+	}
+	for path, words := range map[string]string{
+		"/sign":    "two days after the last of these two: the domain's name servers were changed to this server's, and the zone was signed.",
+		"/unsign":  dnsLookIsNoProof,
+		"/disable": dnsLookIsNoProof,
+	} {
+		if got := spec.Paths[dnsRoute+path]["post"].Description; !strings.Contains(got, words) {
+			t.Errorf("%s: %q", path, got)
+		}
 	}
 }
 

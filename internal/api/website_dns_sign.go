@@ -53,7 +53,11 @@ const (
 	dnsStopNoAnswer = "The DNS server did not answer, so nothing was changed. Try again in a minute. If it keeps failing, check the DNS service on this server."
 	dnsStopTooSoon  = "The panel looks up the domain's DS record before it does this, and it did so for this domain a moment ago, so nothing was changed. Wait a few seconds, then try again."
 	dnsStopBusy     = "The panel looks up the domain's DS record before it does this, and it is looking up other domains just now, so nothing was changed. Wait a few seconds, then try again."
-	dnsStopWhere    = "Remove the DS record at the domain's registrar first, often under DNSSEC."
+	// dnsLookIsNoProof is for the descriptions of the routes that look first:
+	// the panel cannot empty its resolver's cache, and a registry's "no DS
+	// record" is kept there for up to a day.
+	dnsLookIsNoProof = "That look cannot prove that there is no DS record: it is what this server's resolver knows, and one entered within the last day may not be seen yet."
+	dnsStopWhere     = "Remove the DS record at the domain's registrar first, often under DNSSEC."
 )
 
 // dnsSigning is what the routes share with the zone's others.
@@ -66,7 +70,7 @@ type dnsSigning struct {
 
 func registerDNSSigning(a huma.API, d dnsSigning) {
 	huma.Register(a, d.mutation("sign-website-dns", "/sign", "Sign a website's DNS zone with DNSSEC",
-		"This server makes a key and signs the zone's answers with it; the answer's keys hold the DS record for the domain's registrar. Nothing changes for visitors until the registrar has it. A zone that is signed already is answered as it is. The key is kept on this server only, and no backup holds it. The zone's serial must still be expected_serial. 409 when the website is not live."),
+		"This server makes a key and signs the zone's answers with it; the answer's keys hold the DS record for the domain's registrar. Nothing changes for visitors until the registrar has it. It belongs there two days after the last of these two: the domain's name servers were changed to this server's, and the zone was signed. Until then some resolvers remember the answers from before, which carry no signature by this key, and refuse the domain. A zone that is signed already is answered as it is. The key is kept on this server only, and no backup holds it. The zone's serial must still be expected_serial. 409 when the website is not live."),
 		func(ctx context.Context, in *websiteDNSSignInput) (*websiteDNSOutput, error) {
 			account, service, err := d.zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -85,7 +89,7 @@ func registerDNSSigning(a huma.API, d dnsSigning) {
 			return d.answer(ctx, account, z), nil
 		})
 	huma.Register(a, d.mutation("unsign-website-dns", "/unsign", "Stop signing a website's DNS zone",
-		"Deletes the zone's keys, so its answers carry no signatures any more; its records stay. The server first looks up the domain's DS record. 409 with an error at body.confirm_domain when the registrar has one, or when the server could not tell: nothing is changed, and the same request with confirm_domain goes ahead without a look. Resolvers that asked before can keep a removed DS record for its time to live. Signing again makes another key. The zone's serial must still be expected_serial. 429 with Retry-After within a few seconds of the last such look for the domain."),
+		"Deletes the zone's keys, so its answers carry no signatures any more; its records stay. The server first looks up the domain's DS record. 409 with an error at body.confirm_domain when the registrar has one, or when the server could not tell: nothing is changed, and the same request with confirm_domain goes ahead without a look. "+dnsLookIsNoProof+" Resolvers that asked before can keep a removed DS record for its time to live. Signing again makes another key. The zone's serial must still be expected_serial. 429 with Retry-After within a few seconds of the last such look for the domain."),
 		func(ctx context.Context, in *websiteDNSUnsignInput) (*websiteDNSOutput, error) {
 			account, service, err := d.zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -161,7 +165,7 @@ func dnsStopWords(ds *WebsiteDNSDS) string {
 	case dnsDSFits:
 		return "The domain's registrar has the DS record of this zone's key, so nothing was changed. While it is there, many internet providers accept only answers signed with that key, and the domain would stop working for their visitors. " + dnsStopWhere + " Then wait " + kept + ", as others can keep it that long, and try again."
 	case dnsDSDoesNotFit:
-		return "The domain's registrar has a DS record, but not one of this zone's keys, so nothing was changed. If the domain uses another DNS host now, that record is for the other host: leave it, and type the domain to go on. If the domain uses this server, it already fails for many visitors. " + dnsStopWhere + " Then wait " + kept + ", as others can keep it that long, and try again."
+		return "The domain's registrar has a DS record, but not one of this zone's keys, so nothing was changed. The name servers that the domain uses now decide what to do: \"Check the name servers\" shows them. If they are this server's, the domain already fails for many visitors. " + dnsStopWhere + " Then wait " + kept + ", as others can keep it that long, and try again. If they are another DNS host's, this zone does not answer for the domain: type the domain to go on, and ask that host whether the DS record is its own."
 	}
 	return "The panel could not find out whether the domain's registrar has a DS record, so nothing was changed. If it has this zone's, the domain would stop working for many visitors. Look at the registrar, often under DNSSEC. If a DS record is there, remove it and wait two days, as others can keep it that long, then try again."
 }

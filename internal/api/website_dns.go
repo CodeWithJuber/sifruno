@@ -614,7 +614,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			return answer(ctx, account, z), nil
 		})
 	huma.Register(a, mutation("disable-website-dns", "/disable", "Stop hosting a website's DNS zone on this server",
-		"Removes the zone; this server stops answering for the domain. The zone's serial must still be expected_serial. A signed zone's keys go too, so its DS record is looked up first, as for unsign."),
+		"Removes the zone; this server stops answering for the domain. The zone's serial must still be expected_serial. A signed zone's keys go too, so the domain's DS record is looked up first, as for unsign. "+dnsLookIsNoProof),
 		func(ctx context.Context, in *websiteDNSDisableInput) (*websiteDNSOutput, error) {
 			account, service, err := zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {

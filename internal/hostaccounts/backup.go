@@ -640,6 +640,10 @@ func byteSize(n uint64) string {
 // Without SUPER or SET USER the user cannot name another DEFINER either.
 const restorePrivileges = "SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES"
 
+// temporaryUserLimit ends the CREATE USER of the broker's temporary database
+// users. Each serves one client, which opens one connection.
+const temporaryUserLimit = " WITH MAX_USER_CONNECTIONS 5"
+
 // databaseExistsSQL counts the databases of exactly that name: 1 or 0.
 func databaseExistsSQL(db string) string {
 	return "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=" + sqlString(db) + ";\n"
@@ -651,7 +655,7 @@ func databaseExistsSQL(db string) string {
 // refused before this runs. The statement travels on stdin, never in an
 // argument.
 func createRestoreUserSQL(db, user, password string) string {
-	return "CREATE USER " + sqlString(user) + "@'localhost' IDENTIFIED BY " + sqlString(password) + ";\n" +
+	return "CREATE USER " + sqlString(user) + "@'localhost' IDENTIFIED BY " + sqlString(password) + temporaryUserLimit + ";\n" +
 		"GRANT " + restorePrivileges + " ON " + grantDatabase(db) + ".* TO " + sqlString(user) + "@'localhost';\n"
 }
 

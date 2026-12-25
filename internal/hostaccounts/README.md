@@ -1645,8 +1645,8 @@ busy meanwhile, so a delete, suspend, web change or install gets 409):
 5. For each database: root makes a temporary user
    `sifruno_rst_<16 hex>` granted only `SELECT, INSERT, UPDATE, DELETE,
    CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES` on exactly that
-   database (escaped as dbhost escapes grants). The statements reach MariaDB
-   on stdin. Its option file is root:<site group> 0440 in the staging
+   database (escaped as dbhost escapes grants), with at most 5 connections
+   at once. The statements reach MariaDB on stdin. Its option file is root:<site group> 0440 in the staging
    folder. `mariadb --defaults-file=... --binary-mode --one-database` runs
    as the site user with the dump on stdin; `--binary-mode` turns off the
    client's own commands, such as `\!`. Without SUPER, SET USER, TRIGGER or
@@ -2458,8 +2458,8 @@ not. The steps:
    prefix only): the `mysql_native_password` hash, and the grants on the
    exported databases. Each database is then dumped as the site's user:
    root makes a temporary user `sifruno_rst_<16 hex>` granted only
-   `SELECT, LOCK TABLES` on it, listed on the backup leftover list before it
-   is made; its option file is root:<site group> 0440 in a staging folder
+   `SELECT, LOCK TABLES` on it, with at most 5 connections at once, listed
+   on the backup leftover list before it is made; its option file is root:<site group> 0440 in a staging folder
    root:<site group> 0750; `mariadb-dump --single-transaction
    --skip-triggers --hex-blob --no-tablespaces` runs as the site's user
    and its output comes back on a pipe into `<state>/export/<id>/DB.sql`

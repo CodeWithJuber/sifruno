@@ -146,7 +146,7 @@ func TestAccountDatabases(t *testing.T) {
 
 func TestRestoreUserSQL(t *testing.T) {
 	sql := createRestoreUserSQL("fixtureacct_wp", "sifruno_rst_0123456789abcdef", "00112233445566778899aabbccddeeff")
-	want := "CREATE USER 'sifruno_rst_0123456789abcdef'@'localhost' IDENTIFIED BY '00112233445566778899aabbccddeeff';\n" +
+	want := "CREATE USER 'sifruno_rst_0123456789abcdef'@'localhost' IDENTIFIED BY '00112233445566778899aabbccddeeff' WITH MAX_USER_CONNECTIONS 5;\n" +
 		"GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES ON `fixtureacct\\_wp`.* TO 'sifruno_rst_0123456789abcdef'@'localhost';\n"
 	if sql != want {
 		t.Fatalf("restore user SQL:\n got %q\nwant %q", sql, want)

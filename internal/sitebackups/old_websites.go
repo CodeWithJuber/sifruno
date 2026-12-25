@@ -15,7 +15,8 @@ import (
 
 // OpenTarget points backups at storage that already holds backups made
 // with another password, the one given. Like SetTarget, the next night then
-// backs up the sites.
+// backs up the sites. The password only passes through to the account
+// service, which keeps it: the manager's file and results never hold it.
 func (m *Manager) OpenTarget(ctx context.Context, in hostaccounts.BackupOpenInput, actor string) (hostaccounts.BackupStatus, error) {
 	before := m.target(ctx)
 	status, err := m.broker.OpenBackupTarget(ctx, in, actor)

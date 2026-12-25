@@ -34,6 +34,7 @@ type fakeBroker struct {
 	restoreIn []hostaccounts.RestoreInput
 	// What opening storage and restoring an old website's backup answer.
 	openErr error
+	openIn  hostaccounts.BackupOpenInput
 	oldIn   []hostaccounts.OldRestoreInput
 	oldErr  error
 	config  string
@@ -65,6 +66,7 @@ func (b *fakeBroker) SetBackupTarget(_ context.Context, in hostaccounts.BackupTa
 	return hostaccounts.BackupTargetResult{Status: hostaccounts.BackupStatus{Ready: true, Configured: true, Target: b.target}, Initialized: b.madeNew}, nil
 }
 func (b *fakeBroker) OpenBackupTarget(_ context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
+	b.openIn = in
 	if b.openErr != nil {
 		return hostaccounts.BackupStatus{}, b.openErr
 	}

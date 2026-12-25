@@ -3,6 +3,8 @@ package sitebackups
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +27,29 @@ func TestOpenTargetEndsTheWaitForStorage(t *testing.T) {
 	b.openErr = nil
 	if got, err := m.OpenTarget(context.Background(), hostaccounts.BackupOpenInput{}, "admin"); err != nil || !got.Configured || m.st.NoStorageNight != "" {
 		t.Fatalf("opened: %+v %v", got, err)
+	}
+}
+
+// The saved password opens every backup in the storage. It goes to the
+// account service and stays out of the panel's own file and results.
+func TestOpenTargetKeepsNoPassword(t *testing.T) {
+	ctx := context.Background()
+	secret := strings.Repeat("Q", 43)
+	b := &fakeBroker{accounts: []hostaccounts.Account{site("a", "alpha", true)}}
+	m, _ := testManager(t, b)
+	for _, refusal := range []error{&hostaccounts.BackupError{Step: "password", Detail: "The password does not open the backup repository in that storage folder."}, nil} {
+		b.openErr = refusal
+		status, err := m.OpenTarget(ctx, hostaccounts.BackupOpenInput{Host: "one.example.test", Port: 22, User: "backup", Path: "/srv/backups", Password: secret, Replace: true}, "admin")
+		if (err != nil) != (refusal != nil) || b.openIn.Password != secret {
+			t.Fatalf("the account service did not get the password, or its answer was lost: %v", err)
+		}
+		file, readErr := os.ReadFile(m.path)
+		if readErr != nil && !(refusal != nil && errors.Is(readErr, os.ErrNotExist)) {
+			t.Fatal(readErr)
+		}
+		if shown := fmt.Sprintf("%+v %v %+v %+v %s", status, err, m.Server(), m.st, file); strings.Contains(shown, secret) {
+			t.Fatal("the panel kept or answered the saved password")
+		}
 	}
 }
 

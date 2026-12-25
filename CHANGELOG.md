@@ -39,6 +39,13 @@
   DNS hosting" with a confirmation. New routes: GET
   `/api/v1/websites/sites/{account_id}/dns` and POST `.../dns/enable`,
   `.../dns/records` and `.../dns/disable`, admin only for now.
+- `install.sh --dns --dns-ns1 NAME --dns-ns2 NAME` names the two name
+  servers of the DNS zones this server hosts (#159). Both or neither, with
+  `--dns`, as two different lowercase host names; they become the panel's
+  `--dns-ns1` and `--dns-ns2`, install-options keeps them, and an update
+  from the panel passes them on. Without them the zones name the panel's
+  defaults, `ns1.hostlelo.com` and `ns2.hostlelo.com`, and the installer's
+  summary says so.
 - "Update all" after a WordPress update check: the panel backs the website
   up, updates every part the check listed with WP-CLI as the website's own
   user, then asks for the home page again. Nothing is updated when the

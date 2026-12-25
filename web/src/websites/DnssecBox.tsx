@@ -9,7 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { StatusLight } from "@/components/ui/status-light";
-import { dsAfterServers, keyWords, moreKeys, signedIntro, signedNoKeys, signEffects, signIntro, stopEffects } from "@/lib/dnssec";
+import { beforeMoving, dsRule, keyWords, moreKeys, signedIntro, signedNoKeys, signEffects, signIntro, stopEffects } from "@/lib/dnssec";
 import type { DsResult } from "@/lib/dnssec";
 import { checkConfirmDomain } from "@/lib/site-backups-api";
 import type { DnsKey, WebsiteDns } from "@/lib/website-dns-api";
@@ -18,10 +18,12 @@ import { BusyButton } from "./busy-button";
 // DNSSEC on a website's DNS zone: whether the zone is signed, and the DS
 // record its registrar needs, for an admin and a customer. An admin signs
 // the zone and stops signing it, each behind a dialog. What the registrar
-// has comes from "Check the name servers" above (ds).
+// has comes from "Check the name servers" above (ds). Beside the DS record
+// stands when it may go to the registrar, until a check found it there.
+// signedOn is when the panel signed the zone, in words.
 
-export function DnssecBox({ zone, ds, uses, admin, canCheck, busy, onSign, onStop }: {
-  zone: WebsiteDns; ds?: DsResult; uses: boolean; admin: boolean; canCheck: boolean; busy: boolean; onSign?: () => void; onStop?: () => void;
+export function DnssecBox({ zone, ds, signedOn, admin, canCheck, busy, onSign, onStop }: {
+  zone: WebsiteDns; ds?: DsResult; signedOn?: string; admin: boolean; canCheck: boolean; busy: boolean; onSign?: () => void; onStop?: () => void;
 }) {
   return <div className="flex flex-col gap-3 rounded-lg border border-border p-3 text-sm" data-testid="dnssec" data-signed={String(zone.signed)}>
     <div className="flex flex-wrap items-center gap-3">
@@ -35,10 +37,11 @@ export function DnssecBox({ zone, ds, uses, admin, canCheck, busy, onSign, onSto
         {ds
           ? <StatusLight tone={ds.tone} label={ds.label} />
           : canCheck && <p className="text-muted-foreground" data-testid="dnssec-unchecked">“Check the name servers” above says whether the registrar has it.</p>}
-        {!uses && <p className="text-foreground" data-testid="dnssec-after-servers">{dsAfterServers}</p>}
+        {(!ds || ds.enter) && <p className="text-foreground" data-testid="dnssec-when">{ds?.enter ?? dsRule(signedOn)}</p>}
         {zone.keys.length > 1 && <p className="text-foreground" data-testid="dnssec-more-keys">{moreKeys}</p>}
         <ul role="list" className="flex flex-col gap-3">{zone.keys.map((key) => <SignedKey key={key.digest} zoneKey={key} />)}</ul>
       </>}
+      <p className="text-muted-foreground" data-testid="dnssec-before-moving">{beforeMoving}</p>
     </>}
     {!zone.signed && onSign && <div><Button variant="outline" disabled={busy} onClick={onSign} data-testid="open-sign-dns">Sign this zone (DNSSEC)</Button></div>}
     {zone.signed && onStop && <div><Button variant="ghost" className="text-destructive" disabled={busy} onClick={onStop} data-testid="open-unsign-dns">Stop signing</Button></div>}
@@ -110,7 +113,7 @@ export function StopSigningDialog({ open, domain, busy, problem, typeDomain, onC
   </Dialog>;
 }
 
-const Effects = ({ items }: { items: readonly string[] }) => <ul className="flex list-disc flex-col gap-2 ps-5 text-sm text-foreground">{items.map((text) => <li key={text}>{text}</li>)}</ul>;
+export const Effects = ({ items }: { items: readonly string[] }) => <ul className="flex list-disc flex-col gap-2 ps-5 text-sm text-foreground">{items.map((text) => <li key={text}>{text}</li>)}</ul>;
 
 // The end of a dialog that stops a signed zone. Once the server refused for
 // the DS record, the domain has to be typed to go on.

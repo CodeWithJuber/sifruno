@@ -46,7 +46,7 @@ export function useWebsiteDns(accountId: string, revision: number) {
     zone, problem: read.problem, loading: read.loading, reload: read.retry, announcement, ...change, typeDomain,
     reset: () => { change.reset(); setTypeDomain(false); },
     enable: () => apply("enable", "DNS hosting was not turned on.", (z) => enableDns(z), "DNS hosting is on. Set the domain's name servers at its registrar next."),
-    sign: () => apply("sign", "The zone was not signed.", (z) => signDns(z), "The zone is signed. Its DS record for the domain's registrar is under DNSSEC."),
+    sign: () => apply("sign", "The zone was not signed.", (z) => signDns(z), "The zone is signed. Under DNSSEC is its DS record, and when to enter it at the domain's registrar."),
     unsign: (typed: string) => apply("unsign", "Signing was not stopped.", (z) => stopping(unsignDns(z, typed)), "The zone is no longer signed. Its records are as they were."),
     disable: (typed: string) => apply("disable", "DNS hosting was not turned off.", (z) => stopping(disableDns(z, typed)), "DNS hosting is off. This server no longer answers for the domain."),
     repair: () => apply("nameservers", "The zone's name servers were not changed.", (z) => repairNameservers(z), (next) => nameserverRepair(next)?.elsewhere.length

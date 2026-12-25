@@ -652,15 +652,15 @@ function astrayName(name: CheckedName, domain: string, ours: string, admin: bool
   return { name: name.name, what, next };
 }
 
-// dsWrong: the same check found a DS record that does not fit this zone, and
-// the page says above to remove it (dsGoesFirst). It goes before any change
-// of the name servers, and it is why a DNS server that checks DNSSEC cannot
-// give them.
+// dsWrong: the same check found a DS record that has to go first, and the
+// page says so above (dsGoesFirst). It goes before any change of the name
+// servers, and it is why a DNS server that checks DNSSEC cannot give them:
+// this server's own settings are not the place to look then.
 export function nameServersResult(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string, dsWrong = false): NameServersResult {
   const result = nameServersAlone(servers, domain, pointTo, admin, hostName);
   if (!dsWrong || !result.next) return result;
   if (servers.state === "not_checked") return { ...result, why: "The DS record above is the likely reason.", next: "Remove it first, then check again." };
-  return { ...result, next: `First remove the DS record, as said above. ${result.next}` };
+  return { ...result, next: `First remove the DS record${servers.state === "points_elsewhere" ? " and wait" : ""}, as said above. ${result.next}` };
 }
 
 function nameServersAlone(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string): NameServersResult {

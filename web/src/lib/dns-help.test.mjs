@@ -870,7 +870,7 @@ test("name servers: each state says what DNS gives, why it matters and what to s
 
 test("name servers: a DS record that does not fit goes first, and is why they could not be looked up", () => {
   const next = (s) => dns.nameServersResult(s, "example.com", ours, true, undefined, true).next;
-  for (const s of nsStates.slice(1, 5)) assert.equal(next(s), `First remove the DS record, as said above. ${dns.nameServersResult(s, "example.com", ours, true).next}`);
+  for (const s of nsStates.slice(1, 5)) assert.equal(next(s), `First remove the DS record${s.state === "points_elsewhere" ? " and wait" : ""}, as said above. ${dns.nameServersResult(s, "example.com", ours, true).next}`);
   assert.equal(next(nsStates[0]), "");
   for (const s of nsStates.slice(5)) {
     const r = dns.nameServersResult(s, "example.com", ours, false, "HostLelo", true);

@@ -274,6 +274,11 @@ func (p *pdnsHTTP) DeleteZone(ctx context.Context, name string) error {
 
 // SignZone is one request either way. api_rectify keeps the signed zone's
 // proofs of absence right after each record change.
+//
+// PowerDNS makes the key first, then sets NSEC3 and api_rectify, and one of
+// those may still fail: its 422 or 500 leaves a zone that is signed
+// (measured on 5.1.8). So 422 is no refusal here as it is elsewhere, and
+// any answer but success is ErrUnavailable: not confirmed, read it again.
 func (p *pdnsHTTP) SignZone(ctx context.Context, name string, sign bool) error {
 	var body any = struct {
 		DNSSEC bool `json:"dnssec"`
@@ -289,7 +294,10 @@ func (p *pdnsHTTP) SignZone(ctx context.Context, name string, sign bool) error {
 	if err != nil {
 		return err
 	}
-	return pdnsStatus(status, 204)
+	if status != 204 {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 // Keys reads the list, which holds no private key. The path never goes on to

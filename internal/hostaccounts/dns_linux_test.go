@@ -229,6 +229,12 @@ func TestPDNSClientSignsAndReadsPublicKeysOnly(t *testing.T) {
 		switch {
 		case r.Method == "PUT" && r.URL.Path == pdnsAPIBase+"/zones/fixture.test.":
 			w.WriteHeader(204)
+		case r.Method == "PUT" && strings.HasSuffix(r.URL.Path, "/zones/half.test."):
+			// As 5.1.8 answers when it has made the key and cannot set NSEC3.
+			w.WriteHeader(422)
+			io.WriteString(w, `{"error": "NSEC3PARAMs provided for zone 'half.test.' are invalid."}`)
+		case r.Method == "PUT" && strings.HasSuffix(r.URL.Path, "/zones/broken.test."):
+			w.WriteHeader(500)
 		case r.Method == "PUT":
 			w.WriteHeader(404)
 		case strings.HasSuffix(r.URL.Path, "/zones/fixture.test./cryptokeys"):
@@ -244,8 +250,11 @@ func TestPDNSClientSignsAndReadsPublicKeysOnly(t *testing.T) {
 	if err := p.SignZone(ctx, "fixture.test.", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.SignZone(ctx, "other.test.", true); !errors.Is(err, ErrUnavailable) {
-		t.Fatal(err)
+	// Not one of them says that nothing was changed: the zone may be signed.
+	for _, name := range []string{"other.test.", "half.test.", "broken.test."} {
+		if err := p.SignZone(ctx, name, true); !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 	listed, err := p.Keys(ctx, "fixture.test.")
 	if err != nil || len(listed) != 1 {
@@ -261,7 +270,7 @@ func TestPDNSClientSignsAndReadsPublicKeysOnly(t *testing.T) {
 	if _, err := p.Keys(ctx, "other.test."); !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
-	if want := []string{"PUT /zones/fixture.test.", "PUT /zones/fixture.test.", "PUT /zones/other.test.", "GET /zones/fixture.test./cryptokeys", "GET /zones/other.test./cryptokeys"}; !slices.Equal(asked, want) {
+	if want := []string{"PUT /zones/fixture.test.", "PUT /zones/fixture.test.", "PUT /zones/other.test.", "PUT /zones/half.test.", "PUT /zones/broken.test.", "GET /zones/fixture.test./cryptokeys", "GET /zones/other.test./cryptokeys"}; !slices.Equal(asked, want) {
 		t.Fatalf("asked %q", asked)
 	}
 	if bodies[0] != `{"dnssec":true,"api_rectify":true,"nsec3param":"1 0 0 -"}` || bodies[1] != `{"dnssec":false}` {

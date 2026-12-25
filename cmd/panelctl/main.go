@@ -44,6 +44,8 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
  sites import --name NAME --domain DOMAIN --from NATIVE.zip
  backup inspect --from FILE --out NEW.jsonl
  htaccess scan --root DIR [--layout cpanel|dir|single] [--json] [--details]
+ admin reset --username NAME              new setup link for an admin who lost
+                                          the password or authenticator (as root)
  accounts capability | list | web-preview
  whm-token create --user USER --name NAME | list | revoke --name NAME
  accounts create --username USER --domain DOMAIN --reason TEXT
@@ -101,6 +103,8 @@ func run(args []string, out, errs io.Writer) error {
 	switch args[0] {
 	case "sites":
 		return runSites(args[1:], *state, *panelURL, out, errs)
+	case "admin":
+		return runAdmin(args[1:], *state, *panelURL, out, errs)
 	case "accounts":
 		return runAccounts(args[1:], *state, *panelURL, out, errs)
 	case "whm-token":

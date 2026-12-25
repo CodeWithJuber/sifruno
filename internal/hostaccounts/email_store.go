@@ -571,6 +571,98 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 	return s.readEmail(work, r)
 }
 
+// ---- Delete, suspend and resume -------------------------------------------
+
+// emailGone is delete's check for email, as dnsZoneGone is for the zone,
+// made holding emailMu and not mu: nil when the server hosts no email or
+// Stalwart has no domain for the account; ErrEmailHosted when it has one;
+// ErrEmailUnchecked when Stalwart did not answer, unless the account has no
+// email journal rows: a domain is only ever made after its row is journaled
+// (emailJournaled).
+func (s *store) emailGone(ctx context.Context, id string) error {
+	if s.mail == nil {
+		return nil
+	}
+	r, _, err := s.dnsAccount(ctx, id, 0, false, false)
+	if err != nil {
+		return nil
+	}
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), stalwartTimeout)
+	defer cancel()
+	_, hosted, err := s.mailDomain(work, r.Account.Domain)
+	switch {
+	case errors.Is(err, ErrEmailOff):
+		return nil
+	case err != nil:
+		if events, e := s.emailEvents(id); e == nil && len(events) == 0 {
+			return nil
+		}
+		return ErrEmailUnchecked
+	case hosted:
+		return ErrEmailHosted
+	}
+	return nil
+}
+
+// emailFollowsState is a state change's last step: the mailboxes of a
+// suspended account may not sign in or send (mail still arrives), and those
+// of an active one may again. It runs after mu is released, under emailMu,
+// and applies the account's state as it is then, so no email change and no
+// other state change crosses it. ErrUnavailable means the mailboxes may not
+// match the account: the same suspend or resume again repeats this step. An
+// account that never had email does not depend on Stalwart being up.
+func (s *store) emailFollowsState(ctx context.Context, id, actor string) error {
+	if s.mail == nil {
+		return nil
+	}
+	s.emailMu.Lock()
+	defer s.emailMu.Unlock()
+	r, _, err := s.dnsAccount(ctx, id, 0, false, false)
+	if err != nil {
+		return ErrUnavailable
+	}
+	suspended := r.Account.State == "suspended"
+	if !suspended && r.Account.State != "active" {
+		return nil
+	}
+	events, err := s.emailEvents(id)
+	if err != nil {
+		return ErrUnavailable
+	}
+	work, cancel := emailWork(ctx)
+	defer cancel()
+	d, hosted, err := s.mailDomain(work, r.Account.Domain)
+	switch {
+	case errors.Is(err, ErrEmailOff), err != nil && len(events) == 0, err == nil && !hosted:
+		return nil
+	case err == nil:
+		err = s.suspendMailboxes(work, d.ID, suspended)
+	}
+	if err == nil {
+		return nil
+	}
+	// The journal says why the mailboxes and the account may differ.
+	s.appendEmailEvent(EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "failed", Actor: actor})
+	return ErrUnavailable
+}
+
+// suspendMailboxes sets every user of the domain, listed or not.
+func (s *store) suspendMailboxes(ctx context.Context, domainID string, suspended bool) error {
+	accounts, err := s.mail.Accounts(ctx, domainID)
+	if err != nil {
+		return err
+	}
+	var users []string
+	for _, a := range accounts {
+		if a.Type == "User" {
+			users = append(users, a.ID)
+		}
+	}
+	return s.mail.SetSuspended(ctx, users, suspended)
+}
+
+// ---- Journaled changes ------------------------------------------------------
+
 // emailJournaled journals a change, then makes it: a change that cannot be
 // journaled is not made. One Stalwart did not confirm is followed by a
 // "failed" row; Stalwart may still have made it when the answer was lost.

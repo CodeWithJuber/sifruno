@@ -468,3 +468,119 @@ func TestEmailEnableWaitsForTheKeys(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+// An account whose mail domain Stalwart has stays; one that never had email
+// goes even while Stalwart is silent.
+func TestEmailDeleteGate(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := emailTestStore(t)
+	in := func(a Account) DeleteInput {
+		return DeleteInput{ExpectedRevision: a.Revision, Reason: "Synthetic verification"}
+	}
+	f.down = true
+	if _, err := s.delete(ctx, a.ID, in(a), "test operator"); err != nil {
+		t.Fatal("never had email: ", err)
+	}
+
+	s, f, a = emailTestStore(t)
+	enableEmailFixture(t, s, a, 100)
+	if _, err := s.delete(ctx, a.ID, in(a), "test operator"); err != ErrEmailHosted {
+		t.Fatal(err)
+	}
+	f.down = true
+	if _, err := s.delete(ctx, a.ID, in(a), "test operator"); err != ErrEmailUnchecked || !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	f.down = false
+	if _, err := s.disableEmail(ctx, a.ID, DisableEmailInput{a.Revision, a.Domain}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	// Turned off, but Stalwart does not say so: still not guessed.
+	f.down = true
+	if _, err := s.delete(ctx, a.ID, in(a), "test operator"); err != ErrEmailUnchecked {
+		t.Fatal(err)
+	}
+	f.down = false
+	if _, err := s.delete(ctx, a.ID, in(a), "test operator"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEmailFollowsSuspendAndResume(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := emailTestStore(t)
+	enableEmailFixture(t, s, a, 200)
+	createBox(t, s, a, "info", 50)
+	d := f.domainID(a.Domain)
+	f.add(fakeMailObject{name: "unlimited", kind: "User", domain: d})
+	f.add(fakeMailObject{name: "team", kind: "Group", domain: d})
+	other := f.add(fakeMailObject{name: "info", kind: "User", domain: f.addDomain("foreign.test"), quota: 50 << 20})
+	suspended := func() []string {
+		var names []string
+		for _, b := range f.accounts {
+			if b.suspended {
+				names = append(names, b.name)
+			}
+		}
+		return names
+	}
+	set := func(state string) error {
+		t.Helper()
+		accounts, err := s.list(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.setState(ctx, a.ID, StateInput{state, accounts[0].Revision, "Synthetic"}, "test operator")
+		return err
+	}
+	stored := func() string {
+		accounts, err := s.list(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return accounts[0].State
+	}
+	// Stalwart silent: the account is suspended, and no success is claimed.
+	f.down = true
+	if err := set("suspended"); err != ErrUnavailable || stored() != "suspended" || len(suspended()) != 0 {
+		t.Fatal(err, stored(), suspended())
+	}
+	if got := emailActionsOf(t, s, a.ID); got[len(got)-1] != "failed" {
+		t.Fatal(got)
+	}
+	f.down = false
+	// The same suspend again repeats the step.
+	if err := set("suspended"); err != nil || !slices.Equal(suspended(), []string{"info", "unlimited"}) || other.suspended {
+		t.Fatal(err, suspended())
+	}
+	// A resume that Stalwart refuses says so; again, it restores them.
+	f.hook = func(method string, _ map[string]any) (string, any, bool) {
+		if method == "x:Account/set" {
+			return method, map[string]any{"notUpdated": map[string]any{"x": map[string]any{"type": "forbidden"}}}, true
+		}
+		return "", nil, false
+	}
+	if err := set("active"); err != ErrUnavailable || stored() != "active" || len(suspended()) != 2 {
+		t.Fatal(err, stored(), suspended())
+	}
+	f.hook = nil
+	if err := set("active"); err != nil || len(suspended()) != 0 {
+		t.Fatal(err, suspended())
+	}
+}
+
+func TestEmailSuspendOfAnAccountThatNeverHadIt(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := emailTestStore(t)
+	f.down = true
+	a, err := s.setState(ctx, a.ID, StateInput{"suspended", a.Revision, "Synthetic"}, "test operator")
+	if err != nil || a.State != "suspended" {
+		t.Fatal(a, err)
+	}
+	if a, err = s.setState(ctx, a.ID, StateInput{"active", a.Revision, "Synthetic"}, "test operator"); err != nil || a.State != "active" {
+		t.Fatal(a, err)
+	}
+	if len(emailActionsOf(t, s, a.ID)) != 0 {
+		t.Fatal("a row for an account without email")
+	}
+}

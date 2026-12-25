@@ -1133,7 +1133,13 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	// change, so no zone is made for the account while it goes.
 	s.dnsMu.Lock()
 	defer s.dnsMu.Unlock()
+	// Its mail domain and mailboxes too; emailMu after dnsMu, as here only.
+	s.emailMu.Lock()
+	defer s.emailMu.Unlock()
 	if err := s.dnsZoneGone(ctx, id); err != nil {
+		return Account{}, err
+	}
+	if err := s.emailGone(ctx, id); err != nil {
 		return Account{}, err
 	}
 
@@ -1604,7 +1610,22 @@ func (s *store) create(ctx context.Context, in CreateInput, actor string) (Accou
 	}
 	return r.Account, nil
 }
+
+// setState suspends or resumes the account, then its mailboxes. They follow
+// also when the account's own change ended unavailable (its processes did
+// not end): the state it has then is what they take.
 func (s *store) setState(ctx context.Context, id string, in StateInput, actor string) (Account, error) {
+	a, err := s.setAccountState(ctx, id, in, actor)
+	if err != nil && !errors.Is(err, ErrUnavailable) {
+		return Account{}, err
+	}
+	if mailErr := s.emailFollowsState(ctx, id, actor); mailErr != nil {
+		return Account{}, mailErr
+	}
+	return a, err
+}
+
+func (s *store) setAccountState(ctx context.Context, id string, in StateInput, actor string) (Account, error) {
 	if snapshotReentry(ctx, s) {
 		return Account{}, ErrConflict
 	}

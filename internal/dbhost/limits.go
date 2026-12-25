@@ -80,6 +80,16 @@ func (s *LocalService) defaultCap(ctx context.Context) (clause string, own bool)
 	return capClause(DefaultMaxUserConnections), true
 }
 
+// settledLimit reports whether CapExistingUsers has nothing to do for a user
+// CreateUser finds on the server, which CREATE USER IF NOT EXISTS leaves as
+// it is: the user has a limit, or the owner's entry says it was looked at.
+func (s *LocalService) settledLimit(owner, name, limit string) bool {
+	if n, err := strconv.Atoi(limit); err == nil && n != 0 {
+		return true
+	}
+	return slices.ContainsFunc(s.Registry.users(owner), func(u User) bool { return u.Name == name && u.LimitChecked })
+}
+
 // clonedCap is the limit of user@host for a copy of it on another host.
 func (s *LocalService) clonedCap(ctx context.Context, user, host string) (string, error) {
 	rows, err := s.Run.Run(ctx, sqlUserConnections(user, host))

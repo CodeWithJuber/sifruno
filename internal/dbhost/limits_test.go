@@ -48,17 +48,10 @@ func TestEveryNewUserHasAConnectionLimit(t *testing.T) {
 	if got := created(t, svc, f); !slices.Equal(got, want) {
 		t.Fatalf("statements\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// Their limits are settled, so the start-up pass leaves them alone; a
-	// user CREATE USER IF NOT EXISTS may only have found is looked at.
-	var unchecked []string
+	// Their limits are settled, so the start-up pass leaves them alone.
 	users, _ := svc.AllUsers(ctx)
-	for _, u := range users {
-		if !u.LimitChecked {
-			unchecked = append(unchecked, u.Name)
-		}
-	}
-	if len(users) != 4 || !slices.Equal(unchecked, []string{"acct_a"}) {
-		t.Fatalf("unchecked users %q of %+v", unchecked, users)
+	if len(users) != 4 || slices.ContainsFunc(users, func(u User) bool { return !u.LimitChecked }) {
+		t.Fatalf("a new user's limit is not settled: %+v", users)
 	}
 
 	// The server has its own limit, also -1, which lets nobody in.
@@ -71,7 +64,7 @@ func TestEveryNewUserHasAConnectionLimit(t *testing.T) {
 				t.Errorf("max_user_connections %s: %s", own, got)
 			}
 		}
-		if users, _ = svc.ListUsers(ctx, "acct"); users[1].LimitChecked || !users[2].LimitChecked {
+		if users, _ = svc.ListUsers(ctx, "acct"); users[0].LimitChecked || users[1].LimitChecked || !users[2].LimitChecked {
 			t.Fatalf("a user without its own limit counts as settled: %+v", users)
 		}
 	}
@@ -81,6 +74,56 @@ func TestEveryNewUserHasAConnectionLimit(t *testing.T) {
 	f.errs = map[string]error{sqlServerUserConnections: errors.New("ERROR 1193 (HY000)")}
 	if got := created(t, svc, f); !slices.Equal(got, want) {
 		t.Fatalf("unreadable max_user_connections: %q", got)
+	}
+}
+
+// CreateUser also takes over a user that is there already, and may be called
+// again for the same name. Neither may undo what an admin did with the limit:
+// the start-up pass changes only a user nobody has looked at yet.
+func TestCreateUserKeepsASettledLimit(t *testing.T) {
+	ctx := context.Background()
+	entry := func(owner string, checked bool) *User {
+		return &User{Name: "acct_u", Owner: owner, Hosts: []string{"localhost"}, LimitChecked: checked}
+	}
+	for name, tc := range map[string]struct {
+		before  *User    // its registry entry
+		there   []string // its limit on the server; none when it is not there
+		settled bool
+	}{
+		"new":                               {nil, nil, true},
+		"new on the server, settled before": {entry("acct", true), nil, true},
+		"there with a limit":                {nil, []string{"60"}, true},
+		"there without one":                 {nil, []string{"0"}, false},
+		"registered, not looked at yet":     {entry("acct", false), []string{"0"}, false},
+		"an admin took its limit away":      {entry("acct", true), []string{"0"}, true},
+		"settled for another account":       {entry("beta", true), []string{"0"}, false},
+		"an answer that is no number":       {nil, []string{"many"}, false},
+	} {
+		svc, f := newTestService(t)
+		if tc.before != nil {
+			if err := svc.Registry.putUser(*tc.before); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.rows = map[string][]string{sqlServerUserConnections: {"0"}, sqlUserConnections("acct_u", "localhost"): tc.there}
+		if err := svc.CreateUser(ctx, "acct", "acct_u", "pw"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if users, _ := svc.ListUsers(ctx, "acct"); len(users) != 1 || users[0].LimitChecked != tc.settled {
+			t.Errorf("%s: entry %+v, want settled %t", name, users, tc.settled)
+		}
+		// The admin's word is MariaDB's 0 now; the panel starts again.
+		f.rows[sqlUsersConnections([]string{"acct_u"})] = []string{"acct_u\tlocalhost\t0"}
+		if _, err := svc.CapExistingUsers(ctx); err != nil || (len(alters(f)) == 0) != tc.settled {
+			t.Errorf("%s: the start-up pass ran %q, %v", name, alters(f), err)
+		}
+	}
+
+	// Its limit cannot be read: nothing is made and nothing registered.
+	svc, f := newTestService(t)
+	f.errs = map[string]error{sqlUserConnections("acct_u", "localhost"): errors.New("ERROR 1142 (42000)")}
+	if err := svc.CreateUser(ctx, "acct", "acct_u", "pw"); err == nil || slices.ContainsFunc(f.stmts, func(s string) bool { return strings.HasPrefix(s, "CREATE") }) || len(svc.Registry.users("")) != 0 {
+		t.Fatalf("unreadable limit: %v, %q", err, f.stmts)
 	}
 }
 

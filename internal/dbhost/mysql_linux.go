@@ -170,13 +170,18 @@ func (s *LocalService) CreateUser(ctx context.Context, owner, name, password str
 	if _, err := s.Probe(ctx); err != nil {
 		return err
 	}
-	// IF NOT EXISTS leaves the limit of a user that is there already alone,
-	// so the entry stays unchecked for CapExistingUsers.
-	limit, _ := s.defaultCap(ctx)
+	there, err := s.Run.Run(ctx, sqlUserConnections(name, s.host()))
+	if err != nil {
+		return err
+	}
+	limit, settled := s.defaultCap(ctx)
+	if len(there) > 0 {
+		settled = s.settledLimit(owner, name, there[0])
+	}
 	if _, err := s.Run.Run(ctx, sqlCreateUser(name, s.host(), password)+limit); err != nil {
 		return err
 	}
-	return s.Registry.putUser(User{Name: name, Owner: owner, Hosts: []string{s.host()}})
+	return s.Registry.putUser(User{Name: name, Owner: owner, Hosts: []string{s.host()}, LimitChecked: settled})
 }
 
 // CreateDatabaseStrict creates a database that must not exist yet, for a

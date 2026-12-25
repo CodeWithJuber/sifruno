@@ -116,7 +116,7 @@ function Choose({ preview, busy, problem, onBack, onTake, onAgain, again }: { pr
         : <Fragment key={note}><p id={`${reasons}-${i}`} className="wrap-anywhere text-muted-foreground not-first:mt-1" data-testid="import-reason">{note}</p>{rows(records, `${reasons}-${i}`)}</Fragment>)}
     </section>}
     {groups.leftOut.length > 0 && <Rest title={`Left out: ${recordCount(groups.leftOut.length)}, and why`} open={!canImport} testId="import-left-out" records={groups.leftOut} domain={preview.domain} />}
-    {groups.same.length > 0 && <Rest title={`In the zone already: ${recordCount(groups.same.length)}`} testId="import-same" records={groups.same} domain={preview.domain} />}
+    {groups.same.length > 0 && <Rest title={`In the zone already: ${recordCount(groups.same.length)}`} open={groups.same.some((r) => r.note !== "")} testId="import-same" records={groups.same} domain={preview.domain} />}
     {preview.ttl_limited && <p className="text-muted-foreground" data-testid="import-ttl">Some records in the file have a time to live this server does not use. They get the nearest it does, from 60 to 86400 seconds.</p>}
     {problem && <ProblemAlert problem={problem} testId="import-problem" onRetry={onAgain} retryLabel="Look at the records again" retrying={again} />}
     <DialogFooter>

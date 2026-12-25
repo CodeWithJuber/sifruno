@@ -108,6 +108,8 @@ func TestDNSImportPlan(t *testing.T) {
 	named.keep.Server = []string{"panel.example.com"}
 	others := newZone()
 	others.others = []string{"client.example.com"}
+	proven := hosted()
+	proven.zone[slices.IndexFunc(proven.zone, func(s hostaccounts.DNSRecordSet) bool { return s.Name == "@" && s.Type == "TXT" })].Values = []string{"v=spf1 mx -all", "keep=1"}
 	const old = "@ A 198.51.100.7\n"
 	for name, c := range map[string]struct {
 		text  string
@@ -152,7 +154,9 @@ func TestDNSImportPlan(t *testing.T) {
 		"a server that takes the domain's mail": {old + "@ MX 0 @\nmail CNAME @\n@ TXT \"v=spf1 a mx ~all\"\n@ TXT proof=1\nsel._domainkey TXT \"v=DKIM1; p=theirs\"\ndefault._domainkey TXT \"v=DKIM1; p=theirs\"\n_dmarc TXT \"v=DMARC1; p=none\"", hosted(), []string{
 			"[ ] @ A left_out ; " + importWebsite, "[ ] @ MX left_out ; " + importMXOwn, "[ ] mail A new 198.51.100.7; " + importMailHosted, "[x] @ TXT adds v=spf1 mx -all|proof=1; " + importSPFHosted,
 			"[ ] sel._domainkey TXT left_out ; " + importDKIMHosted, "[x] default._domainkey TXT new v=DKIM1; p=theirs;", "[x] _dmarc TXT new v=DMARC1; p=none;"}},
-		"only an SPF record, there": {"@ TXT \"v=spf1 include:a.test ~all\"", hosted(), []string{"[ ] @ TXT replaces v=spf1 include:a.test ~all; " + importSPFHosted}},
+		"only an SPF record, there":                         {"@ TXT \"v=spf1 include:a.test ~all\"", hosted(), []string{"[ ] @ TXT replaces v=spf1 include:a.test ~all; " + importSPFHosted}},
+		"an SPF record beside a text that is there already": {"@ TXT \"v=spf1 include:a.test ~all\"\n@ TXT keep=1", proven, []string{"[ ] @ TXT same ; " + importSPFHosted}},
+		"the SPF record this server wrote":                  {"@ TXT \"v=spf1 mx -all\"\n@ TXT keep=1", proven, []string{"[ ] @ TXT same ;"}},
 		"what no zone here can hold": {"shop NS ns1.example.net.\n@ CAA 0 issue \"ca.test\"\nv CH TXT x\nother.test. A 192.0.2.1\nm\u00fcnchen A 192.0.2.1\na\\.b A 192.0.2.1\nmail.example.com A 192.0.2.1\nq CNAME www.example.com\n@ MX 0 .\nt TXT caf\u00e9\n_sip._tcp SRV 0 5 5060 sip.example.net.", newZone(), []string{
 			"[ ] shop NS left_out ; " + importNSBelow, "[ ] @ CAA left_out ; " + importNoType, "[ ] v CH TXT left_out ; " + importNoType, "[ ] other.test A left_out ; " + importOutside, "[ ] m\u00fcnchen A left_out ; " + importName, "[ ] a\\.b A left_out ; " + importName,
 			"[ ] mail.example.com A left_out ; " + importDot, "[ ] q CNAME left_out ; " + importDot, "[ ] @ MX left_out ; " + importNoMail, "[ ] t TXT left_out ; " + importText, "[ ] _sip._tcp SRV left_out ; " + importNoType}},

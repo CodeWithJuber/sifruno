@@ -402,16 +402,20 @@ func (p *dnsImporter) mailName(old []string) string {
 
 // keepSenders adds the old server's address to an SPF record whose a or mx
 // allowed it through the domain's own name. Where this server sends the
-// domain's mail, the file's SPF record is left out and other texts stay.
+// domain's mail, the file's SPF record is left out, unless the zone has the
+// very same, and other texts stay.
 func (p *dnsImporter) keepSenders() {
+	texts, _ := p.there("@", "TXT")
+	other := func(v string) bool { return isSPF(v) && !slices.Contains(texts.Values, v) }
 	for i := range p.sets {
 		s := p.sets[i]
 		if s.Outside || s.Type != "TXT" {
 			continue
 		}
 		if p.hosted && s.Name == "@" && slices.ContainsFunc(s.Values, isSPF) {
-			p.sets[i].Values = slices.DeleteFunc(slices.Clone(s.Values), isSPF)
-			p.sets[i].note = importSPFHosted
+			if slices.ContainsFunc(s.Values, other) {
+				p.sets[i].Values, p.sets[i].note = slices.DeleteFunc(slices.Clone(s.Values), other), importSPFHosted
+			}
 			continue
 		}
 		for n, value := range s.Values {
@@ -529,7 +533,10 @@ func (p *dnsImporter) row(set dnsImportSet) WebsiteDNSImportRecord {
 	}
 	switch {
 	case ok && sameValues(set.Type, there.Values, after):
-		r.State, r.Note = "same", ""
+		// Nothing is written, but the file's SPF record is still not here.
+		if r.State = "same"; r.Note != importSPFHosted {
+			r.Note = ""
+		}
 		return r
 	case p.conflicts(set) != "":
 		r.leaveOut(p.conflicts(set))

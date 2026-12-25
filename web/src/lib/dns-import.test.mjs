@@ -115,6 +115,10 @@ test("a row shows what is there, what it becomes, and the file's words when they
   assert.deepEqual(di.importLines(rows[1]).map((l) => l.label), ["In the file", "After the import"]);
   assert.deepEqual(di.importLines(rows[3]).map((l) => l.label), ["In the zone now", "After the import"]);
   assert.deepEqual(di.importLines(rows[4]), [{ label: "In the zone now", values: ["old=1"] }, { label: "After the import", values: ["old=1", "new=1"] }]);
+  // One that is there already, but for a value the server leaves out.
+  assert.deepEqual(di.importLines(rows[5]), [{ label: "", values: ["198.51.100.7"] }]);
+  assert.deepEqual(di.importLines(row({ name: "@", type: "TXT", state: "same", file: ["keep=1", "v=spf1 include:a.test ~all"], current: ["keep=1", "v=spf1 mx -all"], after: [], take: false, note: "The Email page keeps the SPF record." })),
+    [{ label: "In the file", values: ["keep=1", "v=spf1 include:a.test ~all"] }, { label: "In the zone now", values: ["keep=1", "v=spf1 mx -all"] }]);
   // One the file does not have is not said to come from it.
   assert.deepEqual(di.importLines(row({ file: [] })), [{ label: "", values: ["198.51.100.7"] }]);
   assert.equal(di.importStateWords(rows[3]), "Replaces what is there");

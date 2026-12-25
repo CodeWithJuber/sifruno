@@ -34,7 +34,8 @@ export const firstTicks = (records: DnsImportRecord[]): Set<string> => new Set(r
 export interface ImportLine { label: string; values: string[] }
 export function importLines(r: DnsImportRecord): ImportLine[] {
   if (r.state === "left_out") return [{ label: "", values: r.file }];
-  if (r.state === "same") return [{ label: "", values: r.current }];
+  // One that is there already has a note when the server left a value out.
+  if (r.state === "same") return r.note ? [{ label: "In the file", values: r.file }, { label: "In the zone now", values: r.current }] : [{ label: "", values: r.current }];
   const rewritten = r.file.length > 0 && r.file.some((v) => !r.after.includes(v));
   return [
     ...(rewritten ? [{ label: "In the file", values: r.file }] : []),

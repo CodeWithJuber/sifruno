@@ -91,6 +91,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-backup-storage": "Changed the backup storage",
   "show-backup-password": "Showed the backup storage password",
   "confirm-backup-password-saved": "Confirmed the backup password is kept safe",
+  "open-backup-storage": "Opened old backups with their saved password",
+  "restore-old-website": "Started restoring an old website's backup into a website",
   // Moving a website here
   "open-migration-source": "Connected to another server to move a website",
   "connect-migration-whm": "Connected to a cPanel server to move a website",

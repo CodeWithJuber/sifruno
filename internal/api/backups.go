@@ -95,6 +95,42 @@ type SiteBackupRestoreBody struct {
 	ExpectedRevision uint64 `json:"expected_revision" doc:"The revision the site had when the page loaded."`
 }
 
+// BackupStorageOpenBody opens storage that already holds backups made with
+// another password: this server's from before it was rebuilt, or another
+// server's.
+type BackupStorageOpenBody struct {
+	BackupStorageBody
+	Password string `json:"password" maxLength:"64" doc:"The backup password the admin saved when those backups were set up. The panel never answers it."`
+	Replace  bool   `json:"replace" doc:"Use this storage in place of the one set up now, whose password this server then no longer keeps."`
+}
+
+// OldWebsites are the backups in the storage of websites that are not on
+// this server, and the websites here one of them can be restored into.
+type OldWebsites struct {
+	OldWebsites []hostaccounts.OldWebsite `json:"old_websites" nullable:"false" doc:"By domain. domain is missing for backups made before Sifruno wrote the address on them; username is then the way to tell them apart."`
+	Websites    []OldWebsiteTarget        `json:"websites" nullable:"false" doc:"The websites on this server, by domain."`
+}
+
+// OldWebsiteTarget is a website an old backup can be restored into.
+type OldWebsiteTarget struct {
+	AccountID string `json:"account_id"`
+	Domain    string `json:"domain"`
+	Username  string `json:"username"`
+	Revision  uint64 `json:"revision" doc:"The hosting account's revision. A restore sends it back as expected_revision."`
+}
+
+// OldWebsiteRestoreBody restores an old website's backup into one here.
+type OldWebsiteRestoreBody struct {
+	OldAccountID     string `json:"old_account_id" doc:"The old website's account_id, as the list gives it."`
+	Snapshot         string `json:"snapshot" doc:"The backup's id, as the list gives it."`
+	AccountID        string `json:"account_id" doc:"The website here that the backup goes into."`
+	ConfirmDomain    string `json:"confirm_domain" maxLength:"253" doc:"That website's domain, typed by the person to confirm."`
+	ExpectedRevision uint64 `json:"expected_revision" doc:"The revision that website had when the list was read."`
+}
+
+type backupStorageOpenInput struct{ Body BackupStorageOpenBody }
+type oldWebsitesOutput struct{ Body OldWebsites }
+type oldWebsiteRestoreInput struct{ Body OldWebsiteRestoreBody }
 type backupStorageOutput struct{ Body BackupStorage }
 type backupStorageSavedOutput struct{ Body BackupStorageSaved }
 type backupStoragePasswordOutput struct{ Body BackupStoragePassword }
@@ -120,6 +156,8 @@ const (
 	backupStorageBusy = "A backup, restore or drill is running, so the backup storage was not changed. Try again when it has finished."
 	backupNotFound    = "That backup was not found among this site's backups. It may have been removed by the weekly clean-up. Reload the page to see the backups there are now."
 	backupStorageRule = "Check the fields: the host is a DNS name or IP address, the port 1 to 65535, the user lowercase letters, digits, _ . or -, the folder an absolute path of letters, digits and . _ - /, and the host key one or more lines from ssh-keyscan for that host."
+	backupOpenRule    = "Check the fields: the password is the 43 characters the panel showed when those backups were set up. " + backupStorageRule
+	oldWebsiteGone    = "That backup was not found among the old websites' backups, so nothing was restored. The weekly clean-up may have removed it, or its website is on this server now and has it on its own Backups tab. Reload the page to see the backups there are now."
 	backupStorageWait = 5 * time.Minute // the broker allows three for opening or making a repository
 	backupListWait    = 2 * time.Minute
 )
@@ -141,6 +179,10 @@ func backupMutationKeys(r *http.Request) (fields []wizardField, ok bool) {
 	switch r.URL.Path {
 	case "/api/v1/websites/backup-storage":
 		return []wizardField{{name: "host"}, {name: "port", whole: true}, {name: "user"}, {name: "path"}, {name: "known_hosts"}}, true
+	case "/api/v1/websites/backup-storage/open":
+		return []wizardField{{name: "host"}, {name: "port", whole: true}, {name: "user"}, {name: "path"}, {name: "known_hosts"}, {name: "password"}, {name: "replace", flag: true}}, true
+	case "/api/v1/websites/backup-storage/old-websites/restore":
+		return []wizardField{{name: "old_account_id"}, {name: "snapshot"}, {name: "account_id"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}}, true
 	case "/api/v1/websites/backup-storage/password", "/api/v1/websites/backup-storage/password-saved":
 		return []wizardField{}, true
 	}
@@ -177,10 +219,12 @@ func prepareBackupJSON(w http.ResponseWriter, r *http.Request) bool {
 	return prepareStrictJSON(w, r, fields)
 }
 
-// backupWait is how long a backup POST's answer may take: saving the
-// storage target waits for the broker to open or make the repository.
+// backupWait is how long a backup POST's answer may take: saving or opening
+// the storage waits for the broker to open or make the repository, and an
+// old website's restore for the list of the storage's backups.
 func backupWait(r *http.Request) time.Duration {
-	if r.URL.Path == "/api/v1/websites/backup-storage" {
+	switch r.URL.Path {
+	case "/api/v1/websites/backup-storage", "/api/v1/websites/backup-storage/open", "/api/v1/websites/backup-storage/old-websites/restore":
 		return backupStorageWait
 	}
 	return 60 * time.Second
@@ -245,6 +289,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		}
 		return &backupStorageSavedOutput{Body: BackupStorageSaved{BackupStorage: out, Initialized: res.Initialized, Password: res.Password}}, nil
 	})
+	registerOldWebsites(a, o, op, storage)
 	// The password again, for a signed-in admin only (the token fence
 	// refuses everything under backup-storage), until they confirm saving
 	// it. A POST, so Origin and CSRF are checked and nothing caches it.

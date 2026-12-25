@@ -174,6 +174,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/backup-storage":                          adminOnly,
 	"POST /api/v1/websites/backup-storage/password":                 adminOnly,
 	"POST /api/v1/websites/backup-storage/password-saved":           adminOnly,
+	// Backups of websites that are not on this server: other people's.
+	"POST /api/v1/websites/backup-storage/open":                 adminOnly,
+	"GET /api/v1/websites/backup-storage/old-websites":          adminOnly,
+	"POST /api/v1/websites/backup-storage/old-websites/restore": adminOnly,
 
 	// The way back: the site as a cPanel backup file. It holds what the
 	// customer's own Files and Databases pages already give it.

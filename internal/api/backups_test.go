@@ -37,6 +37,12 @@ type backupBroker struct {
 	// must not ask the broker for the backups leaves them as they were.
 	statuses int
 	lists    int
+	// Opening storage with a saved password, and old websites' backups.
+	opened      []hostaccounts.BackupOpenInput
+	openErr     error
+	old         []hostaccounts.OldWebsite
+	oldErr      error
+	oldRestores []hostaccounts.OldRestoreInput
 }
 
 func (b *backupBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
@@ -65,14 +71,31 @@ func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.Backup
 	return res, nil
 }
 
-func (b *backupBroker) OpenBackupTarget(ctx context.Context, _ hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
+func (b *backupBroker) OpenBackupTarget(ctx context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
+	b.bmu.Lock()
+	b.opened = append(b.opened, in)
+	err := b.openErr
+	if err == nil {
+		b.configured, b.saved = true, true
+	}
+	b.bmu.Unlock()
+	if err != nil {
+		return hostaccounts.BackupStatus{}, err
+	}
 	return b.BackupStatus(ctx)
 }
 func (b *backupBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
-	return nil, nil
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
+	return slices.Clone(b.old), b.oldErr
 }
-func (b *backupBroker) RestoreOldWebsite(context.Context, string, hostaccounts.OldRestoreInput, string) (hostaccounts.OldRestoreResult, error) {
-	return hostaccounts.OldRestoreResult{}, nil
+func (b *backupBroker) RestoreOldWebsite(_ context.Context, _ string, in hostaccounts.OldRestoreInput, _ string) (hostaccounts.OldRestoreResult, error) {
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.restic++
+	b.oldRestores = append(b.oldRestores, in)
+	return hostaccounts.OldRestoreResult{Snapshot: in.Snapshot, Databases: in.Databases, Config: hostaccounts.ConfigWordPress}, nil
 }
 
 // The broker's two steps: the password until the admin confirms saving it.

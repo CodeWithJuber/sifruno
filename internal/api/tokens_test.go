@@ -100,6 +100,8 @@ func TestAPITokenThroughThePanelAPI(t *testing.T) {
 			// Credential set-up inside an allowed area.
 			{"GET", "/api/v1/websites/backup-storage"}, {"POST", "/api/v1/websites/backup-storage"},
 			{"POST", "/api/v1/websites/backup-storage/password"}, {"POST", "/api/v1/websites/backup-storage/password-saved"},
+			{"POST", "/api/v1/websites/backup-storage/open"},
+			{"GET", "/api/v1/websites/backup-storage/old-websites"}, {"POST", "/api/v1/websites/backup-storage/old-websites/restore"},
 			// An admin's abandon of an unfinished create.
 			{"POST", "/api/v1/accounts/" + strings.Repeat("a", 32) + "/abandon-create"},
 			// An admin's finish of an unfinished delete.

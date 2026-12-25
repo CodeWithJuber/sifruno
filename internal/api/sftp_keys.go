@@ -62,13 +62,15 @@ type websiteSFTPInput struct {
 }
 
 const (
-	sftpKeysMissing    = "This server does not offer SSH keys for SFTP access, so they cannot be shown or changed."
-	sftpKeysDamaged    = "This website's saved SSH keys do not check out, so none are shown. Ask whoever runs this server to check the hosting account."
-	sftpKeysNotWritten = "The SSH keys could not be saved, or the server did not answer, so the panel cannot tell whether they changed. Reload the page to see the keys as they are now."
-	sftpKeysChanged    = "SFTP keys changed on the website's Files page"
-	sftpKeysBodyLimit  = 32 << 10
-	sftpPort           = 22
-	sftpFolder         = "public_html"
+	sftpKeysMissing = "This server does not offer SSH keys for SFTP access, so they cannot be shown or changed."
+	sftpKeysDamaged = "This website's saved SSH keys do not check out, so none are shown. Ask whoever runs this server to check the hosting account."
+	// The same for an admin, who is the one to check it.
+	sftpKeysDamagedAdmin = "This website's saved SSH keys do not check out, so none are shown. Check the hosting account under Hosting accounts; the service log says what is wrong (journalctl -u sifruno-broker)."
+	sftpKeysNotWritten   = "The SSH keys could not be saved, or the server did not answer, so the panel cannot tell whether they changed. Reload the page to see the keys as they are now."
+	sftpKeysChanged      = "SFTP keys changed on the website's Files page"
+	sftpKeysBodyLimit    = 32 << 10
+	sftpPort             = 22
+	sftpFolder           = "public_html"
 )
 
 var sftpKeysPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/sftp-keys$`)
@@ -219,7 +221,11 @@ func registerSFTPKeys(a huma.API, o Options) {
 		}
 		res, err := s.SSHKeys(ctx, account.ID)
 		if err != nil {
-			return nil, siteToolsReadError(err, sftpKeysDamaged)
+			damaged := sftpKeysDamaged
+			if mayNameOthers(ctx) {
+				damaged = sftpKeysDamagedAdmin
+			}
+			return nil, siteToolsReadError(err, damaged)
 		}
 		return &websiteSFTPOutput{Body: websiteSFTP(ctx, o, site, res)}, nil
 	})

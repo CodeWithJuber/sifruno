@@ -234,7 +234,7 @@ const (
 	websiteFolderUsed  = "Current public_html used on the website's page"
 
 	websiteReasonOnResume = "A reason goes with a suspension only; resuming removes it. Send the resume without a reason. Nothing changed."
-	websiteReasonNoStore  = "This panel cannot keep a suspension's reason, so nothing changed. Suspend without a reason, or ask whoever runs this server to check the panel's state folder (suspend-notes)."
+	websiteReasonNoStore  = "This panel cannot keep a suspension's reason, so nothing changed. Suspend without a reason, or restart Sifruno so it opens its state folder (suspend-notes) again; if that does not help, check the Sifruno service log (journalctl -u sifruno)."
 
 	websiteChangeLimit = 6 * time.Minute  // the least a broker web change gets: its apply alone may take 4
 	websiteActionWait  = 11 * time.Minute // the response deadline of a site action: a delete may take 10
@@ -251,7 +251,7 @@ var (
 // current public_html.
 const (
 	websiteFolderRefused    = "The account service did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change. Ask the site's owner to make public_html a normal folder in the account's home, or to put the old one back, then try again."
-	websiteFolderNeedsCheck = "The account service did not use the folder, so nothing changed. Either the hosting account itself changed outside Sifruno (its Linux user, group, home or sign-in lock), or the account service has another unfinished change. A new folder does not fix that. Ask whoever runs this server to check the hosting account."
+	websiteFolderNeedsCheck = "The account service did not use the folder, so nothing changed. Either the hosting account itself changed outside Sifruno (its Linux user, group, home or sign-in lock), or the account service has another unfinished change. A new folder does not fix that. Check the hosting account under Hosting accounts; the service log says what stopped it (journalctl -u sifruno-broker)."
 )
 
 var (
@@ -420,16 +420,16 @@ func registerWebsites(a huma.API, o Options) {
 		if site.State == partlyDeleted {
 			return nil, huma.Error409Conflict(websitePartly)
 		}
-		reason, rejected := websiteSuspended, "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Ask whoever runs this server to check the web server."
+		reason, rejected := websiteSuspended, "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Check the web server's error log (/usr/local/lsws/logs/error.log), then try again."
 		switch {
 		case in.Body.State == "active":
-			reason, rejected = websiteResumed, "The web server's configuration test failed with the site resumed, so the site stays suspended and nothing changed. Ask whoever runs this server to check the web server."
+			reason, rejected = websiteResumed, "The web server's configuration test failed with the site resumed, so the site stays suspended and nothing changed. Check the web server's error log (/usr/local/lsws/logs/error.log), then try again."
 		case in.Body.State != "suspended":
 			return nil, huma.Error422UnprocessableEntity("state must be active or suspended.")
 		case account.State == "suspended":
 			// A suspend of a suspended site installs its suspended web server
 			// settings again, journaled like any change.
-			reason, rejected = websiteResuspended, "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended. Ask whoever runs this server to check the web server."
+			reason, rejected = websiteResuspended, "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended. Check the web server's error log (/usr/local/lsws/logs/error.log), then try again."
 		}
 		// The customer's reason is checked before anything changes. It is
 		// never the account service's Reason, which stays the journal's own
@@ -911,7 +911,7 @@ func websiteReasonNotKept(oldReasonShown bool) string {
 	if oldReasonShown {
 		sees = "so its customer still sees the reason given before"
 	}
-	return "The website is suspended, but the panel could not keep the reason you gave, " + sees + ". Use Change the reason to try again; if that fails too, ask whoever runs this server to check the panel's state folder (suspend-notes)."
+	return "The website is suspended, but the panel could not keep the reason you gave, " + sees + ". Use Change the reason to try again; if that fails too, check that this server has free disk space (Server health, Storage) and check the Sifruno service log (journalctl -u sifruno)."
 }
 
 // websiteSuspension is the site's kept suspension, or nil: no store, no

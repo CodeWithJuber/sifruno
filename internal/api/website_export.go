@@ -43,12 +43,15 @@ type SiteExport struct {
 // service's step and words for "Technical details". A website's customer
 // reads message and next as well as an admin, so both are plain words, and
 // a step only an admin can take is handed to "whoever runs this server",
-// which the panel words as the customer's host.
+// which the panel words as the customer's host. An admin's answer carries
+// adminNext in its place: the step itself.
 type Problem struct {
 	Message string `json:"message" doc:"What happened and why, in plain words."`
 	Next    string `json:"next,omitempty" doc:"What to do next, in plain words. A step only an admin can take is handed to whoever runs this server."`
 	Step    string `json:"step,omitempty" doc:"The account service's step that failed, for Technical details."`
 	Detail  string `json:"detail,omitempty" doc:"The account service's own words, for Technical details."`
+
+	adminNext string // Next for an admin, where Next hands the step to another
 }
 
 // SiteExportBody starts an export.
@@ -76,6 +79,7 @@ const (
 	exportRunning   = "This website's cPanel backup file is already being made. Wait for it to finish."
 	exportNoFile    = "There is no finished file to download. It is removed after one complete download, or 24 hours after it was made. Make it again."
 	exportNoDBList  = "The panel could not read this website's list of databases, so the cPanel backup file was not started. Try again in a minute; if it keeps failing, ask whoever runs this server to check that the database server is running."
+	exportNoDBAdmin = "The panel could not read this website's list of databases, so the cPanel backup file was not started. Check that MariaDB is running under Server health (journalctl -u mariadb says why it stopped), then try again."
 	exportUnread    = "The server could not read the file, so the download did not start. Try the download again."
 	exportDatabase  = "One of this website's databases could not be read, so the cPanel backup file was not made."
 	exportRefused   = "The server refused to make the file because a database it was given is not this website's, so there is no file."
@@ -101,6 +105,8 @@ type siteExports struct {
 const (
 	exportAgainLater  = "Make the file again in a few minutes."
 	exportSeeWebsites = "Go back to Websites to see the websites as they are now."
+	// For an admin, whose step it is.
+	exportDatabaseAdmin = exportAgainLater + " If it keeps failing, check that MariaDB is running under Server health (journalctl -u mariadb says why it stopped)."
 )
 
 // exportProblem explains a broker answer: what happened and why, and what
@@ -117,13 +123,13 @@ func exportProblem(err error) Problem {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return Problem{Message: exportBusy, Next: "Wait a few minutes for it to finish, then make the file again."}
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return Problem{Message: websiteRecovery, Next: "Ask whoever runs this server to check the hosting account.", Detail: websiteRecoveryNote.Error()}
+		return Problem{Message: websiteRecovery, Next: "Ask whoever runs this server to check the hosting account.", adminNext: "Check the hosting account under Hosting accounts; the service log says what stopped the last change (journalctl -u sifruno-broker).", Detail: websiteRecoveryNote.Error()}
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return Problem{Message: websiteNotFound, Next: exportSeeWebsites}
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return Problem{Message: exportRefused, Next: "Reload the page, then make the file again.", Detail: "account service: " + err.Error()}
 	default:
-		return Problem{Message: exportUnfinish, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the server.", Detail: "account service: " + err.Error()}
+		return Problem{Message: exportUnfinish, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the server.", adminNext: exportAgainLater + " If it keeps failing, check the service log (journalctl -u sifruno-broker).", Detail: "account service: " + err.Error()}
 	}
 }
 
@@ -136,20 +142,20 @@ func exportStepProblem(step, detail string) Problem {
 	switch step {
 	case "database":
 		if human {
-			return Problem{Message: exportDatabase, Next: "Technical details say which database and why. Put that right, then make the file again; if you cannot, ask whoever runs this server."}
+			return Problem{Message: exportDatabase, Next: "Technical details say which database and why. Put that right, then make the file again; if you cannot, ask whoever runs this server.", adminNext: "Technical details say which database and why. Put that right, then make the file again; MariaDB's log may say more (journalctl -u mariadb)."}
 		}
-		return Problem{Message: exportDatabase, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the database server."}
+		return Problem{Message: exportDatabase, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the database server.", adminNext: exportDatabaseAdmin}
 	case "dump":
 		if human {
 			return Problem{Message: "One of this website's databases is larger than the file can take" + notMade, Next: "Technical details say which database. Make it smaller, then make the file again."}
 		}
-		return Problem{Message: exportDatabase, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the database server."}
+		return Problem{Message: exportDatabase, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the database server.", adminNext: exportDatabaseAdmin}
 	case "space":
-		return Problem{Message: "There is not enough free disk space on this server to make the file" + notMade, Next: "Try again later. If it keeps failing, ask whoever runs this server to free up disk space."}
+		return Problem{Message: "There is not enough free disk space on this server to make the file" + notMade, Next: "Try again later. If it keeps failing, ask whoever runs this server to free up disk space.", adminNext: "Free up disk space on this server (Server health, Storage shows how full it is), then make the file again."}
 	case "certificate":
 		return Problem{Message: "The website's HTTPS certificate could not be read" + notMade, Next: "Make the file again without the certificate and its key; the new host makes a new certificate."}
 	case "files":
-		return Problem{Message: "The website's files could not all be read" + notMade, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the website's files."}
+		return Problem{Message: "The website's files could not all be read" + notMade, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to check the website's files.", adminNext: exportAgainLater + " If it keeps failing, Technical details say which step stopped, and the service log says why (journalctl -u sifruno-broker)."}
 	case "size":
 		return Problem{Message: "The website is larger than one cPanel backup file can take" + notMade, Next: "Make the website smaller, for example by removing old backups, caches and logs from its home folder, then make the file again."}
 	case "time":
@@ -157,7 +163,7 @@ func exportStepProblem(step, detail string) Problem {
 	case "site":
 		return Problem{Message: "This hosting account has no website yet, so there is nothing to put in a cPanel backup file.", Next: exportSeeWebsites}
 	}
-	return Problem{Message: "A step of making the file failed" + notMade, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to look at Technical details."}
+	return Problem{Message: "A step of making the file failed" + notMade, Next: exportAgainLater + " If it keeps failing, ask whoever runs this server to look at Technical details.", adminNext: exportAgainLater + " If it keeps failing, look at Technical details and the service log (journalctl -u sifruno-broker)."}
 }
 
 func exportStartError(err error) error {
@@ -218,6 +224,14 @@ func (s *siteExports) view(account hostaccounts.Account, status hostaccounts.Exp
 	return out
 }
 
+// forViewer words the answer's next step for who reads it.
+func forViewer(ctx context.Context, export SiteExport) SiteExport {
+	if p := export.Problem; p != nil && p.adminNext != "" && mayNameOthers(ctx) {
+		p.Next = p.adminNext
+	}
+	return export
+}
+
 // siteDatabaseNames are the site's databases as dbhost's registry records
 // them, as a backup takes them.
 func siteDatabaseNames(ctx context.Context, o Options, owner string) ([]string, error) {
@@ -247,7 +261,7 @@ func registerSiteExport(mux *routeMux, a huma.API, o Options) {
 		if err != nil {
 			return nil, huma.Error503ServiceUnavailable(exportNoAnswer, errors.New("account service: "+err.Error()))
 		}
-		return &siteExportOutput{Body: jobs.view(account, status)}, nil
+		return &siteExportOutput{Body: forViewer(ctx, jobs.view(account, status))}, nil
 	})
 	huma.Register(a, huma.Operation{OperationID: "export-website", Method: http.MethodPost, Path: exportBase, DefaultStatus: http.StatusAccepted, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary: "Make a website's cPanel backup file", Description: "Starts writing the website as cpmove-USER.tar.gz: its files, databases, scheduled jobs, domains and PHP version, and its certificate with the private key when include_key is true. Poll the export until it is ready, then download it."}, func(ctx context.Context, in *siteExportStartInput) (*siteExportOutput, error) {
@@ -267,7 +281,11 @@ func registerSiteExport(mux *routeMux, a huma.API, o Options) {
 		}
 		dbs, err := siteDatabaseNames(ctx, o, account.Username)
 		if err != nil {
-			return nil, huma.Error503ServiceUnavailable(exportNoDBList, errors.New("database registry: "+err.Error()))
+			noList := exportNoDBList
+			if mayNameOthers(ctx) {
+				noList = exportNoDBAdmin
+			}
+			return nil, huma.Error503ServiceUnavailable(noList, errors.New("database registry: "+err.Error()))
 		}
 		jobs.mu.Lock()
 		if _, busy := jobs.running[account.ID]; busy {
@@ -292,7 +310,7 @@ func registerSiteExport(mux *routeMux, a huma.API, o Options) {
 			}
 		}()
 		// The page asks again for the broker's progress.
-		return &siteExportOutput{Body: jobs.view(account, hostaccounts.ExportStatus{State: hostaccounts.ExportNone})}, nil
+		return &siteExportOutput{Body: forViewer(ctx, jobs.view(account, hostaccounts.ExportStatus{State: hostaccounts.ExportNone}))}, nil
 	})
 	mux.HandleFunc("GET "+exportBase+"/download", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

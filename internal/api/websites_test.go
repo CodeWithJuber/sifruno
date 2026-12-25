@@ -1181,3 +1181,29 @@ func TestWebsiteMoveFollowsTheMovePage(t *testing.T) {
 		t.Error("a website made with New website, or a move without its record, carries a move")
 	}
 }
+
+// Sentences only an admin reads give the step itself, not "ask whoever runs
+// this server", which is the reader.
+func TestAdminOnlySentencesDoNotSendTheAdminToSomeoneElse(t *testing.T) {
+	for name, s := range map[string]string{
+		"websiteReasonNoStore": websiteReasonNoStore, "websiteReasonNotKept": websiteReasonNotKept(false), "websiteFolderNeedsCheck": websiteFolderNeedsCheck,
+		"phpSettingsRejected": phpSettingsRejected, "sftpKeysDamagedAdmin": sftpKeysDamagedAdmin, "exportNoDBAdmin": exportNoDBAdmin,
+	} {
+		if strings.Contains(strings.ToLower(s), "whoever runs") {
+			t.Errorf("%s: %s", name, s)
+		}
+	}
+	for _, step := range []string{"database", "dump", "space", "files", "other"} {
+		for _, detail := range []string{"mariadb: error", "The database is too large."} {
+			p := exportStepProblem(step, detail)
+			if strings.Contains(p.Next, "whoever runs") && (p.adminNext == "" || strings.Contains(p.adminNext, "whoever runs")) {
+				t.Errorf("%s: no step for an admin: %+v", step, p)
+			}
+		}
+	}
+	for _, err := range []error{hostaccounts.ErrRecovery, errors.New("lost")} {
+		if p := exportProblem(err); p.adminNext == "" || strings.Contains(p.adminNext, "whoever runs") {
+			t.Errorf("%v: no step for an admin: %+v", err, p)
+		}
+	}
+}

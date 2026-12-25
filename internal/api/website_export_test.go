@@ -189,8 +189,13 @@ func TestWebsiteExportExplainsAFailure(t *testing.T) {
 	}
 	got := waitExport(t, f, site, cookie, "failed")
 	if got.Problem == nil || got.Problem.Step != "space" || !strings.HasPrefix(got.Problem.Message, "There is not enough free disk space") ||
-		!strings.Contains(got.Problem.Next, "ask whoever runs this server to free up disk space") || !strings.HasPrefix(got.Problem.Detail, "The server has less than 2.0 GiB") {
+		!strings.HasPrefix(got.Problem.Next, "Free up disk space on this server") || !strings.HasPrefix(got.Problem.Detail, "The server has less than 2.0 GiB") {
 		t.Fatalf("failed: %+v", got.Problem)
+	}
+	// The same failure, read by the website's customer: who to ask.
+	customer, _ := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	if got := waitExport(t, f, site, customer, "failed"); got.Problem == nil || got.Problem.Next != "Try again later. If it keeps failing, ask whoever runs this server to free up disk space." {
+		t.Fatalf("customer: %+v", got.Problem)
 	}
 	broker.exportErr = &hostaccounts.BackupError{Step: "dump", Detail: "mariadb-dump: Got error: 1045"}
 	if w := websiteRequest(f.handler, "POST", exportURL(site, ""), map[string]any{"include_key": false}, cookie, csrf); w.Code != 202 {
@@ -254,7 +259,9 @@ func TestWebsiteExportRefusalsUsePlainWords(t *testing.T) {
 		return errors.New("dial unix /run/mysqld/mysqld.sock: connect: no such file or directory")
 	}
 	dbs.mu.Unlock()
-	check("no list of databases", start(), 503, exportNoDBList, "database registry: dial unix")
+	check("no list of databases", start(), 503, exportNoDBAdmin, "database registry: dial unix")
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	check("no list of databases, customer", websiteRequest(f.handler, "POST", exportURL(site, ""), map[string]any{"include_key": false}, customer, customerCSRF), 503, exportNoDBList, "database registry: dial unix")
 	dbs.mu.Lock()
 	delete(dbs.fail, "list")
 	dbs.mu.Unlock()

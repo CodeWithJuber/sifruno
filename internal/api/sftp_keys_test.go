@@ -32,6 +32,7 @@ type keysBroker struct {
 	sets   []hostaccounts.SSHKeysInput
 	actors []string
 	setErr error
+	getErr error // what a read of the keys answers instead
 }
 
 func (b *keysBroker) answer(a hostaccounts.Account, lines []string) hostaccounts.SSHKeysResult {
@@ -44,6 +45,9 @@ func (b *keysBroker) answer(a hostaccounts.Account, lines []string) hostaccounts
 }
 
 func (b *keysBroker) SSHKeys(ctx context.Context, id string) (hostaccounts.SSHKeysResult, error) {
+	if b.getErr != nil {
+		return hostaccounts.SSHKeysResult{}, b.getErr
+	}
 	accounts, _ := b.List(ctx)
 	for _, a := range accounts {
 		if a.ID == id {
@@ -347,6 +351,23 @@ func TestWebsiteSFTPKeysNeedTheAccountService(t *testing.T) {
 		// update and restart the account service, under Technical details.
 		if w.Code != 503 || problemDetail(t, w) != sftpKeysMissing || !strings.Contains(problemTechnical(t, w), "restart the account service") {
 			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
+		}
+	}
+}
+
+// Saved keys that do not check out: an admin reads the step, a customer
+// reads who to ask.
+func TestWebsiteSFTPKeysDamagedFitsTheReader(t *testing.T) {
+	f, broker, site, _ := sftpFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	broker.getErr = hostaccounts.ErrRecovery
+	for who, c := range map[string]struct {
+		cookie *http.Cookie
+		want   string
+	}{"admin": {adminCookie, sftpKeysDamagedAdmin}, "customer": {cookie, sftpKeysDamaged}} {
+		if w := websiteRequest(f.handler, "GET", sitePath(site, "sftp-keys"), nil, c.cookie, ""); w.Code != 503 || problemDetail(t, w) != c.want {
+			t.Errorf("%s: %d %s", who, w.Code, w.Body.String())
 		}
 	}
 }

@@ -332,7 +332,7 @@ func (m *Manager) ownPasskeysLocked(username string, customer bool) (keys *login
 		}, true
 	}
 	i, ok := m.admins.find(username)
-	if !ok {
+	if !ok || !m.admins.Admins[i].ready() {
 		return nil, nil, false
 	}
 	next := m.admins

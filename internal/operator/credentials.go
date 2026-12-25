@@ -86,7 +86,7 @@ func (m *Manager) ownLoginLocked(a activeSession) (password *passwordHash, totp 
 		}, true
 	}
 	i, ok := m.admins.find(a.username)
-	if !ok {
+	if !ok || !m.admins.Admins[i].ready() {
 		return nil, nil, nil, false
 	}
 	next := m.admins

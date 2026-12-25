@@ -38,7 +38,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 116);
+  assert.equal(Object.keys(aw.sentences).length, 117);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -163,4 +163,10 @@ test("day headings and the time of a row", () => {
   assert.equal(aw.dayHeading(new Date(2026, 11, 31, 20).toISOString(), new Date(2027, 0, 1, 9)), "Yesterday");
   const groups = aw.byDay([entry({ id: 4, at: at(11, 14) }), entry({ id: 3, at: at(11, 2) }), entry({ id: 2, at: at(10, 9) }), entry({ id: 1, at: at(7, 9) })], now, "en-US");
   assert.deepEqual(groups.map((g) => [g.heading.split(",")[0], g.items.map((e) => e.id)]), [["Today", [4, 3]], ["Yesterday", [2]], ["Monday", [1]]]);
+});
+
+test("a reset names the admin, not a customer login", () => {
+  const reset = entry({ operation: "operator-reset-admin-sign-in", route: "/api/v1/session/admins/{username}/reset", ids: { username: "root" } });
+  assert.equal(aw.what(reset), "Reset an admin's sign-in");
+  assert.deepEqual(aw.targets(reset, domains), [{ kind: "named", label: "Admin", value: "root" }]);
 });

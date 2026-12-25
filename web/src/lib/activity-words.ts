@@ -119,6 +119,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-view-as-end": "Stopped viewing the panel as a customer",
   "operator-login": "Signed in",
   "operator-logout": "Signed out",
+  "operator-reset-admin-sign-in": "Reset an admin's sign-in",
   "operator-passkey-login-begin": "Started signing in with a passkey",
   "operator-passkey-login-finish": "Signed in with a passkey",
   "operator-revoke-session": "Signed out another session",
@@ -232,7 +233,9 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   }
   for (const key of ["username", "name", "user"]) {
     const value = e.ids[key];
-    if (value) out.push({ kind: "named", label: named[key], value });
+    if (!value) continue;
+    const admin = key === "username" && e.route.startsWith("/api/v1/session/admins/");
+    out.push({ kind: "named", label: admin ? "Admin" : named[key], value });
   }
   return out;
 }

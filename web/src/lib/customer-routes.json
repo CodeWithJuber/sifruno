@@ -74,6 +74,7 @@
   "POST /api/v1/alerts": "adminOnly",
   "POST /api/v1/alerts/test": "adminOnly",
   "POST /api/v1/host-contact": "adminOnly",
+  "POST /api/v1/session/admins/{username}/reset": "adminOnly",
   "POST /api/v1/session/authenticator/begin": "customerOpen",
   "POST /api/v1/session/authenticator/finish": "customerOpen",
   "POST /api/v1/session/customer-setup/begin": "customerOpen",

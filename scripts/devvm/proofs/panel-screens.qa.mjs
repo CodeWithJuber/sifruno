@@ -155,7 +155,8 @@ try {
 
   console.log("## Backup storage, and the copy of the server's settings");
   await page.goto(`${origin}/server/backups`);
-  await by("backup-storage").waitFor();
+  // The page has the attribute once the storage's state has loaded.
+  await page.locator('[data-testid="backup-storage"][data-configured]').waitFor();
   const configured = (await by("backup-storage").getAttribute("data-configured")) === "true";
   await by(configured ? "change-storage" : "set-up-storage").click();
   const hostKey = guest("storage", (await by("backup-public-key").innerText()).trim());
@@ -173,11 +174,14 @@ try {
     await by("close-password").click();
     await by("password-dialog").waitFor({ state: "detached" });
   }
+  const copies = async () => (await call("GET", "/api/v1/websites/backup-storage")).json.server_copies;
+  const earlier = (await copies()).last?.finished_at;
   await by("server-copy-now").click();
-  await page.locator('[data-testid="server-copy"][data-status="running"]').waitFor().catch(() => {});
-  const copied = await until("the copy to end", 600, async () => !["running", "never"].includes(await by("server-copy").getAttribute("data-status")));
-  const copy = (await call("GET", "/api/v1/websites/backup-storage")).json.server_copies;
-  check("the copy of the server's settings succeeded", copied && copy.last?.status === "succeeded", JSON.stringify(copy.last));
+  let copy;
+  const copied = await until("the copy to end", 600, async () => { copy = await copies(); return !copy.running_since && copy.last && copy.last.finished_at !== earlier; });
+  check("the copy of the server's settings succeeded", copied && copy.last.status === "succeeded", JSON.stringify(copy.last));
+  await page.locator('[data-testid="server-copy"][data-status="succeeded"]').waitFor();
+  check("the page says so", true);
 
   console.log("## Back the website up, delete it, and bring it back");
   await page.goto(`${origin}/websites/sites/${id}/backups`);

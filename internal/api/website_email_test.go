@@ -341,6 +341,16 @@ func TestWebsiteEmailForACustomer(t *testing.T) {
 	if w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+strings.Repeat("a", 32)+"/email", nil, cookie, ""); w.Code != 404 {
 		t.Fatalf("another website: %d %s", w.Code, w.Body.String())
 	}
+	// Its forwarders and catch-all are the customer's to change.
+	b.asked = nil
+	for action, body := range map[string]string{"forwarders": `"name":"sales","to":["anna@example.net"]`, "forwarders/change": `"name":"sales","to":["anna@example.net"]`, "forwarders/delete": `"name":"sales"`, "catch-all": `"name":"info"`} {
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/"+action), fmt.Sprintf(`{"expected_revision":%d,%s}`, site.Revision, body), cookie, csrf); w.Code != 200 || !strings.HasSuffix(b.asked[len(b.asked)-1], "actor=customer:alice") {
+			t.Fatalf("%s: %d %s %q", action, w.Code, w.Body.String(), b.asked)
+		}
+		if w := websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+strings.Repeat("a", 32)+"/email/"+action, `{"expected_revision":1,`+body+`}`, cookie, csrf); w.Code != 404 || len(b.asked) > 4 {
+			t.Fatalf("%s of another website: %d %s", action, w.Code, w.Body.String())
+		}
+	}
 	// The customer's DNS write goes to the broker as a customer's.
 	b.calls = nil
 	readEmail(t, websiteRequest(f.handler, "POST", sitePath(site, "email/dns"), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf))

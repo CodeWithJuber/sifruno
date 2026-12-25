@@ -24,8 +24,9 @@ import (
 // their domain's DNS zone here and change the records the host does not
 // keep, one by one or from a zone file (website_dns.go and
 // website_dns_import.go, issue #159), the zone file a move kept included,
-// see their backups, and download their website as a cPanel backup file, read their website's email, make and
-// change its mailboxes and write its mail's records into its zone
+// see their backups, and download their website as a cPanel backup file, read
+// their website's email, make and change its mailboxes and forwarders, choose
+// its catch-all and write its mail's records into its zone
 // (website_email.go, issue #158), and read the host's name and contact. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
@@ -155,10 +156,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/password":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/quota":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/delete":          ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/email/forwarders":                adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/email/forwarders/change":         adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/email/forwarders/delete":         adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/email/catch-all":                 adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/forwarders":                ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/forwarders/change":         ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/forwarders/delete":         ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/catch-all":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/dns":                       ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       ownWebsite,

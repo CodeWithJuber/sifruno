@@ -24,8 +24,9 @@ import (
 // /api/v1/websites/, so the wizard's admission applies: a session, and for a
 // POST also Origin and CSRF. An API token is refused (tokenRefusedEmail), as
 // on the DNS routes. customer_routes.go says which are a customer's too:
-// turning email on and off and the allowance are the admin's, the mailboxes
-// and the DNS records are also the website's customer's.
+// turning email on and off and the allowance are the admin's; the mailboxes,
+// the forwarders, the catch-all and the DNS records are also the website's
+// customer's.
 //
 // A mailbox's password comes in a request body of at most 4 KiB, goes to the
 // broker and is kept nowhere: no answer, error, log line or activity entry

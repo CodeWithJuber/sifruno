@@ -906,6 +906,11 @@ print(json.dumps(b))" "$CIP" "$1" "$2" > "$WORK/whm.json"
   check "WHM was asked for the DNS zone too" in_ctr "grep -qx export_zone_files /var/log/whm-standin.log"
   old_zone "$(json "$WORK/job.json" "d['job']['result']['account_id']")"
   check "the panel keeps the old DNS zone with the website, as WHM gave it" same_zone "$SHOP_DOMAIN"
+  # The job ends before its last step, the key's removal, has run.
+  for _ in $(seq 1 60); do
+    case "$(json "$WORK/job.json" "d['job']['steps'][-1]['state']")" in pending | running) ;; *) break ;; esac
+    sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+  done
   key="$(json "$WORK/job.json" "d['job']['steps'][-1]['message']")"
   echo "  key step: $key"
   check "the key step says how the key went" bash -c "grep -q 'authorized_keys there no longer holds it' <<< \"\$1\" && grep -q 'WHM' <<< \"\$1\"" _ "$key"
@@ -1012,8 +1017,9 @@ archive_proof() {
   check "the upload is read: account $SHOP, $SHOP_DOMAIN, the database ${SHOP}_wp" test "$code" = 200 -a "$(json "$WORK/answer.json" "d['source']['archive']['user']+' '+d['source']['archive']['domain']+' '+','.join(d['source']['archive']['databases'])")" = "$SHOP $SHOP_DOMAIN ${SHOP}_wp"
   # Since 11f4a13 the shop's root .htaccess holds cPanel's MultiPHP INI
   # block, whose session.save_path (in both its IfModule branches) is
-  # cPanel's own folder and does not move.
-  check "it says that mail and cPanel's session.save_path do not move, and what happens to the DNS zone" test "$(json "$WORK/answer.json" "(sorted({i['part'] for i in d['source']['archive']['not_carried']}), sorted({i['text'] for i in d['source']['archive']['not_carried'] if i['part'] == 'php'}))")" = "(['info', 'mail', 'php'], ['The PHP setting session.save_path is not one a website sets for itself here, so it was not carried.'])"
+  # cPanel's own folder. PHP here keeps sessions in its own folder, so that
+  # line needs no word (CarryPHP in internal/htaccess).
+  check "it says that mail does not move and what happens to the DNS zone, and nothing about cPanel's own session.save_path" test "$(json "$WORK/answer.json" "sorted(i['part'] for i in d['source']['archive']['not_carried'])")" = "['info', 'mail']"
   check "the file is root's 0600 in the migration's own 0700 folder" test "$(stat -c '%U %a' "$STATE/migrate/$SRC/archive" "$STATE/migrate/$SRC" 2>/dev/null | paste -sd ' ')" = "root 600 root 700"
   check "the file is the one uploaded (same sha256)" test "$(sha256sum < "$STATE/migrate/$SRC/archive" | cut -d' ' -f1)" = "$(sha256sum < "$WORK/cpmove-$SHOP.tar.gz" | cut -d' ' -f1)"
   check "no migration key was made for a backup file" test ! -e "$STATE/migrate/$SRC/ssh_key"

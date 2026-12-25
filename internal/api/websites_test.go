@@ -678,9 +678,9 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		}
 		sentences["sitebackups list "+err.Error()] = reason
 	}
-	sentences["databaseCreateFailure removed"] = detail(databaseCreateFailure("database", "shop_db", true, dbhost.ErrNotRegistered))
-	sentences["databaseCreateFailure kept"] = detail(databaseCreateFailure("database user", "shop_u", false, dbhost.ErrNotRegistered))
-	sentences["databaseFailure down"] = detail(databaseFailure(dbhost.ErrUnavailable))
+	sentences["databaseCreateFailure removed"] = detail(databaseCreateFailure(context.Background(), "database", "shop_db", true, dbhost.ErrNotRegistered))
+	sentences["databaseCreateFailure kept"] = detail(databaseCreateFailure(context.Background(), "database user", "shop_u", false, dbhost.ErrNotRegistered))
+	sentences["databaseFailure down"] = detail(databaseFailure(context.Background(), dbhost.ErrUnavailable))
 
 	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b|\bmariadb\b|\bregistry\b`)
 	adminStep := regexp.MustCompile(`(?i)check its log|update and restart|restart the|resume the website|resume it|delete the website|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that [a-z ]+ is running|settings tab|under backups|set it up|run the installer|free up disk space|check the storage server`)

@@ -132,8 +132,8 @@ func TestOpenPhpMyAdminForOneWebsite(t *testing.T) {
 	}{
 		{phpmyadmin.ErrTooMany, 429, "Too many phpMyAdmin sign-ins"},
 		{phpmyadmin.ErrTooManyForOwner, 429, "already have 3 phpMyAdmin sign-ins open for this website"},
-		{phpmyadmin.ErrNotRecorded, 500, "could not record"},
-		{dbhost.ErrUnavailable, 503, "not answering"},
+		{phpmyadmin.ErrNotRecorded, 500, "On the server, check that its disk is not full"},
+		{dbhost.ErrUnavailable, 503, "not answering. On the server, run systemctl status mariadb"},
 		{errors.New("ERROR 1045 (28000): Access denied near 'IDENTIFIED BY 'x''"), 502, "temporary user"},
 	} {
 		pma.openErr = tc.err

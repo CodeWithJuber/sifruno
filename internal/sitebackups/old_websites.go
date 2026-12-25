@@ -17,21 +17,13 @@ import (
 // with another password, the one given. Like SetTarget, the next night then
 // backs up the sites.
 func (m *Manager) OpenTarget(ctx context.Context, in hostaccounts.BackupOpenInput, actor string) (hostaccounts.BackupStatus, error) {
+	before := m.target(ctx)
 	status, err := m.broker.OpenBackupTarget(ctx, in, actor)
 	if err == nil {
-		m.storageSetUp()
+		// With another password the same folder holds other backups.
+		m.storageSetUp(in.Replace || !samePlace(before, status.Target))
 	}
 	return status, err
-}
-
-// storageSetUp ends the wait of a night that found no backup storage.
-func (m *Manager) storageSetUp() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.st.NoStorageNight != "" {
-		m.st.NoStorageNight = ""
-		_ = m.save()
-	}
 }
 
 // OldWebsites lists the storage's backups of websites whose hosting account

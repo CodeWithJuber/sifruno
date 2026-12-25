@@ -22,6 +22,9 @@ type fakeBroker struct {
 	mu         sync.Mutex
 	accounts   []hostaccounts.Account
 	configured bool
+	target     *hostaccounts.BackupTarget // where backups go once SetBackupTarget or OpenBackupTarget was asked
+	madeNew    bool                       // SetBackupTarget made the repository
+	statusErr  error
 	// notReady: the backup tools cannot run (restic missing, or not the
 	// version the panel was built for), so the status says ready false.
 	notReady  bool
@@ -52,17 +55,22 @@ func (b *fakeBroker) List(context.Context) ([]hostaccounts.Account, error) {
 	return slices.Clone(b.accounts), nil
 }
 func (b *fakeBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
-	return hostaccounts.BackupStatus{Ready: !b.notReady, Configured: b.configured}, nil
+	return hostaccounts.BackupStatus{Ready: !b.notReady, Configured: b.configured, Target: b.target}, b.statusErr
 }
-func (b *fakeBroker) SetBackupTarget(context.Context, hostaccounts.BackupTargetInput, string) (hostaccounts.BackupTargetResult, error) {
-	return hostaccounts.BackupTargetResult{}, nil
+func (b *fakeBroker) SetBackupTarget(_ context.Context, in hostaccounts.BackupTargetInput, _ string) (hostaccounts.BackupTargetResult, error) {
+	if b.openErr != nil {
+		return hostaccounts.BackupTargetResult{}, b.openErr
+	}
+	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: []string{in.KnownHosts}}
+	return hostaccounts.BackupTargetResult{Status: hostaccounts.BackupStatus{Ready: true, Configured: true, Target: b.target}, Initialized: b.madeNew}, nil
 }
-func (b *fakeBroker) OpenBackupTarget(context.Context, hostaccounts.BackupOpenInput, string) (hostaccounts.BackupStatus, error) {
+func (b *fakeBroker) OpenBackupTarget(_ context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
 	if b.openErr != nil {
 		return hostaccounts.BackupStatus{}, b.openErr
 	}
 	b.configured = true
-	return hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: true}, nil
+	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: []string{in.KnownHosts}}
+	return hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: true, Target: b.target}, nil
 }
 func (b *fakeBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {
 	return nil, nil

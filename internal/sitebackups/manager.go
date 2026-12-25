@@ -253,11 +253,42 @@ func (m *Manager) Status(ctx context.Context) (hostaccounts.BackupStatus, error)
 // the next night backs up the sites, so they wait for it again
 // (WaitsFirstNightly).
 func (m *Manager) SetTarget(ctx context.Context, in hostaccounts.BackupTargetInput, actor string) (hostaccounts.BackupTargetResult, error) {
+	before := m.target(ctx)
 	res, err := m.broker.SetBackupTarget(ctx, in, actor)
 	if err == nil {
-		m.storageSetUp()
+		m.storageSetUp(res.Initialized || !samePlace(before, res.Status.Target))
 	}
 	return res, err
+}
+
+// target is where backups go now, nil when backup storage is not set up or
+// the broker does not say.
+func (m *Manager) target(ctx context.Context) *hostaccounts.BackupTarget {
+	status, err := m.broker.BackupStatus(ctx)
+	if err != nil {
+		return nil
+	}
+	return status.Target
+}
+
+// samePlace is whether two targets are one storage folder. A changed host
+// key does not make it another one.
+func samePlace(a, b *hostaccounts.BackupTarget) bool {
+	return a != nil && b != nil && a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.Path == b.Path
+}
+
+// storageSetUp ends the wait of a night that found no backup storage. In
+// other storage than before the copies of the server's own settings made so
+// far are not there: the page then says there is none yet, and the next
+// night makes one.
+func (m *Manager) storageSetUp(other bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.st.NoStorageNight = ""
+	if other {
+		m.st.ServerCopy, m.st.GoodServerCopy, m.st.ServerCopyNight = nil, nil, ""
+	}
+	_ = m.save()
 }
 
 // ShowPassword reads the repository password again. The broker gives it

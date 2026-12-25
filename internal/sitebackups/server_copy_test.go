@@ -161,6 +161,81 @@ func TestCopyServerNow(t *testing.T) {
 	}
 }
 
+// The copies made so far are in the storage they were made to: once backups
+// go to another one, the page must not say this server's settings are safe
+// there, and the night makes a copy there, also tonight.
+func TestOtherStorageHasNoServerCopy(t *testing.T) {
+	ctx := context.Background()
+	first := hostaccounts.BackupTargetInput{Host: "one.example.test", Port: 22, User: "backup", Path: "/srv/backups", KnownHosts: "ssh-ed25519 AAAA"}
+	set := func(change func(*hostaccounts.BackupTargetInput)) func(*Manager) error {
+		return func(m *Manager) error {
+			in := first
+			change(&in)
+			_, err := m.SetTarget(ctx, in, "admin")
+			return err
+		}
+	}
+	open := func(host string, replace bool) func(*Manager) error {
+		return func(m *Manager) error {
+			_, err := m.OpenTarget(ctx, hostaccounts.BackupOpenInput{Host: host, Port: 22, User: "backup", Path: "/srv/backups", Replace: replace}, "admin")
+			return err
+		}
+	}
+	nothing := func(*fakeBroker) {}
+	for name, c := range map[string]struct {
+		broker func(*fakeBroker)
+		change func(*Manager) error
+		kept   bool
+	}{
+		"another host":               {nothing, set(func(in *hostaccounts.BackupTargetInput) { in.Host = "two.example.test" }), false},
+		"another port":               {nothing, set(func(in *hostaccounts.BackupTargetInput) { in.Port = 2222 }), false},
+		"another user":               {nothing, set(func(in *hostaccounts.BackupTargetInput) { in.User = "other" }), false},
+		"another folder":             {nothing, set(func(in *hostaccounts.BackupTargetInput) { in.Path = "/srv/other" }), false},
+		"a new host key":             {nothing, set(func(in *hostaccounts.BackupTargetInput) { in.KnownHosts = "ssh-ed25519 BBBB" }), true},
+		"the folder was emptied":     {func(b *fakeBroker) { b.madeNew = true }, set(func(*hostaccounts.BackupTargetInput) {}), false},
+		"it was not known":           {func(b *fakeBroker) { b.statusErr = errors.New("no answer") }, set(func(*hostaccounts.BackupTargetInput) {}), false},
+		"a refused change":           {func(b *fakeBroker) { b.openErr = hostaccounts.ErrConflict }, set(func(in *hostaccounts.BackupTargetInput) { in.Host = "two.example.test" }), true},
+		"another host's old ones":    {nothing, open("two.example.test", false), false},
+		"the same storage opened":    {nothing, open(first.Host, false), true},
+		"the same, other password":   {nothing, open(first.Host, true), false},
+		"a password that is refused": {func(b *fakeBroker) { b.openErr = &hostaccounts.BackupError{Step: "password"} }, open("two.example.test", true), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("a", "alpha", true)}}
+			m, now := testManager(t, b)
+			if err := m.SetServerState(&packer{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := set(func(*hostaccounts.BackupTargetInput) {})(m); err != nil {
+				t.Fatal(err)
+			}
+			*now = now.Add(31 * time.Minute)
+			if !m.nightlyServerCopy(ctx, "2026-03-02") || m.Server().ServerCopies.LastGood == nil {
+				t.Fatal("no copy to begin with")
+			}
+			c.broker(b)
+			err := c.change(m)
+			if refused := b.openErr != nil; refused != (err != nil) {
+				t.Fatal(err)
+			}
+			again, err := Open(m.path, b, fakeRegistry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range []*Manager{m, again} {
+				if got := m.Server().ServerCopies; (got.Last != nil) != c.kept || (got.LastGood != nil) != c.kept {
+					t.Fatalf("after the change: %+v", got)
+				}
+			}
+			b.calls = nil
+			m.nightlyServerCopy(ctx, "2026-03-02")
+			if copied := len(b.calls) == 1; copied == c.kept {
+				t.Fatalf("the same night then ran %q", b.calls)
+			}
+		})
+	}
+}
+
 // Every way a copy can fail says so in words about the copy, not about a
 // website.
 func TestExplainServerCopy(t *testing.T) {

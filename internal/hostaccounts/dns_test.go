@@ -638,6 +638,100 @@ func TestDNSZoneSizeIsBounded(t *testing.T) {
 	}
 }
 
+// One set stays far inside the 65,535 bytes a DNS answer can carry: the
+// largest that fits is saved, one byte more has its own refusal, and the
+// zone is not touched. Removing a set never meets the bound.
+func TestDNSRecordSetSizeIsBounded(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	texts := func(sizes ...int) []string {
+		var out []string
+		for i, n := range sizes {
+			out = append(out, string(rune('a'+i))+strings.Repeat("x", n-1))
+		}
+		return out
+	}
+	// 4 x (12 + 4000 + 16) = 16112 bytes, and 272 more is the bound:
+	// 12 + 258 + 2.
+	full := texts(4000, 4000, 4000, 4000, 258)
+	if got := dnsSetBytes("TXT", full); got != maxDNSSetBytes {
+		t.Fatalf("the full set is %d bytes, not %d", got, maxDNSSetBytes)
+	}
+	set := func(typ string, values []string) DNSRecordsInput {
+		return DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "big", Type: typ, TTL: 300, Values: values}
+	}
+	hosts := []string{}
+	for i := 0; i < maxDNSValues; i++ {
+		hosts = append(hosts, fmt.Sprintf("%d %s.%s.%s.m%d.example.net", i, strings.Repeat("a", 60), strings.Repeat("b", 60), strings.Repeat("c", 60), i))
+	}
+	for name, in := range map[string]DNSRecordsInput{"TXT": set("TXT", texts(4000, 4000, 4000, 4000, 259)), "MX": set("MX", hosts)} {
+		if _, err := s.setDNSRecords(ctx, a.ID, in, "test operator"); !errors.Is(err, ErrDNSSetTooLarge) || !errors.Is(err, ErrInvalid) || f.patches != 0 {
+			t.Fatalf("%s: %v, %d patches", name, err, f.patches)
+		}
+	}
+	z, err := s.setDNSRecords(ctx, a.ID, set("TXT", full), "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.setDNSRecords(ctx, a.ID, DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "big", Type: "TXT"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	// A hundred addresses, the most a set may have, always fit.
+	if got := dnsSetBytes("AAAA", make([]string, maxDNSValues)); got > maxDNSSetBytes {
+		t.Fatalf("%d IPv6 addresses are %d bytes", maxDNSValues, got)
+	}
+}
+
+// The refusal keeps its own code through the socket and the client, which
+// asks the broker nothing for a set it would refuse.
+func TestDNSRecordSetTooLargeThroughTheClient(t *testing.T) {
+	s, _, a := dnsStore(t)
+	z := enableFixture(t, s, a)
+	in := DNSRecordsInput{ExpectedRevision: a.Revision, ExpectedSerial: z.Serial, Name: "big", Type: "TXT", TTL: 300}
+	for i := 0; i < 5; i++ {
+		in.Values = append(in.Values, fmt.Sprint(i)+strings.Repeat("x", 3999))
+	}
+	body, _ := json.Marshal(map[string]any{"input": in, "actor": "admin"})
+	req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/dns/records", strings.NewReader(string(body)))
+	req.Host = "unix"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler(s).ServeHTTP(rec, req)
+	if rec.Code != 422 || strings.TrimSpace(rec.Body.String()) != `{"error":"dns_set_too_large"}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	asked := 0
+	c := &client{configured: true, slow: &http.Client{Transport: previewRoundTrip(func(*http.Request) (*http.Response, error) {
+		asked++
+		w := httptest.NewRecorder()
+		w.WriteHeader(422)
+		w.WriteString(`{"error":"dns_set_too_large"}`)
+		return w.Result(), nil
+	})}}
+	if _, err := c.SetDNSRecords(context.Background(), a.ID, in, "admin"); !errors.Is(err, ErrDNSSetTooLarge) || asked != 0 {
+		t.Fatalf("%v, asked %d", err, asked)
+	}
+	in.Values = in.Values[:1]
+	if _, err := c.SetDNSRecords(context.Background(), a.ID, in, "admin"); !errors.Is(err, ErrDNSSetTooLarge) || asked != 1 {
+		t.Fatalf("%v, asked %d", err, asked)
+	}
+	// A full set of the characters JSON writes longest fits in a request.
+	h := handler(s)
+	c.slow = &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result(), nil
+	})}
+	in.Values = nil
+	for i := 0; i < 4; i++ {
+		in.Values = append(in.Values, fmt.Sprint(i)+strings.Repeat("<", 3999))
+	}
+	if z, err := c.SetDNSRecords(context.Background(), a.ID, in, "admin"); err != nil || !slices.ContainsFunc(z.RecordSets, func(set DNSRecordSet) bool { return set.Name == "big" && len(set.Values) == 4 }) {
+		t.Fatalf("%v", err)
+	}
+}
+
 func TestDNSAnswersEscapeOnlyWhatJSONNeeds(t *testing.T) {
 	var b strings.Builder
 	if err := encodeDNS(&b, DNSRecordSet{Name: "@", Type: "TXT", TTL: 60, Values: []string{`<&>"\`}}); err != nil {

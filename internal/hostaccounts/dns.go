@@ -50,12 +50,20 @@ const (
 	maxDNSPanelHosts = 32
 	// maxDNSText is a TXT value's longest text: a 4096-bit DKIM key fits.
 	maxDNSText = 4000
+	// maxDNSSetBytes bounds one record set as a DNS answer carries it
+	// (dnsSetBytes). An answer holds the whole set in at most 65,535 bytes,
+	// and one far smaller already needs TCP; four TXT values of maxDNSText
+	// fit.
+	maxDNSSetBytes = 16 << 10
+	// maxDNSRecordsRequestBytes fits a set of maxDNSSetBytes as JSON, where
+	// encoding/json writes <, > and & in six bytes, with its keys and actor.
+	maxDNSRecordsRequestBytes = 128 << 10
 	// maxDNSZoneJSON bounds one zone's record sets as the broker answers
 	// them (encodeDNS), so a zone always reads back whole.
 	maxDNSZoneJSON = 512 << 10
 	// dnsResponseBytes is the client's bound on one answer: a full zone and
-	// recentDNSEvents rows, each at most twice a request (encodeDNS escapes
-	// only quotes, backslashes and control characters).
+	// recentDNSEvents rows, each at most twice maxDNSSetBytes and its keys
+	// (encodeDNS escapes only quotes, backslashes and control characters).
 	dnsResponseBytes = 1 << 20
 	// maxDNSEvents bounds each account's journal; its oldest rows go first.
 	maxDNSEvents    = 50
@@ -147,6 +155,11 @@ var ErrDNSZoneTaken = fmt.Errorf("%w: the zone or one around or inside it is tak
 // ErrDNSNameTaken refuses a CNAME beside other records of its name, or
 // another record beside a CNAME: DNS allows a CNAME alone at its name.
 var ErrDNSNameTaken = fmt.Errorf("%w: a CNAME shares its name with nothing", ErrConflict)
+
+// ErrDNSSetTooLarge refuses a record set whose values together are larger
+// than maxDNSSetBytes. It is an invalid input too: errors.Is(err,
+// ErrInvalid) holds.
+var ErrDNSSetTooLarge = fmt.Errorf("%w: the record set is larger than one DNS answer should carry", ErrInvalid)
 
 // ErrDNSZoneHosted refuses to delete an account whose zone PowerDNS still
 // has: the zone would outlive its account and keep answering for the
@@ -563,6 +576,32 @@ func dnsRecordsChange(in DNSRecordsInput, actor, domain string) (pdnsRRSet, bool
 	return set, true
 }
 
+// dnsSetBytes is the size of a set's records in a DNS answer: for each, 12
+// bytes (the name as a pointer to the question, type, class, time to live
+// and length) and its data, with no host name in it compressed. values are
+// in the typed form, checked by dnsContent.
+func dnsSetBytes(typ string, values []string) int {
+	host := func(h string) int { return len(h) + 2 } // a length byte per label, and the root
+	size := 0
+	for _, v := range values {
+		size += 12
+		switch typ {
+		case "A":
+			size += 4
+		case "AAAA":
+			size += 16
+		case "CNAME":
+			size += host(v)
+		case "MX":
+			_, server, _ := strings.Cut(v, " ")
+			size += 2 + host(server)
+		default: // TXT: strings of 255 bytes or fewer, each with a length byte
+			size += len(v) + (len(v)+254)/255
+		}
+	}
+	return size
+}
+
 // dnsNameConflict says whether set may not stand in z beside the sets of
 // its name: a CNAME stands alone.
 func dnsNameConflict(z pdnsZone, set pdnsRRSet) bool {
@@ -813,6 +852,9 @@ func (s *store) setDNSRecords(ctx context.Context, id string, in DNSRecordsInput
 	set, ok := dnsRecordsChange(in, actor, domain)
 	if !ok {
 		return DNSZone{}, ErrInvalid
+	}
+	if dnsSetBytes(in.Type, in.Values) > maxDNSSetBytes {
+		return DNSZone{}, ErrDNSSetTooLarge
 	}
 	// Removing a set never takes a name from anyone; setting one may.
 	if set.ChangeType == "REPLACE" && dnsNameTakenByOther(set.Name, domain, items, id) {

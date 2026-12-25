@@ -432,7 +432,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input DNSRecordsInput `json:"input"`
 				Actor string          `json:"actor"`
 			}
-			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values"}) != nil {
+			if !idPattern.MatchString(id) || decodeBodyWithin(w, r, &in, []string{"expected_revision", "expected_serial", "name", "type", "ttl", "values"}, maxDNSRecordsRequestBytes) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
@@ -907,6 +907,8 @@ func answerBackup(w http.ResponseWriter, result any, err error) {
 func writeError(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
+	case errors.Is(err, ErrDNSSetTooLarge):
+		code, status = "dns_set_too_large", 422
 	case errors.Is(err, ErrInvalid):
 		code, status = "invalid", 400
 	case errors.Is(err, ErrDeleteBusy):

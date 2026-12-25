@@ -354,7 +354,7 @@ func (c *client) EnableDNS(ctx context.Context, id string, in EnableDNSInput, ac
 	if !idPattern.MatchString(id) || !validEnableDNS(in, actor) {
 		return DNSZone{}, ErrInvalid
 	}
-	return c.dnsChange(ctx, id, "enable", in, actor)
+	return c.dnsChange(ctx, id, "enable", in, actor, MaxRequestBytes)
 }
 
 // SetDNSRecords replaces one record set of the account's zone, or with no
@@ -363,7 +363,12 @@ func (c *client) SetDNSRecords(ctx context.Context, id string, in DNSRecordsInpu
 	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) || !slices.Contains(dnsTypes, in.Type) {
 		return DNSZone{}, ErrInvalid
 	}
-	return c.dnsChange(ctx, id, "records", in, actor)
+	// Checked here as well as in the broker: a set far over the bound is
+	// also over the size of a request, which is refused unread as invalid.
+	if dnsSetBytes(in.Type, in.Values) > maxDNSSetBytes {
+		return DNSZone{}, ErrDNSSetTooLarge
+	}
+	return c.dnsChange(ctx, id, "records", in, actor, maxDNSRecordsRequestBytes)
 }
 
 // DisableDNS removes the account's zone with every record in it.
@@ -371,15 +376,15 @@ func (c *client) DisableDNS(ctx context.Context, id string, in DisableDNSInput, 
 	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
 		return DNSZone{}, ErrInvalid
 	}
-	return c.dnsChange(ctx, id, "disable", in, actor)
+	return c.dnsChange(ctx, id, "disable", in, actor, MaxRequestBytes)
 }
 
-func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor string) (DNSZone, error) {
+func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor string, inputLimit int) (DNSZone, error) {
 	var out DNSZone
-	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/dns/"+op, struct {
+	err := c.exchange(ctx, c.slow, "POST", "/v1/accounts/"+id+"/dns/"+op, struct {
 		Input any    `json:"input"`
 		Actor string `json:"actor"`
-	}{in, actor}, &out, dnsResponseBytes)
+	}{in, actor}, inputLimit, &out, dnsResponseBytes)
 	if err != nil {
 		return DNSZone{}, err
 	}
@@ -660,6 +665,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrDNSZoneTaken
 		case "dns_name_taken":
 			return ErrDNSNameTaken
+		case "dns_set_too_large":
+			return ErrDNSSetTooLarge
 		case "dns_off":
 			return ErrDNSOff
 		case "delete_stopped":

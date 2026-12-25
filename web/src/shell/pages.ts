@@ -86,7 +86,7 @@ export const pages: readonly Page[] = [
   { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
   { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
-  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "Who can sign in to manage which websites.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link" },
+  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "The customers you host, and the websites each one can manage.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link" },
   // Email: what the panel does for email today (no mailboxes yet) and where
   // a customer's email lives. Admins and customers both, each with its own
   // view (Email.tsx); only a customer's menu lists it (docs/ux-workflows.md

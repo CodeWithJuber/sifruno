@@ -161,7 +161,7 @@ The installer ends by printing the first-run steps and the rollback steps for th
    ssh -L 8080:127.0.0.1:8080 root@SERVER
    ```
 
-2. Open **Websites**. The panel asks for the operator access key, then a username, a password of at least 12 characters and an authenticator app. The key is in `/var/lib/sifpanel/state/operator/access.key`, which only root and `sifpanel` can read. Open it on the server. Do not print it in a shared terminal, paste it into chat, or include it in screenshots.
+2. Open **Websites**. The panel asks for the access key, then a username, a password of at least 12 characters and an authenticator app. The key is in `/var/lib/sifpanel/state/operator/access.key`, which only root and `sifpanel` can read. Open it on the server. Do not print it in a shared terminal, paste it into chat, or include it in screenshots.
 3. If you gave `--panel-host`, sign in from anywhere at `https://NAME:8443/` after that. Only the admin sign-in works there; the access key and first-run setup stay on the server. With `--acme-email` and a NAME in public DNS that points at this server, with TCP 80 open, the panel gets a Let's Encrypt certificate for it a few minutes after it starts and renews it by itself; `journalctl -u sifruno | grep 'Panel certificate:'` says how it went and, on a failure, what to do. Until then, and for an IP address, the certificate is self-signed, so compare the fingerprint your browser shows with the one the panel logged: `journalctl -u sifruno | grep SHA-256`.
 
 ### What the installer changes
@@ -215,7 +215,7 @@ An update installs a newer release over this one, the way an install does: get.s
 
 1. Sign in as the admin and open **Updates**. It says which Sifruno this server runs and which release GitHub lists as the latest, with a link to what's new. The panel asks GitHub at most every few minutes; **Check again** asks now. Only an admin sees this page: customers get neither the page nor its API.
 2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
-3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the operator access key, the restart ends that session: sign in again when the page asks.
+3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the access key, the restart ends that session: sign in again when the page asks.
 
 The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1` and `--dns-ns2`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
 
@@ -363,7 +363,7 @@ These steps build the source and run a private loopback panel for development. T
    Keep this terminal open. Visit **http://127.0.0.1:8080**. The second listener is for app-owned static-site previews; it is not Apache/PHP hosting. Do not expose either listener publicly.
 
 6. Create the admin account. Open **Websites**: a new panel asks for first-run setup.
-   - Open the generated operator key privately on this machine using a local editor and enter it. The file is `operator/access.key` inside the chosen state directory. Do not print it to the terminal, paste it into chat, commit it, include it in screenshots, or serve the state directory.
+   - Open the generated access key privately on this machine using a local editor and enter it. The file is `operator/access.key` inside the chosen state directory. Do not print it to the terminal, paste it into chat, commit it, include it in screenshots, or serve the state directory.
    - Choose a username and a password of at least 12 characters.
    - Add the key the panel shows to an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), then enter the 6-digit code it shows.
 
@@ -430,7 +430,7 @@ Accounts and websites need the Linux account broker, which the local-panel steps
 
 - **UI or modules missing:** run both `npm ci` commands, then `npm run panel:build`. `--ui web/dist` is relative to the process working directory; start from the repository root.
 - **Port already in use:** stop your own earlier panel, or choose unused loopback ports with `--listen` and `--sites-listen`. Use the same panel URL for CLI requests. Do not change firewall rules to make this guide work.
-- **State appears empty or sign-in differs:** confirm the panel and CLI use the same absolute state directory. Do not replace an existing operator key or delete state as a quick fix.
+- **State appears empty or sign-in differs:** confirm the panel and CLI use the same absolute state directory. Do not replace an existing access key or delete state as a quick fix.
 - **Lost the admin password or authenticator app:** sign in with the access key from this machine to keep working. To set up the admin again, stop the panel, move `operator/admins.json` out of the state directory, and start the panel; it asks for first-run setup. Keep the moved file until the new admin works.
 - **"Too many sign-in attempts":** each account allows five tries, then one more per minute. Wait a minute; the access key is not affected.
 - **Accounts unavailable:** the local-panel steps do not set up the account broker. Use the installer on an AlmaLinux 9 server, or the dev VM.

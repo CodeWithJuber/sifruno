@@ -230,6 +230,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 OpenLiteSpeed at most once per 30 s window and its last rule
                 is served; the broker's lines name counts only. Then the
                 root-only Go test marks a filesystem the same way.
+  dns-import    Run dns first: it installs PowerDNS. A zone file from cPanel
+                and one from Cloudflare imported through the panel's API, the
+                real broker and the real PowerDNS: the preview changes
+                nothing, dig reads each record that was taken, the website's
+                own addresses stay, the domain's mail still goes to the old
+                server, and what is refused writes nothing.
   dns           DNS hosting with the real PowerDNS: this release's installer
                 steps for --dns run twice under enforcing SELinux (the second
                 changes nothing), PowerDNS answers on port 53 and its API on
@@ -588,6 +594,38 @@ case "${1:-}" in
     transcript="$OUT/temporary-https-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/temporary-https.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  dns-import)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/dns-import-$stamp"
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the panel's state here, as for migrate-cpanel: its access key
+    # signs the guest script in.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    "$HERE/vm.sh" put "$stage/hostbroker" /opt/sifruno-proof/hostbroker
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    for file in cpanel.db cloudflare.txt; do
+      "$HERE/vm.sh" put "$REPO/internal/zonefile/testdata/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/dns-import.guest.sh" /opt/sifruno-proof/dns-import.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/dns-import.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/dns-import-$stamp.txt"
+    status=0
+    "$HERE/vm.sh" ssh "/opt/sifruno-proof/dns-import.guest.sh $guest $port" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

@@ -606,3 +606,14 @@ test("Always use HTTPS names the host in a customer's words when a name is set",
     assert.deepEqual(api.alwaysHttps(c, now, true, "HostLelo"), api.alwaysHttps(c, now, true));
   }
 });
+
+test("a website with a temporary certificate says browsers warn about it and when the real one comes", () => {
+  const temporary = api.parseSiteDomains(detail({ https: { on: false, not_after: "", temporary: true }, certificates_set_up: true }));
+  assert.deepEqual(temporary.https, { on: false, not_after: "", temporary: true });
+  assert.equal(api.certificateOrigin(temporary),
+    "https works here with a temporary certificate that browsers warn about. The real one comes by itself after the domain points here.");
+  const off = api.parseSiteDomains(detail({ https: { on: false, not_after: "", temporary: true }, certificates_set_up: false }));
+  assert.equal(api.certificateOrigin(off),
+    "https works here with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.");
+  assert.equal(api.parseSiteDomains(detail({ https: { on: false, not_after: "", temporary: "yes" } })), undefined);
+});

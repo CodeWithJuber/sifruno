@@ -104,6 +104,8 @@ type WebsiteHTTPS struct {
 	On       bool   `json:"on"`
 	NotAfter string `json:"not_after"`
 	Source   string `json:"source,omitempty" doc:"copied: the certificate in force is the one copied from the old server when the website was moved here; the panel replaces it with a Let's Encrypt certificate before it runs out, once the domain points here. Left out otherwise."`
+	// Temporary comes from the broker's account list; on stays false.
+	Temporary bool `json:"temporary,omitempty" doc:"The website has no certificate and answers https with a temporary self-signed one, which browsers warn about. A real certificate replaces it once the domain points here, when certificates are set up on this server. Left out otherwise."`
 }
 
 // WebsiteDetail is one site as its own page needs it.
@@ -822,7 +824,7 @@ func websiteMove(j wizard.Job) *WebsiteMove {
 }
 
 func website(a hostaccounts.Account, j wizard.Job, certs SiteCertificates) Website {
-	https := WebsiteHTTPS{On: a.Certificate != (hostaccounts.CertificateState{})}
+	https := WebsiteHTTPS{On: a.Certificate != (hostaccounts.CertificateState{}), Temporary: a.TemporaryHTTPS}
 	if a.Certificate.NotAfter > 0 {
 		https.NotAfter = time.Unix(a.Certificate.NotAfter, 0).UTC().Format(time.RFC3339)
 		// Copied only while the certificate in force is the copied one.

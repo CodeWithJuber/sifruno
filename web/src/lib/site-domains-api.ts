@@ -33,7 +33,9 @@ export interface SiteDomains {
   site_folder_changed: boolean;
   // source "copied": the certificate in force is the one copied from the
   // old server when the website moved here.
-  https: { on: boolean; not_after: string; source?: "copied" };
+  // temporary: no certificate, and https answers with a temporary one that
+  // browsers warn about (on stays false).
+  https: { on: boolean; not_after: string; source?: "copied"; temporary?: true };
   // Always use HTTPS: true unless the site's owner turned it off. It sends
   // plain http to https only while a valid certificate is in force.
   always_https: boolean;
@@ -175,11 +177,18 @@ export function aliasHttps(https: AliasHttps, admin = false, hostName?: string):
   }
 }
 
-// Where the certificate in force came from, when the page has more to say
-// than its date: one copied from the old server when the website moved
-// here, until the panel replaces it. The day is the reader's (dayLabel), as
-// the tab's other words about the same certificate say it.
-export function certificateOrigin(site: Pick<SiteDomains, "domain" | "https">, locale?: string): string | undefined {
+// What the page says of the Main domain's https beyond its date: where the
+// certificate in force came from, one copied from the old server when the
+// website moved here, until the panel replaces it; or, without one, that a
+// temporary certificate answers meanwhile. The day is the reader's
+// (dayLabel), as the tab's other words about the same certificate say it.
+export function certificateOrigin(site: Pick<SiteDomains, "domain" | "https" | "aliases" | "certificates_set_up">, locale?: string): string | undefined {
+  if (!site.https.on && site.https.temporary) {
+    const next = certificatesNotSetUp(site)
+      ? "No real one replaces it, because certificates are not set up here."
+      : "The real one comes by itself after the domain points here.";
+    return `https works here with a temporary certificate that browsers warn about. ${next}`;
+  }
   if (!site.https.on || site.https.source !== "copied" || !site.https.not_after) return undefined;
   const until = new Date(site.https.not_after);
   if (Number.isNaN(until.getTime())) return undefined;
@@ -294,7 +303,7 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !validDomain(v.domain) || !text(v.username) || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state)) return undefined;
   if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1 || typeof v.site_folder_changed !== "boolean") return undefined;
   const https = v.https;
-  if (!object(https) || typeof https.on !== "boolean" || !text(https.not_after) || !(https.source === undefined || https.source === "copied")) return undefined;
+  if (!object(https) || typeof https.on !== "boolean" || !text(https.not_after) || !(https.source === undefined || https.source === "copied") || !(https.temporary === undefined || typeof https.temporary === "boolean")) return undefined;
   const aliases = parseAliases(v.aliases);
   const redirects = parseRedirects(v.redirects);
   const count = v.redirect_count;
@@ -305,7 +314,7 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   if (v.point_to !== undefined && !pointTo) return undefined;
   return {
     account_id: v.account_id, domain: v.domain, username: v.username, state: v.state, revision: v.revision as number, site_folder_changed: v.site_folder_changed,
-    https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}) }, always_https: v.always_https,
+    https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}), ...(https.temporary === true ? { temporary: true as const } : {}) }, always_https: v.always_https,
     ...(typeof v.certificates_set_up === "boolean" ? { certificates_set_up: v.certificates_set_up } : {}), aliases, redirect_count: count as number, redirects,
     ...(pointTo ? { point_to: pointTo } : {}),
   };

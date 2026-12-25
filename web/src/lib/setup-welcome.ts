@@ -40,7 +40,7 @@ export function setupRefusal(status: number, code: string, message: string, host
   const why = setupReasonForCustomer(message, hostName);
   const technical = `HTTP ${status || "none"}${code ? ` (${code})` : ""}`;
   switch (code) {
-    case "setup_link_invalid": return { what: "This setup link does not work", why, next: `Ask ${host} for a new link, then open the new one.`, technical, status };
+    case "setup_link_invalid": return { what: "This setup link does not work", why, next: `Ask ${host} for a new link, then open the new one. If you run this server, run panelctl admin reset again for a new link.`, technical, status };
     case "rate_limited": return { what: "Too many tries", why, next: "Wait a minute, then open the link again.", technical, status };
     case "origin_not_allowed": return { what: "Setup was refused", why, next: "Open the link exactly as you got it, in the browser's address bar.", technical, status };
     case "connection_failed": return { what: "Setup stopped", why, next: "Check that this device is online, then try again.", technical, status: 0 };

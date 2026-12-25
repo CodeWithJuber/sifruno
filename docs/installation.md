@@ -17,6 +17,7 @@ Status: `scripts/devvm/fresh-install-test.sh` installs on a new server and saves
 - **An SSH key for root** (or for a member of `wheel`). The installer turns password sign-in over SSH off. It refuses to run if it finds no key, so that you are not locked out.
 - **`/home` on its own XFS filesystem, mounted with user quota, and empty.** Each website's disk limit is an XFS user quota. XFS turns quota on only when the filesystem is mounted, so it cannot be added later with a remount. The account broker also takes `/home` as its own: every folder in it must be an account the broker made.
 - **Ports 80 and 443 open** for websites, and 8443 if you want the panel reachable from other machines. When firewalld runs on the server, the installer opens them in it ([what it opens](#the-firewall)). A firewall in front of the server, such as your provider's cloud firewall, you open yourself.
+- **To host email too** (`--email`): 2 GB of memory with 512 MiB of it free, no other mail server on ports 25, 465, 587 and 993, a host name for the mail server, and a provider that lets the server send on port 25 ([Email hosting](#email-hosting)).
 
 ### Set up /home
 
@@ -147,7 +148,7 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
    ./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS
    ```
 
-   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is. `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server (see [DNS hosting](#dns-hosting)).
+   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is. `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)).
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -178,7 +179,8 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | Files | Programs in `/usr/local/lib/sifruno/bin` (with the updater `sifruno-update` and this release's `get.sh`), this run's options in `/etc/sifruno/install-options` (root's, 0600; [Update Sifruno](#update-sifruno)), the panel UI in `/usr/local/lib/sifruno/ui`, WP-CLI (pinned checksum) in `/usr/local/lib/sifruno/wp-cli.phar`, restic 0.20.0 for backups (pinned checksum) in `/usr/local/lib/sifruno/restic`. |
 | Folders | `/var/lib/sifpanel` and the panel's state in it, `/var/lib/sifruno-broker`, `/var/lib/sifruno-acme`, `/var/lib/sifruno-lscache` (root's, 0711: each website's page cache), `/var/lib/sifruno-update` (root's, 0700: the last update's state and log), `/etc/sifruno`, `/run/sifruno-broker`. On an upgrade, page caches that earlier releases kept in `/usr/local/lsws/cachedata` are removed, as OpenLiteSpeed's user, once no website uses them. |
 | Services | `sifruno-broker.service` (root; the only part that changes the host) and `sifruno.service` (the panel, as `sifpanel`), enabled and started. |
-| firewalld | Only when it runs: opens `http` and `https`, and `8443/tcp` with `--panel-host`, in its default zone ([The firewall](#the-firewall)). |
+| Email | Only with `--email`: the mail server Stalwart, its user, folders and two units ([Email hosting](#email-hosting)). |
+| firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). |
 
 It never changes the SELinux mode, and it never installs, enables or starts a firewall. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
 
@@ -192,6 +194,7 @@ A fresh AlmaLinux 9 server often runs firewalld, which admits only SSH, Cockpit 
 | The `https` service | TCP 443 | Websites over HTTPS |
 | Port `8443/tcp`, only with `--panel-host` | TCP 8443 | The panel's HTTPS address |
 | The `dns` service, only with `--dns` | TCP and UDP 53 | Answers for the DNS zones this server hosts |
+| Ports `25/tcp`, `465/tcp`, `587/tcp` and `993/tcp`, only with `--email` | TCP 25, 465, 587, 993 | Mail from other servers (25), and mail apps sending (465, 587) and reading (993) |
 
 It saves them with `firewall-cmd --permanent` and then runs `firewall-cmd --reload`, so they stay open after a reboot. A run that finds them open already says "nothing changed" and does not reload: a reload drops rules that were added without `--permanent`. phpMyAdmin's port 8444 stays closed; the installer prints the command that opens it.
 
@@ -211,6 +214,52 @@ The panel takes the name servers from its `--dns-ns1` and `--dns-ns2` options an
 
 Without `--dns` nothing about DNS is installed, and an update from the panel adds nothing either: it uses the options this server was installed with.
 
+### Email hosting
+
+With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.3.2 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name. Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
+
+**Before you start:**
+
+- Give the mail host an A record with this server's public IPv4 address.
+- Ask your provider to set the address's reverse name (PTR) to the mail host. Many mail servers refuse mail from an address whose reverse name does not match.
+- Ask your provider whether outgoing port 25 is open. Many block it until you ask; mail to other servers waits in the queue until then.
+
+The installer warns when the first two are not in place, and goes on. It refuses, before it changes anything, when another program holds one of the mail ports (it never stops or removes a mail server that is there), when the server has less than 1700 MiB of memory or less than 512 MiB of it free, and when it finds a Stalwart that Sifruno did not set up.
+
+| What | Where |
+| --- | --- |
+| Ports for everyone | 25 (mail from other servers), 465 and 587 (mail apps sending), 993 (mail apps reading, IMAP). IPv4 only. No POP3, no webmail, no web administration |
+| Management port | `127.0.0.1:18054`. It answers only a caller with the client certificate, and takes orders only with the API key besides |
+| Program | `/usr/local/lib/sifruno/stalwart`, downloaded from Stalwart's GitHub release and checked against a pinned SHA-256 |
+| User | `stalwart`, a system user in no other group. The service may open ports below 1024 and has no other privilege |
+| Mail, accounts and settings | `/var/lib/stalwart` (the user's, 0700) |
+| Settings files | `/etc/stalwart` (root's; the `stalwart` user reads them) |
+| The mail host's certificate and key | `/etc/stalwart/tls/mail.pem`, self-signed at first. The panel replaces it with one from Let's Encrypt when `--acme-email` is given and the mail host's name leads here. The installer keeps the file as long as it covers the mail host |
+| The broker's client certificate and API key | `/etc/sifruno/mail` (root's, 0700). The key can manage domains, mailboxes and DKIM signatures and reload certificates; it cannot change the server's settings |
+| Memory | Around 125 MB when idle. The service is held to 40% of the server's memory and ended at 50% |
+
+**What leaves the server.** For each incoming message the spam filter asks public block lists on the internet about the sender's address and the links in it. The filter's rules come with the release's pinned download and change with a Sifruno update, not by themselves; four lists that Stalwart would fetch from other sites are off. Reports about DMARC, TLS, SPF and DKIM are not sent.
+
+**Limits.** Each hosted domain sends at most 300 messages an hour; the ones above it wait and go out later. An address that keeps failing to sign in, or scans the ports, is shut out for an hour or a day, never for good.
+
+**Copies.** Every night at 03:00, server time, Stalwart copies its data to `/var/lib/stalwart-backups` while it runs. The newest copy and the one before it stay. No copy is made when the disk has less room than the mail needs plus 1 GiB; `systemctl status sifruno-mail-backups` says so. They are on the same server: keep one somewhere else as well. Website backups do not hold mail.
+
+To put the newest copy back, as root (the mail that is there now is moved aside, not deleted; mail that came after the copy is only there):
+
+```bash
+systemctl stop stalwart
+mv /var/lib/stalwart /var/lib/stalwart.aside
+install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart
+runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups
+systemctl start stalwart
+```
+
+`--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it checks the settings and, if the copy has another API key, makes a new one.
+
+**Changing the mail host.** Run the installer again with the new name. It makes a new self-signed certificate if the present one does not cover the name, and the hosted domains and their mail stay. Each domain's MX record must then name the new host.
+
+**An update with a newer Stalwart** stops the mail server, keeps its program (`/usr/local/lib/sifruno/stalwart.previous`) and a copy of the mail (`/var/lib/stalwart.before-upgrade`), and starts the newer one. If that one does not work, the installer puts both back, keeps what the newer one left in `/var/lib/stalwart.failed-DATE`, and stops with the reason. The copy stays until the next such update; remove it earlier if you need the room. Mail sent to you while the server is stopped is tried again by the sender.
+
 ### Update Sifruno
 
 An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
@@ -221,7 +270,7 @@ An update installs a newer release over this one, the way an install does: get.s
 2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
 3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the access key, the restart ends that session: sign in again when the page asks.
 
-The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1` and `--dns-ns2`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
+The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1`, `--dns-ns2`, `--email` and `--mail-host`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
 
 `--public-ip` must be this server's public IPv4 address: Sifruno serves websites over IPv4 only, so `install.sh` refuses an IPv6 address or an empty one. On a server installed earlier with an IPv6 `--public-ip`, an update from the panel stops for that reason before it changes anything. Update once from the command line, as below, with `--public-ip` and the server's public IPv4 address; that run records it.
 
@@ -261,7 +310,7 @@ The command saves the current release first, stops both services for the copy an
 
 If an interrupted update left the UI folder missing, rollback still saves the surviving files in a private `partial-` folder. This copy is for manual recovery only. It is not listed or rotated with complete releases. Remove it manually once the restored release works and you no longer need the files.
 
-**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, open its link and finish the setup before going back to a release without that command: while a reset is pending, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
+**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, open its link and finish the setup before going back to a release without that command: while a reset is pending, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
 
@@ -332,7 +381,7 @@ Run the commands as root, on the new server:
 
 1. Back up the server and verify that you can sign in over SSH without the panel. Wait for updates, backups and restores to finish.
 2. As root, follow **step 1 only** of [Roll back](#roll-back) to disable and remove the two units. Check that neither service is active with `systemctl is-active sifruno.service sifruno-broker.service`.
-3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements.
+3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. With `--email` the mail server runs on as well.
 
 ### Roll back
 
@@ -378,6 +427,16 @@ The installer prints these steps with the real backup names at the end of every 
    ```bash
    firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
    firewall-cmd --reload
+   ```
+
+7. With `--email`: stop the mail server and remove its units, programs, settings and keys. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`:
+
+   ```bash
+   systemctl disable --now stalwart.service sifruno-mail-backups.timer
+   rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+   systemctl daemon-reload
+   rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups
+   rm -rf /etc/stalwart /etc/sifruno/mail
    ```
 
 Packages, the `sifpanel` user, websites and databases stay. Remove them by hand if you want them gone.

@@ -41,11 +41,11 @@ const valueHints: Record<DnsRecordType, string> = {
   TXT: "One text per line, such as v=spf1 include:_spf.example.net -all",
 };
 
-export function DnsZoneSection({ accountId, live, canCheck }: { accountId: string; live: boolean; canCheck: boolean }) {
+export function DnsZoneSection({ accountId, revision, live, canCheck }: { accountId: string; revision: number; live: boolean; canCheck: boolean }) {
   const { viewer } = useShell();
   const hostName = useHostName();
   const customer = viewer.restricted;
-  const d = useWebsiteDns(accountId);
+  const d = useWebsiteDns(accountId, revision);
   const [editing, setEditing] = useState<DnsRecordSet | "new">();
   const [removing, setRemoving] = useState<DnsRecordSet>();
   const [turningOff, setTurningOff] = useState(false);

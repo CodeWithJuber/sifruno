@@ -102,6 +102,19 @@ test("the registrar's name servers are the zone's own, and an admin is told when
   assert.match(page, /At the domain's registrar, set its name servers to:<\/span>\s*<ul[^>]*>\{zoneNameservers\(zone\)\.map/);
 });
 
+test("the zone is read again once the website's own revision is ahead of it", () => {
+  const zone = api.parseWebsiteDns(hosted);
+  assert.equal(api.zoneBehind(zone, 7), false);
+  assert.equal(api.zoneBehind(zone, 8), true);
+  assert.equal(api.zoneBehind(zone, 6), false);
+  assert.equal(api.zoneBehind(undefined, 8), false);
+  // Adding a domain above the section changes the tab's own read, whose
+  // revision goes to the section, whose hook reads the zone again.
+  assert.match(readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8"), /<DnsZoneSection accountId=\{site\.account_id\} revision=\{site\.revision\}/);
+  assert.match(readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8"), /useWebsiteDns\(accountId, revision\)/);
+  assert.match(readFileSync(new URL("../websites/use-website-dns.ts", import.meta.url), "utf8"), /useEffect\(\(\) => \{\s*if \(zoneBehind\([^\n]*, revision\)\) retry\(\);\s*\}, \[zoneRevision, revision, retry\]\);/);
+});
+
 test("a record is checked before it is sent", () => {
   assert.equal(api.relativeName("WWW.Example.com.", "example.com"), "www");
   assert.equal(api.relativeName("example.com", "example.com"), "@");

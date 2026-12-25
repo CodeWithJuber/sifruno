@@ -217,6 +217,12 @@ export function checkValues(type: DnsRecordType, input: string): { values: strin
 // registrar must be set to, whatever the panel's own options say now.
 export const zoneNameservers = (zone: Pick<WebsiteDns, "record_sets">): string[] => zone.record_sets.find((s) => s.name === "@" && s.type === "NS")?.values ?? [];
 
+// Whether the zone read is older than the website's own read beside it: a
+// change to the website's domains or HTTPS raises its revision, a zone
+// change that names the old one is refused, and the rows its host keeps go
+// by its domains. The section then reads the zone again.
+export const zoneBehind = (zone: Pick<WebsiteDns, "revision"> | undefined, revision: number): boolean => zone !== undefined && zone.revision < revision;
+
 // What the panel's two name servers would put right in a hosted zone: other
 // is true when the zone names other ones, and noAddress are the panel's
 // names inside the zone that have no address record there, so that nobody

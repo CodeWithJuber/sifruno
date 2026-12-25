@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"slices"
@@ -87,10 +88,6 @@ func TestStoppingASignedZoneLooksForTheDSRecordFirst(t *testing.T) {
 		if w.Code != 429 || w.Header().Get("Retry-After") != "5" || problemDetail(t, w) != dnsStopTooSoon || !slices.Equal(b.calls, []string{read}) {
 			t.Fatalf("%s straight again: %d %s %q", change.path, w.Code, w.Body.String(), b.calls)
 		}
-		// So does the page's own check, which shares the limit.
-		if w := websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""); w.Code != 429 {
-			t.Fatalf("a check straight after: %d", w.Code)
-		}
 		// PowerDNS does not say whether the zone is signed: nothing is asked
 		// of DNS, and nothing is changed.
 		b.err = hostaccounts.ErrUnavailable
@@ -110,6 +107,69 @@ func TestStoppingASignedZoneLooksForTheDSRecordFirst(t *testing.T) {
 			}
 		}
 		b.zone.Signed, b.zone.Serial = true, 7
+	}
+}
+
+// The check is open to the website's customer, the look before stopping only
+// to an admin: a customer who keeps checking, at the website's limit and at
+// the server's, does not keep an admin from stopping, nor the other way round.
+func TestACustomersChecksDoNotKeepAnAdminFromStopping(t *testing.T) {
+	f, b, dns, clock, site := zoneCheckFixture(t)
+	b.zone.Signed, b.zone.Keys = true, []hostaccounts.DNSKey{labKey}
+	dnsCheckRunning = 1
+	admin, adminCSRF := websiteSignIn(t, f)
+	customer, customerCSRF := customerSession(t, f, admin, adminCSRF, "alice", loopback(f), site.AccountID)
+	check := func() *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, customer, "")
+	}
+	for _, change := range []string{"unsign", "disable"} {
+		stop := func(cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+			return websiteRequest(f.handler, "POST", sitePath(site, "dns/"+change), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf)
+		}
+		clock.add(time.Minute)
+		dns.set(map[string]fakeAnswer{"ds example.com.": {}})
+		b.calls = nil
+		// A customer's try is refused before it reaches the admin's limit.
+		if w := stop(customer, customerCSRF); w.Code != 403 || len(b.calls) != 0 || len(dns.lookups()) != 0 {
+			t.Fatalf("%s by a customer: %d %s", change, w.Code, w.Body.String())
+		}
+		// The customer's check is still running, and it is all the server
+		// runs of those at once.
+		block, started, done := make(chan struct{}), make(chan string, 16), make(chan *httptest.ResponseRecorder, 1)
+		dns.mu.Lock()
+		dns.block, dns.started = block, started
+		dns.mu.Unlock()
+		go func() { done <- check() }()
+		for <-started != "ds example.com." {
+		}
+		dns.mu.Lock()
+		dns.block, dns.started = nil, nil
+		dns.mu.Unlock()
+		if w := check(); w.Code != 429 {
+			t.Fatalf("a second check: %d", w.Code)
+		}
+		if w := stop(admin, adminCSRF); w.Code != 200 {
+			t.Fatalf("%s during a check: %d %s", change, w.Code, w.Body.String())
+		}
+		close(block)
+		if w := <-done; w.Code != 200 {
+			t.Fatalf("the check: %d %s", w.Code, w.Body.String())
+		}
+		// Straight after a check, too.
+		clock.add(time.Minute)
+		if w := check(); w.Code != 200 {
+			t.Fatalf("a check: %d %s", w.Code, w.Body.String())
+		}
+		if w := stop(admin, adminCSRF); w.Code != 200 {
+			t.Fatalf("%s after a check: %d %s", change, w.Code, w.Body.String())
+		}
+		clock.add(dnsCheckInterval)
+		if w := stop(admin, adminCSRF); w.Code != 200 {
+			t.Fatalf("%s: %d %s", change, w.Code, w.Body.String())
+		}
+		if w := check(); w.Code != 200 {
+			t.Fatalf("a check after %s: %d %s", change, w.Code, w.Body.String())
+		}
 	}
 }
 

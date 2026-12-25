@@ -51,8 +51,8 @@ const (
 	dnsSignNotLive = "This website is suspended or not set up yet, so its DNS zone cannot be signed. Resume it first, then try again."
 
 	dnsStopNoAnswer = "The DNS server did not answer, so nothing was changed. Try again in a minute. If it keeps failing, check the DNS service on this server."
-	dnsStopTooSoon  = "The panel looks up the domain's DS record before it does this, and it checked this domain a moment ago, so nothing was changed. Wait a few seconds, then try again."
-	dnsStopBusy     = "The panel looks up the domain's DS record before it does this, and the server is checking other domains just now, so nothing was changed. Wait a few seconds, then try again."
+	dnsStopTooSoon  = "The panel looks up the domain's DS record before it does this, and it did so for this domain a moment ago, so nothing was changed. Wait a few seconds, then try again."
+	dnsStopBusy     = "The panel looks up the domain's DS record before it does this, and it is looking up other domains just now, so nothing was changed. Wait a few seconds, then try again."
 	dnsStopWhere    = "Remove the DS record at the domain's registrar first, often under DNSSEC."
 )
 
@@ -85,7 +85,7 @@ func registerDNSSigning(a huma.API, d dnsSigning) {
 			return d.answer(ctx, account, z), nil
 		})
 	huma.Register(a, d.mutation("unsign-website-dns", "/unsign", "Stop signing a website's DNS zone",
-		"Deletes the zone's keys, so its answers carry no signatures any more; its records stay. The server first looks up the domain's DS record. 409 with an error at body.confirm_domain when the registrar has one, or when the server could not tell: nothing is changed, and the same request with confirm_domain goes ahead without a look. Resolvers that asked before can keep a removed DS record for its time to live. Signing again makes another key. The zone's serial must still be expected_serial. 429 with Retry-After within a few seconds of the domain's last check."),
+		"Deletes the zone's keys, so its answers carry no signatures any more; its records stay. The server first looks up the domain's DS record. 409 with an error at body.confirm_domain when the registrar has one, or when the server could not tell: nothing is changed, and the same request with confirm_domain goes ahead without a look. Resolvers that asked before can keep a removed DS record for its time to live. Signing again makes another key. The zone's serial must still be expected_serial. 429 with Retry-After within a few seconds of the last such look for the domain."),
 		func(ctx context.Context, in *websiteDNSUnsignInput) (*websiteDNSOutput, error) {
 			account, service, err := d.zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -106,7 +106,9 @@ func registerDNSSigning(a huma.API, d dnsSigning) {
 }
 
 // dnsStopping looks a signed zone's DS record up before the zone loses its
-// keys, within the DNS check's own limits.
+// keys. Its limits are the DNS check's, counted apart: the check is open to
+// customers, and one who keeps checking must not keep an admin from
+// stopping. Only an admin reaches these (customer_routes.go).
 type dnsStopping struct {
 	limits *dnsCheckLimiter
 	lookup DNSLookup

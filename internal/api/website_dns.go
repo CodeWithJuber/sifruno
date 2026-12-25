@@ -457,7 +457,7 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 
 // registerWebsiteDNS adds the zone's routes; the import's are in
 // website_dns_import.go and DNSSEC's in website_dns_sign.go.
-func registerWebsiteDNS(a huma.API, o Options, checks *dnsCheckLimiter) {
+func registerWebsiteDNS(a huma.API, o Options) {
 	changes := &dnsChangeLimiter{running: map[string]bool{}, began: map[string][]time.Time{}}
 	answer := func(ctx context.Context, account hostaccounts.Account, z hostaccounts.DNSZone) *websiteDNSOutput {
 		notReady := dnsReadiness(o.DNSNameservers, o.ServerAddress)
@@ -506,7 +506,7 @@ func registerWebsiteDNS(a huma.API, o Options, checks *dnsCheckLimiter) {
 			SkipValidateBody: true, SkipValidateParams: true, Summary: summary, Description: description}
 	}
 
-	stopping := dnsStopping{limits: checks, lookup: dnsLookup}
+	stopping := dnsStopping{limits: newDNSCheckLimiter(), lookup: dnsLookup}
 
 	huma.Register(a, huma.Operation{OperationID: "get-website-dns", Method: http.MethodGet, Path: dnsRoute, SkipValidateParams: true,
 		Summary:     "Read a website's DNS zone",

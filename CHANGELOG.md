@@ -208,6 +208,10 @@
 
 ### Fixed
 
+- A move copies the old server's certificate also when that server takes more
+  than 45 seconds to answer. Until now the move then went on without it and
+  said that the account service did not answer. (Needs human review: root
+  broker, migration cutover.)
 - The list of a website's backups is no longer cut off after a minute when
   the storage answers slowly; it may take three.
 - Deleting a website removes its access and error logs, with their rotated

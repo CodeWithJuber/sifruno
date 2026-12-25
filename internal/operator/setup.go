@@ -158,7 +158,7 @@ func (m *Manager) recordCustomerCodeLocked(w http.ResponseWriter, username strin
 	i, _ := next.find(username)
 	next.Customers[i].TOTP.LastStep = step
 	if err := saveCustomers(m.dir, next, m.admins); err != nil {
-		WriteError(w, 503, "operator_unavailable", "Sign-in could not be recorded on the server. Try again; if it keeps failing, ask whoever runs this server to check the panel's disk.")
+		WriteError(w, 503, "operator_unavailable", "Sign-in could not be recorded on the server. Try again; if it keeps failing, tell your host.")
 		return false
 	}
 	m.customers.Store(&next)

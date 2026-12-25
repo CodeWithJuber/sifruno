@@ -897,3 +897,24 @@ func TestAnAdminChangesACustomersNameAndEmail(t *testing.T) {
 		}
 	}
 }
+
+// A customer's sign-in that cannot be saved says who to tell, in words
+// for a customer.
+func TestCustomerSignInNotRecordedSaysToTellTheHost(t *testing.T) {
+	m, h, clock, cookie, csrf := customerFixture(t)
+	link := createLogin(t, h, cookie, csrf, "alice", strings.Repeat("a", 32))
+	secret, _, _ := setUpCustomer(t, h, linkToken(t, link.SetupLink), clock.now)
+	// A folder where the customers' file goes: saving fails, even as root.
+	path := filepath.Join(m.dir, customersFile)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	w := customerSignIn(h, "alice", customerPassword, codeAt(t, secret, clock.now))
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "if it keeps failing, tell your host.") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}

@@ -48,10 +48,10 @@ export const archiveElsewhere = { website: "Move the website from its server ins
 
 // checkArchiveFile says why a chosen file cannot be a backup file this
 // server takes, or undefined. instead says what the file is uploaded for: a
-// website's move reads both panels' files, its mail only cPanel's. A .tar.zst is sent
-// all the same for a move: the server says how to make a .tar.gz of it.
+// website's move reads both panels' files, its mail only cPanel's. DirectAdmin
+// writes .tar.zst unless it is told otherwise; cPanel does not.
 const archiveKinds = {
-  website: { names: /\.(tar\.gz|tgz|tar|tar\.zst)$/i, no: "This is not a backup file Sifruno reads. Choose a cPanel full backup or a DirectAdmin user backup; its name ends in .tar.gz." },
+  website: { names: /\.(tar\.gz|tgz|tar|tar\.zst)$/i, no: "This is not a backup file Sifruno reads. Choose a cPanel full backup or a DirectAdmin user backup; its name ends in .tar.gz or .tar.zst." },
   mail: { names: /\.(tar\.gz|tgz|tar)$/i, no: "This is not a cPanel backup file. Choose the file cPanel's Backup page downloaded; its name ends in .tar.gz." },
 } as const;
 

@@ -137,7 +137,7 @@ fixed, typed operations; adapters that run in the panel only read.
    tenant. A separate unprivileged extraction process is left for later
    (see below).
    **The same upload takes a DirectAdmin user backup**
-   (`user.ADMIN.NAME.tar.gz`). `dabackup.Open` tells the two apart by what
+   (`user.ADMIN.NAME.tar.zst` or `.tar.gz`). `dabackup.Open` tells the two apart by what
    is in the file, never by its name, and `internal/dabackup` reads this one
    into the same model through the same guards. Its package comment lists
    each fact of the layout with the public page it comes from. **No backup
@@ -156,7 +156,7 @@ fixed, typed operations; adapters that run in the panel only read.
      website, so the site moves as Compat or not at all, as with one in a
      cPanel home.
      Other domains' files come along in `domains/`, and the plan says they
-     are not set up as websites. `backup/home.tar.gz` (the rest of the
+     are not set up as websites. `backup/home.tar.zst` or `.gz` (the rest of the
      home) is unpacked into the home.
    - Carried: files, databases with their users' password hashes, cron jobs,
      the certificate, redirects and rules in `.htaccess`. The file names no
@@ -164,9 +164,11 @@ fixed, typed operations; adapters that run in the panel only read.
    - Not carried, and named: email, FTP accounts, the DNS zone, subdomains
      as websites, DirectAdmin's own redirects, and database privileges
      beyond all of them on the user's own database.
-   - Refused: `.tar.zst` (Go has no zstd reader and no approved module has
-     one; the message says how to make a `.tar.gz`), compressed dumps, a
-     `backup/home.tar.zst`, and a backup with files in `non_readable_files`.
+   - `.tar.zst`, which DirectAdmin writes unless it is told otherwise, is
+     read with `github.com/klauspost/compress` (approved 2026-12-26), as is
+     the `backup/home.tar.zst` in it.
+   - Refused: compressed dumps, a zstd file that needs more than 128 MiB of
+     memory to unpack, and a backup with files in `non_readable_files`.
 3. **Another Linux server over SSH.** For Plesk, DirectAdmin, CyberPanel,
    HestiaCP and bare servers. The broker signs in with the migration key
    exactly as for cPanel, but reads the web server's own files instead of

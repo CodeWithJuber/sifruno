@@ -67,8 +67,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 A backup file in DirectAdmin's user backup layout, as public
                 pages give it, made by a stand-in (not DirectAdmin) with a
                 real MariaDB dump: uploaded through the panel, the site moves
-                with files, database, hash and cron; a .tar.zst, a climbing
-                name and a file of neither kind are refused.
+                with files, database, hash and cron. It is a .tar.zst, as
+                DirectAdmin writes by default; half of it, a climbing name
+                and a file of neither kind are refused.
   migrate-mail  Run email and dns first: they set the mail server and
                 PowerDNS up. The mailboxes of a website moved here from a
                 cPanel stand-in (not cPanel), with their old passwords: a

@@ -66,10 +66,11 @@ test("a chosen file is checked before it is sent", () => {
   assert.equal(archive.checkArchiveFile({ name: "backup-11.26.2026_10-00-00_shopone.tar.gz", size: 10 }), undefined);
   assert.equal(archive.checkArchiveFile({ name: "shopone.TGZ", size: 10 }), undefined);
   assert.match(archive.checkArchiveFile(undefined), /Choose the backup file/);
-  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /^This is not a backup file Sifruno reads\. .*cPanel.*DirectAdmin.*\.tar\.gz\.$/);
-  // A move sends a .tar.zst all the same: the server says how to make a .tar.gz of it.
+  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /^This is not a backup file Sifruno reads\. .*cPanel.*DirectAdmin.*\.tar\.gz or \.tar\.zst\.$/);
+  // What DirectAdmin writes unless it is told otherwise.
   assert.equal(archive.checkArchiveFile({ name: "user.admin.shopone.tar.zst", size: 10 }), undefined);
   // A website's mail is read from a cPanel file only.
+  assert.match(archive.checkArchiveFile({ name: "user.admin.shopone.tar.zst", size: 10 }, archive.archiveElsewhere.mail), /^This is not a cPanel backup file\. /);
   assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }, archive.archiveElsewhere.mail), /^This is not a cPanel backup file\. .*\.tar\.gz\.$/);
   // The glossary's words, not cPanel's file prefix.
   assert.doesNotMatch(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /cpmove/);

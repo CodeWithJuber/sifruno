@@ -1021,8 +1021,9 @@ fi
 cat > "$WORK/mkda.sh" <<'MK'
 #!/bin/bash
 # STAND-IN for DirectAdmin's user backup in the migration proof: not
-# DirectAdmin. Makes /root/user.admin.USER.tar.gz with backup/, domains/ and
-# imap/, the dump by mysqldump from the stand-in's MariaDB.
+# DirectAdmin. Makes /root/user.admin.USER.tar.zst with backup/, domains/ and
+# imap/, the dump by mysqldump from the stand-in's MariaDB. Both archives are
+# written by tar and the zstd program, as DirectAdmin's default does.
 set -euo pipefail
 u="$1" d="$2"
 T=/root/pkg
@@ -1042,19 +1043,20 @@ for db in $(mysql -N -B -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA 
 done
 cp -a "/home/$u/public_html" "$T/domains/$d/public_html"
 mkdir -p /root/rest/scripts && echo "kept in the home" > /root/rest/scripts/marker.txt
-tar -czf "$T/backup/home.tar.gz" -C /root/rest .
+tar --zstd -cf "$T/backup/home.tar.zst" -C /root/rest .
 echo 'mail stays with the old host' > "$T/imap/$d/info/inbox"
-cd "$T" && tar -czf "/root/user.admin.$u.tar.gz" backup domains imap
+cd "$T" && tar --zstd -cf "/root/user.admin.$u.tar.zst" backup domains imap
 rm -rf "$T" /root/rest
 MK
 directadmin_proof() {
   archive_tools
-  local file="user.admin.$SHOP.tar.gz"
+  local file="user.admin.$SHOP.tar.zst"
   echo
   echo "## 3. A DirectAdmin-layout backup file of $SHOP (made by the stand-in, not by DirectAdmin)"
   podman cp "$WORK/mkda.sh" "$CTR:/root/mkda.sh"
-  in_ctr "bash /root/mkda.sh $SHOP $SHOP_DOMAIN" && podman cp "$CTR:/root/$file" "$WORK/$file"
-  check "the file holds user.conf, the dump, the website and the home archive" bash -c "tar -tzf $WORK/$file > $WORK/list && for f in backup/user.conf backup/${SHOP}_wp.sql backup/${SHOP}_wp.conf backup/home.tar.gz domains/$SHOP_DOMAIN/public_html/wp-config.php; do grep -qx \"\$f\" $WORK/list || exit 1; done"
+  rpm -q zstd >/dev/null 2>&1 || dnf -y -q install zstd >/dev/null 2>&1
+  in_ctr "rpm -q zstd >/dev/null 2>&1 || dnf -y -q install zstd >/dev/null 2>&1; bash /root/mkda.sh $SHOP $SHOP_DOMAIN" && podman cp "$CTR:/root/$file" "$WORK/$file"
+  check "the file is zstd and holds user.conf, the dump, the website and the home archive" bash -c "zstd -q -t $WORK/$file && tar --zstd -tf $WORK/$file > $WORK/list && for f in backup/user.conf backup/${SHOP}_wp.sql backup/${SHOP}_wp.conf backup/home.tar.zst domains/$SHOP_DOMAIN/public_html/wp-config.php; do grep -qx \"\$f\" $WORK/list || exit 1; done"
   echo "  $file: $(stat -c %s "$WORK/$file") bytes"
 
   echo
@@ -1075,7 +1077,7 @@ directadmin_proof() {
   dst_sum="$(sha256sum "/home/$SHOP/public_html/wp-config.php" 2>/dev/null | cut -d' ' -f1)"
   check "wp-config.php arrived unchanged and is the site user's" test -n "$src_sum" -a "$src_sum" = "$dst_sum" -a "$(stat -c %U "/home/$SHOP/public_html/wp-config.php" 2>/dev/null)" = "$SHOP"
   check "the old path domains/$SHOP_DOMAIN/public_html leads to public_html" test "$(readlink -f "/home/$SHOP/domains/$SHOP_DOMAIN/public_html")" = "/home/$SHOP/public_html"
-  check "what backup/home.tar.gz held is in the home" grep -qx "kept in the home" "/home/$SHOP/scripts/marker.txt"
+  check "what backup/home.tar.zst held is in the home" grep -qx "kept in the home" "/home/$SHOP/scripts/marker.txt"
   check "no mail came" test ! -e "/home/$SHOP/imap"
   local src_hash dst_hash src_posts dst_posts
   src_hash="$(in_ctr "mysql -N -e \"SELECT authentication_string FROM mysql.user WHERE User='${SHOP}_wpu' AND Host='localhost'\"")"
@@ -1113,9 +1115,9 @@ with tarfile.open(out, "w:gz") as t:
 PY
   upload "$WORK/evil.tar.gz"
   check "a name that climbs out of the file is refused (422), and nothing is written or kept" test "$code" = 422 -a ! -e "/tmp/sifruno-evil-$RUNID" -a "$(kept_folders)" = "$before"
-  printf '\x28\xb5\x2f\xfd0000' > "$WORK/user.admin.zst.tar.zst"
-  upload "$WORK/user.admin.zst.tar.zst"
-  check "a .tar.zst is refused (422) with how to make a .tar.gz" test "$code" = 422 -a "$(json "$WORK/answer.json" "'gzip > NAME.tar.gz' in d['detail']")" = True
+  head -c "$(($(stat -c %s "$WORK/$file") / 2))" "$WORK/$file" > "$WORK/half.tar.zst"
+  upload "$WORK/half.tar.zst"
+  check "half of the same file is refused (422) as damaged" test "$code" = 422 -a "$(json "$WORK/answer.json" "'damaged' in d['detail']")" = True
   head -c 200000 /dev/urandom | gzip > "$WORK/random.tar.gz"
   upload "$WORK/random.tar.gz"
   check "a file of neither kind is refused (422), naming both" bash -c "test $code = 422 && grep -q cPanel $WORK/answer.json && grep -q DirectAdmin $WORK/answer.json"

@@ -42,7 +42,12 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = Boolean(change.busy);
   const allows = (action: string) => viewer.can(route(action));
-  const show = (next: Open) => { change.reset(); setSeen(email.version); setOpen(next); };
+  const show = (next: Open) => {
+    change.reset(); setSeen(email.version); setOpen(next);
+    // Another website's forwarder may lead to the mailbox since the page was
+    // read, which the version does not tell.
+    if (next?.kind === "delete") reload();
+  };
   const close = () => setOpen(undefined);
   const apply = (name: Change, failed: string, work: () => Promise<WebsiteEmail>, done: string) =>
     change.run(name, failed, work, (next) => { replace(next); return done; }).then((ok) => {
@@ -182,7 +187,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
       onSave={(password) => void apply("password", "The password was not changed.", () => setMailboxPassword(email, open.mailbox.name, password), `Set a new password for ${address(open.mailbox.name, email.domain)}.`)} />}
     {open?.kind === "quota" && <SizeDialog email={email} mailbox={open.mailbox} busy={change.busy === "quota"} problem={change.failed("quota")} onClose={close}
       onSave={(quotaMb) => void apply("quota", "The size was not changed.", () => setMailboxQuota(email, open.mailbox.name, quotaMb), `Changed the size of ${address(open.mailbox.name, email.domain)}.`)} />}
-    {open?.kind === "delete" && <DeleteMailboxDialog email={email} mailbox={open.mailbox} busy={change.busy === "delete"} problem={change.failed("delete")} onClose={close}
+    {open?.kind === "delete" && <DeleteMailboxDialog email={email} mailbox={email.mailboxes.find((m) => m.name === open.mailbox.name) ?? open.mailbox} busy={change.busy === "delete"} problem={change.failed("delete")} onClose={close}
       onDelete={() => void apply("delete", "The mailbox was not deleted.", () => deleteMailbox({ ...email, version: seen }, open.mailbox.name), `Deleted ${address(open.mailbox.name, email.domain)}.`)} />}
     {open?.kind === "forward" && <ForwarderDialog email={email} busy={change.busy === "forward"} problem={change.failed("forward")} onClose={close}
       onSave={(name, to) => void apply("forward", "The forwarder was not made.", () => createForwarder(email, name, to), `Made the forwarder ${address(name, email.domain)}.`)} />}

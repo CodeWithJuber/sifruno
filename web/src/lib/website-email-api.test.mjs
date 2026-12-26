@@ -47,24 +47,33 @@ test("the answer is read strictly", () => {
   assert.deepEqual(got.records[1].after, []);
   assert.deepEqual(got.written, []);
   assert.deepEqual(got.forwarders, [{ ...on.forwarders[0], lost: [] }]);
-  assert.deepEqual([got.missing, got.version], [[], on.version]);
+  assert.deepEqual([got.missing, got.missing_more, got.version], [[], 0, on.version]);
+  assert.equal("named_by" in got.mailboxes[0], false);
   assert.equal(got.catch_all, "info@example.com");
   assert.equal(got.forwarders_off, false);
   // A server set up before forwarders has none, and says so.
   assert.equal(api.parseWebsiteEmail({ ...on, forwarders: [], catch_all: undefined, forwarders_off: true }).forwarders_off, true);
-  const dead = api.parseWebsiteEmail({ ...on, forwarders: [{ ...on.forwarders[0], lost: ["info@example.com"] }], missing: ["shop@example.com"] });
-  assert.deepEqual([dead.forwarders[0].lost, dead.missing], [["info@example.com"], ["shop@example.com"]]);
+  const dead = api.parseWebsiteEmail({ ...on, forwarders: [{ ...on.forwarders[0], lost: ["info@example.com"] }], missing: [{ address: "shop@example.com" }], missing_more: 12 });
+  assert.deepEqual([dead.forwarders[0].lost, dead.missing, dead.missing_more], [["info@example.com"], [{ address: "shop@example.com" }], 12]);
+  // Whose forwarders lead to an address: an admin gets domains, a customer
+  // only that there is one.
+  const by = { domains: ["a.test", "b.test"], more: 3 };
+  const named = (named_by) => api.parseWebsiteEmail({ ...on, mailboxes: [{ ...on.mailboxes[0], named_by }], missing: [{ address: "shop@example.com", named_by }] });
+  assert.deepEqual([named(by).mailboxes[0].named_by, named(by).missing[0].named_by], [by, by]);
+  assert.deepEqual(named({}).mailboxes[0].named_by, { domains: [], more: 0 });
+  assert.deepEqual(named({ domains: ["a.test"] }).mailboxes[0].named_by, { domains: ["a.test"], more: 0 });
+  for (const wrong of [null, "a.test", { domains: "a.test" }, { domains: ["<b>"] }, { more: 2 }, { domains: ["a.test"], more: -1 }, { domains: Array(11).fill("a.test") }]) assert.equal(named(wrong), undefined, JSON.stringify(wrong));
   const off = { ...on, version: undefined, available: false, hosted: false, mail_host: undefined, allowance_mb: undefined, mailboxes: [], forwarders: [], catch_all: undefined, records: [], dns: { state: "elsewhere" }, recent: [] };
   assert.equal(api.parseWebsiteEmail(off).available, false);
   // Forwarders may name the domain's addresses before its email is on.
-  assert.deepEqual(api.parseWebsiteEmail({ ...off, available: true, missing: ["shop@example.com"] }).missing, ["shop@example.com"]);
+  assert.deepEqual(api.parseWebsiteEmail({ ...off, available: true, missing: [{ address: "shop@example.com" }] }).missing, [{ address: "shop@example.com" }]);
   for (const wrong of [
     { ...on, account_id: "x" }, { ...on, mail_host: "" }, { ...on, dns: { state: "hosted" } }, { ...on, dns: { state: "maybe" } },
     { ...on, mailboxes: [{ ...on.mailboxes[0], name: "Info" }] }, { ...on, mailboxes: null },
     { ...on, forwarders: undefined }, { ...on, forwarders: [{ name: "sales", to: [] }] }, { ...on, forwarders: [{ name: "Sales", to: ["a@b.test"] }] },
     { ...on, forwarders: [{ name: "sales", to: ["not an address"] }] }, { ...on, forwarders: Array(51).fill(on.forwarders[0]) },
     { ...on, forwarders: [{ ...on.forwarders[0], lost: ["bob@example.net"] }] }, { ...on, forwarders: [{ ...on.forwarders[0], lost: "info@example.com" }] },
-    { ...on, missing: ["shop@example.net"] }, { ...on, missing: ["shop"] }, { ...on, missing: Array(101).fill("shop@example.com") }, { ...on, version: undefined }, { ...on, version: "1" }, { ...off, version: on.version },
+    { ...on, missing: [{ address: "shop@example.net" }] }, { ...on, missing: [{ address: "shop" }] }, { ...on, missing: ["shop@example.com"] }, { ...on, missing: Array(101).fill({ address: "shop@example.com" }) }, { ...on, missing_more: "12" }, { ...on, version: undefined }, { ...on, version: "1" }, { ...off, version: on.version },
     { ...on, catch_all: "info" }, { ...on, forwarders_off: true }, { ...on, forwarders_off: "no" }, { ...off, forwarders: on.forwarders }, { ...off, catch_all: "info@example.com" },
     { ...on, records: [{ ...on.records[0], state: "fine" }] }, { ...off, mailboxes: on.mailboxes }, { ...on, recent: [{ ...on.recent[0], action: "read" }] },
   ]) assert.equal(api.parseWebsiteEmail(wrong), undefined, JSON.stringify(wrong).slice(0, 80));

@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { address, checkForwardTo, checkMailboxName, checkPassword, checkSize, elsewhere, forwardAddresses, givenMb, goesToo, localName, mailboxName, maxAllowanceMb, maxForwardTo, sizeFields, startingMb } from "@/lib/website-email-api";
 import type { Forwarder, Mailbox, SizeUnit, WebsiteEmail } from "@/lib/website-email-api";
 import { BusyButton } from "@/websites/busy-button";
-import { MissingAddresses } from "./forwarders";
+import { MissingAddresses, Websites } from "./forwarders";
 import { PasswordField, SizeField, sizeOf } from "./parts";
 
 // The Email page's dialogs. Each is mounted only while it is open, so what
@@ -116,11 +116,29 @@ function GoesTooList({ email, name }: { email: WebsiteEmail; name: string }) {
   </div>;
 }
 
+// Another website's forwarder leads to the mailbox: the mail server goes on
+// taking that mail and drops it.
+function NamedElsewhere({ mailbox }: { mailbox: Mailbox }) {
+  const by = mailbox.named_by;
+  if (!by) return null;
+  const several = by.domains.length > 1;
+  return <Alert variant="warning" data-testid="named-elsewhere">
+    <AlertTitle>{several ? "Mail from other websites is lost too" : "Mail from another website is lost too"}</AlertTitle>
+    <AlertDescription className="flex min-w-0 flex-col gap-2 text-foreground">
+      <div>{by.domains.length === 0 ? "Another website on this server passes mail on to this mailbox."
+        : <>{several ? "Websites on this server pass" : "A website on this server passes"} mail on to this mailbox: <Websites by={by} />.</>}</div>
+      <div>That mail is lost once the mailbox is deleted, and nobody is told. The name cannot become a forwarder while that is so. {by.domains.length === 0
+        ? "If you do not know about this, ask your host before you delete it." : `To avoid that, change the ${several ? "forwarders" : "forwarder"} there first.`}</div>
+    </AlertDescription>
+  </Alert>;
+}
+
 export function DeleteMailboxDialog({ email, mailbox, busy, problem, onClose, onDelete }: Common & { mailbox: Mailbox; onDelete: () => void }) {
   const full = address(mailbox.name, email.domain);
   return <Shell title={<>Delete <bdi translate="no">{full}</bdi>?</>}
     description={<>Every message in <bdi translate="no">{full}</bdi> is deleted with it. The mail is gone for good: no backup of this website holds it. {newMailTo(email, mailbox.name)}</>}
     busy={busy} problem={problem} onClose={onClose} onSubmit={onDelete} confirm="Delete mailbox" busyLabel="Deleting…" cancel="Keep it" danger testId="delete-mailbox-dialog">
+    <div role="status"><NamedElsewhere mailbox={mailbox} /></div>
     <GoesTooList email={email} name={mailbox.name} />
   </Shell>;
 }

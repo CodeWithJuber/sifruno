@@ -9,7 +9,12 @@
 import { validSession } from "./sites-api";
 import { hostLabel } from "./your-host";
 
-export interface Mailbox { name: string; quota_mb: number; used_bytes: number; created_at: string }
+// The websites on this server whose forwarders lead to an address: at most
+// ten domains, and how many more. A customer is told of a mailbox only that
+// another website's does: there are no domains then.
+export interface NamedBy { domains: string[]; more: number }
+export interface Mailbox { name: string; quota_mb: number; used_bytes: number; created_at: string; named_by?: NamedBy }
+export interface MissingAddress { address: string; named_by?: NamedBy }
 // An address without a mailbox that passes its mail on: name is the part
 // before the @, to the whole addresses it goes to. lost are those of them
 // whose domain's email is on this server and that do not exist there.
@@ -33,8 +38,10 @@ export interface WebsiteEmail {
   // or "" while that mail is refused.
   catch_all: string;
   // Addresses of the domain that forwarders on this server name and that do
-  // not exist here: also said while email is off.
-  missing: string[];
+  // not exist here: also said while email is off. missing_more are those the
+  // list leaves out.
+  missing: MissingAddress[];
+  missing_more: number;
   // What a change of the forwarders, the catch-all or a mailbox's deletion
   // was made for: "" while email is off.
   version: string;
@@ -106,16 +113,31 @@ function lostOf(f: ObjectValue): string[] | undefined {
   return Array.isArray(lost) && Array.isArray(to) && lost.every((a) => to.includes(a)) ? [...lost] : undefined;
 }
 
+// null when nothing is said, undefined for what is no such answer.
+function namedByOf(v: unknown): NamedBy | null | undefined {
+  if (v === undefined) return null;
+  if (!object(v)) return undefined;
+  const domains = v.domains ?? [], more = v.more ?? 0;
+  return Array.isArray(domains) && domains.length <= 10 && domains.every(hostName) && whole(more) && (more === 0 || domains.length > 0) ? { domains: [...domains], more } : undefined;
+}
+
 export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.live !== "boolean" || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || !hostName(v.domain)) return undefined;
   const mailHost = v.mail_host ?? "", allowance = v.allowance_mb ?? 0;
   if (!text(mailHost) || !whole(allowance) || (v.hosted && (!v.available || !hostName(mailHost) || allowance === 0))) return undefined;
-  const mailboxes = parseList(v.mailboxes, maxMailboxes, (m): Mailbox | undefined =>
-    validName(m.name) && whole(m.quota_mb) && m.quota_mb > 0 && whole(m.used_bytes) && text(m.created_at) ? { name: m.name, quota_mb: m.quota_mb, used_bytes: m.used_bytes, created_at: m.created_at } : undefined);
+  const mailboxes = parseList(v.mailboxes, maxMailboxes, (m): Mailbox | undefined => {
+    const by = namedByOf(m.named_by);
+    return validName(m.name) && whole(m.quota_mb) && m.quota_mb > 0 && whole(m.used_bytes) && text(m.created_at) && by !== undefined
+      ? { name: m.name, quota_mb: m.quota_mb, used_bytes: m.used_bytes, created_at: m.created_at, ...(by && { named_by: by }) } : undefined;
+  });
   const forwarders = parseList(v.forwarders, maxForwarders, (f): Forwarder | undefined =>
     validName(f.name) && Array.isArray(f.to) && f.to.length > 0 && f.to.length <= maxForwardTo && f.to.every(validAddress) && lostOf(f) ? { name: f.name, to: [...f.to], lost: lostOf(f) ?? [] } : undefined);
-  const missing = v.missing ?? [], version = v.version ?? "";
-  if (!Array.isArray(missing) || missing.length > 100 || !missing.every((a) => validAddress(a) && a.endsWith(`@${String(v.domain)}`)) || !text(version) || !(v.hosted ? /^[a-f0-9]{32}$/.test(version) : version === "")) return undefined;
+  const missing = parseList(v.missing ?? [], 100, (m): MissingAddress | undefined => {
+    const by = namedByOf(m.named_by);
+    return validAddress(m.address) && m.address.endsWith(`@${String(v.domain)}`) && by !== undefined ? { address: m.address, ...(by && { named_by: by }) } : undefined;
+  });
+  const missingMore = v.missing_more ?? 0, version = v.version ?? "";
+  if (!missing || !whole(missingMore) || !text(version) || !(v.hosted ? /^[a-f0-9]{32}$/.test(version) : version === "")) return undefined;
   const catchAll = v.catch_all ?? "", forwardersOff = v.forwarders_off ?? false;
   if (!(catchAll === "" || validAddress(catchAll)) || typeof forwardersOff !== "boolean") return undefined;
   const records = parseList(v.records, maxRecords, (r): EmailRecord | undefined => {
@@ -135,7 +157,7 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!whole(serial) || (dns.state === "hosted" && serial === 0) || (!v.hosted && (mailboxes.length > 0 || forwarders.length > 0 || catchAll !== "" || records.length > 0)) || (forwardersOff && forwarders.length > 0)) return undefined;
   return {
     account_id: v.account_id, revision: v.revision, live: v.live, available: v.available, domain: v.domain, hosted: v.hosted, mail_host: mailHost, allowance_mb: allowance,
-    mailboxes, forwarders, catch_all: catchAll, missing: [...missing], version, forwarders_off: forwardersOff, records, dns: { state: dns.state, serial }, recent, written,
+    mailboxes, forwarders, catch_all: catchAll, missing, missing_more: missingMore, version, forwarders_off: forwardersOff, records, dns: { state: dns.state, serial }, recent, written,
   };
 }
 

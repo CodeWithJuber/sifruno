@@ -4,21 +4,32 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { address, maxForwarders } from "@/lib/website-email-api";
-import type { Forwarder, WebsiteEmail } from "@/lib/website-email-api";
+import type { Forwarder, NamedBy, WebsiteEmail } from "@/lib/website-email-api";
 import { panel } from "./parts";
 
 // The addresses that pass their mail on, and where mail for an address that
 // does not exist goes.
 
+// "a.test, b.test and 3 more".
+export function Websites({ by }: { by: NamedBy }) {
+  return <><bdi translate="no" className="wrap-anywhere">{by.domains.join(", ")}</bdi>{by.more > 0 && ` and ${by.more} more`}</>;
+}
+
 // Addresses of the domain that forwarders name and that do not exist here.
-// Whose forwarder it is, another website's perhaps, is not known here.
+// Whose forwarders they are, other websites' perhaps, only an admin is told.
 export function MissingAddresses({ email }: { email: WebsiteEmail }) {
   if (email.missing.length === 0) return null;
   return <Alert variant="warning" data-testid="missing-addresses">
     <AlertTitle>{email.hosted ? "Mail to addresses that do not exist is lost" : "Forwarders name addresses of this domain"}</AlertTitle>
     <AlertDescription className="flex min-w-0 flex-col gap-2 text-foreground">
       <div>{email.hosted ? "Mail is passed on to these addresses, which do not exist here:" : "Forwarders on this server pass mail on to these addresses. This server has no mailbox for them:"}</div>
-      <ul role="list" className="flex max-h-48 flex-col overflow-y-auto">{email.missing.map((a) => <li key={a}><bdi translate="no" className="font-medium wrap-anywhere">{a}</bdi></li>)}</ul>
+      <ul role="list" className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+        {email.missing.map((m) => <li key={m.address}>
+          <bdi translate="no" className="font-medium wrap-anywhere">{m.address}</bdi>
+          {m.named_by && <span className="block text-xs" data-testid="missing-named-by">From a forwarder of <Websites by={m.named_by} /></span>}
+        </li>)}
+        {email.missing_more > 0 && <li data-testid="missing-more">and {email.missing_more} more</li>}
+      </ul>
       <div>{email.hosted ? "Make a mailbox for each, or that mail is lost." : "From the moment email is on here, that mail is lost until each has a mailbox."}</div>
     </AlertDescription>
   </Alert>;

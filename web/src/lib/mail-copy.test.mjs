@@ -124,6 +124,8 @@ test("a copy over a connection after one from a file is told as what it is, and 
   }
   const part = read("../email/MailCopyPart.tsx");
   assert.match(part, /job && jobWords\(job, endedFromFile\(move\)\);/);
+  // Before the first copy the page does not know which of the two the person has.
+  assert.match(part, /\{file \|\| !begun \? "with a backup file or" : ""\} to the old server first/);
   assert.match(part, /box\.copy\?\.last_from_file \? "These messages are not here\. Save what someone still needs from the old server/);
 });
 

@@ -239,7 +239,7 @@ test("the page's list is read before the card says that mailboxes are here", () 
 });
 
 test("where a move says that mail stays, it says what the mailboxes need", () => {
-  for (const file of ["../../../internal/cpmove/read.go"]) {
+  for (const file of ["../MoveWebsite.tsx", "../move/MoveQueue.tsx", "../../../internal/cpmove/read.go"]) {
     const [words] = read(file).match(/If this server hosts email[^\n]*Email page[^\n<"]*/) ?? [""];
     assert.match(words, /email is on for the website|turn it on for the website/, file);
     assert.match(words, /root SSH/, file);

@@ -262,11 +262,14 @@ try {
   guestChecks("", "new-mail", id);
   await page.reload();
   await by("mail-copy-new").waitFor();
-  await copyNew("one message is new", /^The last copy brought 1 new message \(looked at .*\)\.$/);
+  // One of the two is in a mailbox that was empty until now, so that all it
+  // has is new.
+  await copyNew("two messages are new", /^The last copy brought 2 new messages \(looked at .*\)\.$/);
+  check("and nowhere that nothing is new", !(await words("mail-move")).includes("Nothing new"), await words("mail-came"));
   await shoot("new-mail");
-  guestChecks("", "brought", id, "1", connection);
+  guestChecks("", "brought", id, "1");
   await copyNew("nothing is new", nothing);
-  guestChecks("", "brought", id, "0", connection);
+  guestChecks("", "brought", id, "0");
 
   console.log("## The domain's new mail moves here");
   guestChecks("", "old-dns", id);
@@ -275,6 +278,8 @@ try {
   await looked();
   // The look before this one was a moment ago; the resolver may keep it.
   const arrives = async (says) => until("where the page says that new mail arrives", 180, async () => {
+    // While a look is on, the page does not say where new mail arrives.
+    if (await by("mail-step-mx").getByRole("status").count() > 0) return false;
     if (says.test(await words("mail-arrival").catch(() => ""))) return true;
     await sleep(4000);
     await by("mail-look-again").click({ timeout: 10_000 }).catch(() => {});
@@ -282,6 +287,8 @@ try {
   });
   check("the page says that new mail arrives at the old server", await arrives(new RegExp(`^New mail arrives at mail\\.${domain.replaceAll(".", "\\.")}, not here\\.`)) && !await step("mx"), await words("mail-step-mx"));
   check("that a day before the MX record should live 5 minutes, and which button changes it", (await words("mail-ttl")).includes("5 minutes") && (await by("mail-mx-fix").getAttribute("data-fix")) === "write" && (await words("mail-mx-fix")).includes("Press Write these records"));
+  const refused = await words("mail-refused").catch(() => "");
+  check("and before that, that this server will refuse mail to addresses it does not have", refused.includes("this server refuses mail to every address that it does not have") && /mailboxes that were not brought.*, forwarders, and the default address/.test(refused), refused);
   await shoot("mail-elsewhere");
   // Finishing now would leave mail behind, and the dialog says so.
   const finishDialog = async () => {
@@ -289,8 +296,9 @@ try {
     await by("mail-finish-arrival").waitFor({ timeout: 90_000 });
     return words("mail-finish-dialog");
   };
+  const aDay = "Other mail servers may go on delivering to the old server for up to a day after the MX record changed. Copy new mail once more after that day, and finish the move after that.";
   const early = await finishDialog();
-  check("Finish says that new mail still goes to the old server and stays there", early.includes("not here. What arrives there after the last copy stays there"), early);
+  check("Finish says that new mail still goes to the old server and stays there", early.includes("not here. What arrives there after the last copy stays there") && early.includes(aDay), early);
   await by("mail-finish-dialog").getByRole("button", { name: "Not yet", exact: true }).click();
   await by("mail-finish-dialog").waitFor({ state: "detached" });
   check("and nothing is finished by looking at it", (await kept()).mailboxes.every((m) => !m.finish));
@@ -299,15 +307,17 @@ try {
   await by("confirm-write-dns").click();
   const here = await arrives(/^New mail arrives here: /);
   guestChecks("", "mx", "here");
-  // The tick needs an address for this server's mail host, as in the world.
-  check("after Write these records the page says that new mail arrives here", here && await step("mx") && !await there("mail-ttl"), await words("mail-step-mx"));
+  // The tick needs an address for this server's mail host. No DNS has one
+  // here: the guest script puts it in the hosts file that the panel reads.
+  check("after Write these records the page says that new mail arrives here (the mail host's address comes from this proof's hosts file)", here && await step("mx") && !await there("mail-ttl") && !await there("mail-refused"), await words("mail-step-mx"));
+  check("and still that a day has to pass before the move is finished", (await words("mail-step-finish")).includes(aDay), await words("mail-step-finish"));
   check("Email Routing on the old server still has no tick", !await step("routing"));
   await shoot("mail-here");
   await copyNew("the last copy", nothing);
 
   console.log("## Finish");
   const ends = await finishDialog();
-  check("the dialog says before what ends", ends.includes("mail that is still on the old server can no longer be copied") && ends.includes("The mailboxes here, their mail and their passwords stay as they are"), ends);
+  check("the dialog says before what ends", ends.includes("mail that is still on the old server can no longer be copied") && ends.includes("The mailboxes here, their mail and their passwords stay as they are") && ends.includes(aDay), ends);
   const last = (await kept()).mailboxes, box = (name) => page.locator(`[data-testid="mail-finish-box"][data-name="${name}"]`);
   for (const { name, copy } of last) {
     const text = (await box(name).innerText()).replace(/\s+/g, " ");

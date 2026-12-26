@@ -471,7 +471,7 @@ Run the commands as root, on the new server:
 
 ### Roll back
 
-The installer prints these steps, in this order and with the real backup names, at the end of every run. Keep one SSH session open while you do this.
+The installer prints these steps with the real backup names at the end of every run. Keep one SSH session open while you do this.
 
 1. Stop and remove Sifruno's units:
 
@@ -516,47 +516,47 @@ The installer prints these steps, in this order and with the real backup names, 
    systemctl reload lsws
    ```
 
-7. Let MariaDB listen on every address again:
+7. With `--email`: stop the mail server and remove its units, programs and settings. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`; the `semanage` line is for a server with SELinux on:
+
+   ```bash
+   systemctl disable --now stalwart.service sifruno-mail-backups.timer
+   rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+   systemctl daemon-reload
+   rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups
+   rm -rf /etc/stalwart
+   rm -f /etc/sifruno/mail/api.key
+   semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"
+   ```
+
+   Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
+
+8. Let MariaDB listen on every address again:
 
    ```bash
    rm /etc/my.cnf.d/sifruno.cnf && systemctl restart mariadb
    ```
 
-8. Put the config of OpenLiteSpeed's WebAdmin console back. A moved listener needs OpenLiteSpeed stopped and started, not restarted:
+9. Put the config of OpenLiteSpeed's WebAdmin console back. A moved listener needs OpenLiteSpeed stopped and started, not restarted:
 
    ```bash
    cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-YYYYMMDD-HHMM /usr/local/lsws/admin/conf/admin_config.conf
    systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
    ```
 
-9. Close the ports the installer opened in firewalld, in the zone its rollback list names. Leave out any you had open before Sifruno; without `--panel-host`, leave out `--remove-port=8443/tcp`. With `--dns` or `--email` the list names their ports too. Websites and the panel then stop answering from other machines:
+10. Close the ports the installer opened in firewalld, in the zone its rollback list names. Leave out any you had open before Sifruno; without `--panel-host`, leave out `--remove-port=8443/tcp`. With `--dns` or `--email` the list names their ports too. Websites and the panel then stop answering from other machines:
 
-   ```bash
-   firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
-   firewall-cmd --reload
-   ```
+    ```bash
+    firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
+    firewall-cmd --reload
+    ```
 
-10. With `--dns`: stop PowerDNS and remove its key and repository. The zones stay in `/var/lib/pdns`; the `semanage` line is for a server with SELinux on:
+11. With `--dns`: stop PowerDNS and remove its key and repository. The zones stay in `/var/lib/pdns`; the `semanage` line is for a server with SELinux on:
 
     ```bash
     systemctl disable --now pdns
     rm /etc/sifruno/pdns-api.key /etc/sifruno/pdns-api.hash /etc/yum.repos.d/powerdns-auth-51.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
     semanage port -d -p tcp 18053
     ```
-
-11. With `--email`: stop the mail server and remove its units, programs and settings. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`; the `semanage` line is for a server with SELinux on:
-
-    ```bash
-    systemctl disable --now stalwart.service sifruno-mail-backups.timer
-    rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
-    systemctl daemon-reload
-    rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups
-    rm -rf /etc/stalwart
-    rm -f /etc/sifruno/mail/api.key
-    semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"
-    ```
-
-    Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
 
 Packages, the `sifpanel` and `sifpma` users, websites and databases stay. Remove them by hand if you want them gone.
 

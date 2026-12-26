@@ -150,6 +150,22 @@ func TestDeliveryRefusesLinkLocal(t *testing.T) {
 	}
 }
 
+// A host name that does not exist is told apart from a resolver that is down.
+func TestDeliveryTellsLookupFailuresApart(t *testing.T) {
+	for _, c := range []struct {
+		err   net.DNSError
+		words string
+	}{
+		{net.DNSError{Err: "no such host", IsNotFound: true}, "could not be found"},
+		{net.DNSError{Err: "server misbehaving", IsTemporary: true}, "The address may be right"},
+		{net.DNSError{Err: "i/o timeout", IsTimeout: true}, "The address may be right"},
+	} {
+		if got := failure(&net.OpError{Op: "dial", Err: &c.err}); !strings.Contains(got, c.words) {
+			t.Errorf("%v: %q", c.err, got)
+		}
+	}
+}
+
 func TestAllowedIP(t *testing.T) {
 	for _, s := range []string{"127.0.0.1", "127.8.8.8", "::1", "::ffff:127.0.0.1", "169.254.169.254", "fe80::1", "0.0.0.0", "::", "0.1.2.3", "224.0.0.1", "ff02::1", "255.255.255.255",
 		// Cloud metadata services outside link-local, also as IPv4 in IPv6.

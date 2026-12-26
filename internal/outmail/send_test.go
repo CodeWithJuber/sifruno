@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"math/big"
 	"mime"
@@ -341,7 +342,7 @@ func TestRefusedAddressesAndNames(t *testing.T) {
 		t.Fatal("reached the server")
 	}
 	s.Server = "nothing.invalid"
-	if r := send(t.Context(), s, note, o); r.Kind != KindName && r.Kind != KindConnect && r.Kind != KindTimeout {
+	if r := send(t.Context(), s, note, o); r.Kind != KindName && r.Kind != KindLookup {
 		t.Fatalf("%+v", r)
 	}
 	// Nothing listens there.
@@ -354,6 +355,27 @@ func TestRefusedAddressesAndNames(t *testing.T) {
 	o.allowLoopback = true
 	if r := send(t.Context(), s, note, o); r.Kind != KindConnect {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// A name that does not exist is a spelling mistake; a resolver that is down
+// is not, also when it used up the time for the whole send.
+func TestNameLookupFailuresAreToldApart(t *testing.T) {
+	for _, c := range []struct {
+		err   net.DNSError
+		kind  string
+		words string
+	}{
+		{net.DNSError{Err: "no such host", Name: "smtp.example.test", IsNotFound: true}, KindName, "Check its spelling"},
+		{net.DNSError{Err: "server misbehaving", Name: "smtp.example.test", IsTemporary: true}, KindLookup, "The name may be right"},
+		{net.DNSError{Err: "i/o timeout", Name: "smtp.example.test", IsTimeout: true, IsTemporary: true}, KindLookup, "The name may be right"},
+	} {
+		dial := &net.OpError{Op: "dial", Net: "tcp", Err: &c.err}
+		for _, err := range []error{dial, fmt.Errorf("%w: %w", context.DeadlineExceeded, dial)} {
+			if r := failure(Settings{}, SendTimeout, "connect", KindConnect, err); r.Delivered || r.Kind != c.kind || !strings.Contains(r.Reason, c.words) {
+				t.Errorf("%v: %+v", err, r)
+			}
+		}
 	}
 }
 

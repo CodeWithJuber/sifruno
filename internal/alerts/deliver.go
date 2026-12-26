@@ -130,10 +130,12 @@ func failure(err error) string {
 	switch {
 	case errors.Is(err, netguard.ErrBlocked):
 		return "Not sent: the address leads to this server itself or to a reserved network address (loopback, link-local, a cloud metadata service, or multicast), which the panel does not send to."
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return "Not delivered: the address's host name could not be found. Check the address."
+	case errors.As(err, &dns):
+		return "Not delivered: the address's host name could not be looked up just now, because this server's DNS resolver did not answer or reported an error. The address may be right. If a later try fails too, check the resolver this server uses (/etc/resolv.conf)."
 	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
 		return fmt.Sprintf("Not delivered: the receiver did not answer within %d seconds.", int(DeliveryTimeout/time.Second))
-	case errors.As(err, &dns):
-		return "Not delivered: the address's host name could not be found. Check the address."
 	case errors.As(err, &cert) || errors.As(err, &unknown) || errors.As(err, &hostname):
 		return "Not delivered: the receiver's certificate is not valid for its address, so the panel did not send the message."
 	case errors.Is(err, syscall.ECONNREFUSED):

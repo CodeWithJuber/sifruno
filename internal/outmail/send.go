@@ -62,6 +62,7 @@ const (
 	KindUnreadable   = "unreadable"
 	KindInput        = "input"
 	KindName         = "name"
+	KindLookup       = "lookup"
 	KindBlocked      = "blocked"
 	KindConnect      = "connect"
 	KindTimeout      = "timeout"
@@ -163,7 +164,7 @@ func send(ctx context.Context, s Settings, msg Message, o options) Result {
 		// The time limit closes the connection, so the error at hand may
 		// only say that it is closed.
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			err = fmt.Errorf("%w: %v", context.DeadlineExceeded, err)
+			err = fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
 		}
 		return failure(s, o.timeout, step, kind, err)
 	}
@@ -270,10 +271,14 @@ func failure(s Settings, timeout time.Duration, step, kind string, err error) Re
 	switch {
 	case errors.Is(err, netguard.ErrBlocked):
 		res.Kind, res.Reason = KindBlocked, "Not sent: the server name leads to this server itself or to a reserved network address (loopback, link-local or a cloud metadata service), which the panel does not connect to. For a mail server on this machine, use its public name and address."
-	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.As(err, &timing) && timing.Timeout() && !errors.As(err, &dns):
-		res.Kind, res.Reason = KindTimeout, fmt.Sprintf("Not sent: the server did not answer within %d seconds. Check the server name, the port, and that a firewall lets this server connect there. A server that starts with TLS (port 465) also looks like this when STARTTLS is chosen.", int(timeout/time.Second))
-	case errors.As(err, &dns):
+	// The name comes before the time limit: a resolver that does not answer
+	// uses it up, and says nothing about the mail server.
+	case errors.As(err, &dns) && dns.IsNotFound:
 		res.Kind, res.Reason = KindName, "Not sent: the server name could not be found. Check its spelling."
+	case errors.As(err, &dns):
+		res.Kind, res.Reason = KindLookup, "Not sent: the server name could not be looked up just now, because this server's DNS resolver did not answer or reported an error. The name may be right. If a later try fails too, check the resolver this server uses (/etc/resolv.conf)."
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.As(err, &timing) && timing.Timeout():
+		res.Kind, res.Reason = KindTimeout, fmt.Sprintf("Not sent: the server did not answer within %d seconds. Check the server name, the port, and that a firewall lets this server connect there. A server that starts with TLS (port 465) also looks like this when STARTTLS is chosen.", int(timeout/time.Second))
 	case errors.As(err, &verify):
 		res.Kind, res.Reason = KindCertificate, "Not sent: the server's certificate is not trusted for this name, so the panel stopped before signing in. Use the name the certificate is for, or give the mail server a certificate from a public authority."
 	case errors.As(err, &record):

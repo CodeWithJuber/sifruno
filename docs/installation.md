@@ -267,10 +267,11 @@ The websites here send their mail from the server's own address, so the limits a
 **Mailboxes from a cPanel server.** On the Email page of a website that was moved here, an admin can bring its mailboxes over SSH, with the passwords people use now, and then copy their old mail. Once that is here, the page leads through the switch. Keep the account on the old server until it is finished.
 
 1. A day before, set the time to live (TTL) of the domain's MX record to 5 minutes, where the domain's DNS is hosted.
-2. Point the MX record to this server. When the zone is hosted here, "Write these records" does it; otherwise the page shows the record to copy. The page looks up where new mail arrives now, with this server's own resolver, and has a button to look again.
-3. In cPanel on the old server, open Email Routing and set the domain to Remote Mail Exchanger. Otherwise the websites there go on delivering the domain's mail there. Sifruno cannot see whether this was done.
-4. Press Copy new mail, and once more the day after: other mail servers may use the old answer for up to a day. The page says how many new messages came.
-5. Press Finish. The keys for copying are removed and no more old mail can be copied into these mailboxes; the mailboxes, their mail and their passwords stay. The dialog says before that what is known to stay behind, and can close the connection to the old server.
+2. Make here what people still write to on the old server and what was not brought: other mailboxes, forwarders and the default address. Once new mail arrives here, this server refuses mail to addresses it does not have, unless one mailbox takes it in.
+3. Point the MX record to this server. When the zone is hosted here, "Write these records" does it; otherwise the page shows the record to copy. The page looks up where new mail arrives now, with this server's own resolver, and has a button to look again. A name counts only when its A and its AAAA records all lead here.
+4. In cPanel on the old server, open Email Routing and set the domain to Remote Mail Exchanger. Otherwise the websites there go on delivering the domain's mail there. Sifruno cannot see whether this was done.
+5. Press Copy new mail, and once more a day after the change: other mail servers may go on delivering to the old server for up to a day. The page says how many new messages came.
+6. Press Finish after that day. The keys for copying are removed and no more old mail can be copied into these mailboxes; the mailboxes, their mail and their passwords stay. The dialog says before that what is known to stay behind, and can close the connection to the old server.
 
 Good to know:
 

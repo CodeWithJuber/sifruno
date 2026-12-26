@@ -38,6 +38,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | An admin who lost the sign-in | Done: [run](proofs/README.md#an-admin-who-lost-the-sign-in-on-the-dev-vm) |
 | Moving a website from another Linux server | Done: [run](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against stand-ins |
 | Moving a website from a cPanel server, over SSH, with its WHM login or from a backup file | Done against a stand-in: [runs](proofs/README.md#phase-1-on-a-real-server-2026-11-25). See above for real cPanel servers |
+| Moving a website from a DirectAdmin user backup file | Built. `proof.sh migrate-directadmin`; no run is saved, and no backup from a real DirectAdmin server has been read |
 | DNS zones, zone file import, DNSSEC ([#159](https://github.com/CodeWithJuber/sifruno/issues/159)) | Done, all of it: [zones](proofs/README.md#dns-zones-with-powerdns-on-the-dev-vm), [import](proofs/README.md#importing-a-zone-file-on-the-dev-vm), [DNSSEC](proofs/README.md#dnssec-for-a-dns-zone-on-the-dev-vm). Not shown: a real registrar and a public domain |
 | Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm). Not shown: mail to and from the internet. Webmail is missing, see [Waiting for a decision](#waiting-for-a-decision) |
 | Old mailboxes, their passwords, mail and forwarders come along | Done against a stand-in: [SSH](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), [WHM login](proofs/README.md#mailboxes-that-come-with-the-old-servers-whm-login-on-the-dev-vm), [backup file](proofs/README.md#mailboxes-out-of-a-cpanel-backup-file-on-the-dev-vm) |
@@ -84,7 +85,7 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 
 Nothing to decide yet, and nobody works on them:
 
-- moving in from Plesk, DirectAdmin and CyberPanel backup files (a website on such a server can already move over SSH, as from any other Linux server);
+- moving in from Plesk and CyberPanel backup files (a website on such a server can already move over SSH, as from any other Linux server);
 - more commands in `panelctl`;
 - AI help that only reads.
 

@@ -4,6 +4,14 @@
 
 ### Added
 
+- "Move a website here" takes a DirectAdmin user backup file
+  (`user.ADMIN.NAME.tar.gz`) as well as a cPanel one, on the same card: the
+  website's files, databases with their data and password hashes, cron jobs,
+  certificate and `.htaccess` rules. The plan names what does not move
+  (email, FTP, DNS, other domains as websites) and that the file names no PHP
+  version. A `.tar.zst` is refused with how to make a `.tar.gz`. The layout
+  comes from public pages: no backup from a real DirectAdmin server has been
+  read yet.
 - A release file carries Sifruno's licence and those of the Go modules and
   npm packages it was built from: `LICENSE`, `NOTICE`, `LICENSES/` and
   `third-party/`, with a list in `third-party/index.json`.

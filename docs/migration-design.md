@@ -17,6 +17,7 @@ customers.
 | --- | --- | --- |
 | cPanel server, over root SSH or with the WHM login | Yes | [Dev VM](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) and [rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against a stand-in |
 | cPanel backup file | Yes | [Dev VM](proofs/README.md#a-websites-own-backup-file-lies-beside-the-brokers-state-on-the-dev-vm) and rented servers, with files cPanel did not make |
+| DirectAdmin user backup file | Yes | Tests with archives made from the documented layout. No backup from a real DirectAdmin server has been read, and no dev VM run is saved |
 | Another Linux server over SSH | Yes | [Rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25): Apache and nginx with PHP-FPM, whole websites. The configurations of Plesk, HestiaCP, DirectAdmin and CyberPanel were read in containers, without a copy. Not on the dev VM |
 | PHP settings and versions, `.htaccess` | Yes | Rented servers and containers |
 | The old server's certificate and DNS zone | Yes | Dev VM: [certificate](proofs/README.md#a-moved-website-keeps-its-certificate-from-a-slow-server-on-the-dev-vm), [zone](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) |
@@ -135,6 +136,29 @@ fixed, typed operations; adapters that run in the panel only read.
    external `tar`; the copy that reaches the tenant's home runs as the
    tenant. A separate unprivileged extraction process is left for later
    (see below).
+   **The same upload takes a DirectAdmin user backup**
+   (`user.ADMIN.NAME.tar.gz`). `dabackup.Open` tells the two apart by what
+   is in the file, never by its name, and `internal/dabackup` reads this one
+   into the same model through the same guards. Its package comment lists
+   each fact of the layout with the public page it comes from. **No backup
+   from a real DirectAdmin server has been read yet**; what two sources or
+   DirectAdmin's documentation do not confirm is refused or named as not
+   carried.
+   - The default domain (`backup/user.conf`) is the website:
+     `domains/DOMAIN/public_html` becomes `public_html`, and the old path
+     stays as a link to it, so paths in PHP files and cron jobs still work.
+     Other domains' files come along in `domains/`, and the plan says they
+     are not set up as websites. `backup/home.tar.gz` (the rest of the
+     home) is unpacked into the home.
+   - Carried: files, databases with their users' password hashes, cron jobs,
+     the certificate, redirects and rules in `.htaccess`. The file names no
+     PHP version, so the site runs the default one, which the plan says.
+   - Not carried, and named: email, FTP accounts, the DNS zone, subdomains
+     as websites, DirectAdmin's own redirects, and database privileges
+     beyond all of them on the user's own database.
+   - Refused: `.tar.zst` (Go has no zstd reader and no approved module has
+     one; the message says how to make a `.tar.gz`), compressed dumps, a
+     `backup/home.tar.zst`, and a backup with files in `non_readable_files`.
 3. **Another Linux server over SSH.** For Plesk, DirectAdmin, CyberPanel,
    HestiaCP and bare servers. The broker signs in with the migration key
    exactly as for cPanel, but reads the web server's own files instead of
@@ -799,7 +823,7 @@ once it is connected), so a reload resumes the same step:
   (address and port, then one line to run as root there). Steps: Connect,
   Confirm the key (WHM) or Add the key (SSH), Choose, Copy and compare,
   Cutover.
-- **cPanel backup file** ("Upload the full backup file from cPanel"):
+- **Backup file** ("Upload a backup file from cPanel or DirectAdmin"):
   Upload (up to 32 GiB, with progress and Stop the upload), then Check
   what the backup file holds (website, www. alias, hosting account,
   databases, PHP, how long the file is kept, and what will not move).

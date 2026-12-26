@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 964 590" width="964" height="590" role="img" aria-labelledby="t">
+<title id="t">A website moves in from a cPanel server, a backup file or another Linux server: it is read, copied and compared before a person switches its DNS; email from cPanel follows, and the old server stays for the way back.</title>
+<style>text{font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif}
+.s0{fill:#f4f8f7}
+.s1{fill:#52666b}
+.s2{fill:#087f6f}
+.s3{fill:#a3402b}
+.s4{fill:url("#grid")}
+.s5{fill:none;stroke:#ffffff;stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round}
+.s6{fill:none;stroke:#52666b;stroke-width:1.5}
+.s7{fill:none;stroke:#ffffff;stroke-width:5.8;stroke-linecap:round;stroke-linejoin:round}
+.s8{fill:none;stroke:#087f6f;stroke-width:1.8}
+.s9{fill:none;stroke:#52666b;stroke-width:1.5;stroke-dasharray:4, 4}
+.sa{fill:none;stroke:#a3402b;stroke-width:1.5;stroke-dasharray:5, 5}
+.sb{fill:#ffffff}
+.sc{fill:#f3f4f5;stroke:#52666b;stroke-width:1.25}
+.sd{fill:#eceeef}
+.se{fill:none;stroke:#4b5f65;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sf{fill:#142f35;font-size:14px;font-weight:600}
+.sg{fill:#52666b;font-size:10.5px;font-weight:400}
+.sh{fill:#f9f2f0;stroke:#a3402b;stroke-width:1.25}
+.si{fill:#f5eae8}
+.sj{fill:none;stroke:#923e2c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sk{fill:#f5f3f8;stroke:#6b4e9b;stroke-width:1.25}
+.sl{fill:#efecf4}
+.sm{fill:none;stroke:#614a8f;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sn{fill:#614a8f}
+.so{fill:#eef6f5;stroke:#087f6f;stroke-width:1.25}
+.sp{fill:#e4f1ef}
+.sq{fill:none;stroke:#097568;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sr{fill:#eff0f1;stroke:#142f35;stroke-width:1.25}
+.ss{fill:#e5e8e9}
+.st{fill:none;stroke:#142f35;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.su{fill:#142f35}
+.sv{fill:#f7f4ee;stroke:#8a6212;stroke-width:1.25}
+.sw{fill:#f2eee5}
+.sx{fill:none;stroke:#7c5c16;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sy{fill:#ffffff;stroke:#52666b;stroke-width:0.75;stroke-opacity:0.3}
+.sz{fill:#40555a;font-size:10px;font-weight:500}
+.s10{fill:#ffffff;stroke:#087f6f;stroke-width:0.75;stroke-opacity:0.4}
+.s11{fill:#087f6f;font-size:10px;font-weight:500}
+.s12{fill:#ffffff;stroke:#52666b;stroke-width:0.75;stroke-opacity:0.4}
+.s13{fill:#52666b;font-size:10px;font-weight:500}
+.s14{fill:#ffffff;stroke:#a3402b;stroke-width:0.75;stroke-opacity:0.4}
+.s15{fill:#a3402b;font-size:10px;font-weight:500}
+.s16{fill:#142f35;font-size:12px;font-weight:650}
+.s17{fill:#eff0f1;stroke:#142f35;stroke-width:1}
+.s18{fill:#eef6f5;stroke:#087f6f;stroke-width:1}
+.s19{fill:#f7f4ee;stroke:#8a6212;stroke-width:1}
+.s1a{fill:#f9f2f0;stroke:#a3402b;stroke-width:1}
+.s1b{fill:#f5f3f8;stroke:#6b4e9b;stroke-width:1}
+.s1c{fill:#f3f4f5;stroke:#52666b;stroke-width:1}
+@media (prefers-color-scheme:dark){.s0{fill:#142f35}
+.s1{fill:#bdd0cd}
+.s2{fill:#7fd3bc}
+.s3{fill:#f0a48f}
+.s5{stroke:#1d3b41}
+.s6{stroke:#bdd0cd}
+.s7{stroke:#1d3b41}
+.s8{stroke:#7fd3bc}
+.s9{stroke:#bdd0cd}
+.sa{stroke:#f0a48f}
+.sb{fill:#1d3b41}
+.sc{fill:#28454b;stroke:#bdd0cd}
+.sd{fill:#456064}
+.se{stroke:#c0d2d0}
+.sf{fill:#ffffff}
+.sg{fill:#bdd0cd}
+.sh{fill:#2c4246;stroke:#f0a48f}
+.si{fill:#525555}
+.sj{stroke:#f1a995}
+.sk{fill:#29434d;stroke:#c9b3ee}
+.sl{fill:#48596c}
+.sm{stroke:#ccb7ef}
+.sn{fill:#ccb7ef}
+.so{fill:#24464a;stroke:#7fd3bc}
+.sp{fill:#366160}
+.sq{stroke:#85d5bf}
+.sr{fill:#2d494e;stroke:#ffffff}
+.ss{fill:#556c71}
+.st{stroke:#ffffff}
+.su{fill:#ffffff}
+.sv{fill:#2b4544;stroke:#e9c46a}
+.sw{fill:#505d4b}
+.sx{stroke:#eac771}
+.sy{fill:#1d3b41;stroke:#bdd0cd}
+.sz{fill:#d8e5e2}
+.s10{fill:#1d3b41;stroke:#7fd3bc}
+.s11{fill:#7fd3bc}
+.s12{fill:#1d3b41;stroke:#bdd0cd}
+.s13{fill:#bdd0cd}
+.s14{fill:#1d3b41;stroke:#f0a48f}
+.s15{fill:#f0a48f}
+.s16{fill:#ffffff}
+.s17{fill:#2d494e;stroke:#ffffff}
+.s18{fill:#24464a;stroke:#7fd3bc}
+.s19{fill:#2b4544;stroke:#e9c46a}
+.s1a{fill:#2c4246;stroke:#f0a48f}
+.s1b{fill:#29434d;stroke:#c9b3ee}
+.s1c{fill:#28454b;stroke:#bdd0cd}}</style>
+<rect class="s0" x="0" y="0" width="964" height="590"/><defs><marker id="arrowhead" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s1" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-emphasis" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s2" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-security" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s3" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-dashed" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s1" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="edge-port-default" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s1" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-emphasis" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s2" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-security" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s3" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-dashed" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s1" cx="3" cy="3" r="2.4"/></marker></defs>
+<rect class="s4" width="100%" height="100%"/><path class="s5" d="M 116 140 L 116 158 Q 116 170 128 170 L 336 170 Q 346 170 346 180 L 346 200"/><path class="s6" d="M 116 140 L 116 158 Q 116 170 128 170 L 336 170 Q 346 170 346 180 L 346 200" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s5" d="M 192 230 L 284 230"/><path class="s6" d="M 192 230 L 284 230" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s5" d="M 192 350 L 248 350 Q 260 350 260 338 L 260 250 Q 260 244 266 244 L 284 244"/><path class="s6" d="M 192 350 L 248 350 Q 260 350 260 338 L 260 250 Q 260 244 266 244 L 284 244" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s7" d="M 436 230 L 528 230"/><path class="s8" d="M 436 230 L 528 230" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 680 230 L 772 230"/><path class="s8" d="M 680 230 L 772 230" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 848 260 L 848 320"/><path class="s8" d="M 848 260 L 848 320" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s5" d="M 772 350 L 680 350"/><path class="s6" d="M 772 350 L 680 350" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s5" d="M 528 350 L 436 350"/><path class="s6" d="M 528 350 L 436 350" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s5" d="M 848 380 L 848 440"/><path class="s9" d="M 848 380 L 848 440" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/><path class="s5" d="M 360 200 L 360 140"/><path class="sa" d="M 360 200 L 360 140" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><path class="s5" d="M 848 200 L 848 140"/><path class="sa" d="M 848 200 L 848 140" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><rect class="sb" x="40" y="80" width="152" height="60" rx="10"/><rect class="sc" x="40" y="80" width="152" height="60" rx="10"/><g transform="translate(49 104) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="se" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="se" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="sf" x="69" y="105.5">cPanel server</text>
+<text class="sg" x="69" y="122">WHM login or SSH</text>
+<rect class="sb" x="40" y="200" width="152" height="60" rx="10"/><rect class="sc" x="40" y="200" width="152" height="60" rx="10"/><g transform="translate(49 224) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="se" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="se" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="sf" x="69" y="225.5">Backup file</text>
+<text class="sg" x="69" y="242">made by cPanel</text>
+<rect class="sb" x="40" y="320" width="152" height="60" rx="10"/><rect class="sc" x="40" y="320" width="152" height="60" rx="10"/><g transform="translate(49 344) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="se" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="se" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="sf" x="69" y="345.5">Linux server</text>
+<text class="sg" x="69" y="362">over SSH as root</text>
+<rect class="sb" x="284" y="80" width="152" height="60" rx="10"/><rect class="sh" x="284" y="80" width="152" height="60" rx="10"/><g transform="translate(293 104) scale(0.75)"><rect class="si" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sj" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sj" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sf" x="313" y="105.5">Cannot move</text>
+<text class="sg" x="313" y="122">names each line</text>
+<rect class="sb" x="284" y="200" width="152" height="60" rx="10"/><rect class="sh" x="284" y="200" width="152" height="60" rx="10"/><g transform="translate(293 224) scale(0.75)"><rect class="si" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sj" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sj" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sf" x="313" y="225.5">Read first</text>
+<text class="sg" x="313" y="242">what fits here</text>
+<rect class="sb" x="528" y="200" width="152" height="60" rx="10"/><rect class="sh" x="528" y="200" width="152" height="60" rx="10"/><g transform="translate(537 215.5) scale(0.75)"><rect class="si" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sj" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sj" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sf" x="557" y="225.5">Copy</text>
+<text class="sg" x="534" y="242">files and databases</text>
+<rect class="sb" x="772" y="80" width="152" height="60" rx="10"/><rect class="sk" x="772" y="80" width="152" height="60" rx="10"/><g transform="translate(781 104) scale(0.75)"><rect class="sl" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sm" d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle class="sn" cx="5" cy="4.5" r="1"/><circle class="sn" cx="10.5" cy="8" r="1"/><circle class="sn" cx="7" cy="11.5" r="1"/></g>
+<text class="sf" x="801" y="105.5">Locked</text>
+<text class="sg" x="801" y="122">fix, or say why</text>
+<rect class="sb" x="772" y="200" width="152" height="60" rx="10"/><rect class="so" x="772" y="200" width="152" height="60" rx="10"/><g transform="translate(781 215.5) scale(0.75)"><rect class="sp" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sq" d="M6 3 3 8l3 5M10 3l3 5-3 5"/></g>
+<text class="sf" x="801" y="225.5">Compare</text>
+<text class="sg" x="778" y="242">with the old website</text>
+<rect class="sb" x="772" y="320" width="152" height="60" rx="10"/><rect class="sr" x="772" y="320" width="152" height="60" rx="10"/><g transform="translate(781 344) scale(0.75)"><rect class="ss" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="st" x="2" y="3" width="12" height="10" rx="2"/><path class="st" d="M2 6.5h12"/><circle class="su" cx="4.1" cy="4.8" r=".7"/><circle class="su" cx="6.3" cy="4.8" r=".7"/></g>
+<text class="sf" x="801" y="345.5">DNS switch</text>
+<text class="sg" x="801" y="362">after a look at it</text>
+<rect class="sb" x="772" y="440" width="152" height="60" rx="10"/><rect class="sc" x="772" y="440" width="152" height="60" rx="10"/><g transform="translate(781 464) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="se" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="se" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="sf" x="801" y="465.5">Old server</text>
+<text class="sg" x="801" y="482">keep it 14 days</text>
+<rect class="sb" x="528" y="320" width="152" height="60" rx="10"/><rect class="sv" x="528" y="320" width="152" height="60" rx="10"/><g transform="translate(537 344) scale(0.75)"><rect class="sw" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sx" d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/></g>
+<text class="sf" x="557" y="345.5">Mailboxes</text>
+<text class="sg" x="557" y="362">from cPanel only</text>
+<rect class="sb" x="284" y="320" width="152" height="60" rx="10"/><rect class="sv" x="284" y="320" width="152" height="60" rx="10"/><g transform="translate(293 344) scale(0.75)"><rect class="sw" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sx" d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/></g>
+<text class="sf" x="313" y="345.5">New mail</text>
+<text class="sg" x="313" y="362">copied once more</text>
+<rect class="sy" x="209.2" y="150" width="43.6" height="14" rx="7"/><text class="sz" x="231" y="160" text-anchor="middle">is read</text>
+<rect class="sy" x="213.8" y="210" width="48.4" height="14" rx="7"/><text class="sz" x="238" y="220" text-anchor="middle">uploaded</text>
+<rect class="sy" x="238.2" y="277" width="43.6" height="14" rx="7"/><text class="sz" x="260" y="287" text-anchor="middle">is read</text>
+<rect class="s10" x="460.2" y="210" width="43.6" height="14" rx="7"/><text class="s11" x="482" y="220" text-anchor="middle">it fits</text>
+<rect class="s10" x="706.6" y="210" width="38.8" height="14" rx="7"/><text class="s11" x="726" y="220" text-anchor="middle">copied</text>
+<rect class="s10" x="793.5999999999999" y="283" width="48.4" height="14" rx="7"/><text class="s11" x="817.8" y="293" text-anchor="middle">the same</text>
+<rect class="sy" x="697" y="330" width="58" height="14" rx="7"/><text class="sz" x="726" y="340" text-anchor="middle">then email</text>
+<rect class="sy" x="453" y="330" width="58" height="14" rx="7"/><text class="sz" x="482" y="340" text-anchor="middle">MX changed</text>
+<rect class="s12" x="774.4000000000001" y="403" width="67.6" height="14" rx="7"/><text class="s13" x="808.2" y="413" text-anchor="middle">the way back</text>
+<rect class="s14" x="366" y="163" width="62.8" height="14" rx="7"/><text class="s15" x="397.4" y="173" text-anchor="middle">it does not</text>
+<rect class="s14" x="819" y="180" width="58" height="14" rx="7"/><text class="s15" x="848" y="190" text-anchor="middle">it differs</text>
+<text class="s16" x="40" y="532">Legend</text>
+<rect class="s17" x="40" y="543" width="16" height="10" rx="2.5"/><text class="s13" x="62" y="552">A person</text>
+<rect class="s18" x="155" y="543" width="16" height="10" rx="2.5"/><text class="s13" x="177" y="552">The panel</text>
+<rect class="s19" x="276" y="543" width="16" height="10" rx="2.5"/><text class="s13" x="298" y="552">The mail server</text>
+<rect class="s1a" x="434" y="543" width="16" height="10" rx="2.5"/><text class="s13" x="456" y="552">Decides, or runs as root</text>
+<rect class="s1b" x="648" y="543" width="16" height="10" rx="2.5"/><text class="s13" x="670" y="552">Waits for a person</text>
+<rect class="s1c" x="40" y="565" width="16" height="10" rx="2.5"/><text class="s13" x="62" y="574">Not on this server</text>
+</svg>

@@ -1,18 +1,56 @@
 # Moving a website here from anywhere
 
-Status: design for Phase 1, written 2026-11-27. Jev decided (1.0): one
-intermediate website model, source adapters that fill it, converters from
-it into the OpenLiteSpeed configuration Sifruno renders, and an export so a
-website can leave again.
+Status: built, except the parts under "Not built yet" and "Not in this
+design yet" at the end. It was written on 2026-11-27 as the design for
+Phase 1 and has grown with the code since; an entry with a date says what
+was true on that day. Jev decided (1.0): one intermediate website model,
+source adapters that fill it, converters from it into the OpenLiteSpeed
+configuration Sifruno renders, and an export so a website can leave again.
+
+**No website has been moved from a real cPanel, Plesk, DirectAdmin,
+CyberPanel or HestiaCP server yet.** Every run below used a stand-in: a
+server or container that answers in the shapes those programs document.
+Moves from HostLelo's own cPanel servers come first, before paying
+customers.
+
+| Part | Built | Where it ran |
+| --- | --- | --- |
+| cPanel server, over root SSH or with the WHM login | Yes | [Dev VM](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) and [rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against a stand-in |
+| cPanel backup file | Yes | [Dev VM](proofs/README.md#a-websites-own-backup-file-lies-beside-the-brokers-state-on-the-dev-vm) and rented servers, with files cPanel did not make |
+| Another Linux server over SSH | Yes | [Rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25): Apache and nginx with PHP-FPM, whole websites. The configurations of Plesk, HestiaCP, DirectAdmin and CyberPanel were read in containers, without a copy. Not on the dev VM |
+| PHP settings and versions, `.htaccess` | Yes | Rented servers and containers |
+| The old server's certificate and DNS zone | Yes | Dev VM: [certificate](proofs/README.md#a-moved-website-keeps-its-certificate-from-a-slow-server-on-the-dev-vm), [zone](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) |
+| Export, the way back | Yes | Rented servers: out of one Sifruno server and into another, never into cPanel |
+| Mailboxes from a cPanel server, on the website's Email page | Yes | [Dev VM](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), against a stand-in |
+| A list of websites from DirectAdmin's or CyberPanel's API | No | |
+
+![A website moves in from a cPanel server, a backup file or another Linux server. What cannot move is named before anything is made. The rest is copied and compared with the old website. A person fixes or accepts a difference, looks at the copy and switches the DNS. Email from cPanel follows. The old server is kept for 14 days, for the way back.](diagrams/move-website.svg)
+
+What the picture stands for:
+
+- **Files and databases are copied once.** The old website keeps running
+  during the copy, and what changes there afterwards (an order, a comment,
+  an upload) does not come along. Move a website while it is quiet, or
+  close it for changes on the old server first, and switch the DNS soon
+  after the comparison.
+- **Email has later copies.** Once the website is here, its Email page makes
+  the mailboxes and brings their old mail, and "Copy new mail" brings what
+  arrived on the old server since. That part has its own design, in
+  `internal/hostaccounts/README.md` ("Mailboxes from the old server").
+- **Before the DNS switch**, the way back is to do nothing: visitors still
+  reach the old server. After it, point the DNS back while the old server
+  still runs; the panel asks to keep it for 14 days. What visitors changed
+  here meanwhile stays here. Later, or to leave for good, the export below
+  takes the website with it.
 
 ## Why
 
 Plesk Migrator and cPanel's Transfer Tool each import only into their own
 panel, from a fixed list of source panels. A hosting company that moves to
 Sifruno has websites on cPanel, Plesk, DirectAdmin, CyberPanel, HestiaCP and
-plain servers. Sifruno already moves one website from a cPanel server over
+plain servers. The first version moved one website from a cPanel server over
 root SSH or with the WHM login (`internal/hostaccounts` README, Migration).
-This design keeps that path and puts every other source behind the same
+This design kept that path and put every other source behind the same
 model, so each new source is an adapter and not a new migration engine.
 
 ## The model: `internal/sitemodel`
@@ -45,7 +83,7 @@ never drops something silently: what it cannot carry goes into
 Each adapter fills the model. Every root step stays one of the broker's
 fixed, typed operations; adapters that run in the panel only read.
 
-1. **cPanel server (exists).** `internal/cpsource`, `internal/whmsource`,
+1. **cPanel server.** `internal/cpsource`, `internal/whmsource`,
    the broker's migration operations and `internal/wizard/migrate.go`. The
    wizard now builds a `sitemodel.Site` from the broker's `MigrationPlan`
    (`wizard.cpanelSite`), and the notes about aliases, grants and cron lines
@@ -55,7 +93,7 @@ fixed, typed operations; adapters that run in the panel only read.
    into the same model of the home a backup file builds (`cpmove.Home`),
    and judges its links by the backup file's rule (`archiveLinks`, below)
    before anything is made; the files step judges what it staged again.
-2. **cPanel backup file (this design, first).** The person uploads a
+2. **cPanel backup file.** The person uploads a
    `cpmove-USER.tar.gz` (or `USER.tar.gz`, `backup-…_USER.tar.gz`). The
    panel streams it to the broker (`POST /v1/migrations/archive`), which
    keeps it root-only in the migration's own folder for 24 hours, the
@@ -121,10 +159,11 @@ fixed, typed operations; adapters that run in the panel only read.
    before anything is made; the files step judges what it staged again.
    The copy holds that folder alone, so the model is the folder alone and
    a link that climbs out of it is refused, wherever it then leads.
-4. **Panel APIs for discovery.** DirectAdmin's and CyberPanel's public APIs
-   list the accounts and domains, so the person picks a website instead of
-   typing it. They only list: the copy itself goes over SSH (3).
-   `internal/sitesource` holds the clients, with bounded answers and times.
+4. **Panel APIs for discovery (not built).** A panel's own API would list
+   its accounts and domains for the person to pick from; it would only list,
+   and the copy would still go over SSH (3). It is needed less than it was:
+   adapter 3 lists every website the old server's own configuration names.
+   CyberPanel publishes no API that lists websites.
 
 ## Converters into OpenLiteSpeed
 
@@ -811,17 +850,19 @@ output stays under Technical details.
 - Every uploaded archive and every remote answer is untrusted: each read is
   bounded in bytes and time, and every name is checked before use.
 - Credentials typed by the person (database passwords for a non-WordPress
-  site, panel API keys) stay in the panel's memory for that move only and
+  site, the WHM login) stay in the panel's memory for that move only and
   go to the broker on standard input or in a request body, never in a
   process argument, a log, a job record or the state directory.
 - Nothing new runs as root outside a typed broker operation. The broker's
-  new operations are `POST /v1/migrations/archive`, the generic source's
-  read and the export (`POST /v1/accounts/{id}/export`); files and
-  databases reach the account through the existing copy steps.
+  operations for this design are `POST /v1/migrations/archive`, the generic
+  source's read, installing one PHP version (`POST /v1/php/install`) and the
+  export (`POST /v1/accounts/{id}/export`); files and databases reach the
+  account through the existing copy steps. Mailboxes have their own
+  (`POST /v1/accounts/{id}/mail-move/…`).
 - Commits that touch the broker, migration or credentials say
   "needs human review".
 
-## Built so far (2026-11-27)
+## What was built, and when
 
 - The model (`internal/sitemodel`) and the cPanel adapter onto it.
 - The backup file adapter end to end: `cpmove.Read`, the broker's
@@ -1252,10 +1293,12 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   Apache 2.4.58 on Ubuntu 24.04, with `apache2 -S` and `apache2ctl -S` from
   test configurations; not yet run on AlmaLinux 9.
 
-Not built yet: the panel API clients for DirectAdmin and CyberPanel
-(CyberPanel publishes no API for listing websites; the move reads its
-OpenLiteSpeed configuration instead). PHP settings a move from another
-Linux server still leaves behind, each named in the plan:
+### Not built yet
+
+The panel API client for DirectAdmin's list of websites (CyberPanel
+publishes no API for listing websites; the move reads its OpenLiteSpeed
+configuration instead). PHP settings a move from another Linux server still
+leaves behind, each named in the plan:
 
 - an Apache virtual host's PHP lines in a section for part of the site
   other than a literal `<Directory>` for a folder below the document root
@@ -1312,7 +1355,12 @@ line is not carried then.
 - Running the archive's extraction in a separate process as an unprivileged
   user. The parse is memory-safe Go, confined by `os.Root`, into a
   root-only folder; a second process would also contain a parser bug.
-- Mail, FTP accounts, PostgreSQL and addon or sub-domains with their own
-  document roots: listed in `NotCarried`.
+- A second copy of the files and databases just before the DNS switch, for
+  what changed on the old website after the first.
+- Mail as part of the move itself: the mailboxes of a cPanel server come
+  afterwards, on the website's Email page, and those of another Linux
+  server do not come.
+- FTP accounts, PostgreSQL and addon or sub-domains with their own document
+  roots: listed in `NotCarried`.
 - Plesk's own API and HestiaCP's API for discovery: their servers are moved
   with the SSH adapter.

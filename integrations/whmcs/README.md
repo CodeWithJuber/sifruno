@@ -14,7 +14,7 @@ A WHMCS server module (provisioning module) for Sifruno. Each WHMCS service is o
 | Login to Panel (client area) | Asks the panel for a one-time link that signs the website's customer in, and sends the client there (`POST /api/v1/websites/sites/{account_id}/sign-in-link`). The link works once and for 60 seconds; it is never saved or logged. The module asks for it only when the service is Active, its account ID is saved on no other active or suspended service, and the panel's website has the service's domain. First it gives the website to the client's own customer login (`POST /api/v1/websites/sites/{account_id}/customer-login`), named `whmcs-<client ID>` with the client's name and email: the panel makes it on the first click and changes nothing after, and a client's services share it. If you move a service to another client, its website moves to the new client's login when that client first clicks; until then the old client's login still has it, so take it off under Customers if the old client must lose it at once. Until the client has set it up, the link opens the panel's setup page instead, where the client chooses a password and connects an authenticator app. If the panel will not use that login (the username is an admin's or one made under Customers, another token made it, or another login has the website), the module log says why and the client is told to contact support. |
 | Admin service page | Shows the website's state, address, PHP version and disk quota, or the wizard job's progress or failure. |
 
-It is the small Phase 1 module from the plan. Single sign-on and password change come later.
+It does not change a password: the client sets the panel's on the panel's setup page and WordPress's in WordPress. The module has not run inside a real WHMCS yet: [Tests](#tests) says what stands in for it.
 
 The module calls the panel's API over HTTPS with an API token. It uses PHP's own curl and json extensions; there is nothing to install with Composer.
 
@@ -39,7 +39,7 @@ The module calls the panel's API over HTTPS with an API token. It uses PHP's own
 5. Create a product (System Settings › Products/Services):
    - Details: tick Require Domain. The domain becomes the website's domain.
    - Module Settings: Module Name Sifruno, the server group with the panel, and the PHP version. Choose when to set up; "as soon as the first payment is received" works.
-   - Disk limit (MiB): leave blank for 1024 MiB (1 GiB), or enter a whole number from 1024 to 1048576. For larger limits, update the panel first: older panels refuse `quota_mib`. Changing the product applies to new websites only.
+   - Disk limit (MiB): leave blank for 1024 MiB (1 GiB), or enter a whole number from 1024 to 1048576. For larger limits, update the panel first: older panels refuse `quota_mib`. Changing this setting applies to new websites; one that exists changes when WHMCS runs Change Package for its service.
    - Plan: leave blank to use the disk limit above, or enter the name of a plan as the panel shows it under Customers, Plans. The plan sets the disk, process, memory, CPU and disk-speed limits, and the disk limit setting is then not used. A panel without plans refuses it and creates nothing.
 6. Optional: on the product's Custom Fields tab, add two text fields, `Sifruno account ID` and `Sifruno job ID`, with Admin Only ticked. The module keeps the website's IDs in them. If they do not exist, WHMCS creates them the first time the module saves a value.
 
@@ -62,7 +62,7 @@ The panel builds one website at a time. An order that arrives while another webs
 
 ## Changes and revisions
 
-Suspend, Unsuspend and Terminate send the revision the panel showed with the change. If someone changed the website in between, the panel answers 409 and changes nothing; the module reads the website again and retries, three tries in all. A change may take the panel up to 11 minutes; the module waits that long for its answer.
+Suspend, Unsuspend, Change Package and Terminate send the revision the panel showed with each change. If someone changed the website in between, the panel answers 409 and changes nothing; the module reads the website again and retries, three tries in all. A change may take the panel up to 11 minutes; the module waits that long for its answer.
 
 ## Usage
 
@@ -79,7 +79,7 @@ Every call to the panel goes to WHMCS's module log (System Logs › Module Log, 
 
 Certificates are always verified, and the module only speaks HTTPS. There is no setting to turn verification off.
 
-Create a "Websites only" token for WHMCS (or "Websites and client sign-in" if clients sign in to the panel from the client area; it adds only the sign-in link call and the call that makes the client's customer login). It can make only the calls this module makes: list and read websites, read a creation job, create a WordPress website, and suspend, resume, change PHP, resize or delete a website. The panel refuses everything else with 403, so a token taken from WHMCS cannot reach backups, files, databases, customers or the rest of the panel. A "Full admin access" token also works, but can do everything an admin can do in the API except sign in and manage tokens. Keep the token only in the server's Password field. To stop WHMCS using it, revoke it in Security › API tokens.
+Create a "Websites only" token for WHMCS (or "Websites and client sign-in" if clients sign in to the panel from the client area; it adds only the sign-in link call and the call that makes the client's customer login). It can make only the calls this module makes: list and read websites, read a creation job, create a WordPress website, and suspend, resume, change PHP, resize, put on a plan or delete a website. The panel refuses everything else with 403, so a token taken from WHMCS cannot reach backups, files, databases, customers or the rest of the panel. A "Full admin access" token also works, but can do everything an admin can do in the API except sign in and manage tokens. Keep the token only in the server's Password field. To stop WHMCS using it, revoke it in Security › API tokens.
 
 ## When something fails
 
@@ -95,7 +95,7 @@ Create a "Websites only" token for WHMCS (or "Websites and client sign-in" if cl
 | "does not record which website on the panel is its own" | The service's `Sifruno account ID` field is empty or names no website, and the module does not guess by domain. Nothing changed. | As a panel admin, open **Websites** and select the service's website. Check the domain and hosting account. Under **Overview › Details › Technical details**, choose **Copy account ID**. Paste it into the service's `Sifruno account ID` field in WHMCS, save and retry the action. |
 | "Creating the website failed on the panel" | The wizard job failed. The message has the panel's what, why and next step, and the job ID. | Follow the panel's next step, then run Create again. |
 | "The website is still being created" | The job has not finished. | Wait, then try again. The admin service page shows the step it is on. |
-| "The panel has no website for" | No website has this domain, and no job for it is kept. | Check Websites in the panel. If it was deleted there, set the service's status in WHMCS by hand. |
+| "The panel has no website for" (on the admin service page) | No website has this domain, and no job for it is kept. | Check Websites in the panel. If it was deleted there, set the service's status in WHMCS by hand. |
 | "This website changed after the page loaded it" | Three tries in a row met a change from someone else. | Check the website in the panel, then try again. |
 | "Could not import disk and traffic usage" | The daily usage update could not read the panel, the panel listed its websites without usage, or WHMCS could not save some services' numbers (the message names them). | For a panel error, follow the rows above. Otherwise check the panel's account service or the WHMCS database; the next daily run tries again. |
 | "WHMCS did not save its WordPress login" | The website is being created, but WHMCS refused to store the login. | Do not run Create again. When the website is ready, set a new WordPress password in WordPress and put it in the service's Password field. |
@@ -104,4 +104,4 @@ Create a "Websites only" token for WHMCS (or "Websites and client sign-in" if cl
 
 `php integrations/whmcs/tests/run.php` runs every module function against a stand-in panel (`tests/mock-panel.php`, served by `php -S` behind a small TLS proxy with a self-signed certificate). The stand-in checks the bearer token, the panel's strict JSON rules, `expected_revision` and the panel's two problem JSON shapes. `tests/stubs.php` stands in for WHMCS's own functions, and `tests/stubs-db.php` for the service query and `tblhosting` update the usage update makes; they record what the module logs and saves; the runner checks that no token or password is in any of it. It needs the PHP CLI with curl, json and openssl, and the `openssl` command.
 
-`scripts/devvm/proof.sh whmcs-module` runs the module with the dev VM's lsphp PHP CLI against the real panel and broker.
+`scripts/devvm/proof.sh whmcs-module` runs the module with the dev VM's lsphp PHP CLI against the real panel and broker, with the same stubs in place of WHMCS. It passed on 2026-11-25 ([whmcs-module.txt](../../docs/proofs/real-server-2026-11-25/whmcs-module.txt)): Test Connection, Create, Suspend, Unsuspend and Terminate. Change Package, plans, the usage update and Login to Panel came later and have passed only against the stand-in panel.

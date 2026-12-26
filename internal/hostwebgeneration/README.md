@@ -1,5 +1,8 @@
 # Unactivated web generation coordinator
 
+Part of the Compat tier ([the compiler](../hostweb/README.md) says where it
+stands). Only [the executor](../hostwebruntime/README.md) and the tests use it.
+
 This package implements durable configuration transition bookkeeping. No
 production broker, HTTP route, CLI command, native executor, service manager,
 certificate installer, or daemon activation is included. Executor tests simulate

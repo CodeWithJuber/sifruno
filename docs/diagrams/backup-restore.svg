@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 964 448" width="964" height="448" role="img" aria-labelledby="t">
+<title id="t">Every night the panel sends its own settings and each website to a storage server and tests one website's backup a week; a website, one file or the panel's settings come back from there.</title>
+<style>text{font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif}
+.s0{fill:#f4f8f7}
+.s1{fill:#52666b}
+.s2{fill:#087f6f}
+.s3{fill:#a3402b}
+.s4{fill:url("#grid")}
+.s5{fill:none;stroke:#ffffff;stroke-width:5.8;stroke-linecap:round;stroke-linejoin:round}
+.s6{fill:none;stroke:#087f6f;stroke-width:1.8}
+.s7{fill:none;stroke:#ffffff;stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round}
+.s8{fill:none;stroke:#52666b;stroke-width:1.5}
+.s9{fill:none;stroke:#a3402b;stroke-width:1.5;stroke-dasharray:5, 5}
+.sa{fill:#ffffff}
+.sb{fill:#eef6f5;stroke:#087f6f;stroke-width:1.25}
+.sc{fill:#e4f1ef}
+.sd{fill:none;stroke:#097568;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.se{fill:#142f35;font-size:14px;font-weight:600}
+.sf{fill:#52666b;font-size:10.5px;font-weight:400}
+.sg{fill:#f0f4f7;stroke:#2f6690;stroke-width:1.25}
+.sh{fill:#e8eef3}
+.si{fill:none;stroke:#2c5f85;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sj{fill:#142f35;font-size:13.7px;font-weight:600}
+.sk{fill:#f9f2f0;stroke:#a3402b;stroke-width:1.25}
+.sl{fill:#f5eae8}
+.sm{fill:none;stroke:#923e2c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sn{fill:#f3f4f5;stroke:#52666b;stroke-width:1.25}
+.so{fill:#eceeef}
+.sp{fill:none;stroke:#4b5f65;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sq{fill:#f5f3f8;stroke:#6b4e9b;stroke-width:1.25}
+.sr{fill:#efecf4}
+.ss{fill:none;stroke:#614a8f;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.st{fill:#614a8f}
+.su{fill:#ffffff;stroke:#087f6f;stroke-width:0.75;stroke-opacity:0.4}
+.sv{fill:#087f6f;font-size:10px;font-weight:500}
+.sw{fill:#ffffff;stroke:#52666b;stroke-width:0.75;stroke-opacity:0.3}
+.sx{fill:#40555a;font-size:10px;font-weight:500}
+.sy{fill:#ffffff;stroke:#a3402b;stroke-width:0.75;stroke-opacity:0.4}
+.sz{fill:#a3402b;font-size:10px;font-weight:500}
+.s10{fill:#142f35;font-size:12px;font-weight:650}
+.s11{fill:#eef6f5;stroke:#087f6f;stroke-width:1}
+.s12{fill:#52666b;font-size:10px;font-weight:500}
+.s13{fill:#f0f4f7;stroke:#2f6690;stroke-width:1}
+.s14{fill:#f9f2f0;stroke:#a3402b;stroke-width:1}
+.s15{fill:#f5f3f8;stroke:#6b4e9b;stroke-width:1}
+.s16{fill:#f3f4f5;stroke:#52666b;stroke-width:1}
+@media (prefers-color-scheme:dark){.s0{fill:#142f35}
+.s1{fill:#bdd0cd}
+.s2{fill:#7fd3bc}
+.s3{fill:#f0a48f}
+.s5{stroke:#1d3b41}
+.s6{stroke:#7fd3bc}
+.s7{stroke:#1d3b41}
+.s8{stroke:#bdd0cd}
+.s9{stroke:#f0a48f}
+.sa{fill:#1d3b41}
+.sb{fill:#24464a;stroke:#7fd3bc}
+.sc{fill:#366160}
+.sd{stroke:#85d5bf}
+.se{fill:#ffffff}
+.sf{fill:#bdd0cd}
+.sg{fill:#26454d;stroke:#9cc7e6}
+.sh{fill:#3d5e6a}
+.si{stroke:#a1cae7}
+.sj{fill:#ffffff}
+.sk{fill:#2c4246;stroke:#f0a48f}
+.sl{fill:#525555}
+.sm{stroke:#f1a995}
+.sn{fill:#28454b;stroke:#bdd0cd}
+.so{fill:#456064}
+.sp{stroke:#c0d2d0}
+.sq{fill:#29434d;stroke:#c9b3ee}
+.sr{fill:#48596c}
+.ss{stroke:#ccb7ef}
+.st{fill:#ccb7ef}
+.su{fill:#1d3b41;stroke:#7fd3bc}
+.sv{fill:#7fd3bc}
+.sw{fill:#1d3b41;stroke:#bdd0cd}
+.sx{fill:#d8e5e2}
+.sy{fill:#1d3b41;stroke:#f0a48f}
+.sz{fill:#f0a48f}
+.s10{fill:#ffffff}
+.s11{fill:#24464a;stroke:#7fd3bc}
+.s12{fill:#bdd0cd}
+.s13{fill:#26454d;stroke:#9cc7e6}
+.s14{fill:#2c4246;stroke:#f0a48f}
+.s15{fill:#29434d;stroke:#c9b3ee}
+.s16{fill:#28454b;stroke:#bdd0cd}}</style>
+<rect class="s0" x="0" y="0" width="964" height="448"/><defs><marker id="arrowhead" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s1" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-emphasis" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s2" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-security" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s3" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="edge-port-default" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s1" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-emphasis" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s2" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-security" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s3" cx="3" cy="3" r="2.4"/></marker></defs>
+<rect class="s4" width="100%" height="100%"/><path class="s5" d="M 360 140 L 360 200"/><path class="s6" d="M 360 140 L 360 200" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s5" d="M 192 220.9 L 284 220.9"/><path class="s6" d="M 192 220.9 L 284 220.9" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s5" d="M 192 336 L 288 336 Q 300 336 300 324 L 300 260"/><path class="s6" d="M 192 336 L 288 336 Q 300 336 300 324 L 300 260" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s5" d="M 436 230 L 528 230"/><path class="s6" d="M 436 230 L 528 230" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 680 223 L 772 223"/><path class="s8" d="M 680 223 L 772 223" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s7" d="M 680 237 L 714 237 Q 726 237 726 249 L 726 338 Q 726 350 738 350 L 772 350"/><path class="s8" d="M 680 237 L 714 237 Q 726 237 726 249 L 726 338 Q 726 350 738 350 L 772 350" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s7" d="M 604 260 L 604 320"/><path class="s8" d="M 604 260 L 604 320" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s7" d="M 604 200 L 604 140"/><path class="s8" d="M 604 200 L 604 140" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s7" d="M 680 110 L 772 110"/><path class="s9" d="M 680 110 L 772 110" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><rect class="sa" x="284" y="80" width="152" height="60" rx="10"/><rect class="sb" x="284" y="80" width="152" height="60" rx="10"/><g transform="translate(293 104) scale(0.75)"><rect class="sc" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sd" d="M6 3 3 8l3 5M10 3l3 5-3 5"/></g>
+<text class="se" x="313" y="105.5">Panel</text>
+<text class="sf" x="313" y="122">every night, 02:30</text>
+<rect class="sa" x="40" y="200" width="152" height="60" rx="10"/><rect class="sg" x="40" y="200" width="152" height="60" rx="10"/><g transform="translate(49 215.5) scale(0.75)"><rect class="sh" x="-4" y="-4" width="24" height="24" rx="6.5"/><ellipse class="si" cx="8" cy="4" rx="5" ry="2"/><path class="si" d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></g>
+<text class="se" x="69" y="225.5">Each website</text>
+<text class="sf" x="46" y="242">files and databases</text>
+<rect class="sa" x="40" y="320" width="152" height="60" rx="10"/><rect class="sg" x="40" y="320" width="152" height="60" rx="10"/><g transform="translate(49 344) scale(0.75)"><rect class="sh" x="-4" y="-4" width="24" height="24" rx="6.5"/><ellipse class="si" cx="8" cy="4" rx="5" ry="2"/><path class="si" d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></g>
+<text class="sj" x="69" y="345.5">Panel settings</text>
+<text class="sf" x="69" y="362">admins, customers</text>
+<rect class="sa" x="284" y="200" width="152" height="60" rx="10"/><rect class="sk" x="284" y="200" width="152" height="60" rx="10"/><g transform="translate(293 215.5) scale(0.75)"><rect class="sl" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sm" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sm" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="se" x="313" y="225.5">Root broker</text>
+<text class="sf" x="290" y="242">copies and encrypts</text>
+<rect class="sa" x="528" y="200" width="152" height="60" rx="10"/><rect class="sn" x="528" y="200" width="152" height="60" rx="10"/><g transform="translate(537 224) scale(0.75)"><rect class="so" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sp" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="sp" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="sj" x="557" y="225.5">Storage server</text>
+<text class="sf" x="557" y="242">reached over SFTP</text>
+<rect class="sa" x="528" y="80" width="152" height="60" rx="10"/><rect class="sk" x="528" y="80" width="152" height="60" rx="10"/><g transform="translate(537 104) scale(0.75)"><rect class="sl" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sm" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sm" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="se" x="557" y="105.5">Restore test</text>
+<text class="sf" x="557" y="122">one website a week</text>
+<rect class="sa" x="772" y="80" width="152" height="60" rx="10"/><rect class="sq" x="772" y="80" width="152" height="60" rx="10"/><g transform="translate(781 104) scale(0.75)"><rect class="sr" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="ss" d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle class="st" cx="5" cy="4.5" r="1"/><circle class="st" cx="10.5" cy="8" r="1"/><circle class="st" cx="7" cy="11.5" r="1"/></g>
+<text class="se" x="801" y="105.5">Alert</text>
+<text class="sf" x="801" y="122">on Home, by email</text>
+<rect class="sa" x="772" y="200" width="152" height="60" rx="10"/><rect class="sg" x="772" y="200" width="152" height="60" rx="10"/><g transform="translate(781 224) scale(0.75)"><rect class="sh" x="-4" y="-4" width="24" height="24" rx="6.5"/><ellipse class="si" cx="8" cy="4" rx="5" ry="2"/><path class="si" d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></g>
+<text class="se" x="801" y="225.5">Whole website</text>
+<text class="sf" x="801" y="242">back as it was</text>
+<rect class="sa" x="772" y="320" width="152" height="60" rx="10"/><rect class="sg" x="772" y="320" width="152" height="60" rx="10"/><g transform="translate(781 344) scale(0.75)"><rect class="sh" x="-4" y="-4" width="24" height="24" rx="6.5"/><ellipse class="si" cx="8" cy="4" rx="5" ry="2"/><path class="si" d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></g>
+<text class="se" x="801" y="345.5">One file</text>
+<text class="sf" x="801" y="362">or one folder</text>
+<rect class="sa" x="528" y="320" width="152" height="60" rx="10"/><rect class="sn" x="528" y="320" width="152" height="60" rx="10"/><g transform="translate(537 335.5) scale(0.75)"><rect class="so" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sp" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="sp" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="se" x="557" y="345.5">New server</text>
+<text class="sf" x="534" y="362">if this one is lost</text>
+<rect class="su" x="324" y="163" width="30" height="14" rx="7"/><text class="sv" x="339" y="173" text-anchor="middle">asks</text>
+<rect class="su" x="223" y="200.9" width="30" height="14" rx="7"/><text class="sv" x="238" y="210.9" text-anchor="middle">read</text>
+<rect class="su" x="285" y="278" width="30" height="14" rx="7"/><text class="sv" x="300" y="288" text-anchor="middle">read</text>
+<rect class="su" x="465" y="210" width="34" height="14" rx="7"/><text class="sv" x="482" y="220" text-anchor="middle">sends</text>
+<rect class="sw" x="694.6" y="203" width="62.8" height="14" rx="7"/><text class="sx" x="726" y="213" text-anchor="middle">brings back</text>
+<rect class="sw" x="694.6" y="273.5" width="62.8" height="14" rx="7"/><text class="sx" x="726" y="283.5" text-anchor="middle">brings back</text>
+<rect class="sw" x="496.79999999999995" y="283" width="101.2" height="14" rx="7"/><text class="sx" x="547.4" y="293" text-anchor="middle">opens with password</text>
+<rect class="sw" x="555.8" y="180" width="96.39999999999999" height="14" rx="7"/><text class="sx" x="604" y="190" text-anchor="middle">restored, compared</text>
+<rect class="sy" x="694.6" y="90" width="62.8" height="14" rx="7"/><text class="sz" x="726" y="100" text-anchor="middle">if it fails</text>
+<text class="s10" x="40" y="412">Legend</text>
+<rect class="s11" x="40" y="423" width="16" height="10" rx="2.5"/><text class="s12" x="62" y="432">The panel</text>
+<rect class="s13" x="161" y="423" width="16" height="10" rx="2.5"/><text class="s12" x="183" y="432">What is kept</text>
+<rect class="s14" x="301" y="423" width="16" height="10" rx="2.5"/><text class="s12" x="323" y="432">Runs as root</text>
+<rect class="s15" x="441" y="423" width="16" height="10" rx="2.5"/><text class="s12" x="463" y="432">Waits for a person</text>
+<rect class="s16" x="618" y="423" width="16" height="10" rx="2.5"/><text class="s12" x="640" y="432">Not on this server</text>
+</svg>

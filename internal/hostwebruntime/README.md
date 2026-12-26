@@ -1,8 +1,12 @@
 # Unactivated Linux web runtime executor
 
+Part of the Compat tier ([the compiler](../hostweb/README.md) says where it
+stands). The one thing a program calls here is the check of an installation's
+files, `hostsetup --check-web-runtime`, which starts nothing.
+
 This package implements `hostwebgeneration.Executor` with fixed Apache/PHP-FPM
-process commands and real filesystem/process observations. It has no broker,
-HTTP/CLI route, account installer, mount setup, certificate generation, service
+process commands and real filesystem/process observations. It has no broker
+or HTTP route, account installer, mount setup, certificate generation, service
 unit, firewall operation or vendor compatibility claim. Production activation
 requires independent review and qualification of each new behavior. The prior
 frozen executor had mechanical and two-account serving qualification in an

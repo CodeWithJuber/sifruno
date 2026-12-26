@@ -110,15 +110,19 @@ func TestMailAnswersThatFail(t *testing.T) {
 	if _, _, err = cpsource.ParseOwnerOf(a.Site, whmtest.Domain); err != cpsource.ErrNoDomain {
 		t.Error(err)
 	}
+	if got := whmsource.DomainReason(a.Site); got != "The domain is not on this server." {
+		t.Errorf("WHM's own reason: %q", got)
+	}
 	whm, c = mailServer(t)
 	whm.Failing["domainuserdata"] = "Access denied"
 	if _, err = c.MailAnswers(ctx, whmtest.Domain, true); step(err) != "whm_login" {
 		t.Error("the login is no longer good: ", err)
 	}
 	whm, c = mailServer(t)
-	whm.Failing["list_pops_with_disk"] = "No such function"
-	if _, err = c.MailAnswers(ctx, whmtest.Domain, true); step(err) != "whm_failed" {
-		t.Error(err)
+	whm.Failing["list_pops_with_disk"] = "No such function for <b>person@a.example</b>"
+	var failed *hostaccounts.MigrationError
+	if _, err = c.MailAnswers(ctx, whmtest.Domain, true); step(err) != "whm_failed" || !errors.As(err, &failed) || failed.Output != "No such function for (an address)" {
+		t.Errorf("%+v", err)
 	}
 	// UAPI's own refusal is the broker's to explain, as over SSH.
 	whm, c = mailServer(t)
@@ -140,6 +144,35 @@ func TestMailAnswersThatFail(t *testing.T) {
 	whm.Close()
 	if _, err = c.MailAnswers(ctx, whmtest.Domain, true); step(err) != "whm_unreachable" {
 		t.Error(err)
+	}
+}
+
+// WHM's own reason is one line of a few hundred printable characters without a
+// person's address, also where it was cut.
+func TestWHMsOwnReason(t *testing.T) {
+	long := strings.Repeat("word ", 58)
+	for reason, want := range map[string]string{
+		"": "", "The user data\n\tcould not\x1b[31m be read\u00e9.": "The user data could not[31m be read.",
+		"No owner for info@shop.example.test, <person@a.example>": "No owner for (an address) (an address)",
+		long + "person@a.example":                                 strings.TrimSpace(long),
+		long + "the person@a.example":                             strings.TrimSpace(long) + " the",
+		strings.Repeat("x", 100<<10):                              "",
+		long + "@@@@ " + long + "more":                            strings.TrimSpace(long) + " (an address) word",
+	} {
+		whm, c := mailServer(t)
+		whm.Failing["domainuserdata"] = reason
+		a, err := c.MailAnswers(context.Background(), whmtest.Domain, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := whmsource.DomainReason(a.Site); got != want {
+			t.Errorf("%.80q\ngot  %q\nwant %q", reason, got, want)
+		}
+	}
+	for _, site := range []string{"", "no JSON", `{"metadata":{"result":1,"reason":"OK"}}`, `{"metadata":{"reason":7}}`} {
+		if got := whmsource.DomainReason([]byte(site)); got != "" {
+			t.Errorf("%s: %q", site, got)
+		}
 	}
 }
 
@@ -170,7 +203,7 @@ func TestMailAnswersAreFitToHandOn(t *testing.T) {
 	whm.Broken = `<html>person@a.example</html>`
 	_, err = c.MailAnswers(ctx, whmtest.Domain, true)
 	var failed *hostaccounts.MigrationError
-	if !errors.As(err, &failed) || failed.Step != "whm_output" || strings.Contains(failed.Detail+failed.Output, "person") {
+	if !errors.As(err, &failed) || failed.Step != "whm_output" || failed.Output != "" || strings.Contains(failed.Detail, "person") {
 		t.Errorf("%+v", err)
 	}
 }

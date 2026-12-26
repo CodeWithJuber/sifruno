@@ -135,6 +135,17 @@ func TestWebsiteEmailMoveWithoutTheWHMLogin(t *testing.T) {
 	f.signIn(whmsource.Login{Token: f.whm.Token})
 	f.b.moveErr = &hostaccounts.MigrationError{Step: "cpanel_output", Detail: "The old server's list of mailboxes could not be read."}
 	both(422, "", "WHM on the old server did not answer with the data cPanel documents.", "press Disconnect and connect over SSH as root.")
+	// WHM could not say whose the domain is. Its own words are in the details.
+	f.whm.Failing["domainuserdata"] = "The user data for person@a.example could not be read."
+	f.b.moveErr = &hostaccounts.MigrationError{Step: "mail_domain", Detail: "The old server has no account with the domain example.com."}
+	both(422, "", "The mailboxes could not be listed. The old server has no account with the domain example.com.", "Press Disconnect, then connect to the server that has this domain.")
+	for _, ask := range []func() *httptest.ResponseRecorder{f.look, f.bring} {
+		var p struct{ Technical string }
+		if err := json.Unmarshal(ask().Body.Bytes(), &p); err != nil || p.Technical != "step mail_domain; the old server printed: The user data for (an address) could not be read." {
+			t.Errorf("%q %v", p.Technical, err)
+		}
+	}
+	delete(f.whm.Failing, "domainuserdata")
 	f.b.moveErr = hostaccounts.ErrMailMoveEnded
 	f.b.connectionErr = hostaccounts.ErrNotFound
 	both(409, "ended", "The connection to the old server has ended", "Connect again.")

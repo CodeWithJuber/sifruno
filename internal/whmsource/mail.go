@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strings"
 	"time"
 
 	"sifruno/internal/cpsource"
@@ -31,7 +32,8 @@ const (
 // (both read 2026-12-26, version 11.140): list_pops_with_disk without
 // parameters, the others with domain, list_default_address with user too.
 //
-// The answers hold other people's addresses. No error has a part of one.
+// The answers hold other people's addresses. No error has a part of one, and
+// WHM's own reason in it (Output) goes without the addresses in it.
 func (c *Client) MailAnswers(ctx context.Context, domain string, look bool) (*hostaccounts.CPanelAnswers, error) {
 	if !cpsource.ValidDomain(domain) {
 		return nil, hostaccounts.ErrInvalid
@@ -42,8 +44,10 @@ func (c *Client) MailAnswers(ctx context.Context, domain string, look bool) (*ho
 	site, err := c.call(work, "domainuserdata", url.Values{"domain": {domain}})
 	if errors.As(err, &failed) && failed.Step == "whm_failed" {
 		// WHM does not have the domain. The broker says so, as over SSH, where
-		// it reads the same metadata.
-		site, err = []byte(`{"metadata":{"result":0}}`), nil
+		// it reads the same metadata. DomainReason has WHM's own words.
+		var said siteAnswer
+		said.Metadata.Reason = failed.Output
+		site, err = json.Marshal(said)
 	}
 	if err == nil {
 		site, err = passedOn(site, "domainuserdata")
@@ -106,11 +110,49 @@ func passedOn(raw []byte, function string) (json.RawMessage, error) {
 	return out, nil
 }
 
-// unquoted drops from an error what WHM sent in place of an answer.
+// siteAnswer is a domainuserdata without a domain, in WHM API 1's own form.
+type siteAnswer struct {
+	Metadata struct {
+		Result int    `json:"result"`
+		Reason string `json:"reason"`
+	} `json:"metadata"`
+}
+
+// DomainReason is why WHM named no account for the domain, in its own words,
+// for Technical details: something else than a missing domain can be the cause.
+func DomainReason(site []byte) string {
+	var said siteAnswer
+	if json.Unmarshal(site, &said) != nil || said.Metadata.Result != 0 {
+		return ""
+	}
+	return withoutAddresses(clean(said.Metadata.Reason, maxReasonText))
+}
+
+// withoutAddresses takes the words with an @ out of a reason that clean kept,
+// and the last one of a reason that was cut, which can be half an address.
+func withoutAddresses(reason string) string {
+	words := strings.Fields(reason)
+	if len(reason) >= maxReasonText {
+		words = words[:len(words)-1]
+	}
+	for i, word := range words {
+		if strings.Contains(word, "@") {
+			words[i] = "(an address)"
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// unquoted drops from an error what WHM sent in place of an answer, and the
+// addresses in its reason.
 func unquoted(err error) error {
 	var failed *hostaccounts.MigrationError
-	if errors.As(err, &failed) && failed.Step == "whm_output" {
-		return &hostaccounts.MigrationError{Step: failed.Step, Detail: failed.Detail}
+	if !errors.As(err, &failed) || failed.Output == "" {
+		return err
 	}
-	return err
+	out := &hostaccounts.MigrationError{Step: failed.Step, Detail: failed.Detail}
+	if failed.Step != "whm_output" {
+		out.Output = withoutAddresses(failed.Output)
+	}
+	return out
 }

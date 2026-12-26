@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
+	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
 )
 
@@ -195,11 +196,17 @@ func oldMailAnswers(ctx context.Context, o Options, migration, domain string, lo
 }
 
 // fromWHM is the broker's refusal of answers that came from WHM and not from
-// cPanel's tools.
+// cPanel's tools. WHM's own reason goes with it, which the broker does not read.
 func fromWHM(answers *hostaccounts.CPanelAnswers, err error) error {
 	var failed *hostaccounts.MigrationError
-	if answers != nil && errors.As(err, &failed) && failed.Step == "cpanel_output" {
+	if answers == nil || !errors.As(err, &failed) {
+		return err
+	}
+	switch failed.Step {
+	case "cpanel_output":
 		return &hostaccounts.MigrationError{Step: "whm_output", Detail: failed.Detail}
+	case "mail_domain":
+		return &hostaccounts.MigrationError{Step: failed.Step, Detail: failed.Detail, Output: whmsource.DomainReason(answers.Site)}
 	}
 	return err
 }

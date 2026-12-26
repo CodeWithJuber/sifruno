@@ -282,7 +282,7 @@ class Fake(m.Jmap):
     def __init__(self):
         self.kinds, self.sets, self.next, self.refuse = {}, [], 0, None
         for kind in ("Security", "ReportSettings", "DmarcReportSettings", "TlsReportSettings", "SpfReportSettings",
-                     "DkimReportSettings", "Asn", "MtaExtensions", "SpamPyzor", "DataRetention", "SystemSettings", "SpamSettings", "Authentication"):
+                     "DkimReportSettings", "Asn", "MtaExtensions", "MtaStageData", "SpamPyzor", "DataRetention", "SystemSettings", "SpamSettings", "Authentication"):
             self.kinds[kind] = {"singleton": {"id": "singleton"}}
         self.kinds["Tracer"] = {"t1": {"id": "t1", "@type": "Log"}}
         self.kinds["Application"] = {"a1": {"id": "a1", "enable": True}}
@@ -374,6 +374,8 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
   }, "these five, without POP3");
   assert.deepEqual(listeners.management.tlsClientAuth, { "@type": "Required", caCertificates: { "@type": "File", filePath: "/etc/stalwart/tls/ca.pem" } });
   for (const period of ["authBanPeriod", "abuseBanPeriod", "loiterBanPeriod", "scanBanPeriod"]) assert.ok(out.kinds.Security.singleton[period] > 0, `${period} ends`);
+  assert.deepEqual(out.kinds.Security.singleton.abuseBanRate, { count: 200, period: 3600000 });
+  assert.equal(out.kinds.MtaStageData.singleton.maxMessages.else, "1000", "more than a website sends in an hour");
   assert.deepEqual(list("Tracer").map((t) => t["@type"]), ["Journal"]);
   assert.deepEqual(list("Application").map((a) => a.enable), [false]);
   assert.deepEqual(list("HttpLookup").map((h) => h.enable), [false]);

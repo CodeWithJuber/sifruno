@@ -107,8 +107,11 @@ def singletons(options):
     return {
         # Bans last for ever unless a period is set. A mistyped password in a
         # phone locks its whole office out for an hour at most; a scanner is
-        # kept out for a day.
+        # kept out for a day. A new Stalwart shuts a server out after 35
+        # unknown addresses a day: a newsletter service that writes to all
+        # websites here names more, and would lose its mail to every one.
         "Security": {
+            "abuseBanRate": {"count": 200, "period": HOUR},
             "authBanPeriod": HOUR,
             "abuseBanPeriod": HOUR,
             "loiterBanPeriod": DAY,
@@ -128,6 +131,10 @@ def singletons(options):
         # Stalwart answers EXPN to whoever signed in: any mailbox on the
         # server could read where any website's forwarders send their mail.
         "MtaExtensions": {"expn": off},
+        # Ten a connection is what a new Stalwart takes. The eleventh of a
+        # website's newsletter failed, and other servers had to come back. The
+        # limits per hour below are what stops a flood.
+        "MtaStageData": {"maxMessages": expression("1000")},
         # A digest of every message would go to a public server.
         "SpamPyzor": {"enable": False},
         # Stalwart copies its database itself, while it runs. It never

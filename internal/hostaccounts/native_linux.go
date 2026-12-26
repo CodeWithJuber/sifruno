@@ -231,7 +231,7 @@ func (n *linuxSystem) GuardHomes(records []record) error {
 	homes := 0
 	for _, entry := range entries {
 		if !known[entry.Name()] || !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
-			return ErrRecovery
+			return homesError(filepath.Join(n.opts.HomesDir, entry.Name()))
 		}
 		if entry.Name() != trashName {
 			homes++

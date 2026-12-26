@@ -556,6 +556,11 @@
 
 ### Fixed
 
+- A folder in `/home` that is no website's, such as the home of a Linux user
+  an admin adds, made the server refuse every change, and the panel only said
+  that an account needs a check. The panel now names the folder under
+  **Hosting accounts** and in **Needs attention** (and so in an alert), with
+  what to do, and so does the broker's log. (Needs human review: root broker.)
 - A phpMyAdmin that a person had open went on for up to an hour after their
   panel login was reset, turned off or removed, had lost the website, or had a
   new password. It now ends at once: its next page asks for a new sign-in, its

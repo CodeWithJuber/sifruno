@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The broker says why an account needs recovery, in one line on its
@@ -26,6 +29,29 @@ var (
 // errHoldsEveryChange is the cause logged for a change refused because an
 // account's operation is unfinished.
 var errHoldsEveryChange = errors.New("an unfinished operation holds up every change")
+
+// HomesError is an ErrRecovery with a cause an admin can put right alone:
+// Path is in the homes folder and is no account's home, so the broker does
+// not know what the folder holds any more and refuses every operation. An
+// admin's own Linux user, made with a home in /home, is enough. Only root can
+// put something in that folder, so Path is never a tenant's; the panel shows
+// it to admins only.
+type HomesError struct{ Path string }
+
+func (e *HomesError) Error() string { return ErrRecovery.Error() }
+func (e *HomesError) Unwrap() error { return ErrRecovery }
+
+// maxHomesPath is the longest Path the broker sends and the panel takes.
+const maxHomesPath = 1024
+
+// homesError is the HomesError for path, without its Path when that is not
+// plain text one can show.
+func homesError(path string) error {
+	if len(path) > maxHomesPath || !utf8.ValidString(path) || strings.ContainsFunc(path, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		path = ""
+	}
+	return &HomesError{Path: path}
+}
 
 // logRecovery writes the line for operation on r's account; r may be empty
 // when the broker's state as a whole is what failed. A step the cause names
@@ -97,19 +123,26 @@ func (s *store) refreshed(ctx context.Context) error {
 	if !errors.Is(e, ErrRecovery) {
 		logRecovery("check", record{}, "check every account", e)
 	}
+	if homes := (*HomesError)(nil); errors.As(e, &homes) {
+		return homes
+	}
 	return ErrRecovery
 }
 
 // errorClass is the fixed description of err the recovery log gives. It
-// never prints an error's own text, which may name a tenant's path.
+// never prints an error's own text, which may name a tenant's path. The one
+// path it does print is what stands in the homes folder itself (HomesError).
 func errorClass(err error) string {
 	var command *commandError
 	var refused *AbandonRefusedError
 	var deleteRefusal *DeleteRefusedError
 	var errno syscall.Errno
+	var homes *HomesError
 	switch {
 	case err == nil:
 		return "none"
+	case errors.As(err, &homes) && homes.Path != "":
+		return homes.Path + " is no account's home"
 	case errors.As(err, &command):
 		return command.class()
 	case errors.As(err, &refused) && abandonReasonPattern.MatchString(refused.Reason):

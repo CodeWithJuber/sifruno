@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -510,6 +511,23 @@ func TestRecoveryCheck(t *testing.T) {
 	}
 	if _, err := (RecoveryCheck{Jobs: fakeJobs{stuck}}).Run(context.Background(), now); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("not set up: %v", err)
+	}
+}
+
+// One folder in /home that is no website's stops the whole server, so it is a
+// finding of its own that names the folder. A recovery without a name is
+// still only a failed check: it may be over by the next one.
+func TestRecoveryCheckNamesAFolderInHome(t *testing.T) {
+	stopped := fmt.Errorf("list: %w", &hostaccounts.HomesError{Path: "/home/jane"})
+	got, err := (RecoveryCheck{Accounts: fakeAccounts{err: stopped}}).Run(context.Background(), now)
+	if err != nil || len(got) != 1 || got[0].Key != "recovery:homes" || got[0].Kind != KindRecovery || got[0].Website != "" ||
+		got[0].Title != "/home/jane stops every change to every website" || !strings.Contains(got[0].Detail, "move it somewhere else") {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, unnamed := range []error{&hostaccounts.HomesError{}, hostaccounts.ErrRecovery} {
+		if got, err := (RecoveryCheck{Accounts: fakeAccounts{err: unnamed}}).Run(context.Background(), now); !errors.Is(err, hostaccounts.ErrRecovery) || got != nil {
+			t.Fatalf("%v: %+v %v", unnamed, got, err)
+		}
 	}
 }
 

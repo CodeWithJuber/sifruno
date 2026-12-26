@@ -1273,13 +1273,18 @@ func writeError(w http.ResponseWriter, err error) {
 	if one := (*MailboxError)(nil); errors.As(err, &one) {
 		mailbox = one.Name
 	}
+	var home string
+	if in := (*HomesError)(nil); errors.As(err, &in) {
+		home = in.Path
+	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
 		Error   string   `json:"error"`
 		Address string   `json:"address,omitempty"`
 		NamedBy *NamedBy `json:"named_by,omitempty"`
 		Mailbox string   `json:"mailbox,omitempty"`
-	}{code, address, named, mailbox})
+		Home    string   `json:"home,omitempty"`
+	}{code, address, named, mailbox, home})
 }
 func decodeBody(w http.ResponseWriter, r *http.Request, out any, inputKeys []string) error {
 	return decodeBodyWithin(w, r, out, inputKeys, MaxRequestBytes)

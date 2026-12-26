@@ -1,11 +1,16 @@
 # Native hosting account access policy foundation
 
-This package provides an immutable authorization policy, an in-memory revisioned
+**No program uses this package.** It was written before the panel had
+customers. Who may do what is decided elsewhere today: the roles, who owns which
+website and what a reseller may see are in `customers.json`
+([internal/operator](../operator/README.md)), and `internal/api/customer_routes.go`
+lists the routes a customer or reseller may call.
+
+The package provides an immutable authorization policy, an in-memory revisioned
 authority and a [caller-owned durable store](store.md). It is not connected to
-HTTP, the local operator session or the host-account broker. It does
+HTTP, the operator's session or the host-account broker. It does
 not provide tenant authentication, credential revocation, production multiuser
-isolation, or vendor compatibility certification. Who owns what now lives in the
-operator's customer file, `customers.json` ([internal/operator](../operator/README.md)).
+isolation, or vendor compatibility certification.
 
 ## Trust contract
 
@@ -17,9 +22,9 @@ owner field; this package does not add one or invent a source for it.
 `Authorize(actor, action, resource)` requires the actor ID from independently
 verified authentication. `ParseActorID` only validates syntax. A request body,
 header, route parameter, cookie payload, key, or audit actor string does not
-establish identity. `operator.Manager.Authorize` currently returns the fixed
-`local-operator` audit label; it is not a tenant principal. No adapter promotes
-that value to a policy actor. Requesters cannot supply roles/owners to
+establish identity. `operator.Manager.Authorize` returns an audit label,
+`local-operator` for an admin; it is not a policy actor, and no adapter makes it
+one. Requesters cannot supply roles/owners to
 `Authorize`; those are resolved exclusively within the trusted snapshot.
 
 Any future adapter must establish identity, load authoritative ownership and
@@ -69,7 +74,8 @@ can create the first account; it does not grant access to nonexistent accounts.
 
 ## Bounds and lifetime
 
-The pilot admits at most 100 accounts, matching `hostaccounts.MaxAccounts`, and
+The pilot admits at most 100 accounts, fewer than the broker's 2000
+(`hostaccounts.MaxAccounts`), and
 256 actors, a deliberately fixed pilot cap rather than an unbounded directory.
 No dependency on the hostaccounts runtime is introduced. Increasing either cap
 requires a deliberate review. Oversized slices are rejected before allocation.
@@ -93,12 +99,8 @@ ambiguous bindings, capacity boundaries, caller-slice isolation, policy replacem
 unrelated-admission invariance, zero policies, parsing, and zero request allocations.
 The fuzz target exercises identifier parsing with no filesystem or live state.
 
-Use the primary workspace `scripts/go.ps1` with this worktree as cwd and
-`GOPROXY=off`, `GOSUMDB=off` for `test ./internal/accesspolicy`,
-`vet ./internal/accesspolicy`, and bounded parser fuzzing. Only the package and
-this README are added; recovery is reverting the standalone commit. No state
-migration or running-process change is required because no existing caller uses
-this package.
+Run `go test ./internal/accesspolicy` and `go vet ./internal/accesspolicy`; CI
+runs both with the rest.
 
 ## Revisioned admission
 
@@ -128,5 +130,4 @@ existing policy validator. Admission allocates no memory and performs bounded
 lookups under a read lock; lock waiting has no deadline guarantee. Tests cover
 matrix equivalence, role/ownership changes, stale and foreign tokens, no ABA,
 invalid snapshots, overflow, copies, and concurrent single-winner replacement.
-Run `test -race ./internal/accesspolicy` when the existing toolchain supports it.
-Recovery is reverting the authority addition; no production caller is activated.
+Run `go test -race ./internal/accesspolicy` for the last.

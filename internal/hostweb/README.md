@@ -1,5 +1,14 @@
 # Native hostweb compiler
 
+Part of the Compat tier: Apache with PHP-FPM, for a website whose `.htaccess`
+rules OpenLiteSpeed cannot apply. **No website is served by it.** Every website
+runs on OpenLiteSpeed (`internal/olsweb`), and a move that needs this tier is
+refused. What runs today is a preview of the files it would write, for an admin
+under **More > Hosting accounts** and only when the broker has `--web-preview`
+(`internal/hostwebpreview`); the installer does not set it. The tier's other two
+parts are [the coordinator](../hostwebgeneration/README.md) and
+[the executor](../hostwebruntime/README.md).
+
 `hostweb.Compile(Profile, []hostaccounts.Account) (Bundle, error)` is a pure
 configuration compiler for the bounded `restricted-chroot-v1` slice. It sorts
 accounts by ID, validates the account identity and exact home/public_html

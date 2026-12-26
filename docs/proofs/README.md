@@ -982,4 +982,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh panelctl-websites` on the same VM, w
 
 Not run: a WordPress website, a website with its own certificate or email, a delete that stops half way, a person or a reseller among the customers (these have tests, except the certificate and the email), and a panel that knows its public address.
 
+## The WHMCS module with plans and client sign-in, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh whmcs-module` on the same VM: the module's own code under lsphp's PHP command line, against the real panel and broker over HTTPS, with the repository's stubs in place of WHMCS. An order made a WordPress website; Suspend answered 403 and Unsuspend served it again; the usage update took its disk use and limit from the panel. Change Package gave it a larger disk and then a plan, and the server's own XFS quota and systemd slice held the plan's numbers. A smaller disk and a plan that does not exist were refused and changed neither. Login to Panel first gave a setup link, then a sign-in link: each showed the client that one website, answered 404 for the other, and was refused a second time. A token without client sign-in made no link. Terminate removed the website and its Linux user. No token, password or link was in the module's log or the panel's. 63 checks passed, none failed: [transcript.txt](whmcs-module-vm/transcript.txt).
+
+Not run: WHMCS itself, whose own order, cron and client area pages would call the module, a change of the PHP version, and the traffic number, which was 0 on a website nobody had visited.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

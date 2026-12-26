@@ -1,10 +1,10 @@
 # Migration v1: one website account from a cPanel stand-in over root SSH
-# 2026-12-26T20:46:07Z  openlitespeed-1.9.6-2.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64 podman-5.8.5-6.el9_9.x86_64 rsync-3.2.7-4.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
-# accounts shop17966, staff17966, odd17966, trig17966, race17966, hard17966; container sifruno-cpanel-standin-17966 from docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
+# 2026-12-26T23:43:06Z  openlitespeed-1.9.6-2.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64 podman-5.8.5-6.el9_9.x86_64 rsync-3.2.7-4.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+# accounts shop28585, staff28585, odd28585, trig28585, race28585, hard28585; container sifruno-cpanel-standin-28585 from docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
 
 ## 1. The broker and the panel
 PASS  the broker runs with the web operation on
-PASS  the panel answers on 127.0.0.1:45333 as sifpanel, its DNS address 10.0.2.15
+PASS  the panel answers on 127.0.0.1:48095 as sifpanel, its DNS address 10.0.2.15
 PASS  /usr/bin/rsync is a root-owned program the broker admits
 PASS  /usr/bin/ssh is a root-owned program the broker admits
 PASS  /usr/bin/ssh-keyscan is a root-owned program the broker admits
@@ -13,7 +13,7 @@ PASS  /usr/bin/mariadb is a root-owned program the broker admits
 
 ## 2. The cPanel stand-in (Podman, not cPanel)
 PASS  the stand-in's base image is the pinned digest
-  stand-in address: 10.88.0.29
+  stand-in address: 10.88.0.7
   stand-in PHP: 83 (reported to Sifruno as ea-php83)
 PASS  the stand-in has sshd, MariaDB, Apache, PHP-FPM, rsync and crontab
 PASS  this server has LSPHP 83 for the copy
@@ -41,7 +41,7 @@ PASS  the old WordPress answers 403 for /.user.ini (<Files> rules)
 PASS  the old WordPress answers 403 for /.htaccess (<Files> rules)
 PASS  the old WordPress serves the post at its pretty address (200)
 PASS  the old WordPress answers its 403 with the ErrorDocument page
-  old: /old-page/sub?x=1 -> 301 http://shop17966.proof.test/moved-with-sifruno/sub?x=1; /archive/2026/ -> 302 http://shop17966.proof.test/?m=2026
+  old: /old-page/sub?x=1 -> 301 http://shop28585.proof.test/moved-with-sifruno/sub?x=1; /archive/2026/ -> 302 http://shop28585.proof.test/?m=2026
 PASS  the old WordPress redirects /old-page (Redirect 301) and /archive/2026/ (RedirectMatch 302)
   old: fonts/proof.woff2 sends 'Access-Control-Allow-Origin: *'
 PASS  the old WordPress sends the CORS header on a font (WP Rocket)
@@ -50,42 +50,42 @@ PASS  the old WordPress serves the backup index.php.bak with its PHP source (200
 PASS  the old WordPress's PHP (PHP-FPM) has the site's settings (memory_limit 512M, upload_max_filesize 128M ...) and ran Wordfence's file before the script
 PASS  the panel signs in with the server's access key
 
-## 3. Backup files of shop17966 and staff17966, in the layout cPanel documents
-PASS  the stand-in made cpmove-shop17966.tar.gz with cp/, userdata/, cron/, mysql/ and homedir/
+## 3. Backup files of shop28585 and staff28585, in the layout cPanel documents
+PASS  the stand-in made cpmove-shop28585.tar.gz with cp/, userdata/, cron/, mysql/ and homedir/
 PASS  its mysql.sql holds the user's grants as MariaDB prints them, with the hash
-  cpmove-shop17966.tar.gz: 70133334 bytes, 4283 entries; cpmove-staff17966.tar.gz: 2821 bytes
+  cpmove-shop28585.tar.gz: 70132376 bytes, 4283 entries; cpmove-staff28585.tar.gz: 2826 bytes
 PASS  an upload without the CSRF token is refused (403)
 
-## 4. Move shop17966.proof.test from its backup file
-  answer: {'user': 'shop17966', 'domain': 'shop17966.proof.test', 'databases': ['shop17966_wp'], 'home_bytes': 144888530}
+## 4. Move shop28585.proof.test from its backup file
+  answer: {'user': 'shop28585', 'domain': 'shop28585.proof.test', 'databases': ['shop28585_wp'], 'home_bytes': 144888530}
   not carried: ['Email accounts and their mail stay with the old host for now', "The move changes no DNS record. It keeps the old DNS zone's "]
-PASS  the upload is read: account shop17966, shop17966.proof.test, the database shop17966_wp
+PASS  the upload is read: account shop28585, shop28585.proof.test, the database shop28585_wp
 PASS  it says that mail does not move and what happens to the DNS zone, and nothing about cPanel's own session.save_path
 PASS  the file is root's 0600 in the migration's own 0700 folder
 PASS  no file as large is in the broker's state, which an update and a rollback copy whole
 PASS  the file is the one uploaded (same sha256)
 PASS  no migration key was made for a backup file
 PASS  the source lists the file's one account
-  job 2cc3c1aa5d0121358036b9674c4a095d: succeeded
-    source   done     Found shop17966.proof.test: 1 database(s), 1 scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on. 14 .htaccess rule(s) are converted into the web server's config: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (ak
+  job 892e546cfe29d2af5c2b7196243c38a2: succeeded
+    source   done     Found shop28585.proof.test: 1 database(s), 1 scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on. 14 .htaccess rule(s) are converted into the web server's config: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (ak
     php      done     PHP 8.3 is already installed on this server.
-    account  done     Created the hosting account shop17966, the same name as on the old server.
-    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. It answers for www.shop17966.proof.test too. Visitors still reach the old server: DNS has not changed.
+    account  done     Created the hosting account shop28585, the same name as on the old server.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. It answers for www.shop28585.proof.test too. Visitors still reach the old server: DNS has not changed.
     files    done     Copied the home folder with public_html. It is a WordPress site. The converted .htaccess rules went into the web server's config before the files did: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png
     database done     Loaded 1 database(s) from the backup file with the same names and users (same passwords): 12 tables, 159 rows.
     cron     done     Copied 1 scheduled job(s); they run as the site's user on this server's clock.
-    ssl      skipped  The backup file has no certificate for shop17966.proof.test. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.
+    ssl      skipped  The backup file has no certificate for shop28585.proof.test. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.
     verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
     key      done     Deleted the uploaded backup file from this server.
 PASS  the move succeeded
 PASS  its first and last steps name the backup file
 PASS  the tier is Native (rewrite rules kept; the <Files> rules, Akismet's access rules, redirects and error page converted)
 PASS  the job names the root .htaccess's closed names, Akismet's folder, the two redirects, the error page and nine PHP settings as converted
-PASS  the account has the same name and /home/shop17966/public_html
+PASS  the account has the same name and /home/shop28585/public_html
 PASS  wp-config.php arrived unchanged (same sha256) and is the site user's
 PASS  the backup's mail folder was left out
-PASS  the database user shop17966_wpu has the same password hash as in the backup
-PASS  the database shop17966_wp has the same rows (wp_posts 5 = 5)
+PASS  the database user shop28585_wpu has the same password hash as in the backup
+PASS  the database shop28585_wp has the same rows (wp_posts 5 = 5)
 PASS  the site's own user signs in to its database with the old password (wp-config unchanged)
   database step: Loaded 1 database(s) from the backup file with the same names and users (same passwords): 12 tables, 159 rows.
 PASS  the copy runs PHP 8.3 (lsphp83), the backup's version
@@ -106,17 +106,17 @@ PASS  the job says the file was deleted
 PASS  no password or hash was in any process's arguments during the upload and the move
 PASS  the job record holds no password or hash
 
-## 5. Move staff17966.proof.test from its backup file: a password folder, a closed folder and address lists, converted
+## 5. Move staff28585.proof.test from its backup file: a password folder, a closed folder and address lists, converted
 PASS  the staff backup is read
-  job 1e6cd4d642d6ef2df00ad2f67dda4c2b: succeeded
-    source   done     Found staff17966.proof.test: 1 database(s), 0 scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on. 4 .htaccess rule(s) are converted into the web server's config: /backups/ (closed to everyone (403)); /lobby/ (closed to 127.0.0.2/32); /office/ (open only to 127.0.0.2/32); /private/ (password "Staff area" for any user in its password file (401)). The old DNS zone's records a
+  job af1ece6ac0a074dadbb62f491fad9f05: succeeded
+    source   done     Found staff28585.proof.test: 1 database(s), 0 scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on. 4 .htaccess rule(s) are converted into the web server's config: /backups/ (closed to everyone (403)); /lobby/ (closed to 127.0.0.2/32); /office/ (open only to 127.0.0.2/32); /private/ (password "Staff area" for any user in its password file (401)). The old DNS zone's records a
     php      done     PHP 8.3 is already installed on this server.
-    account  done     Created the hosting account staff17966, the same name as on the old server.
-    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. It answers for www.staff17966.proof.test too. Visitors still reach the old server: DNS has not changed.
+    account  done     Created the hosting account staff28585, the same name as on the old server.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. It answers for www.staff28585.proof.test too. Visitors still reach the old server: DNS has not changed.
     files    done     Copied the home folder with public_html. Mail, logs and the old server's settings stayed there. The converted .htaccess rules went into the web server's config before the files did: /backups/ (closed to everyone (403)); /lobby/ (closed to 127.0.0.2/32); /office/ (open only to 127.0.0.2/32); /private/ (password "Staff area" for any user in its password file (401)).
     database done     Loaded 1 database(s) from the backup file with the same names and users (same passwords): 0 tables, 0 rows.
     cron     skipped  No cron jobs to copy.
-    ssl      skipped  The backup file has no certificate for staff17966.proof.test. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.
+    ssl      skipped  The backup file has no certificate for staff28585.proof.test. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.
     verify   done     CUTOVER LOCKED: 2 failed check(s)
     key      done     Deleted the uploaded backup file from this server.
 PASS  the move succeeded
@@ -133,5 +133,22 @@ PASS  a file with a name that climbs out of its folder is refused (422)
 PASS  and says it is damaged or in a form Sifruno does not read
 PASS  nothing was written outside, nor kept
 PASS  a file that is not a backup is refused (422) and nothing is kept
+  why: The backup file could not be used. The backup file holds public_html/staff/.htaccess as a second name (hard link) of another file, which Sifruno does not copy, so its rules would be lost. On the old server, replace it with a copy of the file, then make the backup again.
+PASS  a folder's .htaccess that is a hard link stops the upload (422), named, and nothing is kept
+PASS  the same website with a .htaccess link above it is read (200)
+  job 7c7ba98f0fb1afcc67022eef6483315a: failed
+    source   failed   The old server's account cannot be moved as it is. The link .htaccess leads to /etc/shared/rules, outside the account's home, so its rules cannot be read. The old web server applied them to the website. On the old server, put the rules the website needs in public_html/.htaccess and remove the link, then make a new backup file.
+    php      skipped
+    account  skipped
+    web      skipped
+    files    skipped
+    database skipped
+    cron     skipped
+    ssl      skipped
+    verify   skipped
+    key      done     Deleted the uploaded backup file from this server.
+  why: {'step': 'source', 'what': 'The website on the old server cannot be moved as it is.', 'why': "The old server's account cannot be moved as it is. The link .htaccess leads to /etc/shared/rules, outside the account's home, so its rules cannot be read. The old web server applied them to the website. On the old server, put the rules the website needs in public_html/.htaccess and remove the link, then make a new backup file.", 'next': 'Fix what the message names on the old server, then move the website again.', 'technical': 'step source'}
+PASS  its move stops, naming the link and where it leads
+PASS  no account lost28585 was created
 
 RESULT: every check passed

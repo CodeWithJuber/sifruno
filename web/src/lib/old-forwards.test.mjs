@@ -269,3 +269,10 @@ test("before the switch: which forwarders are not here, and what becomes of thei
   const many = o.notHereWords(there(forwarding([...Array(14)].map((_, i) => f(`n${i}`, ["a@b.test"])))), here());
   assert.match(many, /^14 forwarders of the old server are not here: n0@shop\.test, .*n9@shop\.test and 4 more\./);
 });
+
+test("with no mailbox left the card says that forwarders are, and does not send anyone away", () => {
+  const [line] = read("../email/MailMoveCard.tsx").match(/.*data-testid="mail-move-none".*/);
+  assert.match(line, /"No mailbox is left to bring\."/);
+  assert.match(line, /\{move\.forwards\.chosen\.length > 0 && "What can come along besides is below\. "\}/);
+  assert.match(line, /: move\.forwards\.chosen\.length === 0 && "Press Disconnect/);
+});

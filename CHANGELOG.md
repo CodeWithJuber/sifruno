@@ -284,6 +284,18 @@
   receiving domain; the rest waits. A signed-in mailbox cannot ask where a
   forwarder leads (EXPN is off). `docs/installation.md` lists the limits.
   (Needs human review: root installer.)
+- An admin can make a moved website's old mailboxes here with the passwords
+  people use now (#158). On the website's Email page, "Bring mailboxes from
+  the old server" connects to the cPanel server as root over SSH, lists the
+  mailboxes of the website's domain and makes the ticked ones. A mailbox
+  whose password cannot come along needs a new one. **The old mail is not
+  copied yet**, and the page says so: until it is, leave the MX record as it
+  is and keep the account on the old server. The broker keeps, for each
+  mailbox, a key that can only add mail, for 30 days, readable by root alone;
+  it goes when the website is deleted. The routes are
+  `GET /api/v1/websites/sites/{id}/email/move`, `POST .../move/look` and
+  `POST .../move/mailboxes`, for admins only. (Needs human review: root
+  broker, credentials, permissions.)
 
 ### Changed
 

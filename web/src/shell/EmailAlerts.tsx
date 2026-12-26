@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { when } from "@/lib/alerts-api";
-import { accountProblems, emailLine, getAccount, getAlertEmail, maxRecipients, OutmailError, passwordNeeded, readAccountRoute, recipientList, recipientsProblem, removeAccount, saveAccount, saveAlertEmail, securityChoices, sendTest, testHeadline, valuesOf, whatFailed, withSecurity } from "@/lib/outmail-api";
+import { accountProblems, deliveryEntries, emailLine, getAccount, getAlertEmail, maxRecipients, OutmailError, passwordNeeded, readAccountRoute, recipientList, recipientsProblem, removeAccount, saveAccount, saveAlertEmail, securityChoices, sendTest, testHeadline, valuesOf, whatFailed, withSecurity } from "@/lib/outmail-api";
 import type { Account, AccountField, AccountValues, AlertEmail, Security, TestResult } from "@/lib/outmail-api";
 import { useShell } from "@/shell/context";
 import { useChange, useRead } from "@/websites/state";
@@ -29,12 +29,13 @@ const textFields: readonly { key: keyof AccountValues; field: AccountField; labe
   { key: "fromAddress", field: "from_address", label: "From address", hint: "An address this account is allowed to send as.", ltr: true },
 ];
 
-function Outcome({ result, headline, testId }: { result: { delivered: boolean; reason: string; technical: string }; headline: string; testId: string }) {
+function Outcome({ result, headline, testId }: { result: { delivered: boolean; reason: string; technical: string; next?: string }; headline: string; testId: string }) {
   return <div role="status" className="flex min-w-0 items-start gap-2 text-sm" data-testid={testId} data-delivered={String(result.delivered)}>
     {result.delivered ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />}
     <div className="flex min-w-0 flex-col gap-1">
-      <span className="font-medium">{headline}</span>
-      <span className="text-muted-foreground wrap-anywhere">{result.reason}</span>
+      <span className="font-medium wrap-anywhere">{headline}</span>
+      {result.reason && <span className="text-muted-foreground wrap-anywhere">{result.reason}</span>}
+      {result.next && <span className="text-muted-foreground">{result.next}</span>}
       {result.technical && <details>
         <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
         <div translate="no" dir="ltr" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{result.technical}</div>
@@ -105,6 +106,7 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
     void change.run("save", whatFailed.save, () => noted(() => saveAccount(values, saved.revision, csrf)), (state) => {
       adoptAccount.current = true;
       account.replace(state);
+      email.retry(); // what happens to an alert that was not sent
       setResult(undefined);
       onSaved();
       return "Saved. Send a test to check that it works.";
@@ -115,6 +117,7 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
     void change.run("remove", whatFailed.remove, () => noted(() => removeAccount(saved.revision, csrf)), (state) => {
       adoptAccount.current = true;
       account.replace(state);
+      email.retry();
       setResult(undefined);
       onSaved();
       return "The account and its password were removed.";
@@ -236,9 +239,7 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
         <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="email-recipients-save">{change.busy === "recipients" ? spinner : null}{change.busy === "recipients" ? "Saving…" : "Save addresses"}</Button>
         <p role="status" className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{change.said("recipients")}</p>
       </div>
-      {email.data.last_delivery && <Outcome result={email.data.last_delivery} testId="email-last-delivery"
-        headline={`Last alert email, ${when(email.data.last_delivery.at)}: ${email.data.last_delivery.delivered ? "sent" : "not sent"}.`} />}
-      {email.data.last_delivery && !email.data.last_delivery.delivered && <p className="text-sm text-muted-foreground">The panel tries again, after 5 minutes at first and then less often, up to once an hour. Saving the account or the addresses tries at the next check.</p>}
+      {deliveryEntries(email.data.deliveries, when).map((entry) => <Outcome key={entry.headline} result={entry} headline={entry.headline} testId="email-last-delivery" />)}
     </form>}
   </section>;
 }

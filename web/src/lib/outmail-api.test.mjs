@@ -13,6 +13,8 @@ const csrf = "c".repeat(43);
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 const account = (over = {}) => ({ set: true, server: "smtp.example.test", port: 587, security: "starttls", username: "u@example.test", password_saved: true, from_name: "Panel", from_address: "panel@example.test", revision: 2, ...over });
 
+const delivery = (over = {}) => ({ address: "a@example.test", at: "2026-01-01T00:00:00Z", delivered: false, unknown: false, reason: "Not sent.", technical: "", next: "again", ...over });
+
 async function withFetch(mock, operation) {
   const original = globalThis.fetch; globalThis.fetch = mock;
   try { await operation(); } finally { globalThis.fetch = original; }
@@ -52,9 +54,33 @@ test("recipients are at most five different addresses", () => {
 test("answers with an unknown key, such as a password, are refused", () => {
   assert.deepEqual(om.parseAccount({ $schema: "x", ...account() }), account());
   assert.equal(om.parseAccount({ ...account(), password: "x" }), undefined);
-  const state = { enabled: true, recipients: ["a@example.test"], last_delivery: null, account_set: true, revision: 1 };
+  const state = { enabled: true, recipients: ["a@example.test"], deliveries: [delivery()], account_set: true, revision: 1 };
   assert.deepEqual(om.parseAlertEmail(state), state);
-  assert.equal(om.parseAlertEmail({ ...state, recipients: [1] }), undefined);
+  assert.deepEqual(om.parseAlertEmail({ ...state, deliveries: [] }).deliveries, []);
+  for (const wrong of [{ recipients: [1] }, { deliveries: null }, { deliveries: [{ ...delivery(), next: "never" }] }, { deliveries: [{ ...delivery(), reported: [] }] }]) {
+    assert.equal(om.parseAlertEmail({ ...state, ...wrong }), undefined);
+  }
+});
+
+test("each address's last alert is told apart, and only what happens next is promised", () => {
+  const entries = (...list) => om.deliveryEntries(list.map(delivery), () => "today, 10:00");
+  assert.deepEqual(entries(), []);
+  // The same outcome for several is one entry; another outcome is its own.
+  const [sent, later, ...none] = entries({ delivered: true, next: "" }, { address: "b@example.test", delivered: true, next: "" }, { address: "c@example.test", reason: "Not sent: for now." });
+  assert.equal(none.length, 0);
+  assert.equal(sent.headline, "Last alert to a@example.test, b@example.test, today, 10:00: sent.");
+  assert.equal(sent.reason + sent.next, "");
+  assert.equal(later.headline, "Last alert to c@example.test, today, 10:00: not sent.");
+  assert.equal(later.reason, "Not sent: for now.");
+  assert.match(later.next, /tries again, after 5 minutes/);
+  // Nothing left to send, or alerts off: no further try is promised.
+  assert.equal(entries({ next: "" })[0].next, "");
+  assert.match(entries({ next: "refused" })[0].next, /does not send this alert there again\. Correct the address/);
+  // Handed over and never answered for: neither sent nor "not sent".
+  const [once] = entries({ unknown: true });
+  assert.equal(once.headline, "Last alert to a@example.test, today, 10:00: it is not known whether it arrived.");
+  assert.match(once.next, /once more, so it may arrive twice/);
+  assert.match(entries({ unknown: true, next: "" })[0].next, /does not send it again\. Look in the inbox/);
 });
 
 test("a test without the mail server's answer is said to be unknown", () => {

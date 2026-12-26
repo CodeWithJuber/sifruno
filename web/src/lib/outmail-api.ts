@@ -9,10 +9,14 @@ export interface Account {
   set: boolean; server: string; port: number; security: string; username: string;
   password_saved: boolean; from_name: string; from_address: string; revision: number;
 }
-export interface EmailDelivery { at: string; delivered: boolean; reason: string; technical: string }
-export interface AlertEmail { enabled: boolean; recipients: string[]; last_delivery: EmailDelivery | null; account_set: boolean; revision: number }
 // unknown: the message was handed over and the mail server never answered.
 export interface TestResult { at: string; delivered: boolean; unknown: boolean; reason: string; technical: string }
+// How the last alert to one address went. next is what the panel does by
+// itself: again (it tries again), refused (the mail server refused the
+// address for good, so it does not), or "" (nothing is left to send).
+export type Next = "" | "again" | "refused";
+export interface EmailDelivery extends TestResult { address: string; next: Next }
+export interface AlertEmail { enabled: boolean; recipients: string[]; deliveries: EmailDelivery[]; account_set: boolean; revision: number }
 
 export const accountURL = "/api/v1/outgoing-email";
 export const testURL = "/api/v1/outgoing-email/test";
@@ -97,6 +101,36 @@ export function testHeadline(r: Pick<TestResult, "delivered" | "unknown">): stri
   return r.unknown ? "It is not known whether the test email was sent. Look in the inbox before sending another." : "The test email was not sent.";
 }
 
+// The last alerts as the page lists them: addresses it went the same for
+// share an entry. when words the time (lib/alerts-api.ts). The reason is
+// left out when it was sent: the headline says it.
+export interface DeliveryEntry { delivered: boolean; headline: string; reason: string; technical: string; next: string }
+export function deliveryEntries(list: readonly EmailDelivery[], when: (at: string) => string): DeliveryEntry[] {
+  const groups = new Map<string, EmailDelivery[]>();
+  for (const d of list) {
+    const { address: _, ...same } = d;
+    const key = JSON.stringify(same);
+    groups.set(key, [...(groups.get(key) ?? []), d]);
+  }
+  return [...groups.values()].map((group) => {
+    const d = group[0]!;
+    const outcome = d.delivered ? "sent" : d.unknown ? "it is not known whether it arrived" : "not sent";
+    return {
+      delivered: d.delivered, headline: `Last alert to ${group.map((g) => g.address).join(", ")}, ${when(d.at)}: ${outcome}.`,
+      reason: d.delivered ? "" : d.reason, technical: d.technical, next: whatNext(d),
+    };
+  });
+}
+
+function whatNext(d: Pick<EmailDelivery, "delivered" | "unknown" | "next">): string {
+  if (d.next === "again") {
+    return d.unknown ? "The panel sends it once more, so it may arrive twice."
+      : "The panel tries again, after 5 minutes at first and then less often, up to once an hour. Saving the account or the addresses tries at the next check.";
+  }
+  if (d.next === "refused") return "The panel does not send this alert there again. Correct the address, or save the account or the addresses to try once more.";
+  return d.unknown ? "The panel does not send it again. Look in the inbox and the spam folder." : "";
+}
+
 // ---- Reading the answers ------------------------------------------------------
 
 type ObjectValue = Record<string, unknown>;
@@ -112,25 +146,28 @@ export function parseAccount(v: unknown): Account | undefined {
   return { set: v.set, server: v.server, port: v.port as number, security: v.security, username: v.username, password_saved: v.password_saved, from_name: v.from_name, from_address: v.from_address, revision: v.revision as number };
 }
 
-function parseResult(v: unknown): EmailDelivery | undefined {
-  if (!object(v) || !keysWithin(v, ["at", "delivered", "reason", "technical"])) return undefined;
-  if (!text(v.at, 64) || typeof v.delivered !== "boolean" || !text(v.reason) || !text(v.technical)) return undefined;
-  return { at: v.at, delivered: v.delivered, reason: v.reason, technical: v.technical };
-}
 export function parseTest(v: unknown): TestResult | undefined {
-  if (!object(v) || typeof v.unknown !== "boolean") return undefined;
-  const { unknown, ...rest } = v;
-  const result = parseResult(rest);
-  return result && { ...result, unknown };
+  if (!object(v) || !keysWithin(v, ["at", "delivered", "unknown", "reason", "technical"])) return undefined;
+  if (!text(v.at, 64) || typeof v.delivered !== "boolean" || typeof v.unknown !== "boolean" || !text(v.reason) || !text(v.technical)) return undefined;
+  return { at: v.at, delivered: v.delivered, unknown: v.unknown, reason: v.reason, technical: v.technical };
+}
+
+function parseDelivery(v: unknown): EmailDelivery | undefined {
+  if (!object(v)) return undefined;
+  const { address, next, ...rest } = v;
+  const result = parseTest(rest);
+  if (!result || !text(address, 254) || (next !== "" && next !== "again" && next !== "refused")) return undefined;
+  return { address, ...result, next };
 }
 
 export function parseAlertEmail(v: unknown): AlertEmail | undefined {
-  if (!object(v) || !keysWithin(v, ["enabled", "recipients", "last_delivery", "account_set", "revision"])) return undefined;
+  if (!object(v) || !keysWithin(v, ["enabled", "recipients", "deliveries", "account_set", "revision"])) return undefined;
   if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || !count(v.revision)) return undefined;
   if (!Array.isArray(v.recipients) || v.recipients.length > maxRecipients || !v.recipients.every((a) => text(a, 254))) return undefined;
-  const last = v.last_delivery === null ? null : parseResult(v.last_delivery);
-  if (last === undefined) return undefined;
-  return { enabled: v.enabled, recipients: v.recipients as string[], last_delivery: last, account_set: v.account_set, revision: v.revision as number };
+  if (!Array.isArray(v.deliveries) || v.deliveries.length > maxRecipients) return undefined;
+  const deliveries = v.deliveries.map(parseDelivery);
+  if (!deliveries.every((d) => d !== undefined)) return undefined;
+  return { enabled: v.enabled, recipients: v.recipients as string[], deliveries, account_set: v.account_set, revision: v.revision as number };
 }
 
 // ---- Errors and requests --------------------------------------------------------

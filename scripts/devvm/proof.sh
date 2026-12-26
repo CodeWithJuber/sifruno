@@ -80,8 +80,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 WHM API stub answers on port 2087, the page asks about its
                 certificate, and the mailboxes come and their mail is copied.
                 The panel is started again meanwhile, so that it has no login
-                any more: the copy, Copy new mail and Finish go on without
-                it, and the page asks to sign in to WHM again for a look.
+                any more: the copy goes on, and signing in to WHM again gives
+                the login back to the same connection. After one more start
+                Copy new mail and Finish need no login.
                 Needs Node and Playwright's Chromium (or
                 SIFRUNO_PROOF_CHROME).
   broker-web    The broker's web operation: OpenLiteSpeed may read the home,

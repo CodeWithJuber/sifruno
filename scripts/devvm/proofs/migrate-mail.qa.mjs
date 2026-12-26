@@ -13,8 +13,9 @@
 // guest-command runs migrate-mail.guest.sh in the VM with the words after it.
 // With whm the website and its mailboxes come with the WHM login instead of
 // root SSH, and the run is shorter: the panel is started again while the mail
-// is copied and before Finish, and goes on without the login, which it had in
-// memory only. The stand-in's token exists here and on the stand-in.
+// is copied, which takes the login from it, and someone signs in to WHM again
+// meanwhile. It is started once more after that, and new mail and Finish go on
+// without the login. The stand-in's token exists here and on the stand-in.
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -163,7 +164,7 @@ try {
   // Connects to the old server on the card, and says which connection it is.
   const atStage = (stage) => page.locator(`[data-testid="mail-move"][data-stage="${stage}"]`).waitFor({ timeout: 300_000 });
   const connect = async (name) => {
-    if (!whm || await there("mail-move-open")) await by("mail-move-open").click();
+    await by("mail-move-open").click();
     if (whm) {
       check("the old server's WHM is filled in, and no token", (await by("move-whm-address").inputValue()) === `${address}:2087` && (await by("move-whm-secret").inputValue()) === "", await by("move-whm-address").inputValue());
       await by("move-whm-secret").fill(whm.token);
@@ -291,31 +292,43 @@ try {
     };
     await by("mail-copy-start").click();
     await by("mail-copy-stop").waitFor({ timeout: 180_000 });
+    const copying = Date.now();
     await restart("while the mail is copied");
     check("the copy goes on after that", (await kept()).copy !== undefined && await there("mail-copy-stop"), JSON.stringify(await kept()));
     await shoot("signed-out");
-    check("to its end", await until("the copy", 900, async () => (await kept()).copy === undefined));
+
+    console.log("## Signing in to WHM again, while the mail is copied");
+    check("the card asks for the login of the open connection: it names the server, and asks for no address", (await words("mail-move-signed-out")).includes(address) && !await there("move-whm-address") && !await there("move-use-ssh"), await words("mail-move"));
+    const before = looks.length;
+    await by("move-whm-secret").fill(whm.token);
+    await by("move-whm-connect").click();
+    await by("move-certificate").waitFor();
+    check("before the login is sent the page shows WHM's certificate", (await words("move-certificate-fingerprint")) === whm.certificate, await words("move-certificate"));
+    await by("move-certificate-trust").click();
+    await atStage("choose");
+    check("the card has looked at the old server again, with no key to confirm", looks.length > before && !await there("move-fp"));
+    check("over the connection it had", new URL(page.url()).searchParams.get("source") === connection, page.url());
+    console.log(`  signed in again ${((Date.now() - copying) / 1000).toFixed(1)} s after the copy began`);
+    check("and the copy is still on", (await kept()).copy !== undefined && await there("mail-copy-stop"), JSON.stringify(await kept()));
+    guestChecks("", "signed-in", connection);
+    await shoot("signed-in-again");
+    await page.reload();
+    await atStage("choose");
+    check("after a reload the card needs no login, and has the same connection", new URL(page.url()).searchParams.get("source") === connection && !await there("move-whm-secret"), await words("mail-move"));
+    check("the copy goes on to its end", await until("the copy", 900, async () => (await kept()).copy === undefined));
     check("which the page says", await until("the finished state", 60, () => there("mail-copy-finished")), (await copyRows()).join(" | "));
     await allCopied();
     guestChecks("", "copied", id, connection);
 
-    console.log("## New mail comes to the old server, and the panel still has no login");
+    console.log("## New mail comes to the old server, and the panel has no login once more");
     guestChecks("", "new-mail", id);
-    await page.reload();
+    await restart("before the new mail");
     await by("mail-copy-new").waitFor();
-    await atStage("sign_in");
     await copyNew("two messages are new", /^The last copy brought 2 new messages \(looked at .*\)\.$/);
     guestChecks("", "brought", id, "1");
     await shoot("new-mail");
 
-    console.log("## Signing in to WHM again");
-    const second = await connect("sign-in-again");
-    check("the card looks at the old server again, over a connection of its own", second !== connection && looks.length > 1);
-    check("the connection before it is closed", await until("the earlier connection to close", 120, async () => (await call("GET", `${sources}/${connection}`)).status === 404));
-    guestChecks("", "replaced", connection, second);
-
     console.log("## Finish, without the login");
-    await restart("before Finish");
     await by("mail-finish").click();
     await by("mail-finish-arrival").waitFor({ timeout: 90_000 });
     check("closing the connection is offered, and ticked", (await by("mail-finish-disconnect").getAttribute("aria-checked")) === "true");
@@ -324,7 +337,7 @@ try {
     check("the move is finished", await until("the end of the move", 540, () => there("mail-copy-ended")) && (await kept()).mailboxes.every((m) => m.finish === "done"), await words("mail-move"));
     check("the page says that the keys are gone, the old server's too", await until("the connection to close", 120, async () => /is finished\. .* are gone\. .*Disconnected\. The old server no longer accepts Sifruno's key/.test(await words("mail-move-notice"))), await words("mail-move").catch(() => ""));
     await shoot("finished");
-    guestChecks("", "finished", id, second);
+    guestChecks("", "finished", id, connection);
     guestChecks("", "asked");
     await tidyUp(id, domain, false);
     await leave();

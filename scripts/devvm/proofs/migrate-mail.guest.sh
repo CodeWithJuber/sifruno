@@ -46,8 +46,9 @@
 #                                          server once the panel has disconnected
 #   migrate-mail.guest.sh deleted ID       what is left once the website is deleted
 #   migrate-mail.guest.sh restart          ends the panel and starts it again
-#   migrate-mail.guest.sh replaced OLD NEW
-#                                          the connection NEW took the place of OLD
+#   migrate-mail.guest.sh signed-in CONNECTION
+#                                          after someone signed in to WHM again: the old
+#                                          server has the key of that connection alone
 #   migrate-mail.guest.sh asked            what the old server's WHM was asked for, and that
 #                                          none of cPanel's tools was run over SSH
 #   migrate-mail.guest.sh finish           stop all of it and remove the stand-in
@@ -1164,14 +1165,14 @@ PY
     check "and answers again" start_panel
     step
     ;;
-  replaced)
-    check "the old server's root has one key of Sifruno's, that of the new connection" test "$(in_ctr "grep -o 'sifruno-migration-.*' /root/.ssh/authorized_keys")" = "sifruno-migration-$3"
-    check "and this server keeps nothing of the connection before it" test ! -e "$STATE/migrate/$2" -a -e "$STATE/migrate/$3"
+  signed-in)
+    check "the old server's root has one key of Sifruno's, that of the connection" test "$(in_ctr "grep -o 'sifruno-migration-.*' /root/.ssh/authorized_keys")" = "sifruno-migration-$2"
     ;;
   asked)
     step "What the old server's WHM was asked for"
     in_ctr "sort /var/log/whm-standin.log | uniq -c; cut -d ' ' -f 2,3 /var/log/uapi-proof.log | sort | uniq -c" | sed 's/^/  /'
     check "for the domain's owner, and for the mailboxes and the forwarders by way of uapi_cpanel" in_ctr "grep -qx domainuserdata /var/log/whm-standin.log && grep -qx uapi_cpanel /var/log/whm-standin.log && grep -q 'Email list_pops_with_disk' /var/log/uapi-proof.log && grep -q 'Email list_forwarders' /var/log/uapi-proof.log"
+    check "it was given two of Sifruno's keys, one for the website and one for its mailboxes" test "$(in_ctr "grep -cx importsshkey /var/log/whm-standin.log")" = 2
     check "uapi for lists alone" in_ctr "! cut -d ' ' -f 3 /var/log/uapi-proof.log | grep -qv '^list_'"
     check "none of cPanel's tools was run over SSH" in_ctr "test ! -e /var/log/over-ssh.log"
     step
@@ -1197,7 +1198,7 @@ PY
     rm -rf -- "$WORK"
     ;;
   *)
-    echo "usage: migrate-mail.guest.sh start DIR PORT [whm] | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | forwarded ID | disconnected ID | deleted ID | restart | replaced OLD NEW | asked | finish" >&2
+    echo "usage: migrate-mail.guest.sh start DIR PORT [whm] | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | forwarded ID | disconnected ID | deleted ID | restart | signed-in CONNECTION | asked | finish" >&2
     exit 2
     ;;
 esac

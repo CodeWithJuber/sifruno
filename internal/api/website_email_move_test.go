@@ -187,7 +187,7 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		why    string // begins with
 		next   string // holds
 	}{
-		{"look", hostaccounts.ErrMailMoveEnded, 409, "ended", "The connection to the old server has ended (it lasts 24 hours).", "Connect again."},
+		{"look", hostaccounts.ErrMailMoveEnded, 409, "ended", "The connection to the old server has ended, or what this server had unpacked of the backup file is deleted. Both last 24 hours at most.", "Connect again."},
 		{"mailboxes", box(hostaccounts.ErrMailMoveChanged), 409, "changed", "info@example.com is gone from the old server, or its old password cannot come along.", "Look again"},
 		{"mailboxes", box(hostaccounts.ErrMailMoveStopped), 503, "stopped", "The mail server stopped answering while it made info@example.com", "Wait a minute"},
 		{"mailboxes", box(hostaccounts.ErrMailMoveUnsaved), 503, "stopped", "This server could not write to its own disk while it made info@example.com, so that one is not finished. The ones before it are here.", "free disk space"},

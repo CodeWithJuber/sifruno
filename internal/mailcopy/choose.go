@@ -22,11 +22,18 @@ func (p *program) choose(s start) error {
 		here[e.name()]++
 	}
 	clear(kept)
+	apart := map[string]bool{}
+	for _, id := range s.Earlier {
+		apart[id] = true
+	}
 	listed := make(map[half]int)
 	total := 0
-	err = p.messages(s.ListBytes, func(_ listing, what where, folder, file string) error {
+	err = p.messages(s.ListBytes, func(l listing, what where, folder, file string) error {
 		if total++; total > MaxMessages {
 			return &Stop{Reason: ListTooLong}
+		}
+		if len(apart) > 0 {
+			delete(apart, l.id(what, folder, file))
 		}
 		if what == isMessage {
 			listed[nameHash(folder, file)]++
@@ -38,15 +45,34 @@ func (p *program) choose(s start) error {
 	}
 
 	c := Chosen{Total: total, Unfit: map[string]int{}}
+	for id := range apart {
+		var name half
+		if raw, _ := hex.DecodeString(id); copy(name[:], raw) == len(name) && here[name] > 0 {
+			delete(apart, id)
+		}
+	}
+	c.Apart = sortedKeys(apart)
 	var round oldest
 	notes := 0
 	err = p.messages(s.ListBytes, func(l listing, what where, folder, file string) error {
+		// A name that is there more often than it was copied (the old server
+		// moved a message from new to cur while it was listed, or something
+		// is wrong with it) is fetched again. Its bytes then say whether it
+		// is here. Before anything else: what one source has in no form to
+		// copy can be here from another.
+		name := nameHash(folder, file)
+		if what == isMessage && here[name] >= listed[name] {
+			c.Here++
+			return nil
+		}
 		reason := ""
 		switch {
 		case what == isOdd:
 			reason = OddPlace
 		case len(l.path) > MaxPathBytes:
 			reason = NameTooLong
+		case l.kind == listedMissing:
+			reason = NotInFile
 		case l.size > MaxMessageBytes:
 			reason = TooLarge
 		case l.size == 0:
@@ -56,17 +82,8 @@ func (p *program) choose(s start) error {
 			c.Unfit[reason]++
 			// Named once in each listing, in its first round.
 			if notes++; *s.After == (Place{}) && notes <= maxNoted {
-				return p.say(said{Say: "not_copied", NotCopied: unfit(l, folder, file, reason)})
+				return p.say(said{Say: "not_copied", NotCopied: unfit(l, what, folder, file, reason)})
 			}
-			return nil
-		}
-		// A name that is there more often than it was copied (the old server
-		// moved a message from new to cur while it was listed, or something
-		// is wrong with it) is fetched again. Its bytes then say whether it
-		// is here.
-		name := nameHash(folder, file)
-		if here[name] >= listed[name] {
-			c.Here++
 			return nil
 		}
 		if !s.After.before(l.place()) {
@@ -129,7 +146,7 @@ func (p *program) choose(s start) error {
 // messages reads the listing for its messages, and those in odd places.
 func (p *program) messages(size int64, each func(l listing, what where, folder, file string) error) error {
 	return p.list(size, func(l listing) error {
-		if l.kind != '-' {
+		if !l.file() {
 			return nil
 		}
 		what, folder, file := parsePath(l.path)
@@ -140,13 +157,19 @@ func (p *program) messages(size int64, each func(l listing, what where, folder, 
 	})
 }
 
-func unfit(l listing, folder, file, reason string) *NotCopied {
+// id tells a message from the others of its mailbox, also in the listing of
+// another source. The one of a message that is here is the name in its entry.
+func (l listing) id(what where, folder, file string) string {
 	name := nameHash(folder, file)
-	if reason == NameTooLong {
+	if what == isMessage && len(l.path) > MaxPathBytes {
 		sum := sha256.Sum256([]byte(l.path))
 		copy(name[:], sum[:])
 	}
-	n := &NotCopied{ID: hex.EncodeToString(name[:]), Folder: oldName(folder), Size: l.size, Reason: reason}
+	return hex.EncodeToString(name[:])
+}
+
+func unfit(l listing, what where, folder, file, reason string) *NotCopied {
+	n := &NotCopied{ID: l.id(what, folder, file), Folder: oldName(folder), Size: l.size, Reason: reason}
 	if date, ok := received(l.time, file, time.Now()); ok {
 		n.Date = date.Unix()
 	}

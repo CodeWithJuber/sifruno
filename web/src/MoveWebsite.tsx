@@ -18,7 +18,7 @@ import type { MoveExtras, SourceAccount, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp } from "@/lib/migration-php";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord, TableDifference } from "@/lib/migration-record";
-import { comparisonResult, failureTechnical, finishingNote, finishingStep, gateBadge, goneNotice, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, readsWebsite, rereadSoon, stepsEnded, stepsInView, undoing, websiteGone } from "@/lib/move-page";
+import { comparisonResult, failureTechnical, finishingNote, finishingStep, gateBadge, goneNotice, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, readsWebsite, rereadSoon, signInProblem, stepsEnded, stepsInView, undoing, websiteGone } from "@/lib/move-page";
 import type { LastStep, RoutePoint } from "@/lib/move-page";
 import { getWebsite } from "@/lib/websites-api";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
@@ -145,7 +145,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   // connections are its own, so the single move does not resume one.
   const mq = useMoveQueue();
   const move = useCPanelMove(mq.queue ? undefined : resumeId);
-  const { way, stage, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry } = move;
+  const { way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry } = move;
   // The open Source goes into the address; a stopped or lost one leaves it.
   useEffect(() => {
     if (mq.queue) return;
@@ -185,6 +185,8 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   };
   const switchWay = (next: "whm" | "ssh") => { setTouched(false); whm.setTouched(false); whm.empty(); move.switchWay(next); };
   const connectWithWHM = (login: WHMLogin) => move.connectWHM(login, whm.secret, () => { setPlace({ address: login.address, tls: login.tls_fingerprint }); whm.empty(); whm.setShown(false); setSelected([]); setQuery(""); setPicking(false); });
+
+  const signIn = (login: WHMLogin) => source && move.signIn(login, whm.secret, () => { setPlace({ address: `${source.host}:${login.whm_port || "2087"}`, tls: login.tls_fingerprint }); whm.empty(); whm.setTouched(false); whm.setShown(false); setSelected([]); setPicking(false); });
 
   const steps = moveSteps[source?.via === "whm" ? "whm" : way];
   const current = stage === "connect" ? 0 : stage === "confirm" ? 1 : 2;
@@ -244,6 +246,12 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
 
     {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "Run this line as root there, then confirm its SSH key.", testId: "move-confirm", children:
       <AddKeyLine source={source} fingerprint={fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} problem={problem && <ProblemBox problem={problem} onRetry={retry} />} stop={stop} onConfirm={() => move.confirm()} /> })}
+
+    {stage === "signin" && source && stage_({ title: <>Sign in to WHM on <bdi translate="no">{source.host}</bdi> again</>, lead: "The connection and its key are still there. Only the login is missing.", testId: "move-signin", children: <>
+      {signedOut && problem && <ProblemBox problem={signInProblem(problem)} />}
+      <WHMLoginForm form={whm} server={source.host} certificate={certificate} busy={Boolean(busy)} label={busy === acts.signIn.doing ? "Signing in…" : !signedOut && problem ? "Try again" : "Sign in"} problem={!signedOut && problem && <ProblemBox problem={problem} />} onConnect={signIn} onDismiss={move.dismissCertificate}>{stop}</WHMLoginForm>
+      <p className="text-sm">No WHM login any more? Press Stop and remove the key, then connect over SSH.</p>
+    </> })}
 
     {stage === "choose" && source && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Each hosting account keeps its name, files and databases.", testId: "move-choose", children: <>
       {problem && <ProblemBox problem={problem} onRetry={retry} />}

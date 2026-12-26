@@ -20,10 +20,10 @@ import (
 // The card "Bring mailboxes from the old server" on a website's Email page,
 // for a website that was moved here from cPanel (internal/hostaccounts/
 // mailmove.go). An admin connects to the old server as for a move
-// (migrations.go: the same routes, over SSH or with its WHM login), looks which
-// mailboxes it has, and makes the ones they tick here, with their old
-// passwords. Their mail is
-// copied afterwards (website_email_move_copy.go), the domain's new mail is
+// (migrations.go: the same routes, over SSH or with its WHM login), or uploads
+// a backup file of it (website_email_move_file.go), looks which mailboxes it
+// has, and makes the ones they tick here, with their old passwords. Their mail
+// is copied afterwards (website_email_move_copy.go), the domain's new mail is
 // looked for (website_email_move_arrival.go), and the move ends
 // (website_email_move_finish.go). All these routes are the admin's own
 // (customer_routes.go): they are about the old server, which is reached as
@@ -55,13 +55,13 @@ type WebsiteEmailMove struct {
 	Domain     string                      `json:"domain"`
 	Offered    bool                        `json:"offered" doc:"The website was moved here from a cPanel server, or mailboxes were. For another website the page only says that it can be done."`
 	SourceHost string                      `json:"source_host,omitempty" doc:"The old server, as far as it is known: where the mailboxes came from, or else the website."`
-	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: it was not finished, and the server cannot tell which password it has; problem says why, and again that it may be brought again. making: the server is at it. copy: how far its old mail is, absent when that was never copied; up_to is the moment up to which the old server's mail is here. copy_until: when this server's key for adding old mail to it ends. finish: done when its move is finished, begun when that was asked for and is not over; no old mail is copied into it any more."`
+	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: it was not finished, and the server cannot tell which password it has; problem says why, and again that it may be brought again. making: the server is at it. copy: how far its old mail is, absent when that was never copied; up_to is the moment up to which the old server's mail is here. from_file: the mail that is here came from a backup file, whose newest message is of newest; what came to the old server later is not in it. last_from_file: the last copy, which may be on or have failed, is from one. copy_until: when this server's key for adding old mail to it ends. finish: done when its move is finished, begun when that was asked for and is not over; no old mail is copied into it any more."`
 	Copy       *WebsiteMailCopy            `json:"copy,omitempty" doc:"The copy of old mail that is on, absent when none is."`
 }
 
 type WebsiteEmailLookBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
-	Migration        string `json:"migration" doc:"The open connection to the old cPanel server, over SSH as root or with its WHM login, its SSH fingerprint confirmed."`
+	Migration        string `json:"migration" doc:"The open connection to the old cPanel server, over SSH as root or with its WHM login, its SSH fingerprint confirmed; or the one that an uploaded backup file made (move/file)."`
 }
 
 type WebsiteEmailBringBody struct {
@@ -75,7 +75,7 @@ const (
 	emailMoveEnded     = "ended"      // connect again
 	emailMoveSignedOut = "signed_out" // sign in to WHM again; a copy goes on
 	emailMoveChanged   = "changed"    // look again
-	emailMoveStopped   = "stopped"    // read what is here, then bring the rest
+	emailMoveStopped   = "stopped"    // it may be done: read what is here, then go on
 
 	emailMoveReload = "Reload the page, then try again."
 	emailMoveAgain  = "Press Look again to see the mailboxes as they are now."
@@ -141,7 +141,7 @@ func emailMoveError(err error, domain string, bring bool) error {
 	}
 	switch {
 	case errors.Is(err, hostaccounts.ErrMailMoveEnded):
-		return emailMoveProblem(http.StatusConflict, emailMoveEnded, "The connection to the old server has ended (it lasts 24 hours).", "Connect again. The mailboxes that are here stay.", nil)
+		return emailMoveProblem(http.StatusConflict, emailMoveEnded, "The connection to the old server has ended, or what this server had unpacked of the backup file is deleted. Both last 24 hours at most.", "Connect again. The mailboxes that are here stay.", nil)
 	case errors.Is(err, hostaccounts.ErrMailMoveChanged):
 		return emailMoveProblem(http.StatusConflict, emailMoveChanged, box+" is gone from the old server, or its old password cannot come along.", emailMoveAgain, err)
 	case errors.Is(err, hostaccounts.ErrMailMoveNotStarted):
@@ -174,7 +174,7 @@ func emailMoveError(err error, domain string, bring bool) error {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return emailMoveProblem(http.StatusConflict, "", "The website changed after the page loaded it, or the server was busy with another change.", emailMoveReload, err)
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The server refused the request as it was sent. Mailboxes come over a confirmed connection to a cPanel server only.", "Reload the page and connect again.", err)
+		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The server refused the request as it was sent. Mailboxes come over a confirmed connection to a cPanel server, or from a backup file that was uploaded for this website.", "Reload the page and connect again.", err)
 	case bring:
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The server did not confirm the change, so the panel cannot tell which mailboxes were made.", "Look at the list of mailboxes, then bring the ones that are missing.", err)
 	}
@@ -213,7 +213,7 @@ func fromWHM(answers *hostaccounts.CPanelAnswers, err error) error {
 
 // registerWebsiteEmailMove takes emailSite, which finds a website at its
 // revision (registerWebsiteEmail).
-func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.Context, id string, revision uint64, change bool) (hostaccounts.Account, emailService, error)) {
+func registerWebsiteEmailMove(mux *routeMux, a huma.API, o Options, emailSite func(ctx context.Context, id string, revision uint64, change bool) (hostaccounts.Account, emailService, error)) {
 	const route = emailRoute + "/move"
 	// find is the website and the broker's move operations. live: it must be
 	// active, since a suspended website's mailboxes take no sign-in.
@@ -280,7 +280,7 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 
 	type lookOutput struct{ Body hostaccounts.MailMoveLook }
 	huma.Register(a, operation("look-website-email-move", http.MethodPost, "/look", "List the old server's mailboxes and forwarders",
-		"Reads, over an open connection to the old cPanel server, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing, except that the mail of mailboxes which came from this server is copied from the account that has the domain there now. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. forwarding says of each forwarder of the domain and of its default address whether the same can be made here (status free), what stands in the way (status, why) and which parts the old server did not show (unread); it is missing when the account service is older than it. Make them with the routes for forwarders and the catch-all. 409 with code ended when the connection is over, and with code signed_out when it was made with the WHM login and the panel no longer has that, or WHM no longer takes it: what is here stays, and copies go on."),
+		"Reads, over an open connection to the old cPanel server or out of an uploaded backup file, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing, except that after a look at a server the mail of mailboxes which came from it, or from backup files alone, is copied from the account that has the domain there now. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. forwarding says of each forwarder of the domain and of its default address whether the same can be made here (status free), what stands in the way (status, why) and which parts the old server did not show (unread); it is missing when the account service is older than it. file is set for a backup file: the date of the newest message in it, and how many entries were left out: links that lead to no message of the same mailbox, special files, and files in folders that no mailbox can have. Make them with the routes for forwarders and the catch-all. 409 with code ended when the connection is over, and with code signed_out when it was made with the WHM login and the panel no longer has that, or WHM no longer takes it: what is here stays, and copies go on."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailLookBody]) (*lookOutput, error) {
 			account, service, err := find(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -315,6 +315,7 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 			}
 			return &output{shown(account, m)}, nil
 		})
+	registerWebsiteMailFile(mux, a, o, find)
 	registerWebsiteMailCopy(a, o, operation, find, shown, read)
 	registerWebsiteMailArrival(a, o, operation, emailSite)
 	registerWebsiteMailFinish(a, o, operation, find, shown)

@@ -10,7 +10,8 @@ import (
 )
 
 // Copying the old mail of a mailbox that a move made here (mailmove.go),
-// from the cPanel server its website came from. One request copies one
+// from the cPanel server its website came from, or from a backup file of it
+// (mailfile.go). One request copies one
 // mailbox, for at most MailCopyTime; the caller asks again while the answer
 // says that it paused. One copy runs at a time on the whole server.
 //
@@ -79,7 +80,10 @@ type MailCopy struct {
 	Problem string `json:"problem,omitempty"` // with CopyStopped alone
 	// Found is how many messages the old server listed last, Copied how many
 	// of them are here, NotCopied how many cannot be. The rest is still to
-	// come. All are 0 until the old server's first list was read.
+	// come. All are 0 until the old server's first list was read. The list of a
+	// backup file proves nothing about a message that it lacks: one that an
+	// earlier source could not deliver stays in Found and NotCopied then, until
+	// it is here or a server is asked again.
 	Found     int `json:"found"`
 	Copied    int `json:"copied"`
 	NotCopied int `json:"not_copied"`
@@ -104,6 +108,17 @@ type MailCopy struct {
 	// listing can miss a message that moves just then, and the next has it.
 	// Later copies move it only when they are done.
 	UpTo *time.Time `json:"up_to,omitempty"`
+	// LastFromFile: the last copy, or the one that is on, is from a backup file
+	// (mailfile.go), which is then what "the old server" above means; it leaves
+	// UpTo as it was.
+	LastFromFile bool `json:"last_from_file,omitempty"`
+	// FromFile and Newest say the same of what is here: the last copy that was
+	// CopyDone was from a backup file, and that is the date of the newest
+	// message it has for this mailbox, absent when it has none. Mail that came
+	// later is not in the file, which stays true while a later copy over a
+	// connection is on or fails. Before one was CopyDone they are of the last.
+	FromFile bool       `json:"from_file,omitempty"`
+	Newest   *time.Time `json:"newest,omitempty"`
 	// StartedAt is when the first copy began, ChangedAt when anything above
 	// last changed.
 	StartedAt time.Time `json:"started_at"`
@@ -114,7 +129,8 @@ type MailCopy struct {
 func (c MailCopy) Left() int { return c.Found - c.Copied - c.NotCopied }
 
 // MailCopyInput copies the mailbox Name through the open migration
-// Migration, one to a cPanel server. The mailbox must be one the move finished.
+// Migration, one to a cPanel server or a backup file with this domain's mail.
+// The mailbox must be one the move finished.
 type MailCopyInput struct {
 	Migration        string `json:"migration"`
 	ExpectedRevision uint64 `json:"expected_revision"`
@@ -169,7 +185,7 @@ func (c MailCopy) valid() bool {
 	return slices.Contains([]string{CopyRunning, CopyPaused, CopyStopped, CopyDone}, c.State) &&
 		(c.State == CopyStopped) == (c.Problem != "") && (c.Problem == "" || slices.Contains(copyProblems, c.Problem)) &&
 		c.Found >= 0 && c.Found <= maxCopiedMessages && c.Copied >= 0 && c.NotCopied >= 0 && c.Left() >= 0 && (c.State != CopyDone || c.Left() == 0) &&
-		c.Doubled >= 0 && c.Added >= 0 && (c.UpTo == nil || !c.UpTo.IsZero()) && (!c.Later || c.State != CopyDone || c.UpTo != nil) && !c.StartedAt.IsZero() && !c.ChangedAt.Before(c.StartedAt)
+		c.Doubled >= 0 && c.Added >= 0 && (c.UpTo == nil || !c.UpTo.IsZero()) && (!c.Later || c.State != CopyDone || c.UpTo != nil || c.FromFile) && (c.Newest == nil || c.FromFile && !c.Newest.IsZero()) && !c.StartedAt.IsZero() && !c.ChangedAt.Before(c.StartedAt)
 }
 
 var copyReasonPattern = regexp.MustCompile(`^[a-z][a-z_]{0,39}$`)

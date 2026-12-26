@@ -97,6 +97,17 @@ func diskSpace(dir string) (avail, total, block uint64, err error) {
 	return st.Bavail * unit, st.Blocks * unit, unit, nil
 }
 
+// diskInodes is statfs again: how many files and folders the filesystem still
+// takes and how many it can hold. ext4 fixes that when it is made, XFS goes by
+// the space that is free, and others say 0.
+func diskInodes(dir string) (free, total uint64, err error) {
+	var st unix.Statfs_t
+	if unix.Statfs(dir, &st) != nil {
+		return 0, 0, ErrUnavailable
+	}
+	return st.Ffree, st.Files, nil
+}
+
 // room is how much may still be written to dir's filesystem before its
 // margin is reached.
 func (e *resticEngine) room(dir string) (uint64, uint64, error) {

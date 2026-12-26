@@ -59,11 +59,52 @@ test("the record is read strictly", async () => {
 
 test("a look is read strictly", () => {
   const got = look([box("info"), box("alt", { password: "new", suspended: true, format: "mdbox" })], { others: [{ domain: "shop2.test", mailboxes: 4 }], account_bytes: 9 });
-  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", problem: "", suspended: false, format: "" });
+  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", problem: "", suspended: false, format: "", missing: 0 });
   assert.deepEqual(look([box("info", { status: "unfinished", password: "new", problem: "hash_refused" })]).mailboxes[0].problem, "hash_refused");
   assert.deepEqual([got.mailboxes[1].suspended, got.mailboxes[1].format, got.others, got.account_bytes], [true, "mdbox", [{ domain: "shop2.test", mailboxes: 4 }], 9]);
-  for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" }), box("info", { problem: "cut off" })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
+  for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" }), box("info", { problem: "cut off" }), box("info", { missing: -1 })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
   assert.equal(m.parseMailMoveLook(answer([], { passwords_unread: "no" })), undefined);
+});
+
+test("a look into a backup file says up to when its mail goes, and what was left out", () => {
+  const newest = "2026-12-20T08:00:00Z", of = (file, change = {}) => m.parseMailMoveLook(answer([box("info")], { source_host: "", file, ...change }));
+  assert.deepEqual(of({ newest, left_out: 2 }).file, { newest, left_out: 2 });
+  assert.deepEqual(of({}).file, { newest: "", left_out: 0 });
+  assert.ok(!("file" in look([box("info")])), "a look at the old server");
+  for (const wrong of [{ newest: 5 }, { left_out: -1 }]) assert.equal(of(wrong), undefined, JSON.stringify(wrong));
+  const said = (newest, ...boxes) => m.fileWords({ newest }, of({ newest }, { mailboxes: boxes }).mailboxes), empty = box("sales", { used_bytes: 0 });
+  assert.match(said(newest, box("info"), empty), /^The newest message in it is from .*2026.*\. Mail that came to the old server after the backup was made is not in it\.$/);
+  assert.equal(said("", empty), "It has no mail of this domain.");
+  assert.equal(said(""), "It has no mail of this domain.");
+  // Mail that nobody can date here is mail all the same.
+  const undated = "It has mail of this domain, but no date that says up to when. Mail that came to the old server after the backup was made is not in it.";
+  for (const mail of [box("info", { used_bytes: 4000, format: "mdbox" }), box("info", { used_bytes: 0, format: "mdbox" }), box("info"), box("info", { used_bytes: 0, missing: 1 })]) assert.equal(said("", empty, mail), undated, JSON.stringify(mail));
+  assert.match(said(newest, box("info"), box("alt", { format: "mdbox" })), /^The newest message that Sifruno can read in it is from .*2026/);
+  assert.equal(m.leftOutWords(0), "");
+  // All that the server counts there (cpmove's Mail.LeftOut), and not links alone.
+  const why = "That happens to links that are no messages of their own, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.";
+  assert.equal(m.leftOutWords(1), `1 entry among its mail was left out. ${why}`);
+  assert.equal(m.leftOutWords(1200), `1,200 entries among its mail were left out. ${why}`);
+  // Nothing on an old server was taken away, so no word of it.
+  assert.equal(m.disconnectedWords({ removed_from_source: true, detail: "What was unpacked was deleted." }, true), "Disconnected. What was unpacked was deleted.");
+});
+
+test("an upload without its good end claims only what the page can know", () => {
+  const problem = (change = {}) => ({ what: "x", why: "The server's words.", next: "Do this.", technical: "t", status: 422, code: "", ...change }), says = (p, all) => { const { what, why, next } = m.uploadProblem(p, all); return `${what} ${why} ${next}`; };
+  const cannotTell = /^This page cannot tell whether the server took the backup file\. /, kept = /What the server unpacked all the same is deleted after 24 hours\.$/;
+  // A refusal is one, whenever it came. A line that broke on the way too.
+  for (const [p, all] of [[problem(), true], [problem(), false], [problem({ status: 503 }), true], [problem({ status: 0 }), false], [problem({ status: 504 }), false]]) assert.equal(says(p, all), "The backup file was not taken. The server's words. Do this.");
+  for (const status of [0, 502, 504]) assert.ok(cannotTell.test(says(problem({ status }), true)) && kept.test(says(problem({ status }), true)) && !says(problem({ status }), true).includes("The server's words."), String(status));
+  // The panel's own word that it does not know.
+  for (const all of [true, false]) assert.equal(says(problem({ status: 503, code: "stopped" }), all), "This page cannot tell whether the server took the backup file. The server's words. Do this.");
+  assert.equal(m.uploadStopped(false), "The upload was stopped. Nothing of the file was kept.");
+  assert.ok(!/[Nn]othing/.test(m.uploadStopped(true)) && kept.test(m.uploadStopped(true)));
+  // Once all is sent there is no Stop that could come too late.
+  const card = read("../email/MailMoveCard.tsx"), state = read("../email/mail-move-state.ts");
+  assert.match(card, /\{!sent \? buttons : sent\.sent < sent\.total && <Button [^>]*onClick=\{move\.stopUpload\}/);
+  assert.match(state, /\(sent, total\) => \{ all = sent >= total; /);
+  assert.match(state, /if \(!controller\.signal\.aborted\) throw error;\n {10}if \(mounted\.current\) setNotice\(uploadStopped\(all\)\);/);
+  assert.match(state, /\(problem\) => uploadProblem\(problem, all\)\);/);
 });
 
 test("what comes along with its old password starts ticked, and choices stay after another look", () => {
@@ -186,7 +227,7 @@ test("without the WHM login the card asks for it again, and mail goes on over th
   assert.equal(m.lookFirst("whm", { looked: true, signedOut: false }), "look");
   assert.equal(m.lookFirst("whm", { looked: true, signedOut: true }), "sign_in");
   assert.equal(m.lookFirst("whm", { looked: false, signedOut: false }), undefined, "neither is on the page");
-  for (const via of ["", undefined]) assert.equal(m.lookFirst(via, { looked: true, signedOut: false }), undefined);
+  for (const via of ["", "mail_file", undefined]) assert.equal(m.lookFirst(via, { looked: true, signedOut: false }), undefined);
 });
 
 test("with the WHM login one key is confirmed with one button; over SSH a person picks the one the old server prints", () => {
@@ -198,7 +239,7 @@ test("with the WHM login one key is confirmed with one button; over SSH a person
   assert.equal(m.keyToConfirm(source({ host_keys: [] })), "");
 });
 
-test("the card offers both ways to connect as the page that moves a website does, and keeps no login", () => {
+test("the card offers the ways to connect as the page that moves a website does, and keeps no login", () => {
   const card = read("../email/MailMoveCard.tsx"), page = read("../MoveWebsite.tsx"), state = read("../email/mail-move-state.ts");
   for (const words of ["No WHM login? Use SSH", "Use the WHM login instead"]) for (const file of [card, page]) assert.ok(file.includes(words), words);
   for (const part of ["WHMLoginForm", "ConfirmHostKey", "AddKeyLine", "SSHAddressFields"]) for (const file of [card, page]) assert.ok(file.includes(`<${part} `), part);
@@ -224,6 +265,10 @@ test("signing in again gives the open connection its login, and makes and closes
   assert.match(form, /<WHMLoginForm form=\{whm\} server=\{source\.host\}[^\n]*move\.signIn\(login, whm\.secret, whm\.empty\)[^\n]*>\{disconnect\}<\/WHMLoginForm>/);
   assert.doesNotMatch(form, /connectForm|switchWay|move\.connect/);
   assert.match(state, /if \(opened\.via === "server"\) \{ leave\(\); return; \}/, "that is no cPanel server");
+  // What an upload brought is looked through at once.
+  assert.match(state, /void lookThrough\(received\.id\);/);
+  // The guard of an upload would ask before the connection goes into the address.
+  assert.match(state, /if \(!received \|\| upload\) return;\n[\s\S]{0,60}take\(received\);/);
 });
 
 test("the look and bringing wait longer than the server does, which asks WHM first", () => {
@@ -278,6 +323,10 @@ test("every address says why it stays, or what to know before it comes", () => {
   assert.deepEqual(m.boxNotes(one({ status: "unfinished", password: "new", problem: "interrupted" }), 1024, false), ["It is here, but was not finished. Set a new password, then bring it again."]);
   assert.deepEqual(m.boxNotes(one({ status: "unfinished", password: "new", problem: "hash_refused" }), 1024, false), ["It is here, but the mail server did not take its old password. Set a new one, then bring it again."]);
   assert.match(m.boxNotes(one({}), 99, false)[0], /holds more on the old server/);
+  // Messages that a backup file only names: what happened, why, and what brings them.
+  const why = "in a part of the file that Sifruno does not read, such as another domain's mail. A copy from the old server over SSH or with the WHM login brings";
+  assert.deepEqual(m.boxNotes(one({ missing: 1 }), 1024, false), [`The backup file only names 1 of its messages: the text of it is ${why} it.`]);
+  assert.deepEqual(m.boxNotes(one({ missing: 1200 }), 1024, false), [`The backup file only names 1,200 of its messages: their text is ${why} them.`]);
   assert.equal(m.othersWords({ domain: "shop2.test", mailboxes: 4 }), "4 addresses of shop2.test stay on the old server. To bring them, first add shop2.test as a website here, then open its Email page.");
   assert.match(m.othersWords({ domain: "shop2.test", mailboxes: 1 }), /^1 address of shop2\.test stays .* bring it,/);
   const forms = look([box("a", { format: "mdbox" }), box("b", { format: "both" }), box("c", { format: "mdbox", status: "mailbox" })]);

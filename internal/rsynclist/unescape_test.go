@@ -29,3 +29,39 @@ func TestUnescapeUndoesRsyncsEscapesAndNothingElse(t *testing.T) {
 		}
 	}
 }
+
+func TestEscapeWritesWhatUnescapeReads(t *testing.T) {
+	for name, listed := range map[string]string{
+		"cur/1.a:2,S":         "cur/1.a:2,S",
+		"cur/3.nl\nx":         `cur/3.nl\#012x`,
+		`cur/4.b\#012c`:       `cur/4.b\#134#012c`,
+		"new/5.\xe9\x7f \x1f": "new/5.\xe9\\#177 \\#037",
+		"cur/6.tab\tx":        "cur/6.tab\tx",
+		`a\#`:                 `a\#`,
+		`a\#12x`:              `a\#12x`,
+		`a\\#123`:             `a\\#134#123`,
+		`a\#400`:              `a\#134#400`,
+	} {
+		if got := Escape(name); got != listed {
+			t.Errorf("Escape(%q) = %q; want %q", name, got, listed)
+		}
+		if back, ok := Unescape(Escape(name)); !ok || back != name {
+			t.Errorf("%q came back as %q, %v", name, back, ok)
+		}
+	}
+}
+
+func FuzzEscape(f *testing.F) {
+	f.Add("cur/1.a\n\\#012")
+	f.Fuzz(func(t *testing.T, name string) {
+		listed := Escape(name)
+		for _, c := range []byte(listed) {
+			if c < 0x20 && c != '\t' {
+				t.Fatalf("%q holds a control byte", listed)
+			}
+		}
+		if back, ok := Unescape(listed); !ok || back != name {
+			t.Fatalf("%q came back as %q, %v", name, back, ok)
+		}
+	})
+}

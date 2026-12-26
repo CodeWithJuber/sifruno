@@ -374,7 +374,7 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	case source.Via != hostaccounts.ViaServer && in.Database != nil:
 		return Job{}, refuse(ErrInvalid, "A database is typed in only for a website on another Linux server; a cPanel account's databases are read from the account.")
 	case source.Via == hostaccounts.ViaWHM && !o.WHM.Has(in.Source):
-		return Job{}, refuse(ErrConflict, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Press Stop and remove the key, then connect with the WHM login again.")
+		return Job{}, refuse(ErrConflict, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Sign in to WHM again, then start the move.")
 	case source.Via == hostaccounts.ViaServer && !validDomain(in.Site):
 		return Job{}, refuse(ErrInvalid, "site must be the domain of the website on the old server, as its web server names it.")
 	case source.Via != hostaccounts.ViaServer && in.Site != "":
@@ -570,6 +570,7 @@ var migrationCases = map[string]migrationCase{
 	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).
 	"mail_domain": {why: "The mailboxes could not be listed.", next: "Press Disconnect, then connect to the server that has this domain. If the domain was removed there, its mailboxes are gone too.", detail: true, whole: true},
 	"mail_list":   {why: "The mailboxes could not be listed.", next: "Fix what the message names on the old server. A suspended account has to be unsuspended there first", detail: true},
+	"mail_file":   {why: "The mailboxes could not be read from this backup file.", next: "Nothing was changed here, and nothing of the file was kept. Choose the right file, then press Upload.", detail: true, whole: true},
 	"no_answer":   {why: "The old server did not answer in time.", next: "Check that it is running, that it is not overloaded, and that this server can still reach it"},
 	// The WHM login's own failures (internal/whmsource).
 	"whm_unreachable": {why: "Sifruno could not reach WHM on the old server: nothing answered at that address and port, or the connection was cut.", next: "Check the WHM address (WHM listens on port 2087), that the old server is running, and that its firewall accepts connections from this server", detail: true},

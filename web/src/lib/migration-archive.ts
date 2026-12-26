@@ -41,13 +41,16 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
   return { id: s.id, expires_at: s.expires_at, ...(php ? { php_plan: php } : {}), archive: { user: a.user, domain: a.domain, databases: a.databases as string[], bytes: a.bytes, home_bytes: a.home_bytes, php_source: (a.php_source as string | undefined) ?? "", www: a.www === true, not_carried: items } };
 }
 
+// What to do with a file that is too large, by what it is uploaded for.
+export const archiveElsewhere = { website: "Move the website from its server instead.", mail: "Connect to the old server instead." } as const;
+
 // checkArchiveFile says why a chosen file cannot be a cPanel backup file
 // this server takes, or undefined.
-export function checkArchiveFile(file: { name: string; size: number } | undefined): string | undefined {
+export function checkArchiveFile(file: { name: string; size: number } | undefined, instead: string = archiveElsewhere.website): string | undefined {
   if (!file) return "Choose the backup file first.";
   if (!/\.(tar\.gz|tgz|tar)$/i.test(file.name)) return "This is not a cPanel backup file. Choose the file cPanel's Backup page downloaded; its name ends in .tar.gz.";
   if (file.size <= 0) return "This file is empty.";
-  if (file.size > maxArchiveBytes) return "This file is larger than 32 GiB, the most one move takes. Move the website from its server instead.";
+  if (file.size > maxArchiveBytes) return `This file is larger than 32 GiB, the most one move takes. ${instead}`;
   return undefined;
 }
 

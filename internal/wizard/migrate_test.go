@@ -908,7 +908,7 @@ func TestWHMMoveNeedsTheLoginInMemory(t *testing.T) {
 	logins.Forget(sourceID)
 	_, err := f.runner.StartMigration(context.Background(), MigrationInput{Source: sourceID, Username: "shopone"}, "test operator")
 	var refusal *Refusal
-	if !errors.As(err, &refusal) || !errors.Is(err, ErrConflict) || !strings.Contains(refusal.Detail, "connect with the WHM login again") {
+	if !errors.As(err, &refusal) || !errors.Is(err, ErrConflict) || !strings.Contains(refusal.Detail, "Sign in to WHM again, then start the move.") {
 		t.Fatalf("%v", err)
 	}
 }

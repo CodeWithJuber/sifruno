@@ -119,13 +119,27 @@ type migrateEngine interface {
 	// extracting anything. For a backup file's migration, Preflight, Files
 	// and Database take their part from the file instead of the old server.
 	SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error)
+	// SaveMailFile makes the migration's folder in mailFileRoot and unpacks
+	// the mail of domain into it, out of the size bytes of a backup file in
+	// body, while they arrive (mailfile.go). ReadMailFile and MailFilePart
+	// read what lies beside the mail, a part that the backup had not as nil.
+	// ReadMailFile answers ErrMailMoveEnded when the folder is gone.
+	SaveMailFile(ctx context.Context, id, domain string, size int64, body io.Reader) (mailFile, error)
+	ReadMailFile(m migrationRecord) (mailFile, error)
+	MailFilePart(m migrationRecord, part string) ([]byte, error)
 	// ReadArchive reads the migration's backup file again, extracting
 	// nothing.
 	ReadArchive(ctx context.Context, m migrationRecord) (*cpmove.Archive, error)
-	// Forget removes the migration's folder: its private key goes.
+	// Forget removes the migration's folder: its private key goes, or what
+	// was unpacked of a backup file. The mail in that is deleted beside the
+	// caller, since it can take minutes; all else is gone when Forget returns.
 	Forget(id string) error
-	// Folders names the migration folders on disk.
+	// Folders names the migration folders on disk, without those that were
+	// forgotten.
 	Folders() ([]string, error)
+	// Clear goes on, beside the caller, with mail that was forgotten and is
+	// not deleted: the broker stopped in the middle, or the disk refused.
+	Clear()
 }
 
 // limitBuffer keeps a whole answer up to max bytes and fails the write past
@@ -292,7 +306,7 @@ const neverAddedDetail = "The old server's host key was never confirmed, and a m
 // forgotten. A line never added (neverAdded) is not recorded. Callers hold
 // migrateMu.
 func (s *store) expireMigration(ctx context.Context, m migrationRecord) error {
-	if m.Via == ViaArchive || neverAdded(m) {
+	if m.ofFile() || neverAdded(m) {
 		// No server holds a key: the file, or the key, goes with the folder.
 		return s.forgetMigration(m.ID)
 	}
@@ -353,7 +367,8 @@ func (s *store) forgetMigration(id string) error {
 }
 
 // sweepMigrations ends every expired migration (expireMigration), and
-// removes every folder no record names (a broker stopped between the two).
+// removes every folder no record names (a broker stopped between the two),
+// and the record of a backup file that is not there any more.
 // Callers hold migrateMu.
 func (s *store) sweepMigrations(ctx context.Context, now time.Time) error {
 	items, err := s.migrationRecords()
@@ -378,9 +393,18 @@ func (s *store) sweepMigrations(ctx context.Context, now time.Time) error {
 		}
 		known[m.ID] = true
 	}
+	s.migrate.Clear()
 	folders, err := s.migrate.Folders()
 	if err != nil {
 		return err
+	}
+	for _, m := range items {
+		// The broker's state can be put back to a day when this one was open
+		// (sifruno-rollback), and no copy of it has the file, or what was
+		// unpacked of it.
+		if (m.Via == ViaMailFile || m.Via == ViaArchive) && known[m.ID] && !slices.Contains(folders, m.ID) && s.dropMigration(m.ID) != nil {
+			failed = true
+		}
 	}
 	for _, id := range folders {
 		if !known[id] && s.migrate.Forget(id) != nil {
@@ -420,7 +444,8 @@ func (s *store) expireMigrations(ctx context.Context, interval time.Duration) {
 
 // migration reads one live migration; an expired one is not found (the
 // sweep ends it, removing its key line from the source first). pinned
-// requires the admin's confirmed host key.
+// requires the admin's confirmed host key, as every step that reads a website
+// does.
 func (s *store) migration(id string, pinned bool) (migrationRecord, error) {
 	m, err := s.anyMigration(id)
 	if err != nil {
@@ -428,6 +453,10 @@ func (s *store) migration(id string, pinned bool) (migrationRecord, error) {
 	}
 	if m.expired(time.Now().UTC()) {
 		return migrationRecord{}, ErrNotFound
+	}
+	if pinned && m.Via == ViaMailFile {
+		// It has a domain's mail and nothing of a website (mailMigration).
+		return migrationRecord{}, ErrInvalid
 	}
 	if pinned && m.Pinned == "" && m.Via != ViaArchive {
 		return migrationRecord{}, &MigrationError{Step: "host_key", Detail: "The old server's host key has not been confirmed yet."}
@@ -1346,11 +1375,15 @@ func (s *store) finishMigration(ctx context.Context, id string, in MigrationFini
 	if err != nil {
 		return MigrationFinishResult{}, err
 	}
-	if m.Via == ViaArchive {
+	if m.ofFile() {
 		if err = s.forgetMigration(id); err != nil {
 			return MigrationFinishResult{}, err
 		}
-		return MigrationFinishResult{RemovedFromSource: true, Detail: "The uploaded backup file was deleted from this server."}, nil
+		detail := "The uploaded backup file was deleted from this server."
+		if m.Via == ViaMailFile {
+			detail = mailFileEnded
+		}
+		return MigrationFinishResult{RemovedFromSource: true, Detail: detail}, nil
 	}
 	if neverAdded(m) {
 		if err = s.forgetMigration(id); err != nil {

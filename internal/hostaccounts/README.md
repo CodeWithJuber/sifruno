@@ -2186,8 +2186,9 @@ and in the end the keys that this takes go (Finishing, below). The panel offers 
 | --- | --- | --- |
 | `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends, until it is finished |
 | `POST /look` | `migration`, `expected_revision`, `cpanel` (WHM login only) | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have; `forwarding`, where the mail of the domain's other addresses goes there |
+| `POST /file` | one JSON line with `size` and `expected_revision`, then the backup file's bytes | a migration that is the domain's mail out of that file (From a backup file, below) |
 | `POST /mailboxes` | `migration`, `expected_revision`, `cpanel` and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
-| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, and `up_to` (types in `mailcopy.go`) |
+| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, `up_to`, and with a backup file `from_file`, `newest` and `last_from_file` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
 | `POST /finish` | `expected_revision`, `names` (1 to 100) | ends the move of these mailboxes: their copy keys go; as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
@@ -2219,7 +2220,8 @@ What is particular about it:
 - The password comes along as its hash, which is a credential. It is read
   again for each request and is in this process's memory alone, between the
   SSH connection and the request to Stalwart. No answer, error, journal row,
-  file or log has it (`TestNoPasswordHashLeavesTheMove` searches them).
+  file or log has it (`TestNoPasswordHashLeavesTheMove` searches them). The
+  one exception is a move from a backup file, below.
 - Stalwart 1.3.2 takes a text it does not know as a hash as the password
   itself: a mailbox that is locked on the old server (`!$6$...`) would open
   with that text. So only whole hashes of the forms it was seen to check are
@@ -2270,6 +2272,112 @@ What is particular about it:
 
 Deleting a mailbox, turning email off and deleting the account remove what is
 kept.
+
+#### From a backup file
+
+Who has no login to the old server any more, but a full cPanel backup of the
+account (`cpmove-USER.tar.gz`), moves the mailboxes from that (`mailfile.go`,
+`mailfile_linux.go`, `cpmove/mail.go`). `POST /file` takes it and makes a
+migration of the kind `mail_file`, which `/look`, `/mailboxes`, `/copy` and
+`/v1/migrations/{id}/finish` then take like one to a server. No other step of a
+migration does, it serves the domain it was made for alone, and the backup file
+of a website's move (`archive`) is none for these.
+
+The file is not kept. While it arrives, what belongs to the website's own domain
+is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
+0700, and the rest is read past:
+
+| Here | Out of the file |
+| --- | --- |
+| `mail/<mailbox>/` | the messages below `homedir/mail/<domain>/` |
+| `shadow` | `homedir/etc/<domain>/shadow`, the hashes of the passwords |
+| `forwards.json` | `va/<domain>` and `vad/<domain>`, its forwarders: names and addresses, and of a program only that there is one, since its command can hold a secret |
+| `mail.json` | what was found: the mailboxes, their sizes and forms |
+
+- **`shadow` is a credential that is kept**, unlike over SSH, because nobody can
+  ask the person for the file at each request. It is there until the migration
+  ends: with Finish or Disconnect, or by the sweep after 24 hours. It is in no
+  record, log, error or answer (`TestMailFileOnTheDisk` searches them).
+- The folder is beside the broker's state and not in it. An update and a rollback
+  copy the state whole and keep three copies (`sifruno-rollback`, `RB_STATE`), in
+  which the hashes and the mail would lie for months
+  (`TestMailFileIsInNoKeptCopy`). When a state is put back, what was unpacked is
+  not: the sweep removes a folder that no record names, and a record whose folder
+  is gone. Until then that migration has ended for every request (409
+  `mail_move_ended`).
+- The migration's id is in the answer to `POST /file` and nowhere else. When the
+  caller has gone before the record is made, what was unpacked is removed and
+  there is no record. One that goes in the moment after leaves a migration that
+  nobody knows, for the sweep.
+- cPanel documents which folders a backup file has, and says that this can
+  change at any time. What its documentation says and what is assumed stands in
+  `cpmove/mail.go` and `cpsource/backupfile.go`.
+- The file is not trusted. It is read with the guards of a website's backup
+  file (`cpmove/read.go`). Only regular files and folders are made, and second
+  names of messages (next point); other links, devices and pipes are left out
+  and counted (`left_out`), with what lies more than 16 folders deep or in a
+  folder that no mailbox can have. Every name is opened below a folder that is held
+  open, without following a link. A message over 50 MiB is an empty file of its
+  size, so that the report can name it. There may be 2,000,000 entries of the
+  domain's mail and as many others, and 5,000 mailboxes.
+- A message that somebody copied to another folder is one file with two names on
+  the old server (Dovecot's `maildir_copy_with_hardlinks`, on by default), and
+  one that two mailboxes got can be. `tar` stores the second as a hard link. It is
+  one more message here when it leads to one of the domain's mail that was
+  unpacked before it, in the same mailbox or in another. It gets a second name on
+  the disk too (`linkat`), so many links to one large message fill no
+  disk, and a file of its own where a file can have no more names. Nothing writes
+  to either name: a copy reads it and makes a file of its own for the program.
+  Both have one date, as on the old server. Its size counts each time and for each
+  mailbox, since the mail server keeps both.
+- A hard link in a message's place that leads elsewhere is a message without its
+  bytes: to the account's own mailbox, to another domain's mail, to a mailbox that
+  this server cannot have, all of which are read past, or to nothing. It counts
+  for the mailbox that it lies in: as `missing` in the look, and in a copy as
+  `not_copied`, with the reason `not_in_file` in the report. Here it is an empty
+  file with the mode 0400, which the listing for the copy marks. A copy over SSH
+  or with the WHM login brings it, since it is a file like any other there.
+- It may take what is free beyond what this server keeps free, less the largest
+  mailbox once more, since a copy needs that at the mail server. Each file and
+  each folder counts 4 KiB besides its size. A twentieth of the files and folders
+  that the filesystem can hold stays free too (inodes, on ext4 a fixed number),
+  and a mailbox may have 10,000 folders on the disk and the domain 1,000,000.
+- An upload that is cut off, a file that is damaged, not cPanel's, of an account
+  without the domain, or without mail for it leaves nothing. The answer is
+  `mail_file` (or `space`) with a sentence, after all of the upload was read.
+- When the migration ends, `shadow` and `forwards.json` are gone at the answer. The
+  mail can be half a million files, which take a minute and more to delete, and
+  every step of every migration would wait for that. So the folder is renamed to
+  `.forgotten-<id>`, which no request finds, and deleted beside the answer. What a
+  broker that stopped left of it, the sweep deletes, at the next start at the
+  latest. The next upload waits for it, since it needs the room.
+- A copy lists and fetches from these folders itself, in the form rsync has, and
+  a round's files are copies, since the program that reads them has no rights.
+  Nothing moves there, so the first listing of which all came is the last.
+  A message is known by its file name as over SSH, so one that came over a
+  connection is not added again from a file, nor the other way round.
+- Mail that came to the old server after the backup is not in it. `up_to`
+  therefore stays what the last copy over a connection made it, and `newest` is
+  the date of the newest message in the file, by the date of its file. One that
+  is still to come does not count.
+- `from_file` and `newest` say what the mail that is here came from, so they
+  change only when a copy is `done`, and in the first one: a later copy over a
+  connection that fails takes the sentence about mail after the backup away from
+  nobody. `last_from_file` is of the copy that is on, or was the last.
+- A file that does not have a message proves nothing about it. What an earlier
+  source could not deliver therefore stays in `not_copied` and in the report, and
+  in `found`, when the next copy is from a file: until the message is here, or a
+  file has it, whose list then says what becomes of it. The books of the copy
+  keep mailcopy's ID of each message in the report for that, and of each one that
+  was `unfetched`, and the program says which of them the file lacks. Of those
+  beyond the first 100 only the number is kept. A list of a server is all that
+  there is, and replaces everything. Books from before there were IDs are read as
+  they are; a message that they name stays until a server is asked again, unless
+  the file has one that looks the same and cannot be copied either.
+- An older broker refuses what it does not know: while such a migration is open,
+  every migration, and of a website whose mailboxes came from a file alone the
+  mailboxes' move. End these migrations before going back to one; email itself
+  goes on.
 
 #### Its forwarders and default address
 
@@ -2334,7 +2442,10 @@ account can be renamed on the old server, or moved to another home, and a record
 from before that has no home: the copy then stops with `old_mailbox`. The next
 look that gets through writes the two into the record, when it found mailboxes
 of the domain on a server of the record's `source_host`. Nothing else in the
-record changes with a look.
+record changes with a look. What came from backup files alone has no
+`source_host`: a look at any server with mailboxes of the domain writes the two
+there, and the record goes on without a server. A look into a backup file writes
+nothing.
 
 What a later copy brought is `added`: the messages that came since the copy was
 last `done`, over as many requests as that took. One that was only moved on the
@@ -2745,16 +2856,20 @@ Known gaps, found in review and not fixed in v1:
 (`cpmove-USER.tar.gz`, `USER.tar.gz`, `backup-…_USER.tar.gz`): one framing
 line with its exact `size` (at most 32 GiB) and the reason, then the bytes
 (`decodeFramed`, as a file upload). The broker writes it as
-`<state>/migrate/<id>/archive`, root 0600, in a folder of its own (root
-0700), after a room check, and reads it with `cpmove.Read`
-(docs/migration-design.md): one TAR stream, every size, count and path
+`/var/lib/sifruno-mailfile/<id>/archive`, root 0600, in a folder of its own
+(root 0700), after a room check. That is beside the state, which an update and a
+rollback copy whole; a file that an older broker put in
+`<state>/migrate/<id>/` serves there until its migration ends. The broker reads
+it with `cpmove.Read` (docs/migration-design.md): one TAR stream, every size, count and path
 bounded (100,000 files and folders, and two million more of mail, logs and
 the other parts that do not move, one per message in a mailbox), names
 outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason, setuid,
 setgid and sticky bits dropped. The record has `via: "archive"`, no host,
 port or keys, and what the file holds (account, domain, databases, the
 old home's path, what does not move); it lives 24 hours like any
-migration, and finishing or expiring it deletes the folder. The upload runs
+migration, and finishing or expiring it deletes the file before the answer. The
+record goes too when the file is not there: a state that was put back can name
+one, and no copy of the state has it. The upload runs
 outside `migrateMu`; its id is reserved meanwhile so the sweep does not
 take its folder for a stray one.
 

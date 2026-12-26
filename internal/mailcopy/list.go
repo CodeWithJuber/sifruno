@@ -17,12 +17,20 @@ const maxListedLine = 48 << 10
 
 // listing is one line of the listing.
 type listing struct {
-	kind   byte // '-' a file, 'd' a folder; links, pipes, sockets and devices are left out
+	kind   byte // '-' a file, 'd' a folder, 'h' a missing one; links, pipes, sockets and devices are left out
 	size   int64
 	time   int64 // Unix time
 	path   string
 	offset int64 // where the line ends in the listing, so never 0
 }
+
+// listedMissing is a message that a backup file names without its bytes
+// (WriteListed). rsync has no such line; for tar it is the letter of a hard
+// link, which is what the message is there.
+const listedMissing = 'h'
+
+// file says whether l stands for a file, also for one that is only named.
+func (l listing) file() bool { return l.kind == '-' || l.kind == listedMissing }
 
 // place is where a file comes in the order of the rounds, oldest first. It
 // is after the zero Place, also with a time before 1970.
@@ -53,7 +61,7 @@ func readList(r io.Reader, size int64, each func(listing) error) error {
 		}
 		offset += int64(len(line))
 		l.offset = offset
-		if l.kind == '-' || l.kind == 'd' {
+		if l.file() || l.kind == 'd' {
 			if err := each(l); err != nil {
 				return err
 			}
@@ -70,7 +78,7 @@ func readList(r io.Reader, size int64, each func(listing) error) error {
 // parseListed reads one line as rsync 3 prints it (list_file_entry): type
 // and permissions, the size with commas, the time, the name.
 func parseListed(line string) (l listing, ok bool) {
-	if len(line) < 11 || line[10] != ' ' || strings.IndexByte("-dlpscbD", line[0]) < 0 {
+	if len(line) < 11 || line[10] != ' ' || strings.IndexByte("-dlpscbDh", line[0]) < 0 {
 		return l, false
 	}
 	l.kind = line[0]
@@ -78,7 +86,7 @@ func parseListed(line string) (l listing, ok bool) {
 	if !ok {
 		return l, false
 	}
-	if l.kind != '-' && l.kind != 'd' {
+	if !l.file() && l.kind != 'd' {
 		return l, true // a device shows two numbers here; none of these is copied
 	}
 	var err error

@@ -124,6 +124,7 @@ type broker struct {
 	killIn  func()
 	log     []string
 	refused []NotCopied
+	earlier []string // what an earlier source could not deliver
 	notes   []FolderNote
 	rounds  int
 	fetched func(files string) // between the fetch and the add
@@ -241,7 +242,7 @@ func (b *broker) choose(after Place) (Chosen, error) {
 	b.Helper()
 	in, out, ended := b.program()
 	var round bytes.Buffer
-	c, err := Choose(in, io.TeeReader(out, &b.words), ChooseRun{ListBytes: int64(len(b.read(ListFile))), KeptBytes: int64(len(b.read(KeptFile))), After: after}, &round, b.NotCopied)
+	c, err := Choose(in, io.TeeReader(out, &b.words), ChooseRun{ListBytes: int64(len(b.read(ListFile))), KeptBytes: int64(len(b.read(KeptFile))), After: after, Earlier: b.earlier}, &round, b.NotCopied)
 	b.wait(out, ended)
 	b.write(RoundFile, round.Bytes())
 	return c, err
@@ -318,6 +319,7 @@ func (b *broker) copy(o *oldBox) (Added, error) {
 		sum.Moved += a.Moved
 		sum.Same += a.Same
 		sum.Missing += a.Missing
+		sum.Missed = append(sum.Missed, a.Missed...)
 		sum.Doubtful += a.Doubtful
 		sum.Junk = sum.Junk || a.Junk
 		sum.Unanswered = a.Unanswered

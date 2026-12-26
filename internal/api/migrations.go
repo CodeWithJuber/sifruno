@@ -84,14 +84,15 @@ type MigrationSource struct {
 	InstallCommand string                          `json:"install_command" doc:"Run as root on the old server to add the key line."`
 	HostKeys       []hostaccounts.MigrationHostKey `json:"host_keys"`
 	Pinned         string                          `json:"pinned_fingerprint" doc:"The confirmed fingerprint; empty until the admin confirms one."`
-	Via            string                          `json:"via" doc:"whm when connected with the old server's WHM login, archive for an uploaded cPanel backup file, server for another Linux server (Apache or nginx), empty for the cPanel SSH path."`
+	Via            string                          `json:"via" doc:"whm when connected with the old server's WHM login, archive for an uploaded cPanel backup file, server for another Linux server (Apache or nginx), mail_file for the mail out of a backup file (a website's Email page; no website can be moved from it), empty for the cPanel SSH path."`
 	Archive        *hostaccounts.MigrationArchive  `json:"archive,omitempty" doc:"For an uploaded backup file: the account, domain and databases it holds, and what will not move."`
 	PHP            *MigrationPHP                   `json:"php,omitempty" doc:"For an uploaded backup file: the PHP version the copy runs, and whether it is installed here."`
+	MailFile       *hostaccounts.MigrationMailFile `json:"mail_file,omitempty" doc:"For the mail out of a backup file: the account and domain, and the date of the newest message."`
 	ExpiresAt      time.Time                       `json:"expires_at"`
 }
 
 func migrationSource(m hostaccounts.Migration) MigrationSource {
-	out := MigrationSource{ID: m.ID, Host: m.Host, Port: m.Port, KeyLine: m.PublicKey, InstallCommand: m.InstallCommand, HostKeys: m.HostKeys, Pinned: m.Pinned, Via: m.Via, Archive: m.Archive, ExpiresAt: m.ExpiresAt}
+	out := MigrationSource{ID: m.ID, Host: m.Host, Port: m.Port, KeyLine: m.PublicKey, InstallCommand: m.InstallCommand, HostKeys: m.HostKeys, Pinned: m.Pinned, Via: m.Via, Archive: m.Archive, MailFile: m.MailFile, ExpiresAt: m.ExpiresAt}
 	if m.Archive != nil {
 		php := migrationPHP(cpsource.PHPVersion(m.Archive.PHPSource))
 		out.PHP = &php
@@ -275,7 +276,7 @@ type migrationProblem struct {
 	huma.ErrorModel
 	Next      string `json:"next"`
 	Technical string `json:"technical,omitempty"`
-	Code      string `json:"code,omitempty" doc:"Names a refusal the page acts on (website_email_move.go)."`
+	Code      string `json:"code,omitempty" doc:"Names a refusal the page acts on (website_email_move.go), such as signed_out: sign in to WHM again."`
 }
 
 func newMigrationProblem(status int, why, next, technical string) *migrationProblem {
@@ -297,9 +298,31 @@ func migrationBrokerError(err error) error {
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return newMigrationProblem(http.StatusUnprocessableEntity, "The old server's address must be a host name or IPv4 address and its SSH port 1 to 65535.", "Correct the address or the port, then press Connect again.", "")
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then press Try again.", "")
+		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then press Try again. One whose page is gone ends by itself after 24 hours.", "")
 	}
 	return newMigrationProblem(http.StatusServiceUnavailable, "The account service, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then press Try again.", "")
+}
+
+// migrationAccountsError is migrationBrokerError for the list of hosting
+// accounts. Without the WHM login, or with one that WHM takes no more, the
+// connection and its key are as good as before: the code tells the page to ask
+// for the login alone (signInWHM).
+func migrationAccountsError(err error) error {
+	var failed *hostaccounts.MigrationError
+	if !errors.As(err, &failed) {
+		return migrationBrokerError(err)
+	}
+	e := wizard.ExplainMigration(failed, "sign in to WHM again")
+	switch failed.Step {
+	case "whm_session":
+		e.Next = "Sign in to WHM again."
+	case "whm_login", "whm_tls":
+	default:
+		return migrationBrokerError(err)
+	}
+	p := newMigrationProblem(http.StatusUnprocessableEntity, e.Why, e.Next, e.Technical)
+	p.Code = emailMoveSignedOut
+	return p
 }
 
 func registerMigrations(a huma.API, o Options) {
@@ -391,7 +414,7 @@ func registerMigrations(a huma.API, o Options) {
 			items, err = b.MigrationAccounts(ctx, in.ID)
 		}
 		if err != nil {
-			return nil, migrationBrokerError(err)
+			return nil, migrationAccountsError(err)
 		}
 		out := &migrationAccountsOutput{}
 		out.Body.Accounts = migrationAccounts(items)

@@ -267,6 +267,33 @@ export function stoppedMessage(result: { removed_from_source: boolean; detail: s
     : `Stopped. This server deleted the move's key. ${result.detail}`.trim();
 }
 
+// ---- Signing in to WHM again ------------------------------------------------
+
+// What the server answered, of an error that carries it (WordPressApiError).
+const answered = (error: unknown) => {
+  const e = (typeof error === "object" && error !== null ? error : {}) as { status?: unknown; detail?: unknown; problem?: { code?: unknown } };
+  return { status: e.status, detail: typeof e.detail === "string" ? e.detail : "", code: e.problem?.code };
+};
+
+// The connection to the old server is as good as before, but the panel has
+// no WHM login for it, or one that WHM takes no more: signing in again is
+// enough. The list of hosting accounts says it with a code, a refused start
+// in its text alone (startRefusal in move-queue.ts reads the same words).
+export function needsWHMLogin(error: unknown): boolean {
+  const { status, detail, code } = answered(error);
+  return code === "signed_out" || status === 409 && detail.startsWith("This panel no longer holds the WHM login for that connection");
+}
+
+// A refused start has its next step at the end of its text; the general one
+// that comes with it names a button the sign-in step does not have.
+export function signInProblem<T extends { why: string; next: string }>(problem: T): T {
+  const next = "Sign in to WHM again, then start the move.";
+  return problem.why.endsWith(` ${next}`) ? { ...problem, why: problem.why.slice(0, -next.length - 1), next } : problem;
+}
+
+// The server knows the connection no more (it lasts 24 hours).
+export const connectionOver = (error: unknown): boolean => answered(error).status === 404;
+
 // ---- A problem says its heading once ----------------------------------------
 
 // The server words a failed step twice: its title ("The website on the old

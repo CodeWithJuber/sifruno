@@ -339,6 +339,21 @@
   own key for root. The new route is
   `POST /api/v1/websites/migrations/sources/{id}/login`, for admins only.
   (Needs human review: root broker, credentials.)
+- A cPanel backup file brings a moved website's mailboxes, their passwords, the
+  forwarders and the old mail too (#158), for when nobody can sign in to the
+  old server any more. The Email page uploads it, up to 32 GiB. The broker
+  unpacks only what belongs to the website's own domain while the file
+  arrives, into `/var/lib/sifruno-mailfile`, for root alone, and deletes that
+  with Disconnect, with Finish or after 24 hours. Updates, rollbacks and server
+  backups do not copy it. The page says from when the newest message is, since
+  later mail is not in the file; a newer file adds what is not here yet. A
+  message that lies in two folders, or in two mailboxes of the domain, comes in
+  both. One of which the file has only a link into another domain's mail is
+  counted and named as not copied. The new route is
+  `POST /api/v1/websites/sites/{id}/email/move/file`, for admins only. Before
+  going back to an older release press Disconnect, and wait until
+  `/var/lib/sifruno-mailfile` is empty: its broker refuses every move while a
+  backup file is connected. (Needs human review: root broker, credentials.)
 
 ### Changed
 
@@ -371,6 +386,24 @@
 
 ### Fixed
 
+- A backup file that is uploaded to move a website is no longer in the copies
+  that an update and a rollback keep. It lay in the broker's state for up to 24
+  hours, and those copies take the state whole: up to 32 GiB, with the
+  website's databases, stayed until three newer copies had come. It now lies
+  in `/var/lib/sifruno-mailfile`, for root alone, and is deleted as before. A
+  move that is open during the update goes on. A copy made before this can
+  still hold such a file: as root, look with
+  `ls -l /var/lib/sifruno-rollback/*/sifruno-broker/migrate/*/archive`. (Needs
+  human review: root broker.)
+- "Move a website here" asks for the WHM login again after a panel restart.
+  The panel keeps that login in memory only, so a restart loses it. The page
+  then said "Press Stop and remove the key" on a form without that button.
+  It now has a step to sign in to WHM again for the connection that is open,
+  and goes on to the list of accounts: nothing is made or closed on the old
+  server. The same step comes when WHM refuses the login it took before, and
+  when a move cannot start for want of it. The server names it with the code
+  `signed_out` in the answer to `GET .../sources/{id}/accounts`. (Needs human
+  review: credentials.)
 - A website moves from a cPanel backup file whose account holds many
   messages. Mail does not move, but each message counted as one of the
   100,000 files a website may have, so a backup with that many was refused

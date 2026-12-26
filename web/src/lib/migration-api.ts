@@ -1,4 +1,4 @@
-import { checkArchiveFile, parseArchiveSource } from "./migration-archive";
+import { archiveElsewhere, checkArchiveFile, parseArchiveSource } from "./migration-archive";
 import type { ArchiveSource } from "./migration-archive";
 import { parseMovePhp } from "./migration-php";
 import type { MovePhp, PhpChoice } from "./migration-php";
@@ -25,10 +25,16 @@ export interface MigrationSource {
   host_keys: HostKey[];
   pinned_fingerprint: string;
   // "whm" when connected with the WHM login, "server" for another Linux
-  // server, "" for the cPanel SSH path.
-  via: "whm" | "server" | "";
+  // server, "mail_file" for the mail out of a backup file (uploadMailFile),
+  // which has no host and no key, "" for the cPanel SSH path.
+  via: "whm" | "server" | "mail_file" | "";
+  mail_file?: MailFile;
   expires_at: string;
 }
+// What a backup file had for the website's domain. newest: the date of the
+// newest message in it, "" when it has none. left_out: how many entries among
+// its mail were not taken (leftOutWords in mail-move.ts).
+export interface MailFile { user: string; newest: string; left_out: number }
 // WHM's certificate as the server read it, for the admin to confirm when
 // this server does not trust it.
 export interface WHMCertificate { fingerprint: string; trusted: boolean; subject: string; issuer: string; not_after: string }
@@ -74,10 +80,17 @@ export function parseSource(v: unknown): MigrationSource | undefined {
   const s = object(v) ? v.source : undefined;
   if (!object(s) || !sourceId(s.id) || !text(s.host, 253) || !count(s.port) || !text(s.key_line) || !text(s.install_command) || !text(s.pinned_fingerprint, 80) || !text(s.expires_at, 40)) return undefined;
   if (!Array.isArray(s.host_keys) || s.host_keys.length > 8 || !s.host_keys.every((k) => object(k) && text(k.type, 40) && text(k.fingerprint, 80) && k.fingerprint.startsWith("SHA256:"))) return undefined;
-  if (!s.key_line.includes(`sifruno-migration-${s.id}`)) return undefined;
   const via = s.via === undefined ? "" : s.via;
-  if (via !== "" && via !== "whm" && via !== "server") return undefined;
-  return { id: s.id, host: s.host, port: s.port, key_line: s.key_line, install_command: s.install_command, host_keys: s.host_keys as HostKey[], pinned_fingerprint: s.pinned_fingerprint, via, expires_at: s.expires_at };
+  if (via !== "" && via !== "whm" && via !== "server" && via !== "mail_file") return undefined;
+  const mail_file = via === "mail_file" ? parseMailFile(s.mail_file) : undefined;
+  if (via === "mail_file" ? !mail_file : !s.key_line.includes(`sifruno-migration-${s.id}`)) return undefined;
+  return { ...(mail_file && { mail_file }), id: s.id, host: s.host, port: s.port, key_line: s.key_line, install_command: s.install_command, host_keys: s.host_keys as HostKey[], pinned_fingerprint: s.pinned_fingerprint, via, expires_at: s.expires_at };
+}
+
+function parseMailFile(v: unknown): MailFile | undefined {
+  if (!object(v)) return undefined;
+  const newest = v.newest ?? "", left_out = v.left_out ?? 0;
+  return text(v.user, 32) && v.user !== "" && text(newest, 40) && count(left_out) ? { user: v.user, newest, left_out } : undefined;
 }
 
 const fingerprintPattern = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
@@ -172,16 +185,27 @@ const base = "/api/v1/websites/migrations";
 
 const archiveTimeoutMs = 2 * 60 * 60 * 1000;
 
-// uploadArchive sends the backup file's own bytes, reporting progress.
+export type OnProgress = (sent: number, total: number) => void;
+const noArchive = "The backup file was not taken.";
+
+export const uploadArchive = (file: File, onProgress: OnProgress, options: { signal?: AbortSignal } = {}): Promise<ArchiveSource> =>
+  sendArchive(`${base}/archive`, file, archiveElsewhere.website, parseArchiveSource, onProgress, options);
+
+// uploadMailFile sends a backup file for its mail alone, to a website's Email
+// page (internal/api/website_email_move_file.go). The answer is a connection
+// as to an old server.
+export const uploadMailFile = (accountId: string, file: File, onProgress: OnProgress, options: { signal?: AbortSignal } = {}): Promise<MigrationSource> =>
+  sendArchive(`/api/v1/websites/sites/${accountId}/email/move/file`, file, archiveElsewhere.mail, (value) => { const source = parseSource(value); return source?.via === "mail_file" ? source : undefined; }, onProgress, options);
+
+// sendArchive sends the backup file's own bytes, reporting progress.
 // XMLHttpRequest is used because fetch() reports no upload progress.
-export async function uploadArchive(file: File, onProgress: (sent: number, total: number) => void, options: { signal?: AbortSignal } = {}): Promise<ArchiveSource> {
-  const what = "The backup file was not taken.";
-  const problem = checkArchiveFile(file);
+async function sendArchive<T>(url: string, file: File, instead: string, parse: (value: unknown) => T | undefined, onProgress: OnProgress, options: { signal?: AbortSignal }): Promise<T> {
+  const what = noArchive;
+  const problem = checkArchiveFile(file, instead);
   if (problem) throw new WordPressApiError(0, what, problem, "Choose the right file, then press Upload again.", "file refused before upload");
   const csrf = await csrfToken(options.signal);
-  const url = `${base}/archive`;
   const where = `POST ${url}`;
-  return new Promise<ArchiveSource>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.timeout = archiveTimeoutMs;
@@ -198,7 +222,7 @@ export async function uploadArchive(file: File, onProgress: (sent: number, total
       let value: unknown;
       try { value = JSON.parse(xhr.responseText); } catch { value = undefined; }
       if (xhr.status < 200 || xhr.status > 299) { reject(problemError("move", xhr.status, value, what, where)); return; }
-      const source = parseArchiveSource(value);
+      const source = parse(value);
       if (!source) { reject(unexpected(what, where)); return; }
       resolve(source);
     });

@@ -19,7 +19,8 @@ import (
 // A migration from a cPanel backup file (docs/migration-design.md): the
 // admin uploads cpmove-USER.tar.gz through the panel, which streams it to
 // POST /v1/migrations/archive. The broker keeps it root's, 0600, in the
-// migration's own folder, for the 24 hours any migration lives, and reads
+// migration's own folder below mailFileRoot, which no update and no rollback
+// copies, for the 24 hours any migration lives, and reads
 // it with cpmove.Read, which bounds every size and refuses names outside
 // the archive. Every later step reads the file again and takes only what
 // it needs: the plan the metadata and the .htaccess files, the copy the

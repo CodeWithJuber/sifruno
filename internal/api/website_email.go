@@ -273,7 +273,7 @@ const (
 
 var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/mailboxes|move/copy|move/stop|move/finish)$`)
+var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/file|move/mailboxes|move/copy|move/stop|move/finish)$`)
 
 // allowedEmailMutation is one of the email POSTs.
 func allowedEmailMutation(r *http.Request) bool {
@@ -320,6 +320,9 @@ func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields = append(fields, whole("expected_serial"))
 	case "move/look":
 		fields = append(fields, text("migration"))
+	case "move/file":
+		// The backup file's bytes, which its handler reads as a stream.
+		return true
 	case "move/mailboxes":
 		return prepareEmailMoveJSON(w, r)
 	case "move/copy":
@@ -696,7 +699,7 @@ func websiteEmailError(err error, over, invalid string) error {
 	}
 }
 
-func registerWebsiteEmail(a huma.API, o Options) {
+func registerWebsiteEmail(mux *routeMux, a huma.API, o Options) {
 	changes := &dnsChangeLimiter{running: map[string]bool{}, began: map[string][]time.Time{}}
 	// limit holds a customer's changes to one at a time and a bounded number,
 	// per website; done must be called when it admits one.
@@ -737,7 +740,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 		}
 		return account, service, nil
 	}
-	registerWebsiteEmailMove(a, o, emailSite)
+	registerWebsiteEmailMove(mux, a, o, emailSite)
 	// zone is the website's DNS zone for the records: hosted here or not, or
 	// not read, which never fails the page.
 	zone := func(ctx context.Context, id string) (WebsiteEmailDNS, []hostaccounts.DNSRecordSet) {

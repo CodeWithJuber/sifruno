@@ -25,8 +25,9 @@ import (
 var mailMoveBucket = []byte("hostbroker-mailmove-v1")
 
 type mailMoveRecord struct {
-	AccountID  string `json:"account_id"`
-	Domain     string `json:"domain"`
+	AccountID string `json:"account_id"`
+	Domain    string `json:"domain"`
+	// SourceHost is "" when all came from a backup file.
 	SourceHost string `json:"source_host"`
 	SourceUser string `json:"source_user"`
 	// SourceHome is the home of SourceUser. A copy over a migration with the
@@ -78,7 +79,7 @@ func (r mailMoveRecord) valid() bool {
 	if _, err := cpsource.MailFormsCommand(r.SourceUser, r.SourceHome, r.Domain); r.SourceHome != "" && err != nil {
 		return false
 	}
-	return idPattern.MatchString(r.AccountID) && validDomain(r.Domain) && r.SourceHost != "" && cpsource.UserPattern.MatchString(r.SourceUser) && !r.StartedAt.IsZero() && validText(r.Actor, 120)
+	return idPattern.MatchString(r.AccountID) && validDomain(r.Domain) && cpsource.UserPattern.MatchString(r.SourceUser) && !r.StartedAt.IsZero() && validText(r.Actor, 120)
 }
 
 func (r mailMoveRecord) view() MailMove {
@@ -173,13 +174,22 @@ func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
 // since. Nothing else of the record changes, and in the one step that reads it,
 // so that a move at the same time loses nothing. An account without a mailbox
 // of the domain has none of its mail.
+//
+// What came from backup files alone names no server. It takes the two from any
+// that has mailboxes of the domain, where the administrator is signed in as
+// root: with the WHM login a copy goes by them (source), and a file can be
+// without the home, or of an account that has another name since. The record
+// goes on without a server, as its mailboxes came from none.
+//
+// A look into a backup file changes nothing: a file does not say which server
+// it is from, and a copy from it goes by its own account and home.
 func (s *store) mailMoveAccount(id, domain string, old oldMail) error {
-	if len(old.boxes) == 0 {
+	if len(old.boxes) == 0 || old.from.Via == ViaMailFile {
 		return nil
 	}
 	return s.db.Update(func(tx *bolt.Tx) error {
 		r, ok, err := mailMoveIn(tx, id)
-		if err != nil || !ok || r.Domain != domain || r.SourceHost != old.host || r.SourceUser == old.user && r.SourceHome == old.home {
+		if err != nil || !ok || r.Domain != domain || r.SourceHost != "" && r.SourceHost != old.host || r.SourceUser == old.user && r.SourceHome == old.home {
 			return err
 		}
 		if r.SourceUser, r.SourceHome = old.user, old.home; !r.valid() {
@@ -257,6 +267,7 @@ type oldMail struct {
 	hashes           map[string]cpsource.PasswordHash
 	unread           bool
 	maildir, mdbox   map[string]bool
+	missing          map[string]int // messages that a backup file only names
 }
 
 // password is whether the mailbox's old password can come along: not one of
@@ -267,19 +278,21 @@ func (o oldMail) password(b cpsource.Mailbox) (cpsource.PasswordHash, bool) {
 }
 
 // readOldMail reads the domain's mailboxes and password hashes on the old
-// server, and with forms how their mail is kept. The domain may be any of
-// the old account's; the account is the one that has it. answers are WHM's,
-// for a migration with its login (cpanelAnswer).
+// server, or in a backup file of it, and with forms how their mail is kept. The
+// domain may be any of the old account's; the account is the one that has it.
+// answers are WHM's, for a migration with its login (cpanelAnswer).
 func (s *store) readOldMail(ctx context.Context, migration, domain string, answers *CPanelAnswers, forms bool) (_ oldMail, err error) {
-	m, err := s.lockedMigration(migration)
-	if errors.Is(err, ErrNotFound) {
-		return oldMail{}, ErrMailMoveEnded
-	}
+	s.migrateMu.Lock()
+	m, err := s.mailMigration(migration, domain)
+	s.migrateMu.Unlock()
 	if err != nil {
 		return oldMail{}, err
 	}
-	if !m.cPanelServer() {
-		return oldMail{}, ErrInvalid
+	if m.Via == ViaMailFile {
+		if answers != nil {
+			return oldMail{}, ErrInvalid
+		}
+		return s.readMailFile(m)
 	}
 	defer func() {
 		// The commands below did not end in time.
@@ -508,10 +521,18 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 		return MailMoveLook{}, ErrUnavailable
 	}
 	moved.live(m.accounts)
-	forwarding := oldForwarding(ctx, domain, old.boxes, s.readOldForwards(ctx, old.from, in.CPanel, old.user, domain), m)
-	out := MailMoveLook{Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread, Forwarding: forwarding}
+	var forwards oldForwards
+	var file *MailMoveFile
+	if old.from.Via == ViaMailFile {
+		forwards = s.mailFileForwards(old.from)
+		file = &MailMoveFile{Newest: old.from.MailFile.Newest, LeftOut: old.from.MailFile.LeftOut}
+	} else {
+		forwards = s.readOldForwards(ctx, old.from, in.CPanel, old.user, domain)
+	}
+	forwarding := oldForwarding(ctx, domain, old.boxes, forwards, m)
+	out := MailMoveLook{File: file, Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread, Forwarding: forwarding}
 	for _, b := range old.boxes {
-		box := OldMailbox{Name: b.Name, Status: OldMailboxFree, UsedBytes: uint64(b.UsedBytes), QuotaBytes: uint64(b.QuotaBytes), SizeMB: movedSizeMB(uint64(b.QuotaBytes), uint64(b.UsedBytes)), Password: PasswordNew, Suspended: b.Suspended}
+		box := OldMailbox{Name: b.Name, Status: OldMailboxFree, UsedBytes: uint64(b.UsedBytes), QuotaBytes: uint64(b.QuotaBytes), SizeMB: movedSizeMB(uint64(b.QuotaBytes), uint64(b.UsedBytes)), Password: PasswordNew, Suspended: b.Suspended, Missing: old.missing[b.Name]}
 		if _, ok := old.password(b); ok {
 			box.Password = PasswordOld
 		}
@@ -564,7 +585,8 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 	if err != nil {
 		return MailMove{}, err
 	}
-	// The hashes are read again for each request: the broker keeps none.
+	// The hashes are read again for each request: the broker keeps none, but
+	// those that a backup file had (mailfile.go).
 	old, err := s.readOldMail(ctx, in.Migration, r.Account.Domain, in.CPanel, false)
 	if err != nil {
 		return MailMove{}, err
@@ -636,7 +658,12 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 	if !ok || total > uint64(allowance) {
 		return MailMove{}, ErrEmailAllowance
 	}
-	move.SourceHost, move.SourceUser, move.SourceHome, move.Actor = old.host, old.user, old.home, actor
+	move.Actor = actor
+	if old.from.Via != ViaMailFile || move.SourceUser == "" {
+		// A backup file does not know the server, and does not take the place
+		// of what a connection to it said.
+		move.SourceHost, move.SourceUser, move.SourceHome = old.host, old.user, old.home
+	}
 	if move.StartedAt.IsZero() {
 		move.StartedAt = time.Now().UTC()
 	}

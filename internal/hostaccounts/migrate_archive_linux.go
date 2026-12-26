@@ -22,32 +22,26 @@ import (
 const archiveName = "archive"
 
 // SaveArchive writes an uploaded backup file into a new migration folder,
-// root's and 0700, as the file root's 0600, then reads it once. The bytes
-// come from the panel; nothing in them runs, and the read is cpmove's.
+// root's and 0700, as the file root's 0600, then reads it once. That folder is
+// in mailFileRoot, beside the broker's state, so no update or rollback keeps a
+// copy of the file. The bytes come from the panel; nothing in them runs, and
+// the read is cpmove's.
 func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error) {
-	if !idPattern.MatchString(id) || size <= 0 || size > maxArchiveBytes || m.prepareDir() != nil || m.e.prepare() != nil {
+	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
 		return nil, ErrUnavailable
 	}
+	// Who uploads the next file right after the end of a move needs the room
+	// of the one before.
+	m.clearMail()
 	// The file and what the copy stages from it later.
 	if err := m.room(uint64(size) + 64<<20); err != nil {
 		return nil, err
 	}
-	parent, err := openRootDir(m.dir)
+	d, err := m.newFolder(m.mail, m.prepareMail, id)
 	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer parent.Close()
-	if unix.Mkdirat(int(parent.Fd()), id, 0700) != nil {
-		return nil, ErrUnavailable
-	}
-	d, err := openDirectoryAt(int(parent.Fd()), id)
-	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	defer d.Close()
-	if m.e.chown(d, m.e.owner, m.e.owner) != nil || d.Chmod(0700) != nil {
-		return nil, ErrUnavailable
-	}
 	fd, err := unix.Openat(int(d.Fd()), archiveName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, ErrUnavailable
@@ -89,10 +83,20 @@ func (m *migrator) ReadArchive(ctx context.Context, rec migrationRecord) (*cpmov
 	return m.readArchive(ctx, rec.ID, nil)
 }
 
+// archiveFolder opens the folder of an uploaded backup file. A broker before
+// this one made it in the state, beside the keys of the other migrations, and
+// there it serves until that migration ends.
+func (m *migrator) archiveFolder(id string) (*os.File, error) {
+	if d, err := m.folderIn(m.mail, m.prepareMail, id); err == nil {
+		return d, nil
+	}
+	return m.folder(id)
+}
+
 // readArchive reads the backup file of migration id; sink takes what is
 // extracted (nil: nothing).
 func (m *migrator) readArchive(ctx context.Context, id string, sink cpmove.Sink) (*cpmove.Archive, error) {
-	d, err := m.folder(id)
+	d, err := m.archiveFolder(id)
 	if err != nil {
 		return nil, err
 	}

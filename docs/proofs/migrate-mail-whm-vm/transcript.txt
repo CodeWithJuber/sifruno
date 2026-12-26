@@ -1,21 +1,21 @@
 # guest: AlmaLinux release 9.9 (Chartreuse Bobcat), SELinux Enforcing, openlitespeed-1.9.6-2.el9.x86_64 podman-5.8.5-6.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
 # The stand-in for the old server
+  connections of earlier runs that are still open: 3
 PASS  the stand-in's base image is the pinned digest
 PASS  the stand-in has its account, website, mailboxes and sshd
   info: 2000 messages; sales: 3 messages
-PASS  with 2,000 old messages for info, and 4 for sales
-a91e168c41b99ba3950365a296e381885b61c1268f0e6d1c88e9089780f676af
+PASS  with 2000 old messages for info, and 4 for sales
 PASS  its WHM answers over HTTPS, and refuses who has no login
 PASS  cPanel's tools there refuse to run over SSH
 PASS  the old website answers
-  (took 228 s)
+  (took 262 s)
 # The broker and the panel
 PASS  the broker runs
 PASS  the panel answers, with the mail host mail.proof.test
-  (took 7 s)
+  (took 8 s)
 ## The admin signs in
 PASS  the admin is signed in
-## mm81001.proof.test moves here from the stand-in, without its mail
+## mm93835.proof.test moves here from the stand-in, without its mail
 PASS  the website is here
 ## Its Email page
 PASS  while email is off, the page says that the old mailboxes can come
@@ -40,7 +40,7 @@ PASS  neither the page nor the panel's answer has the program's command
 PASS  choose fits at 390 px
 PASS  choose fits at 1280 px
 PASS  with a password, former is ticked too
-  the three mailboxes took 24.0 s
+  the three mailboxes took 41.6 s
 PASS  the card says who has which password, and that the old mail is not here
 PASS  and what comes after that
 PASS  the page's list has the three
@@ -50,25 +50,25 @@ PASS  with the default address ticked, its row and gone's say that this mailbox 
 PASS  made fits at 390 px
 PASS  made fits at 1280 px
 ## Who can sign in, and where nothing may be
-PASS  a mail program signs in as info@mm81001.proof.test with the old password
+PASS  a mail program signs in as info@mm93835.proof.test with the old password
 PASS  the text of its hash is refused
 PASS  and a wrong password
-PASS  a mail program signs in as sales@mm81001.proof.test with the old password
+PASS  a mail program signs in as sales@mm93835.proof.test with the old password
 PASS  the text of its hash is refused
 PASS  and a wrong password
 PASS  the old mail is not here yet
 PASS  and is still on the old server
-PASS  former@mm81001.proof.test, suspended there, refuses its old password
+PASS  former@mm93835.proof.test, suspended there, refuses its old password
 PASS  and the text the old server keeps for it
 PASS  and the hash in that text
 PASS  it opens with the password given on the page
 PASS  info writes to sales with its old password
 PASS  and sales reads it with its own
-  the old server was asked, among 73573 lines of processes and control groups:
-    /usr/local/cpanel/bin/uapi --output=json --user=mm81001 Email list_auto_responders domain=mm81001.proof.test
-    /usr/local/cpanel/bin/uapi --output=json --user=mm81001 Email list_default_address domain=mm81001.proof.test user=mm81001
-    /usr/local/cpanel/bin/uapi --output=json --user=mm81001 Email list_domain_forwarders domain=mm81001.proof.test
-    /usr/local/cpanel/bin/uapi --output=json --user=mm81001 Email list_lists domain=mm81001.proof.test
+  the old server was asked, among 58517 lines of processes and control groups:
+    /usr/local/cpanel/bin/uapi --output=json --user=mm93835 Email list_auto_responders domain=mm93835.proof.test
+    /usr/local/cpanel/bin/uapi --output=json --user=mm93835 Email list_default_address domain=mm93835.proof.test user=mm93835
+    /usr/local/cpanel/bin/uapi --output=json --user=mm93835 Email list_domain_forwarders domain=mm93835.proof.test
+    /usr/local/cpanel/bin/uapi --output=json --user=mm93835 Email list_forwarders domain=mm93835.proof.test
 PASS  no password and no hash was in a process's arguments or in systemd-cgls
 PASS  the search finds the hashes where they are, on the old server
 PASS  no password and no hash is in the broker's state
@@ -104,7 +104,7 @@ PASS  the card asks for the login of the open connection: it names the server, a
 PASS  before the login is sent the page shows WHM's certificate
 PASS  the card has looked at the old server again, with no key to confirm
 PASS  over the connection it had
-  signed in again 31.4 s after the copy began
+  signed in again 25.5 s after the copy began
 PASS  and the copy is still on
 PASS  the old server's root has one key of Sifruno's, that of the connection
 PASS  signed-in-again fits at 390 px
@@ -127,13 +127,26 @@ PASS  the old mailbox has a link to /etc/shadow, one to /etc and a pipe
   Work/2024: 200 there, 200 here
 PASS  info: each message is here once, whole, in its folder, with its flags and date
 PASS  the report names two: one over 50 MB, one that the mail server does not take
-  (took 46 s)
+  (took 45 s)
 # What came of sales, with mail in Junk, and of former, which had none
   INBOX: 1 there, 1 here and 1 from elsewhere
   Junk Mail: 3 there, 3 here
 PASS  sales: each message is here once, whole, in its folder, with its flags and date
 PASS  former: each message is here once, whole, in its folder, with its flags and date
-  (took 15 s)
+  (took 21 s)
+## The page that moves a website asks for the login again too
+# The panel is ended and started again
+PASS  it ended
+PASS  and answers again
+  (took 5 s)
+PASS  it says why, names the server, and asks for no address
+PASS  move-signed-out fits at 390 px
+PASS  move-signed-out fits at 1280 px
+PASS  before the login is sent it shows WHM's certificate
+PASS  then it lists the hosting accounts, over the connection it had
+PASS  the old server's root has one key of Sifruno's, that of the connection
+PASS  move-signed-in-again fits at 390 px
+PASS  move-signed-in-again fits at 1280 px
 ## New mail comes to the old server, and the panel has no login once more
 # A message comes to info and one to former on the old server, and one that was copied is deleted here
 PASS  a mail program deleted one message that was copied
@@ -144,7 +157,7 @@ PASS  and is still on the old server
 PASS  the copy key of info still opens the mailbox
 PASS  the copy key of sales still opens the mailbox
 PASS  the copy key of former still opens the mailbox
-  (took 53 s)
+  (took 78 s)
 # The panel is ended and started again
 PASS  it ended
 PASS  and answers again
@@ -157,9 +170,9 @@ PASS  two messages are new: all mail up to then is here
 PASS  info: it is done, and says that it added 1 since a copy before, up to a time after the new mail came
 PASS  former: it is done, and says that it added 1 since a copy before, up to a time after the new mail came
 PASS  sales: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
-  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 1, "later": true, "up_to": "2026-12-26T10:43:01.325201794Z", "started_at": "2026-12-26T10:37:22.46868962Z", "changed_at": "2026-12-26T10:43:25.564073512Z"}
-  info: {"state": "done", "found": 2001, "copied": 1999, "not_copied": 2, "added": 1, "later": true, "up_to": "2026-12-26T10:43:31.122990696Z", "started_at": "2026-12-26T10:38:11.250765995Z", "changed_at": "2026-12-26T10:43:57.021472105Z"}
-  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T10:44:03.535290738Z", "started_at": "2026-12-26T10:40:02.278013083Z", "changed_at": "2026-12-26T10:44:10.271344008Z"}
+  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 1, "later": true, "up_to": "2026-12-26T14:18:38.216140917Z", "started_at": "2026-12-26T14:12:38.60368702Z", "changed_at": "2026-12-26T14:18:55.221920126Z"}
+  info: {"state": "done", "found": 2001, "copied": 1999, "not_copied": 2, "added": 1, "later": true, "up_to": "2026-12-26T14:19:01.374481874Z", "started_at": "2026-12-26T14:13:09.525134364Z", "changed_at": "2026-12-26T14:19:27.425465233Z"}
+  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T14:19:30.628954615Z", "started_at": "2026-12-26T14:14:52.50247787Z", "changed_at": "2026-12-26T14:19:37.737423932Z"}
   Caf&AOk-: 299 there, 299 here
   Drafts: 100 there, 100 here
   INBOX: 899 there, 899 here and 2 from elsewhere
@@ -169,7 +182,7 @@ PASS  info: each message is here once, whole, in its folder, with its flags and 
   INBOX: 1 there, 1 here
 PASS  former: each message is here once, whole, in its folder, with its flags and date
 PASS  the message that was deleted here did not come back
-  (took 46 s)
+  (took 43 s)
 PASS  new-mail fits at 390 px
 PASS  new-mail fits at 1280 px
 ## Finish, without the login
@@ -213,31 +226,31 @@ PASS  nor in the journal and the logs, the mail server's too
 PASS  nor in a temporary file
 PASS  nor in what the old server logged
 PASS  SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy
-  (took 76 s)
+  (took 93 s)
 # What the old server's WHM was asked for
         3 authorizesshkey
         1 deletesshkey
-        5 domainuserdata
+        6 domainuserdata
         1 export_zone_files
         1 fetch_vhost_ssl_components
         2 importsshkey
-        3 listaccts
-        2 listsshkeys
-        3 php_get_vhost_versions
-       21 uapi_cpanel
-        3 Email list_auto_responders
-        3 Email list_default_address
-        3 Email list_domain_forwarders
-        3 Email list_forwarders
-        3 Email list_lists
-        4 Email list_pops_with_disk
+        4 listaccts
+        3 listsshkeys
+        4 php_get_vhost_versions
+       27 uapi_cpanel
+        4 Email list_auto_responders
+        4 Email list_default_address
+        4 Email list_domain_forwarders
+        4 Email list_forwarders
+        4 Email list_lists
+        5 Email list_pops_with_disk
         1 Mysql list_databases
         1 Mysql list_users
 PASS  for the domain's owner, and for the mailboxes and the forwarders by way of uapi_cpanel
 PASS  it was given two of Sifruno's keys, one for the website and one for its mailboxes
 PASS  uapi for lists alone
 PASS  none of cPanel's tools was run over SSH
-  (took 8 s)
+  (took 20 s)
 ## Tidy up
 PASS  email is turned off
 PASS  the website is deleted
@@ -250,4 +263,4 @@ PASS  nor in the journal and the logs, the mail server's too
 PASS  nor in a temporary file
 PASS  nor in what the old server logged
 PASS  no unexpected browser errors
-157 passed, 0 failed
+167 passed, 0 failed

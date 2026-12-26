@@ -292,9 +292,12 @@ func (o *oldMaildir) put(t *testing.T, name, body string) {
 	}
 }
 
-func (f *fakeMigrate) ListMail(ctx context.Context, m migrationRecord, _ oldMailbox, list io.Writer, _ string, _ time.Duration) (whole bool, err error) {
+func (f *fakeMigrate) ListMail(ctx context.Context, m migrationRecord, box oldMailbox, list io.Writer, dir string, limit time.Duration) (whole bool, err error) {
 	o := f.oldMail
 	o.calls = append(o.calls, "list")
+	if m.Via == ViaMailFile {
+		return f.disk.ListMail(ctx, m, box, list, dir, limit)
+	}
 	if end, ok := ctx.Deadline(); ok {
 		o.left = time.Until(end)
 	}
@@ -320,9 +323,17 @@ func (f *fakeMigrate) ListMail(ctx context.Context, m migrationRecord, _ oldMail
 	return !(moved && o.torn), nil
 }
 
-func (f *fakeMigrate) FetchMail(ctx context.Context, m migrationRecord, _ oldMailbox, round, dest string, _ uint64, _ time.Duration) error {
+func (f *fakeMigrate) FetchMail(ctx context.Context, m migrationRecord, box oldMailbox, round, dest string, bytes uint64, limit time.Duration) error {
 	o := f.oldMail
 	o.calls = append(o.calls, "fetch")
+	if m.Via == ViaMailFile {
+		if o.fetched != nil {
+			if err := o.fetched(); err != nil {
+				return err
+			}
+		}
+		return f.disk.FetchMail(ctx, m, box, round, dest, bytes, limit)
+	}
 	var after error
 	if o.fetched != nil {
 		if after = o.fetched(); after != nil && !strings.HasPrefix(after.Error(), "after: ") {

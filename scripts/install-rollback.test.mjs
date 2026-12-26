@@ -314,6 +314,25 @@ linux("a slow panel can recover during the health wait", t => {
   assert.equal(read(root + "/calls").match(/^sleep 2$/gm).length, 2);
 });
 
+// The broker says where that is (mailFileRoot in internal/hostaccounts/mailfile.go).
+linux("what was unpacked of a cPanel backup file is in no kept release, and going back leaves it", t => {
+  const { root, store, install, keep, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  const [, where] = read(new URL("../internal/hostaccounts/mailfile.go", import.meta.url)).match(/const mailFileRoot = "(\/var\/lib\/[^"]+)"/);
+  const folder = join(where, "d".repeat(32));
+  write(`${folder}/shadow`, "info:synthetic-hash:20812::::::\n");
+  write(`${folder}/mail/info/cur/1.a:2,S`, "Subject: synthetic\n");
+  keep();
+  install("v2.0.0");
+  const [name] = names();
+  rollback(["--restore-state", name]);
+  assert.equal(read(root + broker), "v1.0.0");
+  assert.equal(names().length, 2);
+  const kept = readdirSync(store, { recursive: true }).map(String);
+  assert.ok(kept.some(path => path.endsWith("hostaccounts.db")) && !kept.some(path => /(^|\/)(shadow|cur)(\/|$)/.test(path)), kept.join("\n"));
+  assert.match(read(`${root}${folder}/shadow`), /synthetic-hash/);
+});
+
 linux("records are restored only when they fit the accounts, and made ready before the swap", t => {
   const { root, install, keep, rollback, names, write } = fixture(t);
   install("v1.0.0");

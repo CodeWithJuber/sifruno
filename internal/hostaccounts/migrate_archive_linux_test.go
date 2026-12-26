@@ -23,7 +23,7 @@ func archiveRecord(t *testing.T, m *migrator, data []byte) migrationRecord {
 	if _, err := m.SaveArchive(context.Background(), id, int64(len(data)), bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Lstat(filepath.Join(m.dir, id, archiveName))
+	info, err := os.Lstat(filepath.Join(m.mail, id, archiveName))
 	if err != nil || info.Mode().Perm() != 0600 || info.Size() != int64(len(data)) {
 		t.Fatalf("the kept file: %v %v", info, err)
 	}
@@ -213,4 +213,73 @@ func TestSaveArchiveKeepsNothingOfAShortUpload(t *testing.T) {
 	if _, err := m.SaveArchive(context.Background(), id, int64(len(data))+10, bytes.NewReader(data)); !errors.As(err, &failed) || failed.Step != "archive" {
 		t.Fatalf("short upload: %v", err)
 	}
+}
+
+// The file of a website's move lies beside the broker's state, which an update
+// and a rollback copy whole (TestMailFileIsInNoKeptCopy). It is gone when the
+// migration's end is answered, also while much mail of another one is deleted.
+func TestArchiveIsNotInTheState(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, fixtureArchive(t, "cpmove-fixtureacct", nil))
+	if left, _ := os.ReadDir(m.dir); len(left) != 0 {
+		t.Error("in the state: ", left)
+	}
+	if ids, err := m.Folders(); err != nil || !slices.Equal(ids, []string{rec.ID}) {
+		t.Error(ids, err)
+	}
+	m.clearing.Lock()
+	err := m.Forget(rec.ID)
+	left, _ := os.ReadDir(filepath.Join(m.mail, mailForgotten+rec.ID))
+	m.clearing.Unlock()
+	if err != nil || len(left) != 0 {
+		t.Error("at the answer: ", left, err)
+	}
+	if _, err := m.ReadArchive(context.Background(), rec); err != ErrUnavailable {
+		t.Error("read after the end: ", err)
+	}
+	if left := unpackedFolders(m); len(left) != 0 {
+		t.Error("left behind: ", left)
+	}
+}
+
+// A broker before this one kept the file in the state. Its move goes on after
+// the update, and its end deletes the file there.
+func TestArchiveFromBeforeTheUpdate(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, fixtureArchive(t, "cpmove-fixtureacct", nil))
+	if err := errors.Join(m.prepareDir(), os.Rename(filepath.Join(m.mail, rec.ID), filepath.Join(m.dir, rec.ID))); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := m.Folders(); err != nil || !slices.Equal(ids, []string{rec.ID}) {
+		t.Error(ids, err)
+	}
+	a, err := m.ReadArchive(context.Background(), rec)
+	if err != nil || a.Site.Account != "fixtureacct" {
+		t.Errorf("%+v %v", a, err)
+	}
+	if err := m.Forget(rec.ID); err != nil {
+		t.Error(err)
+	}
+	for _, dir := range []string{m.dir, m.mail} {
+		if left, _ := os.ReadDir(dir); len(left) != 0 {
+			t.Error("left behind: ", dir, left)
+		}
+	}
+}
+
+// The next file is uploaded right after the end of a move. The room that one
+// took counts for it, although what it left is deleted beside the answer.
+func TestArchiveWaitsForTheRoomOfTheOneBefore(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	left := filepath.Join(m.mail, mailForgotten+strings.Repeat("a", 32))
+	if err := os.MkdirAll(filepath.Join(left, "mail"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	m.e.space = func(string) (uint64, uint64, uint64, error) {
+		if _, err := os.Lstat(left); err == nil {
+			return 0, 100 << 30, 4096, nil
+		}
+		return 90 << 30, 100 << 30, 4096, nil
+	}
+	archiveRecord(t, m, fixtureArchive(t, "cpmove-fixtureacct", nil))
 }

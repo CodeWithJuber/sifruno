@@ -27,7 +27,10 @@ import (
 // credential. It is in the broker's memory during one request, on its way
 // from the SSH connection into a request to the mail server on this machine:
 // never in an argument, a file, a log, an error, a journal or an answer. The
-// caller hears only that the old password can come along.
+// caller hears only that the old password can come along. Who has only a
+// backup file of the old server moves its mailboxes from that (mailfile.go);
+// the hashes in it are the one exception, and stay in a file until that
+// migration ends.
 //
 // Stalwart takes a text it does not know as a hash as the password itself.
 // So a hash must have one of the forms it was seen to know
@@ -88,7 +91,7 @@ const (
 )
 
 // MailMove is which of the domain's mailboxes a move made here. SourceHost
-// is the old server they came from last.
+// is the old server they came from last, absent when it was a backup file.
 type MailMove struct {
 	Domain     string         `json:"domain"`
 	SourceHost string         `json:"source_host,omitempty"`
@@ -130,7 +133,8 @@ const (
 // when that can come along. Problem is why an unfinished one is not finished,
 // as MovedMailbox's. Suspended: nobody can sign in to it on the old server.
 // Format is "mdbox" when it is kept in a form Sifruno cannot read,
-// and "both" when there is mail of both forms.
+// and "both" when there is mail of both forms. Missing is how many of its
+// messages a backup file names without their text (cpmove.MailBox).
 type OldMailbox struct {
 	Name       string `json:"name"`
 	Status     string `json:"status"`
@@ -141,6 +145,7 @@ type OldMailbox struct {
 	Problem    string `json:"problem,omitempty"`
 	Suspended  bool   `json:"suspended,omitempty"`
 	Format     string `json:"format,omitempty"`
+	Missing    int    `json:"missing,omitempty"`
 }
 
 // OldMailDomain is another domain of the old account with mailboxes, which
@@ -158,17 +163,26 @@ type OldMailDomain struct {
 // older than it leaves it out.
 type MailMoveLook struct {
 	Domain          string          `json:"domain"`
-	SourceHost      string          `json:"source_host"`
+	SourceHost      string          `json:"source_host"` // "" for a backup file
 	SourceUser      string          `json:"source_user"`
 	Mailboxes       []OldMailbox    `json:"mailboxes"`
 	Others          []OldMailDomain `json:"others"`
 	AccountBytes    uint64          `json:"account_bytes"`
 	PasswordsUnread bool            `json:"passwords_unread"`
 	Forwarding      *OldForwarding  `json:"forwarding,omitempty"`
+	File            *MailMoveFile   `json:"file,omitempty"`
+}
+
+// MailMoveFile is set for a look into a backup file (mailfile.go). Newest is
+// the date of the newest message in it, of all mailboxes: mail that came later
+// is not in the file. LeftOut is as MigrationMailFile's.
+type MailMoveFile struct {
+	Newest  *time.Time `json:"newest,omitempty"`
+	LeftOut int        `json:"left_out,omitempty"`
 }
 
 // MailMoveLookInput asks for a look through the open migration Migration, one
-// to a cPanel server. CPanel is what WHM says of the domain, for a migration
+// to a cPanel server or a backup file with this domain's mail. CPanel is what WHM says of the domain, for a migration
 // with the WHM login and for no other.
 type MailMoveLookInput struct {
 	Migration        string         `json:"migration"`
@@ -287,10 +301,10 @@ func (m MailMove) valid() bool {
 
 func (l MailMoveLook) valid() bool {
 	statuses := []string{OldMailboxFree, OldMailboxUnfinished, OldMailboxMoved, OldMailboxTaken, OldMailboxForwarder, OldMailboxName}
-	return validDomain(l.Domain) && l.SourceHost != "" && cpsource.UserPattern.MatchString(l.SourceUser) && l.Mailboxes != nil && l.Others != nil &&
+	return validDomain(l.Domain) && (l.SourceHost != "") == (l.File == nil) && cpsource.UserPattern.MatchString(l.SourceUser) && l.Mailboxes != nil && l.Others != nil &&
 		!slices.ContainsFunc(l.Mailboxes, func(b OldMailbox) bool {
 			return b.Name == "" || len(b.Name) > 256 || !utf8.ValidString(b.Name) || !slices.Contains(statuses, b.Status) || (b.Status != OldMailboxName) != validMailboxName(b.Name) ||
-				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both"
+				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both" || b.Missing < 0
 		}) &&
 		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 }) && l.Forwarding.valid()
 }

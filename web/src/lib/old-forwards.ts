@@ -13,7 +13,7 @@ import { address, createForwarder, elsewhere, EmailApiError, getWebsiteEmail, lo
 import type { WebsiteEmail } from "./website-email-api";
 
 type Here = Pick<WebsiteEmail, "domain" | "mailboxes" | "forwarders" | "catch_all" | "forwarders_off">;
-type There = Pick<MailMoveLook, "domain" | "mailboxes" | "forwarding">;
+type There = Pick<MailMoveLook, "domain" | "mailboxes" | "forwarding" | "file">;
 
 // free: the same can be made now. here: the same is here. other: here it leads
 // elsewhere. mailbox: it is a mailbox there too. taken: it is a mailbox here,
@@ -44,6 +44,8 @@ const partWords: Record<Part, string> = {
 const places: Record<Part, string> = {
   forwarders: "Forwarders", default: "Default Address", domain: "Forwarders", autoresponders: "Autoresponders", lists: "Mailing Lists",
 };
+// The parts that a backup file did not show.
+const notInFile = (parts: readonly Part[]) => `Sifruno could not read the domain's ${and(parts.map((part) => partWords[part].slice("its ".length)))} out of the backup file`;
 function inCpanel(...parts: Part[]): string {
   const names = [...new Set(parts.map((part) => places[part]))];
   return `Email${names.length > 1 ? ":" : ","} ${and(names)}`;
@@ -153,7 +155,7 @@ function defaultNote(d: OldDefault, status: OldRowStatus, there: There, here: He
       const refused = loose(there, here);
       return say(`That mailbox then also gets the spam sent to guessed addresses${unsure ? "" : ", as it does now"}.`,
         refused.length > 0 ? `Mail to ${few(refused.map((f) => address(f.name, here.domain)))}, which the old server ${refusing(refused)}, then goes there as well.` : "",
-        unsure ? `The old server did not show whether a domain forwarder sends this mail elsewhere instead. Before you make it here, look in cPanel there, under ${inCpanel("domain")}.` : "");
+        unsure ? `${there.file ? "The backup file does not say" : "The old server did not show"} whether a domain forwarder sends this mail elsewhere instead. Before you make it here, look in cPanel ${there.file ? "on the old server" : "there"}, under ${inCpanel("domain")}.` : "");
     }
     case "refused": return here.catch_all ? `The old server refuses it. Here it goes to the catch-all ${here.catch_all}. If that is not right, change it under ${below}.` : "The old server refuses it, as this one does. There is nothing to do.";
     case "here": return "It is here already.";
@@ -285,7 +287,8 @@ export const leadsAway = (rows: readonly OldRow[], domain: string): boolean => r
 
 // What mail can be lost by.
 export const unreadMatters = (forwarding: OldForwarding): boolean => forwarding.unread.some((part) => part === "forwarders" || part === "default" || part === "domain");
-export const unreadWords = (forwarding: OldForwarding): string => forwarding.unread.length === 0 ? "" : `The old server did not show ${and(forwarding.unread.map((part) => partWords[part]))}, so nobody can tell from here whether there are any. Press Look again, or look in cPanel there, under Email.`;
+// file: they were read out of a backup file.
+export const unreadWords = (forwarding: OldForwarding, file = false): string => forwarding.unread.length === 0 ? "" : file ? `${notInFile(forwarding.unread)}, so nobody can tell from here whether there are any. Look in cPanel on the old server, under Email.` : `The old server did not show ${and(forwarding.unread.map((part) => partWords[part]))}, so nobody can tell from here whether there are any. Press Look again, or look in cPanel there, under Email.`;
 
 // What there is no such thing for here.
 export function extraWords(there: There): string[] {
@@ -382,9 +385,9 @@ export function notHere(there: There | undefined, here: Here, arrives = false): 
     lead: listed ? `${when}:` : "",
     list: listed ? others.map(asLine) : [],
     rest: say(
-      !fallback ? "" : unsure ? `Mail to addresses that do not exist ${is} refused here. On the old server it goes to ${fallback}, unless a domain forwarder sends it elsewhere: the old server did not show that, so look in cPanel there, under ${inCpanel("domain")}.`
+      !fallback ? "" : unsure ? `Mail to addresses that do not exist ${is} refused here. On the old server it goes to ${fallback}, unless a domain forwarder sends it elsewhere: ${there.file ? "the backup file does not say" : "the old server did not show"} that, so look in cPanel there, under ${inCpanel("domain")}.`
         : `Mail to addresses that do not exist goes to ${fallback} on the old server, and ${is} refused here.`,
-      unknown.length > 0 ? `The old server did not show ${and(unknown.map((part) => partWords[part]))}, so nobody can tell from here what else changes. Look in cPanel there, under ${inCpanel(...unknown)}.` : "",
+      unknown.length > 0 ? `${there.file ? notInFile(unknown) : `The old server did not show ${and(unknown.map((part) => partWords[part]))}`}, so nobody can tell from here what else changes. Look in cPanel there, under ${inCpanel(...unknown)}.` : "",
     ),
   };
 }

@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { formatBytes, formatDateTime, formatNumber } from "@/lib/format";
-import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, getCopyReport, jobWords, mailCopyFailed, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
+import { formatBytes, formatNumber } from "@/lib/format";
+import { allCopiedWords, byReason, copyable, copyLabel, copyLine, doubledWords, endedFromFile, folderReason, getCopyReport, jobWords, mailCopyFailed, messageDetails, newerIsFile, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
 import type { CopyReport } from "@/lib/mail-copy";
 import { allFinished, keyEnds } from "@/lib/mail-finish";
 import { mailMoveProblem } from "@/lib/mail-move";
@@ -48,21 +48,22 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
     <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg" showCloseButton={false} data-testid="mail-copy-report">
       <DialogHeader>
         <DialogTitle className="leading-snug wrap-anywhere">Old mail of <Address name={box.name} domain={domain} /></DialogTitle>
-        <DialogDescription className="text-start">{all > 0 ? "These messages stay on the old server. Save what someone still needs from there before that server is switched off." : "What the copy did differently from the old server."}</DialogDescription>
+        <DialogDescription className="text-start">{all > 0 ? box.copy?.last_from_file ? "These messages are not here. Save what someone still needs from the old server before it is switched off, or keep the backup file." : "These messages stay on the old server. Save what someone still needs from there before that server is switched off." : "What the copy did differently from the old server."}</DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto text-sm" tabIndex={0} role="group" aria-label="What was not copied">
         {problem ? <ProblemAlert problem={problem} onRetry={() => setAttempt((n) => n + 1)} testId="mail-copy-report-problem" />
           : !report ? <p role="status" className="flex items-center gap-2"><progress className="wizard-spinner" aria-hidden="true" />Loading the list…</p>
           : <>
             {named > count && <p data-testid="mail-copy-report-first">The first {formatNumber(count)} of {formatNumber(named)} are listed.</p>}
-            {byReason(report.not_copied).map(({ why, messages }) => <div key={why} className="flex flex-col gap-1" data-testid="mail-copy-reason">
+            {byReason(report.not_copied).map(({ why, next, messages }) => <div key={why} className="flex flex-col gap-1" data-testid="mail-copy-reason">
               <h3 className="font-medium">{why}</h3>
+              {next && <p data-testid="mail-copy-reason-next"><span className="font-medium">Next step:</span> {next}</p>}
               <ul role="list" className="flex flex-col divide-y divide-border">{messages.map((m, i) => <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-4 py-1.5">
                 <bdi translate="no" className="min-w-0 wrap-anywhere">{m.folder}</bdi>
-                <span className="text-muted-foreground tabular-nums">{m.date ? formatDateTime(m.date, "date") : "Date not known"}, {formatBytes(m.bytes)}</span>
+                <span className="text-muted-foreground tabular-nums">{messageDetails(m)}</span>
               </li>)}</ul>
             </div>)}
-            {unfetched > 0 && <p data-testid="mail-copy-unfetched">{unfetchedWords(unfetched)}</p>}
+            {unfetched > 0 && <p data-testid="mail-copy-unfetched">{unfetchedWords(unfetched, box.copy?.last_from_file)}</p>}
             {report.folders.length > 0 && <div className="flex flex-col gap-1" data-testid="mail-copy-folders">
               <h3 className="font-medium">Folders whose mail is in another folder here</h3>
               <ul role="list" className="flex flex-col divide-y divide-border">{report.folders.map((f, i) => <li key={i} className="py-1.5 wrap-anywhere">The mail of <bdi translate="no" className="font-medium">{f.folder}</bdi> is in <bdi translate="no" className="font-medium">{f.here}</bdi>, because {folderReason(f.reason)}.</li>)}</ul>
@@ -84,10 +85,10 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
   if (boxes.length === 0 && !on) return null;
 
   const job = move.copy, free = new Set(copyable(move).map((m) => m.name));
-  const open = openBoxes(move), rest = open.some(toBeCopied), ended = allFinished(move), ends = keyEnds(move);
+  const open = openBoxes(move), rest = open.some(toBeCopied), ended = allFinished(move), ends = keyEnds(move), file = look ? look.file !== undefined : newerIsFile(move);
   const finished = !on && !rest && open.some((m) => m.copy?.state === "done"), begun = open.some((m) => m.copy);
   // While Stop is not confirmed its problem says what the copy does.
-  const status = failure?.step === "stop" ? undefined : busy === "copy" && job?.waiting === "connection" ? { words: "The connection is open again. The copy goes on over it…", next: "", wait: "" as const } : job && jobWords(job);
+  const status = failure?.step === "stop" ? undefined : busy === "copy" && job?.waiting === "connection" ? { words: "The connection is open again. The copy goes on over it…", next: "", wait: "" as const } : job && jobWords(job, endedFromFile(move));
   const shown = boxes.find((m) => m.name === detail);
   const start = (list: string[]) => {
     setChecked(list.length === 0);
@@ -101,13 +102,13 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
 
   return <section aria-labelledby="email-copy-heading" className="flex flex-col gap-3 border-t border-border pt-4" data-testid="mail-copy" data-on={String(on)}>
     <h3 id="email-copy-heading" ref={heading} tabIndex={-1} className="font-medium outline-none">Copy the old mail</h3>
-    {!on && !finished && open.length > 0 && <p className="text-sm" data-testid="mail-copy-lead">Sifruno adds the messages the old server has to the mailboxes here, each in its folder. On the old server nothing changes. Copying again adds only what is not here yet.</p>}
+    {!on && !finished && open.length > 0 && <p className="text-sm" data-testid="mail-copy-lead">Sifruno adds the messages {file ? "in the backup file" : "the old server has"} to the mailboxes here, each in its folder.{!file && " On the old server nothing changes."} Copying again adds only what is not here yet.</p>}
     {status && (status.wait === "" ? <p className="flex items-center gap-2 text-sm" data-testid="mail-copy-status" data-waiting={job?.waiting}><progress className="wizard-spinner shrink-0" aria-hidden="true" />{status.words}</p>
       : <Alert variant={status.wait} data-testid="mail-copy-status" data-waiting={job?.waiting}><AlertDescription className="flex flex-col gap-1 text-foreground">
         <div>{status.words}</div>
         {status.next && <div><span className="font-medium">Next step:</span> {status.next}</div>}
       </AlertDescription></Alert>)}
-    {finished && usable && <p className="text-sm" data-testid="mail-copy-finished">This copy is finished. Mail that arrived on the old server after it is not here yet: the steps below say what comes next.</p>}
+    {finished && usable && <p className="text-sm" data-testid="mail-copy-finished">{allCopiedWords(move)}</p>}
     {ended && <p className="text-sm" data-testid="mail-copy-ended">The move of {boxes.length === 1 ? "this mailbox" : "these mailboxes"} is finished. No more old mail can be copied into {boxes.length === 1 ? "it" : "them"}.</p>}
     {ends && <Alert variant="warning" data-testid="mail-copy-until"><AlertDescription className="text-foreground wrap-anywhere">{ends}</AlertDescription></Alert>}
     {(finished || ended || usable && free.size > 0 && !on) && <p className="text-sm" data-testid="mail-copy-trash">{finished || ended ? trashWords.after : trashWords.before}</p>}
@@ -121,7 +122,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
         <div className="flex min-w-0 grow flex-col gap-1.5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span className="font-medium"><Address name={m.name} domain={move.domain} /></span>
-            {size !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{formatBytes(size)} on the old server</span>}
+            {size !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{formatBytes(size)} {look?.file ? "in the backup file" : "on the old server"}</span>}
           </div>
           {line.words && <p className={line.attention || line.state === "runs" ? "" : "text-muted-foreground"} data-testid="mail-copy-words">{line.words}</p>}
           {line.bar && <Progress value={line.bar.value} max={line.bar.max} aria-label={`Mail of ${full} copied`} />}
@@ -136,7 +137,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
       : <p className="text-sm text-muted-foreground" data-testid="mail-copy-stale">The panel could not read just now how far the copy is, so these numbers may be old. The copy does not need this page, which goes on trying.</p>)}
     {failure && <ProblemAlert problem={{ ...failure.problem, why: problemBody(failure.problem.what, failure.problem.why) }} testId="mail-copy-problem" {...retry} />}
     {checked && names.length === 0 && <p role="alert" className="text-sm text-destructive" data-testid="mail-copy-tick-one">Tick at least one mailbox.</p>}
-    {usable && !connection && !on && rest && <p className="text-sm" data-testid="mail-copy-connect">{begun ? "To copy again, connect" : "To copy the mail, connect"} to the old server first, further down. The button is here once it is connected.</p>}
+    {usable && !connection && !on && rest && <p className="text-sm" data-testid="mail-copy-connect">{begun ? "To copy again, connect" : "To copy the mail, connect"} {file || !begun ? "with a backup file or" : ""} to the old server first, further down. The button is here once it is connected.</p>}
     {(offers || on) && <div className="flex flex-wrap gap-2">
       {offers && <BusyButton type="button" variant={on ? "outline" : "default"} busy={busy === "copy"} busyLabel="Starting…" disabled={Boolean(busy) || held} onClick={() => start(names)} data-testid="mail-copy-start">{copyLabel(move, names)}</BusyButton>}
       {usable && connection && job?.waiting === "retry" && !job.stopping && <Button type="button" variant="outline" disabled={Boolean(busy) || held} onClick={() => start(job.mailboxes.filter((name) => boxes.some((m) => m.name === name)))} data-testid="mail-copy-now">Try now</Button>}

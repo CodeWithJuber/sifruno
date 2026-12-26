@@ -163,6 +163,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/email/dns":                       ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/email/move":                       adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/look":                 adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/move/file":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/mailboxes":            adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/copy":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/stop":                 adminOnly,

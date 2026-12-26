@@ -1,6 +1,7 @@
 // Package rsynclist reads what rsync's --list-only prints. The account
 // broker reads a home's listing with it, and the program that copies old
-// mail a mailbox's.
+// mail a mailbox's. For a mailbox that lies on this server the broker writes
+// such a listing itself (Escape).
 package rsynclist
 
 import (
@@ -32,4 +33,22 @@ func Unescape(s string) (string, bool) {
 		i += 4
 	}
 	return b.String(), true
+}
+
+// Escape writes a name as rsync lists it, so that Unescape gives it back: a
+// control byte other than a tab is "\#" and three octal digits, and so is a
+// backslash that "#" and three digits follow.
+func Escape(s string) string {
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		escape := s[i] == '\\' && i+4 < len(s) && s[i+1] == '#' && digit(s[i+2]) && digit(s[i+3]) && digit(s[i+4])
+		if (s[i] >= 0x20 || s[i] == '\t') && s[i] != 0x7f && !escape {
+			b.WriteByte(s[i])
+			continue
+		}
+		b.WriteString(`\#`)
+		b.Write([]byte{'0' + s[i]>>6, '0' + s[i]>>3&7, '0' + s[i]&7})
+	}
+	return b.String()
 }

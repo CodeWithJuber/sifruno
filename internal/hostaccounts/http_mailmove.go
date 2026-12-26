@@ -2,8 +2,11 @@ package hostaccounts
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"regexp"
+	"time"
 )
 
 // The broker's routes for moving an account's mailboxes here (mailmove.go):
@@ -12,8 +15,13 @@ import (
 //	POST /v1/accounts/{id}/mail-move/look       migration, expected_revision, cpanel
 //	POST /v1/accounts/{id}/mail-move/mailboxes  migration, expected_revision, mailboxes, cpanel
 //
-// (cpanel only for a migration with the WHM login: CPanelAnswers), and for
-// copying the old mail into them (mailcopy.go):
+// (cpanel only for a migration with the WHM login: CPanelAnswers), for the
+// migration that they and a copy take when there is no old server but a backup
+// file of it (mailfile.go):
+//
+//	POST /v1/accounts/{id}/mail-move/file  size, expected_revision; then the file
+//
+// for copying the old mail into them (mailcopy.go):
 //
 //	POST /v1/accounts/{id}/mail-move/copy           migration, expected_revision, name
 //	POST /v1/accounts/{id}/mail-move/stop
@@ -22,7 +30,7 @@ import (
 // and for ending the move of some of them (mailfinish.go):
 //
 //	POST /v1/accounts/{id}/mail-move/finish  expected_revision, names
-var mailMovePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/mail-move(|/look|/mailboxes|/copy|/stop|/finish|/report/([a-z0-9._-]{1,64}))$`)
+var mailMovePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/mail-move(|/look|/mailboxes|/copy|/stop|/finish|/file|/report/([a-z0-9._-]{1,64}))$`)
 
 func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, s *store) {
 	type body[T any] struct {
@@ -56,6 +64,29 @@ func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		result, err := s.bringMailboxes(ctx, id, in.Input, in.Actor)
+		answerMigration(w, result, err)
+	case r.Method == "POST" && op == "/file":
+		// The upload runs past the listener's 45 seconds, on its own limit.
+		if e := http.NewResponseController(w).SetReadDeadline(time.Now().Add(archiveUploadTimeout)); e != nil && !errors.Is(e, http.ErrNotSupported) {
+			writeError(w, ErrUnavailable)
+			return
+		}
+		if !backupDeadline(w, archiveUploadTimeout+mailMoveTimeout) {
+			return
+		}
+		var in body[MailFileInput]
+		file, err := decodeFramed(r, &in, []string{"size", "expected_revision"})
+		if err != nil {
+			writeError(w, ErrInvalid)
+			return
+		}
+		// ctx has the 45 seconds of other requests. Whether somebody still waits
+		// for the answer to this one, only the request's own says.
+		result, err := s.openMailFile(r.Context(), id, in.Input, file, in.Actor)
+		if err != nil {
+			// Whoever still sends hears the answer only once all is read.
+			_, _ = io.Copy(io.Discard, file)
+		}
 		answerMigration(w, result, err)
 	case r.Method == "POST" && op == "/copy":
 		var in body[MailCopyInput]

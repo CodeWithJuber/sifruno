@@ -1,6 +1,7 @@
 package mailcopy
 
 import (
+	"encoding/hex"
 	"errors"
 	"io"
 	"slices"
@@ -65,7 +66,7 @@ func (a *adder) run(s start) error {
 		if dir, sub, ok := strings.Cut(l.path, "/"); ok && l.kind == 'd' && sub == "cur" && folderName(dir) && len(folders) < 10*MaxFolders {
 			folders[dir] = true
 		}
-		if what, folder, file := parsePath(l.path); what == isMessage && l.kind == '-' {
+		if what, folder, file := parsePath(l.path); what == isMessage && l.file() {
 			if listed[nameHash(folder, file)] = true; len(listed) > MaxMessages {
 				return &Stop{Reason: ListTooLong}
 			}
@@ -211,7 +212,7 @@ func (a *adder) copyFolder(folder string, items []*item) error {
 		case err != nil && !errors.As(err, &no):
 			return err
 		case err != nil && no == missing:
-			a.ended.Missing++
+			a.miss(i.id())
 			continue
 		case err != nil:
 			if err := a.say(said{Say: "not_copied", NotCopied: new(i.note(string(no)))}); err != nil {
@@ -249,10 +250,17 @@ func (a *adder) copyFolder(folder string, items []*item) error {
 		if a.memory.kept[e] {
 			a.ended.Same++
 		} else {
-			a.ended.Missing++ // the first of them did not arrive
+			a.miss(hex.EncodeToString(e[:len(half{})])) // the first of them did not arrive
 		}
 	}
 	return nil
+}
+
+// miss counts a message that comes with the next listing.
+func (a *adder) miss(id string) {
+	if a.ended.Missing++; len(a.ended.Missed) < maxNoted && !slices.Contains(a.ended.Missed, id) {
+		a.ended.Missed = append(a.ended.Missed, id)
+	}
 }
 
 func (a *adder) scan(i *item) error {
@@ -354,7 +362,7 @@ func (a *adder) deliver(folder string, batch []*item, noted *bool) error {
 		split := false
 		switch {
 		case changed != nil:
-			a.ended.Missing++
+			a.miss(changed.id())
 			j.items = slices.DeleteFunc(slices.Clone(j.items), func(i *item) bool { return i == changed })
 		case ans.word == "": // the connection broke
 			if a.broken++; a.broken == maxBroken {

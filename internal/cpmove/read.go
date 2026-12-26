@@ -139,17 +139,57 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 	if ctx.Err() != nil {
 		return nil, ErrCanceled
 	}
+	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, zones: map[string][]byte{}, seen: map[string]bool{}, dumps: map[string]bool{}, model: model}
+	entries, skipped, skippedCost := 0, 0, 0
+	err := members(ctx, r, limits, func(name string, h *tar.Header, body io.Reader) error {
+		if leftOut(name) {
+			// Nothing is made of it, so its name is not kept either: one
+			// that comes twice does no harm.
+			skipped++
+			if skippedCost += nameCost(h.Name); skipped > skippedRatio*limits.MaxEntries || skippedCost > maxSkippedCost {
+				return ErrLimit
+			}
+		} else {
+			if entries++; entries > limits.MaxEntries {
+				return ErrLimit
+			}
+			// Checking, keeping and placing a name takes work for each of its
+			// parts, as the tar reader's own check did: the model's budget
+			// bounds it.
+			if err := rd.model.charge(nameCost(h.Name)); err != nil {
+				return err
+			}
+			if rd.seen[name] {
+				return ErrArchive
+			}
+			rd.seen[name] = true
+		}
+		return rd.entry(name, h, body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rd.archive()
+}
+
+// members reads one TAR stream, bare or in gzip, from its first byte to its
+// strict end, and hands on each entry with its checked name: the one reading
+// of a backup file, for Read and ReadMail. It keeps Inspect's framing guards:
+// the bytes of the stream, unpacked and as they come, and each entry's size
+// and names are within limits (how many entries may be is the caller's to
+// say), and no name is absolute or holds "..". What each says ends the read.
+func members(ctx context.Context, r io.Reader, limits Limits, each func(name string, h *tar.Header, body io.Reader) error) error {
 	source := &boundedReader{ctx: ctx, r: r, max: limits.MaxArchiveBytes}
 	buffered := bufio.NewReaderSize(source, 32768)
 	magic, err := buffered.Peek(2)
 	if err != nil {
-		return nil, sanitize(err)
+		return sanitize(err)
 	}
 	var decoded io.Reader = buffered
 	if magic[0] == 0x1f && magic[1] == 0x8b {
 		gz, err := gzip.NewReader(buffered)
 		if err != nil {
-			return nil, sanitize(err)
+			return sanitize(err)
 		}
 		defer gz.Close()
 		decoded = gz
@@ -157,11 +197,9 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 	expanded := &boundedReader{ctx: ctx, r: decoded, max: limits.MaxExpandedBytes}
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
-	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, zones: map[string][]byte{}, seen: map[string]bool{}, dumps: map[string]bool{}, model: model}
-	entries, skipped, skippedCost := 0, 0, 0
 	for {
 		if ctx.Err() != nil {
-			return nil, ErrCanceled
+			return ErrCanceled
 		}
 		h, err := tr.Next()
 		if err == tar.ErrInsecurePath && h != nil {
@@ -171,54 +209,32 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 			break
 		}
 		if err != nil {
-			return nil, sanitize(err)
+			return sanitize(err)
 		}
 		if h.Size < 0 || h.Size > limits.MaxFileBytes {
-			return nil, ErrLimit
+			return ErrLimit
 		}
 		if len(h.Name) > limits.MaxPathBytes || len(h.Linkname) > limits.MaxPathBytes {
-			return nil, ErrLimit
+			return ErrLimit
 		}
 		name, ok := canonicalName(h.Name, h.Typeflag == tar.TypeDir)
 		if !ok || name == "." {
-			return nil, ErrArchive
+			return ErrArchive
 		}
-		if leftOut(name) {
-			// Nothing is made of it, so its name is not kept either: one
-			// that comes twice does no harm.
-			skipped++
-			if skippedCost += nameCost(h.Name); skipped > skippedRatio*limits.MaxEntries || skippedCost > maxSkippedCost {
-				return nil, ErrLimit
-			}
-		} else {
-			if entries++; entries > limits.MaxEntries {
-				return nil, ErrLimit
-			}
-			// Checking, keeping and placing a name takes work for each of its
-			// parts, as the tar reader's own check did: the model's budget
-			// bounds it.
-			if err := rd.model.charge(nameCost(h.Name)); err != nil {
-				return nil, err
-			}
-			if rd.seen[name] {
-				return nil, ErrArchive
-			}
-			rd.seen[name] = true
-		}
-		if err := rd.entry(name, h, tr); err != nil {
+		if err := each(name, h, tr); err != nil {
 			if ctx.Err() != nil {
-				return nil, ErrCanceled
+				return ErrCanceled
 			}
-			return nil, err
+			return err
 		}
 	}
 	if err := guard.finish(); err != nil {
-		return nil, sanitize(err)
+		return sanitize(err)
 	}
 	if ctx.Err() != nil {
-		return nil, ErrCanceled
+		return ErrCanceled
 	}
-	return rd.archive()
+	return nil
 }
 
 type reader struct {

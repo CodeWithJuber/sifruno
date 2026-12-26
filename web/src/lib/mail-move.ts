@@ -7,6 +7,7 @@
 // themselves never reach this page, scrambled or not; a new one that a
 // person types is sent once and is in no message this module makes.
 
+import { formatDateTime, formatNumber } from "./format";
 import { preferredHostKey } from "./migration-api";
 import type { MigrationSource } from "./migration-api";
 import { address, givenMb, maxMailboxes } from "./website-email-api";
@@ -30,7 +31,13 @@ export interface MovedMailbox { name: string; state: "making" | "ready" | "needs
 // messages the last copy brought; it says nothing while up_to is "". later: a
 // copy got to the end before that one, so these are new since then. Without it
 // they are the first copy's, or an older account service did not say.
-export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; later: boolean; up_to: string; changed_at: string }
+// from_file: the mail that is here came from a backup file and not from the old
+// server, the last time that a copy got to the end; up_to is as the last one
+// from there left it. newest: the date of the newest message that the file has
+// of this mailbox, "" when it has none. What came to the old server later is not
+// in it, and that stays so while another copy is on or did not get to the end:
+// what that one is from says last_from_file, and the numbers are its own.
+export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; later: boolean; up_to: string; from_file: boolean; newest: string; last_from_file: boolean; changed_at: string }
 // The copy that is on, or waits: the mailboxes still to copy, the next one
 // first. waiting "": it is at the first one, or about to be. With stopping,
 // problem says that the account service has not confirmed the stop.
@@ -64,6 +71,9 @@ export interface OldMailbox {
   suspended: boolean;
   // How the old server keeps its mail, when Sifruno cannot read that.
   format: "" | "mdbox" | "both";
+  // How many of its messages a backup file only names: their text is in a part
+  // of the file that Sifruno does not read.
+  missing: number;
 }
 export interface MailMoveLook {
   domain: string;
@@ -75,6 +85,9 @@ export interface MailMoveLook {
   passwords_unread: boolean;
   // Missing when this server's Sifruno is older than it.
   forwarding?: OldForwarding;
+  // Set when the look was into a backup file, which then has all this, and not
+  // the old server.
+  file?: { newest: string; left_out: number };
 }
 
 // Where the mail of the domain's other addresses goes on the old server
@@ -118,9 +131,9 @@ const reason = (v: unknown): v is string => v === "" || text(v, 40) && /^[a-z][a
 // card and its Stop away. What is left is never shown below 0 (mail-copy.ts).
 function parseMailCopy(v: unknown): MailCopy | undefined {
   if (!object(v)) return undefined;
-  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, later = v.later ?? false, up_to = v.up_to ?? "";
-  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && typeof later === "boolean" && text(up_to, 40) && text(changed_at, 40)
-    ? { state, problem, found, copied, not_copied, doubled, added, later, up_to, changed_at } : undefined;
+  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, later = v.later ?? false, up_to = v.up_to ?? "", from_file = v.from_file ?? false, newest = v.newest ?? "", last_from_file = v.last_from_file ?? false;
+  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && typeof later === "boolean" && text(up_to, 40) && typeof from_file === "boolean" && text(newest, 40) && typeof last_from_file === "boolean" && text(changed_at, 40)
+    ? { state, problem, found, copied, not_copied, doubled, added, later, up_to, from_file, newest, last_from_file, changed_at } : undefined;
 }
 
 // A Stop for a copy that the panel does not know of names no mailbox.
@@ -171,13 +184,15 @@ function parseForwarding(v: unknown): OldForwarding {
 export function parseMailMoveLook(v: unknown): MailMoveLook | undefined {
   if (!object(v) || !text(v.domain) || !text(v.source_host) || !text(v.source_user, 64) || !whole(v.account_bytes) || typeof v.passwords_unread !== "boolean") return undefined;
   const mailboxes = list(v.mailboxes, 5000, (m): OldMailbox | undefined => {
-    const format = m.format ?? "", suspended = m.suspended ?? false, problem = m.problem ?? "";
+    const format = m.format ?? "", suspended = m.suspended ?? false, problem = m.problem ?? "", missing = m.missing ?? 0;
     return text(m.name, 64) && m.name !== "" && one(m.status, ["free", "unfinished", "moved", "mailbox", "forwarder", "name"]) && whole(m.used_bytes) && whole(m.quota_bytes) && whole(m.size_mb)
-      && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof suspended === "boolean" && one(format, ["", "mdbox", "both"])
-      ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, problem, suspended, format } : undefined;
+      && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof suspended === "boolean" && one(format, ["", "mdbox", "both"]) && whole(missing)
+      ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, problem, suspended, format, missing } : undefined;
   });
   const others = list(v.others ?? [], 5000, (o) => text(o.domain) && o.domain !== "" && whole(o.mailboxes) ? { domain: o.domain, mailboxes: o.mailboxes } : undefined);
-  return mailboxes && others ? { domain: v.domain, source_host: v.source_host, source_user: v.source_user, mailboxes, others, account_bytes: v.account_bytes, passwords_unread: v.passwords_unread, ...(v.forwarding !== undefined && { forwarding: parseForwarding(v.forwarding) }) } : undefined;
+  const from = object(v.file) ? v.file : undefined, newest = from?.newest ?? "", left_out = from?.left_out ?? 0;
+  if (!text(newest, 40) || !whole(left_out)) return undefined;
+  return mailboxes && others ? { ...(from && { file: { newest, left_out } }), domain: v.domain, source_host: v.source_host, source_user: v.source_user, mailboxes, others, account_bytes: v.account_bytes, passwords_unread: v.passwords_unread, ...(v.forwarding !== undefined && { forwarding: parseForwarding(v.forwarding) }) } : undefined;
 }
 
 // ---- Asking the server --------------------------------------------------------
@@ -266,6 +281,20 @@ export function notMade(problem: MailMoveProblem, done: number, total: number): 
   return { ...problem, why: `${problem.why} ${left}` };
 }
 
+// The words for an upload of a backup file without its good end. all: all of the
+// file had been sent, so without the server's word on it nobody knows whether it
+// took the file. Its id is in the answer alone, so what it unpacked then is a
+// connection that no page can end.
+const leftUnpacked = "What the server unpacked all the same is deleted after 24 hours.";
+export function uploadProblem(problem: MailMoveProblem, all: boolean): MailMoveProblem {
+  const unknown = "This page cannot tell whether the server took the backup file.";
+  if (problem.code === "stopped") return { ...problem, what: unknown };
+  return all && [0, 502, 504].includes(problem.status)
+    ? { ...problem, what: unknown, why: "All of the file was sent, and no answer of the server says what became of it.", next: `Check that this computer is online, then press Upload again. ${leftUnpacked}` }
+    : { ...problem, what: "The backup file was not taken." };
+}
+export const uploadStopped = (all: boolean): string => all ? `The upload was stopped after all of the file had been sent. ${leftUnpacked}` : "The upload was stopped. Nothing of the file was kept.";
+
 // ---- The connection to the old server ------------------------------------------
 
 // Where the card is. signedOut: the panel has the WHM login of this connection
@@ -289,6 +318,9 @@ export const lookFirst = (via: MigrationSource["via"] | undefined, { looked, sig
 // The connection that old mail can come over: one that a look got through.
 // Without the WHM login nobody can look, and mail comes over SSH all the same.
 export const copyOver = (source: string | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }) => looked || signedOut ? source : undefined;
+
+// Whether a look can be made at once, without a key to confirm.
+export const canLook = (source: Pick<MigrationSource, "pinned_fingerprint" | "via">) => source.pinned_fingerprint !== "" || source.via === "mail_file";
 
 // The key that is confirmed already, or else the one to confirm with one
 // button: with the WHM login nobody has to look for it on the old server.
@@ -431,6 +463,7 @@ export function boxNotes(box: OldMailbox, size_mb: number, unread: boolean): str
   if (box.password === "new" && box.suspended) notes.push("Sign-in to it is suspended on the old server, so its old password cannot come along.");
   else if (box.password === "new" && !unread && !unfinished) notes.push("Its old password is in a form that cannot come along.");
   if (box.used_bytes > size_mb * 1024 * 1024) notes.push("It holds more on the old server than it may hold here.");
+  if (box.missing > 0) notes.push(`${box.missing === 1 ? "The backup file only names 1 of its messages: the text of it is" : `The backup file only names ${formatNumber(box.missing)} of its messages: their text is`} in a part of the file that Sifruno does not read, such as another domain's mail. A copy from the old server over SSH or with the WHM login brings ${box.missing === 1 ? "it" : "them"}.`);
   return notes;
 }
 
@@ -444,7 +477,19 @@ export function unreadableMail(look: MailMoveLook, format: "mdbox" | "both"): st
 export const othersWords = (other: { domain: string; mailboxes: number }) =>
   `${other.mailboxes === 1 ? "1 address" : `${other.mailboxes} addresses`} of ${other.domain} ${other.mailboxes === 1 ? "stays" : "stay"} on the old server. To bring ${other.mailboxes === 1 ? "it" : "them"}, first add ${other.domain} as a website here, then open its Email page.`;
 
-// What closing the connection did with its key.
-export const disconnectedWords = (result: { removed_from_source: boolean; detail: string }) => result.removed_from_source
+// What a look into a backup file found, before anything is chosen: up to when
+// its mail goes, and what was not taken. Without newest there can still be mail:
+// in a form that Sifruno cannot read, or with dates that cannot be right.
+export function fileWords(file: { newest: string }, mailboxes: readonly OldMailbox[]): string {
+  const unread = mailboxes.some((box) => box.format !== ""), some = unread || mailboxes.some((box) => box.used_bytes > 0 || box.missing > 0);
+  if (file.newest === "" && !some) return "It has no mail of this domain.";
+  return `${file.newest === "" ? "It has mail of this domain, but no date that says up to when." : `The newest message ${unread ? "that Sifruno can read " : ""}in it is from ${formatDateTime(file.newest)}.`} Mail that came to the old server after the backup was made is not in it.`;
+}
+export const leftOutWords = (n: number): string => n === 0 ? ""
+  : `${n === 1 ? "1 entry among its mail was" : `${formatNumber(n)} entries among its mail were`} left out. That happens to links that are no messages of their own, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.`;
+
+// What closing the connection did with its key, or with what was unpacked of a
+// backup file (file), which left no key anywhere.
+export const disconnectedWords = (result: { removed_from_source: boolean; detail: string }, file = false) => file ? `Disconnected. ${result.detail}`.trim() : result.removed_from_source
   ? "Disconnected. The old server no longer accepts Sifruno's key, and this server deleted its copy."
   : `Disconnected. This server deleted its key. ${result.detail}`.trim();

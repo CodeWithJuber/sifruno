@@ -30,6 +30,9 @@
 // where the exits 23 and 24 are normal: a message was read, moved or
 // deleted meanwhile, and comes with the next listing.
 //
+// Of a mailbox out of a backup file both come from this server's own disk, as
+// rsync would make them (unpacked.go).
+//
 // # The dialog
 //
 // Lines of JSON, each at most maxLine bytes, on the program's stdin and
@@ -141,6 +144,7 @@ const (
 	Compressed  = "compressed"    // the old server kept it compressed
 	Unreadable  = "unreadable"    // the fetched file could not be read
 	Refused     = "refused"       // the mail server here does not take it
+	NotInFile   = "not_in_file"   // a backup file names it and has its bytes elsewhere, where nothing is read
 )
 
 // The reasons a folder's mail goes into MovedMail instead of a folder of
@@ -174,7 +178,7 @@ const (
 )
 
 var (
-	messageReasons = set(TooLarge, NameTooLong, OddPlace, Empty, Compressed, Unreadable, Refused)
+	messageReasons = set(TooLarge, NameTooLong, OddPlace, Empty, Compressed, Unreadable, Refused, NotInFile)
 	folderReasons  = set(TooDeep, NameUnusable, TooMany, FolderRefused)
 	stopReasons    = set(Asked, MailboxFull, KeyRefused, CertificateEnded, CertificateWrong, NoConnection, ServerBusy,
 		ServerRefuses, ServerUnknown, NoFolder, ListUnreadable, ListTooLong, KeptTooLong, RoundUnreadable)
@@ -384,6 +388,9 @@ type Chosen struct {
 	Bytes    int64          `json:"bytes"`
 	Left     int            `json:"left"`
 	Next     Place          `json:"next"`
+	// Apart are those of ChooseRun.Earlier that are neither in the listing nor
+	// in the kept list. Total does not count them.
+	Apart []string `json:"apart,omitempty"`
 }
 
 func (c Chosen) valid(before Place) bool {
@@ -422,6 +429,9 @@ type start struct {
 	After     *Place  `json:"after,omitempty"`   // choose
 	Server    *Server `json:"server,omitempty"`  // add
 	Pending   *Intent `json:"pending,omitempty"` // add
+	// Earlier are the IDs of messages that another source could not deliver
+	// (choose). Chosen says which of them this listing does not have either.
+	Earlier []string `json:"earlier,omitempty"`
 }
 
 // told is every later line of the broker.
@@ -448,6 +458,8 @@ type ended struct {
 	// Missing were not in the stage, or changed while they were read: they
 	// come with the next listing.
 	Missing int `json:"missing,omitempty"`
+	// Missed are the IDs of the first of them, at most maxNoted.
+	Missed []string `json:"missed,omitempty"`
 	// Same are here already under this name: the listing has it once more, and
 	// only the bytes could say that it is no other message. They are fetched
 	// again with every listing.

@@ -821,16 +821,21 @@ func migrationQuota(used, limit int64) int {
 	return int(min(max(q, 64), 1<<20))
 }
 
-// planQuota is the moved website's disk limit: the plan's when it holds
-// more than the old website uses, else the one migrationQuota gives, with
-// the words that say why it is not the plan's. No plan: migrationQuota.
+// planQuota is the moved website's disk limit: the plan's when what the
+// old website uses fits it with room to spare, below the soft limit the
+// server keeps under it; else a larger one from migrationQuota, with the
+// words that say why it is not the plan's. No plan: migrationQuota.
 func planQuota(named *Plan, used, limit int64) (int, string) {
 	quota := migrationQuota(used, limit)
+	fits := func(disk int) bool { return used < int64(hostaccounts.SoftQuotaMiB(disk)) }
 	switch {
 	case named == nil:
 		return quota, ""
-	case int64(named.DiskMiB) >= used+256:
+	case int64(named.DiskMiB) >= used+256 && fits(named.DiskMiB):
 		return named.DiskMiB, ""
+	case !fits(quota):
+		// The old server's limit has as little room as the plan's.
+		quota = migrationQuota(used, 0)
 	}
 	return quota, fmt.Sprintf(" The old website uses %d MiB, which the plan %s's %d MiB does not hold with room to spare, so the website's disk limit is larger and it shows as different from its plan.", used, named.Name, named.DiskMiB)
 }

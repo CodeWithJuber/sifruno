@@ -18,4 +18,12 @@ func TestPlanQuota(t *testing.T) {
 	if q, about := planQuota(plan, 5000, 0); q != migrationQuota(5000, 0) || !strings.Contains(about, "uses 5000 MiB") {
 		t.Fatalf("too small: %d %q", q, about)
 	}
+	// 3687 MiB is the soft limit under 4096: a website that uses that much
+	// gets more, even when its old limit was the same.
+	if q, about := planQuota(plan, 3686, 0); q != 4096 || about != "" {
+		t.Fatalf("just fits: %d %q", q, about)
+	}
+	if q, about := planQuota(plan, 3687, 4096); q != 2*3687+256 || !strings.Contains(about, "uses 3687 MiB") {
+		t.Fatalf("over the soft limit: %d %q", q, about)
+	}
 }

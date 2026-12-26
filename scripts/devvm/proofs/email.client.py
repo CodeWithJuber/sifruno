@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A mail program and an outside mail server for email.guest.sh.
+"""A mail program and an outside mail server for email.guest.sh and
+migrate-mail.guest.sh.
 
 email.client.py --host NAME [--ca FILE] COMMAND ...
 
@@ -43,6 +44,10 @@ p = sub.add_parser("read", help="sign in over IMAP and list the subjects")
 p.add_argument("user")
 p.add_argument("password_file")
 p.add_argument("--headers", action="store_true")
+p = sub.add_parser("add", help="add an old message to the inbox over IMAP, then try to read and to delete it")
+p.add_argument("user")
+p.add_argument("password_file")
+p.add_argument("--subject", default="old")
 p = sub.add_parser("certificate", help="the certificate a port shows")
 p.add_argument("--port", type=int, default=993)
 sub.add_parser("before-tls", help="what 587 offers before TLS")
@@ -125,6 +130,24 @@ def read():
     return "\n".join(out) or "no messages"
 
 
+def add():
+    # Each try has a connection of its own: Stalwart ends the connection of
+    # a key that asks for what it may not do.
+    def tried(step):
+        box = imaplib.IMAP4_SSL(args.host, 993, ssl_context=tls, timeout=120)
+        box.login(args.user, secret(args.password_file))
+        try:
+            return "OK" if step(box)[0] == "OK" else "refused"
+        except imaplib.IMAP4.abort:
+            return "refused"
+
+    old = message("someone@outside.example.org", args.user, args.subject).encode()
+    added = tried(lambda box: box.append("INBOX", "(\\Seen)", None, old))
+    read_it = tried(lambda box: (box.select("INBOX"), box.fetch("1", "(BODY.PEEK[])"))[1])
+    deleted = tried(lambda box: (box.select("INBOX"), box.store("1", "+FLAGS", "(\\Deleted)"))[1])
+    return f"add {added}, read {read_it}, delete {deleted}"
+
+
 def certificate():
     with socket.create_connection((args.host, args.port), timeout=60) as raw, tls.wrap_socket(raw, server_hostname=args.host) as s:
         return hashlib.sha256(s.getpeercert(binary_form=True)).hexdigest()
@@ -146,7 +169,7 @@ def expand():
 
 
 try:
-    print({"deliver": deliver, "submit": submit, "read": read, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
+    print({"deliver": deliver, "submit": submit, "read": read, "add": add, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
 except smtplib.SMTPRecipientsRefused as e:
     print("; ".join(f"{code} {text.decode()}" for code, text in e.recipients.values()))
     sys.exit(1)

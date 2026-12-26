@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
+	"sifruno/internal/dabackup"
 )
 
 // archiveName is the backup file in its migration's folder.
@@ -25,7 +26,7 @@ const archiveName = "archive"
 // root's and 0700, as the file root's 0600, then reads it once. That folder is
 // in mailFileRoot, beside the broker's state, so no update or rollback keeps a
 // copy of the file. The bytes come from the panel; nothing in them runs, and
-// the read is cpmove's.
+// the read is cpmove's or dabackup's.
 func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error) {
 	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
 		return nil, ErrUnavailable
@@ -120,7 +121,7 @@ func (m *migrator) readArchive(ctx context.Context, id string, sink cpmove.Sink)
 	if sink == nil {
 		sink = discardSink{}
 	}
-	a, err := cpmove.Read(ctx, f, limits, sink)
+	a, err := dabackup.Open(ctx, f, limits, sink)
 	if err != nil {
 		var failed *MigrationError
 		if errors.As(err, &failed) {

@@ -283,3 +283,34 @@ func TestArchiveWaitsForTheRoomOfTheOneBefore(t *testing.T) {
 	}
 	archiveRecord(t, m, fixtureArchive(t, "cpmove-fixtureacct", nil))
 }
+
+// A DirectAdmin backup's website is staged as the home's public_html, with
+// the old path a link to it, and its dump is the one the database step loads.
+func TestArchiveFilesStageADirectAdminBackup(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	rec := archiveRecord(t, m, directAdminArchive(t, nil))
+	l := backupLeftover{Op: strings.Repeat("6", 32)}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, l, noProtection(t)); err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	staged := filepath.Join(m.e.stage, l.Op, "files")
+	if b, err := os.ReadFile(filepath.Join(staged, "public_html", "index.php")); err != nil || string(b) != "<?php echo 1;\n" {
+		t.Fatalf("index.php: %q %v", b, err)
+	}
+	if target, err := os.Readlink(filepath.Join(staged, "domains/fixture.test/public_html")); err != nil || target != "../../public_html" {
+		t.Fatalf("the old path: %q %v", target, err)
+	}
+	if !slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp did not run")
+	}
+	stage := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stage, "db"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.archiveDump(context.Background(), rec, stage, "fixtureacct_wp"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(stage, "db", "fixtureacct_wp.sql")); err != nil || string(b) != "CREATE TABLE t (id int);\n" {
+		t.Fatalf("dump: %q %v", b, err)
+	}
+}

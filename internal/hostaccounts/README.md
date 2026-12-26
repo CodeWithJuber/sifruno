@@ -3056,6 +3056,15 @@ against, each table's source count is the copy's. The certificate step
 reads `apache_tls/DOMAIN` and checks it as an SSH move's certificate. No
 command runs on any other server.
 
+The same route takes a DirectAdmin user backup
+(`user.ADMIN.NAME.tar.gz`): `dabackup.Open` tells the two apart by what is
+in the file, never by its name, and `internal/dabackup` reads this one into
+the same model, with `domains/DOMAIN/public_html` as the home's
+`public_html`. The record's `archive.panel` is `directadmin`, and no other
+value is taken. The operations and their fields are the same. A `.tar.zst`
+is refused: nothing here reads zstd. No backup from a real DirectAdmin
+server has been read yet.
+
 ### From another Linux server
 
 `POST /v1/migrations` with `via: "server"` opens a migration to a server

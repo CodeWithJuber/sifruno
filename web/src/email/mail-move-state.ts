@@ -7,7 +7,9 @@ import type { MigrationSource } from "@/lib/migration-api";
 import { getWebsiteEmail } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
 import { WordPressApiError } from "@/lib/wordpress-api";
-import { inOrder } from "@/lib/mail-copy";
+import { copyIsOn, inOrder, stopMailCopy } from "@/lib/mail-copy";
+import { finished, finishedWords, finishMailMove, mailFinishFailed, stillCopying } from "@/lib/mail-finish";
+import type { MailArrival } from "@/lib/mail-finish";
 import { useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { useMailCopy } from "./mail-copy-state";
@@ -29,7 +31,7 @@ function useSourceInAddress(): [string | undefined, (id: string | undefined) => 
   return [typeof raw === "string" && /^[a-f0-9]{32}$/.test(raw) ? raw : undefined, set];
 }
 
-export type MailMoveStep = "open" | "connect" | "confirm" | "look" | "bring" | "disconnect";
+export type MailMoveStep = "open" | "connect" | "confirm" | "look" | "bring" | "disconnect" | "finish";
 const failed: Record<MailMoveStep, string> = {
   open: "The connection to the old server could not be opened again.",
   connect: "Sifruno could not connect to the old server.",
@@ -37,6 +39,7 @@ const failed: Record<MailMoveStep, string> = {
   look: mailMoveFailed.look,
   bring: mailMoveFailed.bring,
   disconnect: "The connection was not closed.",
+  finish: mailFinishFailed.finish,
 };
 
 export function useMailMove({ email, replace, reload, announcer, onBring }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void; announcer: Announcer; onBring: () => void }) {
@@ -99,7 +102,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       if (!mounted.current) return false;
       const problem = words(mailMoveProblem(error, failed[step]));
       // The choices stay for the next connection.
-      if (problem.code === "ended" || (problem.status === 404 && step !== "connect")) { leave(); setAsked(true); }
+      if (problem.code === "ended" || (problem.status === 404 && step !== "connect" && step !== "finish")) { leave(); setAsked(true); }
       setFailure({ step, problem });
       return false;
     } finally {
@@ -147,6 +150,16 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     ended: () => { leave(); setAsked(true); },
   });
 
+  // Closes the connection to the old server, and says what became of the key.
+  const closeSource = async (migration: string): Promise<string> => {
+    const words = await cancelSource(migration).then(disconnectedWords, (error: unknown) => {
+      if (error instanceof WordPressApiError && error.status === 404) return "The connection had ended already.";
+      throw error;
+    });
+    if (mounted.current) { leave(); setOwn({}); setAsked(false); }
+    return words;
+  };
+
   return {
     copying, record, made, usable, source, look, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
     // The line to run on the old server stays in sight until a look got
@@ -154,6 +167,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     stage: !source ? (asked ? "connect" : "closed") : look ? "choose" : busy === "look" ? "looking" : "confirm",
     ask: () => { setNotice(""); setAsked(true); if (sourceId && !source) void open(sourceId); },
     dismiss: () => { setAsked(false); setFailure(undefined); },
+    dismissFinish: () => setFailure((f) => f?.step === "finish" ? undefined : f),
     choose: (name: string, change: Partial<Choice>) => setOwn((all) => ({ ...all, [name]: { ...choices[name], ...change } })),
     chooseAll: (on: boolean) => setOwn((all) => ({ ...all, ...Object.fromEntries(Object.entries(choices).map(([name, c]) => [name, { ...c, ticked: on }])) })),
     connect: (host: string, port: number) => run("connect", async () => {
@@ -194,12 +208,40 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       }, (problem) => notMade(problem, done, total));
     },
     disconnect: () => source ? run("disconnect", async () => {
-      const words = await cancelSource(source.id).then(disconnectedWords, (error: unknown) => {
-        if (error instanceof WordPressApiError && error.status === 404) return "The connection had ended already.";
-        throw error;
-      });
-      if (!mounted.current) return;
-      leave(); setOwn({}); setAsked(false); setNotice(words); announcer.say("mail-move", words);
+      const words = await closeSource(source.id);
+      if (mounted.current) { setNotice(words); announcer.say("mail-move", words); }
     }) : Promise.resolve(false),
+    // Ends the move of the mailboxes named: a copy that is on is stopped
+    // first, and the connection is closed after it, if that was asked for.
+    // Whatever went wrong, the record is read again. It decides: a lost answer
+    // is none to a person whose mailboxes are all finished.
+    finish: (names: string[], disconnect: boolean, arrival: MailArrival | undefined) => run("finish", async () => {
+      try {
+        if (record.data && copyIsOn(record.data)) {
+          const stopped = await stopMailCopy(id);
+          if (!mounted.current) return;
+          order.changed(); replaceRecord(stopped);
+          if (copyIsOn(stopped)) throw stillCopying();
+        }
+        const next = await finishMailMove(id, email.revision, names);
+        if (!mounted.current) return;
+        order.changed(); replaceRecord(next);
+        await refresh(next, true);
+      } catch (error) {
+        if (!mounted.current) return;
+        if (!finished(await refresh(undefined, true), names)) throw error;
+      }
+      if (!mounted.current) return;
+      const words = finishedWords(names, email.domain, arrival);
+      setNotice(words); announcer.say("mail-move", words);
+      if (!disconnect || !source) return;
+      try {
+        const closed = await closeSource(source.id);
+        if (mounted.current) { setNotice(`${words} ${closed}`); announcer.say("mail-move", `${words} ${closed}`); }
+      } catch (error) {
+        // The move is finished all the same; the card offers this once more.
+        if (mounted.current) setFailure({ step: "disconnect", problem: mailMoveProblem(error, failed.disconnect) });
+      }
+    }),
   };
 }

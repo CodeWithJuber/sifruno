@@ -46,7 +46,7 @@ test("the record is read strictly", async () => {
   const calls = server([200, record([{ name: "info", state: "ready", password: "old" }, { name: "sales", state: "needs_password", password: "old", problem: "hash_refused", again: true }])]);
   const move = await m.getMailMove(id);
   assert.equal(calls[0].url, `/api/v1/websites/sites/${id}/email/move`);
-  assert.deepEqual(move.mailboxes, [{ name: "info", state: "ready", password: "old", problem: "", again: false }, { name: "sales", state: "needs_password", password: "old", problem: "hash_refused", again: true }]);
+  assert.deepEqual(move.mailboxes, [{ name: "info", state: "ready", password: "old", problem: "", again: false, copy_until: "", finish: "" }, { name: "sales", state: "needs_password", password: "old", problem: "hash_refused", again: true, copy_until: "", finish: "" }]);
   // Neither host nor mailboxes: a website that did not come from cPanel.
   assert.equal(m.parseMailMove(record([], { source_host: undefined, offered: false })).source_host, "");
   for (const wrong of [null, [], {}, record([{ name: "info", state: "done", password: "old" }]), record([{ name: "", state: "ready", password: "old" }]), record([], { offered: undefined }), record([], { account_id: "x" }), record(undefined, { mailboxes: null })])
@@ -216,12 +216,13 @@ test("every address says why it stays, or what to know before it comes", () => {
   assert.match(m.disconnectedWords({ removed_from_source: false, detail: "Remove the line yourself." }), /deleted its key\. Remove the line yourself\.$/);
 });
 
-test("the card says what is not here, and keeps the MX record where it is until a last copy can be made", () => {
+test("the card says what is not here, and that the old account stays until the move is finished", () => {
   const card = read("../email/MailMoveCard.tsx");
   assert.match(card, /\{ready\.every\(\(m\) => !m\.copy\) && <div><strong>\{ready\.length === 1 \? "Its" : "Their"\} old mail is not here yet\./);
   assert.match(card, /New mail still arrives on the old server for as long as the domain's MX record points there/);
-  assert.match(card, /Leave the MX record as it is[^\n]*needs one last copy, and Sifruno cannot do that yet\./);
-  assert.doesNotMatch(card, /Copy new mail|Switch the domain/i);
+  assert.match(card, /Once the old mail is here, this card leads you through moving the new mail too\./);
+  assert.match(card, /\{!ended && <AlertDescription[\s\S]*Keep the account on the old server until the move is finished\./);
+  assert.doesNotMatch(card, /Leave the MX record|cannot do that yet/);
 });
 
 test("whoever connected can disconnect and hears when it failed, with email off and on a suspended website", () => {

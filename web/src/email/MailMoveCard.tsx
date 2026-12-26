@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { dateLabel } from "@/lib/api";
 import { boxNotes, checkChoices, madeWords, othersWords, staysWords, ticked, toBring, unfinishedHeading, unfinishedWords, unreadableMail } from "@/lib/mail-move";
 import { readyBoxes, toBeCopied } from "@/lib/mail-copy";
+import { allFinished, lands, stepsOf } from "@/lib/mail-finish";
 import type { Choices, MailMoveLook, MovedMailbox, OldMailbox } from "@/lib/mail-move";
 import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
 import { problemBody } from "@/lib/move-page";
@@ -20,6 +21,8 @@ import { Outcome } from "@/WebsitesPage";
 import { BusyButton } from "@/websites/busy-button";
 import type { Announcer } from "@/websites/state";
 import { MailCopyPart } from "./MailCopyPart";
+import { MailFinishPart } from "./MailFinishPart";
+import { useMailArrival } from "./mail-finish-state";
 import { MovedPasswordDialog, MovedSizeDialog } from "./mail-move-dialogs";
 import { useMailMove } from "./mail-move-state";
 import { panel, sizeOf } from "./parts";
@@ -27,28 +30,29 @@ import { panel, sizeOf } from "./parts";
 // "Bring mailboxes from the old server", for an admin, on the Email page of
 // a website that was moved here from cPanel: connect to the old server over
 // SSH, look which mailboxes it has, tick them, and they are made here with
-// their old passwords. Then their old mail can be copied (MailCopyPart.tsx).
-// For another website it is one line that
-// opens the card, since the panel keeps no more than its newest moves and a
+// their old passwords. Then their old mail can be copied (MailCopyPart.tsx),
+// and once it is here the steps follow that move the domain's new mail and
+// finish (MailFinishPart.tsx). For another website it is one line that opens
+// the card, since the panel keeps no more than its newest moves and a
 // website may have come from cPanel in another way. While the website is
 // suspended or its email is off, only an open connection is left of it, which
 // whoever made it can close.
 
 const mbOf = (bytes: number) => sizeOf(bytes / (1024 * 1024));
 
-// The mailboxes that were brought, and what is still missing. writesMx: the
-// button further down the page would point the domain's MX record here.
-function Made({ mailboxes, domain, writesMx, connected }: { mailboxes: MovedMailbox[]; domain: string; writesMx: boolean; connected: boolean }) {
+// The mailboxes that were brought, and what is still missing. next: the steps
+// that move the domain's new mail are below. ended: they are done.
+function Made({ mailboxes, domain, next, ended, connected }: { mailboxes: MovedMailbox[]; domain: string; next: boolean; ended: boolean; connected: boolean }) {
   const heading = madeWords(mailboxes), open = mailboxes.filter((m) => m.state !== "ready");
   const ready = mailboxes.filter((m) => m.state === "ready");
   return <>
     {heading && <Alert variant="info" data-testid="mail-move-made">
       <AlertTitle>{heading}</AlertTitle>
-      <AlertDescription className="flex flex-col gap-2 text-foreground">
+      {!ended && <AlertDescription className="flex flex-col gap-2 text-foreground">
         {ready.every((m) => !m.copy) && <div><strong>{ready.length === 1 ? "Its" : "Their"} old mail is not here yet.</strong> You can copy it below.</div>}
-        <div>New mail still arrives on the old server for as long as the domain's MX record points there.</div>
-        <div data-testid="mail-move-not-yet">Leave the MX record as it is{writesMx && " (Write these records, further down, would change it)"} and keep the account on the old server: once the record is changed, the mail that arrived there until then needs one last copy, and Sifruno cannot do that yet.</div>
-      </AlertDescription>
+        {!next && <div data-testid="mail-move-then">New mail still arrives on the old server for as long as the domain's MX record points there. Once the old mail is here, this card leads you through moving the new mail too.</div>}
+        <div data-testid="mail-move-keep">Keep the account on the old server until the move is finished.</div>
+      </AlertDescription>}
     </Alert>}
     {open.length > 0 && <Alert variant="warning" data-testid="mail-move-unfinished">
       <AlertTitle>{unfinishedHeading(open.length)}</AlertTitle>
@@ -148,6 +152,8 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   const [checked, setChecked] = useState(false);
   const [open, setOpen] = useState<{ kind: "size" | "password"; box: OldMailbox }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const steps = usable ? stepsOf(record.data) : undefined;
+  const arriving = useMailArrival(email, steps !== undefined, announcer);
   const host = typed ?? record.data?.source_host ?? "";
   const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
 
@@ -202,19 +208,25 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     }
     return {};
   };
-  const problem = failure && <ProblemAlert problem={{ ...failure.problem, why: problemBody(failure.problem.what, failure.problem.why) }} testId="mail-move-problem" {...goOn()} />;
+  // Finish has its problem in its own dialog.
+  const problem = failure && failure.step !== "finish" && <ProblemAlert problem={{ ...failure.problem, why: problemBody(failure.problem.what, failure.problem.why) }} testId="mail-move-problem" {...goOn()} />;
   const disconnect = source && <StopConfirm label="Disconnect" title="Disconnect from the old server?" busy={Boolean(busy)} onStop={() => void move.disconnect()} testId="mail-move-disconnect"
     what={`Sifruno's key is deleted, here and on ${source.host}. The mailboxes and the mail that are here stay. ${move.copying.on ? "The copy that is on then waits until someone connects again." : "To bring or copy more later, connect again."}`} />;
   const rows = look ? toBring(look) : [];
   // Old mail is still to come, and it waits for a connection.
   const job = record.data?.copy, toCopy = job !== undefined || record.data !== undefined && readyBoxes(record.data).some(toBeCopied);
-  const toConnect = job ? job.waiting === "connection" : toCopy;
+  const toConnect = job ? job.waiting === "connection" : toCopy || arriving.arrival !== undefined && steps !== undefined && steps.here.length > 0 && lands(arriving.arrival) === "here";
+  // Which mail is new only a connection can tell.
+  const needed = steps !== undefined && steps.here.length + steps.rest.length > 0;
 
   return <section id="email-bring" aria-labelledby="email-bring-heading" className={panel} data-testid="mail-move" data-stage={stage}>
     <h2 id="email-bring-heading" ref={heading} tabIndex={-1} className="outline-none">Bring mailboxes from the old server</h2>
     {email.hosted && record.problem && <ProblemAlert problem={record.problem} onRetry={record.retry} testId="mail-move-record-problem" />}
-    <Made mailboxes={made} domain={email.domain} connected={stage === "choose"} writesMx={email.live && email.dns.state === "hosted" && email.records.some((r) => r.type === "MX" && r.state !== "ok" && !r.blocked)} />
+    <Made mailboxes={made} domain={email.domain} connected={stage === "choose"} next={steps !== undefined} ended={record.data !== undefined && allFinished(record.data)} />
     {email.hosted && record.data && <MailCopyPart move={record.data} look={look} usable={usable} copying={move.copying} />}
+    {record.data && steps && <MailFinishPart email={email} move={record.data} boxes={steps} arriving={arriving} copying={move.copying} connected={source !== undefined}
+      busy={Boolean(busy || move.copying.busy)} finishing={busy === "finish"} problem={failure?.step === "finish" ? failure.problem : undefined} onDismiss={move.dismissFinish}
+      onFinish={({ names, disconnect }) => move.finish(names, disconnect, arriving.arrival).then((ok) => { if (ok) window.requestAnimationFrame(() => heading.current?.focus()); return ok; })} />}
     {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
 
     {!usable && <>
@@ -253,9 +265,9 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
       {rows.length > 0 && <>
         <Choose look={look} choices={choices} missing={checked && check ? check.no_password : []} busy={Boolean(busy)}
           onTick={(name, on) => move.choose(name, { ticked: on })} onTickAll={move.chooseAll} onSize={(box) => setOpen({ kind: "size", box })} onPassword={(box) => setOpen({ kind: "password", box })} />
-        <p className="text-sm" data-testid="mail-move-from-now">From then on, mail that websites on this server send to these addresses arrives here. Mail from elsewhere still arrives on the old server.</p>
+        <p className="text-sm" data-testid="mail-move-from-now">From then on, mail that websites on this server send to these addresses arrives here. Mail from elsewhere arrives here once the domain's MX record names this server.</p>
       </>}
-      {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>The old server has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "Nothing is left to bring."} {toCopy ? "Once the old mail is copied, press Disconnect" : "Press Disconnect"} to remove Sifruno's key from the old server.</p>}
+      {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>The old server has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "Nothing is left to bring."} {toCopy || needed ? `The connection is still needed to copy mail.${steps ? " Finish can close it." : ""}` : "Press Disconnect to remove Sifruno's key from the old server."}</p>}
       <Stays look={look} />
       {check?.problem && (checked || check.allowance) && rows.length > 0 && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive" data-testid="mail-move-does-not-fit">{check.problem}
         {check.allowance && onAllowance && <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={onAllowance} data-testid="mail-move-allowance">Change allowance</Button>}</div>}

@@ -11,6 +11,7 @@
 //   stop     3 min | at most 175 s: 40 s for the copy to end, three asks of 45 s around it       | 30 s
 //   report   2 min |                 at most 90 s: two asks of 45 s                              |
 //   copying  none  | 26 min          | 25 min, of which it copies for 20 min
+//   finish   9 min | 7 min, and up to 45 s before it to find the website | 5 min (mail-finish.ts)
 
 import { formatBytes, formatDateTime, formatNumber } from "./format";
 import { list, moveRoute, object, parseMailMove, text, unexpected, whole } from "./mail-move";
@@ -34,7 +35,7 @@ export const mailCopyFailed = {
 
 // The record as it is once the copy was asked for, or was stopped. No answer
 // is not a no: its error has the code stopped, and the record says what is.
-async function change(accountId: string, action: "copy" | "stop", body: object, timeoutMs: number, what: string, lost: string, next: string): Promise<MailMove> {
+export async function change(accountId: string, action: "copy" | "stop" | "finish", body: object, timeoutMs: number, what: string, lost: string, next: string): Promise<MailMove> {
   const csrf = await csrfToken();
   const url = `${moveRoute(accountId)}/${action}`;
   let value: unknown;
@@ -99,46 +100,52 @@ export function inOrder() {
 // ---- What is on -----------------------------------------------------------------
 
 export const readyBoxes = (move: Pick<MailMove, "mailboxes">) => move.mailboxes.filter((m) => m.state === "ready");
+// Those that old mail can still come to: their move was not ended.
+export const openBoxes = (move: Pick<MailMove, "mailboxes">) => readyBoxes(move).filter((m) => m.finish === "");
 
 // Whether anything is being copied, or waits to be. A mailbox can still run
 // without a copy that is on: after Stop, or while the panel forgot it.
 export const copyIsOn = (move: MailMove) => move.copy !== undefined || move.mailboxes.some((m) => m.copy?.state === "running");
 
-// Those that can be ticked: the ones the copy that is on does not have.
-export const copyable = (move: MailMove) => readyBoxes(move).filter((m) => !move.copy?.mailboxes.includes(m.name) && m.copy?.state !== "running");
+// Those that a copy can be asked for: the ones the copy that is on does not
+// have.
+export const copyable = (move: MailMove) => openBoxes(move).filter((m) => !move.copy?.mailboxes.includes(m.name) && m.copy?.state !== "running");
 
 // Asking for these again leads nowhere.
 const final = ["no_key", "both_forms", "too_many", "mailbox_gone"];
+// Whether its copy stopped for good before it got to the end.
+export const cannotGoOn = (m: MovedMailbox) => m.copy?.state === "stopped" && final.includes(m.copy.problem);
 
 // Whether a mailbox has old mail that can still be copied, as far as the
 // record says.
-export const toBeCopied = (m: MovedMailbox) => m.copy?.state !== "done" && !(m.copy?.state === "stopped" && final.includes(m.copy.problem));
+export const toBeCopied = (m: MovedMailbox) => m.finish === "" && m.copy?.state !== "done" && !cannotGoOn(m);
 
-// Ticked, unless a person chose otherwise (own): what is still to be copied,
-// and once nothing is, all that was copied, to fetch what is new. While a
-// copy is on nothing is, so that it stays the one thing to see.
+// Ticked, unless a person chose otherwise (own): what is still to be copied.
+// While a copy is on nothing is, so that it stays the one thing to see.
 export function tickedToCopy(move: MailMove, own: Record<string, boolean>): string[] {
-  const boxes = copyable(move), rest = boxes.some(toBeCopied);
-  const first = (m: MovedMailbox) => !copyIsOn(move) && (rest ? toBeCopied(m) : m.copy?.state === "done");
-  return boxes.filter((m) => Object.hasOwn(own, m.name) ? own[m.name] : first(m)).map((m) => m.name);
+  return copyable(move).filter((m) => Object.hasOwn(own, m.name) ? own[m.name] : !copyIsOn(move) && toBeCopied(m)).map((m) => m.name);
 }
 
+// The mailboxes of "Copy new mail": every one that the old server may have
+// something new for.
+export const toCopyAgain = (move: MailMove): string[] => copyable(move).filter((m) => !cannotGoOn(m)).map((m) => m.name);
+
 export function copyLabel(move: MailMove, names: readonly string[]): string {
-  return names.length === 0 || names.length === readyBoxes(move).length ? "Copy the mail" : `Copy the mail of ${names.length === 1 ? "1 mailbox" : `${names.length} mailboxes`}`;
+  return names.length === 0 || names.length === openBoxes(move).length ? "Copy the mail" : `Copy the mail of ${names.length === 1 ? "1 mailbox" : `${names.length} mailboxes`}`;
 }
 
 // What to hand over to a new connection: the copy waits for one, and these of
 // its mailboxes are still here.
 export function toGoOn(move: MailMove | undefined): string[] {
   if (!move?.copy || move.copy.stopping || move.copy.waiting !== "connection") return [];
-  const here = new Set(readyBoxes(move).map((m) => m.name));
+  const here = new Set(openBoxes(move).map((m) => m.name));
   return move.copy.mailboxes.filter((name) => here.has(name));
 }
 
 // ---- Words ----------------------------------------------------------------------
 
-const messages = (n: number) => `${formatNumber(n)} message${n === 1 ? "" : "s"}`;
-const sentence = (...parts: string[]) => parts.filter(Boolean).join(" ");
+export const messages = (n: number) => `${formatNumber(n)} message${n === 1 ? "" : "s"}`;
+export const sentence = (...parts: string[]) => parts.filter(Boolean).join(" ");
 
 // Said before a person starts, and once more when all is here.
 export const trashWords = {
@@ -196,6 +203,8 @@ export function copyLine(m: MovedMailbox, job: CopyJob | undefined): CopyLine {
   const copy = m.copy, counts = countWords(copy);
   const bar = copy && copy.found > 0 && copy.state !== "done" ? { value: Math.min(copy.copied + copy.not_copied, copy.found), max: copy.found } : undefined;
   const line = (state: CopyLine["state"], words: string, next = "", attention = false): CopyLine => ({ state, words, next, attention, ...(bar && { bar }) });
+  if (m.finish === "begun") return line("stopped", "Finishing its move did not get to the end. No more old mail can be copied into it, and Sifruno's key for that may still be there.", "Press Finish again.", true);
+  if (m.finish === "done") return line("done", sentence(copy ? copy.state === "done" ? doneWords(copy) : counts || "Its old mail was not copied." : "Its old mail was not copied.", "Its move is finished."));
   const at = job ? job.mailboxes.indexOf(m.name) : -1;
   // The record may be the last copy's until this one begins.
   if (copy?.state === "running" || at === 0 && job?.waiting === "" && !job.stopping)
@@ -209,11 +218,27 @@ export function copyLine(m: MovedMailbox, job: CopyJob | undefined): CopyLine {
   return line("stopped", sentence(why, counts), sentence(next, again), !["", "asked"].includes(copy.problem));
 }
 
-function doneWords(copy: MailCopy): string {
+export function doneWords(copy: MailCopy): string {
   if (copy.found === 0) return "The old server had no mail of it.";
-  const when = formatDateTime(copy.changed_at);
-  if (copy.not_copied === 0) return `${copy.found === 1 ? "Its one message was" : `All ${messages(copy.found)} were`} copied by ${when}.`;
-  return `${messages(copy.copied)} ${copy.copied === 1 ? "was" : "were"} copied by ${when}. ${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
+  const when = formatDateTime(copy.changed_at), came = copiedAgain(copy) ? copy.added === 0 ? "The last copy found nothing new." : `The last copy brought ${messages(copy.added)}.` : "";
+  if (copy.not_copied === 0) return sentence(`${copy.found === 1 ? "Its one message was" : `All ${messages(copy.found)} were`} copied by ${when}.`, came);
+  return sentence(`${messages(copy.copied)} ${copy.copied === 1 ? "was" : "were"} copied by ${when}.`, came, staysThere(copy));
+}
+export const staysThere = (copy: MailCopy): string => copy.not_copied === 0 ? "" : `${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
+
+// Whether added is what a later copy brought: it counts all of a first one's,
+// and a record from before there was up_to has none.
+export const copiedAgain = (copy: MailCopy) => copy.state === "done" && copy.up_to !== "" && copy.added < copy.copied;
+
+// What the last "Copy new mail" brought to the mailboxes together, "" when
+// there was none that got to the end. That the old server has nothing new is
+// said only when every mailbox was copied to the end: people finish the move
+// on that word.
+export function cameWords(move: MailMove): string {
+  const open = openBoxes(move), done = open.filter((m) => m.copy?.state === "done"), again = done.flatMap((m) => m.copy && copiedAgain(m.copy) ? [m.copy] : []), added = again.reduce((sum, copy) => sum + copy.added, 0);
+  if (again.length === 0) return "";
+  if (added > 0) return `The last copy brought ${formatNumber(added)} new ${added === 1 ? "message" : "messages"}`;
+  return done.length === open.length ? "Nothing new on the old server" : `Nothing new for ${done.length === 1 ? "the mailbox that was" : `the ${done.length} mailboxes that were`} copied to the end`;
 }
 
 export const doubledWords = (copy: MailCopy | undefined): string => !copy?.doubled ? ""
@@ -256,9 +281,9 @@ const boxWords = (m: MovedMailbox, move: MailMove) => { const { words, next } = 
 // How a copy ended. Each mailbox that is not copied to the end is said, up
 // to three of them.
 export function endWords(move: MailMove): string {
-  const open = notToTheEnd(move), done = readyBoxes(move).filter((m) => m.copy?.state === "done"), kept = done.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0);
+  const open = notToTheEnd(move), done = openBoxes(move).filter((m) => m.copy?.state === "done"), came = cameWords(move), kept = done.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0);
   const all = done.length === 0 ? "" : `${done.length === 1 ? "1 mailbox is" : `${formatNumber(done.length)} mailboxes are`} copied to the end${kept > 0 ? `, but for ${messages(kept)} that could not be copied` : ""}.`;
-  return sentence(open.length > 0 || done.length === 0 ? "The copy has ended." : "The copy is finished.", all,
+  return sentence(open.length > 0 || done.length === 0 ? "The copy has ended." : "The copy is finished.", came && `${came}.`, all,
     ...open.length > 3 ? [`${formatNumber(open.length)} mailboxes are not copied to the end. The list says why.`] : open.map((m) => boxWords(m, move)));
 }
 

@@ -16,11 +16,18 @@ import { csrfToken, request, WordPressApiError } from "./wordpress-api";
 // which password it has; again says that it may be brought once more. making:
 // the server is at it.
 // copy: how far its old mail is, when that was ever copied (mail-copy.ts).
-export interface MovedMailbox { name: string; state: "making" | "ready" | "needs_password"; password: "old" | "new"; problem: "" | "interrupted" | "hash_refused"; again: boolean; copy?: MailCopy }
+// copy_until: when Sifruno's key for copying into it ends, "" when that is not
+// known. finish: its move was ended (mail-finish.ts); begun: that did not get
+// to the end, and nothing can be copied any more.
+export interface MovedMailbox { name: string; state: "making" | "ready" | "needs_password"; password: "old" | "new"; problem: "" | "interrupted" | "hash_refused"; again: boolean; copy?: MailCopy; copy_until: string; finish: "" | "begun" | "done" }
 // found messages the old server listed last: copied are here, not_copied
 // cannot be, the rest is still to come. All are 0 until its list was read.
 // doubled: at most so many may be here twice. problem goes with stopped.
-export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; changed_at: string }
+// up_to: all mail that had arrived on the old server before it is here or was
+// counted in not_copied; "" until a copy got to the end. added: how many
+// messages came since the copy before the last one that did; it says nothing
+// while up_to is "".
+export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; up_to: string; changed_at: string }
 // The copy that is on, or waits: the mailboxes still to copy, the next one
 // first. waiting "": it is at the first one, or about to be. With stopping,
 // problem says that the account service has not confirmed the stop.
@@ -90,9 +97,9 @@ const reason = (v: unknown): v is string => v === "" || text(v, 40) && /^[a-z][a
 // card and its Stop away. What is left is never shown below 0 (mail-copy.ts).
 function parseMailCopy(v: unknown): MailCopy | undefined {
   if (!object(v)) return undefined;
-  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0;
-  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && text(changed_at, 40)
-    ? { state, problem, found, copied, not_copied, doubled, changed_at } : undefined;
+  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, up_to = v.up_to ?? "";
+  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && text(up_to, 40) && text(changed_at, 40)
+    ? { state, problem, found, copied, not_copied, doubled, added, up_to, changed_at } : undefined;
 }
 
 // A Stop for a copy that the panel does not know of names no mailbox.
@@ -107,10 +114,10 @@ export function parseMailMove(v: unknown): MailMove | undefined {
   if (!object(v) || !text(v.account_id, 32) || !/^[a-f0-9]{32}$/.test(v.account_id) || !whole(v.revision) || !text(v.domain) || typeof v.offered !== "boolean") return undefined;
   const host = v.source_host ?? "";
   const mailboxes = list(v.mailboxes, 1000, (m): MovedMailbox | undefined => {
-    const problem = m.problem ?? "", again = m.again ?? false, copy = parseMailCopy(m.copy);
+    const problem = m.problem ?? "", again = m.again ?? false, copy_until = m.copy_until ?? "", finish = m.finish ?? "", copy = parseMailCopy(m.copy);
     if (m.copy !== undefined && !copy) return undefined;
-    return text(m.name, 64) && m.name !== "" && one(m.state, ["making", "ready", "needs_password"]) && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof again === "boolean"
-      ? { name: m.name, state: m.state, password: m.password, problem, again, ...(copy && { copy }) } : undefined;
+    return text(m.name, 64) && m.name !== "" && one(m.state, ["making", "ready", "needs_password"]) && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof again === "boolean" && text(copy_until, 40) && one(finish, ["", "begun", "done"])
+      ? { name: m.name, state: m.state, password: m.password, problem, again, copy_until, finish, ...(copy && { copy }) } : undefined;
   });
   let copy = parseCopyJob(v.copy);
   if (v.copy !== undefined && !copy) return undefined;
@@ -196,13 +203,14 @@ export async function bringMailboxes(accountId: string, revision: number, migrat
 
 // What went wrong, for the card to show. code is the server's word for the
 // refusals it acts on: ended (connect again), changed (look again), stopped
-// (some mailboxes may be here: read them again). A connection the server no
-// longer knows has ended too.
-export type MailMoveCode = "" | "ended" | "changed" | "stopped";
+// (some of it may be done: read the record again), copying (old mail is being
+// copied: stop that first). A connection the server no longer knows has ended
+// too.
+export type MailMoveCode = "" | "ended" | "changed" | "stopped" | "copying";
 export interface MailMoveProblem { what: string; why: string; next: string; technical: string; status: number; code: MailMoveCode }
 export function mailMoveProblem(error: unknown, what: string): MailMoveProblem {
   if (!(error instanceof WordPressApiError)) return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0, code: "" };
-  const code = one(error.problem.code, ["ended", "changed", "stopped"] as const) ? error.problem.code : "";
+  const code = one(error.problem.code, ["ended", "changed", "stopped", "copying"] as const) ? error.problem.code : "";
   return { what, why: error.detail, next: error.status === 401 ? "Sign in again, then open this page again." : error.next, technical: error.technical, status: error.status, code };
 }
 

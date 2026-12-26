@@ -19,13 +19,13 @@ function moduleURL(name) {
   }
   return urls.get(name);
 }
-const c = await import(moduleURL("mail-copy")), m = await import(moduleURL("mail-move"));
+const c = await import(moduleURL("mail-copy")), m = await import(moduleURL("mail-move")), f = await import(moduleURL("mail-finish"));
 
 const id = "0123456789abcdef0123456789abcdef", migration = "f".repeat(32);
 const at = "2026-12-26T10:05:00Z";
-const wire = (state, change = {}) => ({ state, found: 10, copied: 4, not_copied: 1, started_at: "2026-12-26T09:00:00Z", changed_at: at, ...change });
-const copy = (state, change = {}) => ({ state, problem: "", found: 10, copied: 4, not_copied: 1, doubled: 0, changed_at: at, ...change });
-const box = (name, of, change = {}) => ({ name, state: "ready", password: "old", problem: "", again: false, ...(of && { copy: of }), ...change });
+const wire = (state, change = {}) => ({ state, found: 10, copied: 4, not_copied: 1, added: 0, started_at: "2026-12-26T09:00:00Z", changed_at: at, ...change });
+const copy = (state, change = {}) => ({ state, problem: "", found: 10, copied: 4, not_copied: 1, doubled: 0, added: 0, up_to: "", changed_at: at, ...change });
+const box = (name, of, change = {}) => ({ name, state: "ready", password: "old", problem: "", again: false, copy_until: "", finish: "", ...(of && { copy: of }), ...change });
 const job = (mailboxes, change = {}) => ({ mailboxes, waiting: "", problem: "", retry_at: "", stopping: false, ...change });
 const move = (mailboxes, on) => ({ account_id: id, revision: 7, domain: "shop.test", offered: true, source_host: "old.example.net", mailboxes, ...(on && { copy: on }) });
 const session = { authenticated: true, csrf_token: "c".repeat(43), expires_at: "2026-12-27T10:15:00Z" };
@@ -49,12 +49,17 @@ test("the record's copies are read strictly", () => {
   // A Stop for a copy that the panel does not know of: it has no names.
   assert.deepEqual(m.parseMailMove(move([box("info", wire("running"))], { mailboxes: [], stopping: true })).copy, job([], { stopping: true }));
   assert.ok(!("copy" in m.parseMailMove(move([]))));
+  // An older service says nothing of the later fields.
+  const { added: _, ...older } = wire("done");
+  assert.deepEqual(m.parseMailMove(move([{ name: "info", state: "ready", password: "old", copy: older }])).mailboxes, [box("info", copy("done"))]);
+  assert.deepEqual(m.parseMailMove(move([box("info", wire("done", { added: 3, up_to: at }), { copy_until: at, finish: "done" })])).mailboxes, [box("info", copy("done", { added: 3, up_to: at }), { copy_until: at, finish: "done" })]);
+  assert.equal(m.parseMailMove(move([box("info", undefined, { finish: "finished" })])), undefined);
   // Numbers that do not add up take neither the card nor its Stop away.
   const late = m.parseMailMove(move([box("info", wire("running", { copied: 11 }))], { mailboxes: ["info"] }));
   assert.equal(late.mailboxes[0].copy.copied, 11);
   assert.match(c.copyLine(late.mailboxes[0], late.copy).words, /^11 of 10 messages copied, 0 left\./);
   assert.deepEqual(c.copyLine(late.mailboxes[0], late.copy).bar, { value: 10, max: 10 });
-  for (const wrong of [wire("copying"), wire("running", { copied: "4" }), wire("running", { found: -1 }), wire("running", { doubled: 0.5 }), wire("stopped", { problem: "<b>" }), wire("done", { changed_at: 5 }), null, []])
+  for (const wrong of [wire("copying"), wire("running", { copied: "4" }), wire("running", { found: -1 }), wire("running", { doubled: 0.5 }), wire("stopped", { problem: "<b>" }), wire("done", { changed_at: 5 }), wire("done", { added: -1 }), wire("done", { up_to: 5 }), null, []])
     assert.equal(m.parseMailMove(move([box("info", undefined, { copy: wrong })])), undefined, JSON.stringify(wrong));
   for (const wrong of [{ mailboxes: [] }, { mailboxes: [], stopping: false }, { mailboxes: [1] }, { mailboxes: ["a"], waiting: "someone" }, { mailboxes: ["a"], stopping: "yes" }, null, []])
     assert.equal(m.parseMailMove({ ...move([]), copy: wrong }), undefined, JSON.stringify(wrong));
@@ -102,6 +107,8 @@ test("the page waits longer than the panel, and the panel longer than the accoun
   assert.ok(c.stopTimeoutMs > (stopWait + 3 * ask) * 1000, "the page's stop");
   assert.ok(c.copyTimeoutMs > 3 * ask * 1000 && c.reportTimeoutMs > 2 * ask * 1000);
   assert.ok(brokerExtra < extra, "copying");
+  const finish = number(read("../../../internal/hostaccounts/mailfinish.go"), /mailFinishTimeout = (\d+) \* time\.Minute/), wait = number(read("../../../internal/api/website_email_move_finish.go"), /emailFinishWait = (\d+) \* time\.Minute/);
+  assert.ok(finish < wait && f.finishTimeoutMs > (wait * 60 + ask) * 1000, "finish");
 });
 
 test("a read that a later one or a change overtook is not shown", () => {
@@ -121,10 +128,17 @@ test("what was not copied to the end starts ticked, and nothing while a copy is 
   assert.deepEqual(c.tickedToCopy(idle, {}), ["new", "half"]);
   assert.deepEqual(c.tickedToCopy(idle, { new: false, done: true, open: true }), ["half", "done"]);
   for (const problem of ["no_key", "both_forms", "too_many"]) assert.deepEqual(c.tickedToCopy(move([box("a", copy("stopped", { problem }))]), {}), [], `${problem}: it would stop again`);
-  // Once all is here "Copy the mail" fetches what is new, without a tick first.
+  // Once all is here nothing is ticked: "Copy new mail" is for all of them.
   const over = move([box("a", copy("done")), box("b", copy("done")), box("c", copy("stopped", { problem: "no_key" }))]);
-  assert.deepEqual(c.tickedToCopy(over, {}), ["a", "b"]);
-  assert.deepEqual(c.tickedToCopy(over, { a: false }), ["b"]);
+  assert.deepEqual(c.tickedToCopy(over, {}), []);
+  assert.deepEqual(c.toCopyAgain(over), ["a", "b"]);
+  assert.deepEqual(c.toCopyAgain(idle), ["new", "half", "done"]);
+  assert.deepEqual(c.toCopyAgain(on), ["new", "done"]);
+  // Nothing comes to a mailbox whose move was ended, or began to be.
+  const ended = move([box("a", copy("done"), { finish: "done" }), box("b", undefined, { finish: "begun" }), box("c")]);
+  assert.deepEqual(c.tickedToCopy(ended, { a: true, b: true }), ["c"]);
+  assert.deepEqual(c.toCopyAgain(ended), ["c"]);
+  assert.equal(c.copyLabel(ended, ["c"]), "Copy the mail");
   assert.deepEqual(c.tickedToCopy(on, {}), []);
   assert.deepEqual(c.tickedToCopy(on, { new: true, half: true }), ["new"], "half is on the way");
   assert.deepEqual(c.tickedToCopy(move([box("a", copy("running")), box("b")]), { a: true, b: true }), ["b"], "a runs still, though the panel has no copy on");
@@ -139,6 +153,7 @@ test("a new connection is given to a copy that waits for one, and to no other", 
   const boxes = [box("info"), box("sales")], waits = (change) => c.toGoOn(move(boxes, job(["info", "gone"], { waiting: "connection", ...change })));
   assert.deepEqual(waits({}), ["info"]);
   assert.deepEqual(waits({ stopping: true }), []);
+  assert.deepEqual(c.toGoOn(move([box("info", undefined, { finish: "begun" }), box("sales")], job(["info", "sales"], { waiting: "connection" }))), ["sales"]);
   for (const waiting of ["", "turn", "suspended", "retry"]) assert.deepEqual(waits({ waiting }), [], waiting);
   assert.deepEqual([c.toGoOn(move(boxes)), c.toGoOn(undefined)], [[], []]);
 });
@@ -170,6 +185,19 @@ test("each mailbox says how far it is", () => {
   assert.match(words(copy("done", { found: 3, copied: 1, not_copied: 2 }))[1], /^1 message was copied by .*\. 2 messages could not be copied and stay on the old server\.$/);
   assert.match(words(copy("done", { found: 1, copied: 1, not_copied: 0 }))[1], /^Its one message was copied by /);
   assert.equal(words(copy("done", { found: 0, copied: 0, not_copied: 0 }))[1], "The old server had no mail of it.");
+  // What copying again brought, once a record says it: not of a first copy.
+  const again = (change) => words(copy("done", { copied: 10, not_copied: 0, up_to: at, ...change }))[1];
+  assert.match(again({ added: 0 }), /^All 10 messages were copied by .*\. The last copy found nothing new\.$/);
+  assert.match(again({ added: 1 }), /\. The last copy brought 1 message\.$/);
+  assert.match(again({ added: 9, copied: 9, found: 10, not_copied: 1 }), /^9 messages were copied by [^.]*\. 1 message could not be copied/, "all of them came with it");
+  assert.doesNotMatch(again({ added: 10 }), /last copy/);
+  assert.doesNotMatch(again({ added: 0, up_to: "" }), /last copy/, "a record from before there was added");
+  // A move that was ended, or was to be.
+  const finish = (state, of) => { const l = c.copyLine(box("info", of, { finish: state }), undefined); return [l.state, l.words, l.next, l.attention]; };
+  assert.deepEqual(finish("begun", copy("done")), ["stopped", "Finishing its move did not get to the end. No more old mail can be copied into it, and Sifruno's key for that may still be there.", "Press Finish again.", true]);
+  assert.match(finish("done", copy("done", { copied: 9 }))[1], /^9 messages were copied by .* stays on the old server\. Its move is finished\.$/);
+  assert.deepEqual(finish("done", undefined), ["done", "Its old mail was not copied. Its move is finished.", "", false]);
+  assert.equal(finish("done", copy("stopped", { problem: "old_server" }))[1], `${counts} Its move is finished.`);
   assert.deepEqual(c.copyLine(box("info", copy("running")), job(["info"])).bar, { value: 5, max: 10 });
   assert.equal(c.copyLine(box("info", copy("done")), undefined).bar, undefined);
   assert.equal(c.copyLine(box("info", copy("running", { found: 0, copied: 0, not_copied: 0 })), undefined).bar, undefined);
@@ -232,6 +260,12 @@ test("a screen reader hears the start, a wait and the end, and no numbers that g
   assert.equal(over(box("info", copy("done")), box("sales", copy("stopped", { problem: "asked" }))), "The copy has ended. 1 mailbox is copied to the end, but for 1 message that could not be copied. sales@shop.test: The copy was stopped. 4 of 10 messages copied, 5 left. 1 cannot be copied. Copy it again: it goes on where it was.");
   assert.equal(over(...["a", "b", "c", "d"].map((name) => box(name, copy("stopped", { problem: "mailbox_full" })))), "The copy has ended. 4 mailboxes are not copied to the end. The list says why.");
   assert.equal(over(), "The copy has ended.", "its mailbox was deleted");
+  // What was new, of the mailboxes that were copied before.
+  const again = (name, added, copied = 10) => box(name, copy("done", { found: copied, copied, not_copied: 0, added, up_to: at }));
+  assert.equal(over(again("info", 0), again("sales", 0)), "The copy is finished. Nothing new on the old server. 2 mailboxes are copied to the end.");
+  assert.equal(over(again("info", 2), again("sales", 1), again("first", 7, 7)), "The copy is finished. The last copy brought 3 new messages. 3 mailboxes are copied to the end.");
+  assert.match(over(again("info", 1)), /brought 1 new message\./);
+  assert.equal(over(again("info", 10)), "The copy is finished. 1 mailbox is copied to the end.");
   // A mailbox that had to be left, once, while the others go on.
   const full = move([box("info", copy("stopped", { problem: "mailbox_full" })), box("sales", copy("running"))], job(["sales"]));
   assert.match(c.copyNews(move([box("info", copy("running")), box("sales")], job(["info", "sales"])), full), /^info@shop\.test: This mailbox is full\. .*Change size/);
@@ -277,7 +311,7 @@ test("what happens to mail in Trash and Junk is said before a copy and after it"
     assert.match(words, /What someone wants to keep belongs in another folder\.$/);
   }
   const part = read("../email/MailCopyPart.tsx");
-  assert.match(part, /\{\(finished \|\| usable && free\.size > 0 && !on\) && <p[^>]*data-testid="mail-copy-trash">\{finished \? trashWords\.after : trashWords\.before\}/);
+  assert.match(part, /\{\(finished \|\| ended \|\| usable && free\.size > 0 && !on\) && <p[^>]*data-testid="mail-copy-trash">\{finished \|\| ended \? trashWords\.after : trashWords\.before\}/);
   // Before the button in the order of reading.
   assert.ok(part.indexOf('data-testid="mail-copy-trash"') < part.indexOf('data-testid="mail-copy-start"'));
 });

@@ -32,7 +32,7 @@ export function MailRecords({ email, canWrite, busy, disabled, problem, onOpen, 
   const changes = email.dns.state === "hosted" ? dnsChanges(email) : [];
   const allOk = email.records.length > 0 && email.records.every((r) => r.state === "ok");
   return <section id="email-records" aria-labelledby="email-records-heading" className={panel} data-testid="email-records" data-dns={email.dns.state}>
-    <h2 id="email-records-heading">DNS records for email</h2>
+    <h2 id="email-records-heading" tabIndex={-1} className="outline-none">DNS records for email</h2>
     <p className="text-sm text-muted-foreground" data-testid="records-where">{where(email)}</p>
     <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border">
       {email.records.map((r) => {
@@ -60,7 +60,7 @@ export function MailRecords({ email, canWrite, busy, disabled, problem, onOpen, 
     </ul>
     {!hasDkim(email) && <p className="text-sm text-muted-foreground" data-testid="dkim-pending">The mail server is still making the key that signs outgoing mail (DKIM). Reload the page in a minute to see its record.</p>}
     {allOk && <p className="text-sm text-foreground" data-testid="records-all-ok">All these records are in the zone.</p>}
-    {canWrite && changes.length > 0 && <div><Button disabled={disabled} onClick={() => { onOpen(); setAsking(true); }} data-testid="open-write-dns">Write these records</Button></div>}
+    {canWrite && changes.length > 0 && <div><Button disabled={disabled} onClick={() => { onOpen(); setAsking(true); }} id="email-write-records" data-testid="open-write-dns">Write these records</Button></div>}
     {problem && !asking && <ProblemAlert problem={problem} testId="write-dns-problem" />}
 
     <Dialog open={asking} onOpenChange={(next) => { if (!next && !busy) setAsking(false); }}>

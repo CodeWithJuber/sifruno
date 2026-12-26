@@ -127,7 +127,14 @@ case "${1:-}" in
     read -r _ _ domain <"$dir/website"
     for _ in $(seq 20); do
       found="$(client link "admin@$domain" "$dir/recipient.password" 2>/dev/null)"
-      case "$found" in https://*) printf '%s\n' "$found"; exit 0 ;; esac
+      case "$found" in
+        https://*/setup#*)
+          # Kept for "check", which looks for it in the panel's files.
+          (umask 077 && printf '%s\n' "${found##*#}" >"$dir/link.token")
+          printf '%s\n' "$found"
+          exit 0
+          ;;
+      esac
       sleep 3
     done
     exit 1
@@ -149,8 +156,11 @@ case "${1:-}" in
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done
     check "the mail password is in no log of the panel" bash -c "! grep -qFf '$dir/mail.password' '$dir/panel.log'"
-    check "nor is a setup link" bash -c "! grep -q '/setup#' '$dir/panel.log'"
-    check "no file of the panel holds a setup link" bash -c "! grep -rq '/setup#' '$dir/state'"
+    # A link's secret is 43 characters; without one the two checks after it
+    # would pass on nothing.
+    check "the setup link's secret is here to look for, and the panel wrote a log" bash -c "grep -qxE '[A-Za-z0-9_-]{43}' '$dir/link.token' && test -s '$dir/panel.log'"
+    check "the emailed setup link is in no log of the panel" bash -c "! grep -qF -f '$dir/link.token' '$dir/panel.log'"
+    check "no file of the panel holds it" bash -c "! grep -rqF -f '$dir/link.token' '$dir/state'"
     check "the mail password is not in the journal" bash -c "! journalctl -b --no-pager -o cat | grep -qFf '$dir/mail.password'"
     check "nor in the arguments of a process" bash -c "! ps -eo args= | grep -v grep | grep -qFf '$dir/mail.password'"
     check "of the panel's files only the account's holds it" test "$(grep -rlFf "$dir/mail.password" "$dir/state")" = "$dir/state/outmail/settings.json"

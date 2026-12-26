@@ -177,8 +177,19 @@ async function emailedLink() {
   await to.fill("not an address");
   await page.getByTestId("setup-link-email-send").click();
   check("an address that is none is refused before it is sent", /Enter one email address/.test(await page.getByTestId("setup-link-email-wrong").innerText()));
-  await to.fill(recipient);
+  await to.fill("j\u00fcrgen@example.com");
   await page.getByTestId("setup-link-email-send").click();
+  check("one with letters the panel cannot send to says so", /plain letters/.test(await page.getByTestId("setup-link-email-wrong").innerText()));
+  await to.fill(recipient);
+  // The request is held for a moment, to try to leave while it is on its way.
+  await page.route("**/api/v1/outgoing-email/setup-link", async (route) => { await sleep(1500); await route.continue(); });
+  await page.getByTestId("setup-link-email-send").click();
+  const done = page.getByTestId("hide-setup-link");
+  await page.waitForFunction((id) => document.querySelector(`[data-testid=${id}]`)?.getAttribute("aria-disabled") === "true", "hide-setup-link", { timeout: 1400 }).catch(() => {});
+  check("while it is on its way, Done waits", (await done.getAttribute("aria-disabled")) === "true");
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  check("and Escape does not close the link", await page.getByTestId("setup-link-value").isVisible());
   const result = page.getByTestId("setup-link-email-result");
   await result.waitFor({ timeout: 60_000 });
   check("the setup link is emailed", (await result.getAttribute("data-delivered")) === "true", await result.innerText());
@@ -194,8 +205,12 @@ async function emailedLink() {
   await page.getByTestId("hide-setup-link").click();
   await page.goto(`${origin}/activity`);
   await page.getByText("Emailed a setup link").first().waitFor();
-  const activity = await page.locator("main").innerText();
-  check("Activity says so, without the link or the address", !activity.includes(link.split("#")[1]) && !activity.includes(recipient));
+  // The whole entry as the panel answers it, and not only what the page shows.
+  const recorded = await context.request.get(`${origin}/api/v1/activity`);
+  const activity = await recorded.text();
+  const entry = recorded.status() === 200 && JSON.parse(activity).items?.find((e) => e.operation === "email-setup-link");
+  check("Activity names the login the link was for", Boolean(entry) && entry.ids?.username === "mailed" && entry.variant === "", JSON.stringify(entry));
+  check("and holds neither the link nor the address", !activity.includes(link.split("#")[1]) && !activity.includes(recipient));
   return link.split("#")[1];
 }
 async function shot(name, width, { dark = false, rtl = false, mask = [] } = {}) {
@@ -258,7 +273,7 @@ try {
   check("the page raised no error", errors.length === 0, errors.join("; "));
 } catch (error) {
   check("the run finished", false, String(error).split("\n")[0]);
-  await page.screenshot({ path: join(outDir, "failed.png"), fullPage: true }).catch(() => {});
+  await page.screenshot({ path: join(outDir, "failed.png"), fullPage: true, mask: [page.getByTestId("setup-link-value"), page.getByTestId("setup-message-text")] }).catch(() => {});
 } finally {
   await browser.close();
 }

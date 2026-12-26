@@ -1195,6 +1195,9 @@ test("a customer's Home names the host in every sentence when a name is set, and
   assert.equal(home.customerHome({ can, now, hostName: "HostLelo" }).help, "Need help? Contact HostLelo (your host).");
   assert.equal(home.customerNoWebsitesFor("HostLelo").detail, "HostLelo (your host) has not given this login a website yet.");
   assert.deepEqual(home.customerNoWebsitesFor(), home.customerNoWebsites);
+  // A reseller that makes its own: it starts here, and asks its host for more room only.
+  assert.match(home.customerNoWebsitesFor("HostLelo", true).detail, /^Create the first one/);
+  assert.equal(home.customerHome({ can, now, makes: true, websites: [own(1, "a.example.com", php)] }).help, "Need a higher website limit or more disk space? Contact your host.");
   assert.equal(home.customerProblem(unavailable, "HostLelo").next, "Check that this computer is online, then try again. If it keeps failing, contact HostLelo (your host).");
 });
 

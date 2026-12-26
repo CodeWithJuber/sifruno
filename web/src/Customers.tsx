@@ -43,7 +43,10 @@ import { canChangeCustomerWebsites, jobsFor, mergeSites, menuLabel } from "@/lib
 import type { Job } from "@/lib/customer-websites";
 import { canCloseCustomer, CloseCustomerDialog, CloseNoticeAlert, closeMenuLabel } from "@/customers/CloseCustomer";
 import type { CloseNotice } from "@/customers/CloseCustomer";
+import { GiveWebsite } from "@/customers/GiveWebsite";
 import { ResellerForm, ResellerStays } from "@/customers/Resellers";
+import { makesWebsites } from "@/lib/auth-api";
+import { giveFromAddress, withoutGive } from "@/lib/reseller-websites";
 
 // Customers: the list of Customer logins first, one line each: who it is
 // for (the name and contact email the admin keeps), its websites by name,
@@ -80,7 +83,8 @@ function problemFrom(error: unknown, what: string): Problem {
 
 // A change the admin confirms in the dialog. "off" signs the customer out,
 // so it is confirmed; turning a login on again is not.
-type Change = { kind: "websites" | "link" | "remove" | "off"; login: CustomerLogin };
+// add: a website to pick for a customer that does not have it yet.
+type Change = { kind: "websites" | "link" | "remove" | "off"; login: CustomerLogin; add?: string };
 // What was done, and after a removed login how many websites no customer
 // login can open any more.
 type Notice = { text: string; unowned: number };
@@ -234,8 +238,9 @@ const loginCount = (list: CustomerList) => list.items.reduce((sum, login) => sum
 function WebsitePicker({ sites, selected, onChange, error, noteOf, legend = "Websites", none }: { sites: readonly Website[]; selected: readonly string[]; onChange: (next: string[]) => void; error?: string; noteOf?: (id: string) => string; legend?: string; none?: string }) {
   const id = useId();
   const mine = useMine();
+  const { viewer } = useShell();
   if (sites.length === 0 && none) return <div className="text-sm wrap-anywhere text-foreground" data-testid="no-website-to-pick">{none}</div>;
-  if (sites.length === 0 && mine) return <div className="text-sm text-foreground">You have no website to give them. Ask your host for one.</div>;
+  if (sites.length === 0 && mine && !makesWebsites(viewer.session)) return <div className="text-sm text-foreground">You have no website to give them. Ask your host for one.</div>;
   if (sites.length === 0) return <div className="flex flex-col items-start gap-2 text-sm text-foreground">
     <span>Create the customer's website first, then give this login access to it.</span>
     <Link to="/websites/new" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><Plus aria-hidden="true" data-icon="inline-start" />New website</Link>
@@ -459,7 +464,7 @@ function NewLoginForm({ route, sites, sitesRead, logins, capacity, preset, creat
   const noteOf = useCallback((id: string) => { const choice = choices.find((c) => c.id === id); return choice ? choiceNote(choice) : ""; }, [choices]);
   // Once the login is made (its link lost), the job no longer offers to
   // make a website for it: the list now shows this login on its websites.
-  // A reseller makes no websites: it gives the ones it has.
+  // A reseller gives the ones it has, whoever has them already.
   const nothingFree = !mine && sitesRead && noFreeWebsite(choices) && !stop?.made;
   const full = capacity !== undefined && logins.length >= capacity;
   // The rule is in the hint above the field; an error says only what is wrong.
@@ -644,13 +649,14 @@ function ChangeForm({ change, logins, sites: listed, info, sitesRead, unowned, a
   apply: (change: Change, websites: string[]) => Promise<Outcome<CustomerLogin | CustomerSetupLink>>;
   onDone: (result: CustomerLogin | CustomerSetupLink) => void; onCancel: () => void;
 }) {
-  const { kind, login } = change;
+  const { kind, login, add = "" } = change;
   // A customer of a reseller gets only what the reseller has.
   const reseller = logins.find((other) => other.username === login.under);
   const sites = reseller ? listed.filter((site) => reseller.websites.includes(site.account_id)) : listed;
   const under = customersUnder(login.username, logins);
   const stay = kind === "off" || kind === "link" ? customersStay(kind, login.username, under) : undefined;
-  const [picked, setPicked] = useState<string[]>(() => changeableWebsites(login.websites, sitesRead ? sites : undefined));
+  const [picked, setPicked] = useState<string[]>(() => { const now = changeableWebsites(login.websites, sitesRead ? sites : undefined); return add && !now.includes(add) ? [...now, add] : now; });
+  const added = sites.find((site) => site.account_id === add)?.domain;
   const [sitesError, setSitesError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
@@ -668,7 +674,7 @@ function ChangeForm({ change, logins, sites: listed, info, sitesRead, unowned, a
   return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid={`${kind}-form`}>
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">{words.title} <bdi translate="no">{login.username}</bdi>{kind === "websites" ? "" : "?"}</DialogTitle>
-      <DialogDescription className="text-start">{words.description}</DialogDescription>
+      <DialogDescription className="text-start wrap-anywhere">{added && <span data-testid="website-picked"><bdi translate="no">{added}</bdi> is picked below. Nothing is saved yet. </span>}{words.description}</DialogDescription>
     </DialogHeader>
     {kind === "websites" && reseller && sites.length > 0 && <div className="text-sm wrap-anywhere text-muted-foreground" data-testid="only-resellers-websites">{onlyResellersWebsites(login.username, reseller.username)}</div>}
     {kind === "websites" && <WebsitePicker sites={sites} selected={picked} none={reseller && sitesRead ? resellerFirst(login.username, reseller.username) : undefined} noteOf={under.length > 0 ? (id) => withCustomer(id, login.username, logins) : undefined} onChange={(next) => { setPicked(next); if (sitesError) setSitesError(checkWebsites(next)); }} error={sitesError} />}
@@ -875,7 +881,7 @@ function LoginTable({ rows, sitesRead, busy, readOnly, onViewAs, onTurnOn, onCha
 
 // ---- The screen -------------------------------------------------------------
 
-type DialogState = { view: "new"; preset: Preset } | { view: "change"; change: Change } | { view: "profile"; login: CustomerLogin } | { view: "reseller"; login: CustomerLogin } | { view: "reseller-stays"; login: CustomerLogin } | { view: "link"; link: CustomerSetupLink; job: boolean };
+type DialogState = { view: "new"; preset: Preset } | { view: "change"; change: Change } | { view: "profile"; login: CustomerLogin } | { view: "reseller"; login: CustomerLogin } | { view: "reseller-stays"; login: CustomerLogin } | { view: "link"; link: CustomerSetupLink; job: boolean } | { view: "give"; website: string; domain: string; customers: readonly CustomerLogin[] };
 
 // The route that makes a customer login; the job is offered only to a viewer
 // who may use it.
@@ -959,6 +965,24 @@ export function Customers({ mine }: { mine: boolean }) {
     // open is a fresh function each render; the address alone decides.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askedKey, canCreate, navigate]);
+  // /customers?give=<id>: a reseller gives a website it has just made. With
+  // one customer that does not have it, the next step opens at once; with none
+  // it is New customer.
+  const give = mine ? giveFromAddress(search) : undefined;
+  const giveReady = Boolean(give && list && sitesRead);
+  useEffect(() => {
+    if (!give || !giveReady || !list) return;
+    const domain = model.domainOf(give);
+    const without = list.items.filter((login) => !login.websites.includes(give));
+    if (domain && !readOnly) {
+      if (without.length > 1) open({ view: "give", website: give, domain, customers: without });
+      else if (without.length === 1) open({ view: "change", change: { kind: "websites", login: without[0], add: give } });
+      else if (!full) open({ view: "new", preset: { website: give } });
+    }
+    void navigate({ to: "/customers", search: (prev: Record<string, unknown>) => withoutGive(prev), replace: true, resetScroll: false });
+    // As above: the address alone decides, once the lists are there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [give, giveReady, navigate]);
   // "Make a new website for this customer": New website, which carries the
   // username through its setup and back to this job.
   const makeWebsite = (username: string) => {
@@ -1033,6 +1057,8 @@ export function Customers({ mine }: { mine: boolean }) {
         {dialog?.view === "change" && <ChangeForm key={round} change={dialog.change} logins={logins ?? []} sites={sites} apply={model.apply} onCancel={close}
           info={loginWebsites(dialog.change.login.websites, model.siteOf)} sitesRead={sitesRead} unowned={model.unownedAfter(dialog.change.login)}
           onDone={(result) => { if ("setup_link" in result) showLink(result); else close(); }} />}
+        {dialog?.view === "give" && <GiveWebsite key={round} domain={dialog.domain} customers={dialog.customers} onCancel={close}
+          onPick={(login) => open({ view: "change", change: { kind: "websites", login, add: dialog.website } })} onNew={full ? undefined : () => open({ view: "new", preset: { website: dialog.website } })} />}
         {dialog?.view === "profile" && <ProfileForm key={round} login={dialog.login} save={model.saveProfile} onDone={close} onCancel={close} />}
         {dialog?.view === "reseller" && list && <ResellerForm key={round} login={dialog.login} under={underOf(dialog.login)} capacity={list.capacity} save={model.saveReseller} onDone={close} onCancel={close} />}
         {dialog?.view === "reseller-stays" && <ResellerStays username={dialog.login.username} under={underOf(dialog.login)} onShow={() => { setQuery(`under ${dialog.login.username}`); close(); }} onClose={close} />}

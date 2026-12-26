@@ -16,6 +16,7 @@ import { StatusLight as SharedStatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dateLabel } from "@/lib/api";
+import { makesWebsites } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
 import { arrivingText, busyRowMoves, moveStillChanging, movesReadProblem, recentMovesPollMs, rereadDelay, rowMoveText, websiteMoves } from "@/lib/move-history";
 import type { MoveLine, RowMark } from "@/lib/move-history";
@@ -43,6 +44,7 @@ import { readPlansRoute, setPlanRoute } from "@/lib/plans-api";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
+import { MakeButton, OwnJobs, useMaking } from "@/websites/MakeWebsites";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction, SiteActionsProps } from "@/websites/use-site-actions";
 import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
@@ -233,8 +235,11 @@ export function WebsitesList() {
   const { viewer } = useShell();
   const { data: sites, problem, loading, retry, replace } = useRead("websites", (signal) => listWebsites({ signal }), "Your websites could not be loaded.");
   // A customer's login cannot make websites or reach the old static sites,
-  // so it is not offered either.
-  const canCreate = viewer.can("POST /api/v1/websites/wordpress");
+  // so it is not offered either. A reseller makes some where an admin lets it,
+  // up to a number, and sees those being made for it.
+  const canCreate = makesWebsites(viewer.session);
+  const maker = canCreate && viewer.restricted;
+  const making = useMaking(maker, retry);
   const canMove = viewer.can("POST /api/v1/websites/migrations/whm");
   const canStatic = viewer.can("GET /api/v1/sites");
   // Only an admin's own session may read the customer logins. A customer,
@@ -326,9 +331,10 @@ export function WebsitesList() {
       </div>
       {(canMove || canCreate) && !empty && <div className="flex flex-wrap items-center gap-2">
         {canMove && <Link to="/websites/move" className={linkButton("outline")} data-testid="move-website-link"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>}
-        {canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
+        {maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
       </div>}
     </div>
+    <OwnJobs lines={making.lines} />
     {sites && (sites.length >= searchFromRows || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
     {problem && (sites
       ? <ProblemAlert problem={{ ...problem, next: `${problem.next} The list is from the last successful read.` }} onRetry={retry} />
@@ -341,7 +347,7 @@ export function WebsitesList() {
     {readsMoves && sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} />}
     {into.arriving.map((line) => <ArrivingMove key={line.id} line={line} />)}
     {(!sites && loading || sites && waiting) && <ListLoading />}
-    {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} />}
+    {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} make={maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : undefined} />}
     {sites && sites.length > 0 && !waiting && shown.length === 0 && <NoMatch filter={filter} total={sites.length} onClear={clear} />}
     {rows.notice}
     {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} />}
@@ -383,17 +389,19 @@ function ListLoading() {
   </div>;
 }
 
-function NoWebsites({ canCreate, canMove, restricted }: { canCreate: boolean; canMove: boolean; restricted: boolean }) {
+// make: a reseller's button, or its limit, in place of an admin's button.
+function NoWebsites({ canCreate, canMove, restricted, make }: { canCreate: boolean; canMove: boolean; restricted: boolean; make?: ReactNode }) {
   const hostName = useHostName();
   return <Empty className={`${panel} border-dashed py-12`} data-testid="websites-empty">
     <EmptyHeader>
       <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
       <EmptyTitle><h2 className="text-sm font-medium">No websites yet</h2></EmptyTitle>
-      <EmptyDescription>{canCreate ? "Create a WordPress or PHP website, or move one here."
+      <EmptyDescription>{make ? "Create a WordPress or PHP website, for yourself or for one of your customers."
+        : canCreate ? "Create a WordPress or PHP website, or move one here."
         : nextStepFor(restricted, "This sign-in cannot create websites.", `${onlyYourHostCan("add a website to your login", hostName)} ${contactHost(hostName)}`)}</EmptyDescription>
     </EmptyHeader>
     {(canCreate || canMove) && <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-      {canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
+      {make ?? (canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>)}
       {canMove && <Link to="/websites/move" className={linkButton("outline")} data-testid="empty-move-website"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>}
     </EmptyContent>}
   </Empty>;

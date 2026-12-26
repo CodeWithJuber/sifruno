@@ -1,0 +1,123 @@
+# DNSSEC for a website's DNS zone
+# 2026-12-26T00:56:03Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  pdns-5.1.8-1pdns.el9.x86_64 unbound-1.26.3-1.el9_9.x86_64 bind-utils-9.16.50-12.el9_9.1.x86_64  SELinux Enforcing
+# website dsk46533.proof.test, this server 203.0.113.10 (ns1.proof.test and ns2.proof.test)
+# outside: the resolver 192.0.2.2, the registry of proof.test 192.0.2.3, the domain's old DNS host 192.0.2.4
+
+## 1. The world outside: a domain with DNSSEC at its old DNS host
+PASS  the domain works there, and its signatures are right
+PASS  it leads to the old server
+  the registrar has DS 51631 13 2 ee9db3b1025379aa61dfaf26b3622059f926a1b0e888eb968e7264f30f36294b
+
+## 2. The broker, the panel and a website with a zone
+PASS  the broker started
+PASS  the panel answers on 127.0.0.1:39763 as sifpanel
+PASS  the panel signs in with the server's access key
+PASS  the website dsk46533.proof.test is made
+PASS  its DNS zone is made here (HTTP 200)
+PASS  and it is not signed
+PASS  the resolver reaches this server's PowerDNS
+
+## 3. A DS record of the old DNS host
+PASS  the check sees it before the move: other name servers, a DS record that does not fit
+PASS  the wrong way round, name servers first: the domain does not work any more
+  delv says: resolution failed: SERVFAIL
+PASS  the check says the DS record does not fit
+PASS  the DS record removed: the domain works, without DNSSEC
+PASS  the check: these name servers, and no DS record
+
+## 4. Signing
+PASS  the zone is signed (HTTP 200)
+PASS  with one key, algorithm 13, and a SHA-256 digest
+PASS  the serial moved on by one
+PASS  and is what PowerDNS serves
+  the panel shows DS 35816 13 2 5add831b06eaf2d27873400f0c86b53ddceb013ff6422f8bd0a835ab8ed2fac9
+PASS  the DNSKEY it shows is the one PowerDNS serves
+PASS  without a DS record at the registrar nothing changes for visitors
+PASS  the check: no DS record yet
+PASS  with the DS record as the panel shows it, the domain's answers are right for the resolver and for delv
+PASS  so are a name and a type that are not there
+PASS  the check: the DS record fits
+PASS  signing again keeps the key and the serial
+
+## 5. Records of a signed zone
+PASS  a TXT record is added (HTTP 200)
+PASS  a wildcard too
+PASS  and a CNAME
+PASS  all three are right, the wildcard's names too
+PASS  and so is what they are not
+PASS  a zone file is imported (HTTP 200)
+PASS  its mail records are right
+PASS  a record is removed (HTTP 200)
+PASS  the resolver has the changed text
+PASS  a changed and a removed record are right too
+PASS  the key is the same one
+
+## 6. A DS record with a mistake in it
+PASS  the domain does not work
+PASS  the check says it does not fit
+PASS  put right, it works again
+
+## 7. Stopping while the registrar has the DS record
+PASS  stopping is refused (HTTP 409): The domain's registrar has the DS record of this zone's key, so nothing was changed. While it is there, many internet providers accept only answers signed with that key, and the domain would stop working for their visitors. Remove the DS record at the domain's registrar first, often under DNSSEC. Then wait 5 minutes, as others can keep it that long, and try again.
+PASS  so is turning DNS hosting off (HTTP 409): The domain's registrar has the DS record of this zone's key, so nothing was changed. While it is there, many internet providers accept only answers signed with that key, and the domain would stop working for their visitors. Remove the DS record at the domain's registrar first, often under DNSSEC. Then wait 5 minutes, as others can keep it that long, and try again.
+PASS  and another domain typed (HTTP 422): Type the website's domain, dsk46533.proof.test, exactly to confirm. Nothing was changed.
+PASS  with a DNS that does not answer the panel says it cannot tell (HTTP 409): The panel could not find out whether the domain's registrar has a DS record, so nothing was changed. If it has this zone's, the domain would stop working for many visitors. Look at the registrar, often under DNSSEC. If a DS record is there, remove it and wait two days, as others can keep it that long, then try again.
+PASS  the zone is as it was: signed, the same key and serial
+PASS  and the domain works
+PASS  the admin types the domain: it stops (HTTP 200)
+PASS  and the domain stops working, as the panel said
+PASS  the check says why
+PASS  without the DS record it works again
+
+## 8. Signing again, and stopping the right way round
+PASS  signing again makes another key (HTTP 200)
+PASS  its DS record at the registrar, the domain is right again
+PASS  the zone's private key is in no answer, log or state of the panel or the broker
+PASS  and no answer has a field for one
+PASS  the DS record removed first, stopping needs no words (HTTP 200)
+PASS  the zone has no key any more
+PASS  and the domain works all along, without DNSSEC
+PASS  Recent changes say so
+
+## 9. The DS record too early, and by the rule: nothing is emptied by hand
+PASS  a record with the shortest time to live the panel takes, a minute (HTTP 200)
+PASS  the domain is at its old host, the zone here is signed
+PASS  the DS record straight after the name servers: who remembers the old ones gets no A, no MX and no "not there"
+PASS  the check: the DS record fits, but DNS gives no name servers
+PASS  back to a zone that is not signed (HTTP 200)
+PASS  the resolver asks for a record of it, and keeps the answer
+PASS  the DS record straight after the signing: who checks that answer refuses it (resolution failed: insecurity proof failed)
+PASS  but for what was not asked before
+PASS  once its minute is over it is right
+PASS  by the rule: the resolver has the old name servers
+PASS  their time over, it has an answer of the zone here that is not signed
+PASS  the zone is signed last: it works without the DS record
+PASS  the longest time to live after that, the DS record goes in: all is right at once
+
+## 10. More than one DS record, and one the panel cannot see yet
+PASS  the DS record worked out here from the key is the panel's
+PASS  the old host's beside the right one: this resolver takes either
+PASS  the check: one fits
+PASS  and it says which does not
+PASS  a wrong SHA-384 one beside it: this resolver takes that too
+PASS  a strict one goes by the SHA-384 one alone and refuses the domain
+PASS  a wrong SHA-1 one beside it: it is left out
+PASS  the check leaves it out too
+PASS  and says so
+PASS  a right SHA-1 one beside a wrong SHA-256 one does not count for delv (resolution failed: SERVFAIL)
+  this resolver, which is not strict, says: SERVFAIL
+PASS  and the check does not call that a fit
+PASS  the right one alone
+PASS  straight after a check, stopping is refused for the DS record, not for haste (HTTP 409): The domain's registrar has the DS record of this zone's key, so nothing was changed. While it is there, many internet providers accept only answers signed with that key, and the domain would stop working for their visitors. Remove the DS record at the domain's registrar first, often under DNSSEC. Then wait 5 minutes, as others can keep it that long, and try again.
+PASS  no DS record any more, and this server's resolver remembers that
+PASS  a DS record entered a moment ago is not seen, so the look does not stop this (HTTP 200)
+PASS  and the domain stops working: the look settles nothing, as the dialog says
+
+## 11. Turning DNS hosting off, and taking it down
+PASS  a signed zone without a DS record at the registrar is removed (HTTP 200)
+PASS  PowerDNS does not know it any more
+PASS  made again, it is not signed
+PASS  an unsigned zone is turned off as before (HTTP 200)
+PASS  the website is deleted (HTTP 200)
+
+All checks passed.

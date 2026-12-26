@@ -441,6 +441,23 @@ check('a new password, user name, domain or IP is refused and nothing is sent',
     && str_contains(refused(static fn () => manager()->changeAccountDomain($mine, 'x.example.com')), 'cannot be changed')
     && str_contains(refused(static fn () => manager()->changeAccountIp($mine, '192.0.2.9')), 'IP address') && sent($before) === 0);
 
+echo "## Login to Control Panel\n";
+$url = manager()->getLoginUrl(account($shop, 'shop.example.com'));
+$login = 'fb-' . substr($shop, 3);
+check('the client gets a one-time link, from a login of this order alone', str_starts_with($url, 'https://panel.example.test/sign-in#') && (mockState()['logins'][$login]['websites'] ?? []) === [siteFor('shop.example.com')['account_id']]);
+$logged = implode("\n", SifrunoTestLog::$lines);
+check('the link is not logged', !str_contains($logged, substr($url, strpos($url, '#') + 1)));
+mockState(static function (array $s): array { $s['sign_in'] = 'scope'; return $s; });
+$error = refused(static fn () => manager()->getLoginUrl(account($shop, 'shop.example.com')));
+$logged = implode("\n", SifrunoTestLog::$lines);
+check('a websites-only token: the client is sent to support and the log says which access to choose', $error === 'Could not open the panel. This order cannot open it right now. Contact support.' && str_contains($logged, 'Websites and client sign-in'), $error);
+mockState(static function (array $s): array { $s['sign_in'] = 'ok'; return $s; });
+$before = mark();
+$error = refused(static fn () => manager()->getLoginUrl(account($shop, 'slow-one.example.com')));
+check('a client cannot open another order\'s website', $error !== '' && sent($before) === 0, $error);
+$error = refused(static fn () => manager()->getLoginUrl(account($slow, 'slow-one.example.com')));
+check('a suspended website cannot be opened', $error !== '' && sent($before) === 0, $error);
+
 echo "## Secrets\n";
 $all = implode("\n", [...SifrunoTestLog::$lines, ...$messages]);
 $passwords = array_filter(array_map(static fn (array $r): string => (string) ($r['body']['admin_password'] ?? ''), mockState()['requests']));

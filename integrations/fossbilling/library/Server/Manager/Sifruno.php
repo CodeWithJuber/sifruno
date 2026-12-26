@@ -323,18 +323,68 @@ class Server_Manager_Sifruno extends Server_Manager
     }
 
     /**
-     * The panel's address.
+     * Without an account, the panel's address. With one (the client area's
+     * "Login to Control Panel"), a one-time link, good for a minute, that
+     * signs the client in to a customer login of this website alone; the
+     * panel's setup page until the client has set that login up.
      */
     public function getLoginUrl(?Server_Account $account = null): string
     {
-        [$host, $port] = $this->address();
+        if ($account === null) {
+            [$host, $port] = $this->address();
 
-        return $host === '' ? '' : 'https://' . $host . ':' . $port . '/';
+            return $host === '' ? '' : 'https://' . $host . ':' . $port . '/';
+        }
+        // The client reads these words, so the reason goes to the log.
+        try {
+            return $this->signInLink($account);
+        } catch (Server_Exception $e) {
+            $this->getLog()?->err('Sifruno: sign-in refused. ' . $e->getMessage());
+            throw $this->error('Could not open the panel. This order cannot open it right now. Contact support.');
+        }
     }
 
     public function getResellerLoginUrl(?Server_Account $account = null): string
     {
         return $this->getLoginUrl();
+    }
+
+    private function signInLink(Server_Account $account): string
+    {
+        $domain = $this->domain($account);
+        $what = 'Could not open the panel for ' . $domain;
+        $site = $this->site($account, $what);
+        if (($site['state'] ?? '') !== 'active') {
+            throw $this->error($what . '. The website is not active on the panel.');
+        }
+        // One login per order: FOSSBilling gives a manager no client ID, and
+        // a login shared by email address could hand a website to whoever
+        // has that address next.
+        $body = ['username' => 'fb-' . substr((string) $account->getUsername(), 3)];
+        $client = $account->getClient();
+        $name = trim((string) ($client?->getCompany() ?: $client?->getFullName()));
+        $email = trim((string) $client?->getEmail());
+        if ($name !== '' && preg_match('/^[^\p{Cc}]{1,100}$/u', $name) === 1) {
+            $body['name'] = $name;
+        }
+        if ($email !== '' && strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+            $body['email'] = $email;
+        }
+        $scope = $what . '. The server\'s API token may not sign clients in to the panel. In the panel, open Security > API tokens, create a token with the access "Websites and client sign-in", and put it in the server\'s API token field.';
+        $path = '/api/v1/websites/sites/' . $site['account_id'];
+        $res = $this->call($what, 'POST', $path . '/customer-login', $body, self::READ_TIMEOUT);
+        if ($res['status'] === 200) {
+            $res = $this->call($what, 'POST', $path . '/sign-in-link', [], self::READ_TIMEOUT);
+        }
+        if ($res['status'] === 403 && ($res['data']['error'] ?? '') === 'token_scope') {
+            throw $this->error($scope);
+        }
+        $link = $res['data']['url'] ?? null;
+        if ($res['status'] !== 201 || !is_string($link) || preg_match('~^https://[^\s#]+/(sign-in|setup)#[A-Za-z0-9_-]{43}$~D', $link) !== 1) {
+            throw $this->fail($what, $res);
+        }
+
+        return $link;
     }
 
     private function setState(Server_Account $account, string $state, string $verb): bool

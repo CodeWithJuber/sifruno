@@ -302,6 +302,10 @@ func WriteCatalog(ctx context.Context, r io.Reader, w io.Writer, limits Limits) 
 	return summary, nil
 }
 
+// Sanitize turns any error of reading an archive into one of this
+// package's own, so nothing of the file's bytes reaches a message.
+func Sanitize(err error) error { return sanitize(err) }
+
 func sanitize(err error) error {
 	for _, sentinel := range []error{ErrInvalid, ErrArchive, ErrLimit, ErrUnsupported, ErrCanceled, ErrIO} {
 		if errors.Is(err, sentinel) {

@@ -3,7 +3,7 @@
 #   outgoing-email.guest.sh start DIR PORT    make the website and mailboxes, start the panel
 #   outgoing-email.guest.sh restart DIR PORT  restart the panel
 #   outgoing-email.guest.sh check DIR         check what arrived and what was kept
-#   outgoing-email.guest.sh finish DIR        put the server back
+#   outgoing-email.guest.sh finish DIR        put the server back, remove DIR
 # Run proof.sh email first: it installs Stalwart for mail.proof.test. The
 # panel runs as sifpanel and sends through that Stalwart, as a mailbox of a
 # website made for this run. MariaDB is stopped for the run, so that there is
@@ -32,9 +32,23 @@ drive() { runuser -u sifpanel -- "$BIN/brokerdrive" --socket "$SOCKET" "$@"; }
 field() { python3 -c "import json,sys; print(json.load(sys.stdin)$1)"; }
 client() { python3 "$BIN/email.client.py" --host "$HOST" "$@"; }
 
+listening() { ss -Hlnt "sport = :$1" | awk '{print $4}' | sort | paste -sd ' ' -; }
+answers() { # answers PORT: something listens there within two minutes
+  local _
+  for _ in $(seq 1 120); do [ -n "$(listening "$1")" ] && return 0; sleep 1; done
+  return 1
+}
+mail_answers() { answers 18054 && answers 993; }
+
+stop_panel() { # it finishes what it is doing first, which takes a while
+  local _
+  pkill -x sifruno 2>/dev/null
+  for _ in $(seq 1 60); do pgrep -x sifruno >/dev/null || return 0; sleep 0.5; done
+  return 1
+}
 start_panel() { # start_panel DIR PORT
   local dir="$1" port="$2"
-  pkill -x sifruno 2>/dev/null && sleep 2
+  stop_panel || return 1
   cd "$dir" || exit 1
   runuser -u sifpanel -- sh -c "SSL_CERT_FILE=$dir/ca.pem nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
     --accounts-socket $SOCKET >> panel.log 2>&1 &"
@@ -52,6 +66,10 @@ case "${1:-}" in
     run="$(date +%s)"
     user="om${run: -5}"
     domain="$user.proof.test"
+    # finish starts what ran before, and nothing else.
+    for unit in mariadb sifruno-broker sifruno; do
+      if systemctl is-active --quiet "$unit"; then echo "$unit"; fi
+    done >"$dir/running"
     systemctl stop sifruno sifruno-broker sifruno-broker-proof 2>/dev/null
     systemctl reset-failed sifruno-broker-proof 2>/dev/null
     ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
@@ -106,14 +124,17 @@ case "${1:-}" in
     ;;
   check)
     read -r _ _ domain <"$dir/website"
+    # "1 thing needs attention", "2 things need attention": a stopped broker
+    # unit is a finding too.
+    alert='Sifruno on .* needs? attention'
     listed=""
     for _ in $(seq 20); do
       listed="$(client read "admin@$domain" "$dir/recipient.password" 2>&1)"
-      grep -qF 'needs attention' <<<"$listed" && break
+      grep -qE "$alert" <<<"$listed" && break
       sleep 3
     done
     check "the test message is in the admin's mailbox" grep -qF 'Test email from Sifruno' <<<"$listed"
-    check "and the alert" grep -qF 'needs attention' <<<"$listed"
+    check "and the alert" grep -qE "$alert" <<<"$listed"
     for file in outmail/settings.json alerts/email.json; do
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done
@@ -124,18 +145,30 @@ case "${1:-}" in
     exit "$fails"
     ;;
   finish)
-    pkill -x sifruno 2>/dev/null
-    systemctl start mariadb
+    # proof.sh calls this again when it exits, in case it did not get here.
+    [ -d "$dir" ] || exit 0
+    check "the proof's panel has stopped" stop_panel
+    if grep -qx mariadb "$dir/running" 2>/dev/null; then systemctl start mariadb || fail "MariaDB runs again"; fi
     [ ! -f "$dir/hosts.before" ] || cat "$dir/hosts.before" >/etc/hosts
-    if [ -f "$dir/mail.pem.before" ]; then cat "$dir/mail.pem.before" >"$MAILPEM"; systemctl restart stalwart; rm -f -- "$dir/mail.pem.before"; fi
+    if [ -f "$dir/mail.pem.before" ]; then
+      cat "$dir/mail.pem.before" >"$MAILPEM"
+      systemctl restart stalwart
+      # The restart returns before the ports are open, and the broker, which
+      # turns email off below, does not ask a second time.
+      check "Stalwart answers again" mail_answers
+    fi
     if [ -f "$dir/website" ]; then
       read -r id rev domain <"$dir/website"
-      drive email-disable --id "$id" --revision "$rev" --domain "$domain" >/dev/null 2>&1 || fail "email is turned off again"
-      drive delete --id "$id" --revision "$rev" --reason 'Outgoing email proof done' >/dev/null 2>&1 || fail "the website is deleted again"
+      if said="$(drive email-disable --id "$id" --revision "$rev" --domain "$domain" 2>&1)"; then pass "email is turned off again"; else fail "email is turned off again for $domain (it said: $(tail -1 <<<"$said"))"; fi
+      if said="$(drive delete --id "$id" --revision "$rev" --reason 'Outgoing email proof done' 2>&1)"; then pass "the website is deleted again"; else fail "the website $domain, $id, is deleted again (it said: $(tail -1 <<<"$said"))"; fi
     fi
     systemctl stop sifruno-broker-proof 2>/dev/null
-    rm -f -- "$dir/mail.password" "$dir/recipient.password"
-    [ ! -e /etc/systemd/system/sifruno.service ] || systemctl start sifruno-broker sifruno
+    for unit in sifruno-broker sifruno; do
+      if grep -qx "$unit" "$dir/running" 2>/dev/null; then systemctl start "$unit" || fail "$unit runs again"; fi
+    done
+    # It holds both mailboxes' passwords and the certificate's key.
+    case "$dir" in /var/lib/sifpanel/outmail-?*) rm -rf -- "$dir" ;; esac
+    check "the run's folder is removed" test ! -e "$dir"
     exit "$fails"
     ;;
   *)

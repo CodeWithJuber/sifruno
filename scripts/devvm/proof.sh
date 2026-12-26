@@ -763,7 +763,8 @@ case "${1:-}" in
     (umask 077 && printf 'Proof-%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" >"$stage/mail.password")
     tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
     tar -czf "$stage/state.tgz" -C "$stage" state
-    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0755 $guest" || true
+    # An installed panel is left for the guest script, which notes that it ran.
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0755 $guest" || true
     for file in hostbroker brokerdrive; do
       "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
     done
@@ -787,6 +788,9 @@ case "${1:-}" in
         mail.proof.test 587 starttls "$username" "$stage/mail.password" "$recipient" \
         "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh restart $guest $port")" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh check $guest" || touch "$stage/failed"
+      # Here and not only in the trap, so that the transcript says what was
+      # left behind and the proof fails for it.
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh finish $guest" || touch "$stage/failed"
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

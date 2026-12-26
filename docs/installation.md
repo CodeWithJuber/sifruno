@@ -568,19 +568,19 @@ Packages, the `sifpanel` and `sifpma` users, websites and databases stay. Remove
 
 ### If every website change is refused
 
-**Websites** says "The hosting accounts wait for a check after an unfinished change, or a change made outside Sifruno, so the panel cannot show the websites." The websites themselves keep answering visitors. The broker logs why:
+**Websites** says "The hosting accounts wait for a check after an unfinished change, or a change made outside Sifruno, so the panel cannot show the websites." The websites themselves keep answering visitors. Look at **Needs attention** on Home first. The broker logs why:
 
 ```bash
 journalctl -u sifruno-broker | grep recovery:
 ```
 
-If the line reads as follows, `/home` holds something that is not a website's home, most often the home of a Linux user made with a plain `useradd`:
+If the line reads as follows, `/home` holds something that is not a website's home, most often the home of a Linux user made with a plain `useradd`. The line, **Needs attention** and **Hosting accounts** name it, here `/home/jane`:
 
 ```text
-sifruno broker: recovery: operation=read account=- user=- step="homes folder holds only the accounts' homes" error="differs from what the broker recorded"
+sifruno broker: recovery: operation=read account=- user=- step="homes folder holds only the accounts' homes" error="/home/jane is no account's home"
 ```
 
-1. Find it. These two commands list what is in `/home` and which homes there are websites'. A name that is only in the first list is the one to look at. `.sifruno-trash` is the broker's own: leave it alone.
+1. Look for others. The broker names the first one it finds. These two commands list what is in `/home` and which homes there are websites'. A name that is only in the first list does not belong there. `.sifruno-trash` is the broker's own: leave it alone.
 
    ```bash
    ls -A /home

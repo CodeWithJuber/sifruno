@@ -281,7 +281,8 @@ test("the release holds every program the installer installs", () => {
   const install = readFileSync(new URL("install/install.sh", import.meta.url), "utf8");
   const build = readFileSync(new URL("install/build-release.sh", import.meta.url), "utf8");
   const programs = install.match(/^readonly PROGRAMS=\(([^)]+)\)$/m)[1].split(" ");
-  const built = build.match(/^for program in (.+); do$/m)[1].split(" ");
+  const built = build.match(/^programs=\((.+)\)$/m)[1].split(" ");
+  assert.match(build, /^for program in "\$\{programs\[@\]\}"; do$/m);
   const copied = [...build.match(/^cp -- (.+) "\$root\/bin\/"$/m)[1].matchAll(/"\$HERE\/([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...built, ...copied].sort(), [...programs].sort());
   for (const name of built) assert.ok(existsSync(new URL(`../cmd/${name}/main.go`, import.meta.url)), name);

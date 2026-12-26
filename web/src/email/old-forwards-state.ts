@@ -17,7 +17,7 @@ export function useOldForwards({ email, look, run, take, here, announcer, onMake
   const [problem, setProblem] = useState<Problem>();
   const [progress, setProgress] = useState<{ done: number; total: number }>();
   const [said, setSaid] = useState("");
-  const rows = look ? oldRows(look, email) : [], chosen = tickedRows(rows, own, email);
+  const chosen = look ? tickedRows(oldRows(look, email), own, email) : [], rows = look ? oldRows(look, email, chosen) : [];
   const clear = () => { setRefused({}); setProblem(undefined); setSaid(""); };
   return {
     rows, chosen, refused, problem, progress, said, clear,

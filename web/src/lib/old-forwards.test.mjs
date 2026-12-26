@@ -105,7 +105,7 @@ test("a mailbox that also passes its mail on says that this stops", () => {
 });
 
 test("whatever cannot come along says what it is and what to do", () => {
-  const to = ["a@b.test"], look = there(forwarding(m.oldWhys.map((why) => f(why, to, why))));
+  const to = ["a@b.test"], nobody = ["fail", "blackhole", "defer"], look = there(forwarding(m.oldWhys.map((why) => f(why, nobody.includes(why) ? [] : to, why))));
   const rows = o.oldRows(look, here()), notes = rows.filter((one) => one.name).map((one) => one.note);
   for (const one of rows.filter((one) => one.name)) {
     assert.equal(one.status, "stays", one.name);
@@ -252,6 +252,67 @@ test("what there is no such thing for here is named", () => {
   assert.match(words[2], /^news@shop\.test and team@shop\.test are mailing lists on the old server, and Sifruno has none\./);
   assert.deepEqual(o.extraWords(there(forwarding())), []);
   assert.deepEqual([o.leadsAway([{ to: ["info@shop.test"] }], domain), o.leadsAway([{ to: ["info@shop.test", "a@b.test"] }], domain)], [false, true]);
+});
+
+const refusedThere = [f("gone", [], "fail"), f("trash", [], "blackhole"), f("later", [], "defer")];
+const toInfo = { default: { status: "free", name: "info", to: [] } }, info = { mailboxes: named("info") }, taking = { ...info, catch_all: "info@shop.test" };
+
+test("what the old server refuses goes to a catch-all here, and the rows say it beforehand", () => {
+  const look = there(forwarding(refusedThere, toInfo)), note = (now, ticked, name) => row(o.oldRows(look, here(now), ticked), name).note;
+  // Refused here as well, as long as nothing takes in such mail.
+  assert.match(note(info, [], "gone"), /^The old server refuses its mail\. An address that does not exist is refused here too, so there is nothing to do\.$/);
+  // With the tick it is not, and the row with the tick names them.
+  const ticked = o.tickedRows(o.oldRows(look, here(info)), {}, here(info));
+  assert.deepEqual(ticked.map((one) => one.name), [""]);
+  assert.equal(note(info, ticked, "gone"), "The old server refuses its mail. Here it goes to info@shop.test with the tick at “Addresses that do not exist”.");
+  assert.match(note(info, ticked, "trash"), /^The old server throws its mail away and tells nobody\. Here it goes to info@shop\.test with the tick/);
+  assert.match(note(info, ticked, "later"), /^The old server puts its mail off and delivers none\. Here it goes to info@shop\.test with the tick/);
+  assert.equal(note(info, ticked, ""), "That mailbox then also gets the spam sent to guessed addresses, as it does now. Mail to gone@shop.test, trash@shop.test and later@shop.test, which the old server refuses, throws away or puts off, then goes there as well.");
+  // The same with a catch-all that is here.
+  assert.equal(note(taking, [], "gone"), "The old server refuses its mail. Here it goes to the catch-all info@shop.test. If that is not right, change it under “Mail for addresses that do not exist” further down.");
+  // One that has a place of its own here is not among them.
+  assert.equal(note({ mailboxes: named("info", "gone"), forwarders: [{ name: "trash", to: ["a@b.test"] }] }, [], "").match(/Mail to (.*), which/)[1], "later@shop.test");
+  assert.equal(row(o.oldRows(there(forwarding([], toInfo)), here(info)), "").note, "That mailbox then also gets the spam sent to guessed addresses, as it does now.");
+  // One that is refused in part still reaches somebody there.
+  for (const now of [{}, taking]) assert.equal(row(o.oldRows(there(forwarding([f("part", ["a@b.test"], "fail")])), here(now)), "part").note, "On the old server one of the places it leads to takes no mail. You can make a forwarder to a@b.test by hand.");
+  // The page asks with its ticks.
+  assert.match(read("../email/old-forwards-state.ts"), /chosen = look \? tickedRows\(oldRows\(look, email\), own, email\) : \[\], rows = look \? oldRows\(look, email, chosen\) : \[\];/);
+});
+
+test("a mailbox whose mail a forwarder refuses there takes it in here", () => {
+  const look = there(forwarding([f("boss", [], "fail"), f("desk", [], "blackhole"), f("new", [], "fail"), f("both", ["a@b.test"], "fail")]), ["boss", "desk", "both"]);
+  const note = (now, name, ticked) => row(o.oldRows(look, here(now), ticked), name).note;
+  assert.equal(note({}, "boss"), "It is a mailbox on the old server, and a forwarder there refuses its mail. The mailbox can come along, and takes that mail in then. If nobody should get it, leave the mailbox there.");
+  assert.equal(note({ mailboxes: named("desk") }, "desk"), "It is a mailbox on the old server, and a forwarder there throws its mail away and tells nobody. Here the mailbox takes that mail in. Tell whoever uses it.");
+  assert.equal(note({ mailboxes: named("new") }, "new"), "The old server refuses its mail. It is a mailbox here, which takes that mail in. Tell whoever uses it.");
+  // A catch-all gets it when the mailbox is left there.
+  assert.doesNotMatch(note(taking, "boss"), /leave the mailbox there/);
+  // What also leads somewhere is passed on there.
+  assert.match(note({}, "both"), /also passes its mail on to a@b\.test\./);
+});
+
+test("mail to a name with a + arrives at the address before it", () => {
+  const look = there(forwarding([f("info+shop", ["a@b.test"], "name"), f("info+own", ["info@shop.test"], "name"), f("info+no", [], "fail"), f("team+x", ["c@d.test"], "name"), f("team", ["c@d.test"]), f("other+x", ["a@b.test"], "name")]), ["info"]);
+  const note = (now, name) => row(o.oldRows(look, here(now)), name).note, both = { mailboxes: named("info"), forwarders: [{ name: "team", to: ["c@d.test"] }] };
+  assert.equal(note(both, "info+shop"), "Here mail to it arrives at info@shop.test, because what follows a + does not count. It is not passed on as it is there. Tell whoever got it until now.");
+  assert.equal(note(both, "info+own"), "Here mail to it arrives at info@shop.test, because what follows a + does not count. There is nothing to do.");
+  assert.equal(note(both, "info+no"), "The old server refuses its mail. Here mail to it arrives at info@shop.test, because what follows a + does not count.");
+  assert.match(note(both, "team+x"), /^Here mail to it arrives at team@shop\.test, .* There is nothing to do\.$/);
+  // Before the address is here, the row says what will be.
+  for (const name of ["info+shop", "team+x"]) assert.equal(note({}, name), `Once ${name.split("+")[0]}@shop.test is here, mail to this address arrives there too, because what follows a + does not count.`);
+  assert.match(note(both, "other+x"), /^Its name is one this server does not take/);
+  // A mailbox of such a name cannot come along.
+  const odd = there(forwarding([f("a+b", ["a@b.test"], "name"), f("info+c", ["a@b.test"], "name")]), ["info"]);
+  odd.mailboxes.push({ ...box("a+b"), status: "name" }, { ...box("info+c"), status: "name" });
+  assert.match(row(o.oldRows(odd, here()), "a+b").note, /one or the other\. This server does not take its name, so the mailbox cannot come along\. Tell whoever/);
+  assert.match(row(o.oldRows(odd, here(info)), "info+c").note, /one or the other\. Mail to it arrives at info@shop\.test here, because .*, and is not passed on\. Tell whoever/);
+});
+
+test("a default address that a domain forwarder may override has no tick beforehand", () => {
+  const look = there(forwarding([f("a", ["x@b.test"])], { ...toInfo, unread: ["domain"] })), rows = o.oldRows(look, here(info));
+  assert.deepEqual(o.tickedRows(rows, {}, here(info)).map((one) => one.name), ["a"]);
+  assert.deepEqual(o.tickedRows(rows, { "": true }, here(info)).map((one) => one.name), ["a", ""]);
+  assert.equal(row(rows, "").note, "That mailbox then also gets the spam sent to guessed addresses. The old server did not show whether a domain forwarder sends this mail elsewhere instead, so it has no tick yet. Look in cPanel there, under Email, Forwarders.");
 });
 
 test("before the switch: which forwarders are not here, and what becomes of their mail", () => {

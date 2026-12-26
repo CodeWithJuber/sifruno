@@ -21,22 +21,64 @@ type There = Pick<MailMoveLook, "domain" | "mailboxes" | "forwarding">;
 // cannot come along. refused: a default address that refuses mail, or none.
 export type OldRowStatus = "free" | "here" | "other" | "mailbox" | "taken" | "needs" | "stays" | "refused";
 // One row. name is "" for the default address. note says why it has no tick,
-// and what to do.
-export interface OldRow { name: string; status: OldRowStatus; to: string[]; note: string }
+// and what to do. unsure: it can be made, but may not be in use there.
+export interface OldRow { name: string; status: OldRowStatus; to: string[]; note: string; unsure?: boolean }
 
-const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+const and = (names: readonly string[], word = "and") => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`;
 const some = (names: readonly string[], most = 10) => names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : and(names);
+const few = (names: readonly string[]) => some(names, 4);
 const say = (...parts: string[]) => parts.filter(Boolean).join(" ");
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((one) => b.includes(one));
 
 const hasMailbox = (of: { mailboxes: readonly { name: string }[] }, name: string) => of.mailboxes.some((m) => m.name.toLowerCase() === name);
-const below = "“Mail for addresses that do not exist” further down";
+const hasForwarder = (here: Pick<Here, "forwarders">, name: string) => here.forwarders.some((f) => f.name === name);
+// A mailbox there that can come along: this server takes its name.
+const canBring = (there: There, name: string) => there.mailboxes.some((m) => m.name.toLowerCase() === name && m.status !== "name");
+const below = "“Mail for addresses that do not exist” further down", noSuchAddress = "Addresses that do not exist";
+
+// The parts of a look, and where cPanel shows each.
+type Part = OldForwarding["unread"][number];
+const partWords: Record<Part, string> = {
+  forwarders: "its forwarders", default: "its default address", domain: "its domain forwarders", autoresponders: "its autoresponders", lists: "its mailing lists",
+};
+const places: Record<Part, string> = {
+  forwarders: "Forwarders", default: "Default Address", domain: "Forwarders", autoresponders: "Autoresponders", lists: "Mailing Lists",
+};
+function inCpanel(...parts: Part[]): string {
+  const names = [...new Set(parts.map((part) => places[part]))];
+  return `Email${names.length > 1 ? ":" : ","} ${and(names)}`;
+}
 
 // Where the mail goes when it is not to an address.
 const goes: Partial<Record<OldWhy, string>> = {
   program: "a program on the old server", file: "a file or a program on the old server", user: "a hosting account on the old server, which is no address",
   include: "a list of addresses in a file on the old server", unknown: "something Sifruno cannot read",
 };
+
+// The kinds whose mail reaches nobody there, and what the old server does with
+// it. dead: nothing else gets it either.
+const refusals: Partial<Record<OldWhy, { does: string; which: string }>> = {
+  fail: { does: "refuses its mail", which: "refuses" }, blackhole: { does: "throws its mail away and tells nobody", which: "throws away" }, defer: { does: "puts its mail off and delivers none", which: "puts off" },
+};
+const dead = (f: Pick<OldForwarder, "to" | "why">) => f.to.length === 0 && refusals[f.why] !== undefined;
+// "refuses or throws away", of these.
+const refusing = (of: readonly OldForwarder[]) => and([...new Set(of.map((f) => refusals[f.why]?.which ?? ""))], "or");
+
+// The address before the + when it is here, mailbox or forwarder: the mail
+// server delivers info+shop@ to info@.
+const plus = "because what follows a + does not count";
+const beforePlus = (name: string) => name.includes("+") ? name.slice(0, name.indexOf("+")) : "";
+function arrivesAt(name: string, here: Here): string {
+  const before = beforePlus(name);
+  return before !== "" && (hasMailbox(here, before) || hasForwarder(here, before)) ? before : "";
+}
+// Whether the mail there ends up where it arrives here.
+const sameThere = (f: OldForwarder, at: string, here: Here) => (f.why === "" || f.why === "name") && f.to.length > 0
+  && (f.to.every((to) => localName(to, here.domain) === at) || same(f.to, here.forwarders.find((one) => one.name === at)?.to ?? []));
+
+// The addresses whose mail reaches nobody there and has no place of its own
+// here: a catch-all here gets it.
+const loose = (there: There, here: Here) => (there.forwarding?.forwarders ?? []).filter((f) => dead(f) && !hasMailbox(here, f.name) && !hasForwarder(here, f.name) && arrivesAt(f.name, here) === "");
 
 // ---- The rows -----------------------------------------------------------------
 
@@ -55,37 +97,64 @@ function needsWords(names: string[], there: There, here: Here): string {
   );
 }
 
-function forwarderNote(f: OldForwarder, status: OldRowStatus, there: There, here: Here): string {
-  const also = f.to.length > 0 ? `You can make a forwarder to ${some(f.to)} by hand.` : "";
+// What becomes of the mail to a mailbox there that has a forwarder too.
+function mailboxFate(f: OldForwarder, there: There, here: Here, taker: string): string {
+  const at = arrivesAt(f.name, here);
+  if (dead(f)) return hasMailbox(here, f.name) ? "Here the mailbox takes that mail in. Tell whoever uses it."
+    : at ? `Here that mail arrives at ${address(at, here.domain)}, ${plus}.`
+    : canBring(there, f.name) ? `The mailbox can come along, and takes that mail in then.${taker ? "" : " If nobody should get it, leave the mailbox there."}` : "";
+  return say(hasMailbox(here, f.name) ? "The mailbox is here, so its mail is not passed on here."
+    : at ? `Mail to it arrives at ${address(at, here.domain)} here, ${plus}, and is not passed on.`
+    : canBring(there, f.name) ? "The mailbox can come along, and its mail is then no longer passed on." : "This server does not take its name, so the mailbox cannot come along.", "Tell whoever relies on that before new mail arrives here.");
+}
+
+// taker is the address that gets mail to addresses that do not exist here, or
+// will with the ticks as they are, and "" when it is refused.
+function forwarderNote(f: OldForwarder, status: OldRowStatus, there: There, here: Here, taker: string): string {
+  const also = f.to.length > 0 ? `You can make a forwarder to ${some(f.to)} by hand.` : "", refusal = dead(f) ? refusals[f.why] : undefined;
   switch (status) {
     case "here": return "It is here already.";
     case "other": return `A forwarder with this address is here already, and it leads to ${some(here.forwarders.find((one) => one.name === f.name)?.to ?? [])}. If that is not right, change it under Forwarders further down.`;
     case "mailbox": {
+      if (refusal) return say(`It is a mailbox on the old server, and a forwarder there ${refusal.does}.`, mailboxFate(f, there, here, taker));
       const to = [f.to.length > 0 ? `${some(f.to)}${f.why === "many" ? " and more" : ""}` : "", goes[f.why] ?? ""].filter(Boolean);
-      return `It is a mailbox on the old server that also passes its mail on${to.length > 0 ? ` to ${and(to)}` : ""}. Here an address is one or the other. ${hasMailbox(here, f.name) ? "The mailbox is here, so its mail is not passed on here." : "The mailbox can come along, and its mail is then no longer passed on."} Tell whoever relies on that before new mail arrives here.`;
+      return `It is a mailbox on the old server that also passes its mail on${to.length > 0 ? ` to ${and(to)}` : ""}. Here an address is one or the other. ${mailboxFate(f, there, here, taker)}`;
     }
-    case "taken": return "It is a mailbox here, so its mail stays in that mailbox and is not passed on. Tell whoever got it until now.";
+    case "taken": return refusal ? `The old server ${refusal.does}. It is a mailbox here, which takes that mail in. Tell whoever uses it.` : "It is a mailbox here, so its mail stays in that mailbox and is not passed on. Tell whoever got it until now.";
     case "needs": return needsWords(lacking(f.to, here), there, here);
-    case "stays": switch (f.why) {
-      case "program": case "file": return say(`It leads to ${goes[f.why]}, and Sifruno has nothing like that. If it is still needed, make a mailbox with this address and let the program read it there over IMAP.`, also);
-      case "user": return say(`It leads to ${goes.user}. If its mail is still needed, make a mailbox with this address.`, also);
-      case "include": return say(`It leads to ${goes.include}. Make a forwarder by hand to those that are still needed, at most ${maxForwardTo}.`, also);
-      case "fail": return say("The old server refuses its mail. An address that does not exist is refused here too, so there is nothing to do.", also);
-      case "blackhole": return say("The old server throws its mail away and tells nobody. Here such mail is refused and the sender is told, so there is nothing to do.", also);
-      case "defer": return say("The old server puts its mail off and delivers none. If its mail is still needed, make a mailbox with this address.", also);
-      case "name": return `Its name is one this server does not take: letters, digits, dots, hyphens and underscores only, with a letter or digit first and last. Choose another address, and tell whoever writes to this one.`;
-      case "circle": return "It leads back to itself, by way of other forwarders or straight away. Make it by hand, to where the mail should end up.";
-      case "many": return `It leads to more than ${maxForwardTo} addresses, and a forwarder here has at most ${maxForwardTo}. Make it by hand to the ones that need it most, or make a mailbox that everyone reads.`;
-    }
+    case "stays": {
+      const at = arrivesAt(f.name, here), before = beforePlus(f.name);
+      if (at) return say(refusal ? `The old server ${refusal.does}.` : "", `Here mail to it arrives at ${address(at, here.domain)}, ${plus}.`,
+        refusal ? "" : sameThere(f, at, here) ? "There is nothing to do." : "It is not passed on as it is there. Tell whoever got it until now.");
+      if (before && (canBring(there, before) || there.forwarding?.forwarders.some((one) => one.name === before && one.why === ""))) return `Once ${address(before, here.domain)} is here, mail to this address arrives there too, ${plus}.`;
+      if (refusal && taker) return `The old server ${refusal.does}. ${here.catch_all ? `Here it goes to the catch-all ${taker}. If that is not right, change it under ${below}.` : `Here it goes to ${taker} with the tick at “${noSuchAddress}”.`}`;
+      if (!refusal && refusals[f.why]) return say("On the old server one of the places it leads to takes no mail.", also);
+      switch (f.why) {
+        case "program": case "file": return say(`It leads to ${goes[f.why]}, and Sifruno has nothing like that. If it is still needed, make a mailbox with this address and let the program read it there over IMAP.`, also);
+        case "user": return say(`It leads to ${goes.user}. If its mail is still needed, make a mailbox with this address.`, also);
+        case "include": return say(`It leads to ${goes.include}. Make a forwarder by hand to those that are still needed, at most ${maxForwardTo}.`, also);
+        case "fail": return "The old server refuses its mail. An address that does not exist is refused here too, so there is nothing to do.";
+        case "blackhole": return "The old server throws its mail away and tells nobody. Here such mail is refused and the sender is told, so there is nothing to do.";
+        case "defer": return "The old server puts its mail off and delivers none. If its mail is still needed, make a mailbox with this address.";
+        case "name": return `Its name is one this server does not take: letters, digits, dots, hyphens and underscores only, with a letter or digit first and last. Choose another address, and tell whoever writes to this one.`;
+        case "circle": return "It leads back to itself, by way of other forwarders or straight away. Make it by hand, to where the mail should end up.";
+        case "many": return `It leads to more than ${maxForwardTo} addresses, and a forwarder here has at most ${maxForwardTo}. Make it by hand to the ones that need it most, or make a mailbox that everyone reads.`;
+      }
       return say("It leads to something Sifruno cannot read. Look in cPanel there, under Forwarders, and make it here by hand if it is still needed.", also);
+    }
   }
   return "";
 }
 
-function defaultNote(d: OldDefault, status: OldRowStatus, there: There, here: Here): string {
+function defaultNote(d: OldDefault, status: OldRowStatus, there: There, here: Here, unsure: boolean): string {
   const choose = here.catch_all === "" ? ` Here it is refused and the sender is told. To keep it, choose a mailbox under ${below}.` : "";
   switch (status) {
-    case "free": return "That mailbox then also gets the spam sent to guessed addresses, as it does now.";
+    case "free": {
+      const refused = loose(there, here);
+      return say(`That mailbox then also gets the spam sent to guessed addresses${unsure ? "" : ", as it does now"}.`,
+        refused.length > 0 ? `Mail to ${few(refused.map((f) => address(f.name, here.domain)))}, which the old server ${refusing(refused)}, then goes there as well.` : "",
+        unsure ? `The old server did not show whether a domain forwarder sends this mail elsewhere instead, so it has no tick yet. Look in cPanel there, under ${inCpanel("domain")}.` : "");
+    }
     case "refused": return "The old server refuses it, as this one does. There is nothing to do.";
     case "here": return "It is here already.";
     case "other": return `Here it goes to ${here.catch_all}. If that is not right, change it under ${below}.`;
@@ -102,26 +171,30 @@ function defaultNote(d: OldDefault, status: OldRowStatus, there: There, here: He
   return "";
 }
 
-function rowOf(f: OldForwarder, there: There, here: Here): OldRow {
+function rowOf(f: OldForwarder, there: There, here: Here, taker: string): OldRow {
   const own = here.forwarders.find((one) => one.name === f.name);
   const status: OldRowStatus = own ? f.why === "" && same(own.to, f.to) ? "here" : "other"
     : hasMailbox(there, f.name) ? "mailbox" : hasMailbox(here, f.name) ? "taken" : f.why !== "" ? "stays" : lacking(f.to, here).length > 0 ? "needs" : "free";
-  return { name: f.name, status, to: f.to, note: forwarderNote(f, status, there, here) };
+  return { name: f.name, status, to: f.to, note: forwarderNote(f, status, there, here, taker) };
 }
 
 function defaultRow(d: OldDefault, there: There, here: Here): OldRow {
   const to = d.name ? [address(d.name, there.domain)] : d.to;
   const status: OldRowStatus = d.none ? "refused" : here.catch_all !== "" ? d.why === "" && here.catch_all === to[0] ? "here" : "other"
     : d.why !== "" ? "stays" : hasMailbox(here, d.name) ? "free" : "needs";
-  return { name: "", status, to, note: defaultNote(d, status, there, here) };
+  // A domain forwarder overrides the default address, and nobody knows of one.
+  const unsure = there.forwarding?.unread.includes("domain") ?? false;
+  return { name: "", status, to, note: defaultNote(d, status, there, here, unsure), ...(unsure && { unsure }) };
 }
 
 // Every forwarder of the domain and its default address, as things are here
 // now: the page's own list is newer than the look. A server without
-// forwarders (forwarders_off) can make none.
-export function oldRows(there: There, here: Here): OldRow[] {
-  const { forwarders = [], default: fallback } = there.forwarding ?? {};
-  return [...forwarders.map((f) => rowOf(f, there, here)), ...(fallback ? [defaultRow(fallback, there, here)] : [])];
+// forwarders (forwarders_off) can make none. ticked are the rows that will be
+// made: with the default address among them, its mailbox gets the mail to
+// addresses that the old server refuses.
+export function oldRows(there: There, here: Here, ticked: readonly OldRow[] = []): OldRow[] {
+  const { forwarders = [], default: fallback } = there.forwarding ?? {}, taker = here.catch_all || (ticked.find((row) => row.name === "")?.to[0] ?? "");
+  return [...forwarders.map((f) => rowOf(f, there, here, taker)), ...(fallback ? [defaultRow(fallback, there, here)] : [])];
 }
 export const canMake = (row: OldRow, here: Pick<Here, "forwarders_off">) => row.status === "free" && !(row.name !== "" && here.forwarders_off);
 
@@ -132,11 +205,12 @@ export function kindWords(there: There, name: string): string {
 }
 
 // The rows that have a tick: those the person ticked (own), and as many of
-// the others that can be made as a website may have.
+// the others that can be made as a website may have, but none that may not be
+// in use.
 export function tickedRows(rows: readonly OldRow[], own: Record<string, boolean>, here: Pick<Here, "forwarders" | "forwarders_off">): OldRow[] {
   const can = rows.filter((row) => canMake(row, here)), chose = (row: OldRow) => Object.hasOwn(own, row.name) ? own[row.name] : undefined;
   let room = maxForwarders - here.forwarders.length - can.filter((row) => row.name !== "" && chose(row)).length;
-  return can.filter((row) => chose(row) ?? (row.name === "" || room-- > 0));
+  return can.filter((row) => chose(row) ?? (!row.unsure && (row.name === "" || room-- > 0)));
 }
 
 // Why the ticked rows cannot be made as they are, or "".
@@ -148,7 +222,7 @@ export function checkRows(chosen: readonly OldRow[], here: Pick<Here, "forwarder
 
 // ---- Words --------------------------------------------------------------------
 
-export const rowLabel = (row: Pick<OldRow, "name">, domain: string) => row.name ? address(row.name, domain) : "Addresses that do not exist";
+export const rowLabel = (row: Pick<OldRow, "name">, domain: string) => row.name ? address(row.name, domain) : noSuchAddress;
 
 const forwardersWord = (n: number) => `${n} forwarder${n === 1 ? "" : "s"}`;
 
@@ -209,9 +283,6 @@ export function stoppedProblem(problem: EmailApiError, made: number, total: numb
 // Whether one of these passes mail on to another provider.
 export const leadsAway = (rows: readonly OldRow[], domain: string): boolean => rows.some((row) => elsewhere(row.to, domain).length > 0);
 
-const partWords: Record<OldForwarding["unread"][number], string> = {
-  forwarders: "its forwarders", default: "its default address", domain: "its domain forwarders", autoresponders: "its autoresponders", lists: "its mailing lists",
-};
 // What mail can be lost by.
 export const unreadMatters = (forwarding: OldForwarding): boolean => forwarding.unread.some((part) => part === "forwarders" || part === "default" || part === "domain");
 export const unreadWords = (forwarding: OldForwarding): string => forwarding.unread.length === 0 ? "" : `The old server did not show ${and(forwarding.unread.map((part) => partWords[part]))}, so nobody can tell from here whether there are any. Press Look again, or look in cPanel there, under Email.`;

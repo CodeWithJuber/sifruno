@@ -29,7 +29,9 @@ import (
 //
 // While mail is copied the broker holds none of the store's locks. Whoever
 // suspends or deletes the account, deletes the mailbox or turns email off
-// ends the copy (mailCopies.end) and may hold them all, so a copy takes none.
+// ends the copy (mailCopies.end) and may hold them, so a copy takes none but
+// one: migrateMu, for a moment, when a copy from a backup file fails
+// (migrationEnded). Whoever ends a copy and waits for it must not hold that.
 
 const (
 	// mailCopyAddress is where the mail server takes messages.

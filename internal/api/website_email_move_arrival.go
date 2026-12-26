@@ -1,0 +1,159 @@
+package api
+
+import (
+	"cmp"
+	"context"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/hostaccounts"
+)
+
+// Where the domain's new mail arrives, as other mail servers see it: its MX
+// records, asked of this server's own resolver just now. The card of a moved
+// website goes by it, so that nobody ends a move while people still write to
+// the old server. The names are not from the request: the website's domain,
+// and what its MX records name. The limits are those of "Check now"
+// (dns_check.go), counted for this route by itself.
+
+// The states of a domain's new mail beside the DNS check's.
+const (
+	mailHere      = "here"
+	mailElsewhere = "elsewhere"
+	mailRefused   = "no_mail"
+)
+
+// WebsiteMailArrival is what the MX look says.
+type WebsiteMailArrival struct {
+	CheckedAt string            `json:"checked_at" doc:"When this server finished looking, RFC 3339 in UTC."`
+	MailHost  string            `json:"mail_host" doc:"This server's own mail host, which the records were compared with."`
+	State     string            `json:"state" enum:"here,partly_here,elsewhere,no_record,no_mail,not_checked" doc:"here: every MX record names mail_host. partly_here: some do, and mail can arrive at the others too. elsewhere: none does. no_record: the domain has no MX record, so other mail servers send its mail to the domain's own address, which address is about. no_mail: its MX record says that it takes no mail at all (RFC 7505). not_checked: the lookup did not answer in time or failed. This is what this server's resolver sees, and it may hold an answer from before a change; other mail servers may as well."`
+	Records   []WebsiteMXRecord `json:"records" doc:"The domain's MX records, those that are tried first at the front, at most 16."`
+	Address   *WebsiteDNSName   `json:"address,omitempty" doc:"With no_record: where the domain's own address leads, compared with this server's public address. Absent when the panel does not know that address."`
+	Problem   string            `json:"problem,omitempty" enum:"timeout,failed" doc:"With not_checked only."`
+	Technical string            `json:"technical,omitempty" doc:"With not_checked only: the failed lookup in the resolver's own words, for Technical details."`
+}
+
+// WebsiteMXRecord is one MX record.
+type WebsiteMXRecord struct {
+	Host       string          `json:"host" doc:"The mail server it names, lowercase, without the final dot. A single dot, which stands alone, is the root: no mail goes there."`
+	Preference uint16          `json:"preference" doc:"The lowest number is tried first."`
+	Ours       bool            `json:"ours" doc:"It names mail_host."`
+	Address    *WebsiteDNSName `json:"address,omitempty" doc:"Where that name leads, compared with this server's public address: a record can name another host that leads here, such as the domain itself, or mail_host while that does not. Absent when the panel does not know this server's public address, and for a single dot."`
+}
+
+// registerWebsiteMailArrival takes emailSite, which finds a website, and
+// operation, which describes a route of the move.
+func registerWebsiteMailArrival(a huma.API, o Options,
+	operation func(id, method, path, summary, description string) huma.Operation,
+	emailSite func(ctx context.Context, id string, revision uint64, change bool) (hostaccounts.Account, emailService, error)) {
+	limits, lookup := newDNSCheckLimiter(), dnsLookup
+	type output struct{ Body WebsiteMailArrival }
+	huma.Register(a, operation("get-website-mail-arrival", http.MethodGet, "/arrival", "Where the domain's new mail arrives now",
+		"Looks the domain's MX records up with this server's own resolver, within a few seconds, and compares them with this server's mail host. Changes nothing. 429 with Retry-After when the last look is still on or ended a moment ago."),
+		func(ctx context.Context, in *websiteInput) (*output, error) {
+			account, service, err := emailSite(ctx, in.AccountID, 0, false)
+			if err != nil {
+				return nil, err
+			}
+			email, err := service.Email(ctx, account.ID)
+			switch {
+			case err != nil:
+				return nil, emailMoveError(err, account.Domain, false)
+			case !email.Available:
+				return nil, emailMoveError(hostaccounts.ErrEmailOff, account.Domain, false)
+			case !email.Hosted || email.MailHost == "":
+				return nil, emailMoveError(hostaccounts.ErrEmailNotHosted, account.Domain, false)
+			}
+			wait, why, ok := limits.start(account.ID, dnsCheckNow())
+			if !ok {
+				return nil, huma.ErrorWithHeaders(huma.Error429TooManyRequests(why), http.Header{"Retry-After": {retryAfter(wait)}})
+			}
+			defer func() { limits.done(account.ID, dnsCheckNow()) }()
+			ctx, cancel := context.WithTimeout(ctx, dnsCheckLimit)
+			defer cancel()
+			body := lookMailArrival(ctx, lookup, account.Domain, email.MailHost, websitePointTo(o.ServerAddress))
+			body.CheckedAt = dnsCheckNow().UTC().Format(time.RFC3339)
+			return &output{body}, nil
+		})
+}
+
+// lookMailArrival asks for the domain's MX records, and then where the names
+// in them lead. pointTo is this server's public address, nil when the panel
+// does not know it.
+func lookMailArrival(ctx context.Context, lookup DNSLookup, domain, mailHost string, pointTo *WebsitePointTo) WebsiteMailArrival {
+	out := WebsiteMailArrival{MailHost: mxHost(mailHost), Records: []WebsiteMXRecord{}}
+	found, err := lookup.LookupMX(ctx, domain+".")
+	records := mxRecords(found, out.MailHost)
+	out.State = mailArrivalState(records)
+	// There may be records beside an error, one of which could not be read.
+	if why := dnsProblem(err); why != "" {
+		out.State, out.Problem, out.Technical = dnsNotChecked, why, "MX record: "+dnsErrorText(err, true)
+	}
+	out.Records = append(out.Records, records[:min(len(records), dnsCheckAddresses)]...)
+	if pointTo == nil || out.Problem != "" {
+		return out
+	}
+	var names []string
+	for _, r := range out.Records {
+		if r.Host != "." && !slices.Contains(names, r.Host) {
+			names = append(names, r.Host)
+		}
+	}
+	if out.State == dnsNoRecord {
+		names = []string{domain}
+	}
+	for _, name := range checkDNSNames(ctx, lookup, names, []string{pointTo.Type}, *pointTo, true) {
+		if out.State == dnsNoRecord {
+			out.Address = &name
+		}
+		for i := range out.Records {
+			if out.Records[i].Host == name.Name {
+				out.Records[i].Address = &name
+			}
+		}
+	}
+	return out
+}
+
+// mxHost puts the name of a mail server in one form, to compare and to show.
+func mxHost(name string) string {
+	return cmp.Or(strings.ToLower(strings.TrimSuffix(name, ".")), ".")
+}
+
+func mxRecords(found []*net.MX, mailHost string) []WebsiteMXRecord {
+	out := make([]WebsiteMXRecord, 0, len(found))
+	for _, r := range found {
+		host := mxHost(r.Host)
+		if host == "." && len(found) > 1 {
+			continue // beside others it is an error, and no mail goes to it
+		}
+		out = append(out, WebsiteMXRecord{Host: host, Preference: r.Pref, Ours: host == mailHost})
+	}
+	slices.SortFunc(out, func(x, y WebsiteMXRecord) int {
+		return cmp.Or(cmp.Compare(x.Preference, y.Preference), cmp.Compare(x.Host, y.Host))
+	})
+	return slices.Compact(out)
+}
+
+// mailArrivalState says what the records mean. A sender goes on to a higher
+// number when the first does not answer, so one that names another server is
+// a place where mail can arrive.
+func mailArrivalState(records []WebsiteMXRecord) string {
+	ours := func(r WebsiteMXRecord) bool { return r.Ours }
+	switch {
+	case len(records) == 0:
+		return dnsNoRecord
+	case len(records) == 1 && records[0].Host == ".":
+		return mailRefused
+	case !slices.ContainsFunc(records, ours):
+		return mailElsewhere
+	case slices.ContainsFunc(records, func(r WebsiteMXRecord) bool { return !r.Ours }):
+		return dnsPartlyHere
+	}
+	return mailHere
+}

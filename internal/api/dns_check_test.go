@@ -30,10 +30,10 @@ func init() {
 }
 
 // fakeDNS answers lookups from a table, keyed "ip4 example.com." or, for
-// name servers, "ns example.com." and for DS records "ds example.com.", and
-// records each one asked. A name not in the table does not exist. While block
-// is set, every lookup waits for it to close, or gives up when the
-// check's time is up, as Go's resolver does.
+// name servers, "ns example.com.", for MX records "mx example.com." and for
+// DS records "ds example.com.", and records each one asked. A name not in
+// the table does not exist. While block is set, every lookup waits for it to
+// close, or gives up when the check's time is up, as Go's resolver does.
 type fakeDNS struct {
 	mu      sync.Mutex
 	answers map[string]fakeAnswer
@@ -43,8 +43,9 @@ type fakeDNS struct {
 	refuse  bool
 }
 
-// names are an NS answer's, given beside err as LookupNS may; ds are a DS
-// answer's records, as a zone file writes them, and ttl their time to live.
+// names are an NS answer's, or an MX answer's as "10 mail.example.com.",
+// given beside err as LookupNS and LookupMX may; ds are a DS answer's
+// records, as a zone file writes them, and ttl their time to live.
 type fakeAnswer struct {
 	addrs []string
 	names []string
@@ -97,6 +98,19 @@ func (f *fakeDNS) LookupNS(ctx context.Context, name string) ([]*net.NS, error) 
 	var out []*net.NS
 	for _, n := range answer.names {
 		out = append(out, &net.NS{Host: n})
+	}
+	return out, err
+}
+
+func (f *fakeDNS) LookupMX(ctx context.Context, name string) ([]*net.MX, error) {
+	answer, err := f.answer(ctx, "mx", name)
+	var out []*net.MX
+	for _, n := range answer.names {
+		var r net.MX
+		if _, scanErr := fmt.Sscan(n, &r.Pref, &r.Host); scanErr != nil {
+			panic(scanErr)
+		}
+		out = append(out, &r)
 	}
 	return out, err
 }

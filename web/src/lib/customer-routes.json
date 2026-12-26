@@ -57,6 +57,7 @@
   "GET /api/v1/websites/sites/{account_id}/dns/import/old": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/email": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/email/move": "adminOnly",
+  "GET /api/v1/websites/sites/{account_id}/email/move/arrival": "adminOnly",
   "GET /api/v1/websites/sites/{account_id}/email/move/report/{name}": "adminOnly",
   "GET /api/v1/websites/sites/{account_id}/files": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/files/content": "ownWebsite",

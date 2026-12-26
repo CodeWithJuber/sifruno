@@ -21,8 +21,10 @@ import (
 // mailmove.go). An admin connects to the old server as for a move
 // (migrations.go: the same routes, over SSH), looks which mailboxes it has,
 // and makes the ones they tick here, with their old passwords. Their mail is
-// copied afterwards (website_email_move_copy.go). All these routes are the
-// admin's own (customer_routes.go): they need root on the old server.
+// copied afterwards (website_email_move_copy.go), and the domain's new
+// mail is looked for (website_email_move_arrival.go). All these routes are the admin's own
+// (customer_routes.go): they are about the old server, which is reached as
+// root.
 //
 // A password's hash never reaches the panel; the broker says only whether the
 // old password can come along. A new password comes in the body, goes to the
@@ -45,7 +47,7 @@ type WebsiteEmailMove struct {
 	Domain     string                      `json:"domain"`
 	Offered    bool                        `json:"offered" doc:"The website was moved here from a cPanel server, or mailboxes were. For another website the page only says that it can be done."`
 	SourceHost string                      `json:"source_host,omitempty" doc:"The old server, as far as it is known: where the mailboxes came from, or else the website."`
-	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: it was not finished, and the server cannot tell which password it has; problem says why, and again that it may be brought again. making: the server is at it. copy: how far its old mail is, absent when that was never copied."`
+	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: it was not finished, and the server cannot tell which password it has; problem says why, and again that it may be brought again. making: the server is at it. copy: how far its old mail is, absent when that was never copied; up_to is the moment up to which the old server's mail is here. copy_until: when this server's key for adding old mail to it ends."`
 	Copy       *WebsiteMailCopy            `json:"copy,omitempty" doc:"The copy of old mail that is on, absent when none is."`
 }
 
@@ -253,4 +255,5 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 			return &output{shown(account, m)}, nil
 		})
 	registerWebsiteMailCopy(a, o, operation, find, shown, read)
+	registerWebsiteMailArrival(a, o, operation, emailSite)
 }

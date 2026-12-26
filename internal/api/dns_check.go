@@ -32,13 +32,15 @@ import (
 // and a few seconds between checks, and the server runs a few checks at once
 // in all; a check asked for too soon gets 429 with Retry-After.
 
-// DNSLookup asks DNS for a name's addresses and name servers: *net.Resolver's
-// LookupNetIP, with network "ip4" (A records) or "ip6" (AAAA records), and
-// its LookupNS (NS records). LookupDS gives the name's DS records, and no
-// error when the parent zone says there are none.
+// DNSLookup asks DNS for a name's addresses, name servers and mail servers:
+// *net.Resolver's LookupNetIP, with network "ip4" (A records) or "ip6" (AAAA
+// records), its LookupNS (NS records) and its LookupMX (MX records, for
+// website_email_move_arrival.go). LookupDS gives the name's DS records, and
+// no error when the parent zone says there are none.
 type DNSLookup interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 	LookupNS(ctx context.Context, name string) ([]*net.NS, error)
+	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
 	LookupDS(ctx context.Context, name string) (dsRecords, error)
 }
 
@@ -124,7 +126,8 @@ var dnsCheckNoAddressNote = errors.New("the panel's --dns-ip is not an address v
 
 // dnsCheckLimiter holds the limits: the websites being checked, when each
 // website checked last may be checked again, and how many checks run. The
-// look before a signed zone stops has one of its own (dnsStopping).
+// look before a signed zone stops has one of its own (dnsStopping), and so
+// has the look at a domain's MX records (website_email_move_arrival.go).
 type dnsCheckLimiter struct {
 	mu      sync.Mutex
 	running map[string]bool

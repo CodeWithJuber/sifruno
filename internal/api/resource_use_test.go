@@ -83,6 +83,28 @@ func TestWebsiteResourceUse(t *testing.T) {
 		t.Fatalf("the idle website: %+v", idle.Now)
 	}
 
+	if at, err := time.Parse(time.RFC3339, got.ServerTime); err != nil || time.Since(at) > time.Minute {
+		t.Fatalf("server_time: %q", got.ServerTime)
+	}
+	// Stopped with no limit reached: the server ran short, and the list says
+	// so apart from the website's own limit.
+	events := filepath.Join(root, "user.slice", "user-20000.slice", "memory.events")
+	for _, a := range broker.accounts {
+		if a.ID == mine {
+			events = filepath.Join(root, "user.slice", "user-"+strconv.Itoa(a.UID)+".slice", "memory.events")
+		}
+	}
+	if err := os.WriteFile(events, []byte("oom 0\noom_kill 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	monitor.Sample(context.Background())
+	if after := read(mine); after.Day.ServerOOMKills != 1 || after.Day.OOMKills != 0 {
+		t.Fatalf("a kill without a limit reached: %+v", after.Day)
+	}
+	if w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, admin, ""); !strings.Contains(w.Body.String(), `"at_limit":{"cpu":false,"memory":false,"server_memory":true}`) {
+		t.Fatalf("the list: %s", w.Body.String())
+	}
+
 	// A customer reads its own website only; another's and none look alike.
 	customer, _ := customerSession(t, f, admin, csrf, "alice", loopback(f), mine)
 	if w := websiteRequest(f.handler, "GET", path(mine), nil, customer, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"memory_bytes":314572800`) {

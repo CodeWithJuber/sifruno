@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,10 +20,14 @@ import (
 const (
 	// Interval is how often every account is read.
 	Interval = time.Minute
+	// listEvery is how often the account list is asked for again: the
+	// account service checks every account to answer it.
+	listEvery = 5 * time.Minute
 	// flushEvery is how often the history is written.
 	flushEvery = 5 * time.Minute
 	// maxGap is the longest time between two readings that still gives a
-	// rate: past it the readings say nothing about any one minute.
+	// CPU rate: past it the readings say nothing about any one minute. What
+	// is counted (held back, stopped) is kept across any gap.
 	maxGap = 5 * time.Minute
 	// freshFor is how old the last reading may be and still be "now".
 	freshFor = 3 * Interval
@@ -35,10 +40,11 @@ const (
 	// maxPending bounds the finished buckets kept while the disk refuses
 	// writes.
 	maxPending = 48
-	// throttledPeriodsPerSecond: the CPU limit is counted in periods of
-	// 100ms (systemd's default), ten a second. A reading counts as held
-	// back when at least one period in ten since the last one was: a single
-	// short burst is normal for PHP and slows nobody.
+	// The CPU limit is counted in periods of 100ms (systemd's default).
+	throttledPeriod = 100 * time.Millisecond
+	// A reading says "held back" when at least one period in ten since the
+	// last one was, one a second: a single short burst is normal for PHP and
+	// slows nobody.
 	throttledPeriodsPerSecond = 1.0
 )
 
@@ -74,28 +80,37 @@ type Reading struct {
 
 // Point is one bucket of the history.
 type Point struct {
-	Start          time.Time
-	CPUAverage     *float64
-	CPUHighest     *float64
-	MemoryAverage  uint64
-	MemoryHighest  uint64
-	HeldBackMinute int
+	Start         time.Time
+	CPUAverage    *float64
+	CPUHighest    *float64
+	MemoryAverage uint64
+	MemoryHighest uint64
+	HeldBack      time.Duration
+	// OOMKills were stopped at the website's memory limit, ServerOOMKills
+	// because the server ran short.
 	OOMKills       int
+	ServerOOMKills int
 }
 
 // Series is a day or a week of points, oldest first. A time without a point
 // was not measured: the panel was not running.
 type Series struct {
-	Step            time.Duration
-	Points          []Point
-	HeldBackMinutes int
-	OOMKills        int
+	Step           time.Duration
+	Points         []Point
+	HeldBack       time.Duration
+	OOMKills       int
+	ServerOOMKills int
 }
+
+// Marks is what happened to an account within the last hour.
+type Marks struct{ CPU, Memory, ServerMemory bool }
 
 // Use is everything known about one account.
 type Use struct {
 	// Available is false on a server without cgroup v2: nothing is measured.
 	Available bool
+	// At is the time the answer was made, on the server's clock.
+	At        time.Time
 	Now       *Reading
 	Day, Week Series
 }
@@ -110,6 +125,7 @@ type account struct {
 	day, week     bucket
 	done          []placed // finished buckets not yet written
 	held, outOfIt time.Time
+	serverShort   time.Time
 }
 
 // Monitor samples every account and keeps the record.
@@ -117,12 +133,22 @@ type Monitor struct {
 	config Config
 	root   *os.Root // the history folder, nil when it is not used
 
+	// work is held by Sample and Flush, which do all the disk work and are
+	// the only ones to change what is below. mu is held only to change it or
+	// to read it from Use and Marks, never across a file: the list of
+	// websites waits for Marks.
+	work     sync.Mutex
 	mu       sync.Mutex
 	accounts map[string]*account
 	listed   map[string]bool // nil until the account list was read once
+	wanted   bool            // an account not in the list was asked about
+	list     []hostaccounts.Account
+	listedAt time.Time
 	// told holds the problems already logged, so each is logged once until
 	// it goes away.
 	told map[string]bool
+	// beforeDisk is called before the history folder is touched; tests only.
+	beforeDisk func()
 }
 
 // New makes a Monitor. An error says the history cannot be kept; the Monitor
@@ -141,6 +167,9 @@ func New(config Config) (*Monitor, error) {
 	if config.Dir == "" {
 		return m, nil
 	}
+	if err := dropEmptyMarker(config.Dir); err != nil {
+		return m, err
+	}
 	dir, err := securestate.Dir(config.Dir)
 	if err != nil {
 		return m, err
@@ -150,6 +179,20 @@ func New(config Config) (*Monitor, error) {
 		return m, err
 	}
 	return m, nil
+}
+
+// dropEmptyMarker removes the folder's marker when a disk that was full left
+// it empty and nothing else is in the folder, so that it is made again.
+func dropEmptyMarker(dir string) error {
+	marker := filepath.Join(dir, ".sifruno-state")
+	info, err := os.Lstat(marker)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 || securestate.CheckPath(marker) != nil {
+		return nil // securestate.Dir says what is wrong, if anything
+	}
+	if items, err := os.ReadDir(dir); err != nil || len(items) != 1 {
+		return nil
+	}
+	return os.Remove(marker)
 }
 
 // Run reads every account each Interval and writes the history now and then,
@@ -185,29 +228,53 @@ func (m *Monitor) problem(key string, err error, line string) {
 	}
 }
 
-// Sample reads every account once.
-func (m *Monitor) Sample(ctx context.Context) {
-	if !available(m.config.Root) {
-		m.mu.Lock()
-		m.problem("cgroup", errors.New(m.config.Root+" is not a cgroup v2 hierarchy"), "nothing is measured")
-		m.mu.Unlock()
-		return
+// accountList is the account list, asked for again only now and then. When
+// that fails, the last good one is used. Called with work held.
+func (m *Monitor) accountList(ctx context.Context) []hostaccounts.Account {
+	m.mu.Lock()
+	wanted := m.wanted
+	m.wanted = false
+	m.mu.Unlock()
+	if m.list != nil && !wanted && m.config.Now().Sub(m.listedAt) < listEvery {
+		return m.list
 	}
 	listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	list, err := m.config.Accounts.List(listCtx)
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if ctx.Err() != nil {
-		return
+		return nil
 	}
 	m.problem("list", err, "the hosting accounts could not be listed")
-	if err != nil {
+	if err == nil {
+		m.list, m.listedAt = slices.Clip(list), m.config.Now()
+		if m.list == nil {
+			m.list = []hostaccounts.Account{}
+		}
+	}
+	return m.list
+}
+
+// Sample reads every account once.
+func (m *Monitor) Sample(ctx context.Context) {
+	m.work.Lock()
+	defer m.work.Unlock()
+	if !available(m.config.Root) {
+		m.problem("cgroup", errors.New(m.config.Root+" is not a cgroup v2 hierarchy"), "nothing is measured")
 		return
 	}
-	// The files are small and in the kernel's memory, so one pass over every
-	// account is quick enough to hold the lock.
+	list := m.accountList(ctx)
+	if list == nil {
+		return
+	}
+	type reading struct {
+		id     string
+		c      counters
+		loaded bool
+		at     time.Time
+		fresh  *account // made from its file, for an account new here
+	}
 	listed := make(map[string]bool, len(list))
+	readings := make([]reading, 0, len(list))
 	var unread error
 	for _, a := range list {
 		if len(listed) == MaxAccounts {
@@ -222,15 +289,37 @@ func (m *Monitor) Sample(ctx context.Context) {
 			unread = err
 			continue
 		}
-		m.record(a.ID, a.UID, c, err == nil, m.config.Now())
+		r := reading{id: a.ID, c: c, loaded: err == nil, at: m.config.Now()}
+		if old := m.accounts[a.ID]; old == nil || old.uid != a.UID {
+			r.fresh = m.entry(a.ID, a.UID, r.at)
+		}
+		readings = append(readings, r)
 	}
 	m.problem("read", unread, "an account's use could not be read")
+	var gone []string
+	m.mu.Lock()
+	for _, r := range readings {
+		if r.fresh != nil {
+			m.accounts[r.id] = r.fresh
+		}
+		m.record(m.accounts[r.id], r.c, r.loaded, r.at)
+	}
 	m.listed = listed
 	for id := range m.accounts {
 		if !listed[id] {
 			delete(m.accounts, id)
-			m.remove(id)
+			gone = append(gone, id)
 		}
+	}
+	m.mu.Unlock()
+	for _, id := range gone {
+		m.remove(id)
+	}
+}
+
+func (m *Monitor) disk() {
+	if m.beforeDisk != nil {
+		m.beforeDisk()
 	}
 }
 
@@ -238,6 +327,7 @@ func (m *Monitor) remove(name string) {
 	if m.root == nil {
 		return
 	}
+	m.disk()
 	err := m.root.Remove(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
@@ -245,18 +335,14 @@ func (m *Monitor) remove(name string) {
 	m.problem("remove", err, "a deleted website's history could not be removed")
 }
 
-// entry is the account's record, made from its file when it is new here, so a
-// restarted panel goes on filling the bucket it was filling.
+// entry is a new record for an account, made from its file, so a restarted
+// panel goes on filling the bucket it was filling.
 func (m *Monitor) entry(id string, uid int, at time.Time) *account {
-	a := m.accounts[id]
-	if a != nil && a.uid == uid {
-		return a
-	}
-	a = &account{uid: uid}
-	m.accounts[id] = a
+	a := &account{uid: uid}
 	if m.root == nil {
 		return a
 	}
+	m.disk()
 	raw, err := load(m.root, id)
 	if err != nil {
 		return a
@@ -288,24 +374,30 @@ func grown(before, after uint64) uint64 {
 	return after - before
 }
 
-func (m *Monitor) record(id string, uid int, c counters, running bool, at time.Time) {
-	a := m.entry(id, uid, at)
-	r := &Reading{At: at, Running: running, Memory: c.memory, Cache: c.cache, Processes: c.processes}
+// record adds one reading to an account. loaded is whether the slice exists;
+// one that does not reads as all zeros. Called with mu held.
+func (m *Monitor) record(a *account, c counters, loaded bool, at time.Time) {
+	// A slice can stay for a while with nothing left in it.
+	r := &Reading{At: at, Running: loaded && c.processes > 0, Memory: c.memory, Cache: c.cache, Processes: c.processes}
 	var cpu *float64
-	var oom uint64
+	var periods, kills, serverKills uint64
 	elapsed := at.Sub(a.prevAt)
-	switch {
-	case !a.prevAt.IsZero() && elapsed > 0 && elapsed <= maxGap:
-		if running {
-			v := float64(grown(a.prev.cpuUsec, c.cpuUsec)) / float64(elapsed.Microseconds()) * 100
-			cpu = &v
-			oom = grown(a.prev.oomKills, c.oomKills)
-			periods := grown(a.prev.throttled, c.throttled)
-			r.HeldBack = periods > 0 && float64(periods) >= elapsed.Seconds()*throttledPeriodsPerSecond
+	since := !a.prevAt.IsZero() && elapsed > 0
+	if since && loaded {
+		periods = grown(a.prev.throttled, c.throttled)
+		// A kill is the website's limit only when that limit was reached.
+		if n := grown(a.prev.oomKills, c.oomKills); grown(a.prev.limitHits, c.limitHits) > 0 {
+			kills = n
 		} else {
-			cpu = new(float64)
+			serverKills = n
 		}
-	case !running:
+	}
+	switch {
+	case since && elapsed <= maxGap && loaded:
+		v := float64(grown(a.prev.cpuUsec, c.cpuUsec)) / float64(elapsed.Microseconds()) * 100
+		cpu = &v
+		r.HeldBack = periods > 0 && float64(periods) >= elapsed.Seconds()*throttledPeriodsPerSecond
+	case !loaded:
 		cpu = new(float64)
 	}
 	r.CPUPercent = cpu
@@ -313,8 +405,14 @@ func (m *Monitor) record(id string, uid int, c counters, running bool, at time.T
 	if r.HeldBack {
 		a.held = at
 	}
-	if oom > 0 {
+	if kills > 0 {
 		a.outOfIt = at
+	}
+	if serverKills > 0 {
+		a.serverShort = at
+	}
+	sum := func(have uint16, more uint64) uint16 {
+		return uint16(min(uint64(have)+min(more, math.MaxUint16), math.MaxUint16))
 	}
 	add := func(b *bucket, ring ring) {
 		start := startOf(at, ring.step)
@@ -340,10 +438,7 @@ func (m *Monitor) record(id string, uid int, c counters, running bool, at time.T
 			b.cpuSum += tenths
 			b.cpuMax = max(b.cpuMax, tenths)
 		}
-		if r.HeldBack {
-			b.held++
-		}
-		b.oom = uint16(min(uint64(b.oom)+oom, math.MaxUint16))
+		b.held, b.oom, b.oomHost = sum(b.held, periods), sum(b.oom, kills), sum(b.oomHost, serverKills)
 	}
 	// Without a folder the finished buckets have nowhere to stay, and only
 	// the current ones are known.
@@ -358,48 +453,32 @@ func (m *Monitor) Flush() {
 	if m.root == nil {
 		return
 	}
-	type job struct {
-		id    string
-		items []placed
-		done  int
-	}
-	m.mu.Lock()
-	jobs := make([]job, 0, len(m.accounts))
+	m.work.Lock()
+	defer m.work.Unlock()
+	var failed error
 	for id, a := range m.accounts {
-		j := job{id: id, items: slices.Clone(a.done), done: len(a.done)}
+		items := slices.Clone(a.done)
 		for _, p := range []placed{{dayRing, a.day}, {weekRing, a.week}} {
 			if p.b.samples > 0 {
-				j.items = append(j.items, p)
+				items = append(items, p)
 			}
 		}
-		jobs = append(jobs, j)
-	}
-	listed := m.listed
-	m.mu.Unlock()
-	var failed error
-	written := map[string]int{}
-	for _, j := range jobs {
-		if err := store(m.root, j.id, j.items); err != nil {
+		m.disk()
+		if err := store(m.root, id, items); err != nil {
 			failed = err
 			continue
 		}
-		written[j.id] = j.done
+		m.mu.Lock()
+		a.done = nil
+		m.mu.Unlock()
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.problem("write", failed, "the history could not be written")
-	for id, n := range written {
-		if a := m.accounts[id]; a != nil {
-			a.done = a.done[min(n, len(a.done)):]
-		} else {
-			m.remove(id) // deleted while it was being written
-		}
-	}
 	// Files of accounts deleted while the panel was not running. Only after
 	// the account list was read: without it every file would look orphaned.
-	if listed == nil {
+	if m.listed == nil {
 		return
 	}
+	m.disk()
 	dir, err := m.root.Open(".")
 	if err != nil {
 		return
@@ -411,22 +490,36 @@ func (m *Monitor) Flush() {
 	}
 	for _, name := range names {
 		id := strings.TrimSuffix(name, ".tmp")
-		if accountName.MatchString(id) && (!listed[id] || name != id) {
+		if accountName.MatchString(id) && (!m.listed[id] || name != id) {
 			m.remove(name)
 		}
 	}
 }
 
 // Use is what is known about one account. It reads the account's file without
-// the lock, so a slow disk delays only the caller.
+// a lock, so a slow disk delays only the caller. What is in memory is copied
+// first: a bucket written and forgotten meanwhile is then in the file.
 func (m *Monitor) Use(id string) Use {
 	now := m.config.Now()
-	u := Use{Available: available(m.config.Root)}
-	day, week := map[uint32]bucket{}, map[uint32]bucket{}
+	u := Use{Available: available(m.config.Root), At: now}
 	if !accountName.MatchString(id) {
 		return u
 	}
+	var held []placed
+	m.mu.Lock()
+	if a := m.accounts[id]; a != nil {
+		if a.now != nil && now.Sub(a.now.At) <= freshFor {
+			reading := *a.now
+			u.Now = &reading
+		}
+		held = append(slices.Clone(a.done), placed{dayRing, a.day}, placed{weekRing, a.week})
+	} else if m.listed != nil && !m.listed[id] {
+		m.wanted = true // a website made since the list was read
+	}
+	m.mu.Unlock()
+	day, week := map[uint32]bucket{}, map[uint32]bucket{}
 	if m.root != nil {
+		m.disk()
 		if raw, err := load(m.root, id); err == nil {
 			for _, b := range dayRing.buckets(raw) {
 				day[b.start] = b
@@ -436,27 +529,15 @@ func (m *Monitor) Use(id string) Use {
 			}
 		}
 	}
-	m.mu.Lock()
-	if a := m.accounts[id]; a != nil {
-		if a.now != nil && now.Sub(a.now.At) <= freshFor {
-			reading := *a.now
-			u.Now = &reading
-		}
-		for _, p := range a.done {
-			if p.ring == dayRing {
-				day[p.b.start] = p.b
-			} else {
-				week[p.b.start] = p.b
-			}
-		}
-		if a.day.samples > 0 {
-			day[a.day.start] = a.day
-		}
-		if a.week.samples > 0 {
-			week[a.week.start] = a.week
+	for _, p := range held {
+		switch {
+		case p.b.samples == 0:
+		case p.ring == dayRing:
+			day[p.b.start] = p.b
+		default:
+			week[p.b.start] = p.b
 		}
 	}
-	m.mu.Unlock()
 	u.Day = series(day, now, dayStep, daySlots)
 	u.Week = series(week, now, weekStep, shownWeek)
 	return u
@@ -474,28 +555,30 @@ func series(buckets map[uint32]bucket, now time.Time, step, count int) Series {
 		p := Point{
 			Start:         time.Unix(int64(b.start), 0).UTC(),
 			MemoryAverage: b.memSum / uint64(b.samples) << 10, MemoryHighest: uint64(b.memMax) << 10,
-			HeldBackMinute: int(b.held), OOMKills: int(b.oom),
+			HeldBack: time.Duration(b.held) * throttledPeriod, OOMKills: int(b.oom), ServerOOMKills: int(b.oomHost),
 		}
 		if b.cpuN > 0 {
 			average, highest := float64(b.cpuSum)/float64(b.cpuN)/10, float64(b.cpuMax)/10
 			p.CPUAverage, p.CPUHighest = &average, &highest
 		}
-		out.HeldBackMinutes += p.HeldBackMinute
+		out.HeldBack += p.HeldBack
 		out.OOMKills += p.OOMKills
+		out.ServerOOMKills += p.ServerOOMKills
 		out.Points = append(out.Points, p)
 	}
 	return out
 }
 
-// Marks says whether the account was held back by its CPU limit, or had a
-// process stopped for memory, within the last hour. It reads no file.
-func (m *Monitor) Marks(id string) (cpu, memory bool) {
+// Marks says what happened to the account within the last hour. It reads no
+// file.
+func (m *Monitor) Marks(id string) Marks {
 	now := m.config.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a := m.accounts[id]
 	if a == nil {
-		return false, false
+		return Marks{}
 	}
-	return !a.held.IsZero() && now.Sub(a.held) <= markFor, !a.outOfIt.IsZero() && now.Sub(a.outOfIt) <= markFor
+	within := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) <= markFor }
+	return Marks{CPU: within(a.held), Memory: within(a.outOfIt), ServerMemory: within(a.serverShort)}
 }

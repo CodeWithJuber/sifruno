@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,15 +21,19 @@ const (
 )
 
 type accounts struct {
-	list []hostaccounts.Account
-	err  error
+	list  []hostaccounts.Account
+	err   error
+	calls int
 }
 
-func (a *accounts) List(context.Context) ([]hostaccounts.Account, error) { return a.list, a.err }
+func (a *accounts) List(context.Context) ([]hostaccounts.Account, error) {
+	a.calls++
+	return slices.Clone(a.list), a.err
+}
 
 // slice writes the files of one user slice as a 5.14 kernel writes them.
 type slice struct {
-	usage, throttled, oom, anon, shmem, file, reclaimable, kernel, pids uint64
+	usage, throttled, oom, hit, anon, shmem, file, reclaimable, kernel, pids uint64
 }
 
 func write(t *testing.T, root string, uid int, s slice) {
@@ -43,7 +48,7 @@ func write(t *testing.T, root string, uid int, s slice) {
 		"cpu.stat":       fmt.Sprintf("usage_usec %d\nuser_usec %d\nsystem_usec 0\nnr_periods 9000\nnr_throttled %d\nthrottled_usec %d\n", s.usage, s.usage, s.throttled, s.throttled*40000),
 		"memory.current": fmt.Sprintf("%d\n", current),
 		"memory.stat":    fmt.Sprintf("anon %d\nfile %d\nkernel_stack 16384\nshmem %d\ninactive_anon %d\nactive_anon 0\ninactive_file %d\nactive_file %d\nslab_reclaimable %d\nslab_unreclaimable 4096\n", s.anon, s.file+s.shmem, s.shmem, s.anon+s.shmem, s.file-s.file/2, s.file/2, s.reclaimable),
-		"memory.events":  fmt.Sprintf("low 0\nhigh 0\nmax 7\noom 1\noom_kill %d\n", s.oom),
+		"memory.events":  fmt.Sprintf("low 0\nhigh 0\nmax 7\noom %d\noom_kill %d\n", s.hit, s.oom),
 		"pids.current":   fmt.Sprintf("%d\n", s.pids),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0644); err != nil {
@@ -115,12 +120,12 @@ func percent(t *testing.T, r Reading) float64 {
 
 func TestReadsASlice(t *testing.T) {
 	root := cgroupRoot(t)
-	write(t, root, 20000, slice{usage: 123456, throttled: 7, oom: 2, anon: 100 << 20, shmem: 8 << 20, file: 300 << 20, reclaimable: 4 << 20, kernel: 2 << 20, pids: 5})
+	write(t, root, 20000, slice{usage: 123456, throttled: 7, oom: 2, hit: 1, anon: 100 << 20, shmem: 8 << 20, file: 300 << 20, reclaimable: 4 << 20, kernel: 2 << 20, pids: 5})
 	got, err := readSlice(root, 20000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := counters{cpuUsec: 123456, throttled: 7, oomKills: 2, memory: 110 << 20, cache: 304 << 20, processes: 5}
+	want := counters{cpuUsec: 123456, throttled: 7, oomKills: 2, limitHits: 1, memory: 110 << 20, cache: 304 << 20, processes: 5}
 	if got != want {
 		t.Fatalf("read %+v, want %+v", got, want)
 	}
@@ -148,17 +153,17 @@ func TestRatesAndMarks(t *testing.T) {
 		t.Fatalf("an account with no slice: %+v", r)
 	}
 	// Half a CPU for a minute, held back in 120 periods, one process killed.
-	s.usage, s.throttled, s.oom = s.usage+30e6, 120, 1
+	s.usage, s.throttled, s.oom, s.hit = s.usage+30e6, 120, 1, 1
 	write(t, l.root, 20000, s)
 	l.minute()
 	r := l.now(alpha)
 	if percent(t, r) != 50 || !r.HeldBack || r.Memory != 50<<20 {
 		t.Fatalf("after a busy minute: %+v", r)
 	}
-	if cpu, memory := l.m.Marks(alpha); !cpu || !memory {
-		t.Fatal("not marked", cpu, memory)
+	if marks := l.m.Marks(alpha); marks != (Marks{CPU: true, Memory: true}) {
+		t.Fatal("not marked", marks)
 	}
-	if cpu, memory := l.m.Marks(beta); cpu || memory {
+	if l.m.Marks(beta) != (Marks{}) {
 		t.Fatal("the other website is marked")
 	}
 	// A short burst is not "held back".
@@ -182,23 +187,158 @@ func TestRatesAndMarks(t *testing.T) {
 		t.Fatalf("unloaded: %+v", r)
 	}
 	// What a slice has counted when it comes back, it used since that reading.
-	write(t, l.root, 20000, slice{usage: 24e6, oom: 1, pids: 1})
+	write(t, l.root, 20000, slice{usage: 24e6, oom: 1, hit: 1, pids: 1})
 	l.minute()
 	if r = l.now(alpha); percent(t, r) != 40 {
 		t.Fatalf("loaded again: %v", *r.CPUPercent)
 	}
+	// 120 and 3 periods of 100ms.
 	day := l.m.Use(alpha).Day
-	if day.OOMKills != 2 || day.HeldBackMinutes != 1 {
-		t.Fatalf("day: %d kills, %d minutes", day.OOMKills, day.HeldBackMinutes)
+	if day.OOMKills != 2 || day.ServerOOMKills != 0 || day.HeldBack != 12300*time.Millisecond {
+		t.Fatalf("day: %d kills, held %v", day.OOMKills, day.HeldBack)
 	}
 	l.at = l.at.Add(2 * time.Hour)
-	if cpu, memory := l.m.Marks(alpha); cpu || memory {
+	if l.m.Marks(alpha) != (Marks{}) {
 		t.Fatal("a mark stayed past its hour")
 	}
 	// Too long since the last reading: no rate, not an average of two hours.
 	l.m.Sample(context.Background())
 	if l.now(alpha).CPUPercent != nil {
 		t.Fatal("a rate across a gap")
+	}
+}
+
+func TestServerShortOfMemoryIsNotTheLimit(t *testing.T) {
+	l := newLab(t)
+	s := slice{pids: 3}
+	write(t, l.root, 20000, s)
+	l.m.Sample(context.Background())
+	s.oom = 2 // killed, and no limit of the slice was reached
+	write(t, l.root, 20000, s)
+	l.minute()
+	day := l.m.Use(alpha).Day
+	if day.OOMKills != 0 || day.ServerOOMKills != 2 || l.m.Marks(alpha) != (Marks{ServerMemory: true}) {
+		t.Fatalf("%+v %+v", day, l.m.Marks(alpha))
+	}
+	l.m.Flush()
+	l.open()
+	if got := l.m.Use(alpha).Week; got.ServerOOMKills != 2 || got.OOMKills != 0 {
+		t.Fatalf("not kept apart in the file: %+v", got)
+	}
+}
+
+// What the kernel counted is kept across a gap of any length, in the time it
+// was held back and not one minute a reading.
+func TestCountsAcrossAGap(t *testing.T) {
+	l := newLab(t)
+	s := slice{pids: 1}
+	write(t, l.root, 20000, s)
+	l.m.Sample(context.Background())
+	s.throttled, s.oom, s.hit = 90, 4, 2
+	write(t, l.root, 20000, s)
+	l.at = l.at.Add(time.Hour)
+	l.m.Sample(context.Background())
+	if day := l.m.Use(alpha).Day; day.OOMKills != 4 || day.HeldBack != 9*time.Second {
+		t.Fatalf("%d kills, held %v", day.OOMKills, day.HeldBack)
+	}
+	if r := l.now(alpha); r.CPUPercent != nil || r.HeldBack {
+		t.Fatalf("a rate across a gap: %+v", r)
+	}
+}
+
+func TestASliceWithNothingInItIsNotRunning(t *testing.T) {
+	l := newLab(t)
+	write(t, l.root, 20000, slice{usage: 1e6, file: 1 << 20})
+	l.m.Sample(context.Background())
+	if l.now(alpha).Running {
+		t.Fatal("an empty slice is called running")
+	}
+}
+
+func TestAccountListIsAskedSparinglyAndKept(t *testing.T) {
+	l := newLab(t)
+	write(t, l.root, 20000, slice{pids: 1})
+	for range 11 {
+		l.minute()
+	}
+	if l.accounts.calls != 3 {
+		t.Fatal("asked", l.accounts.calls, "times in 11 minutes")
+	}
+	// The account service fails: the last good list goes on.
+	l.accounts.err = errors.New("no broker")
+	for range 10 {
+		l.minute()
+	}
+	if l.now(alpha).At != l.at {
+		t.Fatal("sampling stopped with the account list")
+	}
+	// A website made meanwhile is asked for, and the list is read again.
+	l.accounts.err = nil
+	l.accounts.list = append(l.accounts.list, hostaccounts.Account{ID: strings.Repeat("a", 32), UID: 20002})
+	l.minute()
+	l.accounts.list = append(l.accounts.list, hostaccounts.Account{ID: strings.Repeat("b", 32), UID: 20003})
+	l.m.Use(strings.Repeat("b", 32))
+	l.minute()
+	if l.m.Use(strings.Repeat("b", 32)).Now == nil {
+		t.Fatal("a new website waits for the next list")
+	}
+}
+
+// Nothing on the disk is touched while the list of websites would wait.
+func TestDiskWorkHoldsNoLockMarksNeeds(t *testing.T) {
+	l := newLab(t)
+	touched := 0
+	l.m.beforeDisk = func() {
+		touched++
+		if !l.m.mu.TryLock() {
+			t.Fatal("the disk is touched under the lock Marks takes")
+		}
+		l.m.mu.Unlock()
+	}
+	l.m.Sample(context.Background())
+	l.m.Flush()
+	l.m.Use(alpha)
+	l.accounts.list = l.accounts.list[:1]
+	l.at = l.at.Add(listEvery)
+	l.m.Sample(context.Background())
+	if touched < 6 {
+		t.Fatal(touched)
+	}
+}
+
+func TestABucketWrittenWhileItIsReadIsNotLost(t *testing.T) {
+	l := newLab(t)
+	l.m.Sample(context.Background())
+	l.at = l.at.Add(5 * time.Minute)
+	l.m.Sample(context.Background()) // the first bucket is finished, not written
+	l.m.beforeDisk = func() {
+		l.m.beforeDisk = nil
+		l.m.Flush()
+	}
+	if n := len(l.m.Use(alpha).Day.Points); n != 2 {
+		t.Fatal(n, "points")
+	}
+}
+
+func TestAnEmptyMarkerIsMadeAgain(t *testing.T) {
+	l := newLab(t)
+	marker := filepath.Join(l.dir, ".sifruno-state")
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	l.open()
+	if raw, err := os.ReadFile(marker); err != nil || len(raw) == 0 {
+		t.Fatal("not made again", err)
+	}
+	// With something else in the folder it is left to be looked at.
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.dir, "other"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(Config{Root: l.root, Dir: l.dir, Accounts: l.accounts}); err == nil {
+		t.Fatal("a folder with other things in it was taken over")
 	}
 }
 
@@ -352,7 +492,17 @@ func TestDeletedAccountLosesItsHistory(t *testing.T) {
 	l.accounts.err = nil
 	l.minute()
 	l.accounts.list = l.accounts.list[:1]
+	// Until the list is asked for again the file stays; a failed ask keeps it.
+	l.accounts.err = errors.New("no broker")
+	l.at = l.at.Add(listEvery)
 	l.minute()
+	l.m.Flush()
+	if !there(beta) {
+		t.Fatal("history lost without an account list")
+	}
+	l.accounts.err = nil
+	l.minute()
+	l.m.Flush()
 	if there(beta) || !there(alpha) {
 		t.Fatal("a deleted account keeps its history, or another lost it")
 	}
@@ -408,9 +558,7 @@ func TestNoCgroupTwoIsNotZeroUse(t *testing.T) {
 func TestAStaleReadingIsNotNow(t *testing.T) {
 	l := newLab(t)
 	l.m.Sample(context.Background())
-	l.accounts.err = errors.New("no broker")
 	l.at = l.at.Add(10 * time.Minute)
-	l.m.Sample(context.Background())
 	if l.m.Use(alpha).Now != nil {
 		t.Fatal("a ten minute old reading is shown as now")
 	}

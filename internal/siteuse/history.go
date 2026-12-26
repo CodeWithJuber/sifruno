@@ -24,8 +24,8 @@ const (
 	weekSlots = 8 * 24
 	shownWeek = 7 * 24
 
-	magic    = "SFRUSE01"
-	slotSize = 36
+	magic    = "SFRUSE02"
+	slotSize = 40
 	// FileSize is the size of one account's history.
 	FileSize = len(magic) + (daySlots+weekSlots)*slotSize
 )
@@ -36,8 +36,9 @@ type bucket struct {
 	start   uint32 // Unix seconds, a multiple of the ring's step
 	samples uint16
 	cpuN    uint16 // samples that had a CPU rate: the first one has none
-	held    uint16 // samples (about a minute each) held back by the CPU limit
-	oom     uint16
+	held    uint16 // 100ms periods in which the CPU limit held it back
+	oom     uint16 // processes stopped at the website's memory limit
+	oomHost uint16 // processes stopped because the server ran short
 	cpuSum  uint32
 	cpuMax  uint32
 	memMax  uint32
@@ -65,23 +66,24 @@ func (b bucket) encode() []byte {
 	le.PutUint16(out[6:], b.cpuN)
 	le.PutUint16(out[8:], b.held)
 	le.PutUint16(out[10:], b.oom)
-	le.PutUint32(out[12:], b.cpuSum)
-	le.PutUint32(out[16:], b.cpuMax)
-	le.PutUint32(out[20:], b.memMax)
-	le.PutUint64(out[24:], b.memSum)
-	le.PutUint32(out[32:], crc32.ChecksumIEEE(out[:32]))
+	le.PutUint16(out[12:], b.oomHost) // 14 and 15 are unused
+	le.PutUint32(out[16:], b.cpuSum)
+	le.PutUint32(out[20:], b.cpuMax)
+	le.PutUint32(out[24:], b.memMax)
+	le.PutUint64(out[28:], b.memSum)
+	le.PutUint32(out[36:], crc32.ChecksumIEEE(out[:36]))
 	return out
 }
 
 func decode(raw []byte) (bucket, bool) {
 	le := binary.LittleEndian
-	if le.Uint32(raw[32:]) != crc32.ChecksumIEEE(raw[:32]) {
+	if le.Uint32(raw[36:]) != crc32.ChecksumIEEE(raw[:36]) {
 		return bucket{}, false
 	}
 	b := bucket{
 		start: le.Uint32(raw[0:]), samples: le.Uint16(raw[4:]), cpuN: le.Uint16(raw[6:]),
-		held: le.Uint16(raw[8:]), oom: le.Uint16(raw[10:]), cpuSum: le.Uint32(raw[12:]),
-		cpuMax: le.Uint32(raw[16:]), memMax: le.Uint32(raw[20:]), memSum: le.Uint64(raw[24:]),
+		held: le.Uint16(raw[8:]), oom: le.Uint16(raw[10:]), oomHost: le.Uint16(raw[12:]), cpuSum: le.Uint32(raw[16:]),
+		cpuMax: le.Uint32(raw[20:]), memMax: le.Uint32(raw[24:]), memSum: le.Uint64(raw[28:]),
 	}
 	return b, b.samples > 0 && b.cpuN <= b.samples
 }

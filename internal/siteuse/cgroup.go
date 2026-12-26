@@ -25,12 +25,16 @@ const DefaultRoot = "/sys/fs/cgroup"
 // maxCgroupFile is more than any of the files read here holds.
 const maxCgroupFile = 64 << 10
 
-// counters is one reading of a slice. CPU, throttled periods and OOM kills
-// count from when the slice was made.
+// counters is one reading of a slice. CPU, throttled periods, out-of-memory
+// events and kills count from when the slice was made.
 type counters struct {
 	cpuUsec   uint64
 	throttled uint64 // periods in which the CPU limit held the slice back
+	// oomKills counts the slice's processes the kernel stopped for any
+	// reason; limitHits only the times a memory limit of the slice was
+	// reached. A kill without one is the server running short.
 	oomKills  uint64
+	limitHits uint64
 	// memory leaves out the file cache and the kernel's reclaimable slab,
 	// which the kernel gives back when the slice needs the room; cache is
 	// what was left out. The limit counts both.
@@ -122,7 +126,8 @@ func readSlice(root string, uid int) (counters, error) {
 	}
 	// nr_throttled is there only while the cpu controller is on.
 	c.cpuUsec, c.throttled = used, usage["nr_throttled"]
-	c.oomKills = keyed(events)["oom_kill"]
+	e := keyed(events)
+	c.oomKills, c.limitHits = e["oom_kill"], e["oom"]
 	total, err := single(current)
 	if err != nil {
 		return counters{}, errors.New("memory.current is not a number")

@@ -17,6 +17,7 @@ import (
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
 	"sifruno/internal/sitebackups"
+	"sifruno/internal/siteuse"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/wizard"
 )
@@ -750,8 +751,8 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 	}
 	for i := range sites {
 		if o.ResourceUse != nil && sites[i].State != partlyDeleted {
-			if cpu, memory := o.ResourceUse.Marks(sites[i].AccountID); cpu || memory {
-				sites[i].AtLimit = &WebsiteAtLimit{CPU: cpu, Memory: memory}
+			if marks := o.ResourceUse.Marks(sites[i].AccountID); marks != (siteuse.Marks{}) {
+				sites[i].AtLimit = new(WebsiteAtLimit(marks))
 			}
 		}
 	}

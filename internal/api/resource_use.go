@@ -17,8 +17,9 @@ import (
 
 // WebsiteResourceUse is what the panel measured for one website.
 type WebsiteResourceUse struct {
-	Available bool             `json:"available" doc:"False on a server without cgroup v2, where nothing is measured."`
-	Now       *ResourceReading `json:"now,omitempty" doc:"The last reading, at most three minutes old; left out when there is none."`
+	Available  bool             `json:"available" doc:"False on a server without cgroup v2, where nothing is measured."`
+	ServerTime string           `json:"server_time" doc:"When this answer was made, RFC 3339: where the charts end."`
+	Now        *ResourceReading `json:"now,omitempty" doc:"The last reading, at most three minutes old; left out when there is none."`
 	// The limits in force, from the account service; left out when it
 	// reports none.
 	CPULimitPercent  int            `json:"cpu_limit_percent,omitempty" doc:"100 is one CPU. Left out when no limit is reported."`
@@ -43,8 +44,9 @@ type ResourceReading struct {
 type ResourceSeries struct {
 	StepSeconds     int             `json:"step_seconds"`
 	Points          []ResourcePoint `json:"points" nullable:"false" maxItems:"288"`
-	HeldBackMinutes int             `json:"held_back_minutes" doc:"Readings, about a minute each, in which the CPU limit held the website back."`
-	OOMKills        int             `json:"oom_kills" doc:"Processes the server stopped because the website was out of memory."`
+	HeldBackSeconds int             `json:"held_back_seconds" doc:"Time in which the CPU limit held the website back."`
+	OOMKills        int             `json:"oom_kills" doc:"Processes the server stopped because the website was at its memory limit."`
+	ServerOOMKills  int             `json:"server_oom_kills" doc:"Processes of the website stopped because the server itself ran out of memory."`
 }
 
 // ResourcePoint is one step.
@@ -54,15 +56,17 @@ type ResourcePoint struct {
 	CPUPercentHighest  *float64 `json:"cpu_percent_highest,omitempty"`
 	MemoryBytesAverage uint64   `json:"memory_bytes_average"`
 	MemoryBytesHighest uint64   `json:"memory_bytes_highest"`
-	HeldBackMinutes    int      `json:"held_back_minutes"`
+	HeldBackSeconds    int      `json:"held_back_seconds"`
 	OOMKills           int      `json:"oom_kills"`
+	ServerOOMKills     int      `json:"server_oom_kills"`
 }
 
 // WebsiteAtLimit marks a website in the list, so an admin sees which one is
 // at its limit without opening each.
 type WebsiteAtLimit struct {
-	CPU    bool `json:"cpu" doc:"Held back by its CPU limit within the last hour."`
-	Memory bool `json:"memory" doc:"A process was stopped for memory within the last hour."`
+	CPU          bool `json:"cpu" doc:"Held back by its CPU limit within the last hour."`
+	Memory       bool `json:"memory" doc:"A process was stopped at its memory limit within the last hour."`
+	ServerMemory bool `json:"server_memory" doc:"A process was stopped within the last hour because the server ran out of memory."`
 }
 
 type websiteResourceUseOutput struct{ Body WebsiteResourceUse }
@@ -83,7 +87,7 @@ func registerResourceUse(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(resourceUseMissing)
 		}
 		u := o.ResourceUse.Use(account.ID)
-		out := WebsiteResourceUse{Available: u.Available, Day: resourceSeries(u.Day), Week: resourceSeries(u.Week)}
+		out := WebsiteResourceUse{Available: u.Available, ServerTime: u.At.UTC().Format(time.RFC3339), Day: resourceSeries(u.Day), Week: resourceSeries(u.Week)}
 		if l := account.Limits; l.CPUPercent > 0 {
 			out.CPULimitPercent = l.CPUPercent
 		}
@@ -98,6 +102,8 @@ func registerResourceUse(a huma.API, o Options) {
 	})
 }
 
+func seconds(d time.Duration) int { return int(d.Round(time.Second) / time.Second) }
+
 func tenths(v *float64) *float64 {
 	if v == nil {
 		return nil
@@ -106,10 +112,10 @@ func tenths(v *float64) *float64 {
 }
 
 func resourceSeries(s siteuse.Series) ResourceSeries {
-	out := ResourceSeries{StepSeconds: int(s.Step / time.Second), Points: make([]ResourcePoint, 0, len(s.Points)), HeldBackMinutes: s.HeldBackMinutes, OOMKills: s.OOMKills}
+	out := ResourceSeries{StepSeconds: int(s.Step / time.Second), Points: make([]ResourcePoint, 0, len(s.Points)), HeldBackSeconds: seconds(s.HeldBack), OOMKills: s.OOMKills, ServerOOMKills: s.ServerOOMKills}
 	for _, p := range s.Points {
 		out.Points = append(out.Points, ResourcePoint{Start: p.Start.Format(time.RFC3339), CPUPercentAverage: tenths(p.CPUAverage), CPUPercentHighest: tenths(p.CPUHighest),
-			MemoryBytesAverage: p.MemoryAverage, MemoryBytesHighest: p.MemoryHighest, HeldBackMinutes: p.HeldBackMinute, OOMKills: p.OOMKills})
+			MemoryBytesAverage: p.MemoryAverage, MemoryBytesHighest: p.MemoryHighest, HeldBackSeconds: seconds(p.HeldBack), OOMKills: p.OOMKills, ServerOOMKills: p.ServerOOMKills})
 	}
 	return out
 }

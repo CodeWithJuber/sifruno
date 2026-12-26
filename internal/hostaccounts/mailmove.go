@@ -14,7 +14,8 @@ import (
 // from. A look reads, over the root SSH of a migration (migrate.go), which
 // addresses of the account's own domain the old server has; bringing them
 // makes mailboxes here with the passwords people already have. Their mail is
-// not copied yet. The old server is only read.
+// copied afterwards (mailcopy.go), and once new mail arrives here the move of
+// each is finished (mailfinish.go). The old server is only read.
 //
 // A password comes along as the hash the old server keeps, which is a
 // credential. It is in the broker's memory during one request, on its way
@@ -84,14 +85,19 @@ type MailMove struct {
 
 // MovedMailbox is one of them. Again: it is not finished, and may be brought
 // again, which sets its password anew. Copy is how far its old mail is
-// (mailcopy.go), nil when no copy was begun.
+// (mailcopy.go), nil when no copy was begun. Old mail can be copied until
+// CopyUntil, when the key for it ends; it is absent when that is not known.
+// Finish is FinishBegun or FinishDone once the move of a ready one was asked
+// to end (mailfinish.go).
 type MovedMailbox struct {
-	Name     string    `json:"name"`
-	State    string    `json:"state"`
-	Password string    `json:"password"`
-	Problem  string    `json:"problem,omitempty"`
-	Again    bool      `json:"again,omitempty"`
-	Copy     *MailCopy `json:"copy,omitempty"`
+	Name      string     `json:"name"`
+	State     string     `json:"state"`
+	Password  string     `json:"password"`
+	Problem   string     `json:"problem,omitempty"`
+	Again     bool       `json:"again,omitempty"`
+	Copy      *MailCopy  `json:"copy,omitempty"`
+	CopyUntil *time.Time `json:"copy_until,omitempty"`
+	Finish    string     `json:"finish,omitempty"`
 }
 
 // The Status of an address of the old server: whether it can be brought.
@@ -249,7 +255,9 @@ func (m MovedMailbox) valid() bool {
 	return validMailboxName(m.Name) && slices.Contains([]string{MovedMaking, MovedReady, MovedNeedsPassword}, m.State) &&
 		slices.Contains([]string{PasswordOld, PasswordNew}, m.Password) && slices.Contains(movedProblems, m.Problem) &&
 		(m.State == MovedNeedsPassword) == (m.Problem != "") && !(m.State == MovedReady && m.Again) &&
-		(m.Copy == nil || m.State == MovedReady && m.Copy.valid())
+		(m.Copy == nil || m.State == MovedReady && m.Copy.valid()) &&
+		(m.CopyUntil == nil || m.State == MovedReady && !m.CopyUntil.IsZero()) &&
+		(m.Finish == "" || m.State == MovedReady && (m.Finish == FinishBegun || m.Finish == FinishDone))
 }
 
 func (m MailMove) valid() bool {

@@ -86,6 +86,16 @@ type MailCopy struct {
 	// Doubled is how many messages may be here twice, after a cut at which
 	// nothing told whether they had arrived.
 	Doubled int `json:"doubled,omitempty"`
+	// Added is how many messages were brought here since the copy was last
+	// CopyDone, and stays when it is again: what "copy again" brought. The
+	// first time it is all of them. One that left the old server since is
+	// counted here and no longer in Copied.
+	Added int `json:"added"`
+	// UpTo is absent until the copy was CopyDone once. All mail that had
+	// arrived on the old server before UpTo is here or was counted in
+	// NotCopied. It is when the last complete listing was asked for, not when
+	// the copy ended, and later copies move it only when they are done.
+	UpTo *time.Time `json:"up_to,omitempty"`
 	// StartedAt is when the first copy began, ChangedAt when anything above
 	// last changed.
 	StartedAt time.Time `json:"started_at"`
@@ -138,8 +148,9 @@ type MailFolderMoved struct {
 // Nothing was begun.
 var ErrMailCopyBusy = fmt.Errorf("%w: another mailbox is being copied", ErrConflict)
 
-// ErrMailCopyNotReady: the mailbox is none that a move made and finished
-// here, so there is no key to add its old mail with. Nothing was begun.
+// ErrMailCopyNotReady: the mailbox is none that a move made here to the end,
+// or its move was finished (mailfinish.go), so there is no key to add its old
+// mail with. Nothing was begun.
 var ErrMailCopyNotReady = fmt.Errorf("%w: the mailbox is not one a move finished", ErrConflict)
 
 func validMailCopy(in MailCopyInput) bool {
@@ -150,7 +161,7 @@ func (c MailCopy) valid() bool {
 	return slices.Contains([]string{CopyRunning, CopyPaused, CopyStopped, CopyDone}, c.State) &&
 		(c.State == CopyStopped) == (c.Problem != "") && (c.Problem == "" || slices.Contains(copyProblems, c.Problem)) &&
 		c.Found >= 0 && c.Found <= maxCopiedMessages && c.Copied >= 0 && c.NotCopied >= 0 && c.Left() >= 0 && (c.State != CopyDone || c.Left() == 0) &&
-		c.Doubled >= 0 && !c.StartedAt.IsZero() && !c.ChangedAt.Before(c.StartedAt)
+		c.Doubled >= 0 && c.Added >= 0 && (c.UpTo == nil || !c.UpTo.IsZero()) && !c.StartedAt.IsZero() && !c.ChangedAt.Before(c.StartedAt)
 }
 
 var copyReasonPattern = regexp.MustCompile(`^[a-z][a-z_]{0,39}$`)

@@ -2190,6 +2190,7 @@ below). The panel offers it to administrators only.
 | `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
 | `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, and the counts `found`, `copied`, `not_copied` and `doubled` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
+| `POST /finish` | `expected_revision`, `names` (1 to 100) | not built yet: ends the move of these mailboxes, whose keys for old mail go (`mailfinish.go`); as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
 
 `/look` and `/mailboxes` need an active account whose email is on, and an open migration

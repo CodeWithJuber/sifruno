@@ -17,7 +17,11 @@ import (
 //	POST /v1/accounts/{id}/mail-move/copy           migration, expected_revision, name
 //	POST /v1/accounts/{id}/mail-move/stop
 //	GET  /v1/accounts/{id}/mail-move/report/{name}  what was not copied
-var mailMovePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/mail-move(|/look|/mailboxes|/copy|/stop|/report/([a-z0-9._-]{1,64}))$`)
+//
+// and for ending the move of some of them (mailfinish.go):
+//
+//	POST /v1/accounts/{id}/mail-move/finish  expected_revision, names
+var mailMovePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/mail-move(|/look|/mailboxes|/copy|/stop|/finish|/report/([a-z0-9._-]{1,64}))$`)
 
 func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, s *store) {
 	type body[T any] struct {
@@ -70,6 +74,17 @@ func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		result, err := s.stopMailCopy(ctx, id, in.Actor)
+		answerMigration(w, result, err)
+	case r.Method == "POST" && op == "/finish":
+		var in body[MailFinishInput]
+		if decodeBody(w, r, &in, []string{"expected_revision", "names"}) != nil {
+			writeError(w, ErrInvalid)
+			return
+		}
+		if !backupDeadline(w, mailFinishTimeout) {
+			return
+		}
+		result, err := s.finishMailMove(ctx, id, in.Input, in.Actor)
 		answerMigration(w, result, err)
 	case r.Method == "GET" && match[3] != "" && noBody(r):
 		result, err := s.mailCopyReport(ctx, id, match[3])

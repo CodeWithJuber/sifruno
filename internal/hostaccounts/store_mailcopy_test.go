@@ -481,21 +481,34 @@ func TestMailCopyUnfetched(t *testing.T) {
 	}
 }
 
-// Stop does not wait for a mail server that does not answer.
+// Stop does not wait for a mail server that does not answer. What arrives
+// after that is found by the next copy, and taught the spam filter nothing.
 func TestMailCopyStopEndsIt(t *testing.T) {
 	p := copyFixture(t)
 	silent, asked := make(chan struct{}), time.Now()
-	p.imap.append = func(int, string, []oldLetter) (int, string) {
-		asked = time.Now()
-		go p.routes().StopMailCopy(context.Background(), p.a.ID, "test operator")
-		<-silent
-		return 0, "cut"
+	p.imap.append = func(_ int, folder string, batch []oldLetter) (int, string) {
+		if folder == "Junk Mail" {
+			asked = time.Now()
+			go p.routes().StopMailCopy(context.Background(), p.a.ID, "test operator")
+			<-silent
+			return len(batch), "cut"
+		}
+		return len(batch), ""
 	}
 	got := p.copied(t)
-	took := time.Since(asked)
-	close(silent)
-	if brief(&got) != "stopped asked found 7 copied 0 not 0" || took > mailCopyGrace+2*time.Second {
+	if took := time.Since(asked); got.Problem != CopyAsked || got.Copied == 7 || took > mailCopyGrace+2*time.Second {
 		t.Error(brief(&got), took)
+	}
+	close(silent)
+	for range 100 {
+		if len(p.mail.named("info").samples) == 5 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	p.imap.append = nil
+	if got = p.copied(t); brief(&got) != "done found 7 copied 7 not 0" || !slices.Equal(p.imap.has(), oldLetters) || p.samples() != "s1 s2 s3 s4" {
+		t.Error(brief(&got), p.imap.has(), p.samples())
 	}
 }
 

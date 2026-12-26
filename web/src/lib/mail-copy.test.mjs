@@ -47,7 +47,12 @@ test("the record's copies are read strictly", () => {
   assert.deepEqual(got.copy, job(["info"], { waiting: "retry", problem: "old_server", retry_at: at }));
   assert.deepEqual(m.parseMailMove(move([], { mailboxes: ["info"], stopping: true })).copy, job(["info"], { stopping: true }));
   assert.ok(!("copy" in m.parseMailMove(move([]))));
-  for (const wrong of [wire("copying"), wire("running", { copied: 10 }), wire("running", { found: -1 }), wire("stopped", { problem: "<b>" }), wire("done", { changed_at: 5 }), null, []])
+  // Numbers that do not add up take neither the card nor its Stop away.
+  const late = m.parseMailMove(move([box("info", wire("running", { copied: 11 }))], { mailboxes: ["info"] }));
+  assert.equal(late.mailboxes[0].copy.copied, 11);
+  assert.match(c.copyLine(late.mailboxes[0], late.copy).words, /^11 of 10 messages copied, 0 left\./);
+  assert.deepEqual(c.copyLine(late.mailboxes[0], late.copy).bar, { value: 10, max: 10 });
+  for (const wrong of [wire("copying"), wire("running", { copied: "4" }), wire("running", { found: -1 }), wire("running", { doubled: 0.5 }), wire("stopped", { problem: "<b>" }), wire("done", { changed_at: 5 }), null, []])
     assert.equal(m.parseMailMove(move([box("info", undefined, { copy: wrong })])), undefined, JSON.stringify(wrong));
   for (const wrong of [{ mailboxes: [] }, { mailboxes: [1] }, { mailboxes: ["a"], waiting: "someone" }, { mailboxes: ["a"], stopping: "yes" }, null, []])
     assert.equal(m.parseMailMove({ ...move([]), copy: wrong }), undefined, JSON.stringify(wrong));
@@ -110,6 +115,7 @@ test("what was not copied to the end starts ticked, and nothing while a copy is 
   assert.deepEqual(c.tickedToCopy(over, { a: false }), ["b"]);
   assert.deepEqual(c.tickedToCopy(on, {}), []);
   assert.deepEqual(c.tickedToCopy(on, { new: true, half: true }), ["new"], "half is on the way");
+  assert.deepEqual(c.tickedToCopy(move([box("a", copy("running")), box("b")]), { a: true, b: true }), ["b"], "a runs still, though the panel has no copy on");
   assert.equal(c.copyLabel(idle, ["new", "half", "done"]), "Copy the mail");
   assert.equal(c.copyLabel(idle, []), "Copy the mail");
   assert.equal(c.copyLabel(idle, ["new"]), "Copy the mail of 1 mailbox");

@@ -178,7 +178,7 @@ export function copyCause(problem: string): { why: string; next: string } {
 // before the old server's list was read.
 export function countWords(copy: MailCopy | undefined): string {
   if (!copy || copy.found === 0) return "";
-  const left = copy.found - copy.copied - copy.not_copied;
+  const left = Math.max(0, copy.found - copy.copied - copy.not_copied);
   return `${formatNumber(copy.copied)} of ${messages(copy.found)} copied, ${formatNumber(left)} left.${copy.not_copied > 0 ? ` ${formatNumber(copy.not_copied)} cannot be copied.` : ""}`;
 }
 
@@ -187,7 +187,7 @@ export function countWords(copy: MailCopy | undefined): string {
 export interface CopyLine { state: "none" | "waits" | "runs" | "stopped" | "done"; words: string; next: string; attention: boolean; bar?: { value: number; max: number } }
 export function copyLine(m: MovedMailbox, job: CopyJob | undefined): CopyLine {
   const copy = m.copy, counts = countWords(copy);
-  const bar = copy && copy.found > 0 && copy.state !== "done" ? { value: copy.copied + copy.not_copied, max: copy.found } : undefined;
+  const bar = copy && copy.found > 0 && copy.state !== "done" ? { value: Math.min(copy.copied + copy.not_copied, copy.found), max: copy.found } : undefined;
   const line = (state: CopyLine["state"], words: string, next = "", attention = false): CopyLine => ({ state, words, next, attention, ...(bar && { bar }) });
   const at = job ? job.mailboxes.indexOf(m.name) : -1;
   // The record may be the last copy's until this one begins.

@@ -86,10 +86,12 @@ export function list<T>(v: unknown, max: number, read: (item: ObjectValue) => T 
 
 const reason = (v: unknown): v is string => v === "" || text(v, 40) && /^[a-z][a-z_]*$/.test(v);
 
+// That the numbers add up is not asked: one that is late must not take the
+// card and its Stop away. What is left is never shown below 0 (mail-copy.ts).
 function parseMailCopy(v: unknown): MailCopy | undefined {
   if (!object(v)) return undefined;
   const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0;
-  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && copied + not_copied <= found && whole(doubled) && text(changed_at, 40)
+  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && text(changed_at, 40)
     ? { state, problem, found, copied, not_copied, doubled, changed_at } : undefined;
 }
 

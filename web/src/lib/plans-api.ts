@@ -74,6 +74,12 @@ export interface PlanDraft extends LimitsDraft { name: string; disk: string }
 
 export const planDraft = (name: string, limits: PlanLimits): PlanDraft => ({ name, disk: decimal(limits.disk_mib / 1024), ...draftOf(limits), speed: String(limits.io_mib_per_second), operations: String(limits.iops) });
 
+// What a plan's form starts from, read once when it opens. The revision goes
+// with the values: sent together, a save made from an older list is refused
+// instead of undoing another admin's change.
+export interface PlanFormStart { name: string; limits: PlanLimits; revision: number }
+export const planFormStart = (list: PlanList, plan?: Plan): PlanFormStart => ({ name: plan?.name ?? "", limits: plan?.limits ?? newPlanLimits, revision: list.revision });
+
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 export function planNameProblem(name: string): string | undefined {

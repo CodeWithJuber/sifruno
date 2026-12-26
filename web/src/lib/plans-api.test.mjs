@@ -68,6 +68,15 @@ test("a save sends every value with the list's revision", async () => {
   assert.deepEqual(sent, { url: "/api/v1/websites/plans", body: { name: "Starter", ...limits, expected_revision: 2 }, csrf: "c" });
 });
 
+test("a form opened before another admin's change is sent with the revision it started from", async () => {
+  const opened = list(), form = api.planFormStart(opened, opened.plans[0]);
+  // The page reads the list again: another admin changed the plan.
+  const now = list({ revision: 3, plans: [{ ...opened.plans[0], limits: { ...limits, disk_mib: 9216 } }] });
+  assert.notEqual(now.revision, form.revision);
+  assert.deepEqual(form, { name: "Starter", limits, revision: 2 });
+  assert.deepEqual(api.planFormStart(now), { name: "", limits: api.newPlanLimits, revision: 3 });
+});
+
 test("a refusal shows the server's words; a lost answer says it is not known", async () => {
   await withFetch(async () => json({ detail: "The plan Starter is in use, so it was not deleted. On it: one.example." }, 409), async () => {
     await assert.rejects(api.deletePlan(id, 2, "c"), (error) => error.message === "The plan was not deleted" && error.why.includes("On it: one.example") && error.status === 409);

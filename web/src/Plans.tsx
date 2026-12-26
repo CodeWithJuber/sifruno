@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deletePlan, differenceSentence, differing, getPlans, newPlanLimits, planDraft, planFailed, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
+import { deletePlan, differenceSentence, differing, getPlans, planDraft, planFailed, planFormStart, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanDraft, PlanField, PlanList, PlanWebsite } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
 import { problemFrom, useChange, useRead } from "@/websites/state";
@@ -42,11 +42,11 @@ export function Plans() {
         <AlertDescription>The account service did not answer. Reload in a minute; if it keeps happening, check the Sifruno service log.</AlertDescription>
       </Alert>}
       {canChange && (editing === "new"
-        ? <PlanForm list={data} onSaved={saved} onCancel={() => setEditing(undefined)} />
+        ? <PlanForm list={data} onSaved={saved} onCancel={() => setEditing(undefined)} onReload={retry} />
         : <Button className="w-fit" onClick={() => { setEditing("new"); setSaid(""); }} data-testid="new-plan"><Plus aria-hidden="true" />New plan</Button>)}
       {data.plans.length === 0 && editing !== "new" && <p className="text-sm text-muted-foreground" data-testid="plans-empty">No plans yet. A plan is the disk, processes, memory, CPU and disk speed a website may use, under a name such as Starter. You can choose it for a new website, or put a website on it on its Settings tab.</p>}
       {data.plans.map((plan) => editing === plan.id
-        ? <PlanForm key={plan.id} list={data} plan={plan} onSaved={saved} onCancel={() => setEditing(undefined)} />
+        ? <PlanForm key={plan.id} list={data} plan={plan} onSaved={saved} onCancel={() => setEditing(undefined)} onReload={() => { setEditing(undefined); retry(); }} />
         : <PlanCard key={plan.id} plan={plan} list={data} canChange={canChange} onEdit={() => { setEditing(plan.id); setSaid(""); }} onSaved={saved} onReload={retry} />)}
     </>}
   </div>;
@@ -193,15 +193,18 @@ const fields: { name: PlanField; label: string; hint?: string; mode: "text" | "n
   { name: "operations", label: "Disk operations a second", mode: "numeric" },
 ];
 
-function PlanForm({ list, plan, onSaved, onCancel }: { list: PlanList; plan?: Plan; onSaved: (next: PlanList, message: string) => void; onCancel: () => void }) {
+function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList; plan?: Plan; onSaved: (next: PlanList, message: string) => void; onCancel: () => void; onReload: () => void }) {
   const ids = useId();
   const { viewer } = useShell();
-  const start = plan?.limits ?? newPlanLimits;
-  const [draft, setDraft] = useState<PlanDraft>(() => planDraft(plan?.name ?? "", start));
+  // The list can be read again while the form is open; a change stays with
+  // the values it was opened with and the revision they had. A new plan
+  // replaces nothing, so the revision as it is now does.
+  const [start] = useState(() => planFormStart(list, plan));
+  const [draft, setDraft] = useState<PlanDraft>(() => planDraft(start.name, start.limits));
   const [tried, setTried] = useState(false);
   const change = useChange<"save">();
   const inputs = useRef<Partial<Record<PlanField, HTMLInputElement | null>>>({});
-  const read = readPlanDraft(draft, start);
+  const read = readPlanDraft(draft, start.limits);
   const busy = change.busy === "save";
   const failure = change.failed("save");
 
@@ -212,7 +215,7 @@ function PlanForm({ list, plan, onSaved, onCancel }: { list: PlanList; plan?: Pl
     const wrong = fields.find((f) => read.errors[f.name]);
     if (wrong || !read.limits) { inputs.current[wrong?.name ?? "name"]?.focus(); return; }
     const limits = read.limits;
-    await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, list.revision, viewer.session?.csrf_token ?? ""), (next) => {
+    await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, plan ? start.revision : list.revision, viewer.session?.csrf_token ?? ""), (next) => {
       const now = next.plans.find((p) => p.name === read.name);
       const different = now ? differenceSentence(now) : "";
       onSaved(next, `Saved the plan ${read.name}.${different ? ` No website was changed: ${different}` : ""}`);
@@ -220,8 +223,8 @@ function PlanForm({ list, plan, onSaved, onCancel }: { list: PlanList; plan?: Pl
     });
   };
 
-  return <form className={`${panel} flex flex-col gap-4`} onSubmit={(event) => void submit(event)} noValidate aria-label={plan ? `Change the plan ${plan.name}` : "New plan"} data-testid="plan-form">
-    <h2>{plan ? <>Change <bdi>{plan.name}</bdi></> : "New plan"}</h2>
+  return <form className={`${panel} flex flex-col gap-4`} onSubmit={(event) => void submit(event)} noValidate aria-label={plan ? `Change the plan ${start.name}` : "New plan"} data-testid="plan-form">
+    <h2>{plan ? <>Change <bdi>{start.name}</bdi></> : "New plan"}</h2>
     {plan && <p className="text-sm text-muted-foreground">Saving changes the plan only. Its websites keep their limits until you apply it to them.</p>}
     <FieldGroup className="grid gap-4 sm:grid-cols-2">
       {fields.map((f) => {
@@ -239,7 +242,7 @@ function PlanForm({ list, plan, onSaved, onCancel }: { list: PlanList; plan?: Pl
       })}
     </FieldGroup>
     <output className="text-sm font-medium" aria-live="off">{read.limits ? planSummary(read.limits) : "Fix the marked fields to see what a website on this plan may use."}</output>
-    {failure && <ProblemAlert problem={failure} testId="plan-save-problem" />}
+    {failure && <ProblemAlert problem={failure} testId="plan-save-problem" retryLabel={plan ? "Close the form and reload the plans" : "Reload the plans"} onRetry={[0, 404, 409].includes(failure.status) ? () => { change.reset(); onReload(); } : undefined} />}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="save-plan">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{busy ? "Saving…" : "Save plan"}</Button>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>

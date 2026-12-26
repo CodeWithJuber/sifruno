@@ -7,6 +7,8 @@
 // themselves never reach this page, scrambled or not; a new one that a
 // person types is sent once and is in no message this module makes.
 
+import { preferredHostKey } from "./migration-api";
+import type { MigrationSource } from "./migration-api";
 import { address, givenMb, maxMailboxes } from "./website-email-api";
 import type { WebsiteEmail } from "./website-email-api";
 import { csrfToken, request, WordPressApiError } from "./wordpress-api";
@@ -189,9 +191,11 @@ export const mailMoveFailed = {
 // A read that ends before the server's answer loses nothing.
 const readTimeoutMs = 30000;
 // The server reads the old one for up to two minutes, and gives a batch of
-// mailboxes seven in all (internal/hostaccounts/mailmove.go).
-const lookTimeoutMs = 3 * 60 * 1000;
-const bringTimeoutMs = 8 * 60 * 1000;
+// mailboxes seven in all (internal/hostaccounts/mailmove.go). Before that it
+// asks WHM, for a connection made with the WHM login: two minutes for a look,
+// one and a half to bring (internal/whmsource/mail.go).
+const lookTimeoutMs = 5 * 60 * 1000;
+const bringTimeoutMs = 10 * 60 * 1000;
 
 export const moveRoute = (accountId: string) => `/api/v1/websites/sites/${accountId}/email/move`;
 export const unexpected = (what: string, where: string, code = "") =>
@@ -241,15 +245,15 @@ export async function bringMailboxes(accountId: string, revision: number, migrat
 }
 
 // What went wrong, for the card to show. code is the server's word for the
-// refusals it acts on: ended (connect again), changed (look again), stopped
-// (some of it may be done: read the record again), copying (old mail is being
-// copied: stop that first). A connection the server no longer knows has ended
-// too.
-export type MailMoveCode = "" | "ended" | "changed" | "stopped" | "copying";
+// refusals it acts on: ended (connect again), signed_out (sign in to WHM again;
+// the connection still copies mail), changed (look again), stopped (some of it
+// may be done: read the record again), copying (old mail is being copied: stop
+// that first). A connection the server no longer knows has ended too.
+export type MailMoveCode = "" | "ended" | "signed_out" | "changed" | "stopped" | "copying";
 export interface MailMoveProblem { what: string; why: string; next: string; technical: string; status: number; code: MailMoveCode }
 export function mailMoveProblem(error: unknown, what: string): MailMoveProblem {
   if (!(error instanceof WordPressApiError)) return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0, code: "" };
-  const code = one(error.problem.code, ["ended", "changed", "stopped", "copying"] as const) ? error.problem.code : "";
+  const code = one(error.problem.code, ["ended", "signed_out", "changed", "stopped", "copying"] as const) ? error.problem.code : "";
   return { what, why: error.detail, next: error.status === 401 ? "Sign in again, then open this page again." : error.next, technical: error.technical, status: error.status, code };
 }
 
@@ -261,6 +265,25 @@ export function notMade(problem: MailMoveProblem, done: number, total: number): 
   const left = done === 0 ? "No mailbox was made." : `${done} of ${total} mailboxes ${done === 1 ? "is" : "are"} here, and the others were not made.`;
   return { ...problem, why: `${problem.why} ${left}` };
 }
+
+// ---- The connection to the old server ------------------------------------------
+
+// Where the card is. signedOut: the panel has the WHM login of this connection
+// no longer. The line to run on the old server stays in sight until a look got
+// through: that is what a first one most often fails for.
+export type MailMoveStage = "closed" | "connect" | "sign_in" | "confirm" | "looking" | "choose";
+export function stageOf({ source, asked, signedOut, looked, looking }: { source: boolean; asked: boolean; signedOut: boolean; looked: boolean; looking: boolean }): MailMoveStage {
+  if (!source) return asked ? "connect" : "closed";
+  return signedOut ? "sign_in" : looked ? "choose" : looking ? "looking" : "confirm";
+}
+
+// The connection that old mail can come over: one that a look got through.
+// Without the WHM login nobody can look, and mail comes over SSH all the same.
+export const copyOver = (source: string | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }) => looked || signedOut ? source : undefined;
+
+// The key that is confirmed already, or else the one to confirm with one
+// button: with the WHM login nobody has to look for it on the old server.
+export const keyToConfirm = (source: MigrationSource) => source.pinned_fingerprint || (source.via === "whm" ? preferredHostKey(source.host_keys)?.fingerprint ?? "" : "");
 
 // ---- What a person ticks --------------------------------------------------------
 

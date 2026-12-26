@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { batches, bringMailboxes, broughtWords, choicesOf, disconnectedWords, getMailMove, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade } from "@/lib/mail-move";
+import { batches, bringMailboxes, broughtWords, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf } from "@/lib/mail-move";
 import type { Choice, Choices, MailMove, MailMoveProblem, Seen } from "@/lib/mail-move";
-import { cancelSource, confirmFingerprint, getSource, openSource } from "@/lib/migration-api";
-import type { MigrationSource } from "@/lib/migration-api";
+import { cancelSource, certificateToConfirm, confirmFingerprint, connectWHM, getSource, openSource } from "@/lib/migration-api";
+import type { MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
 import { getWebsiteEmail } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
 import { WordPressApiError } from "@/lib/wordpress-api";
@@ -55,6 +55,12 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const [source, setSource] = useState<MigrationSource>();
   // The person asked for the form.
   const [asked, setAsked] = useState(false);
+  // The panel no longer has this connection's WHM login: it restarted, or WHM
+  // refused the login. Mail is still copied over the connection. earlier is
+  // the one that a new sign-in took the place of.
+  const [signedOut, setSignedOut] = useState(false);
+  const earlier = useRef<string>(undefined);
+  const [certificate, setCertificate] = useState<WHMCertificate>();
   const [fingerprint, setFingerprint] = useState("");
   const [seen, setSeen] = useState<Seen>();
   // The same, and it stays when the connection ends: which mailboxes were not
@@ -94,7 +100,11 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const choices = look ? choicesOf(look, own) : {};
 
   // The connection is over, or was never one for this card.
-  const leave = () => { setSource(undefined); setSourceId(undefined); setFingerprint(""); setSeen(undefined); };
+  const leave = () => { setSource(undefined); setSourceId(undefined); setFingerprint(""); setSeen(undefined); setSignedOut(false); };
+  const take = (opened: MigrationSource) => {
+    if (source) earlier.current = source.id;
+    setSource(opened); setSourceId(opened.id); setFingerprint(keyToConfirm(opened)); setSeen(undefined); setSignedOut(false);
+  };
 
   const run = async (step: MailMoveStep, work: () => Promise<void>, words = (problem: MailMoveProblem) => problem): Promise<boolean> => {
     if (running.current) return false;
@@ -108,6 +118,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       const problem = words(mailMoveProblem(error, failed[step]));
       // The choices stay for the next connection.
       if (problem.code === "ended" || (problem.status === 404 && step !== "connect" && step !== "finish")) { leave(); setAsked(true); }
+      if (problem.code === "signed_out") setSignedOut(true);
       setFailure({ step, problem });
       return false;
     } finally {
@@ -128,10 +139,10 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     const ok = await run("open", async () => {
       const opened = await getSource(migration);
       if (!mounted.current) return;
-      // A move with a WHM login, or from another kind of server.
-      if (opened.via !== "") { leave(); return; }
+      // A move from another kind of server.
+      if (opened.via === "server") { leave(); return; }
       pinned = opened.pinned_fingerprint !== "";
-      setSource(opened); setFingerprint(opened.pinned_fingerprint);
+      setSource(opened); setFingerprint(keyToConfirm(opened));
     });
     if (ok && pinned && usable) await lookThrough(migration);
   };
@@ -150,8 +161,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
 
   const copying = useMailCopy({
     email, record: email.hosted ? record.data : undefined, order, replaceRecord, refresh: (known) => refresh(known, true), announcer, mounted,
-    // The mail comes over a connection that a look got through.
-    connection: usable && look ? source?.id : undefined,
+    connection: usable ? copyOver(source?.id, { looked: look !== undefined, signedOut }) : undefined,
     held: busy !== undefined,
     ended: () => { leave(); setAsked(true); },
   });
@@ -162,6 +172,20 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     take: (next) => { shown.current = next; replace(next); },
   });
 
+  // Closes the connection that a new sign-in took the place of. A copy that is
+  // on goes on over it, unless all is to be closed; what is left of it ends
+  // after its 24 hours. There is something to say only when its key is still
+  // on the old server.
+  const isCopying = useRef(false);
+  isCopying.current = record.data !== undefined && copyIsOn(record.data);
+  const closeEarlier = async (all: boolean): Promise<string> => {
+    const migration = earlier.current;
+    if (!migration || !all && isCopying.current) return "";
+    earlier.current = undefined;
+    const closed = await cancelSource(migration).catch(() => undefined);
+    return closed && !closed.removed_from_source ? `The earlier connection is closed. ${closed.detail}`.trim() : "";
+  };
+
   // Closes the connection to the old server, and says what became of the key.
   const closeSource = async (migration: string): Promise<string> => {
     const words = await cancelSource(migration).then(disconnectedWords, (error: unknown) => {
@@ -169,28 +193,47 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       throw error;
     });
     if (mounted.current) { leave(); setOwn({}); setAsked(false); }
-    return words;
+    return `${words} ${await closeEarlier(true)}`.trim();
   };
 
   return {
     copying, forwards, record, made, usable, source, look, lastLook, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
-    // The line to run on the old server stays in sight until a look got
-    // through: that is what a first one most often fails for.
-    stage: !source ? (asked ? "connect" : "closed") : look ? "choose" : busy === "look" ? "looking" : "confirm",
+    stage: stageOf({ source: source !== undefined, asked, signedOut, looked: look !== undefined, looking: busy === "look" }),
+    certificate, dismissCertificate: () => setCertificate(undefined),
     ask: () => { setNotice(""); setAsked(true); if (sourceId && !source) void open(sourceId); },
-    dismiss: () => { setAsked(false); setFailure(undefined); },
+    dismiss: () => { setAsked(false); setFailure(undefined); setCertificate(undefined); },
+    // Another way to connect: what was said of the other one is over.
+    switchWay: () => { setFailure(undefined); setCertificate(undefined); },
     dismissFinish: () => setFailure((f) => f?.step === "finish" ? undefined : f),
     choose: (name: string, change: Partial<Choice>) => setOwn((all) => ({ ...all, [name]: { ...choices[name], ...change } })),
     chooseAll: (on: boolean) => setOwn((all) => ({ ...all, ...Object.fromEntries(Object.entries(choices).map(([name, c]) => [name, { ...c, ticked: on }])) })),
     connect: (host: string, port: number) => run("connect", async () => {
       const opened = await openSource(host, port);
-      if (!mounted.current) return;
-      setSource(opened); setSourceId(opened.id);
+      if (mounted.current) take(opened);
     }),
+    // Sends the WHM login once. A certificate this server does not trust is no
+    // failure: it is shown to compare and trust, and the login was not sent.
+    connectWHM: (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => {
+      setCertificate(undefined);
+      return run("connect", async () => {
+        try {
+          const opened = (await connectWHM(login, kind)).source;
+          if (!mounted.current) return;
+          sent(); take(opened);
+        } catch (error) {
+          const unconfirmed = certificateToConfirm(error);
+          if (!unconfirmed) throw error;
+          if (mounted.current) setCertificate(unconfirmed);
+        }
+      });
+    },
     confirm: async () => {
       if (!source || !fingerprint) return;
       const pinned = source.pinned_fingerprint === fingerprint || await run("confirm", async () => { const next = await confirmFingerprint(source.id, fingerprint); if (mounted.current) setSource(next); });
-      if (pinned) await lookThrough(source.id);
+      if (!pinned) return;
+      await lookThrough(source.id);
+      const left = await closeEarlier(false);
+      if (mounted.current && left) setNotice(left);
     },
     lookAgain: () => source ? lookThrough(source.id) : Promise.resolve(false),
     // Ten mailboxes at a time: those made stay when a later batch fails.

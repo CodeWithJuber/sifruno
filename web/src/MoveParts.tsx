@@ -207,14 +207,15 @@ export function AddKeyLine({ source, fingerprint, onFingerprint, busy, none, pro
 
 // The login lives only in this state until it is sent; it is cleared once
 // the connection is made, and never stored.
-const emptyLogin: WHMLogin = { address: "", token: "", password: "", ssh_port: "", tls_fingerprint: "" };
-export function useWHMForm() {
-  const [login, setLogin] = useState<WHMLogin>(emptyLogin);
+// address is filled in until the person types another one.
+const emptyLogin = { token: "", password: "", ssh_port: "", tls_fingerprint: "" };
+export function useWHMForm(address = "") {
+  const [login, setLogin] = useState<Partial<WHMLogin> & typeof emptyLogin>(emptyLogin);
   const [secret, setSecret] = useState<"token" | "password">("token");
   const [shown, setShown] = useState(false);
   const [touched, setTouched] = useState(false);
   return {
-    login, secret, shown, touched, setSecret, setShown, setTouched,
+    login: { address, ...login }, secret, shown, touched, setSecret, setShown, setTouched,
     change: (next: Partial<WHMLogin>) => setLogin((l) => ({ ...l, ...next })),
     empty: () => setLogin(emptyLogin),
   };
@@ -250,7 +251,8 @@ export function WHMLoginForm({ form, certificate, busy, label, problem, onConnec
         <div>This server does not trust it yet, so your login was not sent. cPanel's own certificate looks like this; so would another machine.</div>
         <div className="flex flex-col gap-1">
           <span className="font-medium">SHA-256 fingerprint</span>
-          <code className="rounded-lg border border-border bg-card p-2 font-mono text-xs break-all text-foreground" data-testid="move-certificate-fingerprint">{certificate.fingerprint}</code>
+          {/* Left to right in any page direction, or its pairs change places. */}
+          <code dir="ltr" className="rounded-lg border border-border bg-card p-2 text-start font-mono text-xs break-all text-foreground" data-testid="move-certificate-fingerprint">{certificate.fingerprint}</code>
           <span className="text-xs break-all">{certificate.subject}</span>
         </div>
         <div><span className="font-medium">Next step:</span> In WHM, open Service Configuration › Manage Service SSL Certificates. Trust it only if the fingerprint is the same.</div>
@@ -313,7 +315,7 @@ export function ConfirmHostKey({ hostKey, expires, busy, disabled, problem, stop
   return <form onSubmit={(event: FormEvent) => { event.preventDefault(); onConfirm(); }} className="flex flex-col gap-6">
     <div className="flex flex-col gap-2">
       <span className="text-sm font-medium">{hostKey.type} fingerprint</span>
-      <code className="rounded-lg border border-border bg-muted p-3 font-mono text-xs break-all text-foreground" data-testid="move-fp">{hostKey.fingerprint}</code>
+      <code dir="ltr" className="rounded-lg border border-border bg-muted p-3 text-start font-mono text-xs break-all text-foreground" data-testid="move-fp">{hostKey.fingerprint}</code>
     </div>
     <details className="text-sm">
       <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Check it on the old server yourself</summary>

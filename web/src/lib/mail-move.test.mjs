@@ -135,7 +135,7 @@ test("the ticked mailboxes are sent ten at a time, a new password only where one
 test("a refusal keeps the server's words and its code, and no password", async () => {
   const problem = async (work, what = "It failed.") => { try { await work(); } catch (error) { return m.mailMoveProblem(error, what); } assert.fail("it did not fail"); };
   const secret = [{ name: "a", size_mb: 50, password: "new", new_password: "S3cret-typed-here" }];
-  for (const code of ["ended", "changed", "stopped"]) {
+  for (const code of ["ended", "signed_out", "changed", "stopped"]) {
     server([200, session], [409, { status: 409, title: "Conflict", detail: "Why.", next: "Next.", technical: "tech", code }]);
     const got = await problem(() => m.bringMailboxes(id, 7, migration, secret));
     assert.deepEqual([got.what, got.why, got.next, got.status, got.code], ["It failed.", "Why.", "Next.", 409, code]);
@@ -162,6 +162,53 @@ test("a refusal keeps the server's words and its code, and no password", async (
   server([401, {}]);
   assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).next, "Sign in again, then open this page again.");
   assert.equal(m.mailMoveProblem(new TypeError("x"), "It failed.").why, "Something unexpected went wrong in the panel.");
+});
+
+// ---- The connection --------------------------------------------------------------
+
+test("without the WHM login the card asks for it again, and mail goes on over the connection that is open", () => {
+  const at = (change) => m.stageOf({ source: true, asked: false, signedOut: false, looked: false, looking: false, ...change });
+  assert.equal(at({ source: false }), "closed");
+  assert.equal(at({ source: false, asked: true, signedOut: true }), "connect");
+  assert.equal(at({}), "confirm");
+  assert.equal(at({ looking: true }), "looking");
+  assert.equal(at({ looked: true, looking: true }), "choose");
+  assert.equal(at({ signedOut: true }), "sign_in");
+  assert.equal(at({ signedOut: true, looked: true }), "sign_in");
+  assert.equal(m.copyOver("one", { looked: false, signedOut: false }), undefined, "nobody knows yet whether its key works");
+  assert.equal(m.copyOver("one", { looked: true, signedOut: false }), "one");
+  assert.equal(m.copyOver("one", { looked: false, signedOut: true }), "one");
+  assert.equal(m.copyOver(undefined, { looked: false, signedOut: true }), undefined);
+});
+
+test("with the WHM login one key is confirmed with one button; over SSH a person picks the one the old server prints", () => {
+  const source = (change) => ({ via: "whm", pinned_fingerprint: "", host_keys: [{ type: "ssh-rsa", fingerprint: "SHA256:r" }, { type: "ssh-ed25519", fingerprint: "SHA256:e" }], ...change });
+  assert.equal(m.keyToConfirm(source()), "SHA256:e");
+  assert.equal(m.keyToConfirm(source({ via: "" })), "");
+  assert.equal(m.keyToConfirm(source({ via: "", pinned_fingerprint: "SHA256:r" })), "SHA256:r");
+  assert.equal(m.keyToConfirm(source({ pinned_fingerprint: "SHA256:r" })), "SHA256:r");
+  assert.equal(m.keyToConfirm(source({ host_keys: [] })), "");
+});
+
+test("the card offers both ways to connect as the page that moves a website does, and keeps no login", () => {
+  const card = read("../email/MailMoveCard.tsx"), page = read("../MoveWebsite.tsx"), state = read("../email/mail-move-state.ts");
+  for (const words of ["No WHM login? Use SSH", "Use the WHM login instead"]) for (const file of [card, page]) assert.ok(file.includes(words), words);
+  for (const part of ["WHMLoginForm", "ConfirmHostKey", "AddKeyLine", "SSHAddressFields"]) for (const file of [card, page]) assert.ok(file.includes(`<${part} `), part);
+  // A fingerprint is compared by eye, also on a page that reads right to left.
+  for (const id of ["move-certificate-fingerprint", "move-fp"]) assert.match(read("../MoveParts.tsx"), new RegExp(`<code dir="ltr"[^>]*data-testid="${id}"`));
+  // What was typed goes with the form, whichever way that is left.
+  assert.match(card, /last\.current = stage;[\s\S]*?empty\(\);[^\n]*\n[\s\S]*?\}, \[stage\]\);/);
+  assert.match(card, /const switchWay = [^\n]*whm\.empty\(\)/);
+  assert.match(card, /onConnect=\{\(login\) => void move\.connectWHM\(login, whm\.secret, whm\.empty\)\}/);
+  assert.doesNotMatch(card + state + read("../MoveParts.tsx"), /(local|session)Storage/);
+});
+
+test("the look and bringing wait longer than the server does, which asks WHM first", () => {
+  const minutes = (name) => Number(read("./mail-move.ts").match(new RegExp(`const ${name} = (\\d+) \\* 60 \\* 1000;`))?.[1]);
+  const seconds = (file, name) => { const [, n, unit] = read(`../../../${file}`).match(new RegExp(`${name}\\s*=[^\\n]*?(\\d+) ?\\* ?time\\.(Second|Minute)`)); return Number(n) * (unit === "Minute" ? 60 : 1); };
+  const source = seconds("internal/whmsource/mail.go", "mailTimeout"), forwards = seconds("internal/whmsource/mail.go", "forwardsTimeout"), old = seconds("internal/hostaccounts/mailmove.go", "mailMoveSourceTimeout");
+  assert.ok(minutes("lookTimeoutMs") * 60 > source + forwards + old);
+  assert.ok(minutes("bringTimeoutMs") * 60 > source + old + seconds("internal/hostaccounts/mailmove.go", "mailMoveTimeout"));
 });
 
 test("a refusal says how many mailboxes the requests before it made", () => {

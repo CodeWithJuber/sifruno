@@ -385,14 +385,16 @@
   SMTP account (TLS from the start or STARTTLS, never without encryption, and
   only a server whose certificate is trusted), sends a test, and names up to
   five addresses that are told when something starts or stops needing
-  attention. It works beside the webhook or alone, and each is told by
-  itself. An email that fails is tried again after 5, 10, 20 and 40 minutes,
-  then every hour. The password is kept in the panel's state, is never shown
-  again, and is asked for again when the server or user name changes. New
-  routes, for an admin's own session only: `/api/v1/outgoing-email` with
-  `/test`, and `/api/v1/alerts/email`. Addresses are plain ASCII, and the
-  panel sends customers nothing. (Needs human review: permissions,
-  credentials.)
+  attention. It works beside the webhook or alone, and each is told by itself.
+  An email that fails is tried again after 5, 10, 20 and 40 minutes, then
+  every hour, for that address only. One whose address the mail server refuses
+  for good is not, and one the server took without an answer is sent once
+  more, as it may have arrived. The password is kept in the panel's state, is
+  never shown again, and is asked for again when the server or user name
+  changes. New routes, for an admin's own session only:
+  `/api/v1/outgoing-email` with `/test`, and `/api/v1/alerts/email`. Addresses
+  are plain ASCII, and the panel sends customers nothing. (Needs human review:
+  permissions, credentials.)
 
 ### Changed
 

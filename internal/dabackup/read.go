@@ -70,6 +70,9 @@ var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
 // never from its name: a DirectAdmin user backup starts with one of that
 // format's folders, anything else is read as a cPanel account backup. The
 // model's Source says which it was.
+//
+// A DirectAdmin file is looked through once for user.conf before it is read,
+// so that the order of its members does not matter.
 func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmove.Sink) (*cpmove.Archive, error) {
 	da, err := isDirectAdmin(ctx, r, limits)
 	if errors.Is(err, ErrZstd) || errors.Is(err, cpmove.ErrCanceled) {
@@ -80,7 +83,11 @@ func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmov
 		return nil, cpmove.ErrIO
 	}
 	if da {
-		return Read(ctx, r, limits, sink)
+		main := defaultDomain(ctx, r, limits)
+		if _, serr := r.Seek(0, io.SeekStart); serr != nil {
+			return nil, cpmove.ErrIO
+		}
+		return read(ctx, r, limits, sink, main)
 	}
 	return cpmove.Read(ctx, r, limits, sink)
 }
@@ -110,6 +117,23 @@ func isDirectAdmin(ctx context.Context, r io.Reader, limits cpmove.Limits) (bool
 	return found, err
 }
 
+// defaultDomain is user.conf's domain, or "" when the file does not give
+// one before it ends or breaks: the read that follows says why.
+func defaultDomain(ctx context.Context, r io.Reader, limits cpmove.Limits) string {
+	domain := ""
+	_ = cpmove.Members(ctx, r, limits, func(name string, h *tar.Header, body io.Reader) error {
+		if name != "backup/user.conf" || !isFile(h) || h.Size > maxMetadataFile {
+			return nil
+		}
+		data, err := io.ReadAll(body)
+		if d := strings.ToLower(keyValues(data)["domain"]); err == nil && cpsource.ValidDomain(d) {
+			domain = d
+		}
+		return errSeen
+	})
+	return domain
+}
+
 type reader struct {
 	ctx    context.Context
 	limits cpmove.Limits
@@ -131,7 +155,7 @@ type reader struct {
 	badDumps, badDomains []string
 	// domains are the names seen as backup/NAME/domain.conf or domains/NAME.
 	domains map[string]bool
-	// main is user.conf's domain, known once domains/ starts.
+	// main is user.conf's domain, known before domains/ is read.
 	main string
 	// folders are the home's folders the sink was told of.
 	folders                   map[string]bool
@@ -156,11 +180,18 @@ type reader struct {
 // The old home keeps the website in domains/DOMAIN/public_html. Here it is
 // in public_html, and domains/DOMAIN/public_html becomes a link to it, so a
 // cron job or a PHP file that names the old full path still finds it.
+//
+// Read takes the file once, so backup/user.conf has to come before domains/;
+// Open has no such need.
 func Read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Sink) (*cpmove.Archive, error) {
+	return read(ctx, r, limits, sink, "")
+}
+
+func read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Sink, main string) (*cpmove.Archive, error) {
 	if ctx == nil || r == nil || sink == nil || limits.MaxEntries <= 0 {
 		return nil, cpmove.ErrInvalid
 	}
-	rd := &reader{ctx: ctx, limits: limits, sink: sink, model: cpmove.NewHome(2*limits.MaxEntries, maxHomeCost),
+	rd := &reader{main: main, ctx: ctx, limits: limits, sink: sink, model: cpmove.NewHome(2*limits.MaxEntries, maxHomeCost),
 		seen: map[string]bool{}, beside: map[string]bool{}, meta: map[string][]byte{}, dumps: map[string]bool{}, domains: map[string]bool{}, folders: map[string]bool{}}
 	if err := cpmove.Members(ctx, r, limits, rd.entry); err != nil {
 		return nil, err
@@ -276,7 +307,7 @@ func (rd *reader) backupEntry(rest string, h *tar.Header, body io.Reader) error 
 			rd.dumps[db] = true
 			return cpmove.Hand(rd.ctx, rd.sink, "mysql/"+db+".sql", 0600, h.Size, body)
 		case strings.HasSuffix(rest, ".sql.gz"), strings.HasSuffix(rest, ".sql.zst"), strings.HasSuffix(rest, ".sql.bz2"), strings.HasSuffix(rest, ".sql.xz"):
-			return &Refusal{"backup/" + clip(rest) + " is a compressed database dump, a form Sifruno does not read. Make the backup again with plain .sql dumps (DirectAdmin's default)."}
+			return &Refusal{"backup/" + clip(rest) + " is a compressed database dump, a form Sifruno does not read. Make the backup again with plain .sql dumps."}
 		case strings.HasSuffix(rest, ".conf"):
 			return rd.metadata(rest, h.Size, body)
 		}
@@ -338,6 +369,14 @@ func (rd *reader) domainEntry(rest string, h *tar.Header, body io.Reader) error 
 		rd.main = main
 	}
 	domain, sub, _ := strings.Cut(rest, "/")
+	if rest == ".htaccess" && h.Typeflag != tar.TypeDir {
+		// The broker's tier check reads it: the old web server applied it
+		// to the website.
+		if err := rd.keep("home/domains/.htaccess"); err != nil {
+			return err
+		}
+		return rd.place("domains/.htaccess", h, body)
+	}
 	if !cpsource.ValidDomain(domain) {
 		if (h.Typeflag == tar.TypeDir || sub != "") && !slices.Contains(rd.badDomains, domain) {
 			if len(rd.badDomains) >= maxDomains {

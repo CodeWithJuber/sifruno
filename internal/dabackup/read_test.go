@@ -426,3 +426,17 @@ func TestUnusableNamesAreNotedNotRefused(t *testing.T) {
 		t.Errorf("the user whose line has a \";\": %+v", a.Users)
 	}
 }
+
+// The order of the members does not matter to Open.
+func TestOpenTakesDomainsBeforeTheBackupFolder(t *testing.T) {
+	a, made, err := open(t, targz(t,
+		dir("domains"), dir("domains/example.com"), dir("domains/example.com/public_html"),
+		file("domains/example.com/public_html/index.php", "x"), file("domains/.htaccess", "Require ip 192.0.2.1\n"),
+		dir("backup"), file("backup/user.conf", "username=alice\ndomain=example.com\n")))
+	if err != nil || a.Site.Domain != "example.com" {
+		t.Fatalf("%v %+v", err, a)
+	}
+	if made["home/public_html/index.php"] != "f:x" || made["home/domains/.htaccess"] != "f:Require ip 192.0.2.1\n" {
+		t.Errorf("made: %v", made)
+	}
+}

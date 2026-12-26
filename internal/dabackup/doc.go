@@ -56,6 +56,15 @@
 // written anew for the new place; PHP code is not rewritten, and the plan
 // says to check it.
 //
+// Assumed, with no public page that says it:
+//
+//   - the account's home is /home/USER;
+//   - the website answers as www.DOMAIN too;
+//   - backup/user.conf comes before domains/ in the file (Open does not
+//     depend on it; Read does);
+//   - with backup_gzip 1, the file the panel's zstd message asks for is a
+//     .tar.gz.
+//
 // What is not confirmed is not read: DNS zones, mail, FTP accounts, domain
 // pointers and DirectAdmin's own redirects are only named as not carried,
 // and the privileges of a database user are not read (each gets all of them

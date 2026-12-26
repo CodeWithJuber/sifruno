@@ -67,7 +67,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 
 | Part | State |
 | --- | --- |
-| Deploy from Git, by hand and automatically | Built. `proof.sh git-deploy`; no run is saved |
+| Deploy from Git, by hand and automatically | Done: [run](proofs/git-deploy-vm/transcript.txt) |
 | CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
 | Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 | Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |

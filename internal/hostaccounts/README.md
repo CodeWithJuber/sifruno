@@ -1648,8 +1648,8 @@ copy in a browser against a stand-in (`docs/proofs/files-copy`).
 `git_status`, `git_connect`, `git_deploy` and `git_disconnect` are file
 operations too (`POST /v1/accounts/{id}/files/{op}`), with the same helper,
 user, slice, checks and limits as the others. Root runs no git and no ssh,
-and reads nothing that a repository holds. Built; not yet run on the dev VM
-(`proof.sh git-deploy` is the proof to run).
+and reads nothing that a repository holds. Proof on the dev VM:
+`proof.sh git-deploy` ([run](../../docs/proofs/git-deploy-vm/transcript.txt)).
 
 ![A person's Deploy now, or the panel every five minutes, has the file helper ask the Git server for the branch's newest commit, as the website's own user. The same commit again changes nothing. A new one goes into the website's folder, unless a file there did not come from Git or was edited since: then nothing is changed until a person keeps those files or replaces them.](../../docs/diagrams/git-deploy.svg)
 

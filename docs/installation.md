@@ -275,6 +275,7 @@ The websites here send their mail from the server's own address, so the limits a
 
 Good to know:
 
+- While it is connected, the page also lists the domain's forwarders on the old server and its default address. "Make them here" makes the ones with a tick, as any other forwarder or catch-all. A forwarder that leads to another forwarder gets that one's addresses. The rest says why it stays: it leads to a program, a file or a system user, to more than ten addresses, or to a mailbox that is not here yet. Autoresponders and mailing lists do not come along; the page names them. An address that is a mailbox there and also passes its mail on is a mailbox only here, and the passing on stops. When the old server does not show its forwarders, the page says so: look in cPanel then.
 - The copy adds what is not here yet and changes nothing on the old server. It goes on with the page closed and after a restart. One mailbox is copied at a time on the whole server.
 - A message over 50 MiB is not copied, nor one that the mail server refuses, for example for a header that is far too long. The page lists each one with its folder, date and size.
 - Mail that is in Trash or Junk is copied too, and this server deletes it after 30 days there, counted from its arrival here.

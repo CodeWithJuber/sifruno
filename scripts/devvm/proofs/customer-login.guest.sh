@@ -40,7 +40,7 @@ case "${1:-}" in
     https_port="$4"
     echo "# guest: $(cat /etc/almalinux-release), kernel $(uname -r), SELinux $(getenforce)"
     ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
-    systemctl stop sifruno-broker-proof 2>/dev/null
+    systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
     systemctl reset-failed sifruno-broker-proof 2>/dev/null
     systemd-run --quiet --unit sifruno-broker-proof --collect \
       "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"

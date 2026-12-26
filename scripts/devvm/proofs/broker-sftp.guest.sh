@@ -68,6 +68,7 @@ echo
 echo "## Host policy and broker start"
 check "broker host policy report says supported" "$BIN/hostbroker" --check-host
 controller_uid="$(id -u sifpanel)"
+systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 systemd-run --quiet --unit sifruno-broker-proof --collect \
   "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$controller_uid"

@@ -38,7 +38,7 @@ check "lsphp's PHP CLI has the curl and openssl extensions the manager needs" \
   bash -c "'$PHP_CLI' -m | grep -qx curl && '$PHP_CLI' -m | grep -qx openssl"
 
 ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
-systemctl stop sifruno-broker-proof 2>/dev/null
+systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 systemd-run --quiet --unit sifruno-broker-proof --collect \
   /opt/sifruno-proof/hostbroker --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"

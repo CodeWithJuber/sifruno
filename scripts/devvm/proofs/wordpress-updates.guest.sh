@@ -99,7 +99,7 @@ case "${1:-}" in
     (SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 . "$BIN/install.sh" && step_lscache) || fail "the installer's LSCache stores step runs"
     unblock
     trust_proxy
-    systemctl stop sifruno-broker-proof 2>/dev/null
+    systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
     systemctl reset-failed sifruno-broker-proof 2>/dev/null
     systemd-run --quiet --unit sifruno-broker-proof --collect \
       "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"

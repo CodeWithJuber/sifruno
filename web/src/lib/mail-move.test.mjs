@@ -59,9 +59,10 @@ test("the record is read strictly", async () => {
 
 test("a look is read strictly", () => {
   const got = look([box("info"), box("alt", { password: "new", suspended: true, format: "mdbox" })], { others: [{ domain: "shop2.test", mailboxes: 4 }], account_bytes: 9 });
-  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", suspended: false, format: "" });
+  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", problem: "", suspended: false, format: "" });
+  assert.deepEqual(look([box("info", { status: "unfinished", password: "new", problem: "hash_refused" })]).mailboxes[0].problem, "hash_refused");
   assert.deepEqual([got.mailboxes[1].suspended, got.mailboxes[1].format, got.others, got.account_bytes], [true, "mdbox", [{ domain: "shop2.test", mailboxes: 4 }], 9]);
-  for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
+  for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" }), box("info", { problem: "cut off" })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
   assert.equal(m.parseMailMoveLook(answer([], { passwords_unread: "no" })), undefined);
 });
 
@@ -82,6 +83,21 @@ test("a look follows what has happened here since", () => {
   const now = m.lookNow(seen, email({ mailboxes: [{ name: "own", quota_mb: 1 }, { name: "cut", quota_mb: 1 }, { name: "kept", quota_mb: 1 }], forwarders: [{ name: "pass" }] }),
     [{ name: "made", state: "ready", password: "old", problem: "", again: false }, { name: "cut", state: "needs_password", password: "old", problem: "interrupted", again: true }, { name: "kept", state: "needs_password", password: "old", problem: "interrupted", again: false }]);
   assert.deepEqual(now.mailboxes.map((b) => [b.name, b.status]), [["new", "free"], ["made", "moved"], ["cut", "unfinished"], ["own", "mailbox"], ["pass", "forwarder"], ["gone", "free"], ["kept", "mailbox"], ["x y", "name"]]);
+  // One the mail server did not take the old password of, or that was to get
+  // a new one, needs a new one now, whatever the look said before.
+  const again = (change) => { const b = m.lookNow(look([box("info")]), email({ mailboxes: [{ name: "info", quota_mb: 1 }] }), [{ name: "info", state: "needs_password", password: "old", problem: "interrupted", again: true, ...change }]).mailboxes[0]; return [b.status, b.password, b.problem]; };
+  assert.deepEqual(again({}), ["unfinished", "old", "interrupted"]);
+  assert.deepEqual(again({ problem: "hash_refused" }), ["unfinished", "new", "hash_refused"]);
+  assert.deepEqual(again({ password: "new" }), ["unfinished", "new", "interrupted"]);
+});
+
+test("a newer look wins over the record until that is read again", () => {
+  // The record says that info is here; the look found that it is gone.
+  const page = email(), old = record([{ name: "info", state: "ready", password: "old", problem: "", again: false }]);
+  const seen = { look: look([box("info")]), email: page, record: old };
+  assert.equal(m.lookOf(seen, page, old).mailboxes[0].status, "free");
+  assert.equal(m.lookOf(seen, page, { ...old }).mailboxes[0].status, "moved", "read again since");
+  assert.equal(m.lookOf(seen, email({ forwarders: [{ name: "info" }] }), record([])).mailboxes[0].status, "forwarder");
 });
 
 test("what does not fit is said before anything is sent", () => {
@@ -135,12 +151,25 @@ test("a refusal keeps the server's words and its code, and no password", async (
   assert.ok(!JSON.stringify(lost).includes("S3cret"));
   server([200, session], [200, { half: true }]);
   assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).code, "stopped");
+  // Nor is a proxy's or a crash's. The server's own refusal has a next step.
+  server([200, session], [502, {}]);
+  assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).code, "stopped");
+  server([200, session], [503, { status: 503, detail: "Why.", next: "Next." }]);
+  assert.deepEqual(await problem(() => m.bringMailboxes(id, 7, migration, secret)).then((got) => [got.why, got.code]), ["Why.", ""]);
   // Nothing was sent without a session.
   server("cut");
   assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).code, "");
   server([401, {}]);
   assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).next, "Sign in again, then open this page again.");
   assert.equal(m.mailMoveProblem(new TypeError("x"), "It failed.").why, "Something unexpected went wrong in the panel.");
+});
+
+test("a refusal says how many mailboxes the requests before it made", () => {
+  const why = (code, done, total) => m.notMade({ what: "It failed.", why: "Why.", next: "", technical: "", status: 409, code }, done, total).why;
+  assert.equal(why("changed", 0, 12), "Why. No mailbox was made.");
+  assert.equal(why("changed", 10, 12), "Why. 10 of 12 mailboxes are here, and the others were not made.");
+  assert.equal(why("ended", 1, 2), "Why. 1 of 2 mailboxes is here, and the others were not made.");
+  assert.equal(why("stopped", 10, 12), "Why.", "some of this request's own may be here");
 });
 
 test("the words for what was made", () => {
@@ -152,11 +181,16 @@ test("the words for what was made", () => {
   assert.equal(m.madeWords(ready(1, "new")), "1 mailbox is here, with a new password");
   assert.equal(m.madeWords([...ready(2, "old"), ...ready(1, "new")]), "3 mailboxes are here: 2 with their old passwords, 1 with a new one");
   const words = (change) => m.unfinishedWords({ name: "a", state: "needs_password", password: "old", problem: "interrupted", again: true, ...change });
-  assert.match(words(), /^Making it was cut off.*Set a password for it in the list above, or connect to the old server and bring it again\.$/);
+  // A person may have typed its password, and then somebody does know it.
+  assert.equal(words(), "It was not finished, and Sifruno cannot tell which password it has. Set a password for it in the list above, or connect to the old server and bring it again.");
   assert.match(words({ again: false }), /or delete it there and bring it again\.$/);
   assert.match(m.unfinishedWords({ name: "a", state: "needs_password", password: "old", problem: "interrupted", again: true }, true), /in the list above, or bring it again below\.$/);
-  assert.match(words({ problem: "hash_refused" }), /^The mail server did not take its old password/);
+  assert.match(words({ problem: "hash_refused" }), /^The mail server did not take its old password.* bring it again with a new one\.$/);
   assert.match(words({ state: "making" }), /Reload the page in a minute/);
+  const open = { state: "needs_password", password: "old" };
+  assert.equal(m.broughtWords(ready(2, "old")), "2 mailboxes are here, with their old passwords.");
+  assert.equal(m.broughtWords([...ready(1, "old"), open]), "1 mailbox is here, with its old password. One mailbox is not finished.");
+  assert.equal(m.broughtWords([open, open]), "2 mailboxes are not finished.", "not a full stop alone");
 });
 
 test("every address says why it stays, or what to know before it comes", () => {
@@ -170,7 +204,9 @@ test("every address says why it stays, or what to know before it comes", () => {
   assert.deepEqual(m.boxNotes(one({ password: "new" }), 1024, false), ["Its old password is in a form that cannot come along."]);
   assert.deepEqual(m.boxNotes(one({ password: "new" }), 1024, true), [], "said once for all of them");
   assert.match(m.boxNotes(one({ password: "new", suspended: true }), 1024, true)[0], /suspended on the old server/);
-  assert.match(m.boxNotes(one({ status: "unfinished" }), 1024, false)[0], /Bring it again/);
+  assert.deepEqual(m.boxNotes(one({ status: "unfinished" }), 1024, false), ["It is here, but was not finished. Bring it again."]);
+  assert.deepEqual(m.boxNotes(one({ status: "unfinished", password: "new", problem: "interrupted" }), 1024, false), ["It is here, but was not finished. Set a new password, then bring it again."]);
+  assert.deepEqual(m.boxNotes(one({ status: "unfinished", password: "new", problem: "hash_refused" }), 1024, false), ["It is here, but the mail server did not take its old password. Set a new one, then bring it again."]);
   assert.match(m.boxNotes(one({}), 99, false)[0], /holds more on the old server/);
   assert.equal(m.othersWords({ domain: "shop2.test", mailboxes: 4 }), "4 addresses of shop2.test stay on the old server. To bring them, first add shop2.test as a website here, then open its Email page.");
   assert.match(m.othersWords({ domain: "shop2.test", mailboxes: 1 }), /^1 address of shop2\.test stays .* bring it,/);
@@ -186,4 +222,11 @@ test("the card offers nothing for the old mail, and says so", () => {
   assert.match(card, /new mail still arrives on the old server/);
   assert.match(card, /leave the MX record as it is/);
   assert.doesNotMatch(card, /Copy the mail|Copy new mail|Switch the domain/i);
+});
+
+test("the page's list is read before the card says that mailboxes are here", () => {
+  const state = read("../email/mail-move-state.ts"), panel = read("../email/WebsiteEmailPanel.tsx");
+  assert.match(state, /await refresh\(last\);[\s\S]*?\} finally \{\s+if \(mounted\.current\) setProgress\(undefined\);/);
+  // "Email is on. Make a mailbox next." is over then.
+  assert.match(panel, /onBring=\{change\.reset\}/);
 });

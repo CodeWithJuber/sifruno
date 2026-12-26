@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { batches, bringMailboxes, choicesOf, disconnectedWords, getMailMove, lookMailMove, lookNow, madeWords, mailMoveFailed, mailMoveProblem } from "@/lib/mail-move";
-import type { Choice, Choices, MailMove, MailMoveLook, MailMoveProblem } from "@/lib/mail-move";
+import { batches, bringMailboxes, broughtWords, choicesOf, disconnectedWords, getMailMove, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade } from "@/lib/mail-move";
+import type { Choice, Choices, MailMove, MailMoveProblem, Seen } from "@/lib/mail-move";
 import { cancelSource, confirmFingerprint, getSource, openSource } from "@/lib/migration-api";
 import type { MigrationSource } from "@/lib/migration-api";
+import { getWebsiteEmail } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
 import { WordPressApiError } from "@/lib/wordpress-api";
 import { useRead } from "@/websites/state";
@@ -36,16 +37,16 @@ const failed: Record<MailMoveStep, string> = {
   disconnect: "The connection was not closed.",
 };
 
-export function useMailMove({ email, reload, announcer }: { email: WebsiteEmail; reload: () => void; announcer: Announcer }) {
+export function useMailMove({ email, replace, reload, announcer, onBring }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void; announcer: Announcer; onBring: () => void }) {
   const id = email.account_id;
+  const [sourceId, setSourceId] = useSourceInAddress();
   const record = useRead<MailMove>(undefined, (signal) => getMailMove(id, { signal }), mailMoveFailed.read);
   const { retry: readRecord, replace: replaceRecord } = record;
-  const [sourceId, setSourceId] = useSourceInAddress();
   const [source, setSource] = useState<MigrationSource>();
   // The person asked for the form.
   const [asked, setAsked] = useState(false);
   const [fingerprint, setFingerprint] = useState("");
-  const [seen, setSeen] = useState<MailMoveLook>();
+  const [seen, setSeen] = useState<Seen>();
   const [own, setOwn] = useState<Choices>({});
   const [busy, setBusy] = useState<MailMoveStep>();
   const [failure, setFailure] = useState<{ step: MailMoveStep; problem: MailMoveProblem }>();
@@ -58,15 +59,25 @@ export function useMailMove({ email, reload, announcer }: { email: WebsiteEmail;
   // settled one of the mailboxes that were brought.
   const shown = useRef(email);
   useEffect(() => { if (shown.current !== email) { shown.current = email; readRecord(); } }, [email, readRecord]);
+  // Both as they are now, together, so that the page's list and this card do
+  // not say two things meanwhile. A read that fails shows its problem in its
+  // own place. known is the record as a change answered it.
+  const refresh = async (known?: MailMove) => {
+    const [list, next] = await Promise.allSettled([getWebsiteEmail(id), getMailMove(id)]);
+    if (!mounted.current) return;
+    if (list.status === "fulfilled") { shown.current = list.value; replace(list.value); } else reload();
+    if (next.status === "fulfilled") replaceRecord(next.value);
+    else { if (known) replaceRecord(known); readRecord(); }
+  };
 
   const made = record.data?.mailboxes ?? [];
-  const look = seen && lookNow(seen, email, made);
+  const look = seen && lookOf(seen, email, record.data);
   const choices = look ? choicesOf(look, own) : {};
 
   // The connection is over, or was never one for this card.
   const leave = () => { setSource(undefined); setSourceId(undefined); setFingerprint(""); setSeen(undefined); };
 
-  const run = async (step: MailMoveStep, work: () => Promise<void>): Promise<boolean> => {
+  const run = async (step: MailMoveStep, work: () => Promise<void>, words = (problem: MailMoveProblem) => problem): Promise<boolean> => {
     if (running.current) return false;
     running.current = true;
     setBusy(step); setFailure(undefined); setNotice("");
@@ -75,7 +86,7 @@ export function useMailMove({ email, reload, announcer }: { email: WebsiteEmail;
       return mounted.current;
     } catch (error) {
       if (!mounted.current) return false;
-      const problem = mailMoveProblem(error, failed[step]);
+      const problem = words(mailMoveProblem(error, failed[step]));
       // The choices stay for the next connection.
       if (problem.code === "ended" || (problem.status === 404 && step !== "connect")) { leave(); setAsked(true); }
       setFailure({ step, problem });
@@ -88,7 +99,9 @@ export function useMailMove({ email, reload, announcer }: { email: WebsiteEmail;
 
   const lookThrough = (migration: string) => run("look", async () => {
     const next = await lookMailMove(id, email.revision, migration);
-    if (mounted.current) setSeen(next);
+    // What it found may have been made or deleted since the page was read.
+    if (mounted.current) await refresh();
+    if (mounted.current) setSeen({ look: next, email, record: record.data });
   });
   const open = async (migration: string) => {
     let pinned = false;
@@ -135,26 +148,31 @@ export function useMailMove({ email, reload, announcer }: { email: WebsiteEmail;
     },
     lookAgain: () => source ? lookThrough(source.id) : Promise.resolve(false),
     // Ten mailboxes at a time: those made stay when a later batch fails.
-    bring: () => run("bring", async () => {
-      if (!source || !look) return;
+    bring: () => {
+      if (!source || !look) return Promise.resolve(false);
       const parts = batches(look, choices), total = parts.reduce((sum, part) => sum + part.length, 0);
-      let revision = email.revision, done = 0, last: MailMove | undefined;
-      try {
-        for (const part of parts) {
-          setProgress({ done, total });
-          last = await bringMailboxes(id, revision, source.id, part);
-          if (!mounted.current) return;
-          revision = last.revision; done += part.length;
-          replaceRecord(last);
-          const sent = new Set(part.map((m) => m.name));
-          setOwn((all) => Object.fromEntries(Object.entries(all).filter(([name]) => !sent.has(name))));
+      let revision = email.revision, done = 0;
+      return run("bring", async () => {
+        onBring();
+        try {
+          for (const part of parts) {
+            setProgress({ done, total });
+            const last = await bringMailboxes(id, revision, source.id, part);
+            if (!mounted.current) return;
+            revision = last.revision; done += part.length;
+            const sent = new Set(part.map((m) => m.name));
+            setOwn((all) => Object.fromEntries(Object.entries(all).filter(([name]) => !sent.has(name))));
+            await refresh(last);
+            if (done === total) announcer.say("mail-move", broughtWords(last.mailboxes));
+          }
+        } catch (error) {
+          if (mounted.current) await refresh();
+          throw error;
+        } finally {
+          if (mounted.current) setProgress(undefined);
         }
-        if (last) announcer.say("mail-move", `${madeWords(last.mailboxes)}.`);
-      } finally {
-        // The page's new read brings the record's with it.
-        if (mounted.current) { setProgress(undefined); reload(); }
-      }
-    }),
+      }, (problem) => notMade(problem, done, total));
+    },
     disconnect: () => source ? run("disconnect", async () => {
       const words = await cancelSource(source.id).then(disconnectedWords, (error: unknown) => {
         if (error instanceof WordPressApiError && error.status === 404) return "The connection had ended already.";

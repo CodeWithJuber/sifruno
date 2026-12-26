@@ -127,7 +127,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
       </>}
     </section>
 
-    {!off && allows("move/mailboxes") && <MailMoveCard email={email} reload={reload} announcer={announcer} onAllowance={allows("allowance") ? () => show({ kind: "allowance" }) : undefined} />}
+    {!off && allows("move/mailboxes") && <MailMoveCard email={email} replace={replace} reload={reload} announcer={announcer} onBring={change.reset} onAllowance={allows("allowance") ? () => show({ kind: "allowance" }) : undefined} />}
 
     {!off && <Forwarders email={email} busy={busy} host={view === "customer" ? hostName ?? "your host" : undefined} removes={removes} allows={allows}
       onNew={() => show({ kind: "forward" })} onChange={(forwarder) => show({ kind: "forward-change", forwarder })} onDelete={(forwarder) => show({ kind: "forward-delete", forwarder })} />}

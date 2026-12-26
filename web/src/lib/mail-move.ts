@@ -12,8 +12,9 @@ import type { WebsiteEmail } from "./website-email-api";
 import { csrfToken, request, WordPressApiError } from "./wordpress-api";
 
 // A mailbox that was brought. ready: it has its password, the old one or a
-// new one. needs_password: nobody knows its password; again says that it may
-// be brought once more. making: the server is at it.
+// new one. needs_password: it was not finished, and the server cannot tell
+// which password it has; again says that it may be brought once more. making:
+// the server is at it.
 export interface MovedMailbox { name: string; state: "making" | "ready" | "needs_password"; password: "old" | "new"; problem: "" | "interrupted" | "hash_refused"; again: boolean }
 export interface MailMove {
   account_id: string;
@@ -25,8 +26,8 @@ export interface MailMove {
   mailboxes: MovedMailbox[];
 }
 
-// An address of the old server. free, and unfinished (making it here was cut
-// off), can be brought; the others are here already or cannot be.
+// An address of the old server. free, and unfinished (it is here, but was not
+// finished), can be brought; the others are here already or cannot be.
 export type OldStatus = "free" | "unfinished" | "moved" | "mailbox" | "forwarder" | "name";
 export interface OldMailbox {
   name: string;
@@ -38,6 +39,8 @@ export interface OldMailbox {
   size_mb: number;
   // old: the old password can come along.
   password: "old" | "new";
+  // Why an unfinished one is not finished.
+  problem: MovedMailbox["problem"];
   suspended: boolean;
   // How the old server keeps its mail, when Sifruno cannot read that.
   format: "" | "mdbox" | "both";
@@ -85,10 +88,10 @@ export function parseMailMove(v: unknown): MailMove | undefined {
 export function parseMailMoveLook(v: unknown): MailMoveLook | undefined {
   if (!object(v) || !text(v.domain) || !text(v.source_host) || !text(v.source_user, 64) || !whole(v.account_bytes) || typeof v.passwords_unread !== "boolean") return undefined;
   const mailboxes = list(v.mailboxes, 5000, (m): OldMailbox | undefined => {
-    const format = m.format ?? "", suspended = m.suspended ?? false;
+    const format = m.format ?? "", suspended = m.suspended ?? false, problem = m.problem ?? "";
     return text(m.name, 64) && m.name !== "" && one(m.status, ["free", "unfinished", "moved", "mailbox", "forwarder", "name"]) && whole(m.used_bytes) && whole(m.quota_bytes) && whole(m.size_mb)
-      && one(m.password, ["old", "new"]) && typeof suspended === "boolean" && one(format, ["", "mdbox", "both"])
-      ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, suspended, format } : undefined;
+      && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof suspended === "boolean" && one(format, ["", "mdbox", "both"])
+      ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, problem, suspended, format } : undefined;
   });
   const others = list(v.others ?? [], 5000, (o) => text(o.domain) && o.domain !== "" && whole(o.mailboxes) ? { domain: o.domain, mailboxes: o.mailboxes } : undefined);
   return mailboxes && others ? { domain: v.domain, source_host: v.source_host, source_user: v.source_user, mailboxes, others, account_bytes: v.account_bytes, passwords_unread: v.passwords_unread } : undefined;
@@ -145,8 +148,9 @@ export async function bringMailboxes(accountId: string, revision: number, migrat
   try {
     value = await request("move", url, { method: "POST", body: { expected_revision: revision, migration, mailboxes }, csrf, timeoutMs: bringTimeoutMs, what: mailMoveFailed.bring });
   } catch (error) {
-    // No answer is not a no: some of them may be here.
-    if (error instanceof WordPressApiError && error.status === 0) throw new WordPressApiError(0, mailMoveFailed.bring, "The server's answer did not arrive, so the panel cannot tell which mailboxes were made.", "Look at the list of mailboxes, then bring the ones that are missing.", error.technical, { code: "stopped" });
+    // No answer is not a no: some of them may be here. Nor is one that is not
+    // this server's own, which names a next step: a proxy's, or a crash's.
+    if (error instanceof WordPressApiError && (error.status === 0 || error.status >= 500 && typeof error.problem.next !== "string")) throw new WordPressApiError(0, mailMoveFailed.bring, "The server's answer did not arrive, so the panel cannot tell which mailboxes were made.", "Look at the list of mailboxes, then bring the ones that are missing.", error.technical, { code: "stopped" });
     throw error;
   }
   const move = parseMailMove(value);
@@ -164,6 +168,15 @@ export function mailMoveProblem(error: unknown, what: string): MailMoveProblem {
   if (!(error instanceof WordPressApiError)) return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0, code: "" };
   const code = one(error.problem.code, ["ended", "changed", "stopped"] as const) ? error.problem.code : "";
   return { what, why: error.detail, next: error.status === 401 ? "Sign in again, then open this page again." : error.next, technical: error.technical, status: error.status, code };
+}
+
+// notMade is a refusal while mailboxes were being made, with what it left: done
+// of total are here from the requests before it. After "stopped" some of the
+// refused request's own may be here too, and the server's words say so.
+export function notMade(problem: MailMoveProblem, done: number, total: number): MailMoveProblem {
+  if (problem.code === "stopped") return problem;
+  const left = done === 0 ? "No mailbox was made." : `${done} of ${total} mailboxes ${done === 1 ? "is" : "are"} here, and the others were not made.`;
+  return { ...problem, why: `${problem.why} ${left}` };
 }
 
 // ---- What a person ticks --------------------------------------------------------
@@ -190,9 +203,18 @@ export function choicesOf(look: MailMoveLook, own: Choices): Choices {
   return choices;
 }
 
+// What the page had read when a look was made: its own list and the record.
+export interface Seen { look: MailMoveLook; email: WebsiteEmail; record: MailMove | undefined }
+
+// The look as it is to be shown. It was made after what the page had read by
+// then, so it stands until one of the two is read again.
+export const lookOf = (seen: Seen, email: WebsiteEmail, record: MailMove | undefined): MailMoveLook =>
+  seen.email === email && seen.record === record ? seen.look : lookNow(seen.look, email, record?.mailboxes ?? []);
+
 // The look as things are here now: a mailbox may have been brought, made or
 // deleted since. made is the record of those that were brought, email the
-// page's own read.
+// page's own read. One the mail server did not take the old password of needs
+// a new one, as does one that was given a new one before.
 export function lookNow(look: MailMoveLook, email: Pick<WebsiteEmail, "mailboxes" | "forwarders">, made: readonly MovedMailbox[]): MailMoveLook {
   const brought = new Map(made.map((m) => [m.name, m]));
   const mailboxes = new Set(email.mailboxes.map((m) => m.name)), forwarders = new Set(email.forwarders.map((f) => f.name));
@@ -203,7 +225,10 @@ export function lookNow(look: MailMoveLook, email: Pick<WebsiteEmail, "mailboxes
     if (m?.again) return "unfinished";
     return m || mailboxes.has(box.name) ? "mailbox" : forwarders.has(box.name) ? "forwarder" : "free";
   };
-  return { ...look, mailboxes: look.mailboxes.map((box) => ({ ...box, status: status(box) })) };
+  return { ...look, mailboxes: look.mailboxes.map((box): OldMailbox => {
+    const now = status(box), m = now === "unfinished" ? brought.get(box.name) : undefined;
+    return { ...box, status: now, problem: m?.problem ?? "", password: m && (m.problem === "hash_refused" || m.password === "new") ? "new" : box.password };
+  }) };
 }
 
 export const ticked = (look: MailMoveLook, choices: Choices) => toBring(look).filter((box) => choices[box.name]?.ticked);
@@ -253,12 +278,21 @@ export function madeWords(mailboxes: readonly MovedMailbox[]): string {
   return `${here}: ${old} with ${old === 1 ? "its old password" : "their old passwords"}, ${fresh} with a new one`;
 }
 
+export const unfinishedHeading = (n: number) => n === 1 ? "One mailbox is not finished" : `${n} mailboxes are not finished`;
+
+// What a screen reader says once mailboxes were brought.
+export function broughtWords(mailboxes: readonly MovedMailbox[]): string {
+  const open = mailboxes.filter((m) => m.state !== "ready").length;
+  return [madeWords(mailboxes), open > 0 ? unfinishedHeading(open) : ""].filter(Boolean).map((sentence) => `${sentence}.`).join(" ");
+}
+
 // Why a mailbox that was brought is not ready, and what to do. connected: the
 // card lists the old server's mailboxes below, this one among them.
 export function unfinishedWords(m: MovedMailbox, connected = false): string {
   if (m.state === "making") return "The server is making it, or was stopped while it did. Reload the page in a minute.";
-  const why = m.problem === "hash_refused" ? "The mail server did not take its old password, so nobody can sign in to it." : "Making it was cut off, so it has no password that anyone knows.";
-  return `${why} Set a password for it in the list above, or ${!m.again ? "delete it there and bring it again" : connected ? "bring it again below" : "connect to the old server and bring it again"}.`;
+  const refused = m.problem === "hash_refused";
+  const why = refused ? "The mail server did not take its old password, so nobody can sign in to it." : "It was not finished, and Sifruno cannot tell which password it has.";
+  return `${why} Set a password for it in the list above, or ${!m.again ? "delete it there and bring it again" : connected ? "bring it again below" : "connect to the old server and bring it again"}${refused && m.again ? " with a new one" : ""}.`;
 }
 
 // Why an address of the old server cannot be brought, or "" when it can be or
@@ -276,9 +310,11 @@ export function staysWords(box: OldMailbox): string {
 // can come along, which is said once for all of them.
 export function boxNotes(box: OldMailbox, size_mb: number, unread: boolean): string[] {
   const notes: string[] = [];
-  if (box.status === "unfinished") notes.push("It is here, but making it was cut off before it had its password. Bring it again.");
+  const unfinished = box.status === "unfinished";
+  if (unfinished) notes.push(box.problem === "hash_refused" ? "It is here, but the mail server did not take its old password. Set a new one, then bring it again."
+    : `It is here, but was not finished. ${box.password === "new" ? "Set a new password, then bring" : "Bring"} it again.`);
   if (box.password === "new" && box.suspended) notes.push("Sign-in to it is suspended on the old server, so its old password cannot come along.");
-  else if (box.password === "new" && !unread) notes.push("Its old password is in a form that cannot come along.");
+  else if (box.password === "new" && !unread && !unfinished) notes.push("Its old password is in a form that cannot come along.");
   if (box.used_bytes > size_mb * 1024 * 1024) notes.push("It holds more on the old server than it may hold here.");
   return notes;
 }

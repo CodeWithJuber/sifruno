@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dateLabel } from "@/lib/api";
-import { boxNotes, checkChoices, madeWords, othersWords, staysWords, ticked, toBring, unfinishedWords, unreadableMail } from "@/lib/mail-move";
+import { boxNotes, checkChoices, madeWords, othersWords, staysWords, ticked, toBring, unfinishedHeading, unfinishedWords, unreadableMail } from "@/lib/mail-move";
 import type { Choices, MailMoveLook, MovedMailbox, OldMailbox } from "@/lib/mail-move";
 import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
 import { problemBody } from "@/lib/move-page";
@@ -46,7 +46,7 @@ function Made({ mailboxes, domain, writesMx, connected }: { mailboxes: MovedMail
       </AlertDescription>
     </Alert>}
     {open.length > 0 && <Alert variant="warning" data-testid="mail-move-unfinished">
-      <AlertTitle>{open.length === 1 ? "One mailbox is not finished" : `${open.length} mailboxes are not finished`}</AlertTitle>
+      <AlertTitle>{unfinishedHeading(open.length)}</AlertTitle>
       <AlertDescription className="text-foreground">
         <ul role="list" className="flex flex-col gap-2">{open.map((m) => <li key={m.name} data-name={m.name}><bdi translate="no" className="font-medium wrap-anywhere">{address(m.name, domain)}</bdi>: {unfinishedWords(m, connected)}</li>)}</ul>
       </AlertDescription>
@@ -130,8 +130,10 @@ function Choose({ look, choices, missing, busy, onTick, onTickAll, onSize, onPas
 const Waiting = ({ children }: { children: ReactNode }) =>
   <p role="status" className="flex items-center gap-2 text-sm" data-testid="mail-move-waiting"><progress className="wizard-spinner" aria-hidden="true" />{children}</p>;
 
-export function MailMoveCard({ email, reload, announcer, onAllowance }: { email: WebsiteEmail; reload: () => void; announcer: Announcer; onAllowance?: () => void }) {
-  const move = useMailMove({ email, reload, announcer });
+// onBring: mailboxes are being made from now on, so what the page said last is
+// over.
+export function MailMoveCard({ email, replace, reload, announcer, onAllowance, onBring }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void; announcer: Announcer; onAllowance?: () => void; onBring: () => void }) {
+  const move = useMailMove({ email, replace, reload, announcer, onBring });
   const { record, made, source, look, choices, busy, failure, progress, stage } = move;
   // What the person typed; the old server's name is filled in when it is
   // known, until they change it.

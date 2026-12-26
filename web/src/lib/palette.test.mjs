@@ -170,17 +170,18 @@ test("every website tool opens a tab the website's page has, at a part that exis
   // The parts' ids are the ones the Settings tab gives them.
   assert.equal(tools.phpSettingsSection, /export const phpSettingsAnchor = "([^"]+)";/.exec(read("../websites/PhpSettingsSection.tsx"))?.[1]);
   assert.equal(tools.limitsSection, /export const limitsAnchor = "([^"]+)";/.exec(read("./site-limits.ts"))?.[1]);
+  assert.equal(tools.gitSection, /export const gitAnchor = "([^"]+)";/.exec(read("../websites/SiteGit.tsx"))?.[1]);
   const commands = palette.adminToolCommands([shop], "shop");
   assert.deepEqual(commands, [], "a website's name alone is no tool");
   const all = tools.adminWebsiteTools.flatMap((t) => palette.adminToolCommands([shop], `shop ${t.label}`).filter((c) => c.id === `tool-${shop.account_id}-${t.id}`));
-  assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["Overview", "File manager", "Databases", "Domains and SSL", "Backups", "Cron jobs", "Logs", "PHP version", "PHP settings", "Limits"]);
+  assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["Overview", "File manager", "Databases", "Domains and SSL", "Backups", "Cron jobs", "Logs", "Deploy from Git", "PHP version", "PHP settings", "Limits"]);
   for (const c of all) {
     assert.match(c.to, /^\/websites\/sites\/a{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/, c.label);
     assert.equal(sitePage.tabFromPath(c.to) !== undefined, true, c.label);
     assert.equal(c.href, undefined, `${c.label} stays in the panel`);
   }
   // The admin's tools are the tabs' tools and the Settings tab's parts; the Home's grid keeps its own list.
-  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["overview", "files", "databases", "domains", "backups", "cron", "logs", "php-version", "php-settings", "limits"]);
+  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["overview", "files", "databases", "domains", "backups", "cron", "logs", "git", "php-version", "php-settings", "limits"]);
   assert.ok(!tools.customerTools.some((t) => t.id === "php-settings"), "no new tile on the customer's Home");
 });
 

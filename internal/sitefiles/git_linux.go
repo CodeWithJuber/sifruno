@@ -816,9 +816,9 @@ func (j *gitJob) deploy(s *server, overwrite bool) (*GitStatus, error) {
 			edited = append(edited, name)
 		}
 	}
+	run.Taken, run.TakenNames = len(taken), firstNames(taken)
+	run.Edited, run.EditedNames = len(edited), firstNames(edited)
 	if len(taken)+len(edited) > 0 && !overwrite {
-		run.Taken, run.TakenNames = len(taken), firstNames(taken)
-		run.Edited, run.EditedNames = len(edited), firstNames(edited)
 		return j.answer(saved, run)
 	}
 	need := int64(0)

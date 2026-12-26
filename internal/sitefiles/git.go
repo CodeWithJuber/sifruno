@@ -74,8 +74,9 @@ type GitDeploy struct {
 
 // GitRun says what one deploy did. When Placed is false nothing was changed:
 // Taken files are in the way that did not come from Git, or Edited ones that
-// did and were changed on the website since, and Overwrite was not set.
-// TakenNames and EditedNames are the first MaxGitNames of them.
+// did and were changed on the website since, and Overwrite was not set. When
+// Placed is true they were replaced. TakenNames and EditedNames are the first
+// MaxGitNames of them.
 type GitRun struct {
 	Placed      bool     `json:"placed"`
 	Added       int      `json:"added"`

@@ -56,9 +56,9 @@ type WebsiteGitRun struct {
 	Added       int      `json:"added" doc:"Files that are new since the last deploy."`
 	Changed     int      `json:"changed"`
 	Removed     int      `json:"removed" doc:"Files that left the repository since the last deploy and were removed from the website."`
-	Taken       int      `json:"taken" doc:"Files in the way that did not come from Git."`
+	Taken       int      `json:"taken" doc:"Files in the way that did not come from Git. When placed is true they were replaced."`
 	TakenNames  []string `json:"taken_names" doc:"The first of them, at most 10."`
-	Edited      int      `json:"edited" doc:"Files that came from Git and were changed on the website since."`
+	Edited      int      `json:"edited" doc:"Files that came from Git and were changed on the website since. When placed is true they were replaced."`
 	EditedNames []string `json:"edited_names" doc:"The first of them, at most 10."`
 	Submodules  int      `json:"submodules" doc:"Submodules (other repositories inside this one), which are left out."`
 	LFS         bool     `json:"lfs" doc:"The repository keeps large files in Git LFS, which is not fetched: they arrive as short pointer files."`

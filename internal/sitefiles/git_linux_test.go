@@ -215,7 +215,7 @@ func TestGitDeployStopsBeforeItReplacesTheWebsitesOwnFiles(t *testing.T) {
 		t.Fatal("the website's own file was replaced without asking")
 	}
 	missing(t, filepath.Join(web, "a.txt"))
-	if status = deployGit(t, home, true); !status.Run.Placed || content(t, filepath.Join(web, "index.php")) != "repo" {
+	if status = deployGit(t, home, true); !status.Run.Placed || content(t, filepath.Join(web, "index.php")) != "repo" || status.Run.Taken != 1 || !slices.Equal(status.Run.TakenNames, []string{"index.php"}) {
 		t.Fatalf("a deploy that was told to replace: %+v", status.Run)
 	}
 
@@ -234,7 +234,7 @@ func TestGitDeployStopsBeforeItReplacesTheWebsitesOwnFiles(t *testing.T) {
 	}
 	// Changed to what the repository has now: nothing is lost.
 	r.commit("Third", map[string]string{"index.php": "changed here"})
-	if status = deployGit(t, home, false); !status.Run.Placed || content(t, filepath.Join(web, "a.txt")) != "b" {
+	if status = deployGit(t, home, false); !status.Run.Placed || status.Run.Taken+status.Run.Edited != 0 || content(t, filepath.Join(web, "a.txt")) != "b" {
 		t.Fatalf("the same change on both sides: %+v", status.Run)
 	}
 	// Changed here, and gone from the repository.
@@ -243,7 +243,7 @@ func TestGitDeployStopsBeforeItReplacesTheWebsitesOwnFiles(t *testing.T) {
 	if status = deployGit(t, home, false); status.Run.Placed || status.Run.Edited != 1 {
 		t.Fatalf("a changed file that left the repository: %+v", status.Run)
 	}
-	if status = deployGit(t, home, true); !status.Run.Placed || status.Run.Removed != 1 {
+	if status = deployGit(t, home, true); !status.Run.Placed || status.Run.Removed != 1 || status.Run.Edited != 1 {
 		t.Fatalf("told to replace: %+v", status.Run)
 	}
 	missing(t, filepath.Join(web, "a.txt"))

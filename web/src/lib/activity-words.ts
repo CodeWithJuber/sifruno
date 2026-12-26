@@ -75,6 +75,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "compress-website-files": "Compressed files in a website",
   "copy-website-files": "Copied files in a website",
   "set-website-sftp-keys": "Changed the SFTP keys of a website",
+  "connect-website-git": "Set the Git repository of a website",
+  "deploy-website-git": "Deployed a website from Git",
+  "deploy-website-git:stopped": "Tried to deploy a website from Git; files were in the way, so nothing changed",
+  "disconnect-website-git": "Disconnected a website from Git",
   "set-website-cron": "Changed the cron jobs of a website",
   // Databases
   "create-site-database": "Created a database",

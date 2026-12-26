@@ -56,7 +56,7 @@ export function DiskSection({ site, onChanged, onReload, announcer }: LimitsSect
   return <section className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-disk">
     <div className="flex flex-col gap-1">
       <h3 id={`${ids}-heading`}>Disk space</h3>
-      <p className="text-sm text-muted-foreground">Current limit: {site.quota_mib} MiB. You can increase this limit, but you cannot lower it.</p>
+      <p className="text-sm text-muted-foreground">Current limit: {site.quota_mib} MiB. You can increase this limit here. Only a plan with a smaller disk limit lowers it.</p>
     </div>
     <form onSubmit={save} className="flex flex-col gap-3">
       <Field className="max-w-sm">

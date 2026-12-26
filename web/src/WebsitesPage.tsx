@@ -797,8 +797,10 @@ export function SiteActions(props: SiteActionsProps & { onPlanChanged?: SiteActi
 
     {can.plan && !s.partly && <PlanSection site={site} onChanged={props.onPlanChanged ?? props.onChanged} onReload={onReload} announcer={announcer} />}
 
-    {/* Discard the account's open form and its outcome when only the database remains. */}
-    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}
+    {/* Discard the account's open form and its outcome when only the database remains.
+        New limits can part the website from its plan, or bring it back, and only the
+        server compares them: the website is read again. */}
+    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => { onPatch({ revision, limits }); if (site.plan) onReload(); }} onReload={onReload} announcer={announcer} />}
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">

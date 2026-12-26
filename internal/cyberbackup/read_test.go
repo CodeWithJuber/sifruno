@@ -185,7 +185,7 @@ func backup(t testing.TB, change ...member) []byte {
 
 func read(t testing.TB, data []byte) (*cpmove.Archive, mapSink, error) {
 	sink := mapSink{}
-	a, err := Open(context.Background(), bytes.NewReader(data), cpmove.DefaultLimits(), sink)
+	a, err := Open(context.Background(), bytes.NewReader(data), cpmove.DefaultLimits(), sink, Names{})
 	return a, sink, err
 }
 
@@ -369,17 +369,17 @@ func TestHostile(t *testing.T) {
 func TestLimits(t *testing.T) {
 	limits := cpmove.DefaultLimits()
 	limits.MaxEntries = 5
-	if _, err := Read(context.Background(), bytes.NewReader(backup(t)), limits, mapSink{}); !errors.Is(err, cpmove.ErrLimit) {
+	if _, err := Read(context.Background(), bytes.NewReader(backup(t)), limits, mapSink{}, Names{}); !errors.Is(err, cpmove.ErrLimit) {
 		t.Fatal(err)
 	}
 	limits = cpmove.DefaultLimits()
 	limits.MaxFileBytes = 8
-	if _, err := Read(context.Background(), bytes.NewReader(backup(t)), limits, mapSink{}); !errors.Is(err, cpmove.ErrLimit) {
+	if _, err := Read(context.Background(), bytes.NewReader(backup(t)), limits, mapSink{}, Names{}); !errors.Is(err, cpmove.ErrLimit) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Open(ctx, bytes.NewReader(backup(t)), cpmove.DefaultLimits(), mapSink{}); !errors.Is(err, cpmove.ErrCanceled) {
+	if _, err := Open(ctx, bytes.NewReader(backup(t)), cpmove.DefaultLimits(), mapSink{}, Names{}); !errors.Is(err, cpmove.ErrCanceled) {
 		t.Fatal(err)
 	}
 }
@@ -417,7 +417,7 @@ func TestEveryEntryCounts(t *testing.T) {
 	for range skippedRatio*limits.MaxEntries + 1 {
 		many = append(many, file("vmail/m", ""))
 	}
-	if _, err := Read(context.Background(), bytes.NewReader(targz(t, many...)), limits, mapSink{}); !errors.Is(err, cpmove.ErrLimit) {
+	if _, err := Read(context.Background(), bytes.NewReader(targz(t, many...)), limits, mapSink{}, Names{}); !errors.Is(err, cpmove.ErrLimit) {
 		t.Fatal(err)
 	}
 }
@@ -482,7 +482,7 @@ func FuzzRead(f *testing.F) {
 		// XML is reached.
 		for _, in := range [][]byte{data, backup(t, file("meta.xml", meta))} {
 			sink := mapSink{}
-			a, err := Open(context.Background(), bytes.NewReader(in), limits, sink)
+			a, err := Open(context.Background(), bytes.NewReader(in), limits, sink, Names{})
 			if err != nil {
 				continue
 			}

@@ -81,10 +81,20 @@
 //   - A database user gets all privileges on its database, as the database
 //     pages grant; the backup lists none.
 //
+// CyberPanel does not lower a domain's case, so the folder, the certificate
+// files and the database prefix keep the spelling meta.xml has. The other
+// names made on the create-domain page are child domains whose folder is the
+// website's own public_html [child]; they are carried as aliases.
+//
+// Password protection and access rules are lines of vhost.conf or
+// apache.conf [vhost], which are not carried: a backup that has them for a
+// folder the website serves is refused, so no such website arrives open.
+// CyberPanel's own denials of its sensitive files are not counted.
+//
 // What is not confirmed is refused or named as not carried: a backup
 // without BackupWholeDir 1 (older releases laid it out another way),
 // compressed dumps, DNS records, mail, child domains as websites of their
-// own, and whatever vhost.conf holds. The backup lists no database
+// own, and the other settings of vhost.conf. The backup lists no database
 // privileges (each user gets all of them on its database, which the plan
 // says), no scheduled jobs and no FTP accounts. A dump that mysqldump left
 // half written cannot be told from a whole one; an empty one is refused.

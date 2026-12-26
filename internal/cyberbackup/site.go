@@ -2,6 +2,7 @@ package cyberbackup
 
 import (
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
+	"sifruno/internal/htaccess"
 	"sifruno/internal/sitemodel"
 )
 
@@ -22,22 +24,34 @@ func databasePrefix(domain string) string {
 	return label
 }
 
-// account picks the account name the website keeps here. A database here is
-// named after its account, and a website's settings name its database, so
-// the name the old databases start with comes first: they move unrenamed.
-// The old Linux account is the next best.
-func account(domain, externalApp string, databases []database) (string, error) {
+// account picks the account name the website keeps here, and the name it
+// would have kept when another account here has that one. A database here
+// is named after its account, and a website's settings name its database,
+// so the name the old databases start with comes first: they move
+// unrenamed. The old Linux account is the next best.
+func account(domain, externalApp string, databases []database, names Names) (name, taken string, err error) {
 	prefix := databasePrefix(domain)
 	named := slices.ContainsFunc(databases, func(d database) bool { return strings.HasPrefix(d.name, prefix+"_") })
-	switch {
-	case named && cpsource.UserPattern.MatchString(prefix):
-		return prefix, nil
-	case cpsource.UserPattern.MatchString(externalApp):
-		return externalApp, nil
-	case cpsource.UserPattern.MatchString(prefix):
-		return prefix, nil
+	candidates := []string{externalApp, strings.ToLower(externalApp), strings.ToLower(prefix)}
+	if named {
+		candidates = append([]string{prefix}, candidates...)
 	}
-	return "", &Refusal{"Neither the website's account on the old server nor its domain gives a name this server can use (3 to 32 lowercase letters, digits or _, starting with a letter), so Sifruno does not move this backup."}
+	candidates = slices.DeleteFunc(candidates, func(c string) bool {
+		return !cpsource.UserPattern.MatchString(c) || names.Valid != nil && !names.Valid(c)
+	})
+	if len(candidates) == 0 {
+		return "", "", &Refusal{"Neither the website's account on the old server nor its domain gives a name this server can use (3 to 32 lowercase letters, digits or _, starting with a letter, and not one the system keeps), so Sifruno does not move this backup."}
+	}
+	for _, c := range candidates {
+		if names.Taken == nil || !names.Taken(c) {
+			if c != candidates[0] {
+				taken = candidates[0]
+			}
+			return c, taken, nil
+		}
+	}
+	// Every name is taken: the move says so when it makes the account.
+	return candidates[0], "", nil
 }
 
 func owned(account, name string) bool {
@@ -118,12 +132,18 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	wholeHome, domain, externalApp, selection := v[0], strings.ToLower(v[1]), v[2], v[3]
+	// CyberPanel does not lower a domain's case: its folder, its files and
+	// its databases' prefix keep the spelling, and only the name here is
+	// lower case.
+	wholeHome, written, externalApp, selection := v[0], v[1], v[2], v[3]
+	domain := strings.ToLower(written)
 	switch {
 	case !cpsource.ValidDomain(domain):
 		return nil, &Refusal{"The backup's meta.xml names no domain this server can use (masterDomain). Upload the file as CyberPanel made it."}
 	case wholeHome != "1":
 		return nil, older()
+	case !rd.public && rd.publicLink:
+		return nil, &Refusal{"The website's public_html folder is a link, not a folder, and Sifruno does not move such a website. On the old server, put the files in a real public_html folder, then make the backup again."}
 	case !rd.public:
 		return nil, &Refusal{"The backup holds no public_html folder of " + clip(domain) + ", so no website. Make the backup again on the old server."}
 	}
@@ -131,7 +151,11 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, err := account(domain, externalApp, listed)
+	name, taken, err := account(written, externalApp, listed, rd.names)
+	if err != nil {
+		return nil, err
+	}
+	children, err := childDomains(meta)
 	if err != nil {
 		return nil, err
 	}
@@ -140,10 +164,17 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 		return nil, err
 	}
 	s := &sitemodel.Site{Source: sitemodel.SourceCyberPanel, Account: name, Domain: domain, WWW: !strings.HasPrefix(domain, "www."),
-		Home: "/home/" + domain, DocRoot: "public_html", Aliases: []string{}, Databases: []sitemodel.Database{}, Users: []sitemodel.User{},
+		Home: "/home/" + written, DocRoot: "public_html", Aliases: []string{}, Databases: []sitemodel.Database{}, Users: []sitemodel.User{},
 		Cron: []cpsource.CronLine{}, PHP: sitemodel.PHP{Settings: []sitemodel.Setting{}},
 		Rules: sitemodel.Rules{Redirects: []sitemodel.Redirect{}, Folders: []string{}, Rewrites: []string{}}, NotCarried: []sitemodel.Item{}}
 	a := &cpmove.Archive{Users: []cpsource.DatabaseUser{}, HomeBytes: rd.homeBytes, Links: links}
+
+	if err := rd.protection(s, children); err != nil {
+		return nil, err
+	}
+	if taken != "" {
+		s.Skip("info", "An account named "+taken+" is on this server already, so this website's account is "+name+".", "")
+	}
 
 	// Databases first: their notes are the ones to see.
 	if err := rd.databases(a, s, listed); err != nil {
@@ -153,24 +184,27 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if rd.htaccess != nil {
 		s.HtaccessSettings("public_html/.htaccess", rd.htaccess)
 	}
+	if rd.bigHtaccess {
+		s.Skip("php", "The website's .htaccess is larger than "+strconv.Itoa(htaccess.MaxFileBytes>>20)+" MiB, so its PHP settings were not read. Set the ones the website needs again here.", "public_html/.htaccess")
+	}
 	s.DiskUsedMiB = (rd.homeBytes + 1<<20 - 1) >> 20
 
-	rd.certificates(a, s)
+	rd.certificates(a, s, written)
 
 	rd.php(s, selection)
-	if err := aliases(s, meta); err != nil {
+	if err := aliases(s, meta, children); err != nil {
 		return nil, err
 	}
-	if err := notCarried(s, meta, rd.mail); err != nil {
+	if err := notCarried(s, meta, children, rd.mail); err != nil {
 		return nil, err
 	}
 	s.Skip("cron", "A CyberPanel backup holds no scheduled jobs, so none are carried. If the old website had jobs, add them on the website's Jobs tab.", "")
 	if rd.vhost {
-		s.Skip("rule", "The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, PHP limits) are not read. Set the ones the website needs again here.", "")
+		s.Skip("rule", "The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, PHP limits) are not carried. Password protection or an access rule there stops the move. Set the ones the website needs again here.", "")
 	}
 	rd.leftOut(s)
-	if rd.hardLink {
-		s.Skip("files", "A second name (hard link) for another file was not copied; the file itself was.", "")
+	if rd.hardLinkCount > 0 {
+		s.Skip("files", "Second names (hard links) of other files were not copied ("+strconv.Itoa(rd.hardLinkCount)+"): "+strings.Join(rd.hardLinks, ", ")+". Copy those the website needs from the old server.", "")
 	}
 	if rd.odd {
 		s.Skip("files", "A device, pipe or other special file was not copied.", "")
@@ -184,8 +218,9 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 
 // certificates takes the main domain's certificate and key, and names any
 // other the backup holds.
-func (rd *reader) certificates(a *cpmove.Archive, s *sitemodel.Site) {
-	full, key, leaf := s.Domain+".fullchain.pem", s.Domain+".privkey.pem", s.Domain+".cert.pem"
+// The files are named with the domain as the old server wrote it.
+func (rd *reader) certificates(a *cpmove.Archive, s *sitemodel.Site, written string) {
+	full, key, leaf := written+".fullchain.pem", written+".privkey.pem", written+".cert.pem"
 	switch {
 	case len(rd.pems[full]) > 0:
 		a.Certificate(s, slices.Concat(rd.pems[full], []byte("\n"), rd.pems[key]), full)
@@ -229,7 +264,11 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site, listed []datab
 			if !cpsource.DatabasePattern.MatchString(d.name) {
 				why = "has a name this server cannot use (letters, digits and _, at most 64)"
 			}
-			s.Skip("database", "The database "+clip(d.name)+" "+why+", so neither it nor its users were carried. CyberPanel's one-click installers make such names: if the website uses it (see wp-config.php for WordPress), import its dump, the file of its name ending in .sql, into a new database here and put the new name and password in the website's settings.", "meta.xml")
+			advice := "if the website uses it (see wp-config.php for WordPress), import its dump, the file of its name ending in .sql, into a new database here and put the new name and password in the website's settings."
+			if !dumped || empty {
+				advice = "the backup holds no dump of it either. If the website uses it, make the backup again and check that CyberPanel's main log names no failed dump."
+			}
+			s.Skip("database", "The database "+clip(d.name)+" "+why+", so neither it nor its users were carried. CyberPanel's one-click installers make such names: "+advice, "meta.xml")
 			continue
 		}
 		if !dumped || empty {
@@ -312,16 +351,74 @@ func (rd *reader) php(s *sitemodel.Site, selection string) {
 	s.Skip("php", "The backup does not name a PHP version Sifruno reads, so the copy runs PHP "+s.PHP.Version+". Check its pages, and change the version on the website's page if it needs another.", "meta.xml")
 }
 
+// childDomain is a child domain of meta.xml.
+type childDomain struct{ name, path string }
+
+func childDomains(meta *element) ([]childDomain, error) {
+	list, err := meta.list("ChildDomains", "domain")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]childDomain, 0, len(list))
+	for _, c := range list {
+		v, err := c.values("domain", "path")
+		if err != nil {
+			return nil, err
+		}
+		if v[1] != "" {
+			v[1] = path.Clean(v[1])
+		}
+		out = append(out, childDomain{v[0], v[1]})
+	}
+	return out, nil
+}
+
+// sameRoot says that a child domain serves the website's own folder, as
+// the other names made on CyberPanel's create-domain page do.
+func (c childDomain) sameRoot(s *sitemodel.Site) bool { return c.path == s.Home+"/public_html" }
+
+// protection refuses a backup whose website, or a folder in it, only some
+// may see: nothing here would keep the others out. A child domain's own
+// settings count when its folder is one the website serves.
+func (rd *reader) protection(s *sitemodel.Site, children []childDomain) error {
+	for _, file := range rd.protected {
+		who := s.Domain
+		if name, ok := strings.CutSuffix(file, ".vhost.conf"); ok {
+			who = name
+		} else if name, ok := strings.CutSuffix(file, ".apache.conf"); ok {
+			who = name
+		}
+		if who != s.Domain {
+			i := slices.IndexFunc(children, func(c childDomain) bool { return strings.EqualFold(c.name, who) })
+			if i >= 0 && children[i].path != "" && !strings.HasPrefix(children[i].path+"/", s.Home+"/public_html/") {
+				s.Skip("rule", "The child domain "+clip(who)+" has password protection or an access rule, which is not carried. Its files come along but are not served; protect it before you serve it here.", clip(file))
+				continue
+			}
+		}
+		return &Refusal{"CyberPanel's settings of " + clip(who) + " (" + clip(file) + ") have password protection or an access rule, which Sifruno does not carry, so it would be open to everyone here. Remove it in CyberPanel, make the backup again, and protect the website here before its domain points here."}
+	}
+	return nil
+}
+
 // aliases are the website's other domain names, carried as a cPanel
 // account's parked domains are.
-func aliases(s *sitemodel.Site, meta *element) error {
+func aliases(s *sitemodel.Site, meta *element, children []childDomain) error {
 	list, err := meta.list("Aliases", "alias")
 	if err != nil {
 		return err
 	}
-	seen := map[string]bool{}
+	names := []string{}
 	for _, e := range list {
-		alias := strings.ToLower(strings.TrimSpace(string(e.text)))
+		names = append(names, string(e.text))
+	}
+	for _, c := range children {
+		if c.sameRoot(s) {
+			names = append(names, c.name)
+		}
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		alias := strings.ToLower(strings.TrimSpace(name))
 		switch {
 		case alias == "www."+s.Domain:
 			s.WWW = true
@@ -338,21 +435,20 @@ func aliases(s *sitemodel.Site, meta *element) error {
 
 // notCarried names what the backup holds beyond the main website. Of mail it
 // says only that it is there: meta.xml's list has the mailboxes' hashes.
-func notCarried(s *sitemodel.Site, meta *element, mailFolder bool) error {
-	children, err := meta.list("ChildDomains", "domain")
-	if err != nil {
-		return err
-	}
+func notCarried(s *sitemodel.Site, meta *element, children []childDomain, mailFolder bool) error {
 	for _, c := range children {
-		v, err := c.values("domain", "path")
-		if err != nil {
-			return err
+		switch {
+		case c.sameRoot(s):
+			continue
+		case strings.EqualFold(c.name, "mail."+s.Domain):
+			s.Skip("domain", "CyberPanel made "+clip(c.name)+" for email. It is not set up here, and nothing needs to be done for this website.", "meta.xml")
+			continue
 		}
 		where := "Its folder is outside the website's home, so its files are not in the backup."
-		if rel, ok := strings.CutPrefix(v[1], s.Home+"/"); ok {
+		if rel, ok := strings.CutPrefix(c.path, s.Home+"/"); ok {
 			where = "Its files come along where they lie, in " + clip(rel) + "."
 		}
-		s.Skip("domain", "The child domain "+clip(v[0])+" is not set up as a website. "+where+" Its web server settings and certificate are not carried. Add it as a website of its own.", "meta.xml")
+		s.Skip("domain", "The child domain "+clip(c.name)+" is not set up as a website. "+where+" Its web server settings and certificate are not carried. Add it as a website of its own.", "meta.xml")
 	}
 	emails, err := meta.list("emails", "emailAccount")
 	if err != nil {

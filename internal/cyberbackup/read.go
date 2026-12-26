@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"path"
 	"strings"
 
 	"sifruno/internal/cpmove"
@@ -46,10 +47,17 @@ var homeSkips = map[string]bool{
 	".ssh": true, ".trash": true, "tmp": true, ".bash_history": true, ".lastlogin": true, ".gnupg": true,
 }
 
+// Names says which account names a move may give the website: Valid that
+// the panel takes the name at all, Taken that an account here has it
+// already. Either may be nil.
+type Names struct {
+	Valid, Taken func(string) bool
+}
+
 // Open reads a backup file of any of the three kinds, deciding from what is
 // in it and never from its name: a CyberPanel backup is read here, anything
 // else as dabackup.Open reads it. The model's Source says which it was.
-func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmove.Sink) (*cpmove.Archive, error) {
+func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmove.Sink, names Names) (*cpmove.Archive, error) {
 	cyber, err := Is(ctx, r, limits)
 	if errors.Is(err, cpmove.ErrCanceled) {
 		return nil, err
@@ -59,7 +67,7 @@ func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmov
 		return nil, cpmove.ErrIO
 	}
 	if cyber {
-		return Read(ctx, r, limits, sink)
+		return Read(ctx, r, limits, sink, names)
 	}
 	return dabackup.Open(ctx, r, limits, sink)
 }
@@ -113,15 +121,17 @@ type reader struct {
 	limits cpmove.Limits
 	sink   cpmove.Sink
 	model  *cpmove.Home
+	names  Names
 
 	seen                       map[string]bool
 	entries, skipped, nameCost int
 
 	// meta is meta.xml and pems the certificates and keys at the top, read
 	// once the domain is known.
-	meta     []byte
-	pems     map[string][]byte
-	pemBytes int
+	meta       []byte
+	pems       map[string][]byte
+	smallFiles int
+	smallBytes int
 	// dumps are the databases with a dump, and whether it is empty.
 	dumps     map[string]bool
 	homeMade  bool
@@ -129,7 +139,14 @@ type reader struct {
 	htaccess  []byte
 	homeBytes int64
 
-	mail, vhost, hardLink, odd bool
+	mail, vhost, odd bool
+	// protected are the web server settings files that restrict access.
+	protected []string
+	// hardLinks are some of the second names that were not copied.
+	hardLinks     []string
+	hardLinkCount int
+	publicLink    bool
+	bigHtaccess   bool
 	// What is left out, to be named: the parts of the home (homeSkips),
 	// the other files at the top, and dumps whose names cannot be used.
 	left             map[string]bool
@@ -139,11 +156,11 @@ type reader struct {
 // Read reads one CyberPanel website backup, with cpmove.Read's guards and
 // bounds: the home goes to the sink as "home/...", with the website in
 // "home/public_html", and the dumps as "mysql/NAME.sql".
-func Read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Sink) (*cpmove.Archive, error) {
+func Read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Sink, names Names) (*cpmove.Archive, error) {
 	if ctx == nil || r == nil || sink == nil || limits.MaxEntries <= 0 {
 		return nil, cpmove.ErrInvalid
 	}
-	rd := &reader{ctx: ctx, limits: limits, sink: sink, model: cpmove.NewHome(2*limits.MaxEntries, maxHomeCost),
+	rd := &reader{ctx: ctx, limits: limits, sink: sink, names: names, model: cpmove.NewHome(2*limits.MaxEntries, maxHomeCost),
 		seen: map[string]bool{}, pems: map[string][]byte{}, dumps: map[string]bool{}, left: map[string]bool{}}
 	if err := cpmove.Members(ctx, r, limits, rd.entry); err != nil {
 		return nil, err
@@ -230,7 +247,7 @@ func (rd *reader) topEntry(name string, h *tar.Header, body io.Reader) error {
 	case name == "public_html.tar.gz":
 		return older()
 	case strings.HasSuffix(name, ".sql.gz"):
-		return &Refusal{"The backup holds a compressed database dump (" + clip(name) + "), a form Sifruno does not read. On the old server, set use_compression to false under database_backup in /etc/cyberpanel/backup_config.json, then make the backup again."}
+		return &Refusal{"The backup holds a compressed database dump (" + clip(name) + "), a form Sifruno does not read. On the old server, set use_compression to false under database_backup in /usr/local/CyberCP/plogical/backup_config.json (in /etc/cyberpanel/backup_config.json if that file is missing), then make the backup again."}
 	case strings.HasSuffix(name, ".sql"):
 		db := strings.TrimSuffix(name, ".sql")
 		if !cpsource.DatabasePattern.MatchString(db) {
@@ -242,18 +259,32 @@ func (rd *reader) topEntry(name string, h *tar.Header, body io.Reader) error {
 		}
 		rd.dumps[db] = h.Size == 0
 		return cpmove.Hand(rd.ctx, rd.sink, "mysql/"+db+".sql", 0600, h.Size, body)
-	case name == "vhost.conf" || name == "apache.conf":
-		rd.vhost = true
 	case strings.HasSuffix(name, ".pem"):
-		if len(rd.pems) >= maxMetadataFiles || rd.pemBytes+int(min(h.Size, maxMetadataTotal+1)) > maxMetadataTotal {
-			return cpmove.ErrLimit
-		}
-		data, err := readAll(h.Size, maxMetadataFile, body)
-		rd.pemBytes += len(data)
+		data, err := rd.small(h.Size, body)
 		rd.pems[name] = data
+		return err
+	case strings.HasSuffix(name, "vhost.conf") || strings.HasSuffix(name, "apache.conf"):
+		if name == "vhost.conf" || name == "apache.conf" {
+			rd.vhost = true
+		}
+		data, err := rd.small(h.Size, body)
+		if err == nil && restricts(data) {
+			rd.protected = append(rd.protected, name)
+		}
 		return err
 	}
 	return nil
+}
+
+// small reads a certificate or a settings file, within what is held of
+// them in all.
+func (rd *reader) small(size int64, body io.Reader) ([]byte, error) {
+	if rd.smallFiles++; rd.smallFiles > maxMetadataFiles || int64(rd.smallBytes)+min(size, maxMetadataTotal+1) > maxMetadataTotal {
+		return nil, cpmove.ErrLimit
+	}
+	data, err := readAll(size, maxMetadataFile, body)
+	rd.smallBytes += len(data)
+	return data, err
 }
 
 // readAll reads one small member whole.
@@ -300,6 +331,9 @@ func (rd *reader) homeEntry(rel string, h *tar.Header, body io.Reader) error {
 	if first == "public_html" && (below || h.Typeflag == tar.TypeDir) {
 		rd.public = true
 	}
+	if rel == "public_html" && h.Typeflag == tar.TypeSymlink {
+		rd.publicLink = true
+	}
 	if err := rd.dir("", 0); err != nil {
 		return err
 	}
@@ -317,7 +351,9 @@ func (rd *reader) homeEntry(rel string, h *tar.Header, body io.Reader) error {
 			return err
 		}
 		rd.homeBytes += h.Size
-		if rel == "public_html/.htaccess" && h.Size <= htaccess.MaxFileBytes {
+		if rel == "public_html/.htaccess" && h.Size > htaccess.MaxFileBytes {
+			rd.bigHtaccess = true
+		} else if rel == "public_html/.htaccess" {
 			data, err := io.ReadAll(io.LimitReader(body, h.Size))
 			if err != nil {
 				return cpmove.Sanitize(err)
@@ -338,7 +374,12 @@ func (rd *reader) homeEntry(rel string, h *tar.Header, body io.Reader) error {
 		}
 		return nil
 	case tar.TypeLink:
-		rd.hardLink = true
+		if path.Base(rel) == ".htaccess" {
+			return &Refusal{"The backup holds " + clip(rel) + " as a second name (hard link) of another file, which Sifruno does not copy, so its rules would be lost. On the old server, replace it with a copy of the file, then make the backup again."}
+		}
+		if rd.hardLinkCount++; len(rd.hardLinks) < 5 {
+			rd.hardLinks = append(rd.hardLinks, clip(rel))
+		}
 		return nil
 	default:
 		rd.odd = true

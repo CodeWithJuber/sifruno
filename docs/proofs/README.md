@@ -960,4 +960,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh update-release` on a new AlmaLinux 9
 
 Not run: an update from a release older than 0.4.0, and one on a server with DNS or email on it.
 
+## phpMyAdmin for customers, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh phpmyadmin` on the same VM. A customer set up their login and opened phpMyAdmin for their website: it listed their database and no other. When the admin turned that login off, their open phpMyAdmin asked for a new sign-in, the link they had not used yet was refused, and the server dropped their two temporary database users within 15 seconds while those of the admin stayed. The admin's side ran again too: [phpMyAdmin at its own address](phpmyadmin-vm/1440-phpmyadmin-signed-in.webp) with one website's database, a link that works once, no way from there to the panel's API, and a temporary user that ends by itself. 100 checks passed, none failed: [transcript](phpmyadmin-vm/transcript.txt).
+
+Not run: a change made in phpMyAdmin by a customer, and the hour a sign-in lasts (this build ended them after 2 minutes).
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

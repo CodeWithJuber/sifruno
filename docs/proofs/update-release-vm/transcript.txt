@@ -47,7 +47,7 @@ PASS  the update ends well
   installed: Sifruno v0.5.0
 PASS  the installed release is the new one
 PASS  both services run and the panel answers
-  a visitor's answers meanwhile: 184 x HTTP 200  
+  a visitor's answers meanwhile: 184 x HTTP 200
 PASS  the websites answered a visitor during the update
 PASS  and never with an error of the server
 

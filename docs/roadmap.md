@@ -48,7 +48,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | WHMCS module: change package, client sign-in, usage | Built |
 | A customer restores its own website, a file or a folder | Built |
 | A customer changes PHP settings, as far as the admin allows | Built |
-| One-click phpMyAdmin | Done for an admin: [run](proofs/real-server-2026-11-25/phpmyadmin.txt). Built for customers |
+| One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
 | WordPress "Check for updates" and "Update all" | Built |
 | Webmail | Waiting for a decision |
 

@@ -47,6 +47,7 @@ const (
 	websiteLoginProfile    = "The name or email is not one the panel keeps: a name of at most 100 characters on one line, and an email of the form name@example.com. Correct it on the client's profile, then try again."
 	websiteLoginTaken      = "An admin or a customer login made under Customers already uses this username, so the panel did not give it this website. Rename that login, or give the website to it under Customers."
 	websiteLoginOtherToken = "This customer login was made by another API token, so this token cannot give it more websites. Give the website to it under Customers, or use the token that made it."
+	websiteLoginReseller   = "This customer login belongs to a reseller, who decides which websites it has, so the panel did not give it this one. Give the website to the reseller's own login, or use another username."
 	websiteLoginOtherLogin = "A customer login made under Customers or by another API token already has this website, so the panel did not give it to a second one. Take the website off that login under Customers, then try again."
 	websiteLoginFull       = "This customer login already has 64 websites, the most one login keeps. Give the website to another login under Customers."
 	websiteLoginLimit      = "This panel already has 500 customer logins, the most it keeps. Remove one that is no longer used under Customers, then try again."
@@ -55,7 +56,7 @@ const (
 func registerWebsiteLogin(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "ensure-website-customer-login", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/customer-login",
 		Summary:      "Make sure a customer login has this website",
-		Description:  "Makes the login, waiting for setup, if it does not exist; adds the website if the same API token made the login; changes nothing when the login already has it. The website leaves any other login the same token made, as when the billing system gives the service to another client. Never answers a setup link: the website's sign-in link gives one to the client. API tokens only. 409 when the username is an admin's or a login made under Customers, another token made the login, or a login made under Customers or by another token has the website.",
+		Description:  "Makes the login, waiting for setup, if it does not exist; adds the website if the same API token made the login; changes nothing when the login already has it. The website leaves any other login the same token made, as when the billing system gives the service to another client. Never answers a setup link: the website's sign-in link gives one to the client. API tokens only. 409 when the username is an admin's or a login made under Customers, another token made the login, the login belongs to a reseller, or a login made under Customers or by another token has the website.",
 		MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 	}, func(ctx context.Context, in *websiteLoginInput) (*websiteLoginOutput, error) {
 		p, _ := requestPrincipal(ctx)
@@ -92,6 +93,7 @@ func websiteLoginError(err error) error {
 		{operator.ErrLoginProfileInvalid, 422, websiteLoginProfile},
 		{operator.ErrLoginUsernameTaken, 409, websiteLoginTaken},
 		{operator.ErrLoginOtherToken, 409, websiteLoginOtherToken},
+		{operator.ErrLoginUnderReseller, 409, websiteLoginReseller},
 		{operator.ErrWebsiteOtherLogin, 409, websiteLoginOtherLogin},
 		{operator.ErrLoginFull, 409, websiteLoginFull},
 		{operator.ErrCustomerLimit, 409, websiteLoginLimit},

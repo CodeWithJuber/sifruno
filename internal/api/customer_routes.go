@@ -105,6 +105,18 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/people/{username}/add":        customerOpen,
 	"POST /api/v1/session/people/{username}/setup-link": customerOpen,
 	"POST /api/v1/session/people/{username}/remove":     customerOpen,
+	// A reseller's own customers. The operator admits the login of a customer
+	// an admin made a reseller, to the customers it added and its own
+	// websites only: not a person it added, not any other customer, and an
+	// admin viewing as the reseller to the list alone
+	// (internal/operator/customer_resellers.go).
+	"GET /api/v1/session/my-customers":                        customerOpen,
+	"POST /api/v1/session/my-customers":                       customerOpen,
+	"POST /api/v1/session/my-customers/{username}/websites":   customerOpen,
+	"POST /api/v1/session/my-customers/{username}/profile":    customerOpen,
+	"POST /api/v1/session/my-customers/{username}/state":      customerOpen,
+	"POST /api/v1/session/my-customers/{username}/setup-link": customerOpen,
+	"POST /api/v1/session/my-customers/{username}/delete":     customerOpen,
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither
 	// reads nor changes them.
@@ -121,6 +133,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/customers/{username}/setup-link": adminOnly,
 	"POST /api/v1/session/customers/{username}/delete":     adminOnly,
 	"POST /api/v1/session/customers/{username}/people":     adminOnly,
+	"POST /api/v1/session/customers/{username}/reseller":   adminOnly,
 	"POST /api/v1/session/view-as":                         adminOnly,
 	"POST /api/v1/session/admins/{username}/reset":         adminOnly,
 	"GET /api/v1/session/admins":                           adminOnly,

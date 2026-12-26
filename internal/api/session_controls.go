@@ -15,7 +15,7 @@ func allowedSessionMutation(r *http.Request) bool {
 	switch r.URL.Path {
 	case "/api/v1/session/login", "/api/v1/session/logout", "/api/v1/session/revoke-others",
 		"/api/v1/session/setup/totp", "/api/v1/session/setup/admin", "/api/v1/session/tokens",
-		"/api/v1/session/customers", "/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish",
+		"/api/v1/session/customers", "/api/v1/session/my-customers", "/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish",
 		"/api/v1/session/sign-in-link/finish",
 		"/api/v1/session/view-as", "/api/v1/session/view-as/end",
 		"/api/v1/session/password", "/api/v1/session/authenticator/begin", "/api/v1/session/authenticator/finish",
@@ -37,7 +37,11 @@ func allowedSessionMutation(r *http.Request) bool {
 	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/session/customers/"); ok {
 		parts := strings.Split(rest, "/")
-		return len(parts) == 2 && parts[0] != "" && slices.Contains([]string{"websites", "profile", "state", "setup-link", "delete", "people"}, parts[1])
+		return len(parts) == 2 && parts[0] != "" && slices.Contains([]string{"websites", "profile", "state", "setup-link", "delete", "people", "reseller"}, parts[1])
+	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/session/my-customers/"); ok {
+		parts := strings.Split(rest, "/")
+		return len(parts) == 2 && parts[0] != "" && slices.Contains([]string{"websites", "profile", "state", "setup-link", "delete"}, parts[1])
 	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/session/people/"); ok {
 		parts := strings.Split(rest, "/")

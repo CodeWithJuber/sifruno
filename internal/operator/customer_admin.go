@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -13,9 +14,14 @@ import (
 // An admin's routes for customer logins, under /api/v1/session/customers:
 // list, create (with a setup link), add a person, change websites, change the name and
 // email, turn off and on, make a new setup link (which also resets the
-// password and authenticator), and remove. Each needs an admin's own session
-// (managementAuthorization), not a token, a customer, or an admin viewing as
-// a customer.
+// password and authenticator), make it a reseller, and remove. Each needs an
+// admin's own session (managementAuthorization), not a token, a customer, or
+// an admin viewing as a customer.
+//
+// A reseller has most of them for its own customers, under
+// /api/v1/session/my-customers (customer_resellers.go). The handlers are the
+// same ones: a gate admits the request and says who asks (customerAsker), and
+// customerTargetLocked finds a login only when it is one of the asker's.
 
 // customerBodyBytes bounds a request that lists websites or carries a name
 // and an email: 64 IDs of 32 characters, quoted, with a 100-character name
@@ -57,6 +63,10 @@ type CustomerLogin struct {
 	// of the customer it belongs to.
 	People []CustomerPerson `json:"people"`
 	Of     string           `json:"of"`
+	// Reseller is set when the login may have customers of its own, and
+	// Under when it is such a customer: the username of its reseller.
+	Reseller *ResellerGrant `json:"reseller"`
+	Under    string         `json:"under"`
 }
 
 type CustomerLoginList struct {
@@ -73,8 +83,13 @@ type CustomerSetupLink struct {
 
 func (f *customerFile) public(c customerRecord, now time.Time) CustomerLogin {
 	p := c.person(now)
-	return CustomerLogin{Username: c.Username, Name: c.Name, Email: c.Email, Websites: slices.Clone(c.Websites), Disabled: c.Disabled,
-		Setup: p.Setup, SetupExpiresAt: p.SetupExpiresAt, CreatedAt: c.CreatedAt, People: f.people(c.Username, now), Of: c.Of}
+	out := CustomerLogin{Username: c.Username, Name: c.Name, Email: c.Email, Websites: slices.Clone(c.Websites), Disabled: c.Disabled,
+		Setup: p.Setup, SetupExpiresAt: p.SetupExpiresAt, CreatedAt: c.CreatedAt, People: f.people(c.Username, now), Of: c.Of, Under: c.Under}
+	if c.Reseller != nil {
+		grant := *c.Reseller
+		out.Reseller = &grant
+	}
+	return out
 }
 
 // newSetupLink makes a link's secret and the half the server keeps.
@@ -149,12 +164,17 @@ func checkProfile(w http.ResponseWriter, name, email string) (string, string, bo
 }
 
 // customerTarget is the customer a route's {username} names. Called with
-// adminMu held; an unknown or malformed name answers 404.
-func (m *Manager) customerTargetLocked(w http.ResponseWriter, r *http.Request) (customerFile, int, bool) {
+// adminMu held; an unknown or malformed name answers 404, and so does one that
+// is not the asker's, in the same words: a reseller does not learn which other
+// logins there are.
+func (m *Manager) customerTargetLocked(w http.ResponseWriter, r *http.Request, who customerAsker) (customerFile, int, bool) {
 	username := r.PathValue("username")
-	next := m.customers.Load().clone()
+	next, ok := m.customersLocked(w, who)
+	if !ok {
+		return customerFile{}, -1, false
+	}
 	i, found := next.find(username)
-	if !validUsername(username) || !found {
+	if !validUsername(username) || !found || !who.has(next.Customers[i]) {
 		WriteError(w, 404, "customer_not_found", "That customer is not on the list. It may have been removed. Reload the page.")
 		return customerFile{}, -1, false
 	}
@@ -187,15 +207,12 @@ func (m *Manager) dropPendingLocked(username string) {
 	}
 }
 
-func (m *Manager) listCustomers(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := m.managementAuthorization(w, r, false); !ok {
-		return
-	}
+func (m *Manager) listCustomers(w http.ResponseWriter, _ *http.Request, who customerAsker) {
 	now := m.now()
 	customers := m.customers.Load()
-	out := CustomerLoginList{Items: make([]CustomerLogin, 0, len(customers.Customers)), Capacity: maxCustomers}
+	out := CustomerLoginList{Items: []CustomerLogin{}, Capacity: who.capacity}
 	for _, c := range customers.Customers {
-		if c.Of == "" {
+		if c.Of == "" && who.has(c) {
 			out.Items = append(out.Items, customers.public(c, now))
 		}
 	}
@@ -203,11 +220,28 @@ func (m *Manager) listCustomers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
-	if !ok {
-		return
+// roomForLocked answers the request and returns false when who asks cannot add
+// a login with this username. A taken one is not said to be whose. Called with
+// adminMu held.
+func (m *Manager) roomForLocked(w http.ResponseWriter, next *customerFile, who customerAsker, username string) bool {
+	_, isAdmin := m.admins.find(username)
+	_, isCustomer := next.find(username)
+	switch {
+	case !who.admin && next.resellerFull(who.reseller):
+		WriteError(w, 409, "reseller_limit", "You have as many customers as your login may have, so nobody was added. Ask your host for more, or remove a customer who no longer needs to sign in.")
+	case isAdmin || isCustomer:
+		WriteError(w, 409, "username_taken", "Someone already signs in with this username. Choose another one.")
+	case len(next.Customers) >= maxCustomers && who.admin:
+		WriteError(w, 409, "customer_limit", "This panel already has 500 customer logins, the most it keeps. Remove one that is no longer used, then try again.")
+	case len(next.Customers) >= maxCustomers:
+		WriteError(w, 409, "customer_limit", "This server already has the most customer logins it keeps, so nobody was added. Ask your host to make room, then try again.")
+	default:
+		return true
 	}
+	return false
+}
+
+func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request, who customerAsker) {
 	// Name and Email are optional: left out, or empty, they are not set.
 	var input struct {
 		Username string   `json:"username"`
@@ -230,10 +264,6 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if len(missing) > 0 {
-		WriteError(w, 422, "unknown_website", unknownWebsite)
-		return
-	}
 	token, link, err := m.newSetupLink()
 	if err != nil {
 		WriteError(w, 503, "operator_unavailable", "The login could not be made right now. Nothing changed. Try again.")
@@ -241,20 +271,23 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
-	next := m.customers.Load().clone()
-	_, isAdmin := m.admins.find(input.Username)
-	_, isCustomer := next.find(input.Username)
-	switch {
-	case isAdmin || isCustomer:
-		WriteError(w, 409, "username_taken", "Someone already signs in with this username. Choose another one.")
-		return
-	case len(next.Customers) >= maxCustomers:
-		WriteError(w, 409, "customer_limit", "This panel already has 500 customer logins, the most it keeps. Remove one that is no longer used, then try again.")
+	next, ok := m.customersLocked(w, who)
+	if !ok {
 		return
 	}
-	record := customerRecord{Username: input.Username, Name: name, Email: email, Websites: websites, Setup: &link, CreatedAt: m.now().UTC().Truncate(time.Second)}
+	if !m.roomForLocked(w, &next, who, input.Username) {
+		return
+	}
+	record := customerRecord{Username: input.Username, Name: name, Email: email, Websites: websites, Setup: &link, CreatedAt: m.now().UTC().Truncate(time.Second), Under: who.reseller}
+	if !keepsWithReseller(w, &next, who, record) {
+		return
+	}
+	if len(missing) > 0 {
+		WriteError(w, 422, "unknown_website", unknownWebsite)
+		return
+	}
 	next.Customers = append(next.Customers, record)
-	if !m.commitCustomersLocked(w, id, a, next) {
+	if !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
 	writeJSON(w, CustomerSetupLink{CustomerLogin: next.public(record, m.now()), SetupLink: m.setupLinkURL(token)})
@@ -264,12 +297,10 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 // that is not on this server any more is dropped, not refused: a login from
 // the copy of a lost server still has that server's websites, no page shows
 // them, and the panel sends a login's whole list with every change. It gave
-// nothing, since hosting account IDs are never reused.
-func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
-	if !ok {
-		return
-	}
+// nothing, since hosting account IDs are never reused. A customer under a
+// reseller gets only what its reseller has, and a reseller keeps what its
+// customers have.
+func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request, who customerAsker) {
 	var input struct {
 		Websites []string `json:"websites"`
 	}
@@ -282,7 +313,7 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
-	next, i, ok := m.customerTargetLocked(w, r)
+	next, i, ok := m.customerTargetLocked(w, r, who)
 	if !ok {
 		return
 	}
@@ -290,28 +321,42 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 409, "customers_person", "This person reaches the websites of the customer they belong to. Change that customer's websites instead.")
 		return
 	}
-	for _, gone := range missing {
-		if !slices.Contains(next.Customers[i].Websites, gone) {
-			WriteError(w, 422, "unknown_website", unknownWebsite)
-			return
-		}
+	c := &next.Customers[i]
+	before := c.Websites
+	c.Websites = websites
+	if !keepsWithReseller(w, &next, who, *c) {
+		return
 	}
-	websites = slices.DeleteFunc(websites, func(id string) bool { return slices.Contains(missing, id) })
-	if len(websites) == 0 {
+	isGone := func(id string) bool { return slices.Contains(missing, id) }
+	if slices.ContainsFunc(missing, func(id string) bool { return !slices.Contains(before, id) }) {
+		WriteError(w, 422, "unknown_website", unknownWebsite)
+		return
+	}
+	c.Websites = slices.DeleteFunc(websites, isGone)
+	if len(c.Websites) == 0 {
 		WriteError(w, 422, "invalid_websites", noWebsiteChosen)
 		return
 	}
-	lost := slices.ContainsFunc(next.Customers[i].Websites, func(id string) bool { return !slices.Contains(websites, id) })
-	next.Customers[i].Websites = websites
-	if !m.commitCustomersLocked(w, id, a, next) {
+	var lost []string
+	if slices.ContainsFunc(before, func(id string) bool { return !slices.Contains(c.Websites, id) }) {
+		lost = next.with(c.Username)
+	}
+	// What is gone from the server leaves a reseller's customers with it, or
+	// the admin would be told to take away a website no page shows.
+	for _, username := range next.customersUnder(c.Username) {
+		j, _ := next.find(username)
+		if under := &next.Customers[j]; slices.ContainsFunc(under.Websites, isGone) {
+			under.Websites = slices.DeleteFunc(under.Websites, isGone)
+			lost = append(lost, next.with(username)...)
+		}
+	}
+	if !customersKeepWebsites(w, &next, c.Username) || !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
-	if lost {
-		// Its sessions meet the new list at the next request; phpMyAdmin
-		// asks the panel nothing.
-		for _, username := range next.with(next.Customers[i].Username) {
-			m.endOutside(customerLogin(username))
-		}
+	// Their sessions meet the new list at the next request; phpMyAdmin asks
+	// the panel nothing.
+	for _, username := range lost {
+		m.endOutside(customerLogin(username))
 	}
 	writeJSON(w, next.public(next.Customers[i], m.now()))
 }
@@ -320,11 +365,7 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 // name and contact email. Both are sent, and the pair replaces the old one;
 // an empty value clears it. The login, its websites and its sessions are
 // not touched.
-func (m *Manager) setCustomerProfile(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
-	if !ok {
-		return
-	}
+func (m *Manager) setCustomerProfile(w http.ResponseWriter, r *http.Request, who customerAsker) {
 	var input struct {
 		Name  *string `json:"name"`
 		Email *string `json:"email"`
@@ -342,12 +383,12 @@ func (m *Manager) setCustomerProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
-	next, i, ok := m.customerTargetLocked(w, r)
+	next, i, ok := m.customerTargetLocked(w, r, who)
 	if !ok {
 		return
 	}
 	next.Customers[i].Name, next.Customers[i].Email = name, email
-	if !m.commitCustomersLocked(w, id, a, next) {
+	if !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
 	writeJSON(w, next.public(next.Customers[i], m.now()))
@@ -355,12 +396,9 @@ func (m *Manager) setCustomerProfile(w http.ResponseWriter, r *http.Request) {
 
 // setCustomerState turns a login off or on. Turning it off ends the
 // customer's sessions at once, and its people's, who cannot sign in while it
-// is off; an admin can still view the panel as it.
-func (m *Manager) setCustomerState(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
-	if !ok {
-		return
-	}
+// is off; an admin can still view the panel as it. A reseller's customers are
+// not turned off with it.
+func (m *Manager) setCustomerState(w http.ResponseWriter, r *http.Request, who customerAsker) {
 	var input struct {
 		Disabled *bool `json:"disabled"`
 	}
@@ -373,12 +411,12 @@ func (m *Manager) setCustomerState(w http.ResponseWriter, r *http.Request) {
 	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
-	next, i, ok := m.customerTargetLocked(w, r)
+	next, i, ok := m.customerTargetLocked(w, r, who)
 	if !ok {
 		return
 	}
 	next.Customers[i].Disabled = *input.Disabled
-	if !m.commitCustomersLocked(w, id, a, next) {
+	if !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
 	if *input.Disabled {
@@ -391,11 +429,7 @@ func (m *Manager) setCustomerState(w http.ResponseWriter, r *http.Request) {
 // passkeys are cleared, the customer's sessions end, and a new link replaces
 // any old one. The people the customer added keep their logins.
 // It is how a customer who lost the authenticator app gets back in.
-func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
-	if !ok {
-		return
-	}
+func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request, who customerAsker) {
 	var input struct{}
 	if !decodeJSON(w, r, &input, false) {
 		return
@@ -407,7 +441,7 @@ func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request) {
 	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
-	next, i, ok := m.customerTargetLocked(w, r)
+	next, i, ok := m.customerTargetLocked(w, r, who)
 	if !ok {
 		return
 	}
@@ -417,7 +451,7 @@ func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request) {
 	// the login goes too: from now on the admin's link sets it up, never a
 	// sign-in link the token asks for (setupForSignIn).
 	c.Password, c.TOTP, c.Setup, c.loginPasskeys, c.Token = nil, nil, &link, loginPasskeys{}, ""
-	if !m.commitCustomersLocked(w, id, a, next) {
+	if !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
 	m.endLoginsLocked([]string{c.Username}, false)
@@ -426,26 +460,27 @@ func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request) {
 
 // deleteCustomer removes a login, and with a customer's own login those of the
 // people it added. Their sessions end, and admins viewing the panel as the
-// customer go back to their own view. Its websites stay.
-func (m *Manager) deleteCustomer(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
-	if !ok {
-		return
-	}
+// customer go back to their own view. Its websites stay. A reseller stays
+// while it has customers: nobody but an admin could change their logins then.
+func (m *Manager) deleteCustomer(w http.ResponseWriter, r *http.Request, who customerAsker) {
 	var input struct{}
 	if !decodeJSON(w, r, &input, false) {
 		return
 	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
-	next, i, ok := m.customerTargetLocked(w, r)
+	next, i, ok := m.customerTargetLocked(w, r, who)
 	if !ok {
+		return
+	}
+	if n := len(next.customersUnder(next.Customers[i].Username)); n > 0 {
+		WriteError(w, 409, "reseller_has_customers", fmt.Sprintf("%s is a reseller and still has %s, so nothing was removed. Remove those logins first, then this one.", next.Customers[i].Username, countCustomers(n)))
 		return
 	}
 	removed := next.public(next.Customers[i], m.now())
 	gone := next.with(removed.Username)
 	next.Customers = slices.DeleteFunc(next.Customers, func(c customerRecord) bool { return slices.Contains(gone, c.Username) })
-	if !m.commitCustomersLocked(w, id, a, next) {
+	if !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
 	m.endLoginsLocked(gone, true)

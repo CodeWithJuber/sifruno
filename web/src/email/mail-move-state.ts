@@ -177,7 +177,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const copying = useMailCopy({
     email, record: email.hosted ? record.data : undefined, order, replaceRecord, refresh: (known) => refresh(known, true), announcer, mounted,
     connection: usable ? copyOver(source?.id, { looked: look !== undefined, signedOut }) : undefined,
-    first: lookFirst(source?.via, { looked: look !== undefined, signedOut, files: record.data?.source_host === "" }),
+    first: lookFirst(source?.via, { looked: look !== undefined, signedOut }),
     held: busy !== undefined,
     ended: () => { leave(); setAsked(true); },
   });

@@ -32,8 +32,8 @@ export interface MigrationSource {
   expires_at: string;
 }
 // What a backup file had for the website's domain. newest: the date of the
-// newest message in it, "" when it has none. left_out: how many links and
-// special files among its mail were not taken.
+// newest message in it, "" when it has none. left_out: how many entries among
+// its mail were not taken (leftOutWords in mail-move.ts).
 export interface MailFile { user: string; newest: string; left_out: number }
 // WHM's certificate as the server read it, for the admin to confirm when
 // this server does not trust it.

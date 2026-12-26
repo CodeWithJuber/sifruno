@@ -382,7 +382,7 @@ test("what happens to mail in Trash and Junk is said before a copy and after it"
 });
 
 test("the card hands on what to press before a mailbox that was not found is copied again", () => {
-  assert.match(read("../email/mail-move-state.ts"), /\n {4}first: lookFirst\(source\?\.via, \{ looked: look !== undefined, signedOut, files: record\.data\?\.source_host === "" \}\),/);
+  assert.match(read("../email/mail-move-state.ts"), /\n {4}first: lookFirst\(source\?\.via, \{ looked: look !== undefined, signedOut \}\),/);
   const state = read("../email/mail-copy-state.ts");
   assert.match(state, /copyNews\(was, record, latest\.current\.first\)/);
   assert.match(state, /\n {4}on, busy, failure, stale, connection, first, held,/);

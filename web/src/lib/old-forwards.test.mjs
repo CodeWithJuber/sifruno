@@ -429,6 +429,7 @@ test("the step about the MX record and the Finish dialog say it, the dialog with
   const [drawn] = part.match(/function NotHereText[\s\S]*?\n}\n/);
   for (const piece of ["first", "lead", "rest"]) assert.match(drawn, new RegExp(`<p className="text-foreground">\\{${piece}\\}</p>`));
   assert.match(drawn, /<ul [^>]*>\{list\.map\(/);
+  assert.doesNotMatch(drawn, /join\(/, "each fact is a paragraph of its own");
   assert.match(part, /<FinishDialog [^>]* look=\{look\}/);
 });
 

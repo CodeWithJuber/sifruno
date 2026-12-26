@@ -41,15 +41,16 @@ function Step({ n, title, done = false, testId, children }: { n: number; title: 
 
 const Next = ({ children }: { children: ReactNode }) => <p className="text-foreground wrap-anywhere"><span className="font-medium">Next step:</span> {children}</p>;
 
-// What changes for whom, as sentences or, when it is much, as a list. A
-// paragraph names its colour: the dialog and the step make theirs grey.
+// What changes for whom, as a paragraph for each fact or, when it is much, with
+// a list. A paragraph names its colour: the dialog and the step make theirs grey.
 function NotHereText({ of: { first, lead, list, rest }, testId }: { of: NotHere; testId: string }) {
   if (!first && !lead && !rest) return null;
-  if (list.length === 0) return <p className="text-foreground wrap-anywhere" data-testid={testId}>{[first, rest].filter(Boolean).join(" ")}</p>;
-  return <div className="flex flex-col gap-1 text-foreground wrap-anywhere" data-testid={testId}>
+  return <div className={`flex flex-col text-foreground wrap-anywhere ${list.length === 0 ? "gap-2" : "gap-1"}`} data-testid={testId}>
     {first && <p className="text-foreground">{first}</p>}
-    <p className="text-foreground">{lead}</p>
-    <ul className="flex list-disc flex-col gap-1 ps-5">{list.map((line) => <li key={line}>{line}</li>)}</ul>
+    {list.length > 0 && <>
+      <p className="text-foreground">{lead}</p>
+      <ul className="flex list-disc flex-col gap-1 ps-5">{list.map((line) => <li key={line}>{line}</li>)}</ul>
+    </>}
     {rest && <p className="text-foreground">{rest}</p>}
   </div>;
 }

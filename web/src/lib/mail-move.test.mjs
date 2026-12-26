@@ -75,8 +75,10 @@ test("a look into a backup file says up to when its mail goes, and what was left
   assert.match(m.fileWords({ newest }), /^The newest message in it is from .*2026.*\. Mail that came to the old server after the backup was made is not in it\.$/);
   assert.equal(m.fileWords({ newest: "" }), "It has no mail of this domain.");
   assert.equal(m.leftOutWords(0), "");
-  assert.match(m.leftOutWords(1), /^1 link or special file among its mail was left out: /);
-  assert.match(m.leftOutWords(1200), /^1,200 links and special files among its mail were left out: .* If a message is missing here, that can be why\.$/);
+  // All that the server counts there (cpmove's Mail.LeftOut), and not links alone.
+  const why = "That happens to links that lead to no message of the same mailbox, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.";
+  assert.equal(m.leftOutWords(1), `1 entry among its mail was left out. ${why}`);
+  assert.equal(m.leftOutWords(1200), `1,200 entries among its mail were left out. ${why}`);
   // Nothing on an old server was taken away, so no word of it.
   assert.equal(m.disconnectedWords({ removed_from_source: true, detail: "What was unpacked was deleted." }, true), "Disconnected. What was unpacked was deleted.");
 });
@@ -220,8 +222,6 @@ test("without the WHM login the card asks for it again, and mail goes on over th
   assert.equal(m.lookFirst("whm", { looked: true, signedOut: true }), "sign_in");
   assert.equal(m.lookFirst("whm", { looked: false, signedOut: false }), undefined, "neither is on the page");
   for (const via of ["", "mail_file", undefined]) assert.equal(m.lookFirst(via, { looked: true, signedOut: false }), undefined);
-  // A look does not change what came from backup files alone, so none is asked for.
-  for (const signedOut of [false, true]) assert.equal(m.lookFirst("whm", { looked: true, signedOut, files: true }), undefined);
 });
 
 test("with the WHM login one key is confirmed with one button; over SSH a person picks the one the old server prints", () => {

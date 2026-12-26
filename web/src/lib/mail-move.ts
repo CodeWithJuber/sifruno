@@ -307,11 +307,10 @@ export function stageOf({ source, asked, signedOut, looked, looking }: { source:
 
 // What to press before mail is copied again of a mailbox that was not found on
 // the old server. Over SSH every copy asks whose the domain is. With the WHM
-// login only a look does, and signing in again ends in one. files: the mailboxes
-// came from backup files alone, and no look at a server changes whose they are.
+// login only a look does, and signing in again ends in one.
 export type LookFirst = "look" | "sign_in" | undefined;
-export const lookFirst = (via: MigrationSource["via"] | undefined, { looked, signedOut, files = false }: { looked: boolean; signedOut: boolean; files?: boolean }): LookFirst =>
-  via !== "whm" || files ? undefined : signedOut ? "sign_in" : looked ? "look" : undefined;
+export const lookFirst = (via: MigrationSource["via"] | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }): LookFirst =>
+  via !== "whm" ? undefined : signedOut ? "sign_in" : looked ? "look" : undefined;
 
 // The connection that old mail can come over: one that a look got through.
 // Without the WHM login nobody can look, and mail comes over SSH all the same.
@@ -479,7 +478,7 @@ export const othersWords = (other: { domain: string; mailboxes: number }) =>
 export const fileWords = (file: { newest: string }): string => file.newest === "" ? "It has no mail of this domain."
   : `The newest message in it is from ${formatDateTime(file.newest)}. Mail that came to the old server after the backup was made is not in it.`;
 export const leftOutWords = (n: number): string => n === 0 ? ""
-  : `${n === 1 ? "1 link or special file" : `${formatNumber(n)} links and special files`} among its mail ${n === 1 ? "was" : "were"} left out: Sifruno takes only plain files from a backup file. If a message is missing here, that can be why.`;
+  : `${n === 1 ? "1 entry among its mail was" : `${formatNumber(n)} entries among its mail were`} left out. That happens to links that lead to no message of the same mailbox, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.`;
 
 // What closing the connection did with its key, or with what was unpacked of a
 // backup file (file), which left no key anywhere.

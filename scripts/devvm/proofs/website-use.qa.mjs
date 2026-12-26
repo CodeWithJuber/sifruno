@@ -105,6 +105,20 @@ async function setUp({ page }, link, name) {
   await page.getByTestId("customer-setup-welcome").waitFor();
   return login;
 }
+// Waits for a part of a page. The emulated VM can take longer than a page waits
+// for a busy server; the page then says so and offers "Try again", which this
+// presses as a person would.
+async function shows(page, part) {
+  const again = page.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let tries = 0; tries < 5; tries++) {
+    await part.or(again).first().waitFor();
+    if (await part.isVisible()) return;
+    console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
+    await again.click();
+    await sleep(5000);
+  }
+  await part.waitFor();
+}
 // Light and dark, left to right and right to left, at a desktop's and a
 // phone's width: nothing runs out at the side.
 async function shoot(page, name, { masks = [], part } = {}) {
@@ -205,19 +219,19 @@ try {
   check("sifpanel reads every file the panel needs", (slice.match(/^readable /gm) ?? []).length === 5 && !/^unreadable/m.test(slice));
   check("the kernel has the website's limit", /^cpu\.max 25000 100000$/m.test(slice));
   check("the page's PHP runs in the website's slice", new RegExp(`^process .*php.* in /user\\.slice/user-${uid}\\.slice/`, "m").test(slice));
-  await a.page.goto(`${origin}/websites/sites/${site.account_id}`);
+  await a.page.goto(`${base}/websites/sites/${site.account_id}`);
   const section = a.page.getByTestId("site-resources");
-  await section.getByTestId("resources-event-cpu").waitFor();
+  await shows(a.page, section.getByTestId("resources-event-cpu").first());
   check("the admin's page says the CPU limit was reached, and what to do", /Held back by its CPU limit/.test(await section.innerText()) && /Raise the CPU limit/.test(await section.innerText()) && await section.getByRole("link", { name: "Change limits" }).isVisible());
   await shoot(a.page, "admin-held-back", { part: section });
-  await a.page.goto(`${origin}/websites`);
+  await a.page.goto(`${base}/websites`);
   const rows = a.page.getByTestId("website-at-cpu-limit");
-  await rows.first().waitFor();
+  await shows(a.page, rows.first());
   check("the list of websites marks that website and no other", await rows.count() === 1);
   await shoot(a.page, "websites-list");
   await c.page.goto(`${base}/websites/sites/${site.account_id}`);
   const mine = c.page.getByTestId("site-resources");
-  await mine.getByTestId("resources-next").waitFor();
+  await shows(c.page, mine.getByTestId("resources-next").first());
   check("the customer's page says to ask the host", /Ask .+ for a larger plan/.test(await mine.innerText()) && await mine.getByRole("link", { name: "Change limits" }).count() === 0);
   await shoot(c.page, "customer-held-back", { part: mine });
   await mine.getByTestId("resources-week").click();
@@ -246,8 +260,8 @@ try {
     inGuest("hit", domain, "fill.php");
     const killed = await until(150, (m) => m.day.oom_kills > 0 && m.day.server_oom_kills === 0);
     check("the panel counts the process the kernel stopped", killed.ok, said(killed));
-    await a.page.goto(`${origin}/websites/sites/${site.account_id}`);
-    await section.getByTestId("resources-event-memory").waitFor();
+    await a.page.goto(`${base}/websites/sites/${site.account_id}`);
+    await shows(a.page, section.getByTestId("resources-event-memory").first());
     check("the page says why and what to do", /out of memory/.test(await section.innerText()) && /Raise the .*memory limit/.test(await section.innerText()));
     await shoot(a.page, "admin-out-of-memory", { part: section });
   } else {
@@ -272,6 +286,7 @@ try {
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {
   check("the run finished", false, String(error?.stack ?? error).slice(0, 600));
+  for (const [n, context] of browser.contexts().entries()) for (const page of context.pages()) await page.screenshot({ path: join(outDir, `stopped-${n}.png`), mask: [page.getByTestId("customer-setup-secret")] }).catch(() => {});
 } finally {
   await browser.close();
 }

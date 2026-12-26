@@ -3,7 +3,8 @@
 // sifpanel with the real broker. An admin lets a customer with two websites
 // be a reseller; the reseller adds a customer and gives it one of them; that
 // customer signs in and reaches that website only. What a reseller may not do
-// is tried against the server, not only looked for on the page.
+// is tried against the server, not only looked for on the page. The reseller is
+// a billing system's client: an API token makes its login and its sign-in links.
 // It prints no key, link, password, code or token; pictures cover the setup
 // link.
 //   node customer-resellers.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> [chrome-executable] [https-origin]
@@ -52,10 +53,12 @@ const newPassword = () => { const p = `proof ${randomBytes(12).toString("hex")}`
 
 // ---- The panel without a browser ---------------------------------------------
 
+// With an API token it is a billing system, which has no session and no Origin.
 class Client {
-  constructor() { this.cookie = ""; this.csrf = ""; }
+  constructor(token = "") { this.token = token; this.cookie = ""; this.csrf = ""; }
   async call(method, path, body) {
-    const response = await fetch(origin + path, { method, headers: { Origin: origin, "Content-Type": "application/json", ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) },
+    const own = this.token ? { Authorization: `Bearer ${this.token}` } : { Origin: origin, ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) };
+    const response = await fetch(origin + path, { method, headers: { "Content-Type": "application/json", ...own },
       body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
     const cookie = response.headers.get("set-cookie");
     if (cookie) this.cookie = cookie.split(";")[0];
@@ -169,12 +172,22 @@ try {
   const sitePath = (site) => `/api/v1/websites/sites/${site.account_id}`;
   const login = async (username) => (await admin.call("GET", "/api/v1/session/customers")).value.items.find((item) => item.username === username);
   const madeCafe = await admin.call("POST", "/api/v1/session/customers", { username: cafe, websites: [other.account_id] });
-  const madeAgency = await admin.call("POST", "/api/v1/session/customers", { username: agency, websites: [given.account_id, kept.account_id] });
-  check("the admin makes both logins", madeCafe.status === 200 && madeAgency.status === 200, `${said(madeCafe)}, ${said(madeAgency)}`);
+  check("the admin makes one login", madeCafe.status === 200, said(madeCafe));
+  const madeToken = await admin.call("POST", "/api/v1/session/tokens", { name: `Billing ${stamp}`, expires_in_days: 1, scope: "websites_sign_in" });
+  check("the admin makes a billing system's token", madeToken.status === 200 && Boolean(madeToken.value.token), said(madeToken));
+  secretWords.push(madeToken.value.token);
+  const billing = new Client(madeToken.value.token);
+  // A website's sign-in link, and who it signs in when it is opened.
+  const signInLink = async (client, site) => { const made = await client.call("POST", `${sitePath(site)}/sign-in-link`); secretWords.push(made.value.url?.split("#")[1]); return made; };
+  const opens = async (made) => (await new Client().call("POST", "/api/v1/session/sign-in-link/finish", { token: made.value.url.split("#")[1] })).value.username;
+  const billed = [];
+  for (const site of [given, kept]) billed.push((await billing.call("POST", `${sitePath(site)}/customer-login`, { username: agency })).status);
+  const madeAgency = await signInLink(billing, given);
+  check("the billing system makes the other, for two websites, with its setup link", billed.join() === "200,200" && madeAgency.status === 201 && madeAgency.value.setup === true, `${billed.join()}, ${said(madeAgency)}`);
   const c = await open("the other customer's browser");
   await setUp(c, madeCafe.value.setup_link, cafe);
   const r = await open("the reseller's browser");
-  const reseller = await setUp(r, madeAgency.value.setup_link, agency);
+  const reseller = await setUp(r, madeAgency.value.url, agency);
   await r.page.goto(base + "/");
   check("before, its menu has no Customers, and the server refuses it that list", !(await menuHasCustomers(r.page)) && said(await send(r.page, "GET", "/api/v1/session/my-customers")) === "403 reseller_only");
   const a = await open("the admin's browser");
@@ -326,13 +339,24 @@ try {
   await a.page.reload();
   await choose(a.page, agency, "turn-off");
   await a.page.getByTestId("customers-stay").waitFor();
-  check("the dialog says its customer can still sign in", (await a.page.getByTestId("customers-stay").innerText()).includes(`${bakery}, its customer, can still sign in`));
+  check("the dialog says its customer is not changed", (await a.page.getByTestId("customers-stay").innerText()).includes(`${bakery}, its customer, is not changed`));
   await shoot(a.page, "turn-reseller-off");
   check("the admin turns it off", await press(a.page, "confirm-off") === 200);
   check("the reseller is signed out, and cannot sign in", await alive(r.page) === false && await signIn(r, reseller) === 401);
   check("its customer stays signed in, on its website", await alive(b.page) && (await send(b.page, "GET", `${sitePath(given)}/files?path=public_html`)).status === 200);
   check("the admin turns it on again", (await admin.call("POST", `/api/v1/session/customers/${agency}/state`, { disabled: false })).status === 200);
   check("and it signs in again", await signIn(r, reseller, "/customers") === 200);
+  // The reset makes its login forget which token made it.
+  const reset = await admin.call("POST", `/api/v1/session/customers/${agency}/setup-link`);
+  check("the admin resets the reseller's sign-in", reset.status === 200 && await alive(r.page) === false && await alive(b.page), said(reset));
+  const early = await signInLink(billing, given);
+  check("until it is set up, the billing system gets no link for its customer's website", early.status === 409 && !early.value.url, said(early));
+  await setUp(r, reset.value.setup_link, agency);
+  const client = await signInLink(billing, given);
+  check("then that link opens the reseller, the billing system's client", client.status === 201 && client.value.setup === false && await opens(client) === agency, said(client));
+  const theirs = await signInLink(admin, given);
+  check("and an admin's link opens its customer", theirs.status === 201 && await opens(theirs) === bakery, said(theirs));
+  await r.page.goto(base + "/customers");
 
   step("8. An admin viewing the panel as the reseller; then the end of it");
   await a.page.reload();

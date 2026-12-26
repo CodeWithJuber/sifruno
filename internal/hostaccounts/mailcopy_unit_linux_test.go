@@ -73,9 +73,11 @@ func TestMailCopyUnitArguments(t *testing.T) {
 // Whatever the program does, the broker is done with it in time and knows
 // whether it ended.
 func TestMailCopyDialogEnds(t *testing.T) {
+	// As mailcopy's dialog does: a program that has ended before it was told
+	// anything fails the write, a moment later the read.
 	read := func(in io.WriteCloser, out io.Reader) error {
 		if _, err := io.WriteString(in, "hello\n"); err != nil {
-			return err
+			return mailcopy.ErrEnded
 		}
 		if b, _ := io.ReadAll(out); string(b) != "hello\n" {
 			return mailcopy.ErrEnded

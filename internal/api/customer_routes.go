@@ -20,7 +20,8 @@ import (
 // A customer may list and open its websites, change their domains,
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
-// their PHP settings, logs, usage and CPU and memory use, check where their domains point, read
+// and change their PHP settings, read their logs, usage and CPU and memory use,
+// check where their domains point, read
 // their domain's DNS zone here and change the records the host does not
 // keep, one by one or from a zone file (website_dns.go and
 // website_dns_import.go, issue #159), the zone file a move kept included,
@@ -31,15 +32,14 @@ import (
 // (website_email.go, issue #158), and read the host's name and contact. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
-// resume or delete a website, change its PHP version, PHP settings, folder,
-// plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
+// resume or delete a website, change its PHP version, folder, plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
 // server, use API tokens, see other customers, run the New website wizard,
 // move a website here from another server, or use the older static sites.
 // One exception: a reseller an admin lets make websites runs the wizard, on
 // its own plans and up to its number, and reads its own jobs
 // (reseller_websites.go); the routes for that are resellerMakes.
-// (PHP version and the folder repair stay admin-only: Jev, 0.82. PHP
-// settings are the admin's to change for now: D-0001.)
+// It changes PHP settings only as far as the admin allows on Settings.
+// (PHP version and the folder repair stay admin-only: Jev, 0.82.)
 
 type customerAccess int
 

@@ -900,4 +900,26 @@ The run before it had one page fail: the copy's home page did not answer within 
 
 Not run: a real cPanel or WHM server, a public certificate authority, and the DNS change after a move.
 
+## Plans for websites, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh plans` on the same VM: Chromium outside it, the panel and the broker inside, at 1440 and 390 px. An admin made [two plans](plans-vm/1440-plans.webp) and [a website with the smaller one](plans-vm/390-new-website-plan.webp). The numbers were read from the website's systemd slice and its disk quota, not from the panel: 60 processes, 1 GiB of memory, one CPU and 2 GiB of disk; after the move to the other plan 120, 2 GiB, two CPUs and 4 GiB. Changing a plan changed no website. [The Plans page then said that one differs](plans-vm/1440-plan-differs.webp), and [Apply](plans-vm/390-plan-applied.webp) gave it the new memory limit. With 2.1 GiB of files on the website, [the smaller plan was refused](plans-vm/1440-plan-refused.webp) with the size, and the server's limits stayed. [A plan in use could not be deleted](plans-vm/390-plan-in-use.webp), and the answer named the website. 29 checks passed, none failed: [transcript](plans-vm/transcript.txt).
+
+In the picture of the refused plan, the PHP settings above it did not load within the page's ten seconds, on this emulated VM with those files just written; the page says so and offers Try again.
+
+Not run: a plan picked by WHMCS or FOSSBilling for a real order (the modules have proofs of their own), and a right-to-left language.
+
+## Several admins, and the record of sign-ins, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh admins` on the same VM: two browsers at once, light and dark, both directions, at 1280 and 390 px. An admin [added another](admins-vm/390-light-ltr-add-dialog.webp) with its own password and code; a wrong password added nobody. The second one set up its login from the link, in its own browser. Then [each removed the other](admins-vm/390-dark-rtl-remove-dialog.webp) at the same moment: one was done, the other was refused, and one admin stayed who can sign in. The removed admin was signed out at once, and neither its password nor a setup link it had kept opened anything. A reset did the same and gave a new link. An admin was added with a passkey alone, and [when the answer never arrived](admins-vm/1280-light-ltr-not-known.webp) the dialog said that it is not known, and how to find out. `panelctl admin reset` on the server brought one admin back and left the other signed in. After a restart [the same admins](admins-vm/1280-light-ltr-all-admins.webp) were listed. An API token with full access could neither list nor add one.
+
+Activity named who did it and to whom, also for what was refused. [Its second tab](admins-vm/1280-light-ltr-sign-ins.webp) listed who signed in, how and from which address; a refused sign-in was not listed. No file of the panel's state and no line of its log held a password, a setup link or the token. 88 checks passed, none failed: [transcript](admins-vm/transcript.txt).
+
+Not run: a sign-in from another machine (each address in the list is the server's own), and an admin on a server that an older release goes back to.
+
+## Several people for one customer, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh customer-people` on the same VM, light and dark, both directions, at 1280 and 390 px. A customer [added a person](customer-people-vm/390-light-ltr-add-person.webp) on [its Account page](customer-people-vm/1280-light-ltr-account-one-person.webp), after a wrong password had added nobody. The person set up a login of its own, saw the customer's website and no other, and made a file there; Activity named the person and not the customer. The server refused it the list of people. [A reset and a removal](customer-people-vm/390-dark-rtl-remove-person.webp) signed the person out at once, and the old password and code did not work. An admin [did the same from Customers](customer-people-vm/1280-light-ltr-admin-people.webp), and the customer could not turn on a person whom the admin had turned off. Turning the customer off stopped its people too, removing it removed them, and a second customer noticed nothing. 65 checks passed, none failed: [transcript](customer-people-vm/transcript.txt).
+
+Not run: a person whose customer the billing system made, and phpMyAdmin or a file upload that is open while the person is removed (phpMyAdmin has a proof of its own).
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

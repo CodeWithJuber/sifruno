@@ -1,0 +1,80 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:60843 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. A customer with a website
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl01952.proof.test is made
+PASS  the website other-cl01952.proof.test is made
+PASS  the admin makes a login for the customer
+PASS  its Account page says who can sign in, and that only it does now
+PASS  account-nobody: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+
+## 2. The customer adds a person
+PASS  an empty name is said at its field, which takes focus
+PASS  capitals become small letters
+PASS  add-person: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+PASS  a wrong password adds nobody, and the dialog says so
+PASS  the right password and code add the person
+PASS  Escape meanwhile does not close the dialog, so the setup link is shown
+PASS  nor does Escape close the link
+PASS  person-link: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+PASS  the list has the person, waiting for setup
+PASS  the page says they were added
+
+## 3. The person signs in and works on the customer's website
+PASS  the setup link signs them in under their own name
+PASS  their Account page says for whom they sign in
+PASS  it does not offer them the list of people
+PASS  the server refuses them that list too
+PASS  person-account: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+PASS  they see the customer's website, and no other
+PASS  another customer's website answers them as one that does not exist
+PASS  they make a file on it
+PASS  Activity names the person, not the customer, for it
+PASS  the customer's list says the person can sign in
+PASS  account-one-person: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+
+## 4. The customer resets the person's sign-in, then removes them
+PASS  the reset says what it ends, and Cancel has the focus
+PASS  reset-person: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+PASS  the reset is made
+PASS  the person is signed out at once
+PASS  their old password and code do not sign in
+PASS  the new link lets them in again
+PASS  remove-person: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+PASS  the removal is made
+PASS  the person is signed out at once, and off the list
+PASS  they cannot sign in any more
+
+## 5. An admin does it from Customers
+PASS  the admin signs in
+PASS  an admin is asked for no confirmation
+PASS  admin-add-person: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+PASS  the admin adds a person
+PASS  admin-people: nothing runs out at the side at 1280 and 390 px, light and dark, both directions
+PASS  that person signs in
+PASS  the customer's row says one more person signs in
+PASS  the admin turns their sign-in off
+PASS  they are signed out at once
+PASS  the customer sees that the host turned it off, and cannot turn it on
+PASS  the admin turns it on again
+PASS  and they sign in again
+
+## 6. What happens to the people when the customer's own login changes
+PASS  turning the customer off says the person stops too
+PASS  while the admin views as the customer, the people are not shown
+PASS  with the customer's sign-in off, its own session ends
+PASS  and its person's, who cannot sign in either
+PASS  removing the customer removes its people
+PASS  the other customer noticed nothing of all this
+PASS  no page error and no unexpected message in any browser
+PASS  no secret in those messages
+
+All checks passed.
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

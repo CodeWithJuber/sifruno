@@ -894,6 +894,8 @@ Run 2026-12-26 with `scripts/devvm/proof.sh migrate-cpanel archive` on the same 
 
 Run again the same day at commit `ea6133d`, after the broker's file reader had learnt zstd and the DirectAdmin and CyberPanel layouts: cPanel's still moves as before. 83 checks passed, none failed ([transcript](migrate-archive-vm/transcript-after-zstd.txt)).
 
+A move with the old server's WHM login (`proof.sh migrate-cpanel whm`) ran again too, at commit `8d247f6`, against the same stand-in with cPanel's own tools refusing over SSH: 75 checks passed, none failed ([transcript](migrate-archive-vm/whm-after-zstd.txt)).
+
 Not run: a file that cPanel made, one near the limit of 32 GiB, and an update of a server on which an older broker's file still waits (that has a test).
 
 ## A moved website keeps its certificate from a slow server, on the dev VM

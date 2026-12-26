@@ -1,0 +1,96 @@
+# Migration v1: one website account from a cPanel stand-in over root SSH
+# 2026-12-26T20:24:05Z  openlitespeed-1.9.6-2.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64 podman-5.8.5-6.el9_9.x86_64 rsync-3.2.7-4.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+# accounts shop16645, staff16645, odd16645, trig16645, race16645, hard16645; container sifruno-cpanel-standin-16645 from docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
+
+## 1. The broker and the panel
+PASS  the broker runs with the web operation on
+PASS  the panel answers on 127.0.0.1:54335 as sifpanel, its DNS address 10.0.2.15
+PASS  /usr/bin/rsync is a root-owned program the broker admits
+PASS  /usr/bin/ssh is a root-owned program the broker admits
+PASS  /usr/bin/ssh-keyscan is a root-owned program the broker admits
+PASS  /usr/bin/cp is a root-owned program the broker admits
+PASS  /usr/bin/mariadb is a root-owned program the broker admits
+
+## 2. The cPanel stand-in (Podman, not cPanel)
+PASS  the stand-in's base image is the pinned digest
+  stand-in address: 10.88.0.28
+  stand-in PHP: 83 (reported to Sifruno as ea-php83)
+PASS  the stand-in has sshd, MariaDB, Apache, PHP-FPM, rsync and crontab
+PASS  this server has LSPHP 83 for the copy
+PASS  the stand-in's MariaDB, sshd and Apache run
+  stand-in sshd: openssh-server-9.9p1-17.el9_9.alma.1.x86_64; persourcepenalties crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+PASS  the stand-in's sshd keeps OpenSSH's penalties on, at their defaults (PerSourcePenalties is not in its sshd_config)
+PASS  the stand-in's four accounts, sites and databases are made
+PASS  the stand-in WordPress keeps the stock Akismet .htaccess (deny all, <FilesMatch>, both branches)
+  Akismet , .htaccess sha256 63553e7f320285fe2417cdb00664a136958d70baa07d7325e86f0847f11dd17c (the converter's test pins WordPress 7.1.5's: 63553e7f...)
+PASS  the stand-in whmapi1 prints listaccts JSON for the six accounts
+PASS  the old WordPress site answers with its title
+PASS  the old staff site closes /private/ with 401
+PASS  the old staff site opens /private/ with the password (200)
+PASS  the old staff site denies /backups/backup.sql and /backups/notes.txt with 403
+PASS  the old staff site answers 401 for /pub/index.html, rewritten into /private/
+PASS  the old staff site answers 403 for /old-backups/backup.sql, rewritten into /backups/
+PASS  the old staff site closes /office/ to this server (403) and opens /lobby/ (200)
+PASS  the old WordPress denies Akismet's folder with 403
+PASS  the old WordPress serves Akismet's allow-listed akismet.css with 200
+PASS  the old WordPress answers 403 for /wp-config.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php/x (<Files> rules)
+PASS  the old WordPress answers 403 for /readme.html (<Files> rules)
+PASS  the old WordPress answers 403 for /.user.ini (<Files> rules)
+PASS  the old WordPress answers 403 for /.htaccess (<Files> rules)
+PASS  the old WordPress serves the post at its pretty address (200)
+PASS  the old WordPress answers its 403 with the ErrorDocument page
+  old: /old-page/sub?x=1 -> 301 http://shop16645.proof.test/moved-with-sifruno/sub?x=1; /archive/2026/ -> 302 http://shop16645.proof.test/?m=2026
+PASS  the old WordPress redirects /old-page (Redirect 301) and /archive/2026/ (RedirectMatch 302)
+  old: fonts/proof.woff2 sends 'Access-Control-Allow-Origin: *'
+PASS  the old WordPress sends the CORS header on a font (WP Rocket)
+PASS  the old WordPress serves the backup index.php.bak with its PHP source (200): the leak the copy closes
+  old: sifruno-ini.php says {"sapi":"fpm-fcgi","waf":true,"display_errors":"off","max_execution_time":"300","max_input_time":"600","max_input_vars":"3000","memory_limit":"512M","post_max_size":"128M","session.gc_maxlifetime":"7200","upload_max_filesize":"128M","zlib.output_compression":"off"}
+PASS  the old WordPress's PHP (PHP-FPM) has the site's settings (memory_limit 512M, upload_max_filesize 128M ...) and ran Wordfence's file before the script
+PASS  the panel signs in with the server's access key
+
+## 3. A DirectAdmin-layout backup file of shop16645 (made by the stand-in, not by DirectAdmin)
+PASS  the file is zstd and holds user.conf, the dump, the website and the home archive
+  user.admin.shop16645.tar.zst: 33681184 bytes
+
+## 4. Move shop16645.proof.test from it
+  not carried: ['Each database user gets all privileges on its database, from', 'A scheduled-job line was not copied: a variable line (such a', 'A DirectAdmin backup does not say which PHP version the webs', 'Email accounts, their mail, forwarders and autoresponders ar', 'Redirects set in DirectAdmin itself are not read; only those']
+PASS  the upload is read as DirectAdmin's: account shop16645, shop16645.proof.test, the database shop16645_wp
+PASS  it says that mail does not move and that the file names no PHP version, and speaks of no cPanel
+PASS  the file is root's 0600 and the one uploaded
+  job b689417ea6eb31057b4b423c4c57d1f3: succeeded
+    source   done     Found shop16645.proof.test: 1 database(s), 1 scheduled job(s), an unnamed PHP version on the old site and PHP 8.3 on the copy, .htaccess rules OpenLiteSpeed acts on. 14 .htaccess rule(s) are converted into the web server's config: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403)
+    php      done     PHP 8.3 is already installed on this server.
+    account  done     Created the hosting account shop16645, the same name as on the old server.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. It answers for www.shop16645.proof.test too. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. It is a WordPress site. The converted .htaccess rules went into the web server's config before the files did: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png
+    database done     Loaded 1 database(s) from the backup file with the same names and users (same passwords): 12 tables, 159 rows.
+    cron     done     Copied 1 scheduled job(s); they run as the site's user on this server's clock.
+    ssl      skipped  The backup file has no certificate for shop16645.proof.test. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     Deleted the uploaded backup file from this server.
+PASS  the move succeeded
+PASS  the job names the DirectAdmin backup file
+PASS  the tier is Native
+PASS  wp-config.php arrived unchanged and is the site user's
+PASS  the old path domains/shop16645.proof.test/public_html leads to public_html
+PASS  what backup/home.tar.zst held is in the home
+PASS  no mail came
+PASS  the database user has the password hash of the backup
+PASS  the database has the same rows (wp_posts 5 = 5)
+PASS  the scheduled job arrived in the site user's crontab
+PASS  the preview serves the site's title
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site; notes: ["Check before cutover: .htaccess line 38 (SetEnvIf Origin): sets a variable only this file's Header lines test, and those headers are not sent here: the copy does not set it. Check that the site's code does not read it before cutover.", "Check before cutover: .htaccess line 39 (Header set Access-Control-Allow-Origin): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send this CORS header (Access-Control-*): browsers then refuse the site's fonts, scripts or answers to pages on other domains, such as a CDN. Check them before cutover.", "Check before cutover: .htaccess line 47 (Header set Access-Control-Allow-Origin): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send this CORS header (Access-Control-*): browsers then refuse the site's fonts, scripts or answers to pages on other domains, such as a CDN. Check them before cutover.", "Check before cutover: .htaccess line 292 (Header set X-Robots-Tag): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send X-Robots-Tag: search engines may list pages or files the old site kept out of their results. Check them before cutover.", "Check before cutover: .user.ini line 13 (auto_prepend_file): the old server's PHP ran a file before every script (auto_prepend_file), often a security plugin's firewall such as Wordfence's extended protection. This server's PHP does not read .user.ini files, so after the move that file does not run and the firewall's extended protection is off, while the plugin itself still runs. Check the plugin's firewall settings on the copy before cutover.", 'Check before cutover: .htaccess line 282 (AddHandler): the old server runs / with PHP ea-php83, but this server runs the whole site with one PHP version, the one the old server names for the site (). Check that part of the site before cutover.', 'Each database user gets all privileges on its database, from this server only. If the old server limited one, or let it sign in from elsewhere, that is not carried.', "A scheduled-job line was not copied: a variable line (such as MAILTO or PATH): jobs here run with the server's defaults.", "A DirectAdmin backup does not say which PHP version the website ran, so the copy runs PHP 8.3. Check its pages, and change the version on the website's page if it needs another.", "Email accounts, their mail, forwarders and autoresponders are not carried: this moves the website. Until they are moved too, point the domain's MX records where the mail is.", 'Redirects set in DirectAdmin itself are not read; only those in .htaccess files move.']
+PASS  verify compared the copy with the old site and found no difference
+PASS  marked ready
+PASS  the uploaded file is deleted from this server, its folder too
+PASS  no password or hash was in any process's arguments
+
+## 5. What is refused, before anything is made
+PASS  a name that climbs out of the file is refused (422), and nothing is written or kept
+PASS  half of the same file is refused (422) as damaged
+PASS  a file of neither kind is refused (422), naming both
+PASS  none of the refused files was kept
+
+RESULT: every check passed

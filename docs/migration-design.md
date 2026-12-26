@@ -17,7 +17,7 @@ customers.
 | --- | --- | --- |
 | cPanel server, over root SSH or with the WHM login | Yes | [Dev VM](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) and [rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against a stand-in |
 | cPanel backup file | Yes | [Dev VM](proofs/README.md#a-websites-own-backup-file-lies-beside-the-brokers-state-on-the-dev-vm) and rented servers, with files cPanel did not make |
-| DirectAdmin user backup file | Yes | Tests with archives made from the documented layout. No backup from a real DirectAdmin server has been read, and no dev VM run is saved |
+| DirectAdmin user backup file | Yes | [Dev VM](proofs/README.md#a-website-from-a-directadmin-backup-file-on-the-dev-vm), with a file made from the documented layout. No backup from a real DirectAdmin server has been read |
 | CyberPanel website backup file | Yes | Tests with archives made from the layout of CyberPanel's public source. No backup from a real CyberPanel server has been read, and no dev VM run is saved |
 | Another Linux server over SSH | Yes | [Rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25): Apache and nginx with PHP-FPM, whole websites. The configurations of Plesk, HestiaCP, DirectAdmin and CyberPanel were read in containers, without a copy. Not on the dev VM |
 | PHP settings and versions, `.htaccess` | Yes | Rented servers and containers |

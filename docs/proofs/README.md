@@ -968,4 +968,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh phpmyadmin` on the same VM. A custom
 
 Not run: a change made in phpMyAdmin by a customer, and the hour a sign-in lasts (this build ended them after 2 minutes).
 
+## A website from a DirectAdmin backup file, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh migrate-directadmin` on the same VM. The backup was not made by DirectAdmin: a container played the old server, with a real Apache, PHP-FPM, MariaDB and a WordPress site, and packed the account as a `.tar.zst` in the layout DirectAdmin's public pages describe. The panel read the upload as DirectAdmin's, said that mail does not move and that the file names no PHP version, and moved the website: its files under the old path too, its database with the same rows, the database user with the same password hash, and its scheduled job. The comparison with the old site found no difference, and the uploaded file was deleted. Half of the file, a file with a name that climbs out of it, and a file of neither kind were refused, and nothing of them was kept. 60 checks passed, none failed: [transcript](migrate-directadmin-vm/transcript.txt).
+
+Not run: a backup from a real DirectAdmin server, a `.tar.gz` one, a backup with a certificate in it, and the upload through the page's own form (the run sent it to the panel's API).
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

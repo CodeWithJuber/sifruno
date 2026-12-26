@@ -80,6 +80,8 @@ case "${1:-}" in
     check "the broker runs" test -S "$SOCKET"
     a="$(drive create --username "$user" --domain "$domain" --reason 'Outgoing email proof')" || fail "the broker creates the website"
     id="$(field '["id"]' <<<"$a")" rev="$(field '["revision"]' <<<"$a")"
+    # The panel offers a new customer the websites that are live.
+    if a="$(drive web --id "$id" --revision "$rev" --php 8.3 --quota-mib 200 --reason 'Go live')"; then rev="$(field '["account"]["revision"]' <<<"$a")"; else fail "the website goes live"; fi
     printf '%s %s %s\n' "$id" "$rev" "$domain" >"$dir/website"
     drive email-enable --id "$id" --revision "$rev" --allowance-mib 100 >/dev/null || fail "email is turned on"
     tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 >"$dir/recipient.password"

@@ -39,7 +39,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 144);
+  assert.equal(Object.keys(aw.sentences).length, 148);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -170,6 +170,16 @@ test("a reset names the admin, not a customer login", () => {
   const reset = entry({ operation: "operator-reset-admin-sign-in", route: "/api/v1/session/admins/{username}/reset", ids: { username: "root" } });
   assert.equal(aw.what(reset), "Reset an admin's sign-in");
   assert.deepEqual(aw.targets(reset, domains), [{ kind: "named", label: "Admin", value: "root" }]);
+});
+
+test("who added, reset or removed which admin is said in full", () => {
+  for (const [operation, action, sentence] of [["operator-add-admin", "add", "Added an admin"], ["operator-admin-setup-link", "setup-link", "Made a new setup link for an admin"],
+    ["operator-reset-other-admin", "reset-sign-in", "Reset another admin's sign-in"], ["operator-remove-admin", "remove", "Removed an admin"]]) {
+    const e = entry({ operation, admin: "asha", route: `/api/v1/session/admins/{username}/${action}`, ids: { username: "ravi" } });
+    assert.equal(aw.who(e), "Admin asha");
+    assert.equal(aw.what(e), sentence);
+    assert.deepEqual(aw.targets(e, domains), [{ kind: "named", label: "Admin", value: "ravi" }]);
+  }
 });
 
 test("which admin or token is shown and searchable, and old entries read as before", () => {

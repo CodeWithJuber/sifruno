@@ -113,6 +113,11 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/customers/{username}/delete":     adminOnly,
 	"POST /api/v1/session/view-as":                         adminOnly,
 	"POST /api/v1/session/admins/{username}/reset":         adminOnly,
+	"GET /api/v1/session/admins":                           adminOnly,
+	"POST /api/v1/session/admins/{username}/add":           adminOnly,
+	"POST /api/v1/session/admins/{username}/setup-link":    adminOnly,
+	"POST /api/v1/session/admins/{username}/reset-sign-in": adminOnly,
+	"POST /api/v1/session/admins/{username}/remove":        adminOnly,
 
 	// Websites: the list and one website's page. dns-check is the Main
 	// domain card's "Check now": a read that looks up only the website's

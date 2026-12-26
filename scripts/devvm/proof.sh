@@ -398,6 +398,7 @@ case "${1:-}" in
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done
     "$HERE/vm.sh" put "$HERE/proofs/migrate-cpanel.guest.sh" /opt/sifruno-proof/migrate-cpanel.guest.sh
+    "$HERE/vm.sh" put "$HERE/proofs/whm-standin.py" /opt/sifruno-proof/whm-standin.py
     # The shop site's .htaccess starts with the converter's test file of
     # WordPress plugin blocks.
     "$HERE/vm.sh" put "$REPO/internal/htaccess/testdata/wordpress-plugins.htaccess" /opt/sifruno-proof/wordpress-plugins.htaccess

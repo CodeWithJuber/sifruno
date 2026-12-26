@@ -610,7 +610,7 @@ func (rd *reader) archive() (*Archive, error) {
 	}
 	rd.certificate(a, s, rd.meta["apache_tls/"+s.Domain])
 	for _, p := range []struct{ key, part, text string }{
-		{"homedir/mail", "mail", "Email accounts and their mail stay with the old host: this version moves the website. Point the domain's MX records where the mail is. If this server hosts email, the website's Email page can make the mailboxes here with their old passwords while the old server is still on."},
+		{"homedir/mail", "mail", "Email accounts and their mail stay with the old host: this version moves the website. Point the domain's MX records where the mail is. If this server hosts email, turn it on for the website; its Email page can then make the mailboxes here with their old passwords, over root SSH to the old server while that is still on."},
 		{"va", "mail", "Email forwarders and autoresponders are not carried."},
 		{"psql", "database", "PostgreSQL databases are not carried: this server runs MariaDB."},
 		{"mm", "mail", "Mailing lists are not carried."},

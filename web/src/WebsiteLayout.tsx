@@ -508,7 +508,9 @@ export function WebsiteSettingsTab() {
       <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
         onChanged={next => { if (replace(next)) { setIncreased(next); reloadUsage(); } }} onReload={() => { reload(); reloadUsage(); }} />}
     {siteActionsFor(viewer.can)
-      ? <SiteActions site={site} onChanged={replace} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
+      ? <SiteActions site={site} onChanged={replace}
+        // A plan can change the disk limit, which the header's meter reads apart.
+        onPlanChanged={(next) => { const kept = replace(next); if (kept) reloadUsage(); return kept; }} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // A customer's login, or an admin viewing as one: the PHP settings to
       // read, and who can change what this tab changes.
       : <>

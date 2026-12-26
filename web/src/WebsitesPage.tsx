@@ -702,7 +702,7 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
 // The Settings tab: PHP version, PHP settings, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
-export function SiteActions(props: SiteActionsProps) {
+export function SiteActions(props: SiteActionsProps & { onPlanChanged?: SiteActionsProps["onChanged"] }) {
   const { site, onPatch, onReload, announcer } = props;
   const s = useSiteActions(props);
   const { viewer } = useShell();
@@ -795,7 +795,7 @@ export function SiteActions(props: SiteActionsProps) {
 
     {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
 
-    {can.plan && !s.partly && <PlanSection site={site} onChanged={props.onChanged} onReload={onReload} announcer={announcer} />}
+    {can.plan && !s.partly && <PlanSection site={site} onChanged={props.onPlanChanged ?? props.onChanged} onReload={onReload} announcer={announcer} />}
 
     {/* Discard the account's open form and its outcome when only the database remains. */}
     {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}

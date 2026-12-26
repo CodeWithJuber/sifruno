@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDateTime } from "@/lib/format";
 import { toCopyAgain } from "@/lib/mail-copy";
-import { arrivalTechnical, arrivalWords, cameAt, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, ttlWords } from "@/lib/mail-finish";
+import { arrivalTechnical, arrivalWords, cameAt, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, refusedWords, ttlWords } from "@/lib/mail-finish";
 import type { Boxes } from "@/lib/mail-finish";
-import type { MailMove } from "@/lib/mail-move";
+import type { MailMove, MailMoveLook } from "@/lib/mail-move";
 import { address } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
 import { BusyButton } from "@/websites/busy-button";
@@ -46,7 +46,7 @@ function toRecords() {
   target?.focus({ preventScroll: true });
 }
 
-function PointHere({ n, email, arriving }: { n: number; email: WebsiteEmail; arriving: MailArriving }) {
+function PointHere({ n, email, look: seen, arriving }: { n: number; email: WebsiteEmail; look?: MailMoveLook; arriving: MailArriving }) {
   const { arrival, at, known, problem, looking, look } = arriving;
   const found = arrival && arrivalWords(arrival, email.domain), technical = arrival ? arrivalTechnical(arrival) : "", fix = arrival ? mxFix(email, arrival) : "", record = mxToCopy(email);
   return <Step n={n} title="Point the domain's mail to this server" done={known !== undefined && found?.where === "here"} testId="mail-step-mx">
@@ -56,6 +56,7 @@ function PointHere({ n, email, arriving }: { n: number; email: WebsiteEmail; arr
         : <>{!looking && "Where new mail arrives now is not known. "}The last answer, of {formatDateTime(at, "auto")}, was: {found.words}</>}
     </p>}
     {found?.next && <Next>{found.next}</Next>}
+    {(problem || found?.where !== "here") && <p className="text-foreground wrap-anywhere" data-testid="mail-refused">{refusedWords(email, seen)}</p>}
     {fix && <div className="flex flex-col gap-2" data-testid="mail-mx-fix" data-fix={fix}>
       {fix !== "waits" && found?.where !== "here" && <p data-testid="mail-ttl">{ttlWords}</p>}
       <p className="text-foreground">{mxFixWords[fix]}</p>
@@ -112,10 +113,11 @@ function FinishDialog({ email, move, arriving, copyOn, connected, busy, problem,
   </Shell>;
 }
 
+// look: the last one through the old server's mailboxes, if there was one.
 // connected: a connection to the old server is open, that Finish can close.
 // copying.connection is one that mail can come over.
-export function MailFinishPart({ email, move, boxes, arriving, copying, connected, busy, finishing, problem, onFinish, onDismiss }: {
-  email: WebsiteEmail; move: MailMove; boxes: Boxes; arriving: MailArriving; copying: MailCopying; connected: boolean; busy: boolean; finishing: boolean; problem?: Problem;
+export function MailFinishPart({ email, move, look, boxes, arriving, copying, connected, busy, finishing, problem, onFinish, onDismiss }: {
+  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; boxes: Boxes; arriving: MailArriving; copying: MailCopying; connected: boolean; busy: boolean; finishing: boolean; problem?: Problem;
   onFinish: (choice: FinishChoice) => Promise<boolean>; onDismiss: () => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -140,7 +142,7 @@ export function MailFinishPart({ email, move, boxes, arriving, copying, connecte
     <h3 id="email-switch-heading" className="font-medium">{going ? "Move the domain's new mail here" : "Finish the move"}</h3>
     {!going ? <div className="flex flex-col gap-2 text-sm">{finish}</div> : <ol role="list" className="flex flex-col gap-5">
       <Step n={1} title="Copy the old mail" done={old.done} testId="mail-step-old"><p className="text-foreground wrap-anywhere" data-testid="mail-old-words">{old.words}</p></Step>
-      <PointHere n={2} email={email} arriving={arriving} />
+      <PointHere n={2} email={email} look={look} arriving={arriving} />
       <Step n={3} title="Change Email Routing on the old server" testId="mail-step-routing">
         <p>Once new mail arrives here, open cPanel there, then Email Routing, and set <bdi translate="no" className="wrap-anywhere">{move.domain}</bdi> to Remote Mail Exchanger. Otherwise the websites on the old server go on delivering its mail there. Sifruno cannot see whether this was done.</p>
       </Step>

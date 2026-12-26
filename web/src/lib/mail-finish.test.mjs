@@ -172,6 +172,23 @@ test("the MX record is changed where the domain's DNS is, and what to do says wh
   assert.ok(part.indexOf("{ttlWords}") < part.indexOf("{mxFixWords[fix]}") && part.indexOf("{ttlWords}") > 0);
 });
 
+test("what this server will refuse is said before the MX record is changed", () => {
+  const look = (...statuses) => ({ mailboxes: statuses.map((status, i) => ({ name: `m${i}`, status })) }), none = { catch_all: "" };
+  assert.equal(f.refusedWords(none, undefined), "Once new mail arrives here, this server refuses mail to every address that it does not have. The old server may have addresses that are not here: mailboxes that were not brought, forwarders, and the default address. Before that, make here what people still write to.");
+  // Those that are here in one way or another are not refused.
+  assert.match(f.refusedWords(none, look("free", "moved", "name", "mailbox", "forwarder", "unfinished", "free")), /: mailboxes that were not brought \(3 in the last look\), forwarders, and the default address\./);
+  assert.match(f.refusedWords(none, look("moved")), /: mailboxes that were not brought \(none in the last look\), /);
+  const kept = f.refusedWords({ catch_all: "info@shop.test" }, look("free"));
+  assert.ok(/ goes to info@shop\.test, the catch-all here\. .* \(1 in the last look\), forwarders, and the default address\. /.test(kept) && !/refuses/.test(kept), kept);
+  // It stands before the record to change, and until mail is known to come.
+  const part = read("../email/MailFinishPart.tsx"), state = read("../email/mail-move-state.ts");
+  assert.ok(part.indexOf("{refusedWords(") > 0 && part.indexOf("{refusedWords(") < part.indexOf("{mxFixWords[fix]}"));
+  assert.match(part, /\{\(problem \|\| found\?\.where !== "here"\) && <p [^>]*data-testid="mail-refused">/);
+  // The look outlives its connection.
+  const [leave] = state.match(/const leave = .*/);
+  assert.ok(/setSeen\(undefined\)/.test(leave) && !/setLast/.test(leave));
+});
+
 test("a look that comes too soon waits and asks again by itself", async () => {
   const soon = [429, { status: 429, title: "Too Many Requests", detail: "This website's domain was checked a moment ago. Wait a few seconds, then check again." }], good = [200, wire("here", [mx(host, 10, "points_here")])];
   let calls = server(soon, soon, good);

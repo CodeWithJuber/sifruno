@@ -224,7 +224,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     {email.hosted && record.problem && <ProblemAlert problem={record.problem} onRetry={record.retry} testId="mail-move-record-problem" />}
     <Made mailboxes={made} domain={email.domain} connected={stage === "choose"} next={steps !== undefined} ended={record.data !== undefined && allFinished(record.data)} />
     {email.hosted && record.data && <MailCopyPart move={record.data} look={look} usable={usable} copying={move.copying} />}
-    {record.data && steps && <MailFinishPart email={email} move={record.data} boxes={steps} arriving={arriving} copying={move.copying} connected={source !== undefined}
+    {record.data && steps && <MailFinishPart email={email} move={record.data} look={move.lastLook} boxes={steps} arriving={arriving} copying={move.copying} connected={source !== undefined}
       busy={Boolean(busy || move.copying.busy)} finishing={busy === "finish"} problem={failure?.step === "finish" ? failure.problem : undefined} onDismiss={move.dismissFinish}
       onFinish={({ names, disconnect }) => move.finish(names, disconnect, arriving.known).then((ok) => { if (ok) window.requestAnimationFrame(() => heading.current?.focus()); return ok; })} />}
     {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}

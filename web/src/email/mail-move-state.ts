@@ -55,6 +55,9 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const [asked, setAsked] = useState(false);
   const [fingerprint, setFingerprint] = useState("");
   const [seen, setSeen] = useState<Seen>();
+  // The same, and it stays when the connection ends: which mailboxes were not
+  // brought is still to be known then.
+  const [last, setLast] = useState<Seen>();
   const [own, setOwn] = useState<Choices>({});
   const [busy, setBusy] = useState<MailMoveStep>();
   const [failure, setFailure] = useState<{ step: MailMoveStep; problem: MailMoveProblem }>();
@@ -85,7 +88,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   };
 
   const made = email.hosted ? record.data?.mailboxes ?? [] : [];
-  const look = seen && lookOf(seen, email, record.data);
+  const look = seen && lookOf(seen, email, record.data), lastLook = last && lookOf(last, email, record.data);
   const choices = look ? choicesOf(look, own) : {};
 
   // The connection is over, or was never one for this card.
@@ -115,7 +118,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     const next = await lookMailMove(id, email.revision, migration);
     // What it found may have been made or deleted since the page was read.
     if (mounted.current) await refresh();
-    if (mounted.current) setSeen({ look: next, email, record: record.data });
+    if (mounted.current) { const now = { look: next, email, record: record.data }; setSeen(now); setLast(now); }
   });
   const open = async (migration: string) => {
     let pinned = false;
@@ -161,7 +164,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   };
 
   return {
-    copying, record, made, usable, source, look, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
+    copying, record, made, usable, source, look, lastLook, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
     // The line to run on the old server stays in sight until a look got
     // through: that is what a first one most often fails for.
     stage: !source ? (asked ? "connect" : "closed") : look ? "choose" : busy === "look" ? "looking" : "confirm",

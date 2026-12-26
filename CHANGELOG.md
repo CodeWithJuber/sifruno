@@ -263,6 +263,27 @@
   server, which reads it without a restart (#158). A certificate for another
   name, or one that its key does not fit, is refused. (Needs human review:
   root broker, credentials.)
+- Forwarders and a catch-all for a website's email (#158), for the admin and
+  the website's customer. A forwarder passes the mail of an address on to one
+  to ten mailboxes or outside addresses, never to another forwarder, with up
+  to 50 for each website. One mailbox can take in the mail for addresses that
+  do not exist; without that, such mail is refused. The Email page names the
+  addresses whose mail is lost because they do not exist here. Deleting a
+  mailbox takes it out of the website's own forwarders and catch-all, and the
+  page says beforehand when another website's forwarder leads to it: whose it
+  is only to the admin. While a website is suspended, an admin can still
+  delete a forwarder or turn the catch-all off. A change made from an
+  outdated page is refused. (Needs human review: root broker, permissions.)
+- What the mail server lets through is set for a server that many websites
+  share (#158). Off is Stalwart's limit of 25 messages an hour from one
+  sender's domain to one address, which held up a provider's, a contact
+  form's and bounce mail. The server's own address, from which all websites
+  send, cannot be shut out by one of them, and one website or address can use
+  only a part of the queue. One outside server may send 200 messages an hour
+  to one address, and forwarders pass on 1,000 an hour from outside to one
+  receiving domain; the rest waits. A signed-in mailbox cannot ask where a
+  forwarder leads (EXPN is off). `docs/installation.md` lists the limits.
+  (Needs human review: root installer.)
 
 ### Changed
 

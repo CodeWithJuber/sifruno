@@ -276,13 +276,17 @@ func (p *pdnsHTTP) DeleteZone(ctx context.Context, name string) error {
 // proofs of absence right after each record change.
 //
 // PowerDNS makes the key first, then sets NSEC3 and api_rectify, and one of
-// those may still fail: its 422 or 500 leaves a zone that is signed
-// (measured on 5.1.8). So 422 is no refusal here as it is elsewhere, and
-// any answer but success is ErrUnavailable: not confirmed, read it again.
+// those may still fail: its 422 or 500 leaves a zone that is signed without
+// them (measured on 5.1.8), whose proofs of absence go wrong with the next
+// record. The key is new, so no registrar has a DS record of it: the zone is
+// unsigned again. That may fail too, so 422 is no refusal here as it is
+// elsewhere, and any answer but success is ErrUnavailable: not confirmed,
+// read it again.
 func (p *pdnsHTTP) SignZone(ctx context.Context, name string, sign bool) error {
-	var body any = struct {
+	stop := struct {
 		DNSSEC bool `json:"dnssec"`
 	}{false}
+	var body any = stop
 	if sign {
 		body = struct {
 			DNSSEC     bool   `json:"dnssec"`
@@ -294,10 +298,13 @@ func (p *pdnsHTTP) SignZone(ctx context.Context, name string, sign bool) error {
 	if err != nil {
 		return err
 	}
-	if status != 204 {
-		return ErrUnavailable
+	if status == 204 {
+		return nil
 	}
-	return nil
+	if sign && status != 404 {
+		_, _ = p.do(ctx, "PUT", "/zones/"+name, stop, nil)
+	}
+	return ErrUnavailable
 }
 
 // Keys reads the list, which holds no private key. The path never goes on to

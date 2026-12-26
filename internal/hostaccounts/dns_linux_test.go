@@ -270,10 +270,12 @@ func TestPDNSClientSignsAndReadsPublicKeysOnly(t *testing.T) {
 	if _, err := p.Keys(ctx, "other.test."); !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
-	if want := []string{"PUT /zones/fixture.test.", "PUT /zones/fixture.test.", "PUT /zones/other.test.", "PUT /zones/half.test.", "PUT /zones/broken.test.", "GET /zones/fixture.test./cryptokeys", "GET /zones/other.test./cryptokeys"}; !slices.Equal(asked, want) {
+	if want := []string{"PUT /zones/fixture.test.", "PUT /zones/fixture.test.", "PUT /zones/other.test.", "PUT /zones/half.test.", "PUT /zones/half.test.", "PUT /zones/broken.test.", "PUT /zones/broken.test.", "GET /zones/fixture.test./cryptokeys", "GET /zones/other.test./cryptokeys"}; !slices.Equal(asked, want) {
 		t.Fatalf("asked %q", asked)
 	}
-	if bodies[0] != `{"dnssec":true,"api_rectify":true,"nsec3param":"1 0 0 -"}` || bodies[1] != `{"dnssec":false}` {
+	// A signing PowerDNS stopped half way is undone: half.test. and broken.test..
+	sign, stop := `{"dnssec":true,"api_rectify":true,"nsec3param":"1 0 0 -"}`, `{"dnssec":false}`
+	if want := []string{sign, stop, sign, sign, stop, sign, stop, "", ""}; !slices.Equal(bodies, want) {
 		t.Fatalf("sent %q", bodies)
 	}
 }

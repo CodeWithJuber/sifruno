@@ -74,6 +74,7 @@ func moveFixture(t *testing.T) *movePeer {
 	for _, command := range oldForwardCalls {
 		p.old.answers[command] = `{"result":{"status":1,"data":[]}}`
 	}
+	p.fallback(":fail: No such person at this address")
 	p.old.answers[oldForms] = oldAt + "info/cur\x00" + oldAt + "sales/storage\x00" + oldAt + "locked/cur\x00" + oldAt + "locked/storage\x00"
 	enableEmailFixture(t, s, a, 5000)
 	p.migration = p.connect(t)

@@ -2,6 +2,7 @@ package cpsource
 
 import (
 	"encoding/json"
+	"net"
 	"slices"
 	"strings"
 )
@@ -33,8 +34,14 @@ import (
 // (delete_forwarder takes an address and one of its destinations). What has
 // another form is ForwardUnknown, and only read as that.
 
-// MaxForwards bounds the lines of each of these answers: one domain's.
-const MaxForwards = 1000
+// Bounds on these answers, which are of one domain: the lines of each, and
+// what the forwarders lead to, all of them together and one of them. What is
+// beyond them is ErrOutput as a whole, since a part of it would look like all.
+const (
+	MaxForwards       = 1000
+	MaxDestinations   = 5000
+	MaxDestinationsOf = 100
+)
 
 // What an address passes its mail on to that is no address.
 const (
@@ -126,7 +133,7 @@ func ParseForwarders(out []byte, domain string) ([]Forward, error) {
 	if err != nil {
 		return nil, err
 	}
-	byName := map[string]*Forward{}
+	byName, count, all := map[string]*Forward{}, map[string]int{}, 0
 	for _, row := range rows {
 		name, ok := nameAt(row.Dest, domain)
 		if !ok {
@@ -137,7 +144,11 @@ func ParseForwarders(out []byte, domain string) ([]Forward, error) {
 			f = &Forward{Name: name}
 			byName[name] = f
 		}
-		to, kind := destinations(row.Forward)
+		to, kind, n := destinations(row.Forward)
+		count[name] += n
+		if all += n; count[name] > MaxDestinationsOf || all > MaxDestinations {
+			return nil, ErrOutput
+		}
 		f.To = append(f.To, to...)
 		if f.Kind == "" {
 			f.Kind = kind
@@ -153,17 +164,21 @@ func ParseForwarders(out []byte, domain string) ([]Forward, error) {
 	return forwards, nil
 }
 
-// destinations reads one destination or several.
-func destinations(text string) (to []string, kind string) {
+// destinations reads one destination or several, n of them. More than
+// MaxDestinationsOf are counted and not read.
+func destinations(text string) (to []string, kind string, n int) {
 	text = strings.TrimSpace(text)
 	bare := text
-	if n := len(text); n > 1 && text[0] == '"' && text[n-1] == '"' {
-		bare = text[1 : n-1]
+	if end := len(text) - 1; end > 0 && text[0] == '"' && text[end] == '"' {
+		bare = text[1:end]
 	}
 	// The whole of it, before the commas: a command and a failure's text may
 	// hold some.
 	if kind = special(bare); kind != "" {
-		return nil, kind
+		return nil, kind, 1
+	}
+	if n = strings.Count(text, ",") + 1; n > MaxDestinationsOf {
+		return nil, "", n
 	}
 	for item := range strings.SplitSeq(strings.ToLower(text), ",") {
 		item = strings.TrimSpace(item)
@@ -182,7 +197,7 @@ func destinations(text string) (to []string, kind string) {
 			kind = is
 		}
 	}
-	return to, kind
+	return to, kind, n
 }
 
 func special(item string) string {
@@ -198,30 +213,32 @@ func special(item string) string {
 }
 
 // ParseDefaultAddress reads DefaultAddressCommand: where mail to addresses of
-// the domain that do not exist goes, with an empty Name. Neither To nor Kind:
-// the old server names nothing for the domain.
+// the domain that do not exist goes, with an empty Name. The reference does
+// not say what no line or a blank address means: that is ErrOutput, and not a
+// domain that refuses this mail.
 func ParseDefaultAddress(out []byte, domain string) (Forward, error) {
 	rows, err := emailRows[struct {
 		Domain  string `json:"domain"`
 		Default string `json:"defaultaddress"`
 	}](out)
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return Forward{}, err
 	}
 	// One line, and of this domain.
-	if len(rows) > 1 || strings.ToLower(rows[0].Domain) != domain {
+	if len(rows) != 1 || strings.ToLower(rows[0].Domain) != domain || strings.TrimSpace(rows[0].Default) == "" {
 		return Forward{}, ErrOutput
 	}
-	if strings.TrimSpace(rows[0].Default) == "" {
-		return Forward{}, nil
+	to, kind, n := destinations(rows[0].Default)
+	if n > MaxDestinationsOf {
+		return Forward{}, ErrOutput
 	}
-	to, kind := destinations(rows[0].Default)
 	slices.Sort(to)
 	return Forward{To: slices.Compact(to), Kind: kind}, nil
 }
 
 // ParseDomainForwarder reads DomainForwarderCommand: the domain that the mail
-// to addresses that do not exist goes to, "" for none.
+// to addresses that do not exist goes to, "" for none. An IP address has the
+// form of a domain and is none.
 func ParseDomainForwarder(out []byte, domain string) (string, error) {
 	rows, err := emailRows[struct {
 		Dest    string `json:"dest"`
@@ -231,7 +248,7 @@ func ParseDomainForwarder(out []byte, domain string) (string, error) {
 		return "", err
 	}
 	to := strings.ToLower(rows[0].Forward)
-	if len(rows) > 1 || strings.ToLower(rows[0].Dest) != domain || !ValidDomain(to) {
+	if len(rows) > 1 || strings.ToLower(rows[0].Dest) != domain || !ValidDomain(to) || net.ParseIP(to) != nil {
 		return "", ErrOutput
 	}
 	return to, nil

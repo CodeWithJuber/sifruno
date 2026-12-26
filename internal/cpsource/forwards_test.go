@@ -100,19 +100,33 @@ func TestDestinations(t *testing.T) {
 		"no words for s3cret":                    "[] unknown",
 		"#Exim filter":                           "[] unknown",
 	} {
-		to, kind := destinations(text)
+		to, kind, _ := destinations(text)
 		if got := fmt.Sprint(to) + " " + kind; got != want || strings.Contains(got, "s3cret") {
 			t.Errorf("%s: %s", text, got)
 		}
+	}
+	// A line with too many is counted, and nothing is made of it.
+	if to, kind, n := destinations(strings.Repeat("x@a.example,", MaxDestinationsOf)); to != nil || kind != "" || n != MaxDestinationsOf+1 {
+		t.Error(len(to), kind, n)
 	}
 }
 
 func TestForwardersThatCannotBeRead(t *testing.T) {
 	many := make([]string, 0, 2*MaxForwards+2)
-	for range MaxForwards {
-		many = append(many, "a@fixture.test", "x@a.example")
+	for i := range MaxForwards {
+		many = append(many, fmt.Sprintf("a%03d@fixture.test", i), "x@a.example")
 	}
-	if got, err := ParseForwarders(forwards(many...), "fixture.test"); err != nil || len(got) != 1 {
+	if got, err := ParseForwarders(forwards(many...), "fixture.test"); err != nil || len(got) != MaxForwards {
+		t.Fatal(got, err)
+	}
+	// Destinations: as many as may be in one forwarder, on one line or on
+	// several, and in all.
+	one := strings.Repeat("x@a.example,", MaxDestinationsOf-1) + "y@a.example"
+	full := []string{"other@fixture.test", "y@a.example", "other@fixture.test", one[len("x@a.example,"):]}
+	for i := range MaxDestinations/MaxDestinationsOf - 1 {
+		full = append(full, fmt.Sprintf("b%03d@fixture.test", i), one)
+	}
+	if got, err := ParseForwarders(forwards(full...), "fixture.test"); err != nil || len(got) != MaxDestinations/MaxDestinationsOf || len(got[0].To) != 2 {
 		t.Fatal(got, err)
 	}
 	for name, out := range map[string][]byte{
@@ -130,6 +144,9 @@ func TestForwardersThatCannotBeRead(t *testing.T) {
 		"a number":              []byte(`{"result":{"status":1,"data":[{"dest":"a@fixture.test","forward":7}]}}`),
 		"too many":              forwards(append(many, "b@fixture.test", "x@a.example")...),
 		"too long":              append(forwards(), strings.Repeat(" ", MaxOutput)...),
+		"too many for one":      forwards("a@fixture.test", one, "a@fixture.test", "x@a.example"),
+		"too many on one line":  forwards("a@fixture.test", one+",x@a.example"),
+		"too many in all":       forwards(append(full, "one@fixture.test", "fixtureacct")...),
 	} {
 		if got, err := ParseForwarders(out, "fixture.test"); err != ErrOutput || got != nil {
 			t.Errorf("%s: %v %v", name, got, err)
@@ -141,20 +158,23 @@ func TestDefaultAddress(t *testing.T) {
 	row := func(domain, address string) map[string]string {
 		return map[string]string{"domain": domain, "defaultaddress": address}
 	}
-	for text, want := range map[string]string{"fixtureacct": "[] user", ":fail: No such person at this address": "[] fail", `":blackhole:"`: "[] blackhole", "Info@fixture.test": "[info@fixture.test] ", "|/home/u/s3cret": "[] program", "": "[] ", " ": "[] "} {
+	for text, want := range map[string]string{"fixtureacct": "[] user", ":fail: No such person at this address": "[] fail", `":blackhole:"`: "[] blackhole", "Info@fixture.test": "[info@fixture.test] ", "|/home/u/s3cret": "[] program"} {
 		if got, err := ParseDefaultAddress(uapiAnswer(row("Fixture.test", text)), "fixture.test"); err != nil || got.Name != "" || fmt.Sprint(got.To)+" "+got.Kind != want {
 			t.Errorf("%s: %+v %v", text, got, err)
 		}
-	}
-	if got, err := ParseDefaultAddress([]byte(`{"result":{"data":[],"status":1}}`), "fixture.test"); err != nil || got.To != nil || got.Kind != "" {
-		t.Error(got, err)
 	}
 	for name, out := range map[string][]byte{
 		"another domain": uapiAnswer(row("other.test", "info@other.test")),
 		"two":            uapiAnswer(row("fixture.test", "a@fixture.test"), row("fixture.test", "b@fixture.test")),
 		"cPanel says no": []byte(`{"result":{"data":null,"status":0}}`),
+		// None of these says that the mail is refused.
+		"no line":         uapiAnswer(),
+		"no address":      uapiAnswer(row("fixture.test", "")),
+		"a blank address": uapiAnswer(row("fixture.test", " ")),
+		"another field":   uapiAnswer(map[string]string{"domain": "fixture.test", "default": "info@fixture.test"}),
+		"too many":        uapiAnswer(row("fixture.test", strings.Repeat("x@a.example,", MaxDestinationsOf)+"x@a.example")),
 	} {
-		if got, err := ParseDefaultAddress(out, "fixture.test"); err != ErrOutput || got.To != nil {
+		if got, err := ParseDefaultAddress(out, "fixture.test"); err != ErrOutput || got.To != nil || got.Kind != "" {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
@@ -167,7 +187,7 @@ func TestWhatElseHandlesMail(t *testing.T) {
 	if got, err := ParseDomainForwarder(forwards(), "fixture.test"); err != nil || got != "" {
 		t.Error(got, err)
 	}
-	for name, out := range map[string][]byte{"another domain": forwards("other.test", "fixture.test"), "no domain": forwards("fixture.test", "a shell;id"), "two": forwards("fixture.test", "a.test", "fixture.test", "b.test"), "nothing": nil} {
+	for name, out := range map[string][]byte{"another domain": forwards("other.test", "fixture.test"), "no domain": forwards("fixture.test", "a shell;id"), "an IP address": forwards("fixture.test", "192.0.2.7"), "two": forwards("fixture.test", "a.test", "fixture.test", "b.test"), "nothing": nil} {
 		if got, err := ParseDomainForwarder(out, "fixture.test"); err != ErrOutput || got != "" {
 			t.Errorf("%s: %s %v", name, got, err)
 		}

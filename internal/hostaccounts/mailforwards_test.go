@@ -256,7 +256,7 @@ func TestOldDefaultAddress(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		"info@fixture.test": "free info", "sales@fixture.test": "free sales", "gone@fixture.test": "needs_mailbox gone",
-		"": "none", ":fail: No such person at this address": "none", `":fail: No such person"`: "none",
+		":fail: No such person at this address": "none", `":fail: No such person"`: "none",
 		":blackhole:": "stays   blackhole", "fixtureacct": "stays   user", "|/home/fixtureacct/s3cret": "stays   program",
 		"me@a.example": "stays  me@a.example address", "team@fixture.test": "stays  team@fixture.test address", "info+all@fixture.test": "stays  info+all@fixture.test address",
 		"info@fixture.test,me@a.example": "stays  info@fixture.test+me@a.example address", "jürgen@a.example": "stays   unknown",
@@ -264,10 +264,6 @@ func TestOldDefaultAddress(t *testing.T) {
 		if p.fallback(text); said() != want {
 			t.Errorf("%s: %s, want %s", text, said(), want)
 		}
-	}
-	p.old.answers[oldDefault] = `{"result":{"status":1,"data":[]}}`
-	if got := said(); got != "none" {
-		t.Error(got)
 	}
 	// Another catch-all is here, and is not replaced without a word.
 	if err := p.catchAll(t, "sales"); err != nil {

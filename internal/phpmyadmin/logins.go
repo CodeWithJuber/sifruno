@@ -13,7 +13,9 @@
 // A code works once and for CodeTTL. A temporary user lasts LoginTTL; its
 // name and expiry are recorded in StateDir before the user is made, and the
 // sweeper drops expired users, ends their connections, and drops any
-// SifrunoPMA_ user the record does not hold (left by a crash).
+// SifrunoPMA_ user the record does not hold (left by a crash). EndFor ends
+// one login's temporary users before their time, when the panel no longer
+// lets that login in.
 //
 // phpMyAdmin has its own origin: the panel's host names on another HTTPS
 // port (origin.go), never the panel's. A phpMyAdmin page can therefore read
@@ -23,6 +25,9 @@
 // requests to OpenLiteSpeed's loopback listener.
 //
 // Known limits:
+//   - Signing out of the panel, or ending one of its sessions, leaves the
+//     phpMyAdmin it opened to run out by itself: two sessions of one login
+//     are not told apart here.
 //   - Browsers keep cookies apart by host name and path, not by port. A
 //     script on a phpMyAdmin page (an XSS from a tenant's table names or
 //     data) can therefore set cookies the browser also sends to the panel's
@@ -144,6 +149,7 @@ type record struct {
 	User    string    `json:"user"`
 	Owner   string    `json:"owner"`
 	Actor   string    `json:"actor,omitempty"`
+	Login   string    `json:"login,omitempty"`
 	Expires time.Time `json:"expires_at"`
 }
 
@@ -167,6 +173,8 @@ type Service struct {
 	// admissions maps an admission cookie's value to its temporary user.
 	admissions map[string]string
 	sweepMu    sync.Mutex
+	// wake asks Run for a sweep now.
+	wake chan struct{}
 }
 
 // New reads the record in StateDir, made 0700 if absent.
@@ -189,7 +197,7 @@ func New(cfg Config) (*Service, error) {
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Service{cfg: cfg, path: filepath.Join(cfg.StateDir, stateFile), logins: map[string]record{}, codes: map[string]pending{}, admissions: map[string]string{}}
+	s := &Service{cfg: cfg, path: filepath.Join(cfg.StateDir, stateFile), logins: map[string]record{}, codes: map[string]pending{}, admissions: map[string]string{}, wake: make(chan struct{}, 1)}
 	raw, err := os.ReadFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -238,17 +246,51 @@ func random(n int) ([]byte, error) {
 	return b, err
 }
 
-type actorKey struct{}
+type openerKey struct{}
 
-// WithActor names who asks to open phpMyAdmin (the panel's actor for the
-// request), for MaxLoginsPerOwner.
-func WithActor(ctx context.Context, actor string) context.Context {
-	return context.WithValue(ctx, actorKey{}, actor)
+type opener struct{ actor, login string }
+
+// WithOpener names who asks to open phpMyAdmin: actor, the panel's actor for
+// the request, for MaxLoginsPerOwner, and login, the panel login it signed in
+// with, for EndFor. Several logins can be one actor (every admin is).
+func WithOpener(ctx context.Context, actor, login string) context.Context {
+	return context.WithValue(ctx, openerKey{}, opener{actor, login})
 }
 
-func actorFrom(ctx context.Context) string {
-	actor, _ := ctx.Value(actorKey{}).(string)
-	return actor
+func openerFrom(ctx context.Context) opener {
+	who, _ := ctx.Value(openerKey{}).(opener)
+	return who
+}
+
+// EndFor ends every temporary user a panel login opened, because that login
+// was reset, turned off or removed, lost a website or has a new password. From
+// this call on its codes are refused and its browsers are let in no more; Run
+// then drops the users, which ends what they still do on the server. A record
+// that cannot be saved is ended all the same until the panel restarts, and Run
+// tries again to save it when it drops the users.
+func (s *Service) EndFor(login string) {
+	if login == "" {
+		return
+	}
+	now := s.cfg.Now()
+	s.mu.Lock()
+	ended := false
+	for user, r := range s.logins {
+		if r.Login == login && now.Before(r.Expires) {
+			r.Expires, ended = now.UTC(), true
+			s.logins[user] = r
+		}
+	}
+	if ended {
+		_ = s.flushLocked()
+	}
+	s.mu.Unlock()
+	if ended {
+		select {
+		case s.wake <- struct{}{}:
+		default: // One is asked for already.
+		}
+	}
 }
 
 // Open makes a temporary user with every privilege on databases, which must
@@ -285,8 +327,9 @@ func (s *Service) open(ctx context.Context, owner string, databases []string) (H
 	password := base64.RawURLEncoding.EncodeToString(secret)
 	code := base64.RawURLEncoding.EncodeToString(codeBytes)
 	now := s.cfg.Now()
-	actor := actorFrom(ctx)
-	login := record{User: user, Owner: owner, Actor: actor, Expires: now.Add(s.cfg.LoginTTL).UTC().Truncate(time.Second)}
+	who := openerFrom(ctx)
+	actor := who.actor
+	login := record{User: user, Owner: owner, Actor: actor, Login: who.login, Expires: now.Add(s.cfg.LoginTTL).UTC().Truncate(time.Second)}
 
 	s.mu.Lock()
 	if len(s.logins) >= MaxLogins {
@@ -524,8 +567,8 @@ func (s *Service) Sweep(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Run sweeps now and then every SweepEvery until ctx ends; report gets each
-// failed sweep's error.
+// Run sweeps now, then every SweepEvery and after an EndFor, until ctx ends;
+// report gets each failed sweep's error.
 func (s *Service) Run(ctx context.Context, report func(error)) {
 	sweep := func() {
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -542,6 +585,8 @@ func (s *Service) Run(ctx context.Context, report func(error)) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			sweep()
+		case <-s.wake:
 			sweep()
 		}
 	}

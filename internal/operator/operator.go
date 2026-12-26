@@ -159,6 +159,7 @@ type Manager struct {
 	publicAddress      atomic.Pointer[string]
 	websiteCheck       atomic.Pointer[WebsiteCheck]
 	customerRoutes     atomic.Pointer[[]string]
+	loginEnded         atomic.Pointer[func(string)]
 
 	// Sign-in links for a website's customer (sign_in_link.go): held in
 	// memory only, under signInMu, and limited like wrong setup links.

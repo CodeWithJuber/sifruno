@@ -27,9 +27,30 @@ type fakePhpMyAdmin struct {
 	mu      sync.Mutex
 	opened  []string
 	openErr error
+	ended   []string
+	// meanwhile runs once in the next Open, before it answers.
+	meanwhile func()
+}
+
+func (f *fakePhpMyAdmin) EndFor(login string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ended = append(f.ended, login)
+}
+
+func (f *fakePhpMyAdmin) took() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ended := f.ended
+	f.ended = nil
+	return ended
 }
 
 func (f *fakePhpMyAdmin) Open(_ context.Context, owner string, databases []string) (phpmyadmin.Handoff, error) {
+	if meanwhile := f.meanwhile; meanwhile != nil {
+		f.meanwhile = nil
+		meanwhile()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.openErr != nil {
@@ -267,4 +288,57 @@ func remoteAdminSignIn(t *testing.T, f siteFixture, remote http.Handler) (*http.
 		t.Fatalf("admin sign-in over the network: %d %s", w.Code, w.Body.String())
 	}
 	return w.Result().Cookies()[0], session.CSRF
+}
+
+// What a login opened in phpMyAdmin ends when the login is changed, turned off
+// or removed, or loses a website; and a login that is changed while it opens
+// phpMyAdmin gets no code.
+func TestPhpMyAdminEndsWithTheLogin(t *testing.T) {
+	f, db, pma := phpMyAdminFixture(t, "panel.example.test")
+	f.manager.SetLoginEnded(pma.EndFor)
+	admin, csrf := websiteSignIn(t, f)
+	db.seed("alpha", "alpha_shop")
+	alpha, beta := alphaID, betaID
+	cookie, customerCSRF := customerSession(t, f, admin, csrf, "alice", loopback(f), alpha, beta)
+	change := func(path string, body any) {
+		t.Helper()
+		if w := websiteRequest(f.handler, "POST", "/api/v1/session/customers/"+path, body, admin, csrf); w.Code != 200 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	change("alice/people", map[string]string{"username": "alice.ali", "name": ""})
+	pma.took()
+
+	if w := websiteRequest(f.handler, "POST", alphaPhpMyAdmin, map[string]string{}, cookie, customerCSRF); w.Code != 201 || len(pma.took()) != 0 {
+		t.Fatalf("open: %d %s", w.Code, w.Body.String())
+	}
+	// Taken off while the click is on its way: no code, and its end is asked
+	// for once more, for what was made after the first.
+	pma.meanwhile = func() { change("alice/websites", map[string]any{"websites": []string{beta}}) }
+	w := websiteRequest(f.handler, "POST", alphaPhpMyAdmin, map[string]string{}, cookie, customerCSRF)
+	if ended := pma.took(); w.Code != 403 || strings.Contains(w.Body.String(), "code=") || !strings.Contains(w.Body.String(), "Reload the page") || !slices.Equal(ended, []string{"customer:alice", "customer:alice.ali", "customer:alice"}) {
+		t.Fatalf("meanwhile: %d %s, ended %q", w.Code, w.Body.String(), ended)
+	}
+	for _, step := range []struct {
+		path string
+		body any
+		ends []string
+	}{
+		{"alice/websites", map[string]any{"websites": []string{alpha, beta}}, nil}, // It only gains one.
+		{"alice/profile", map[string]string{"name": "Alice", "email": ""}, nil},
+		{"alice/state", map[string]bool{"disabled": true}, []string{"customer:alice", "customer:alice.ali"}},
+		{"alice/state", map[string]bool{"disabled": false}, nil},
+		{"alice.ali/setup-link", map[string]any{}, []string{"customer:alice.ali"}},
+		{"alice/setup-link", map[string]any{}, []string{"customer:alice"}},
+		{"alice/delete", map[string]any{}, []string{"customer:alice", "customer:alice.ali"}},
+	} {
+		change(step.path, step.body)
+		if ended := pma.took(); !slices.Equal(ended, step.ends) {
+			t.Fatalf("%s ended %q, want %q", step.path, ended, step.ends)
+		}
+	}
+	// The access key's session, and an admin's, are not a customer's to end.
+	if w := websiteRequest(f.handler, "POST", alphaPhpMyAdmin, map[string]string{}, admin, csrf); w.Code != 201 || len(pma.took()) != 0 {
+		t.Fatalf("admin: %d %s", w.Code, w.Body.String())
+	}
 }

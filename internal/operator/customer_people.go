@@ -131,15 +131,18 @@ func (m *Manager) addPersonTo(w http.ResponseWriter, next *customerFile, custome
 	return false
 }
 
-// endLoginsLocked ends the sessions of these customer logins and their
-// half-finished setups; with viewers, admins viewing the panel as one go back
+// endLoginsLocked ends the sessions of these customer logins, what they have
+// open outside the panel and their half-finished setups; with viewers, admins viewing the panel as one go back
 // to their own view. Called with adminMu held.
 func (m *Manager) endLoginsLocked(usernames []string, viewers bool) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	for _, username := range usernames {
 		m.dropPendingLocked(username)
 		m.endCustomerSessionsLocked(username, viewers)
+	}
+	m.mu.Unlock()
+	for _, username := range usernames {
+		m.endOutside(customerLogin(username))
 	}
 }
 

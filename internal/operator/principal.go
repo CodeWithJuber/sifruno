@@ -43,6 +43,60 @@ func (p Principal) Owns(accountID string) bool {
 	return p.Restricted() && found
 }
 
+// SignedInAs names the login whose session made the request: the customer
+// login, or the admin's own while it views as a customer. "access-key" is a
+// session opened with the access key, and "" an API token.
+func (p Principal) SignedInAs() string {
+	switch {
+	case p.TokenID != "":
+		return ""
+	case p.AccessKey:
+		return "access-key"
+	case p.Admin != "":
+		return adminLogin(p.Admin)
+	default:
+		return customerLogin(p.Login)
+	}
+}
+
+func adminLogin(username string) string    { return "admin:" + username }
+func customerLogin(username string) string { return "customer:" + username }
+
+// StillReaches reports whether the login behind an admitted request can still
+// sign in, and a customer's still has the website. It is for what outlives the
+// request: asked after that is made, it leaves no moment in which a login that
+// is being ended (SetLoginEnded) can make one more.
+func (m *Manager) StillReaches(p Principal, accountID string) bool {
+	if p.TokenID != "" || p.AccessKey {
+		return true
+	}
+	m.adminMu.Lock()
+	defer m.adminMu.Unlock()
+	if p.Admin != "" {
+		return m.canSignInLocked(p.Admin, false)
+	}
+	if !m.canSignInLocked(p.Login, true) {
+		return false
+	}
+	logins := m.customers.Load()
+	i, _ := logins.find(p.Login)
+	owner, found := logins.owner(logins.Customers[i])
+	return found && slices.Contains(owner.Websites, accountID)
+}
+
+// SetLoginEnded sets what is called when a login loses what it has open: it
+// was reset, turned off or removed, lost a website or has a new password. It
+// gets the login as Principal.SignedInAs names it, after the change is saved
+// and its sessions have ended. It is called with a lock held, so it must be
+// quick and must not call the manager.
+func (m *Manager) SetLoginEnded(ended func(login string)) { m.loginEnded.Store(&ended) }
+
+func (m *Manager) endOutside(login string) {
+	if ended := m.loginEnded.Load(); ended != nil {
+		(*ended)(login)
+	}
+}
+
 // principalFor resolves a session against the current customer snapshot.
 // ok is false when a customer's session has no usable login any more
 // (removed, disabled or reset), or an admin views a customer that was

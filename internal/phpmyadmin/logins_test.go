@@ -2,6 +2,7 @@ package phpmyadmin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -348,7 +349,7 @@ func TestOpenFailuresLeaveNothingBehind(t *testing.T) {
 
 	// At most MaxLogins at once, from many accounts and people.
 	for i := 0; len(s.logins) < MaxLogins; i++ {
-		who := WithActor(ctx, fmt.Sprintf("customer:c%d", i))
+		who := WithOpener(ctx, fmt.Sprintf("customer:c%d", i), "")
 		if _, err := s.Open(who, fmt.Sprintf("acct%d", i), []string{fmt.Sprintf("acct%d_wp", i)}); err != nil {
 			t.Fatal(err)
 		}
@@ -448,7 +449,7 @@ func TestEachOwnerAndActorHasALimit(t *testing.T) {
 	db := newFakeDatabase()
 	c := &clock{now: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)}
 	s, dir := newTestService(t, db, c)
-	ctx := WithActor(context.Background(), "customer:alpha")
+	ctx := WithOpener(context.Background(), "customer:alpha", "")
 	for i := 0; i < MaxLoginsPerOwner; i++ {
 		if _, err := s.Open(ctx, "alpha", []string{"alpha_wp"}); err != nil {
 			t.Fatal(err)
@@ -459,7 +460,7 @@ func TestEachOwnerAndActorHasALimit(t *testing.T) {
 		t.Fatalf("over the limit: %v", err)
 	}
 	// Another actor on the same account, and another account, still open.
-	if _, err := s.Open(WithActor(context.Background(), "local-operator"), "alpha", []string{"alpha_wp"}); err != nil {
+	if _, err := s.Open(WithOpener(context.Background(), "local-operator", ""), "alpha", []string{"alpha_wp"}); err != nil {
 		t.Fatalf("another actor: %v", err)
 	}
 	if _, err := s.Open(ctx, "beta", []string{"beta_wp"}); err != nil {
@@ -486,7 +487,7 @@ func TestEachActorHasALimitAcrossAccounts(t *testing.T) {
 	db := newFakeDatabase()
 	c := &clock{now: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)}
 	s, _ := newTestService(t, db, c)
-	ctx := WithActor(context.Background(), "customer:many")
+	ctx := WithOpener(context.Background(), "customer:many", "")
 	for i := 0; i < MaxLoginsPerActor; i++ {
 		owner := fmt.Sprintf("site%02d", i)
 		if _, err := s.Open(ctx, owner, []string{owner + "_wp"}); err != nil {
@@ -497,11 +498,87 @@ func TestEachActorHasALimitAcrossAccounts(t *testing.T) {
 	if _, err := s.Open(ctx, "site99", []string{"site99_wp"}); !errors.Is(err, ErrTooManyForActor) || len(db.users) != before {
 		t.Fatalf("over the actor's limit: %v", err)
 	}
-	if _, err := s.Open(WithActor(context.Background(), "customer:other"), "site99", []string{"site99_wp"}); err != nil {
+	if _, err := s.Open(WithOpener(context.Background(), "customer:other", ""), "site99", []string{"site99_wp"}); err != nil {
 		t.Fatalf("another actor: %v", err)
 	}
 	c.Add(time.Hour)
 	if _, err := s.Open(ctx, "site99", []string{"site99_wp"}); err != nil {
 		t.Fatalf("after the hour: %v", err)
+	}
+}
+
+// EndFor ends what one panel login opened, and nothing of another's, though
+// they are one actor: its code, its browser and, soon after, its users.
+func TestEndForEndsOneLoginsSignIns(t *testing.T) {
+	db := newFakeDatabase()
+	c := &clock{now: time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)}
+	s, dir := newTestService(t, db, c)
+	open := func(login string) (code, user string) {
+		t.Helper()
+		h, err := s.Open(WithOpener(context.Background(), "local-operator", login), "alpha", []string{"alpha_wp"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		user, ok := s.Peek(codeOf(t, h))
+		if !ok {
+			t.Fatal("a new code is refused")
+		}
+		return codeOf(t, h), user
+	}
+	unused, unusedUser := open("admin:root")
+	used, usedUser := open("admin:root")
+	other, otherUser := open("admin:ravi")
+	if _, err := s.Redeem(used); err != nil {
+		t.Fatal(err)
+	}
+	browser, _, err := s.Admit(usedUser)
+	if err != nil || !s.Admitted(browser) {
+		t.Fatalf("admit: %v", err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.Run(ctx, func(err error) { t.Error(err) }) }()
+	defer func() { stop(); <-done }()
+
+	s.EndFor("") // An API token opens nothing, and ends nothing.
+	s.EndFor("admin:nobody")
+	if !s.Admitted(browser) {
+		t.Fatal("another login's end ended this one")
+	}
+	s.EndFor("admin:root")
+	if s.Admitted(browser) {
+		t.Fatal("the browser is still let in")
+	}
+	if _, err := s.Redeem(unused); !errors.Is(err, ErrCodeRefused) {
+		t.Fatalf("its unused code: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, stateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The clock stands still, so only the call itself can bring the sweep on.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		left, _ := db.SignonUsers(ctx)
+		if slices.Equal(left, []string{otherUser}) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still on the server: %v (of %s, %s, %s)", left, unusedUser, usedUser, otherUser)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := s.Redeem(other); err != nil {
+		t.Fatalf("the other login's code: %v", err)
+	}
+	// It holds after a restart too: the record was saved with the end.
+	var saved stateData
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range saved.Logins {
+		if ended := !c.Now().Before(r.Expires); ended != (r.Login == "admin:root") {
+			t.Fatalf("saved: %+v", saved.Logins)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -265,7 +266,19 @@ func TestAdminResetRefusals(t *testing.T) {
 // A sign-in that was checked just before a reset gets no session after it.
 func TestAdminResetRefusesASessionStartedLate(t *testing.T) {
 	f := resetFixture(t)
+	var ended []string
+	f.m.SetLoginEnded(func(login string) { ended = append(ended, login) })
+	before := Principal{Actor: "local-operator", Admin: "admin"}
+	if !f.m.StillReaches(before, siteA) {
+		t.Fatal("an admin who can sign in")
+	}
 	f.reset(t)
+	if !slices.Equal(ended, []string{"admin:admin"}) || f.m.StillReaches(before, siteA) {
+		t.Fatalf("after the reset: ended %q, reaches %v", ended, f.m.StillReaches(before, siteA))
+	}
+	if !f.m.StillReaches(Principal{Actor: "local-operator", AccessKey: true}, siteA) {
+		t.Fatal("the access key is not an admin's login")
+	}
 	r := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/v1/session/login", nil)
 	r.RemoteAddr = "127.0.0.1:12345"
 	w := httptest.NewRecorder()

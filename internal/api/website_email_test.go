@@ -160,9 +160,10 @@ func TestWebsiteEmailReadComparesTheZone(t *testing.T) {
 	}
 	b.email.Forwarders, b.email.CatchAll = []hostaccounts.Forwarder{{Name: "sales", To: []string{"anna@example.net", "bob@b.test"}, Lost: []string{"bob@b.test"}}}, "info@example.com"
 	b.email.Missing, b.email.Version = []hostaccounts.MissingAddress{{Address: "shop@example.com"}}, "v1"
+	b.email.MissingMore = 12
 	got := read()
 	if len(got.Forwarders) != 1 || got.Forwarders[0].Name != "sales" || !slices.Equal(got.Forwarders[0].To, []string{"anna@example.net", "bob@b.test"}) ||
-		!slices.Equal(got.Forwarders[0].Lost, []string{"bob@b.test"}) || !slices.Equal(got.Missing, []string{"shop@example.com"}) || got.Version != "v1" || got.CatchAll != "info@example.com" || got.ForwardersOff {
+		!slices.Equal(got.Forwarders[0].Lost, []string{"bob@b.test"}) || len(got.Missing) != 1 || got.Missing[0].Address != "shop@example.com" || got.MissingMore != 12 || got.Version != "v1" || got.CatchAll != "info@example.com" || got.ForwardersOff {
 		t.Fatalf("%+v", got)
 	}
 	if !got.Available || !got.Hosted || !got.Live || got.Revision != site.Revision || got.DNS != (WebsiteEmailDNS{State: "hosted", Serial: 7}) || states(got.Records) != "ok,different,different,missing" {
@@ -514,8 +515,8 @@ func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
 		{"forwarders/delete", hostaccounts.ErrForwarderNotFound, 409, emailNoForwarder},
 		{"forwarders", hostaccounts.ErrForwarderLimit, 409, emailForwarderMax},
 		{"forwarders", hostaccounts.ErrForwarderNamed, 409, emailForwarderIn},
-		{"forwarders", hostaccounts.ErrForwardTo, 422, "One of the addresses is on a domain whose email is on this server, but no mailbox there has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."},
-		{"forwarders", refused(hostaccounts.ErrForwardTo, "bob@b.test"), 422, "bob@b.test is on a domain whose email is on this server, but no mailbox there has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."},
+		{"forwarders", hostaccounts.ErrForwardTo, 422, "A forwarder on this server leads to a mailbox here or to an address outside. One of the addresses is no mailbox here, so nothing was saved. Check its spelling, or enter another address."},
+		{"forwarders", refused(hostaccounts.ErrForwardTo, "bob@b.test"), 422, "A forwarder on this server leads to a mailbox here or to an address outside. bob@b.test is no mailbox here, so nothing was saved. Check its spelling, or enter another address."},
 		{"forwarders/change", refused(hostaccounts.ErrForwardToForwarder, "team@example.com"), 422, "team@example.com is a forwarder itself, and one forwarder cannot lead to another, so nothing was saved. Enter the addresses that it goes to."},
 		{"forwarders", refused(hostaccounts.ErrForwardRefused, "anna@mail.con"), 422, "The mail server does not take anna@mail.con, so nothing was saved. Look for a typing error, first of all after the last dot, such as .con for .com."},
 		{"forwarders", hostaccounts.ErrForwardRefused, 422, "The mail server does not take one of the addresses, so nothing was saved. Look for a typing error, first of all after the last dot, such as .con for .com."},
@@ -552,6 +553,61 @@ func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
 			t.Errorf("%v: the sentence is another refusal's too", c.err)
 		}
 		seen[c.says] = true
+	}
+}
+
+// Which websites' forwarders lead to an address is for the admin's own
+// session: a customer learns that there is one to a mailbox, and nothing about
+// the missing addresses.
+func TestWebsiteEmailNamesOtherWebsitesToTheAdminOnly(t *testing.T) {
+	f, b, site := emailFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	by := &hostaccounts.NamedBy{Domains: []string{"neighbour.test", "other.test"}, More: 3}
+	b.email.Mailboxes = []hostaccounts.Mailbox{{Name: "info", QuotaMB: 1024, NamedBy: by}, {Name: "own", QuotaMB: 50}}
+	b.email.Missing = []hostaccounts.MissingAddress{{Address: "shop@example.com", NamedBy: by}}
+	b.email.MissingMore = 4
+	body := fmt.Sprintf(`{"expected_revision":%d,"name":"own"}`, site.Revision)
+	for _, who := range []string{"admin", "customer"} {
+		as, token := adminCookie, adminCSRF
+		if who == "customer" {
+			as, token = cookie, csrf
+		}
+		read, changed := websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, as, ""), websiteRequest(f.handler, "POST", sitePath(site, "email/mailboxes/delete"), body, as, token)
+		for _, w := range []*httptest.ResponseRecorder{read, changed} {
+			got := readEmail(t, w)
+			if got.Mailboxes[0].NamedBy == nil || got.Mailboxes[1].NamedBy != nil || len(got.Missing) != 1 || got.MissingMore != 4 {
+				t.Fatalf("%s: %+v", who, got)
+			}
+			if named := strings.Contains(w.Body.String(), "neighbour.test"); named != (who == "admin") {
+				t.Fatalf("%s: %s", who, w.Body.String())
+			}
+			if who == "customer" && (got.Mailboxes[0].NamedBy.More != 0 || got.Missing[0].NamedBy != nil) {
+				t.Fatalf("%+v", got)
+			}
+		}
+	}
+	if b.email.Mailboxes[0].NamedBy != by || b.email.Missing[0].NamedBy != by {
+		t.Fatal("the broker's answer was changed")
+	}
+	body = fmt.Sprintf(`{"expected_revision":%d,"name":"sales","to":["anna@example.net"]}`, site.Revision)
+	const why = " mail on to this address, and one forwarder cannot lead to another, so nothing was made. Make a mailbox with this name, or choose another name."
+	for _, c := range []struct {
+		by    *hostaccounts.NamedBy
+		admin string
+	}{
+		{&hostaccounts.NamedBy{Domains: []string{"neighbour.test"}}, "A forwarder of neighbour.test already passes" + why},
+		{&hostaccounts.NamedBy{Domains: []string{"a.test", "neighbour.test"}}, "Forwarders of a.test and neighbour.test already pass" + why},
+		{by, "Forwarders of neighbour.test, other.test and 3 more websites already pass" + why},
+		{nil, emailForwarderIn},
+	} {
+		b.err = &hostaccounts.ForwarderNamedError{By: c.by}
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/forwarders"), body, adminCookie, adminCSRF); w.Code != 409 || problemDetail(t, w) != c.admin {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/forwarders"), body, cookie, csrf); w.Code != 409 || problemDetail(t, w) != emailForwarderIn || strings.Contains(w.Body.String(), "neighbour") {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
 	}
 }
 

@@ -55,24 +55,25 @@ type emailService interface {
 
 // WebsiteEmail is the website's email as the Email page reads it.
 type WebsiteEmail struct {
-	AccountID     string                    `json:"account_id"`
-	Revision      uint64                    `json:"revision" doc:"The website's revision, for expected_revision."`
-	Live          bool                      `json:"live" doc:"The website is active. While it is not, mailboxes and DNS records cannot change."`
-	Available     bool                      `json:"available" doc:"This server hosts email (installed with install.sh --email)."`
-	Domain        string                    `json:"domain"`
-	Hosted        bool                      `json:"hosted" doc:"Email is on for the website's domain."`
-	MailHost      string                    `json:"mail_host,omitempty" doc:"The name mail programs connect to and the MX record names."`
-	AllowanceMB   uint32                    `json:"allowance_mb,omitempty" doc:"What the mailboxes' sizes may add up to, in MiB."`
-	Mailboxes     []hostaccounts.Mailbox    `json:"mailboxes"`
-	Forwarders    []hostaccounts.Forwarder  `json:"forwarders" doc:"The addresses that pass their mail on, each with the 1 to 10 addresses it goes to. lost names those of them whose domain's email is on this server and that do not exist there: mail to them is lost."`
-	CatchAll      string                    `json:"catch_all,omitempty" doc:"The address that gets the mail for addresses that do not exist; left out when that mail is refused."`
-	Missing       []string                  `json:"missing,omitempty" doc:"Addresses of the domain that forwarders on this server name and that do not exist here, at most 100. Mail to them is lost while the domain's email is on this server. Also said while it is not."`
-	Version       string                    `json:"version,omitempty" doc:"What the mailboxes' names, the forwarders and the catch-all are now, for expected_version."`
-	ForwardersOff bool                      `json:"forwarders_off,omitempty" doc:"The mail server was set up by a release without forwarders, so there are none and none can be made until install.sh has run again."`
-	Records       []WebsiteEmailRecord      `json:"records" doc:"The DNS records the domain's mail needs."`
-	DNS           WebsiteEmailDNS           `json:"dns"`
-	Recent        []hostaccounts.EmailEvent `json:"recent" doc:"The website's newest email changes, oldest first. For a customer, actor is you, customer (another login of this website) or host."`
-	Written       []WebsiteEmailWritten     `json:"written,omitempty" doc:"After the DNS action: the record sets it wrote."`
+	AccountID     string                        `json:"account_id"`
+	Revision      uint64                        `json:"revision" doc:"The website's revision, for expected_revision."`
+	Live          bool                          `json:"live" doc:"The website is active. While it is not, mailboxes and DNS records cannot change."`
+	Available     bool                          `json:"available" doc:"This server hosts email (installed with install.sh --email)."`
+	Domain        string                        `json:"domain"`
+	Hosted        bool                          `json:"hosted" doc:"Email is on for the website's domain."`
+	MailHost      string                        `json:"mail_host,omitempty" doc:"The name mail programs connect to and the MX record names."`
+	AllowanceMB   uint32                        `json:"allowance_mb,omitempty" doc:"What the mailboxes' sizes may add up to, in MiB."`
+	Mailboxes     []hostaccounts.Mailbox        `json:"mailboxes" doc:"named_by stands with a mailbox that another website's forwarder on this server leads to: when it is deleted, that mail is lost and the name cannot become a forwarder. Only the admin's own session is told which websites: domains, at most ten, and more, the number of the others."`
+	Forwarders    []hostaccounts.Forwarder      `json:"forwarders" doc:"The addresses that pass their mail on, each with the 1 to 10 addresses it goes to. lost names those of them whose domain's email is on this server and that do not exist there: mail to them is lost."`
+	CatchAll      string                        `json:"catch_all,omitempty" doc:"The address that gets the mail for addresses that do not exist; left out when that mail is refused."`
+	Missing       []hostaccounts.MissingAddress `json:"missing,omitempty" doc:"Addresses of the domain that forwarders on this server name and that do not exist here, at most 100. Mail to them is lost while the domain's email is on this server. Also said while it is not. named_by, the websites whose forwarders they are, is for the admin's own session only."`
+	MissingMore   int                           `json:"missing_more,omitempty" doc:"How many more such addresses there are than missing has."`
+	Version       string                        `json:"version,omitempty" doc:"What the mailboxes' names, the forwarders and the catch-all are now, for expected_version."`
+	ForwardersOff bool                          `json:"forwarders_off,omitempty" doc:"The mail server was set up by a release without forwarders, so there are none and none can be made until install.sh has run again."`
+	Records       []WebsiteEmailRecord          `json:"records" doc:"The DNS records the domain's mail needs."`
+	DNS           WebsiteEmailDNS               `json:"dns"`
+	Recent        []hostaccounts.EmailEvent     `json:"recent" doc:"The website's newest email changes, oldest first. For a customer, actor is you, customer (another login of this website) or host."`
+	Written       []WebsiteEmailWritten         `json:"written,omitempty" doc:"After the DNS action: the record sets it wrote."`
 }
 
 // WebsiteEmailDNS says where the website's DNS is, as far as writing the
@@ -224,9 +225,10 @@ const (
 )
 
 // What a refused address of a forwarder means; %s is the address, as the
-// person wrote it, or without one "One of the addresses".
+// person wrote it, or without one "One of the addresses". The first is also
+// for another website's forwarder, and does not say that there is one.
 const (
-	emailForwardTo          = "%s is on a domain whose email is on this server, but no mailbox there has that address. Mail to it would be lost, so nothing was saved. Check its spelling, or make the mailbox first."
+	emailForwardTo          = "A forwarder on this server leads to a mailbox here or to an address outside. %s is no mailbox here, so nothing was saved. Check its spelling, or enter another address."
 	emailForwardToForwarder = "%s is a forwarder itself, and one forwarder cannot lead to another, so nothing was saved. Enter the addresses that it goes to."
 	emailForwardRefused     = "The mail server does not take %s, so nothing was saved. Look for a typing error, first of all after the last dot, such as .con for .com."
 	emailOneAddress         = "one of the addresses"
@@ -239,11 +241,27 @@ func forwardRefusal(text string, err error) string {
 	if errors.As(err, &refused) && refused.Address != "" {
 		address = refused.Address
 	}
-	said := fmt.Sprintf(text, address)
-	if strings.HasPrefix(said, emailOneAddress) {
-		return "O" + said[1:]
+	if before, _, _ := strings.Cut(text, "%s"); address == emailOneAddress && (before == "" || strings.HasSuffix(before, ". ")) {
+		address = "O" + address[1:]
 	}
-	return said
+	return fmt.Sprintf(text, address)
+}
+
+// forwarderNamedRefusal is emailForwarderIn for the admin: with the websites
+// whose forwarders they are.
+func forwarderNamedRefusal(by hostaccounts.NamedBy) string {
+	names := slices.Clone(by.Domains)
+	switch {
+	case by.More == 1:
+		names = append(names, "1 more website")
+	case by.More > 1:
+		names = append(names, strconv.Itoa(by.More)+" more websites")
+	}
+	which := "A forwarder of " + names[0] + " already passes"
+	if last := len(names) - 1; last > 0 {
+		which = "Forwarders of " + strings.Join(names[:last], ", ") + " and " + names[last] + " already pass"
+	}
+	return which + strings.TrimPrefix(emailForwarderIn, "A forwarder on this server already passes")
 }
 
 // What an admin can do about it, under Technical details.
@@ -747,21 +765,23 @@ func registerWebsiteEmail(a huma.API, o Options) {
 			AccountID: account.ID, Revision: account.Revision, Live: account.State == "active", Available: e.Available, Domain: e.Domain, Hosted: e.Hosted,
 			MailHost: e.MailHost, AllowanceMB: e.AllowanceMB, Mailboxes: append([]hostaccounts.Mailbox{}, e.Mailboxes...),
 			Forwarders: append([]hostaccounts.Forwarder{}, e.Forwarders...), CatchAll: e.CatchAll, ForwardersOff: e.ForwardersOff,
-			Version: e.Version,
+			Missing: slices.Clone(e.Missing), MissingMore: e.MissingMore, Version: e.Version,
 			Records: []WebsiteEmailRecord{}, DNS: WebsiteEmailDNS{State: "elsewhere"}, Recent: append([]hostaccounts.EmailEvent{}, e.Recent...),
-		}
-		// Whose forwarders lead to an address is not passed on yet.
-		for i := range body.Mailboxes {
-			body.Mailboxes[i].NamedBy = nil
-		}
-		for _, m := range e.Missing {
-			body.Missing = append(body.Missing, m.Address)
 		}
 		if body.Domain == "" {
 			body.Domain = account.Domain
 		}
 		if !mayNameOthers(ctx) {
 			p, _ := requestPrincipal(ctx)
+			// That a forwarder leads to a mailbox, but not whose.
+			for i, m := range body.Mailboxes {
+				if m.NamedBy != nil {
+					body.Mailboxes[i].NamedBy = &hostaccounts.NamedBy{}
+				}
+			}
+			for i := range body.Missing {
+				body.Missing[i].NamedBy = nil
+			}
 			for i := range body.Recent {
 				body.Recent[i].Actor = dnsActorFor("customer:"+p.Customer, body.Recent[i].Actor)
 			}
@@ -827,6 +847,9 @@ func registerWebsiteEmail(a huma.API, o Options) {
 			defer done()
 		}
 		e, err := work(account, service)
+		if named := (*hostaccounts.ForwarderNamedError)(nil); errors.As(err, &named) && named.By != nil && mayNameOthers(ctx) {
+			return nil, huma.Error409Conflict(forwarderNamedRefusal(*named.By), errors.New(err.Error()))
+		}
 		if err != nil {
 			return nil, websiteEmailError(err, over, invalid)
 		}

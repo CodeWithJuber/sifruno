@@ -38,6 +38,51 @@ func outmailFixture(t *testing.T) (siteFixture, *outmail.Store) {
 	return f, ms
 }
 
+// The answer to a send is 200 even when nothing went out, so its entry carries
+// a word for that; a test alert's too.
+func TestActivitySaysAnEmailWasNotSent(t *testing.T) {
+	a := newActivityFixture(t)
+	dir := realTempDir(t)
+	ms, err := outmail.Open(filepath.Join(dir, "outmail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := alerts.Open(filepath.Join(dir, "alerts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.options.Outmail = outmail.NewMailer(ms)
+	a.options.Alerts = alerts.NewEvaluator(store, nil, &alertsSent{fail: true}, "host1", nil)
+	a.handler = New(a.options)
+	a.manager.SetPublicAddress("https://panel.example.test:2083")
+	cookie, csrf := websiteSignIn(t, a.siteFixture)
+	post := func(path string, body any) string {
+		t.Helper()
+		w := websiteRequest(a.handler, "POST", path, body, cookie, csrf)
+		if w.Code != 200 {
+			t.Fatalf("POST %s: %d %s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	made := post("/api/v1/session/customers", map[string]any{"username": "alice", "websites": []string{a.site.AccountID}})
+	_, rest, _ := strings.Cut(made, "/setup#")
+	token, _, _ := strings.Cut(rest, `"`)
+	post(outgoingEmailPath, accountBody(0))
+	post(outgoingEmailTestPath, map[string]any{"to": "alice@example.test"})
+	if e := a.newest(t); e.Operation != "send-test-email" || e.Variant != "not-sent" || e.Status != 200 {
+		t.Fatalf("%+v", e)
+	}
+	post(setupLinkEmailPath, map[string]any{"username": "alice", "token": token, "to": "alice@example.test"})
+	if e := a.newest(t); e.Operation != "email-setup-link" || e.Variant != "not-sent" || e.IDs["username"] != "alice" {
+		t.Fatalf("%+v", e)
+	}
+	post(alertsPath, map[string]any{"enabled": false, "webhook": "https://hooks.example.test/x", "expected_revision": 0})
+	post(alertsTestPath, map[string]any{})
+	if e := a.newest(t); e.Operation != "send-test-alert" || e.Variant != "not-sent" {
+		t.Fatalf("%+v", e)
+	}
+}
+
 func accountBody(revision any) map[string]any {
 	return map[string]any{"server": "smtp.example.test", "port": 587, "security": "starttls", "username": "panel@example.test", "password": mailSecret,
 		"from_name": "Panel", "from_address": "panel@example.test", "expected_revision": revision}
@@ -175,7 +220,7 @@ func TestAlertEmailDeliveries(t *testing.T) {
 func TestOutgoingEmailIsTheAdminsOwn(t *testing.T) {
 	f, _ := outmailFixture(t)
 	cookie, _ := websiteSignIn(t, f)
-	for _, c := range []struct{ method, path string }{{"GET", outgoingEmailPath}, {"POST", outgoingEmailPath}, {"POST", outgoingEmailTestPath}, {"GET", alertEmailPath}, {"POST", alertEmailPath}} {
+	for _, c := range []struct{ method, path string }{{"GET", outgoingEmailPath}, {"POST", outgoingEmailPath}, {"POST", outgoingEmailTestPath}, {"POST", setupLinkEmailPath}, {"GET", alertEmailPath}, {"POST", alertEmailPath}} {
 		if tokenArea(c.path) {
 			t.Fatalf("a token may use %s", c.path)
 		}

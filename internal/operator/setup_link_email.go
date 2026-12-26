@@ -14,6 +14,15 @@ type WaitingLink struct {
 	ExpiresAt time.Time
 }
 
+// CustomerOff reports whether username is a customer login that cannot sign in,
+// because it or the customer it belongs to is turned off. Its setup link opens
+// nothing until that is undone.
+func (m *Manager) CustomerOff(username string) bool {
+	logins := m.customers.Load()
+	i, found := logins.find(username)
+	return found && !logins.turnedOn(logins.Customers[i])
+}
+
 // CustomerLink answers the link that a secret opens, when it is the one the
 // login of username waits with. The panel keeps only a link's hash, so
 // whoever asks must hold the link already, and only the admin who made it was

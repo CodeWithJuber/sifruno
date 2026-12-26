@@ -176,6 +176,9 @@ func registerAlerts(a huma.API, o Options) {
 			if err != nil {
 				return nil, alertsUnreadable(o.Alerts.Store(), err, false)
 			}
+			if r.LastDelivery != nil && !r.LastDelivery.Delivered {
+				noteActivityVariant(ctx, "not-sent")
+			}
 			return answer(o, r), nil
 		})
 }

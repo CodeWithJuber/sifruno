@@ -188,6 +188,9 @@ var activityVariants = map[string][]string{
 	"set-website-state":   {"suspended", "active"},
 	"set-account-state":   {"suspended", "active"},
 	"save-outgoing-email": {"removed"},
+	"send-test-alert":     {"not-sent"},
+	"send-test-email":     {"not-sent", "unknown"},
+	"email-setup-link":    {"not-sent", "unknown"},
 }
 
 // noteActivityID adds to the change's entry an id its address does not

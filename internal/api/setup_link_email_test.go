@@ -104,8 +104,14 @@ func TestEmailSetupLink(t *testing.T) {
 	second := link(post("/api/v1/session/customers/alice/setup-link", map[string]any{}, 200))
 	send("alice", first, "alice@example.test", 404)
 	send("alice", second, "alice@example.test", 200)
-	// So does turning the login off.
+	// A link opens nothing while sign-in is off for its login, or for the
+	// customer it belongs to, and the answer says that it is.
 	post("/api/v1/session/customers/alice/state", map[string]any{"disabled": true}, 200)
-	send("alice", second, "alice@example.test", 404)
-	send("alice.ali", person, "alice@example.test", 404)
+	for username, token := range map[string]string{"alice": second, "alice.ali": person} {
+		if got := send(username, token, "alice@example.test", 422); !strings.Contains(got, "sign-in is turned off") {
+			t.Fatal(got)
+		}
+	}
+	post("/api/v1/session/customers/alice/state", map[string]any{"disabled": false}, 200)
+	send("alice.ali", person, "alice@example.test", 200)
 }

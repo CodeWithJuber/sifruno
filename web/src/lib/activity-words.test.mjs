@@ -39,7 +39,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 163);
+  assert.equal(Object.keys(aw.sentences).length, 168);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -62,6 +62,8 @@ test("what was done comes from the table, else the method and path", () => {
   assert.equal(aw.what(entry({ variant: "active" })), "Resumed a website");
   assert.equal(aw.what(entry({ variant: "deleted" })), "Suspended or resumed a website");
   assert.equal(aw.what(entry({ operation: "set-account-state", variant: "active" })), "Resumed a hosting account");
+  // An email the panel could not send is answered 200; the sentence says it.
+  assert.match(aw.what(entry({ operation: "email-setup-link", variant: "not-sent" })), /was not sent/);
 });
 
 test("the outcome shows only when the change was not done", () => {

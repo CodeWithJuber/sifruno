@@ -420,9 +420,11 @@
   message is the one "Copy message" copies. The server writes it, sends only
   a link that still works, and only from a panel with an HTTPS address of its
   own. An admin's own link is never emailed, and Activity names the login,
-  not the address. Nothing is sent by itself. New route, for an admin's own
-  session only: `POST /api/v1/outgoing-email/setup-link`. (Needs human
-  review: sign-in, credentials.)
+  not the address. When the mail server refuses it, Activity says that the
+  link was not sent, and says the same of a test email and a test alert.
+  Nothing is sent by itself. New route, for an admin's own session only:
+  `POST /api/v1/outgoing-email/setup-link`. (Needs human review: sign-in,
+  credentials.)
 - Named plans. On Customers, Plans, an admin names a set of limits (disk,
   processes, memory, CPU, disk speed), such as Starter or Business. A plan is
   chosen when a website is made or moved here, or on its Settings tab; one on

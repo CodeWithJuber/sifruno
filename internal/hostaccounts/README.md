@@ -481,6 +481,14 @@ a second. The disk limits came later: an account recorded without them has
 the default ones, and because they may be left out, a panel that does not
 know them yet still changes the other three.
 
+What a website uses is shown beside these limits (`internal/siteuse`): the
+panel, as `sifpanel`, reads the slice's cgroup v2 files itself, once a
+minute. What runs in the slice is counted: PHP (OpenLiteSpeed starts it
+there), cron jobs, SFTP and WP-CLI. What does not run there is not:
+OpenLiteSpeed serving pages and files, MariaDB, email, backups and
+phpMyAdmin. Work that starts and ends between two readings in a slice
+systemd had unloaded is missed.
+
 Where they apply:
 
 - User slice. The broker writes

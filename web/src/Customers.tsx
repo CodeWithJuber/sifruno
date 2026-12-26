@@ -27,7 +27,7 @@ import { allCustomers, checkEmail, checkName, checkUsername, checkWebsites, Cust
 import { choiceNote, createFailure, deadEndWords, givenMeanwhile, madeByThisRequest, newCustomerFromAddress, noFreeWebsite, setupLinkWords, websiteChoices, withoutNewCustomer } from "@/lib/new-customer";
 import type { WebsiteChoice } from "@/lib/new-customer";
 import { copyOutcome, setupMessage } from "@/lib/setup-welcome";
-import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
+import type { CustomerList, CustomerLogin, CustomerSetupLink, ResellerGrant } from "@/lib/customers-api";
 import { changeableWebsites, customerFieldFor, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary, websitesToSend } from "@/lib/people";
 import type { LoginWebsites } from "@/lib/people";
 import { customersStay, customersUnder, endedLine, offWords, onlyResellersWebsites, resellerFirst, resellerLine, resellerMenuLabel, savedLine, withCustomer } from "@/lib/resellers";
@@ -203,12 +203,12 @@ function useCustomers(mine: boolean) {
     }
   };
 
-  // Lets a customer have customers of its own, or with 0 ends that. Answers
-  // what went wrong, if anything did.
-  const saveReseller = async (login: CustomerLogin, customers: number): Promise<Problem | undefined> => {
+  // Lets a customer have customers of its own, and make websites; without a
+  // grant that ends. Answers what went wrong, if anything did.
+  const saveReseller = async (login: CustomerLogin, grant?: ResellerGrant): Promise<Problem | undefined> => {
     try {
-      await setReseller(login.username, customers);
-      setNotice(customers > 0 ? savedLine(login.username, customers) : endedLine(login.username)); reload();
+      await setReseller(login.username, grant);
+      setNotice(grant ? savedLine(login.username, grant) : endedLine(login.username)); reload();
       return undefined;
     } catch (error) { return problemFrom(error, "The reseller was not changed."); }
   };

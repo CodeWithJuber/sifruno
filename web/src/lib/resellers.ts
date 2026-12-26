@@ -1,11 +1,12 @@
 // Resellers on the admin's Customers page: a customer that has customers of
-// its own. Which login is whose, what a row says, the number an admin types,
+// its own. Which login is whose, what a row says, the numbers an admin types,
 // and every sentence the dialogs say about them. Pure pieces, so node tests
 // check them without a browser; customers/Resellers.tsx draws them. What a
 // reseller may do is decided by the server
 // (internal/operator/customer_resellers.go).
 
-interface LoginLike { username: string; reseller: { customers: number } | null; under: string }
+interface Grant { customers: number; websites: number }
+interface LoginLike { username: string; reseller: Grant | null; under: string; websites: readonly string[] }
 
 // The usernames of a reseller's customers, in name order.
 export function customersUnder(reseller: string, logins: readonly { username: string; under?: string }[]): string[] {
@@ -13,12 +14,16 @@ export function customersUnder(reseller: string, logins: readonly { username: st
 }
 
 const customers = (n: number) => n === 1 ? "1 customer" : `${n} customers`;
+const websites = (n: number) => n === 1 ? "1 website" : `${n} websites`;
 
-// What the row says under the name: "Reseller, 3 of 10 customers", "Under
-// agency", or nothing.
+// What the row says under the name: "Reseller, 3 of 10 customers, 4 of 20
+// websites", "Under agency", or nothing. The websites are left out for one
+// that makes none.
 export function resellerLine(login: LoginLike, logins: readonly LoginLike[]): string {
   if (login.under) return `Under ${login.under}`;
-  return login.reseller ? `Reseller, ${customersUnder(login.username, logins).length} of ${customers(login.reseller.customers)}` : "";
+  if (!login.reseller) return "";
+  const line = `Reseller, ${customersUnder(login.username, logins).length} of ${customers(login.reseller.customers)}`;
+  return login.reseller.websites > 0 ? `${line}, ${login.websites.length} of ${websites(login.reseller.websites)}` : line;
 }
 
 // "bakery", "bakery and cafe", "bakery, cafe and 3 more".
@@ -31,7 +36,7 @@ export function nameList(names: readonly string[]): string {
 export const resellerMenuLabel = (login: Pick<LoginLike, "reseller">) => login.reseller ? "Change reseller limit" : "Make a reseller";
 
 // What a reseller is, in the dialog that makes one: two sentences.
-export const aboutResellers = "A reseller gives logins to its own customers, each for some of its own websites, and looks after those logins. It cannot make, suspend or delete websites, and it never sees your other customers.";
+export const aboutResellers = "A reseller gives logins to its own customers, each for some of its own websites, and looks after those logins. It makes websites only if you let it, never suspends or deletes one, and never sees your other customers.";
 
 // Under the number: what counts. The customers a reseller adds, and the people
 // those add, are logins of the server like any other, and there are logins of
@@ -49,7 +54,32 @@ export function checkCustomers(value: string, has: number, max: number): string 
   return undefined;
 }
 
-export const savedLine = (username: string, limit: number) => `${username} is a reseller and can have up to ${customers(limit)}.`;
+// Under the number of websites: what counts, and what 0 means. has: those of
+// one that is a customer already.
+export function websitesHint(has: number, max: number): string {
+  return `From 0 to ${max}. Every website it has counts, given or made; it has ${has} now. With 0 it makes none, and you can still give it more.`;
+}
+
+export function checkWebsitesNumber(value: string, max: number): string | undefined {
+  const text = value.trim();
+  return /^\d{1,9}$/.test(text) && Number(text) <= max ? undefined : `Enter a whole number from 0 to ${max}.`;
+}
+
+// The number as it is typed, when it is one: whether the plans are asked for.
+export const websitesTyped = (value: string) => /^\d{1,9}$/.test(value.trim()) ? Number(value.trim()) : 0;
+
+// A number of websites it has reached: allowed, and said before it is saved.
+export function atItsNumber(typed: number, has: number): string {
+  return typed > 0 && typed <= has ? `It has ${websites(has)} already, so it cannot make one now. It keeps those it has.` : "";
+}
+
+export const choosePlan = "Choose at least one plan. Every website it makes gets the limits of one of them.";
+
+export function savedLine(username: string, limit: Grant): string {
+  return limit.websites > 0
+    ? `${username} is a reseller. It can have up to ${customers(limit.customers)}, and make websites until it has ${limit.websites}.`
+    : `${username} is a reseller and can have up to ${customers(limit.customers)}.`;
+}
 export const endedLine = (username: string) => `${username} is no longer a reseller. Its login and websites are not changed.`;
 
 // Beside Change reseller limit: how the login stops being one.
@@ -106,7 +136,7 @@ export const resellerFirst = (username: string, reseller: string) => `${reseller
 
 // Beside a reseller's website that one of its customers has: it stays until
 // that customer gives it up.
-export function withCustomer(id: string, reseller: string, logins: readonly (LoginLike & { websites: readonly string[] })[]): string {
+export function withCustomer(id: string, reseller: string, logins: readonly LoginLike[]): string {
   const names = logins.filter((login) => login.under === reseller && login.websites.includes(id)).map((login) => login.username).sort((a, b) => a.localeCompare(b));
   return names.length === 0 ? "" : `With its ${names.length === 1 ? "customer" : "customers"} ${nameList(names)}`;
 }

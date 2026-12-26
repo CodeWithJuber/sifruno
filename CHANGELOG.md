@@ -46,6 +46,8 @@
 
 ### Fixed
 
+- Customers: while a slow server still reads the websites, a row says that it
+  is reading their names and disk use, not that they were not read.
 - The site backups route answers `"snapshots": []`, never `null`, which the
   Backups tab could not read.
 - `panelctl` builds for Windows and macOS again, without the `accounts`,

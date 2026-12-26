@@ -48,7 +48,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
     <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg" showCloseButton={false} data-testid="mail-copy-report">
       <DialogHeader>
         <DialogTitle className="leading-snug wrap-anywhere">Old mail of <Address name={box.name} domain={domain} /></DialogTitle>
-        <DialogDescription className="text-start">{all > 0 ? box.copy?.last_from_file ? "These messages of the backup file are not here. Keep the file, or save what someone still needs from the old server." : "These messages stay on the old server. Save what someone still needs from there before that server is switched off." : "What the copy did differently from the old server."}</DialogDescription>
+        <DialogDescription className="text-start">{all > 0 ? box.copy?.last_from_file ? "These messages are not here. Save what someone still needs from the old server before it is switched off, or keep the backup file." : "These messages stay on the old server. Save what someone still needs from there before that server is switched off." : "What the copy did differently from the old server."}</DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto text-sm" tabIndex={0} role="group" aria-label="What was not copied">
         {problem ? <ProblemAlert problem={problem} onRetry={() => setAttempt((n) => n + 1)} testId="mail-copy-report-problem" />
@@ -63,7 +63,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
                 <span className="text-muted-foreground tabular-nums">{messageDetails(m)}</span>
               </li>)}</ul>
             </div>)}
-            {unfetched > 0 && <p data-testid="mail-copy-unfetched">{unfetchedWords(unfetched)}</p>}
+            {unfetched > 0 && <p data-testid="mail-copy-unfetched">{unfetchedWords(unfetched, box.copy?.last_from_file)}</p>}
             {report.folders.length > 0 && <div className="flex flex-col gap-1" data-testid="mail-copy-folders">
               <h3 className="font-medium">Folders whose mail is in another folder here</h3>
               <ul role="list" className="flex flex-col divide-y divide-border">{report.folders.map((f, i) => <li key={i} className="py-1.5 wrap-anywhere">The mail of <bdi translate="no" className="font-medium">{f.folder}</bdi> is in <bdi translate="no" className="font-medium">{f.here}</bdi>, because {folderReason(f.reason)}.</li>)}</ul>

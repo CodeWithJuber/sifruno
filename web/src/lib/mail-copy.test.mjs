@@ -73,7 +73,7 @@ test("a copy from a backup file speaks of the file, and claims nothing of the ol
   assert.equal(words(file("running", { found: 0, copied: 0 }), job(["info"]))[1], "The list of messages in the backup file is being read.");
   assert.match(words(file("done"))[1], /^All 10 messages that the backup file has of it were copied by [^.]*\. Its newest message in the file is from /);
   assert.ok(words(file("done"))[1].includes(day));
-  assert.match(words(file("done", { copied: 9, not_copied: 1 }))[1], /^9 messages were copied by [^.]*\. Its newest message in the file is from .*\. 1 message in the backup file could not be copied\.$/);
+  assert.match(words(file("done", { copied: 9, not_copied: 1 }))[1], /^9 messages were copied by [^.]*\. Its newest message in the file is from .*\. 1 message could not be copied\.$/);
   assert.equal(words(file("done", { found: 0, copied: 0, newest: "" }))[1], "The backup file has no mail of it.");
   // The second file: what it brought, and never that the old server has
   // nothing new, which nobody asked it. up_to is an earlier connection's.
@@ -110,14 +110,14 @@ test("a copy over a connection after one from a file is told as what it is, and 
   assert.equal(c.staysThere(over("stopped", { problem: "old_server" })), "1 message could not be copied and stays on the old server.");
   // The other way round: a file after a connection.
   assert.match(words(copy("stopped", { last_from_file: true, up_to: at, later: true, problem: "old_mailbox" })), /^The backup file has no mail folder for this mailbox\. /);
-  assert.equal(c.staysThere(copy("stopped", { last_from_file: true, up_to: at, problem: "asked" })), "1 message in the backup file could not be copied.");
+  assert.equal(c.staysThere(copy("stopped", { last_from_file: true, up_to: at, problem: "asked" })), "1 message could not be copied.", "it may be one that the old server could not hand over");
   // What comes next is a newer file as before, and what is on says which it is.
   const both = move([box("info", over("stopped", { problem: "old_server" })), box("sales", copy("done", { from_file: true, last_from_file: true, newest, changed_at: earlier })), box("new")]);
   assert.ok(c.fromFile(both) && !c.lastFromFile(both));
   assert.ok(!c.lastFromFile(move([])) && !c.lastFromFile(move([box("info")])) && c.lastFromFile(move([box("a", copy("done", { changed_at: earlier })), box("b", copy("running", { last_from_file: true }))])));
   const part = read("../email/MailCopyPart.tsx");
   assert.match(part, /job && jobWords\(job, lastFromFile\(move\)\);/);
-  assert.match(part, /box\.copy\?\.last_from_file \? "These messages of the backup file are not here\./);
+  assert.match(part, /box\.copy\?\.last_from_file \? "These messages are not here\. Save what someone still needs from the old server/);
 });
 
 test("a copy that outlived the panel's restart goes on, and does not wait for itself", () => {
@@ -371,6 +371,7 @@ test("the report names folder, date, size and reason, and never a subject", asyn
   assert.equal(got.unfetched, 0);
   assert.equal(c.parseCopyReport({ ...report, unfetched: 3 }).unfetched, 3);
   assert.match(c.unfetchedWords(1), /^The old server listed 1 message that .* Copy again to try it once more\.$/);
+  assert.match(c.unfetchedWords(1, true), /^The old server listed 1 message that .* Connect to it over SSH or with the WHM login, and copy again to try it once more\.$/);
   assert.match(c.unfetchedWords(1200), /^The old server listed 1,200 messages that .* Copy again to try them once more\.$/);
   server([200, { ...report, name: "sales" }]);
   await assert.rejects(c.getCopyReport(id, "info"));

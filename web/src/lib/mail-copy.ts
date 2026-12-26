@@ -252,7 +252,11 @@ export function doneWords(copy: MailCopy): string {
 // and for all of them.
 export const itsNewest = (copy: MailCopy): string => copy.newest && `Its newest message in the file is from ${formatDateTime(copy.newest)}.`;
 export const newestWords = (newest: string): string => newest && `The newest message in it is from ${formatDateTime(newest)}.`;
-export const staysThere = (copy: MailCopy): string => copy.not_copied === 0 ? "" : copy.last_from_file ? `${messages(copy.not_copied)} in the backup file could not be copied.` : `${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
+// What was not copied. After a copy from a backup file (file) that counts what
+// an earlier source could not deliver either, and nothing says how many each
+// had. The list of a server has only its own.
+export const notCopiedWords = (n: number, file: boolean): string => n === 0 ? "" : `${messages(n)} could not be copied${file ? "" : ` and ${n === 1 ? "stays" : "stay"} on the old server`}.`;
+export const staysThere = (copy: MailCopy): string => notCopiedWords(copy.not_copied, copy.last_from_file);
 
 // Whether added is what is new since an earlier copy. The numbers do not tell:
 // everything can be new, in a mailbox that was empty the first time.
@@ -357,9 +361,8 @@ export const messageReason = (reason: string) => known(messageReasons, reason) ?
 export const messageDetails = (m: NotCopied) => `${m.date ? formatDateTime(m.date, "date") : "Date not known"}${m.reason === "not_in_file" ? "" : `, ${formatBytes(m.bytes)}`}`;
 export const folderReason = (reason: string) => known(folderReasons, reason) ?? "it could not be made here";
 
-export const unfetchedWords = (n: number): string => n === 1
-  ? "The old server listed 1 message that it did not hand over, though it was asked twice. It may have been deleted or moved there in the meantime. Copy again to try it once more."
-  : `The old server listed ${messages(n)} that it did not hand over, though it was asked twice. They may have been deleted or moved there in the meantime. Copy again to try them once more.`;
+// file: the last copy was from a backup file, which is not where they are.
+export const unfetchedWords = (n: number, file = false): string => `The old server listed ${messages(n)} that it did not hand over, though it was asked twice. ${n === 1 ? "It" : "They"} may have been deleted or moved there in the meantime. ${file ? "Connect to it over SSH or with the WHM login, and copy" : "Copy"} again to try ${n === 1 ? "it" : "them"} once more.`;
 
 // The messages by reason, in the order in which the reasons come. next: what to
 // do, "" when nothing here helps.

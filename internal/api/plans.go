@@ -327,9 +327,8 @@ func registerPlans(a huma.API, o Options) {
 		for _, w := range now.Plans[0].Websites {
 			domains = append(domains, w.Domain)
 		}
-		domains = append(domains, now.Plans[0].OtherAccounts...)
-		if len(domains) > 0 {
-			return nil, huma.Error409Conflict("The plan " + saved.Plans[i].Name + " is in use by " + nameSome(domains) + ", so it was not deleted. Put each on another plan, or choose Custom on its Settings tab under Limits, then delete the plan.")
+		if others := now.Plans[0].OtherAccounts; len(domains)+len(others) > 0 {
+			return nil, huma.Error409Conflict(planInUse(saved.Plans[i].Name, domains, others))
 		}
 		if _, err := o.Plans.Delete(in.ID, *in.Body.ExpectedRevision); err != nil {
 			return nil, plansError(o, err, true)
@@ -346,6 +345,21 @@ func registerPlans(a huma.API, o Options) {
 		})
 }
 
+// planInUse refuses to delete a plan and says what to do about each kind on
+// it. A hosting account that is not a website of this panel has no Settings
+// tab, and no page of the panel changes its plan.
+func planInUse(name string, websites, others []string) string {
+	out := "The plan " + name + " is in use, so it was not deleted."
+	if len(websites) > 0 {
+		out += " On it: " + nameSome(websites) + ". Put each website on another plan, or choose Custom (no plan), on its Settings tab under Plan"
+		if len(others) == 0 {
+			return out + ", then delete the plan."
+		}
+		out += "."
+	}
+	return out + " Hosting accounts on it that are not websites here: " + nameSome(others) + ". The panel cannot change their plan, so this plan stays while they are on it. If you no longer offer it, give it a name that says so."
+}
+
 func technical(err error) error {
 	if err == nil {
 		return errors.New("account service: not set up")
@@ -353,9 +367,10 @@ func technical(err error) error {
 	return errors.New("account service: " + err.Error())
 }
 
-// nameSome names up to twenty of them and counts the rest.
+// nameSome names up to five of them and counts the rest: the Plans page
+// lists them all, and the browser shows a limited length.
 func nameSome(names []string) string {
-	const most = 20
+	const most = 5
 	if len(names) > most {
 		return strings.Join(names[:most], ", ") + fmt.Sprintf(" and %d more", len(names)-most)
 	}

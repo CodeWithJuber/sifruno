@@ -274,7 +274,7 @@ func TestPlanInUseIsNotDeletedUntilTakenOff(t *testing.T) {
 	del := func() *httptest.ResponseRecorder {
 		return p.post(plansPath+"/"+starter+"/delete", map[string]any{"expected_revision": p.list(t).Revision})
 	}
-	if w := del(); w.Code != 409 || !strings.Contains(problemDetail(t, w), "in use by used.example") {
+	if w := del(); w.Code != 409 || problemDetail(t, w) != "The plan Starter is in use, so it was not deleted. On it: used.example. Put each website on another plan, or choose Custom (no plan), on its Settings tab under Plan, then delete the plan." {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	p.broker.listErr = errors.New("down")
@@ -289,6 +289,14 @@ func TestPlanInUseIsNotDeletedUntilTakenOff(t *testing.T) {
 	if a := p.account(t, id); a.Plan != "default" || a.Limits != limits {
 		t.Fatalf("account %+v", a)
 	}
+	// A hosting account that is no website has no Settings tab to send
+	// anyone to.
+	other, _ := p.broker.Create(context.Background(), hostaccounts.CreateInput{Username: "other", Domain: "other.example"}, "")
+	p.broker.change(other.ID, func(a *hostaccounts.Account) { a.Plan = "Starter" })
+	if w := del(); w.Code != 409 || !strings.Contains(problemDetail(t, w), "not websites here: other.example. The panel cannot change their plan") || strings.Contains(problemDetail(t, w), "Settings tab") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	p.broker.change(other.ID, func(a *hostaccounts.Account) { a.Plan = "default" })
 	if w := del(); w.Code != 200 || len(p.list(t).Plans) != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

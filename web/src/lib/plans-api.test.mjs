@@ -56,8 +56,8 @@ test("a save sends every value with the list's revision", async () => {
 });
 
 test("a refusal shows the server's words; a lost answer says it is not known", async () => {
-  await withFetch(async () => json({ detail: "The plan Starter is in use by one.example, so it was not deleted." }, 409), async () => {
-    await assert.rejects(api.deletePlan(id, 2, "c"), (error) => error.message === "The plan was not deleted" && error.why.includes("in use by one.example") && error.status === 409);
+  await withFetch(async () => json({ detail: "The plan Starter is in use, so it was not deleted. On it: one.example." }, 409), async () => {
+    await assert.rejects(api.deletePlan(id, 2, "c"), (error) => error.message === "The plan was not deleted" && error.why.includes("On it: one.example") && error.status === 409);
   });
   await withFetch(async () => { throw new TypeError("down"); }, async () => {
     await assert.rejects(api.setWebsitePlan(id, "Starter", 3, "c"), (error) => error.message === "It is not known whether the website's plan was changed" && error.status === 0);

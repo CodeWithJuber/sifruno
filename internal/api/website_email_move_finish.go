@@ -54,6 +54,12 @@ func emailFinishError(err error, domain string) error {
 	switch {
 	case errors.Is(err, hostaccounts.ErrMailFinishKey):
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The mail server did not confirm that the key for adding old mail to "+box+" is gone, so that mailbox is not finished. The ones before it are.", "Wait a minute, then press Finish again. If it keeps failing, check the stalwart service on this server.", err)
+	case errors.Is(err, hostaccounts.ErrMailFinishState):
+		const logged = "The account service's log says what it could not read (journalctl -u sifruno-broker). Put that right, then press Finish again."
+		if named == nil {
+			return emailMoveProblem(http.StatusServiceUnavailable, "", "This server could not read its record of the mailboxes that were brought, so nothing was finished.", logged, err)
+		}
+		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "This server could not read what it keeps for the move of "+box+", so that mailbox is not finished. The ones before it are.", logged, err)
 	case errors.Is(err, hostaccounts.ErrMailMoveNotStarted):
 		return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service on this server did not answer, so nothing was finished.", "Check that the sifruno-broker and stalwart services are running on this server, then press Finish again.", err)
 	case errors.Is(err, hostaccounts.ErrMailMoveStopped):

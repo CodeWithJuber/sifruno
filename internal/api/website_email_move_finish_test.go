@@ -116,6 +116,8 @@ func TestWebsiteMailFinishRefusals(t *testing.T) {
 	}{
 		{named(hostaccounts.ErrMailFinishKey), "sales", 503, "stopped", "The mail server did not confirm that the key for adding old mail to sales@example.com is gone, so that mailbox is not finished. The ones before it are.", "check the stalwart service"},
 		{hostaccounts.ErrMailCopyBusy, "", 409, "copying", "The old mail of these mailboxes is still being copied, so nothing was finished.", "Press Stop"},
+		{named(hostaccounts.ErrMailFinishState), "sales", 503, "stopped", "This server could not read what it keeps for the move of sales@example.com, so that mailbox is not finished. The ones before it are.", "says what it could not read (journalctl -u sifruno-broker)"},
+		{hostaccounts.ErrMailFinishState, "", 503, "", "This server could not read its record of the mailboxes that were brought, so nothing was finished.", "says what it could not read (journalctl -u sifruno-broker)"},
 		{named(hostaccounts.ErrMailCopyBusy), "sales", 409, "stopped", "A copy of old mail into sales@example.com was still running and did not stop, so that mailbox is not finished. The ones before it are.", "Wait a minute"},
 		{hostaccounts.ErrMailCopyNotReady, "", 409, "stopped", "One of these mailboxes was deleted here meanwhile, or is not finished being made.", "press Finish again"},
 		{hostaccounts.ErrMailboxNotFound, "", 409, "stopped", "One of these mailboxes was deleted here meanwhile", "press Finish again"},

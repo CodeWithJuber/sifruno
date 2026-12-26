@@ -59,8 +59,8 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Named plans | Done: [run](proofs/README.md#plans-for-websites-on-the-dev-vm) |
 | Several admins, and a record of sign-ins | Done: [run](proofs/README.md#several-admins-and-the-record-of-sign-ins-on-the-dev-vm) |
 | Several people for one customer | Done: [run](proofs/README.md#several-people-for-one-customer-on-the-dev-vm) |
-| Resellers: a customer with customers of its own | Built. `proof.sh customer-resellers`; no run is saved |
-| Alerts by email and setup links by email, through your SMTP account | Built. `proof.sh outgoing-email`; no run is saved |
+| Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
+| Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | A reseller makes websites for its customers | Built. `proof.sh reseller-websites`; no run is saved |
 
 ## Phase 3: tools for developers
@@ -68,7 +68,8 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Part | State |
 | --- | --- |
 | Deploy from Git, by hand and automatically | Built. `proof.sh git-deploy`; no run is saved |
-| CPU and memory use of each website | Built. `proof.sh website-use`; no run is saved |
+| CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
+| Websites from the command line: list, create, follow the job, back up | Built. `proof.sh panelctl-websites`; no run is saved |
 
 ## Waiting for a decision
 
@@ -87,7 +88,7 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 Nothing to decide yet, and nobody works on them:
 
 - moving in from Plesk backup files (a website on such a server can already move over SSH, as from any other Linux server);
-- more commands in `panelctl`;
+- more commands in `panelctl` than the website ones above: nothing there restores, suspends, deletes or changes a customer;
 - AI help that only reads.
 
 ## Not planned

@@ -783,7 +783,7 @@ const tones: Record<ReturnType<typeof loginState>["tone"], "success" | "warning"
 // A login's websites in its row: the first two by name, each a link to the
 // website, then how many more (a link to the Websites list searched for this
 // customer), and under them the count and what needs a look.
-function LoginSites({ login, info, read }: { login: CustomerLogin; info: LoginWebsites; read: boolean }) {
+function LoginSites({ login, info, read }: { login: CustomerLogin; info: LoginWebsites; read: boolean | "reading" }) {
   const mine = useMine();
   const link = "wrap-anywhere text-primary underline-offset-4 hover:underline";
   const first = info.sites.slice(0, 2);
@@ -806,7 +806,7 @@ function LoginSites({ login, info, read }: { login: CustomerLogin; info: LoginWe
 // name is never split unless it is longer than its column can spare.
 function LoginTable({ rows, sitesRead, busy, readOnly, onViewAs, onTurnOn, onChange, onProfile, onPeople, onReseller, jobsOf, onJob, onClose }: {
   // reseller: what the row says of a reseller, or of a customer of one.
-  rows: readonly { login: CustomerLogin; info: LoginWebsites; reseller: string }[]; sitesRead: boolean; busy: string;
+  rows: readonly { login: CustomerLogin; info: LoginWebsites; reseller: string }[]; sitesRead: boolean | "reading"; busy: string;
   // An admin viewing the panel as a reseller: the rows, and no way to change them.
   readOnly: boolean;
   // View the panel as the customer, for an admin's own session.
@@ -1045,7 +1045,7 @@ export function Customers({ mine }: { mine: boolean }) {
               </EmptyHeader>
               <EmptyContent><Button type="button" variant="outline" onClick={() => setQuery("")} data-testid="logins-clear-empty">Clear search</Button></EmptyContent>
             </Empty>
-            : <LoginTable rows={rows} sitesRead={sitesRead} busy={busy} readOnly={readOnly} onViewAs={mine ? undefined : (login) => void model.viewAs(login)} onTurnOn={(login) => void model.turnOn(login)} onChange={change} onReseller={canReseller ? (login) => open({ view: "reseller", login }) : undefined}
+            : <LoginTable rows={rows} sitesRead={sitesRead || (sitesProblem ? false : "reading")} busy={busy} readOnly={readOnly} onViewAs={mine ? undefined : (login) => void model.viewAs(login)} onTurnOn={(login) => void model.turnOn(login)} onChange={change} onReseller={canReseller ? (login) => open({ view: "reseller", login }) : undefined}
               onProfile={canProfile ? (login) => open({ view: "profile", login }) : undefined} onPeople={canPeople ? (login) => { setPeopleOf(login.username); setPeopleOpen(true); } : undefined} jobsOf={canJob ? jobsOf : undefined} onJob={openJob} onClose={canClose ? openClose : undefined} />}
     </section>
     {/* The link view keeps the dialog open against a stray click outside, and

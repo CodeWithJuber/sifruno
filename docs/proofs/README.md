@@ -928,4 +928,22 @@ Run 2026-12-26 with `scripts/devvm/proof.sh fossbilling-module` on the same VM: 
 
 Not run: FOSSBilling itself. Its classes are the stand-ins that the module's tests use, so a real order, its cron job and its pages are not shown.
 
+## Alerts and setup links by email, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh outgoing-email` on the same VM, light and dark, both directions, at 1440, 1280 and 390 px. The panel sent through a mailbox on Stalwart, with STARTTLS on port 587 and a throwaway certificate authority. With a wrong password the test message and a real alert (MariaDB was stopped) were refused, and the page said why; with the right one [both were sent](outgoing-email-vm/alerts-by-email-desktop.webp) and were in the admin's mailbox. A save made from older settings did not replace another admin's. An admin made a customer and [emailed the setup link](outgoing-email-vm/setup-link-desktop.webp) from the page that shows it; the link that arrived was the same one and opened the setup, and the page works [right to left on a phone](outgoing-email-vm/setup-link-right-to-left-phone.webp). The mail password was in the account's own file and nowhere else: no log, answer, page or process argument. The setup link was in no log and no file of the panel. 58 checks passed: [transcript](outgoing-email-vm/transcript.txt). The pink box in the pictures covers the setup link.
+
+Not run: a mail service on the internet, such as Gmail or Amazon SES, and its spam filter.
+
+## A website's CPU and memory use, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh website-use` on the same VM, light and dark, both directions, at 1440 and 390 px. Two PHP websites, one of them a customer's, limited to a quarter of a CPU and 256 MB. A page that burned CPU raised the panel's number to that limit and not past it, and the other website stayed near zero; the page said that the website was held back, to the admin with what to change and [to the customer to ask the host](website-use-vm/390-dark-rtl-customer-held-back.webp). The limit still held after an admin signed in over SSH. A page that held memory raised that number and it fell again after. When a page asked for more than the website may have, the kernel stopped its process and [the panel counted that](website-use-vm/1440-light-ltr-out-of-memory.webp). [The last week](website-use-vm/1440-light-ltr-customer-week.webp) has its numbers in a table too. Asking for another customer's website answered as if it did not exist. A folder in `/home` that belongs to no website stopped every change until it was gone, and the panel named it. 48 checks passed, none failed: [transcript](website-use-vm/transcript.txt).
+
+Not run: a whole week of numbers (the run took a quarter of an hour), a server with swap, and many websites at once.
+
+## Resellers, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh customer-resellers` on the same VM, light and dark, both directions, at 1440 and 390 px, with each person in a browser of its own. An admin [made a customer a reseller](customer-resellers-vm/390-light-ltr-make-reseller.webp) with room for one customer. The reseller gave a login for one of its two websites and [was full then](customer-resellers-vm/1440-light-ltr-reseller-customers.webp). That customer reached its website and answered 404 for the reseller's other one and for another customer's. The server refused the reseller everything about a customer that is not its own, a website that is not its own, a higher limit for itself, and suspending a website. It reset its customer's sign-in and turned it off and on; the customer was signed out at once each time. When the admin turned the reseller off, its customer carried on. [Remove](customer-resellers-vm/390-dark-rtl-remove-reseller.webp) said that the reseller's customer goes first, and the server refused it too. 94 checks passed, none failed: [transcript](customer-resellers-vm/transcript.txt).
+
+Not run: a reseller who makes websites (that is `proof.sh reseller-websites`), and an update back to a release without resellers.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

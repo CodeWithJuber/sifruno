@@ -3,12 +3,14 @@
 #   whmcs-module.guest.sh DIR DOMAIN
 # Starts the broker, and the panel as sifpanel with throwaway state in DIR,
 # also over HTTPS on 127.0.0.1 with the panel's own self-signed certificate.
-# Makes an API token through the panel's session API with the access key, as
-# Security > API tokens does, then runs the WHMCS module's functions with
-# lsphp's PHP CLI against the real panel (whmcs-module.drive.php): create,
-# suspend, unsuspend and terminate a WordPress website for DOMAIN. The session
-# cookie, its CSRF token and the API token stay in 0600 files, never in a
-# command's arguments or the transcript, and are deleted at the end.
+# Through the panel's session API with the access key it makes two API tokens
+# (Websites only, and with client sign-in), a plan, and a second website,
+# other-DOMAIN, which no client has. Then it runs the WHMCS module's functions
+# with lsphp's PHP CLI against the real panel (whmcs-module.drive.php):
+# create, suspend, change package, sign the client in and terminate a
+# WordPress website for DOMAIN. The session cookie, its CSRF token and the API
+# tokens stay in 0600 files, never in a command's arguments or the transcript,
+# and are deleted at the end. However the run ends, both websites are deleted.
 set -uo pipefail
 
 SOCKET=/run/sifruno-broker/control.sock
@@ -31,6 +33,9 @@ domain="${2:?usage: whmcs-module.guest.sh DIR DOMAIN}"
 port="$(free_port)"
 https_port="$(free_port)"
 secrets="$dir/secrets"
+other="other-$domain"
+plan="Proof plan ${domain%%.*}"
+origin="http://127.0.0.1:$port"
 
 echo "# guest: $(cat /etc/almalinux-release), kernel $(uname -r), SELinux $(getenforce)"
 echo "# $(rpm -q openlitespeed lsphp83 mariadb-server | paste -sd ' ')"
@@ -65,21 +70,84 @@ echo "  panel certificate: $(openssl x509 -in whmcs/panel-cert.pem -noout -subje
 check "over HTTPS on 127.0.0.1:$https_port the panel's certificate verifies and an unsigned request gets 401" \
   test "$(curl -s -o /dev/null -w '%{http_code}' --cacert whmcs/panel-cert.pem "https://127.0.0.1:$https_port/api/v1/websites/sites")" = 401
 
+# What this run leaves behind if it stops early: a website, a plan in the
+# run's own state, a broker and a panel. Websites go through the panel, which
+# drops their databases too.
+api() { # api METHOD PATH: the body on stdin, the admin session's answer on stdout
+  local method="$1" path="$2"
+  set --
+  [ "$method" = GET ] || set -- -H @"$secrets/csrf.header" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary @-
+  curl -s --max-time 660 -b "$secrets/cookies" -X "$method" "$@" "$origin$path"
+}
+# The account ID and revision of a domain's website, or nothing.
+# shellcheck disable=SC2317 # called by cleanup
+site_of() {
+  api GET /api/v1/websites/sites | python3 -c 'import json, sys
+for s in json.load(sys.stdin)["sites"]:
+    if s["domain"] == sys.argv[1]: print(s["account_id"], s["revision"])' "$1" 2>/dev/null
+}
+# shellcheck disable=SC2317 # called by cleanup
+jobs_running() {
+  api GET /api/v1/websites/jobs | python3 -c 'import json, sys
+sys.exit(0 if any(j["state"] == "running" for j in json.load(sys.stdin).get("jobs", [])) else 1)' 2>/dev/null
+}
+# shellcheck disable=SC2317 # called by the EXIT trap
+cleanup() {
+  status=$?
+  trap '' INT TERM HUP
+  if [ -s "$secrets/cookies" ]; then
+    for _ in $(seq 1 90); do jobs_running || break; sleep 10; done
+    if ! api GET /api/v1/websites/sites | grep -q '"sites"'; then
+      echo "FAIL  the panel did not list its websites; delete $domain and $other before the next proof"
+      status=1
+    fi
+    for name in "$domain" "$other"; do
+      read -r id revision < <(site_of "$name") || continue
+      printf '{"confirm_domain":"%s","expected_revision":%s}' "$name" "$revision" | api POST "/api/v1/websites/sites/$id/delete" >/dev/null
+      if [ -z "$(site_of "$name")" ]; then echo "  deleted $name"; else echo "FAIL  $name could not be deleted; delete it before the next proof"; status=1; fi
+    done
+  fi
+  [ -s panel.pid ] && kill "$(cat panel.pid)" 2>/dev/null
+  rm -rf -- "$secrets"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
 # The API token, as Security > API tokens makes it: a session opened with the
 # access key on the server, then POST /api/v1/session/tokens with its CSRF token.
 umask 077
 install -d -m 0700 "$secrets"
-origin="http://127.0.0.1:$port"
 python3 -c 'import json, sys; print(json.dumps({"access_key": open(sys.argv[1]).read().strip()}))' state/operator/access.key \
   | curl -s -c "$secrets/cookies" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary @- "$origin/api/v1/session/login" \
   | python3 -c 'import json, sys; print("X-CSRF-Token: " + json.load(sys.stdin)["csrf_token"])' > "$secrets/csrf.header"
-printf '{"name":"WHMCS proof","expires_in_days":1}' \
-  | curl -s -b "$secrets/cookies" -H @"$secrets/csrf.header" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary @- "$origin/api/v1/session/tokens" \
-  | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["token"])' > "$secrets/token"
-check "an API token was made through the panel's session API" grep -Eq '^sfr_[A-Za-z0-9_-]{43}$' "$secrets/token"
+make_token() { # NAME SCOPE FILE
+  printf '{"name":"%s","expires_in_days":1,"scope":"%s"}' "$1" "$2" \
+    | api POST /api/v1/session/tokens \
+    | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["token"])' > "$3"
+  check "an API token with the access $2 was made through the panel's session API" grep -Eq '^sfr_[A-Za-z0-9_-]{43}$' "$3"
+}
+make_token "WHMCS proof" websites "$secrets/token"
+make_token "WHMCS proof sign-in" websites_sign_in "$secrets/sign-in-token"
+
+made="$(printf '{"name":"%s","disk_mib":3072,"processes":77,"memory_mib":1536,"cpu_percent":200,"io_mib_per_second":30,"iops":700,"expected_revision":0}' "$plan" \
+  | api POST /api/v1/websites/plans)"
+check "the admin makes the plan \"$plan\"" grep -qF "\"$plan\"" <<<"$made"
+
+job="$(printf '{"domain":"%s","php_version":"8.3","database":"none"}' "$other" | api POST /api/v1/websites/php \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["job"]["id"])' 2>/dev/null)"
+state=""
+for _ in $(seq 1 180); do
+  [ -n "$job" ] || break
+  state="$(api GET "/api/v1/websites/jobs/$job" | python3 -c 'import json, sys; print(json.load(sys.stdin)["job"]["state"])' 2>/dev/null)"
+  case "$state" in succeeded | failed) break ;; esac
+  sleep 5
+done
+check "a second website, $other, which no client has, is made" test "$state" = succeeded
 
 echo "## The module, with lsphp's PHP CLI, against the panel over HTTPS"
-"$PHP_CLI" -d display_errors=stderr whmcs/whmcs-module.drive.php "$dir/whmcs" "$https_port" "$dir/whmcs/panel-cert.pem" "$secrets/token" "$domain"
+"$PHP_CLI" -d display_errors=stderr whmcs/whmcs-module.drive.php "$dir/whmcs" "$https_port" "$dir/whmcs/panel-cert.pem" \
+  "$secrets/token" "$secrets/sign-in-token" "$domain" "$other" "$plan"
 driver=$?
 fails=$((fails + driver))
 
@@ -87,8 +155,7 @@ jobs="$dir/state/wizard/jobs.json"
 user="$(python3 -c "import json,sys; j=[x for x in json.load(open('$jobs'))['jobs'] if x['domain']=='$domain' and x['state']=='succeeded']; print(j[0]['username'] if j else '')" 2>/dev/null)"
 echo "  hosting account the wizard made: ${user:-none}"
 check "after TerminateAccount its Linux user is gone" bash -c "[ -n '$user' ] && ! getent passwd '$user'"
-check "the panel's log does not hold the API token" bash -c "! grep -qF -f '$secrets/token' panel.log"
+check "the panel's log holds neither API token" bash -c "[ -s '$secrets/token' ] && [ -s '$secrets/sign-in-token' ] && ! grep -qF -f '$secrets/token' panel.log && ! grep -qF -f '$secrets/sign-in-token' panel.log"
 
-kill "$(cat panel.pid)" 2>/dev/null
-rm -rf -- "$secrets"
+# cleanup deletes the second website, stops the panel and removes the secrets.
 exit "$fails"

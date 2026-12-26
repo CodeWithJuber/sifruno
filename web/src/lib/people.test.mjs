@@ -151,6 +151,7 @@ test("the line under a login's websites says how many and which need a look", ()
   assert.equal(people.websitesSummary(people.loginWebsites([id("e"), id("f")], review), true), "2 websites · 2 need attention");
   // The websites list was not read: only the number given to the login is known.
   assert.equal(people.websitesSummary(people.loginWebsites([id("a"), id("b")], () => undefined), false), "2 websites, names not read");
+  assert.equal(people.websitesSummary(people.loginWebsites([id("a"), id("b")], () => undefined), "reading"), "2 websites, reading names…");
   assert.equal(people.websitesSummary(people.loginWebsites([], () => undefined), false), "No websites");
 });
 
@@ -161,6 +162,7 @@ test("disk use is a total, or says why there is none", () => {
   assert.deepEqual(people.loginDisk(people.loginWebsites([id("c")], siteOf), true, format), { text: "Not reported", known: false, note: "" });
   assert.deepEqual(people.loginDisk(people.loginWebsites([], siteOf), true, format), { text: "None", known: false, note: "" });
   assert.deepEqual(people.loginDisk(people.loginWebsites([id("a")], () => undefined), false, format), { text: "Not read", known: false, note: "" });
+  assert.deepEqual(people.loginDisk(people.loginWebsites([id("a")], () => undefined), "reading", format), { text: "Reading…", known: false, note: "" });
 });
 
 test("the search text is read from the address", () => {

@@ -20,8 +20,6 @@ var (
 	// ErrNotDirectAdmin means the archive has no backup/user.conf that
 	// names an account.
 	ErrNotDirectAdmin = errors.New("not a DirectAdmin user backup")
-	// ErrZstd is a file compressed with zstd, which nothing here reads.
-	ErrZstd = errors.New("a zstd-compressed backup")
 )
 
 // Refusal is a DirectAdmin backup this server does not move, in plain words
@@ -43,7 +41,7 @@ const (
 	maxHomeCost      = 1 << 28
 )
 
-// homeSkips are the parts of backup/home.tar.gz that are not the website:
+// homeSkips are the parts of backup/home.tar.zst that are not the website:
 // mail, the domains (the outer file holds them), old keys, caches and other
 // backups.
 var homeSkips = map[string]bool{
@@ -63,9 +61,6 @@ const maxBeside = 5
 // domainSkips are the folders of a domain that are not the website.
 var domainSkips = map[string]bool{"logs": true, "stats": true, "public_ftp": true}
 
-// zstdMagic starts every zstd frame (RFC 8878, 3.1.1).
-var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
-
 // Open reads a backup file of either kind, deciding from what is in it and
 // never from its name: a DirectAdmin user backup starts with one of that
 // format's folders, anything else is read as a cPanel account backup. The
@@ -75,7 +70,7 @@ var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
 // so that the order of its members does not matter.
 func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmove.Sink) (*cpmove.Archive, error) {
 	da, err := isDirectAdmin(ctx, r, limits)
-	if errors.Is(err, ErrZstd) || errors.Is(err, cpmove.ErrCanceled) {
+	if errors.Is(err, cpmove.ErrCanceled) {
 		return nil, err
 	}
 	// Any other trouble with the first entry is the reader's to name.
@@ -95,13 +90,8 @@ func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmov
 var errSeen = errors.New("seen enough")
 
 func isDirectAdmin(ctx context.Context, r io.Reader, limits cpmove.Limits) (bool, error) {
-	magic := make([]byte, len(zstdMagic))
-	n, _ := io.ReadFull(r, magic)
-	if bytes.Equal(magic[:n], zstdMagic) {
-		return false, ErrZstd
-	}
 	found := false
-	err := cpmove.Members(ctx, io.MultiReader(bytes.NewReader(magic[:n]), r), limits, func(name string, _ *tar.Header, _ io.Reader) error {
+	err := cpmove.Members(ctx, r, limits, func(name string, _ *tar.Header, _ io.Reader) error {
 		if name == "." {
 			return nil
 		}
@@ -286,10 +276,10 @@ func (rd *reader) backupEntry(rest string, h *tar.Header, body io.Reader) error 
 	}
 	if len(parts) == 1 {
 		switch {
-		case rest == "home.tar.gz" || rest == "home.tar":
+		case rest == "home.tar.zst" || rest == "home.tar.gz" || rest == "home.tar":
 			return rd.home(h, body)
 		case strings.HasPrefix(rest, "home.tar"):
-			return &Refusal{"backup/" + clip(rest) + " is compressed in a form Sifruno does not read. On the old server, set zstd to 0 and backup_gzip to 1 (da config-set), then make the backup again."}
+			return &Refusal{"backup/" + clip(rest) + " is compressed in a form Sifruno does not read. On the old server, run: da config-set backup_gzip 1. Then make the backup again."}
 		case strings.HasSuffix(rest, ".sql"):
 			db := strings.TrimSuffix(rest, ".sql")
 			if !cpsource.DatabasePattern.MatchString(db) {
@@ -422,7 +412,7 @@ func (rd *reader) domainEntry(rest string, h *tar.Header, body io.Reader) error 
 	return rd.place(rel, h, body)
 }
 
-// home reads backup/home.tar.gz, a TAR of the old home inside the backup,
+// home reads backup/home.tar.zst (or .gz, or bare), a TAR of the old home inside the backup,
 // with the same guards. It may unpack to what the outer archive has left,
 // and what it unpacks to counts against the outer one's bound.
 func (rd *reader) home(h *tar.Header, body io.Reader) error {

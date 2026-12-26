@@ -143,7 +143,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 | --- | --- | --- |
 | 0 | Prove the ground: a site on OpenLiteSpeed, a user made by the root broker, a move compared with the original | Done, but for a comparison with a site on a real cPanel server |
 | 1 | Host WordPress and PHP websites: the wizard, sign-in, backups, moves, DNS, email, billing | Built. Webmail is missing, and the two things at the top of this page come before a paying customer |
-| 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Built. Resellers and email from the panel have no saved run on the dev VM yet |
+| 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Built. Websites that a reseller makes have no saved run on the dev VM yet |
 | 3 | Tools for developers: deploy from Git, CPU and memory use | Started |
 
 [The roadmap](docs/roadmap.md) lists every part: done and with which proof, built but not yet run on the dev VM, waiting for a decision, and not planned.
@@ -215,7 +215,7 @@ go build -buildvcs=false -o bin/panelctl ./cmd/panelctl
 ./bin/sifruno --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$HOME/.sifruno-state" --ui web/dist
 ```
 
-Then open `http://127.0.0.1:8080`. This private loopback panel installs no services and hosts nothing. The [installation guide](docs/installation.md#run-from-source-on-your-own-machine) covers sign-in, the CLI, Windows and troubleshooting. To run the hosting proofs on a real AlmaLinux 9 guest, see the [dev VM guide](scripts/devvm/README.md). The checks CI runs are listed in [`.github/workflows/source-checks.yml`](.github/workflows/source-checks.yml).
+Then open `http://127.0.0.1:8080`. This private loopback panel installs no services and hosts nothing. The [installation guide](docs/installation.md#run-from-source-on-your-own-machine) covers sign-in, the CLI, Windows, macOS and troubleshooting. To run the hosting proofs on a real AlmaLinux 9 guest, see the [dev VM guide](scripts/devvm/README.md). The checks CI runs are listed in [`.github/workflows/source-checks.yml`](.github/workflows/source-checks.yml).
 
 ### Where things are
 

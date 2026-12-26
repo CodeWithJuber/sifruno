@@ -14,12 +14,16 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"math/big"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
@@ -210,7 +214,7 @@ func TestReadDirectAdminRefusals(t *testing.T) {
 		"non readable":    {[]member{dir("non_readable_files"), file("non_readable_files/x", "x")}, "non_readable_files"},
 		"missing dump":    {[]member{{name: "backup/alice_wp.sql"}}, "no dump"},
 		"compressed dump": {[]member{file("backup/alice_b.sql.gz", "x")}, "compressed database dump"},
-		"compressed home": {[]member{file("backup/home.tar.zst", "x")}, "set zstd to 0"},
+		"compressed home": {[]member{file("backup/home.tar.bz2", "x")}, "backup_gzip 1"},
 		"unknown folder":  {[]member{file("etc/passwd", "x")}, "top folder"},
 		"no user.conf":    {[]member{{name: "backup/user.conf"}}, "default domain"},
 	} {
@@ -224,14 +228,96 @@ func TestReadDirectAdminRefusals(t *testing.T) {
 	}
 }
 
-func TestOpenTellsKindsApart(t *testing.T) {
-	if _, _, err := open(t, []byte{0x28, 0xb5, 0x2f, 0xfd, 0, 0}); !errors.Is(err, ErrZstd) {
-		t.Errorf("zstd: %v", err)
+// zst is a gzip file's content in zstd, as DirectAdmin's default writes it.
+func zst(t testing.TB, gz []byte, opts ...zstd.EOption) []byte {
+	t.Helper()
+	r, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		t.Fatal(err)
 	}
+	var out bytes.Buffer
+	w, err := zstd.NewWriter(&out, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(w, r); err != nil || w.Close() != nil {
+		t.Fatal("compress", err)
+	}
+	return out.Bytes()
+}
+
+// zstBackup is backup in zstd, with the home inside it in zstd too.
+func zstBackup(t testing.TB, home []byte, change ...member) []byte {
+	t.Helper()
+	return zst(t, backup(t, append(change, member{name: "backup/home.tar.gz"}, file("backup/home.tar.zst", string(zst(t, home))))...))
+}
+
+// The same backup in zstd gives the same website and the same files.
+func TestReadDirectAdminZstd(t *testing.T) {
+	home := targz(t, dir("."), dir("./scripts"), file("./scripts/job.php", "<?php job();"), dir("./Maildir"), file("./Maildir/1", "mail"), dir("./tmp"), file("./tmp/x", "x"))
+	want, wantSink, err := open(t, backup(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, sink, err := open(t, zstBackup(t, home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(sink, wantSink) || sink["home/scripts/job.php"] != "f:<?php job();" {
+		t.Errorf("made %v, want %v", sink, wantSink)
+	}
+	if !reflect.DeepEqual(got.Site, want.Site) {
+		t.Errorf("site %+v, want %+v", got.Site, want.Site)
+	}
+}
+
+func TestReadDirectAdminZstdHostile(t *testing.T) {
+	good := zst(t, backup(t))
+	// Cut off anywhere, or with one byte of its data or checksum changed, it
+	// is never taken as whole.
+	for _, n := range []int{4, 5, len(good) / 2, len(good) - 4, len(good) - 1} {
+		if _, _, err := open(t, good[:n]); !errors.Is(err, cpmove.ErrArchive) {
+			t.Errorf("cut at %d of %d: %v", n, len(good), err)
+		}
+	}
+	for _, i := range []int{4, len(good) / 2, len(good) - 1} {
+		bad := bytes.Clone(good)
+		bad[i] ^= 0x55
+		if _, _, err := open(t, bad); err == nil {
+			t.Errorf("byte %d changed: taken", i)
+		}
+	}
+	// What it unpacks to is bounded, outside and inside.
+	limits := cpmove.DefaultLimits()
+	limits.MaxExpandedBytes = 1 << 16
+	zeros := targz(t, file("zero", strings.Repeat("\x00", 1<<20)))
+	for name, data := range map[string][]byte{
+		"outside": zst(t, backup(t, file("domains/example.com/public_html/zero", strings.Repeat("\x00", 1<<20)))),
+		"inside":  zstBackup(t, zeros),
+	} {
+		if _, err := Open(context.Background(), bytes.NewReader(data), limits, mapSink{}); !errors.Is(err, cpmove.ErrLimit) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The guards on names hold in the home's own zstd.
+	if _, _, err := open(t, zstBackup(t, targz(t, file("../x", "x")))); !errors.Is(err, cpmove.ErrArchive) {
+		t.Errorf("home climbs: %v", err)
+	}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Open(stopped, bytes.NewReader(good), cpmove.DefaultLimits(), mapSink{}); !errors.Is(err, cpmove.ErrCanceled) {
+		t.Errorf("stopped: %v", err)
+	}
+}
+
+func TestOpenTellsKindsApart(t *testing.T) {
 	cp := targz(t, dir("cpmove-alice"), file("cpmove-alice/cp/alice", "DNS=example.com\n"), file("cpmove-alice/homedir/public_html/index.html", "x"))
 	a, _, err := open(t, cp)
 	if err != nil || a.Site.Source != sitemodel.SourceArchive {
 		t.Errorf("cPanel: %v", err)
+	}
+	if a, _, err := open(t, zst(t, cp)); err != nil || a.Site.Source != sitemodel.SourceArchive {
+		t.Errorf("cPanel in zstd: %v", err)
 	}
 	if _, _, err := open(t, []byte("PK\x03\x04 not an archive")); !errors.Is(err, cpmove.ErrArchive) {
 		t.Errorf("unknown: %v", err)
@@ -289,7 +375,9 @@ func TestReadDirectAdminHostile(t *testing.T) {
 func FuzzOpen(f *testing.F) {
 	f.Add(backup(f))
 	f.Add(targz(f, dir("backup"), file("backup/user.conf", "username=alice\ndomain=example.com\n")))
+	f.Add(zst(f, backup(f)))
 	f.Add([]byte{0x1f, 0x8b})
+	f.Add([]byte{0x28, 0xb5, 0x2f, 0xfd})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		limits := cpmove.DefaultLimits()
 		limits.MaxEntries, limits.MaxExpandedBytes, limits.MaxFileBytes = 200, 1<<22, 1<<21

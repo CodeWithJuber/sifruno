@@ -92,7 +92,7 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 		s.Skip("domain", "The DNS zone is not carried: Sifruno does not read DirectAdmin's zone files. Note the records you need before the old server is turned off.", "backup/"+domain+"/"+domain+".db")
 	}
 	if !rd.homeTar {
-		s.Skip("files", "The backup holds no home.tar.gz, so files of the account outside the domains' folders are not carried.", "")
+		s.Skip("files", "The backup holds no archive of the home (backup/home.tar.zst or .gz), so files of the account outside the domains' folders are not carried.", "")
 	}
 	if rd.homePublic {
 		s.Skip("files", "The old home has files in a public_html folder outside the domains' folders. They are not carried: the website is domains/"+domain+"/public_html.", "backup/home.tar.gz")

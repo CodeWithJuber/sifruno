@@ -260,12 +260,19 @@ echo "# $(date -u +%FT%TZ)  $(cat /etc/redhat-release)  kernel $(uname -r)  SELi
 
 echo
 echo "## 1. The old release on a new server"
+# OpenLiteSpeed 1.9.6 (2026-12-11) runs its workers as a user that 0.4.0 and
+# older do not know, so every website answers 403 with it. A server in use
+# with such a release runs the version before.
+if ! grep -q workerUser "$OLD_DIR/install.sh"; then
+  echo 'excludepkgs=openlitespeed-1.9.6*' >>/etc/dnf/dnf.conf
+  echo "  this release does not know OpenLiteSpeed 1.9.6: it gets the version before"
+fi
 bash "$OLD_DIR/install.sh" --no-firewall >"$DIR/install.log" 2>&1
 status=$?
 check "install.sh ends well" test "$status" -eq 0
 [ "$status" -eq 0 ] || { tail -30 "$DIR/install.log"; exit 1; }
 OLD="$(version)"
-echo "  installed: $OLD"
+echo "  installed: $OLD, $(rpm -q openlitespeed)"
 serving
 
 echo

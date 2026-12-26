@@ -3057,7 +3057,7 @@ reads `apache_tls/DOMAIN` and checks it as an SSH move's certificate. No
 command runs on any other server.
 
 The same route takes a DirectAdmin user backup
-(`user.ADMIN.NAME.tar.gz`): `dabackup.Open` tells the two apart by what is
+(`user.ADMIN.NAME.tar.zst` or `.tar.gz`): `dabackup.Open` tells the two apart by what is
 in the file, never by its name, and `internal/dabackup` reads this one into
 the same model, with `domains/DOMAIN/public_html` as the home's
 `public_html`. The record's `archive.panel` is `directadmin`, and no other
@@ -3066,9 +3066,10 @@ value is taken. The operations and their fields are the same. An
 home (`home_htaccess`), and an `AuthUserFile` under
 `domains/DOMAIN/public_html` is read from `public_html`. A release from
 before this field cannot read such a record (docs/installation.md, going
-back). A `.tar.zst`
-is refused: nothing here reads zstd. No backup from a real DirectAdmin
-server has been read yet.
+back). A file in zstd is read as one in gzip is, with the same bounds on
+what it may unpack to; one that needs more than 128 MiB of memory to unpack
+(`zstd --long`, which neither panel uses) is refused. No backup from a real
+DirectAdmin server has been read yet.
 
 ### From another Linux server
 

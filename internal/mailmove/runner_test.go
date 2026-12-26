@@ -362,7 +362,7 @@ func TestStop(t *testing.T) {
 		t.Helper()
 		began := time.Now()
 		if err := r.Stop(t.Context(), id, "other"); err != nil {
-			t.Fatal(err)
+			t.Error(err) // not Fatal: some of these run beside the test
 		}
 		return time.Since(began)
 	}

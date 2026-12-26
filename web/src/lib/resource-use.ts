@@ -20,12 +20,16 @@ export interface ResourcePoint {
   cpu_percent_highest?: number;
   memory_bytes_average: number;
   memory_bytes_highest: number;
-  held_back_minutes: number;
+  held_back_seconds: number;
+  // Stopped at the website's memory limit, and because the server ran short.
   oom_kills: number;
+  server_oom_kills: number;
 }
-export interface ResourceSeries { step_seconds: number; points: ResourcePoint[]; held_back_minutes: number; oom_kills: number }
+export interface ResourceSeries { step_seconds: number; points: ResourcePoint[]; held_back_seconds: number; oom_kills: number; server_oom_kills: number }
 export interface ResourceUse {
   available: boolean;
+  // The server's clock when it answered: where the charts end.
+  server_time: string;
   now?: ResourceReading;
   // Absent: no limit is set, or the server reports none.
   cpu_limit_percent?: number;
@@ -45,9 +49,9 @@ const maybe = <T,>(v: unknown, ok: (v: unknown) => v is T): v is T | undefined =
 
 function parsePoint(v: unknown): ResourcePoint | undefined {
   if (!object(v) || !time(v.start) || !maybe(v.cpu_percent_average, amount) || !maybe(v.cpu_percent_highest, amount)) return undefined;
-  if (!whole(v.memory_bytes_average) || !whole(v.memory_bytes_highest) || !whole(v.held_back_minutes) || !whole(v.oom_kills)) return undefined;
+  if (!whole(v.memory_bytes_average) || !whole(v.memory_bytes_highest) || !whole(v.held_back_seconds) || !whole(v.oom_kills) || !whole(v.server_oom_kills)) return undefined;
   return {
-    start: v.start, memory_bytes_average: v.memory_bytes_average, memory_bytes_highest: v.memory_bytes_highest, held_back_minutes: v.held_back_minutes, oom_kills: v.oom_kills,
+    start: v.start, memory_bytes_average: v.memory_bytes_average, memory_bytes_highest: v.memory_bytes_highest, held_back_seconds: v.held_back_seconds, oom_kills: v.oom_kills, server_oom_kills: v.server_oom_kills,
     ...(v.cpu_percent_average !== undefined ? { cpu_percent_average: v.cpu_percent_average } : {}),
     ...(v.cpu_percent_highest !== undefined ? { cpu_percent_highest: v.cpu_percent_highest } : {}),
   };
@@ -57,10 +61,10 @@ function parsePoint(v: unknown): ResourcePoint | undefined {
 const maxPoints = 288;
 
 function parseSeries(v: unknown): ResourceSeries | undefined {
-  if (!object(v) || !whole(v.step_seconds) || v.step_seconds < 1 || !Array.isArray(v.points) || v.points.length > maxPoints || !whole(v.held_back_minutes) || !whole(v.oom_kills)) return undefined;
+  if (!object(v) || !whole(v.step_seconds) || v.step_seconds < 1 || !Array.isArray(v.points) || v.points.length > maxPoints || !whole(v.held_back_seconds) || !whole(v.oom_kills) || !whole(v.server_oom_kills)) return undefined;
   const points = v.points.map(parsePoint);
   if (points.some((p) => !p)) return undefined;
-  return { step_seconds: v.step_seconds, points: points as ResourcePoint[], held_back_minutes: v.held_back_minutes, oom_kills: v.oom_kills };
+  return { step_seconds: v.step_seconds, points: points as ResourcePoint[], held_back_seconds: v.held_back_seconds, oom_kills: v.oom_kills, server_oom_kills: v.server_oom_kills };
 }
 
 function parseReading(v: unknown): ResourceReading | undefined {
@@ -70,12 +74,12 @@ function parseReading(v: unknown): ResourceReading | undefined {
 }
 
 export function parseResourceUse(v: unknown): ResourceUse | undefined {
-  if (!object(v) || typeof v.available !== "boolean" || !maybe(v.cpu_limit_percent, whole) || !maybe(v.memory_limit_bytes, whole) || !maybe(v.process_limit, whole)) return undefined;
+  if (!object(v) || typeof v.available !== "boolean" || !time(v.server_time) || !maybe(v.cpu_limit_percent, whole) || !maybe(v.memory_limit_bytes, whole) || !maybe(v.process_limit, whole)) return undefined;
   const now = v.now === undefined ? undefined : parseReading(v.now);
   const day = parseSeries(v.day), week = parseSeries(v.week);
   if ((v.now !== undefined && !now) || !day || !week) return undefined;
   return {
-    available: v.available, day, week, ...(now ? { now } : {}),
+    available: v.available, server_time: v.server_time, day, week, ...(now ? { now } : {}),
     ...(v.cpu_limit_percent ? { cpu_limit_percent: v.cpu_limit_percent } : {}),
     ...(v.memory_limit_bytes ? { memory_limit_bytes: v.memory_limit_bytes } : {}),
     ...(v.process_limit ? { process_limit: v.process_limit } : {}),
@@ -121,18 +125,18 @@ export async function getResourceUse(accountId: string, options: { signal?: Abor
 
 const number = (n: number, digits: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format(n);
 
-// CPUs from a percentage: 40 → "0.4". Small use keeps a second decimal, so a
-// website that does a little does not read as doing nothing.
+// CPUs from a percentage: 40 → "0.4", 125 → "1.25". Two decimals, as a
+// limit can be any whole percentage.
 function cpus(percent: number): string {
   const n = percent / 100;
   if (n > 0 && n < 0.01) return `less than ${number(0.01, 2)}`;
-  return number(n, n < 0.1 ? 2 : 1);
+  return number(n, 2);
 }
 const unit = (percent: number) => percent > 100 ? "CPUs" : "CPU";
 
 // "0.4 of 1 CPU", or "0.4 CPU" without a limit.
 export function cpuText(percent: number, limit?: number): string {
-  return limit ? `${cpus(percent)} of ${number(limit / 100, 2)} ${unit(limit)}` : `${cpus(percent)} ${unit(percent)}`;
+  return limit ? `${cpus(percent)} of ${cpus(limit)} ${unit(limit)}` : `${cpus(percent)} ${unit(percent)}`;
 }
 
 // MB and GB of 1024, as the limits are written elsewhere in the panel.
@@ -155,19 +159,60 @@ export const rangeWords: Record<Range, { label: string; over: string; span: numb
 
 const times = (n: number, one: string, many: string) => `${number(n, 0)} ${n === 1 ? one : many}`;
 
-// What the limits did to the website in a day or a week, as sentences.
-export function limitEvents(series: ResourceSeries, range: Range): { id: "cpu" | "memory"; text: string }[] {
-  const out: { id: "cpu" | "memory"; text: string }[] = [];
-  if (series.held_back_minutes > 0) out.push({ id: "cpu", text: `Held back by its CPU limit for about ${times(series.held_back_minutes, "minute", "minutes")} ${rangeWords[range].over}. Pages and jobs ran more slowly then.` });
-  if (series.oom_kills > 0) out.push({ id: "memory", text: `The server stopped ${times(series.oom_kills, "process", "processes")} ${rangeWords[range].over} because the website was out of memory. The page or job that was running then failed.` });
+// From this much in a day or a week the section says the CPU limit was
+// reached; less than a minute slows nobody.
+const heldWorthSaying = 60;
+
+export interface LimitEvent {
+  id: "cpu" | "memory" | "server";
+  label: string;
+  text: string;
+  // Within the last hour, so today's limit and server are the ones it met.
+  recent: boolean;
+}
+
+// What happened to the website in a day or a week, as sentences. The last
+// hour is read from the day's points.
+export function limitEvents(use: ResourceUse, range: Range): LimitEvent[] {
+  const series = use[range], over = rangeWords[range].over;
+  const hourAgo = Date.parse(use.server_time) - 3600_000;
+  const lately = use.day.points.filter((p) => Date.parse(p.start) + use.day.step_seconds * 1000 > hourAgo);
+  const any = (of: (p: ResourcePoint) => number) => lately.reduce((n, p) => n + of(p), 0);
+  const out: LimitEvent[] = [];
+  if (series.held_back_seconds >= heldWorthSaying) {
+    // Being held back just now counts, however little it adds up to yet.
+    const recent = Boolean(use.now?.held_back) || any((p) => p.held_back_seconds) >= heldWorthSaying;
+    const long = `about ${times(Math.round(series.held_back_seconds / 60), "minute", "minutes")} ${over}`;
+    out.push({ id: "cpu", label: "CPU limit reached", recent, text: `${recent ? `Held back by its CPU limit for ${long}` : `Held back for ${long} by the CPU limit it had then`}. Pages and jobs ran more slowly then.` });
+  }
+  if (series.oom_kills > 0) {
+    const recent = any((p) => p.oom_kills) > 0;
+    out.push({ id: "memory", label: "Out of memory", recent, text: `The server stopped ${times(series.oom_kills, "process", "processes")} ${over} because the website was out of memory${recent ? "" : " under the limit it had then"}. The page or job that was running then failed.` });
+  }
+  if (series.server_oom_kills > 0) {
+    const recent = any((p) => p.server_oom_kills) > 0;
+    out.push({ id: "server", label: "Server out of memory", recent, text: `${times(series.server_oom_kills, "process", "processes")} of this website ${series.server_oom_kills === 1 ? "was" : "were"} stopped ${over} because the server itself ran out of memory. The website's limit was not the cause. The page or job that was running then failed.` });
+  }
   return out;
 }
 
-export function adminStep(events: { id: "cpu" | "memory" }[]): string {
-  const names = events.map((e) => e.id === "cpu" ? "CPU" : "memory").join(" and ");
-  return `Raise the ${names} limit under Settings, or put the website on a larger plan.`;
+// What to do now, for what happened in the last hour only.
+export function nextSteps(events: LimitEvent[], who: { restricted: boolean; host: string }): { text: string; limits: boolean }[] {
+  const recent = events.filter((e) => e.recent);
+  const limits = recent.filter((e) => e.id !== "server").map((e) => e.id === "cpu" ? "CPU" : "memory");
+  const out: { text: string; limits: boolean }[] = [];
+  if (limits.length) out.push({ limits: true, text: who.restricted ? `Ask ${who.host} for a larger plan.` : `Raise the ${limits.join(" and ")} limit under Settings, or put the website on a larger plan.` });
+  if (recent.some((e) => e.id === "server")) out.push({ limits: false, text: who.restricted ? `Tell ${who.host} that the server ran out of memory.` : "The server is short of memory. Check Health, then add memory or move websites to another server." });
+  return out;
 }
-export const customerStep = (host: string) => `Ask ${host} for a larger plan.`;
+
+// When there is no current reading: the end of the newest point measured, or
+// undefined when nothing was.
+export function lastReading(use: ResourceUse): Date | undefined {
+  const series = use.day.points.length ? use.day : use.week;
+  const newest = series.points.at(-1);
+  return newest && new Date(Math.min(Date.parse(newest.start) + series.step_seconds * 1000, Date.parse(use.server_time)));
+}
 
 export function summary(series: ResourceSeries) {
   let cpuSum = 0, cpuCount = 0, cpuHighest: number | undefined, memorySum = 0, memoryHighest = 0;
@@ -194,7 +239,7 @@ export function chartSentence(kind: "cpu" | "memory", series: ResourceSeries, ra
 
 // The table under the charts: an hour a row for the day, a day a row for the
 // week, on this browser's clock, newest first.
-export interface Row { at: Date; cpuAverage?: number; cpuHighest?: number; memoryAverage: number; memoryHighest: number; heldBack: number; oomKills: number }
+export interface Row { at: Date; cpuAverage?: number; cpuHighest?: number; memoryAverage: number; memoryHighest: number; heldSeconds: number; oomKills: number; serverOomKills: number }
 export function tableRows(series: ResourceSeries, range: Range): Row[] {
   const groups = new Map<number, ResourcePoint[]>();
   for (const p of series.points) {
@@ -204,12 +249,59 @@ export function tableRows(series: ResourceSeries, range: Range): Row[] {
     if (list) list.push(p); else groups.set(at.getTime(), [p]);
   }
   return [...groups].sort((a, b) => b[0] - a[0]).map(([at, points]) => {
-    const s = summary({ step_seconds: series.step_seconds, points, held_back_minutes: 0, oom_kills: 0 });
+    const s = summary({ ...series, points });
     return {
       at: new Date(at), ...s,
-      heldBack: points.reduce((n, p) => n + p.held_back_minutes, 0), oomKills: points.reduce((n, p) => n + p.oom_kills, 0),
+      heldSeconds: points.reduce((n, p) => n + p.held_back_seconds, 0), oomKills: points.reduce((n, p) => n + p.oom_kills, 0),
+      serverOomKills: points.reduce((n, p) => n + p.server_oom_kills, 0),
     };
   });
+}
+
+// The table's last column. Empty does not say the limit was never met: a
+// website can swap at its memory limit, or be held back too briefly to count.
+export function rowEvents(row: Row): string {
+  return [
+    row.heldSeconds ? row.heldSeconds < 60 ? "held back less than 1 min" : `held back ${number(Math.round(row.heldSeconds / 60), 0)} min` : "",
+    row.oomKills ? `${number(row.oomKills, 0)} stopped at the memory limit` : "",
+    row.serverOomKills ? `${number(row.serverOomKills, 0)} stopped, server out of memory` : "",
+  ].filter(Boolean).join(", ") || "Nothing recorded";
+}
+
+// ---- Reading again -------------------------------------------------------------
+
+// Every request keeps the sign-in alive, so a page nobody is at must stop
+// asking: the server's idle limit is for that.
+export const idleAfterMs = 10 * 60_000;
+
+// Calls read every so often while the person was at the page lately. After a
+// pause the first pointer, key or focus reads once and starts again.
+export function pollWhileUsed(read: () => void, options: { every: number; idleAfter?: number; target: EventTarget; visible: () => boolean; now?: () => number }): () => void {
+  const { every, idleAfter = idleAfterMs, target, visible, now = Date.now } = options;
+  let used = now();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stop = () => { clearInterval(timer); timer = undefined; };
+  const start = () => {
+    timer = setInterval(() => {
+      if (now() - used >= idleAfter) stop();
+      else if (visible()) read();
+    }, every);
+  };
+  const touched = () => {
+    const away = timer === undefined || now() - used >= idleAfter;
+    used = now();
+    if (!away) return;
+    stop();
+    start();
+    read();
+  };
+  const events = ["pointerdown", "pointermove", "keydown", "wheel", "focus"];
+  for (const name of events) target.addEventListener(name, touched, { capture: true, passive: true });
+  start();
+  return () => {
+    stop();
+    for (const name of events) target.removeEventListener(name, touched, { capture: true });
+  };
 }
 
 // ---- Lines ---------------------------------------------------------------------

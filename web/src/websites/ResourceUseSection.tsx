@@ -6,7 +6,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import {
-  adminStep, chartHeight, chartLines, chartSentence, chartWidth, cpuText, customerStep, getResourceUse, limitEvents, memoryNear, memoryOf, memoryText, rangeWords, tableRows,
+  chartHeight, chartLines, chartSentence, chartWidth, cpuText, getResourceUse, lastReading, limitEvents, memoryNear, memoryOf, memoryText, nextSteps, pollWhileUsed, rangeWords, rowEvents, tableRows,
 } from "@/lib/resource-use";
 import type { Range, ResourceSeries, ResourceUse } from "@/lib/resource-use";
 import { limitsAnchor } from "@/lib/site-limits";
@@ -29,10 +29,7 @@ export function ResourceUseSection({ accountId }: { accountId: string }) {
   const [range, setRange] = useState<Range>("day");
   const read = useRead(undefined, (signal) => getResourceUse(accountId, { signal }), "CPU and memory use could not be loaded.");
   const { retry } = read;
-  useEffect(() => {
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") retry(); }, rereadMs);
-    return () => window.clearInterval(timer);
-  }, [retry]);
+  useEffect(() => pollWhileUsed(retry, { every: rereadMs, target: window, visible: () => document.visibilityState === "visible" }), [retry]);
   const use = read.data;
   const canLimits = !viewer.restricted && viewer.can("POST /api/v1/accounts/{id}/plan");
 
@@ -68,7 +65,12 @@ export function ResourceUseSection({ accountId }: { accountId: string }) {
 
 function Now({ use }: { use: ResourceUse }) {
   const now = use.now;
-  if (!now) return <div className="text-sm text-muted-foreground" data-testid="resources-no-reading">No reading yet. The panel reads each website once a minute.</div>;
+  if (!now) {
+    const last = lastReading(use);
+    return <div className="text-sm text-muted-foreground" data-testid="resources-no-reading">
+      {last ? <>No reading since {formatDateTime(last, "auto")}. The panel reads each website once a minute; if this stays, restart the Sifruno panel.</> : "No reading yet. The panel reads each website once a minute."}
+    </div>;
+  }
   const none = " (no limit set)";
   return <div className="flex flex-col gap-2">
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
@@ -91,22 +93,22 @@ function Now({ use }: { use: ResourceUse }) {
 }
 
 function History({ use, series, range, host, restricted, accountId, canLimits }: { use: ResourceUse; series: ResourceSeries; range: Range; host: string; restricted: boolean; accountId: string; canLimits: boolean }) {
-  const events = limitEvents(series, range);
-  // The server's own time of the answer is the newest point, so a browser
-  // whose clock is off still draws the line up to the end.
-  const newest = series.points.at(-1);
-  const end = use.now ? Date.parse(use.now.at) : newest ? Date.parse(newest.start) + series.step_seconds * 1000 : Date.now();
+  const events = limitEvents(use, range);
+  const steps = nextSteps(events, { restricted, host });
+  // The server's clock, so a browser whose clock is off still draws the
+  // lines where they belong.
+  const end = Date.parse(use.server_time);
   const rows = tableRows(series, range);
   return <>
     {events.length > 0 && <div className="flex flex-col gap-2 text-sm" data-testid="resources-events" role="status">
       {events.map((e) => <div key={e.id} data-testid={`resources-event-${e.id}`} className="flex flex-col gap-1">
-        <StatusLight tone="warning" label={e.id === "cpu" ? "CPU limit reached" : "Out of memory"} />
+        <StatusLight tone="warning" label={e.label} />
         <span className="text-foreground">{e.text}</span>
       </div>)}
-      <div className="text-foreground" data-testid="resources-next">
-        {restricted ? customerStep(host) : adminStep(events)}
-        {canLimits && <>{" "}<Link to="/websites/sites/$accountId/settings" params={{ accountId }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2">Change limits</Link></>}
-      </div>
+      {steps.map((step) => <div key={step.text} className="text-foreground" data-testid="resources-next">
+        {step.text}
+        {step.limits && canLimits && <>{" "}<Link to="/websites/sites/$accountId/settings" params={{ accountId }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2">Change limits</Link></>}
+      </div>)}
     </div>}
     <div className="grid gap-4 md:grid-cols-2">
       <Chart kind="cpu" title="CPU" series={series} range={range} end={end} limit={use.cpu_limit_percent} />
@@ -121,13 +123,13 @@ function History({ use, series, range, host, restricted, accountId, canLimits }:
             <th scope="col" className="py-1 pe-3 text-start font-medium">{range === "day" ? "Hour from" : "Day"}</th>
             <th scope="col" className="py-1 pe-3 text-start font-medium">CPU, average and highest</th>
             <th scope="col" className="py-1 pe-3 text-start font-medium">Memory, average and highest</th>
-            <th scope="col" className="py-1 text-start font-medium">Limit</th>
+            <th scope="col" className="py-1 text-start font-medium">Held back or stopped</th>
           </tr></thead>
           <tbody>{rows.map((row) => <tr key={row.at.getTime()} className="border-b border-border align-top last:border-0">
             <th scope="row" className="py-1 pe-3 text-start font-normal text-foreground">{formatDateTime(row.at.toISOString(), range === "day" ? "time" : "date")}</th>
             <td className="py-1 pe-3"><bdi>{row.cpuAverage === undefined || row.cpuHighest === undefined ? "Not measured" : `${cpuText(row.cpuAverage)}, ${cpuText(row.cpuHighest)}`}</bdi></td>
             <td className="py-1 pe-3"><bdi>{memoryText(row.memoryAverage)}, {memoryText(row.memoryHighest)}</bdi></td>
-            <td className="py-1">{[row.heldBack ? `held back ${formatNumber(row.heldBack)} min` : "", row.oomKills ? `${formatNumber(row.oomKills)} stopped` : ""].filter(Boolean).join(", ") || "Not reached"}</td>
+            <td className="py-1">{rowEvents(row)}</td>
           </tr>)}</tbody>
         </table>
       </div>

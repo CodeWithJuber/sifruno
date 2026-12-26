@@ -7,7 +7,8 @@
 - A website's page shows its CPU and memory use beside its limits, now and
   over the last day and week, to an admin and to the website's customer,
   and says when the CPU limit held it back or a process was stopped for
-  memory, with what to do next. The list of websites marks one at its limit
+  memory (by its own limit, or by a server that ran short), with what to do
+  next. The list of websites marks one at its limit
   in the last hour. It counts the website's PHP, cron jobs and SFTP
   sessions, not the web server, database or email. The panel reads the
   cgroup files itself, so the broker gains no operation.

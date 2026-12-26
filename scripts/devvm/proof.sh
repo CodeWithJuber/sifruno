@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -253,6 +253,17 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 another from Customers; the customer's own login turned off or
                 removed takes its people along. Screens in light and dark, left
                 to right and right to left, at 1280 and 390 px.
+  customer-resellers
+                A customer with customers of its own, with the same panel and
+                broker: an admin makes a customer with two websites a reseller;
+                it adds a customer on its Customers page and gives it one; that
+                customer sets up its login, works on that website and gets 404
+                for the other; the reseller cannot change a login that is not
+                its customer's, use the admin's routes or suspend a website;
+                the admin cannot take away the website in use, or remove the
+                reseller, and is told why; turning the reseller off leaves its
+                customer signed in. Screens in light and dark, left to right
+                and right to left, at 1440 and 390 px.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a
@@ -1185,7 +1196,7 @@ print(*[x.getsockname()[1] for x in s])')
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  customer-login | customer-people)
+  customer-login | customer-people | customer-resellers)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""

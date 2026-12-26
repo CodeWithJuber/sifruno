@@ -4,6 +4,21 @@
 
 ### Added
 
+- A server manager for FOSSBilling (`integrations/fossbilling`): activating a
+  hosting order makes a WordPress website on the panel, and suspend,
+  unsuspend, change of hosting plan and cancel act on it, over verified HTTPS
+  with a "Websites only" API token. It changes or deletes a website only when
+  its own record for the order, the order's domain and the panel's website
+  agree, and never picks one by domain. With a client sign-in token, clients
+  open the panel from FOSSBilling's client area. See its README.
+- A website's page shows its CPU and memory use beside its limits, now and
+  over the last day and week, to an admin and to the website's customer,
+  and says when the CPU limit held it back or a process was stopped for
+  memory (by its own limit, or by a server that ran short), with what to do
+  next. The list of websites marks one at its limit
+  in the last hour. It counts the website's PHP, cron jobs and SFTP
+  sessions, not the web server, database or email. The panel reads the
+  cgroup files itself, so the broker gains no operation.
 - `install.sh --dns` installs PowerDNS Authoritative 5.1 from PowerDNS's
   repository to host DNS zones on the server (#159, part 1): zones in LMDB,
   the HTTP API on `127.0.0.1:18053` only, its key made once in

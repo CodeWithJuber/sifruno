@@ -577,6 +577,10 @@ function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website
             <TableCell data-label="Status" className={`${stackedCell} whitespace-normal`}>
               <span className="flex min-w-0 flex-col gap-1">
                 <StatusBadge state={site.state} />
+                {/* Which website is at its limit, without opening each. */}
+                {site.at_limit?.cpu && <span data-testid="website-at-cpu-limit"><StatusLight fact={{ tone: "attention", text: "At its CPU limit in the last hour" }} /></span>}
+                {site.at_limit?.memory && <span data-testid="website-at-memory-limit"><StatusLight fact={{ tone: "attention", text: "Out of memory in the last hour" }} /></span>}
+                {site.at_limit?.server_memory && <span data-testid="website-server-out-of-memory"><StatusLight fact={{ tone: "attention", text: "Server ran out of memory in the last hour" }} /></span>}
                 {/* The reason under the status, held to the column's width so the table does not grow. */}
                 {site.state === "suspended" && site.suspension?.reason && <SuspensionReason reason={site.suspension.reason} className="text-xs text-muted-foreground @min-[62rem]:max-w-56" testId="website-suspension-reason" />}
                 {moves.has(site.account_id) && <RowMove line={moves.get(site.account_id)!} domain={site.domain} />}

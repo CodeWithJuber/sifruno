@@ -117,7 +117,7 @@ jobs:
           python3 -m unittest discover -s scripts/recovery -p test_restore_files.py
 
   php:
-    name: WHMCS module PHP tests
+    name: Billing module PHP tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -141,6 +141,13 @@ jobs:
           php -l integrations/whmcs/tests/tls-proxy.php
       - name: WHMCS module tests (stand-in panel, localhost only)
         run: php integrations/whmcs/tests/run.php
+      - name: Lint FOSSBilling server manager and test harness
+        run: |
+          php -l integrations/fossbilling/library/Server/Manager/Sifruno.php
+          php -l integrations/fossbilling/tests/run.php
+          php -l integrations/fossbilling/tests/stubs.php
+      - name: FOSSBilling server manager tests (stand-in panel, localhost only)
+        run: php integrations/fossbilling/tests/run.php
 
   reuse:
     name: REUSE licensing

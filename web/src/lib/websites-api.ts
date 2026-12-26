@@ -74,6 +74,8 @@ export interface Website {
   plan_unknown?: true;
   // In the list only, and only when the account service answered in time.
   usage?: WebsiteUsage;
+  // In the list only: at its CPU or memory limit within the last hour.
+  at_limit?: { cpu: boolean; memory: boolean; server_memory: boolean };
   // The site's other domains, which serve the same site, and how many
   // redirects it has; empty and 0 from a server before domains.
   aliases: WebsiteAliasSummary[];
@@ -223,6 +225,8 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (v.waits_first_nightly !== undefined && typeof v.waits_first_nightly !== "boolean") return undefined;
   if (v.certificates_set_up !== undefined && typeof v.certificates_set_up !== "boolean") return undefined;
   const move = parseMove(v.move);
+  const atLimit = v.at_limit as { cpu?: unknown; memory?: unknown; server_memory?: unknown } | null | undefined;
+  if (atLimit !== undefined && (typeof atLimit !== "object" || atLimit === null || typeof atLimit.cpu !== "boolean" || typeof atLimit.memory !== "boolean" || typeof atLimit.server_memory !== "boolean")) return undefined;
   return {
     account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, state: v.state,
     https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}), ...(https.temporary === true ? { temporary: true as const } : {}) },
@@ -234,6 +238,7 @@ export function parseWebsite(v: unknown): Website | undefined {
     ...(plan ? { plan } : {}),
     ...(v.plan_unknown === true ? { plan_unknown: true as const } : {}),
     ...(usage ? { usage } : {}),
+    ...(atLimit ? { at_limit: { cpu: atLimit.cpu as boolean, memory: atLimit.memory as boolean, server_memory: atLimit.server_memory as boolean } } : {}),
     aliases, redirect_count: redirectCount as number,
     ...(suspension ? { suspension } : {}),
     ...(lastBackup ? { last_backup: lastBackup } : {}),

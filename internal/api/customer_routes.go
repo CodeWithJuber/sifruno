@@ -20,7 +20,7 @@ import (
 // A customer may list and open its websites, change their domains,
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
-// their PHP settings, logs and usage, check where their domains point, read
+// their PHP settings, logs, usage and CPU and memory use, check where their domains point, read
 // their domain's DNS zone here and change the records the host does not
 // keep, one by one or from a zone file (website_dns.go and
 // website_dns_import.go, issue #159), the zone file a move kept included,
@@ -223,6 +223,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/cron":                 ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/logs/{kind}":           ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/usage":                 ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/resource-use":          ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/backups":               ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups":              adminOnly,
 	// A customer's restore backs the website up as it is first, and waits

@@ -288,14 +288,26 @@
   people use now (#158). On the website's Email page, "Bring mailboxes from
   the old server" connects to the cPanel server as root over SSH, lists the
   mailboxes of the website's domain and makes the ticked ones. A mailbox
-  whose password cannot come along needs a new one. **The old mail is not
-  copied yet**, and the page says so: until it is, leave the MX record as it
-  is and keep the account on the old server. The broker keeps, for each
+  whose password cannot come along needs a new one. The broker keeps, for each
   mailbox, a key that can only add mail, for 30 days, readable by root alone;
   it goes when the website is deleted. The routes are
   `GET /api/v1/websites/sites/{id}/email/move`, `POST .../move/look` and
   `POST .../move/mailboxes`, for admins only. (Needs human review: root
   broker, credentials, permissions.)
+- An admin can copy the old mail of these mailboxes from the cPanel server
+  (#158): "Copy the old mail" on the same card. Folders, dates and flags are
+  kept, and nothing changes on the old server. The copy goes on with the page
+  closed and after a restart, can be stopped, goes on where it stopped, and
+  lists each message that could not be copied and why. A copy that was cut
+  off can leave a message twice, and the page says how many at most. **The
+  last step, moving new mail over, is not there yet**: leave the MX record as
+  it is and keep the account on the old server. The messages are read by a
+  new program without privileges, `sifruno-mailcopy`, which can reach only
+  this server's mail server, with a key that can add mail and not read it.
+  The routes are `POST /api/v1/websites/sites/{id}/email/move/copy`,
+  `POST .../move/stop` and `GET .../move/report/{name}`, for admins only.
+  (Needs human review: root broker, root installer, credentials,
+  permissions.)
 
 ### Changed
 

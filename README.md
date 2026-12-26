@@ -109,7 +109,7 @@ Each of these runs on an AlmaLinux 9 server today. The scripts that prove them a
 - **Cron jobs, logs and usage** for each website.
 - **Limits:** per-account disk limits, enforced by XFS quota. Each account runs under its own Linux user, isolated from the others.
 - **Backups:** off-server, with restic, plus a restore drill that tests a backup. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.
-- **Moving websites in:** from a cPanel server with WHM, from a cPanel backup file, or from another Linux server over SSH.
+- **Moving websites in:** from a cPanel server with WHM, from a cPanel backup file, or from another Linux server over SSH. Over SSH the mailboxes come too, with their passwords and old mail; moving the domain's new mail over is not built yet.
 - **Sign-in and customers:** admin sign-in with a password and an authenticator app; customers sign in to their own websites.
 - **WHMCS:** a provisioning module that creates, suspends, unsuspends and terminates accounts.
 - **The plugins' rules:** the access rules WordPress plugins ship in `.htaccess` are applied to OpenLiteSpeed automatically.

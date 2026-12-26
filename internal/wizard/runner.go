@@ -103,6 +103,10 @@ type Runner struct {
 	running  map[string]string // domain -> job ID
 	wg       sync.WaitGroup
 	removing sync.Mutex // one site delete at a time
+	// giving is held while finished websites go on their resellers' lists,
+	// with give (reseller.go), which is nil until GiveWith.
+	giving sync.Mutex
+	give   Give
 
 	digits func() string // two digits for a username retry
 	limit  time.Duration
@@ -162,6 +166,11 @@ func (r *Runner) Wait() { r.wg.Wait() }
 // Start checks the request and the server, records a new job and runs it in
 // the background, detached from ctx. A refusal is a *Refusal.
 func (r *Runner) Start(ctx context.Context, in Input, actor string) (Job, error) {
+	return r.start(ctx, in, actor, nil)
+}
+
+// start is Start, and StartFor with what asked adds.
+func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked) (Job, error) {
 	in, err := Validate(in)
 	if err != nil {
 		return Job{}, err
@@ -169,7 +178,12 @@ func (r *Runner) Start(ctx context.Context, in Input, actor string) (Job, error)
 	if !validText(actor, 120) {
 		return Job{}, refuse(ErrInvalid, "The signed-in admin could not be identified. Sign in again, then try again.")
 	}
-	if err = r.reserve(in.Domain); err != nil {
+	if asked != nil {
+		err = asked.Admit(func(has, most int) error { return r.reserveFor(in.Domain, asked.For, has, most) })
+	} else {
+		err = r.reserve(in.Domain)
+	}
+	if err != nil {
 		return Job{}, err
 	}
 	reserved := true
@@ -181,6 +195,12 @@ func (r *Runner) Start(ctx context.Context, in Input, actor string) (Job, error)
 	accounts, err := r.accounts.List(ctx)
 	if err != nil {
 		return Job{}, refuse(ErrUnavailable, "The account service is not answering, so no website was started. Check that it is running, then try again.")
+	}
+	if asked != nil {
+		// In words of its own: a reseller is not told whose a domain is.
+		if err = asked.Free(accounts); err != nil {
+			return Job{}, err
+		}
 	}
 	for _, a := range accounts {
 		if a.Domain == in.Domain {
@@ -201,6 +221,9 @@ func (r *Runner) Start(ctx context.Context, in Input, actor string) (Job, error)
 	}
 	job := newKindJob(id, in.Kind, in.Domain, actor, time.Now())
 	job.PHPVersion = in.PHPVersion
+	if asked != nil {
+		job.For = &For{Login: asked.For.Login, Since: asked.For.Since, Customer: asked.For.Customer}
+	}
 	if err = r.store.put(job); err != nil {
 		r.store.forget(id)
 		return Job{}, refuse(ErrUnavailable, "The panel could not save the job record, so no website was started. Check the panel's state directory, then try again.")
@@ -371,6 +394,9 @@ func (j *run) execute(ctx context.Context) {
 		j.job.Result = &Result{URL: scheme + j.in.Domain + "/", AdminURL: scheme + j.in.Domain + "/wp-admin/", WordPressVersion: j.wpVersion, AccountID: j.accountID}
 	}
 	j.touch()
+	if j.job.For != nil {
+		j.runner.giveFinished()
+	}
 }
 
 // reasons are what the job tells the broker it is doing, for the journal.

@@ -50,6 +50,9 @@ type Job struct {
 	// Migration is a migration job's record (migrate.go), nil for the
 	// other kinds.
 	Migration *Migration `json:"migration,omitempty"`
+	// For is the reseller the website is made for (reseller.go), nil for an
+	// admin's.
+	For *For `json:"for,omitempty"`
 }
 
 // namesSite reports whether the job stands for a site Websites lists: it
@@ -214,6 +217,10 @@ func (j Job) clone() Job {
 	}
 	if j.Migration != nil {
 		j.Migration = j.Migration.clone()
+	}
+	if j.For != nil {
+		f := *j.For
+		j.For = &f
 	}
 	return j
 }

@@ -264,7 +264,7 @@ export interface SettingsSection {
 
 export const settingsSections: readonly SettingsSection[] = [
   { id: "your-business", label: "Your business", heading: "your-business-heading", keywords: "host name support email phone contact page help what customers see" },
-  { id: "alerts", label: "Alerts", heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks", needs: "GET /api/v1/alerts" },
+  { id: "alerts", label: "Alerts", heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks email smtp outgoing mail", needs: "GET /api/v1/alerts" },
   { id: "customers-php", label: "What customers may change", heading: "customers-php-heading", keywords: "customers' php settings allow highest", needs: "GET /api/v1/websites/php-limits" },
   { id: "panel-address", label: "Panel address", heading: "panel-address-heading", keywords: "panel address host name domain https lets encrypt port 8443 url", needs: "GET /api/v1/settings/panel-address" },
   { id: "ai-spending", label: "AI spending", heading: "ai-spending-heading", keywords: "ai budget monthly limit cost paid" },

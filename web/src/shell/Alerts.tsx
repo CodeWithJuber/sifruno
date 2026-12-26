@@ -11,11 +11,12 @@ import { Switch } from "@/components/ui/switch";
 import { AlertsError, checkMinutes, deliveryLine, findingTone, fixLink, getAlerts, readRoute, saveAlerts, saveRoute, sendingLine, sendTestAlert, statusLine, testRoute, webhookHelp, webhookProblem, when, whatFailed, whatIsChecked } from "@/lib/alerts-api";
 import type { AlertsState, Finding } from "@/lib/alerts-api";
 import { useShell } from "@/shell/context";
+import { EmailAlerts } from "@/shell/EmailAlerts";
 import { useChange, useRead } from "@/websites/state";
 
 // Settings, Alerts: what needs attention now, with a link to the screen
 // that fixes each; where alerts go (one webhook address, never shown once
-// saved); on/off, Save, and a test. The wording, the checks and the
+// saved; by email, EmailAlerts.tsx); on/off, Save, and a test. The wording, the checks and the
 // requests are lib/alerts-api.ts; this file is layout.
 
 const linkClass = "inline-flex w-fit items-center gap-1 text-sm text-primary underline-offset-4 hover:underline";
@@ -221,6 +222,7 @@ export function AlertsSettings() {
           <span className="flex min-w-0 flex-col"><span className="font-medium">{last.headline}</span><span className="text-muted-foreground wrap-anywhere">{last.reason}</span></span>
         </div>}
       </section>}
+      {canSave && <EmailAlerts onSaved={retry} />}
     </>}
   </section>;
 }

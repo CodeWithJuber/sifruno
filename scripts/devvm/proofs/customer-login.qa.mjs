@@ -254,9 +254,12 @@ try {
     if (saved.status === 200 && JSON.parse(saved.text).password) await call(admin, "POST", "/api/v1/websites/backup-storage/password-saved", {});
     const files = `/api/v1/websites/sites/${siteA.account_id}/files`;
     const page = "public_html/hello.html";
-    const write = async (text) => (await call(cust, "POST", `${files}/save`, { path: page, content: text, expected_version: (await read()).version ?? "" })).status;
-    const read = async () => { const got = await call(cust, "GET", `${files}/content?path=${encodeURIComponent(page)}`); return got.status === 200 ? JSON.parse(got.text) : {}; };
+    const write = async (text, path = page) => (await call(cust, "POST", `${files}/save`, { path, content: text, expected_version: (await read(path)).version ?? "" })).status;
+    const read = async (path = page) => { const got = await call(cust, "GET", `${files}/content?path=${encodeURIComponent(path)}`); return got.status === 200 ? JSON.parse(got.text) : {}; };
     check("the customer writes a page", (await write("the good page\n")) === 200);
+    const album = "public_html/an album (old)", inAlbum = `${album}/first & last.html`;
+    check("and a folder with a page in it", (await call(cust, "POST", `${files}/folder`, { path: album })).status === 200
+      && (await call(cust, "POST", `${files}/save`, { path: inAlbum, content: "in the album\n", expected_version: "" })).status === 200);
     const own1 = `/api/v1/websites/sites/${siteA.account_id}/backups`;
     const backUp = await call(cust, "POST", own1, {});
     check("the customer runs no backup by itself", backUp.status === 403, `HTTP ${backUp.status}`);
@@ -283,7 +286,7 @@ try {
     await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
     await cust.getByTestId("snapshots-table").waitFor({ timeout: 120_000 });
     const says = await cust.getByTestId("backups-host-only").innerText();
-    check("the page says the customer can restore, and who runs a backup now", says.includes("You can restore any of these.") && says.includes("can run a backup now"), says);
+    check("the page says the customer can restore, and who runs a backup now", says.includes("You can restore any of these: all of it, or one file or folder.") && says.includes("can run a backup now"), says);
     check("no request to the host is offered instead", (await cust.getByTestId("ask-restore").count()) === 0);
     await restore(cust, "1440-customer-restore-dialog");
     const back = await backupsUntil(cust, siteA.account_id, "the restore ends", (b) => b.last_restore && !b.running);
@@ -306,10 +309,112 @@ try {
     const siteBTry = await call(cust, "POST", `/api/v1/websites/sites/${siteB.account_id}/backups/restore`, { snapshot: before, what: "files", confirm_domain: siteB.domain, expected_revision: siteB.revision });
     check("a restore into the other website is refused like one that does not exist", siteBTry.status === 404, `HTTP ${siteBTry.status}`);
 
+    console.log("## Customer: brings back one file, then one folder");
+    const good = first.snapshots[0].id;
+    const contentOf = async (path) => { const got = await call(cust, "GET", `${files}/content?path=${encodeURIComponent(path)}`); return got.status === 200 ? JSON.parse(got.text).content : `HTTP ${got.status}`; };
+    // A listing that fails is a failed check of its own, so that no check
+    // below passes on an empty one.
+    const listOf = async (path) => {
+      const got = await call(cust, "GET", `${files}?path=${encodeURIComponent(path)}`);
+      if (got.status === 200) return JSON.parse(got.text).entries;
+      check(`the website's folder ${path} is listed`, false, `HTTP ${got.status} ${got.text.slice(0, 200)}`);
+      return [];
+    };
+    const restored = async (what, done) => { const got = await backupsUntil(cust, siteA.account_id, what, (b) => !b.running && b.last_restore?.what === "item" && done(b.last_restore)); return got; };
+    const choose = async (name) => {
+      await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
+      await cust.getByTestId("snapshots-table").waitFor({ timeout: 120_000 });
+      await cust.getByTestId("browse-snapshot").last().click();
+      await cust.getByTestId("backup-files-list").waitFor({ timeout: 180_000 });
+      const row = cust.getByTestId("backup-file").filter({ has: cust.getByText(name, { exact: true }) });
+      await row.waitFor();
+      return row;
+    };
+    const row = await choose("hello.html");
+    check("the backup opens at the website's folder", (await cust.getByTestId("backup-files-current").innerText()).trim() === "public_html");
+    await cust.screenshot({ path: join(outDir, "1440-customer-browse-backup.png") });
+    await row.getByTestId("backup-file-choose").click();
+    await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 });
+    const both = `${await cust.getByTestId("restore-item-then").innerText()} | ${await cust.getByTestId("restore-item-now").innerText()}`;
+    check("the preview shows the backup's file beside the website's", both.startsWith("14 B, changed ") && both.includes("| 8 B, changed "), both);
+    await cust.getByTestId("restore-copy").click();
+    const proposed = await cust.getByTestId("restore-copy-name").inputValue();
+    check("a copy's name is proposed, with the backup's day", /^hello-backup-\d{4}-\d\d-\d\d\.html$/.test(proposed), proposed);
+    await cust.screenshot({ path: join(outDir, "1440-customer-restore-copy.png") });
+    const kept = (await backupsUntil(cust, siteA.account_id, "the list is read", (b) => b.configured)).snapshots.length;
+    await cust.getByTestId("restore-item-confirm").click();
+    await cust.getByTestId("backup-files-dialog").waitFor({ state: "detached", timeout: 180_000 });
+    const copied = await restored("the copy is there", (r) => r.copy_as === proposed);
+    check("the copy was restored", copied.last_restore?.status === "succeeded", JSON.stringify(copied.last_restore));
+    check("the copy holds the backup's page, and the page itself is untouched", (await contentOf(`public_html/${proposed}`)) === "the good page\n" && (await read()).content === "spoiled\n");
+    check("a copy needs no backup first", copied.snapshots?.length === kept && !copied.last_restore?.before, `${copied.snapshots?.length} of ${kept}`);
+    const modes = async () => Object.fromEntries((await listOf("public_html")).map((e) => [e.name, e.mode]));
+    // Two permissions that are known and the same: two unknown ones are not.
+    const sameMode = (one, two) => /^[0-7]{3,4}$/.test(one ?? "") && one === two;
+    const modesNow = await modes();
+    check("the copy has the page's own permissions", sameMode(modesNow[proposed], modesNow["hello.html"]), `${modesNow[proposed]} and ${modesNow["hello.html"]}`);
+
+    // Another file that the backup has too, changed since: it must stay so.
+    check("the customer changes another page the backup has", (await write("changed since the backup\n", inAlbum)) === 200 && (await contentOf(inAlbum)) === "changed since the backup\n");
+    await (await choose("hello.html")).getByTestId("backup-file-choose").click();
+    await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 });
+    check("Restore here says the website is backed up first", (await cust.getByTestId("restore-here-effect").innerText()).startsWith("First, the website is backed up as it is now."));
+    await cust.screenshot({ path: join(outDir, "1440-customer-restore-here.png") });
+    await cust.getByTestId("restore-item-confirm").click();
+    await cust.getByTestId("backup-files-dialog").waitFor({ state: "detached", timeout: 180_000 });
+    const here = await restored("the page is put back", (r) => r.path === page && !r.copy_as);
+    check("the page was put back where it was", here.last_restore?.status === "succeeded" && (await read()).content === "the good page\n", JSON.stringify(here.last_restore));
+    check("the website as it was just before is kept", here.snapshots?.length === kept + 1 && here.snapshots.some((s) => s.id === here.last_restore?.before), JSON.stringify(here.snapshots?.map((s) => s.id.slice(0, 8))));
+    const stays = [await contentOf(inAlbum), await contentOf(`public_html/${proposed}`)];
+    check("the rest of the website stays as it is now, a page the backup has too", stays[0] === "changed since the backup\n" && stays[1] === "the good page\n", JSON.stringify(stays));
+
+    const albumMode = (await modes())["an album (old)"];
+    const gone = await call(cust, "POST", `${files}/delete`, { path: album });
+    check("the customer deletes the folder", gone.status === 200 && (await listOf("public_html")).every((e) => e.name !== "an album (old)"), `HTTP ${gone.status} ${gone.text.slice(0, 200)}`);
+    const item = async (page, body, id = siteA.account_id) => call(page, "POST", `/api/v1/websites/sites/${id}/backups/restore-file`, { snapshot: good, path: album, copy_as: "", expected_revision: (await backupsUntil(cust, siteA.account_id, "the list is read", (b) => b.configured && !b.running)).revision, ...body });
+    const lost = await item(cust, { path: inAlbum });
+    check("a page whose folder is gone is asked for", lost.status === 202, `HTTP ${lost.status} ${lost.text.slice(0, 200)}`);
+    const noFolder = await restored("it ends", (r) => r.path === inAlbum);
+    check("and is not restored: its folder comes back instead", noFolder.last_restore?.status === "failed" && noFolder.last_restore.step === "place" && noFolder.last_restore.message.includes("so nothing was restored. Restore that folder instead"), JSON.stringify(noFolder.last_restore));
+    const whole = await item(cust, {});
+    check("the folder is asked for", whole.status === 202, `HTTP ${whole.status} ${whole.text.slice(0, 200)}`);
+    const albumBack = await restored("the folder is back", (r) => r.path === album);
+    check("the folder is back with what was in it, and its permissions", albumBack.last_restore?.status === "succeeded" && (await contentOf(inAlbum)) === "in the album\n" && sameMode((await modes())["an album (old)"], albumMode), JSON.stringify(albumBack.last_restore));
+    const again1 = await item(cust, { copy_as: "hello.html" });
+    check("a copy under a taken name is asked for", again1.status === 202, `HTTP ${again1.status} ${again1.text.slice(0, 200)}`);
+    const takenName = await restored("it ends", (r) => r.copy_as === "hello.html");
+    check("and replaces nothing", takenName.last_restore?.status === "failed" && takenName.last_restore.step === "place" && (await read()).content === "the good page\n", JSON.stringify(takenName.last_restore));
+    const names = (await listOf("public_html")).map((e) => e.name);
+    check("and no unfinished copy is left in the folder", names.includes("hello.html") && !names.some((n) => n.startsWith(".sifruno-")), names.join(", "));
+    for (const [what, body, status, id] of [["the whole site folder", { path: "public_html" }, 422], ["a path out of the website", { path: "public_html/../../../etc/passwd" }, 422], ["a full path", { path: "/etc/passwd" }, 422], ["the other website", {}, 404, siteB.account_id]]) {
+      const got = await item(cust, body, id);
+      check(`${what} is refused`, got.status === status, `HTTP ${got.status} ${got.text.slice(0, 200)}`);
+    }
+    const look = async (query, id = siteA.account_id) => (await call(cust, "GET", `/api/v1/websites/sites/${id}/backups/files?${new URLSearchParams({ snapshot: good, path: "public_html", ...query })}`));
+    const notThere = await look({ path: "public_html/never" }), notOurs = await look({ snapshot: "a".repeat(64) }), other = await look({}, siteB.account_id);
+    check("a folder or a backup that is not there is not found", notThere.status === 404 && notOurs.status === 404 && other.status === 404, `${notThere.status} ${notOurs.status} ${other.status}`);
+    // A backup that is real, but the other website's: the admin makes one,
+    // of a page only that website has, and reads the page's name in it.
+    const secret = "only-here.html", b = `/api/v1/websites/sites/${siteB.account_id}`;
+    const wroteB = await call(admin, "POST", `${b}/files/save`, { path: `public_html/${secret}`, content: "the other website\n", expected_version: "" });
+    const startB = await call(admin, "POST", `${b}/backups`, {});
+    check("the admin backs up the other website, with a page of its own", wroteB.status === 200 && startB.status === 202, `HTTP ${wroteB.status} ${startB.status} ${startB.text.slice(0, 200)}`);
+    const theirs = (await backupsUntil(admin, siteB.account_id, "the other website's backup ends", (at) => at.last_backup && !at.running)).snapshots?.[0]?.id;
+    const inTheirs = await call(admin, "GET", `${b}/backups/files?${new URLSearchParams({ snapshot: theirs ?? "", path: "public_html" })}`);
+    check("the admin finds that page in that website's backup", inTheirs.status === 200 && JSON.parse(inTheirs.text).entries.some((e) => e.name === secret), `HTTP ${inTheirs.status} ${inTheirs.text.slice(0, 200)}`);
+    const peek = await look({ snapshot: theirs ?? "" });
+    check("the customer's website does not list the other website's backup, and answers as for one that does not exist", peek.status === 404 && peek.text === notOurs.text && !peek.text.includes(secret), `HTTP ${peek.status} ${peek.text.slice(0, 200)}`);
+    const take = await item(cust, { snapshot: theirs, path: `public_html/${secret}`, copy_as: "taken.html" });
+    check("a page of the other website's backup is asked for", take.status === 202, `HTTP ${take.status} ${take.text.slice(0, 200)}`);
+    const refusedB = await restored("it ends", (r) => r.copy_as === "taken.html");
+    check("and is not restored into the customer's website", refusedB.last_restore?.status === "failed" && refusedB.last_restore.step === "snapshot" && (await contentOf("public_html/taken.html")) === "HTTP 404" && (await contentOf(`public_html/${secret}`)) === "HTTP 404", JSON.stringify(refusedB.last_restore));
+
     const revision = async () => JSON.parse((await call(admin, "GET", own1)).text).revision;
     const paused = await call(admin, "POST", `/api/v1/websites/sites/${siteA.account_id}/state`, { state: "suspended", expected_revision: await revision() });
     check("the admin suspends the website", paused.status === 200, `HTTP ${paused.status} ${paused.text.slice(0, 200)}`);
     const refusedNow = await call(cust, "POST", `${own1}/restore`, { snapshot: before, what: "files", confirm_domain: siteA.domain, expected_revision: await revision() });
+    const oneNow = await item(cust, {});
+    check("nor is one file of it", oneNow.status === 409 && oneNow.text.includes("suspended"), `HTTP ${oneNow.status} ${oneNow.text.slice(0, 200)}`);
     check("a suspended website is not restored by its customer", refusedNow.status === 409 && refusedNow.text.includes("suspended"), `HTTP ${refusedNow.status} ${refusedNow.text.slice(0, 200)}`);
     await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
     await cust.getByTestId("ask-restore").first().waitFor({ timeout: 120_000 });

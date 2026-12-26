@@ -223,13 +223,15 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/backups":              adminOnly,
 	// A customer's restore backs the website up as it is first, and waits
 	// while the website is suspended (backups.go).
-	"POST /api/v1/websites/sites/{account_id}/backups/restore": ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/backups/drill":   adminOnly,
-	"GET /api/v1/websites/backup-storage":                      adminOnly,
-	"POST /api/v1/websites/backup-storage":                     adminOnly,
-	"POST /api/v1/websites/backup-storage/password":            adminOnly,
-	"POST /api/v1/websites/backup-storage/password-saved":      adminOnly,
-	"POST /api/v1/websites/backup-storage/server-copy":         adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/backups/restore":      ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/backups/files":         ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/backups/restore-file": ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/backups/drill":        adminOnly,
+	"GET /api/v1/websites/backup-storage":                           adminOnly,
+	"POST /api/v1/websites/backup-storage":                          adminOnly,
+	"POST /api/v1/websites/backup-storage/password":                 adminOnly,
+	"POST /api/v1/websites/backup-storage/password-saved":           adminOnly,
+	"POST /api/v1/websites/backup-storage/server-copy":              adminOnly,
 	// Backups of websites that are not on this server: other people's.
 	"POST /api/v1/websites/backup-storage/open":                 adminOnly,
 	"GET /api/v1/websites/backup-storage/old-websites":          adminOnly,

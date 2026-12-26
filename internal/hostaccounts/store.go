@@ -310,6 +310,12 @@ type store struct {
 	emailWake func()
 	// emailReads holds a slot for each read of an account's email.
 	emailReads chan struct{}
+	// fileLists holds a slot for each listing of a backup's folder, and
+	// fileListOf the account of each (fileListTurn), under fileListMu; its
+	// channel closes when that listing ends.
+	fileLists  chan struct{}
+	fileListMu sync.Mutex
+	fileListOf map[string]chan struct{}
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool
@@ -395,7 +401,8 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt, emailReads: make(chan struct{}, maxEmailReads)}
+	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt, emailReads: make(chan struct{}, maxEmailReads),
+		fileLists: make(chan struct{}, maxBackupFileLists), fileListOf: map[string]chan struct{}{}}
 	ok := false
 	defer func() {
 		if !ok {

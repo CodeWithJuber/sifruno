@@ -323,21 +323,25 @@ var tokenAreas = []string{"/api/v1/accounts", "/api/v1/server", "/api/v1/service
 // another server as root. They are for a signed-in admin only.
 var tokenRefused = []string{"/api/v1/websites/backup-storage", "/api/v1/websites/migrations"}
 
-// tokenRefusedSiteBackups are a website's backup routes a token may not
-// use: a restore overwrites the site's files and database, a drill
-// stages a whole copy of the site, and an export hands out the whole site.
-// Backing up now and the backup list stay open to tokens. The site's id
-// sits in the middle of the path, so these cannot be prefixes in
+// tokenOpenSiteBackups are the routes under a website's backups a token may
+// use: the list of a backup's files, which changes nothing and shows no more
+// than the website's own file list, open to tokens too (tokenRefusedSiteFile).
+// Backing up now and the backup list are the address .../backups itself, and
+// stay open. Everything else under it is refused: a restore of the website or
+// of one file overwrites what is there, a drill stages a whole copy of the
+// site, and an export hands out the whole site. It is an allow list, so a
+// backup route added later refuses tokens until it is named here. The site's
+// id sits in the middle of the path, so these cannot be prefixes in
 // tokenRefused.
-var tokenRefusedSiteBackups = []string{"restore", "drill", "export"}
+var tokenOpenSiteBackups = []string{"files"}
 
 func tokenRefusedSiteBackup(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
 	if !ok {
 		return false
 	}
-	parts := strings.Split(rest, "/")
-	return len(parts) >= 3 && parts[1] == "backups" && slices.Contains(tokenRefusedSiteBackups, parts[2])
+	parts := strings.SplitN(rest, "/", 3)
+	return len(parts) == 3 && parts[1] == "backups" && !slices.Contains(tokenOpenSiteBackups, parts[2])
 }
 
 // tokenRefusedOldSiteBackups are the older ZIP backup routes under

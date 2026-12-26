@@ -120,6 +120,11 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 		return sitefiles.Answer{}, err
 	}
 	defer release()
+	return s.askHelper(ctx, r, req, body, sink)
+}
+
+// askHelper is runFile for an account the caller has checked and holds.
+func (s *store) askHelper(ctx context.Context, r record, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	line, err := sitefiles.EncodeLine(req)
 	if err != nil {
 		return sitefiles.Answer{}, ErrInvalid

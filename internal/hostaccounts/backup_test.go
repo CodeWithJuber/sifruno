@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -297,6 +299,10 @@ type fakeBackup struct {
 	cleaned     []string
 	failCleanup bool
 	failRestore error
+	files       []RestoreFileInput // single files and folders restored
+	kind        string             // what RestoreFile finds in the snapshot; "" is a file
+	// listing runs while a folder is listed, with the listing's own time.
+	listing     func(ctx context.Context, r record) error
 	drill       DrillResult
 	drillErr    error
 	gate        chan struct{}
@@ -363,6 +369,50 @@ func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []st
 		<-f.gate
 	}
 	return ConfigNone, f.failRestore
+}
+func (f *fakeBackup) ListFiles(ctx context.Context, _ BackupTarget, r record, in BackupFilesInput) (BackupFiles, error) {
+	if f.listing != nil {
+		if err := f.listing(ctx, r); err != nil {
+			return BackupFiles{}, err
+		}
+	}
+	return BackupFiles{Path: in.Path, Entries: []BackupFile{{Name: "index.php", Type: "file", Size: 12}}}, nil
+}
+
+// RestoreFile asks place as the real engine does. What it copies is a file
+// that says "restored", or an empty folder.
+func (f *fakeBackup) RestoreFile(_ context.Context, _ BackupTarget, r record, in RestoreFileInput, place itemPlace, _ backupLeftover) (RestoreFileResult, error) {
+	items, _ := f.store.leftovers()
+	f.mu.Lock()
+	f.seen = items
+	f.mu.Unlock()
+	kind := f.kind
+	if kind == "" {
+		kind = "file"
+	}
+	if err := place.take(kind); err != nil {
+		return RestoreFileResult{}, err
+	}
+	if in.CopyAs != "" {
+		made := filepath.Join(r.Account.Home, besidePath(in.Path, place.hidden))
+		info, err := os.Lstat(made)
+		if err != nil || info.IsDir() != (kind == "folder") {
+			return RestoreFileResult{}, fmt.Errorf("the copy's place: %v %v", info, err)
+		}
+		if kind == "file" {
+			err = os.WriteFile(made, []byte("restored"), 0640)
+		}
+		if err == nil {
+			err = place.name()
+		}
+		if err != nil {
+			return RestoreFileResult{}, err
+		}
+	}
+	f.mu.Lock()
+	f.files = append(f.files, in)
+	f.mu.Unlock()
+	return RestoreFileResult{Snapshot: in.Snapshot, Path: in.Path, CopyAs: in.CopyAs, Type: kind, Files: 1, Bytes: 12}, f.failRestore
 }
 func (f *fakeBackup) Drill(_ context.Context, _ BackupTarget, r record, _ backupLeftover, now time.Time) (DrillResult, error) {
 	if f.drillErr != nil {

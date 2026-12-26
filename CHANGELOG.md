@@ -366,6 +366,26 @@
   stay the admin's, and an admin's own restore is as before. The website's
   backups gain `suspended`, and a restore's result `before` and
   `before_failed`. (Needs human review: permissions.)
+- Bring back one file or folder from a backup, for a website's customer and
+  for an admin. **Browse files** beside a backup on the Backups tab opens its
+  folders as they were that night. A file or folder is shown beside what the
+  website has under that name now, then restored in one of two ways. Restore
+  here puts it back where it was, after a backup of the website as it is now,
+  whoever asks; files added to a folder since stay. Restore as a copy puts it
+  beside the original under a free name, and replaces nothing. A copy gets its
+  name when it is whole: one that stops part way, when the disk is full, is
+  removed again. A file put back that stops part way is said to be
+  incomplete, with the backup that has it. The server lists three folders of
+  backups at once, one for each website, and says when it is busy. A file
+  never replaces a folder, or a folder a file, and `public_html` itself comes
+  back with a whole restore only. The website's Recent activity names the
+  file or folder, and the copy. An API token may list a backup's files, as it
+  may list a website's, and restores nothing. The new routes are
+  `GET /api/v1/websites/sites/{id}/backups/files` and
+  `POST /api/v1/websites/sites/{id}/backups/restore-file`; the broker's are
+  `POST /v1/accounts/{id}/backup-files` and
+  `POST /v1/accounts/{id}/restore-file`. (Needs human review: root broker,
+  permissions.)
 - A customer changes the PHP settings of its own website, as far as an
   admin allows (decision D-0001). On Settings, under "What customers may
   change", the admin gives each of the six settings the highest value a

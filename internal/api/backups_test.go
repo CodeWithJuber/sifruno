@@ -19,6 +19,9 @@ import (
 
 // backupBroker adds the broker's backup operations to the sites fake.
 type backupBroker struct {
+	fileLists    []hostaccounts.BackupFilesInput
+	fileRestores []hostaccounts.RestoreFileInput
+	filesErr     error
 	*sitesBroker
 	bmu        sync.Mutex
 	configured bool

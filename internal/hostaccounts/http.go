@@ -987,6 +987,38 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			}
 			result, err := s.restoreAccount(ctx, id, in.Input, in.Actor)
 			answerBackup(w, result, err)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/backup-files"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/backup-files")
+			var in struct {
+				Input BackupFilesInput `json:"input"`
+				Actor string           `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"snapshot", "path"}) != nil || !validText(in.Actor, 120) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupListTimeout) {
+				return
+			}
+			// On the request's own time, not ctx's 45 seconds: a large
+			// backup takes longer, and a reader who leaves ends it.
+			list, err := s.listBackupFiles(r.Context(), id, in.Input)
+			answerBackup(w, list, err)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/restore-file"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/restore-file")
+			var in struct {
+				Input RestoreFileInput `json:"input"`
+				Actor string           `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "snapshot", "path", "copy_as", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTimeout) {
+				return
+			}
+			result, err := s.restoreBackupFile(ctx, id, in.Input, in.Actor)
+			answerBackup(w, result, err)
 		case r.Method == "GET" && r.URL.Path == "/v1/backup/old-websites":
 			if r.ContentLength != 0 {
 				writeError(w, ErrInvalid)
@@ -1192,6 +1224,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "dns_set_too_large", 422
 	case errors.Is(err, ErrInvalid):
 		code, status = "invalid", 400
+	case errors.Is(err, ErrBackupListBusy):
+		code, status = "backup_list_busy", 429
 	case errors.Is(err, ErrDeleteBusy):
 		code, status = "delete_busy", 409
 	case errors.Is(err, ErrDomainTaken):

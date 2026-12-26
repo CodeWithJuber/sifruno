@@ -110,10 +110,13 @@ func TestAPITokenThroughThePanelAPI(t *testing.T) {
 			{"POST", "/api/v1/accounts/" + strings.Repeat("a", 32) + "/finish-delete"},
 			// An admin's change of an account's plan and limits.
 			{"POST", "/api/v1/accounts/" + strings.Repeat("a", 32) + "/plan"},
-			// A site's restore, which overwrites it, and its drill.
+			// A site's restore, which overwrites it: refused at any address
+			// under it, and so is anything under the open list of a backup's
+			// files. TestEveryBackupRouteSaysWhatATokenMayDo has the rest.
 			{"POST", "/api/v1/websites/sites/" + strings.Repeat("a", 32) + "/backups/restore"},
-			{"POST", "/api/v1/websites/sites/" + strings.Repeat("a", 32) + "/backups/drill"},
 			{"GET", "/api/v1/websites/sites/" + strings.Repeat("a", 32) + "/backups/restore/x"},
+			{"GET", "/api/v1/websites/sites/" + strings.Repeat("a", 32) + "/backups/files/x"},
+			{"GET", "/api/v1/websites/sites/" + strings.Repeat("a", 32) + "/backups/not-yet-written"},
 			// The older ZIP backups: restores and their previews, removal,
 			// and a download, which hands out the site's contents.
 			{"POST", "/api/v1/sites/site-1/restore"}, {"POST", "/api/v1/sites/site-1/restore-preview"},
@@ -175,6 +178,113 @@ func TestAPITokenThroughThePanelAPI(t *testing.T) {
 	}
 	if w := clientRequest(f.handler, false, "GET", "/api/v1/sites", "", nil); w.Code != 401 {
 		t.Fatalf("no credential: %d", w.Code)
+	}
+}
+
+// tokenBackupRoutes is every route about backups and restores, and whether an
+// admin API token may use it. A token may back a website up, list its backups
+// and list a backup's files, as it may list a website's files. It may not
+// restore, run a drill, take a website out, set up backup storage, or remove
+// or download an older ZIP backup.
+var tokenBackupRoutes = map[string]bool{
+	"GET /api/v1/websites/sites/{account_id}/backups":                 true,
+	"POST /api/v1/websites/sites/{account_id}/backups":                true,
+	"GET /api/v1/websites/sites/{account_id}/backups/files":           true,
+	"POST /api/v1/websites/sites/{account_id}/backups/restore":        false,
+	"POST /api/v1/websites/sites/{account_id}/backups/restore-file":   false,
+	"POST /api/v1/websites/sites/{account_id}/backups/drill":          false,
+	"GET /api/v1/websites/sites/{account_id}/backups/export":          false,
+	"POST /api/v1/websites/sites/{account_id}/backups/export":         false,
+	"GET /api/v1/websites/sites/{account_id}/backups/export/download": false,
+	"GET /api/v1/websites/backup-storage":                             false,
+	"POST /api/v1/websites/backup-storage":                            false,
+	"POST /api/v1/websites/backup-storage/open":                       false,
+	"POST /api/v1/websites/backup-storage/password":                   false,
+	"POST /api/v1/websites/backup-storage/password-saved":             false,
+	"POST /api/v1/websites/backup-storage/server-copy":                false,
+	"GET /api/v1/websites/backup-storage/old-websites":                false,
+	"POST /api/v1/websites/backup-storage/old-websites/restore":       false,
+	// The older static sites and their ZIP backups.
+	"GET /api/v1/sites/{id}/backups":                     true,
+	"POST /api/v1/sites/{id}/backups":                    true,
+	"GET /api/v1/sites/{id}/backup-schedule":             true,
+	"PUT /api/v1/sites/{id}/backup-schedule":             true,
+	"POST /api/v1/sites/{id}/archive-restore-preview":    true,
+	"POST /api/v1/sites/{id}/archive-restore":            false,
+	"POST /api/v1/sites/{id}/restore":                    false,
+	"POST /api/v1/sites/{id}/restore-preview":            false,
+	"POST /api/v1/sites/{id}/restore-file":               false,
+	"POST /api/v1/sites/{id}/restore-file-preview":       false,
+	"POST /api/v1/sites/{id}/remove-backup":              false,
+	"GET /api/v1/sites/{id}/backups/{backupID}/download": false,
+}
+
+// A backup route someone adds is in customerRoutes
+// (TestCustomerRouteTableCoversEveryRoute) and most are in the API
+// description. This fails until it is also named above, so nobody has to
+// remember to ask what a token gets there; then it asks the panel itself, on
+// the server and over HTTPS, with an admin token and a websites token.
+func TestEveryBackupRouteSaysWhatATokenMayDo(t *testing.T) {
+	f := websiteFixture(t)
+	w := adminSpec(t, f)
+	var spec struct {
+		Paths map[string]map[string]json.RawMessage
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &spec) != nil || len(spec.Paths) == 0 {
+		t.Fatalf("OpenAPI: %d", w.Code)
+	}
+	routes := map[string]bool{}
+	for pattern := range customerRoutes {
+		routes[pattern] = true
+	}
+	for path, methods := range spec.Paths {
+		for method := range methods {
+			routes[strings.ToUpper(method)+" "+path] = true
+		}
+	}
+	for pattern := range routes {
+		about := strings.Contains(pattern, "backup") || strings.Contains(pattern, "restore") || strings.Contains(pattern, "snapshot")
+		if _, named := tokenBackupRoutes[pattern]; about && !named {
+			t.Errorf("%s: say in tokenBackupRoutes whether an API token may use it, and refuse it in sites.go when it may not", pattern)
+		}
+	}
+
+	cookie, csrf := websiteSignIn(t, f)
+	tokens := map[string]string{}
+	for _, scope := range []string{"admin", "websites", "websites_sign_in"} {
+		w := websiteRequest(f.handler, "POST", "/api/v1/session/tokens", map[string]any{"name": "Script " + scope, "scope": scope}, cookie, csrf)
+		var created operator.CreatedToken
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &created) != nil || created.Scope != scope {
+			t.Fatalf("create %s token: %d %s", scope, w.Code, w.Body.String())
+		}
+		tokens[scope] = created.Token
+	}
+	fill := strings.NewReplacer("{account_id}", strings.Repeat("a", 32), "{id}", "site-1", "{backupID}", "backup-1")
+	remote := operator.Remote(f.handler, []string{"panel.example.test"})
+	for pattern, allowed := range tokenBackupRoutes {
+		if !routes[pattern] {
+			t.Errorf("tokenBackupRoutes names %q, which is not a route", pattern)
+			continue
+		}
+		method, path, _ := strings.Cut(fill.Replace(pattern), " ")
+		for _, network := range []bool{false, true} {
+			h := f.handler
+			if network {
+				h = remote
+			}
+			w := clientRequest(h, network, method, path, tokens["admin"], map[string]string{})
+			switch {
+			case !allowed && (w.Code != 403 || problemError(t, w) != "token_not_allowed"):
+				t.Errorf("network=%v %s with an admin token: %d %s", network, pattern, w.Code, w.Body.String())
+			case allowed && (w.Code == 401 || w.Code == 403 || strings.Contains(w.Body.String(), "token_")):
+				t.Errorf("network=%v %s with an admin token: %d %s", network, pattern, w.Code, w.Body.String())
+			}
+			for _, scope := range []string{"websites", "websites_sign_in"} {
+				if w := clientRequest(h, network, method, path, tokens[scope], map[string]string{}); w.Code != 403 || problemError(t, w) != "token_scope" {
+					t.Errorf("network=%v %s with a %s token: %d %s", network, pattern, scope, w.Code, w.Body.String())
+				}
+			}
+		}
 	}
 }
 

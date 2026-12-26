@@ -31,6 +31,18 @@
   move from a DirectAdmin backup file: an older release cannot read its
   record, and every move there fails until it is gone. (Needs human review:
   the broker and migration cutover.)
+- "Move a website here" takes a CyberPanel website backup
+  (`backup-DOMAIN-DATE.tar.gz`) on the same card: the website's files and
+  its databases with their data and password hashes, the certificate and
+  `.htaccess`. The database a WordPress `wp-config.php` names by the random
+  name of a one-click installer takes a name with the account's prefix, and
+  `wp-config.php` is changed to it. A website with password protection or an
+  access rule in CyberPanel's web server settings is refused. The plan names
+  what does not move (email, DNS, scheduled jobs, other domains as websites).
+  The layout comes from CyberPanel's public source: no backup from a real
+  CyberPanel server has been read yet. Before going back to a release without
+  this, finish or stop each move from a CyberPanel backup file, as for a
+  DirectAdmin one. (Needs human review: the broker and migration cutover.)
 
 ### Changed
 

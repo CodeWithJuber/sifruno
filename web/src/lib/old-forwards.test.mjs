@@ -1,0 +1,271 @@
+// The part "Forwarders on the old server" (old-forwards.ts, and the reading of
+// it in mail-move.ts): what the broker says is read strictly without spoiling
+// the mailboxes, every row says what became of the address here or what
+// stands in the way, the ticked ones are made one after the other through the
+// routes for forwarders and the catch-all, and what is missing when the
+// domain's mail is switched is said only as far as it is known. The answers
+// have the Go types' shape, which are read here (hostaccounts/mailforwards.go).
+// No browser, no server.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const urls = new Map();
+// A module of lib/ with the modules it imports from there.
+function moduleURL(name) {
+  if (!urls.has(name)) {
+    const source = stripTypeScriptTypes(read(`./${name}.ts`), { mode: "transform" }).replaceAll(/from "\.\/([a-z-]+)"/g, (_, other) => `from ${JSON.stringify(moduleURL(other))}`);
+    urls.set(name, `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  }
+  return urls.get(name);
+}
+const o = await import(moduleURL("old-forwards")), m = await import(moduleURL("mail-move"));
+
+const id = "0123456789abcdef0123456789abcdef", domain = "shop.test";
+const box = (name) => ({ name, status: "free", used_bytes: 1, quota_bytes: 0, size_mb: 1024, password: "old" });
+const there = (forwarding, mailboxes = []) => m.parseMailMoveLook({ domain, source_host: "old.example.net", source_user: "shop", mailboxes: mailboxes.map(box), others: [], account_bytes: 0, passwords_unread: false, forwarding });
+const none = { status: "none", to: [] };
+const forwarding = (forwarders = [], change = {}) => ({ unread: [], forwarders, default: none, autoresponders: [], lists: [], ...change });
+const f = (name, to, why) => ({ name, status: "free", to, ...(why && { why }) });
+const here = (change = {}) => ({ domain, mailboxes: [], forwarders: [], catch_all: "", forwarders_off: false, ...change });
+const named = (...names) => names.map((name) => ({ name }));
+const row = (rows, name) => rows.find((one) => one.name === name);
+const all = ["forwarders", "default", "domain", "autoresponders", "lists"];
+
+// ---- Reading --------------------------------------------------------------------
+
+test("the kinds, the parts and the fields are the broker's", () => {
+  const go = read("../../../internal/hostaccounts/mailforwards.go"), source = read("../../../internal/cpsource/forwards.go");
+  const constants = (text, prefix) => [...text.matchAll(new RegExp(`^\\t${prefix}[A-Z][A-Za-z]* += "([a-z_]+)"`, "gm"))].map(([, value]) => value);
+  const statuses = ["free", "here", "other", "mailbox", "taken", "needs_mailbox", "stays", "none"];
+  assert.deepEqual([...m.oldWhys].sort(), [...constants(source, "Forward"), ...constants(go, "OldForward").filter((one) => !statuses.includes(one))].sort());
+  assert.deepEqual([...m.oldParts], constants(go, "OldPart"));
+  const fields = (type) => [...go.match(new RegExp(`type ${type} struct \\{\\n([\\s\\S]*?)\\n\\}`))[1].matchAll(/`json:"([a-z_]+)/g)].map(([, name]) => name);
+  assert.deepEqual(fields("OldForwarding"), ["unread", "forwarders", "default", "domain_to", "autoresponders", "lists"]);
+  assert.deepEqual([fields("OldForwarder"), fields("OldDefault")], [["name", "status", "to", "why"], ["status", "name", "to", "why"]]);
+});
+
+test("forwarders are read strictly, and never spoil the mailboxes", () => {
+  const full = forwarding([f("team", ["a@b.test"]), { name: "ticket", status: "stays", to: [], why: "program" }], { default: { status: "needs_mailbox", name: "info", to: [] }, domain_to: "new.test", autoresponders: ["away"], lists: ["news"], unread: [] });
+  assert.deepEqual(there(full).forwarding, { unread: [], forwarders: [{ name: "team", to: ["a@b.test"], why: "" }, { name: "ticket", to: [], why: "program" }], default: { none: false, name: "info", to: [], why: "" }, domain_to: "new.test", autoresponders: ["away"], lists: ["news"] });
+  // An older broker says nothing, and so does the page.
+  assert.equal("forwarding" in there(undefined), false);
+  assert.deepEqual([o.oldRows(there(undefined), here()), o.extraWords(there(undefined)), o.nothingThere(there(undefined)), o.notHereWords(there(undefined), here())], [[], [], false, ""]);
+  // A newer broker's kind is one the page does not know, and stays.
+  assert.equal(there(forwarding([f("x", [], "carrier_pigeon")])).forwarding.forwarders[0].why, "unknown");
+  for (const wrong of [null, "x", [], {}, { ...full, unread: null }, { ...full, unread: ["mail"] }, { ...full, forwarders: null }, { ...full, forwarders: [f("", ["a@b.test"])] }, { ...full, forwarders: [f("x", [])] },
+    { ...full, forwarders: [f("x", "a@b.test")] }, { ...full, forwarders: [f("x", Array(11).fill("a@b.test"))] }, { ...full, forwarders: [f("x", ["a@b.test"], "<b>")] }, { ...full, forwarders: Array(1001).fill(f("x", ["a@b.test"])) },
+    { ...full, autoresponders: undefined }, { ...full, lists: [7] }, { ...full, domain_to: 7 }, { ...full, default: undefined }, { ...full, unread: ["default"] }, { ...full, default: { status: "free", to: [] } }, { ...full, default: { status: "stays", to: "x", why: "user" } }]) {
+    const look = there(wrong, ["info"]);
+    assert.equal(look.mailboxes.length, 1, JSON.stringify(wrong));
+    assert.deepEqual(look.forwarding, { unread: all, forwarders: [], domain_to: "", autoresponders: [], lists: [] }, JSON.stringify(wrong));
+  }
+});
+
+// ---- The rows --------------------------------------------------------------------
+
+test("a row is what can be done now, by the page's own list", () => {
+  const look = there(forwarding([f("team", ["a@b.test", "info@shop.test"])], { default: { status: "free", name: "info", to: [] } }), ["info"]);
+  const at = (change) => { const rows = o.oldRows(look, here(change)); return [row(rows, "team").status, row(rows, "").status]; };
+  assert.deepEqual(at(), ["needs", "needs"]);
+  assert.match(row(o.oldRows(look, here()), "team").note, /^Bring the mailbox info@shop\.test first\.$/);
+  // The note goes once the mailbox is here, and the row can be made.
+  assert.deepEqual(at({ mailboxes: named("info") }), ["free", "free"]);
+  assert.equal(row(o.oldRows(look, here({ mailboxes: named("info") })), "team").note, "");
+  assert.deepEqual(at({ mailboxes: named("info"), forwarders: [{ name: "team", to: ["info@shop.test", "a@b.test"] }], catch_all: "info@shop.test" }), ["here", "here"]);
+  assert.deepEqual(at({ mailboxes: named("info", "x"), forwarders: [{ name: "team", to: ["a@b.test"] }], catch_all: "x@shop.test" }), ["other", "other"]);
+  assert.deepEqual(at({ mailboxes: named("team") }), ["taken", "needs"]);
+  const other = o.oldRows(look, here({ mailboxes: named("info", "x"), forwarders: [{ name: "team", to: ["a@b.test"] }], catch_all: "x@shop.test" }));
+  assert.match(row(other, "team").note, /is here already, and it leads to a@b\.test\. If that is not right, change it under Forwarders/);
+  // Only a part of where it leads can be made, so what is made by hand is not
+  // the same.
+  assert.equal(row(o.oldRows(there(forwarding([f("team", ["a@b.test"], "program")])), here({ forwarders: [{ name: "team", to: ["a@b.test"] }] })), "team").status, "other");
+  assert.match(row(other, "").note, /^Here it goes to x@shop\.test\. If that is not right, change it/);
+});
+
+test("the mailbox that is missing is named, with what to do", () => {
+  const look = there(forwarding([f("a", ["info@shop.test", "sales@shop.test", "gone@shop.test"]), f("b", ["info+x@shop.test"]), f("c", ["old@shop.test"])]), ["Info", "sales"]);
+  const rows = o.oldRows(look, here({ mailboxes: named("sales"), forwarders: [{ name: "old", to: ["a@b.test"] }] }));
+  assert.equal(row(rows, "a").note, "Bring the mailbox info@shop.test first. Make the mailbox gone@shop.test first: it is neither here nor on the old server.");
+  assert.equal(row(rows, "b").note, "Bring the mailbox info@shop.test first.");
+  // What is a forwarder here can never be a mailbox to bring.
+  assert.match(row(rows, "c").note, /^old@shop\.test is a forwarder here, and a forwarder cannot lead to another one\. Make this one by hand/);
+});
+
+test("a mailbox that also passes its mail on says that this stops", () => {
+  const look = there(forwarding([f("Boss".toLowerCase(), ["a@b.test"]), f("desk", ["c@d.test"], "program")]), ["Boss", "desk"]);
+  const rows = o.oldRows(look, here()), boss = row(rows, "boss");
+  assert.equal(boss.status, "mailbox");
+  assert.match(boss.note, /also passes its mail on to a@b\.test\. Here an address is one or the other\. The mailbox can come along, and its mail is then no longer passed on\. Tell whoever/);
+  assert.match(row(rows, "desk").note, /to c@d\.test and a program on the old server\./);
+  assert.match(row(o.oldRows(look, here({ mailboxes: named("boss") })), "boss").note, /The mailbox is here, so its mail is not passed on here\./);
+  assert.equal(o.canMake(boss, here()), false);
+});
+
+test("whatever cannot come along says what it is and what to do", () => {
+  const to = ["a@b.test"], look = there(forwarding(m.oldWhys.map((why) => f(why, to, why))));
+  const rows = o.oldRows(look, here()), notes = rows.filter((one) => one.name).map((one) => one.note);
+  for (const one of rows.filter((one) => one.name)) {
+    assert.equal(one.status, "stays", one.name);
+    assert.ok(one.note.length > 40 && !one.note.includes("undefined"), one.name);
+    assert.equal(o.canMake(one, here()), false);
+  }
+  // address and domain are of the default address alone.
+  assert.equal(new Set(notes).size, m.oldWhys.length - 2);
+  assert.match(row(rows, "program").note, /^It leads to a program on the old server, and Sifruno has nothing like that\. .* over IMAP\. You can make a forwarder to a@b\.test by hand\.$/);
+  assert.match(row(rows, "fail").note, /refused here too, so there is nothing to do/);
+  assert.match(row(rows, "blackhole").note, /refused and the sender is told/);
+  assert.match(row(rows, "many").note, /more than 10 addresses/);
+});
+
+test("the default address comes along to a mailbox, and says why it stays otherwise", () => {
+  const note = (d, change, now) => { const one = row(o.oldRows(there(forwarding([], { default: d, ...change })), here(now)), ""); return [one.status, one.note]; };
+  assert.deepEqual(note(none), ["refused", "The old server refuses it, as this one does. There is nothing to do."]);
+  assert.match(note({ status: "stays", to: [], why: "user" })[1], /hosting account's own mailbox, which does not come along\. Here it is refused and the sender is told\. To keep it, choose a mailbox under “Mail for addresses/);
+  assert.match(note({ status: "stays", to: [], why: "blackhole" })[1], /there is nothing to do/);
+  assert.match(note({ status: "stays", to: ["a@b.test"], why: "address" })[1], /^It goes to a@b\.test, and here only a mailbox of this website can take it in\./);
+  assert.match(note({ status: "stays", to: [], why: "domain" }, { domain_to: "new.test" })[1], /goes to new\.test\.$/);
+  assert.match(note({ status: "stays", to: [], why: "program" })[1], /a program on the old server, and Sifruno has nothing like that/);
+  assert.deepEqual(note({ status: "free", name: "info", to: [] }, {}, { mailboxes: named("info") }), ["free", "That mailbox then also gets the spam sent to guessed addresses, as it does now."]);
+  // Another catch-all here is not replaced by a tick.
+  const [status] = note({ status: "stays", to: [], why: "user" }, {}, { mailboxes: named("x"), catch_all: "x@shop.test" });
+  assert.equal(status, "other");
+});
+
+test("of a program or a path nothing but the kind is said", () => {
+  const look = there(forwarding([{ name: "ticket", status: "stays", to: [], why: "program", command: "|/bin/mail --token s3cret" }]));
+  assert.equal(JSON.stringify([look, o.oldRows(look, here())]).includes("s3cret"), false);
+  assert.equal(o.kindWords(look, "ticket"), "A program");
+  assert.deepEqual([o.kindWords(look, ""), o.kindWords(there(forwarding([f("a", ["a@b.test"], "circle")])), "a")], ["Refused", ""]);
+});
+
+test("rows start ticked as far as they fit, and a person's own ticks stay", () => {
+  const look = there(forwarding([...Array(52)].map((_, i) => f(`n${i}`, ["a@b.test"])), { default: { status: "free", name: "info", to: [] } }));
+  const now = here({ mailboxes: named("info"), forwarders: [{ name: "x", to: ["a@b.test"] }] }), rows = o.oldRows(look, now);
+  const names = (own) => o.tickedRows(rows, own, now).map((one) => one.name);
+  assert.equal(names({}).length, 50);
+  assert.deepEqual([names({}).includes("n48"), names({}).includes("n49"), names({}).includes("")], [true, false, true]);
+  assert.equal(o.checkRows(o.tickedRows(rows, {}, now), now), "");
+  assert.deepEqual([names({ n51: true }).includes("n51"), names({ n51: true }).length, names({ n0: false }).includes("n0"), names({ "": false }).includes("")], [true, 50, false, false]);
+  assert.match(o.checkRows(rows.filter((one) => one.name), now), /at most 50 forwarders, and with these it would have 53\. Tick fewer\./);
+  assert.equal(o.checkRows([], now), "Tick at least one row.");
+  // A mail server without forwarders can still have a catch-all.
+  assert.deepEqual(o.tickedRows(rows, {}, { ...now, forwarders_off: true }).map((one) => one.name), [""]);
+});
+
+// ---- Making them ------------------------------------------------------------------
+
+// The website's email on a server that keeps what it is told. answer(call) can
+// take over: a status and body, or "cut" for an answer that is lost.
+function website(change = {}, answer = () => undefined) {
+  const state = { account_id: id, revision: 7, domain, available: true, live: true, hosted: true, mail_host: "mail.example.net", allowance_mb: 1024, mailboxes: [], forwarders: [], records: [], dns: { state: "elsewhere" }, recent: [], version: "a".repeat(32), ...change };
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const body = init.body && JSON.parse(init.body), action = url.split("/").pop();
+    const json = (status, value) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+    if (action === "session") return json(200, { authenticated: true, csrf_token: "c".repeat(43), expires_at: "2027-12-25T10:15:00Z" });
+    const call = body ? `${action} ${body.name}${body.to ? ` ${body.to}` : ""}` : "read";
+    calls.push(call);
+    const said = answer(call, state);
+    if (said === "cut") throw new TypeError("fetch failed");
+    if (said) return json(...said);
+    if (action === "forwarders") state.forwarders = [...state.forwarders, { name: body.name, to: body.to }];
+    if (action === "catch-all") { assert.equal(body.expected_version, state.version); state.catch_all = `${body.name}@${domain}`; }
+    if (body) state.version = String(calls.length).padStart(32, "0");
+    return json(200, state);
+  };
+  return { calls, state };
+}
+const api = await import(moduleURL("website-email-api"));
+const mailbox = { name: "info", quota_mb: 100, used_bytes: 0, created_at: "2026-12-20T10:00:00Z" };
+const three = there(forwarding([f("a", ["x@b.test"]), f("b", ["info@shop.test"]), f("c", ["y@b.test"])], { default: { status: "free", name: "info", to: [] } }), ["info"]);
+async function making(site, look = three, took = () => true) {
+  const email = await api.getWebsiteEmail(id);
+  site.calls.length = 0;
+  return o.makeRows([...o.tickedRows(o.oldRows(look, email), {}, email)].reverse(), look, email, took);
+}
+
+test("the ticked rows are made one after the other, the default address last", async () => {
+  const site = website({ mailboxes: [mailbox] }), seen = [];
+  const result = await making(site, three, (email, done) => { seen.push([email.forwarders.length, done]); return true; });
+  assert.deepEqual(site.calls, ["forwarders c y@b.test", "forwarders b info@shop.test", "forwarders a x@b.test", "catch-all info"]);
+  assert.deepEqual(seen, [[1, 1], [2, 2], [3, 3], [3, 4]]);
+  assert.deepEqual([result.made.length, result.refused, result.problem], [4, {}, undefined]);
+  assert.equal(o.doneWords(result, domain), "Made 3 forwarders. Mail to addresses of shop.test that do not exist now goes to info@shop.test.");
+  // Nothing more is sent once the page is left.
+  const left = website({ mailboxes: [mailbox] });
+  await making(left, three, () => false);
+  assert.equal(left.calls.length, 1);
+});
+
+test("a refusal is about its row, and the others are made", async () => {
+  const site = website({ mailboxes: [mailbox] }, (call) => call.startsWith("forwarders b") ? [409, { status: 409, detail: "b@shop.test is named elsewhere. Choose another name." }] : undefined);
+  const result = await making(site);
+  assert.deepEqual(result.refused, { b: "b@shop.test is named elsewhere. Choose another name." });
+  assert.deepEqual([result.made.map((one) => one.name).sort(), result.problem], [["", "a", "c"], undefined]);
+  assert.match(o.doneWords(result, domain), /1 could not be made: the row below says why\.$/);
+  // The next ones go by what the page's read says now: another person made one.
+  const raced = website({ mailboxes: [mailbox] }, (call, state) => { if (call.startsWith("forwarders c")) { state.forwarders = [{ name: "a", to: ["other@b.test"] }]; return [409, { status: 409, detail: "It changed." }]; } });
+  await making(raced);
+  assert.equal(raced.calls.some((call) => call.startsWith("forwarders a")), false);
+});
+
+test("a lost answer is none for a row that is here, and else it ends there", async () => {
+  // Made, and the answer lost on its way.
+  const done = website({ mailboxes: [mailbox] }, (call, state) => { if (call.startsWith("forwarders b") && !state.forwarders.some((one) => one.name === "b")) { state.forwarders = [...state.forwarders, { name: "b", to: ["info@shop.test"] }]; return "cut"; } });
+  const result = await making(done);
+  assert.deepEqual([result.made.length, result.problem], [4, undefined]);
+  // Not made, as far as the page can see.
+  for (const [said, status] of [["cut", 0], [[503, { status: 503, detail: "The mail server does not answer. Try again." }], 503], [[401, { status: 401 }], 401], [[429, { status: 429, detail: "Wait." }], 429]]) {
+    const site = website({ mailboxes: [mailbox] }, (call) => call.startsWith("forwarders b") ? said : undefined), stopped = await making(site);
+    assert.equal(stopped.problem.status, status);
+    assert.deepEqual([stopped.made.map((one) => one.name), stopped.refused], [["c"], {}]);
+    assert.equal(site.calls.some((call) => call.startsWith("forwarders a") || call.startsWith("catch-all")), false);
+    assert.match(o.stoppedProblem(stopped.problem, stopped.made.length, 4).why, /1 of 4 is here\.$/);
+  }
+  // A refusal after which the page cannot be read is no refusal of one row.
+  let reads = 0;
+  const blind = website({ mailboxes: [mailbox] }, (call) => call === "read" ? reads++ > 0 ? [503, {}] : undefined : call.startsWith("forwarders b") ? [409, { status: 409, detail: "No." }] : undefined);
+  assert.equal((await making(blind)).problem.status, 409);
+});
+
+// ---- What else to say --------------------------------------------------------------
+
+test("what was not read is never said to be none", () => {
+  const some = there(forwarding([], { unread: ["forwarders", "lists"] }));
+  assert.equal(o.nothingThere(some), false);
+  assert.equal(o.unreadWords(some.forwarding), "The old server did not show its forwarders and its mailing lists, so nobody can tell from here whether there are any. Press Look again, or look in cPanel there, under Email.");
+  assert.deepEqual([o.unreadMatters(some.forwarding), o.unreadMatters(there(forwarding([], { unread: ["lists"] })).forwarding)], [true, false]);
+  for (const part of all) assert.equal(o.nothingThere(there(forwarding([], { unread: [part], ...(part === "default" && { default: undefined }) }))), false, part);
+  assert.equal(o.nothingThere(there(forwarding())), true);
+  for (const change of [{ autoresponders: ["a"] }, { lists: ["a"] }, { domain_to: "new.test" }, { default: { status: "stays", to: [], why: "user" } }]) assert.equal(o.nothingThere(there(forwarding([], change))), false, JSON.stringify(change));
+  assert.equal(o.nothingThere(there(forwarding([f("a", ["a@b.test"])]))), false);
+});
+
+test("what there is no such thing for here is named", () => {
+  const words = o.extraWords(there(forwarding([], { domain_to: "new.test", autoresponders: ["away"], lists: ["news", "team"] })));
+  assert.equal(words.length, 3);
+  assert.match(words[0], /goes to the same names at new\.test/);
+  assert.match(words[1], /^away@shop\.test answers by itself on the old server\. Automatic replies do not come along\./);
+  assert.match(words[2], /^news@shop\.test and team@shop\.test are mailing lists on the old server, and Sifruno has none\./);
+  assert.deepEqual(o.extraWords(there(forwarding())), []);
+  assert.deepEqual([o.leadsAway([{ to: ["info@shop.test"] }], domain), o.leadsAway([{ to: ["info@shop.test", "a@b.test"] }], domain)], [false, true]);
+});
+
+test("before the switch: which forwarders are not here, and what becomes of their mail", () => {
+  const look = there(forwarding([f("a", ["x@b.test"]), f("b", ["info@shop.test"]), f("c", [], "program"), f("d", [], "blackhole"), f("e", [], "fail"), f("boss", ["x@b.test"])], { default: { status: "needs_mailbox", name: "info", to: [] } }), ["info", "boss"]);
+  assert.equal(o.notHereWords(look, here()), "3 forwarders of the old server are not here: a@shop.test, b@shop.test and c@shop.test. Mail to them will be refused once new mail arrives here. Mail to addresses that do not exist goes to info@shop.test on the old server, and will be refused here.");
+  assert.equal(o.notHereWords(look, here({ mailboxes: named("info", "c"), forwarders: [{ name: "a", to: ["x@b.test"] }], catch_all: "info@shop.test" })), "1 forwarder of the old server is not here: b@shop.test. Mail to it will go to the catch-all info@shop.test once new mail arrives here.");
+  assert.match(o.notHereWords(look, here({ mailboxes: named("info", "c"), catch_all: "info@shop.test" }), true), /Mail to them goes to the catch-all info@shop\.test\.$/);
+  assert.match(o.notHereWords(look, here(), true), /Mail to them is refused\. .* and is refused here\.$/);
+  assert.equal(o.notHereWords(there(forwarding([f("a", ["x@b.test"])])), here({ forwarders: [{ name: "a", to: ["else@b.test"] }] })), "");
+  // One that refuses and also leads somewhere reaches somebody today.
+  assert.match(o.notHereWords(there(forwarding([f("a", ["x@b.test"], "fail"), f("b", [], "fail")])), here()), /^1 forwarder of the old server is not here: a@shop\.test\./);
+  // Not known is not none.
+  assert.match(o.notHereWords(there(forwarding([], { unread: ["forwarders"] })), here()), /did not show its forwarders, so nobody can tell from here whether some are missing/);
+  assert.match(o.notHereWords(undefined, here()), /is not known/);
+  const many = o.notHereWords(there(forwarding([...Array(14)].map((_, i) => f(`n${i}`, ["a@b.test"])))), here());
+  assert.match(many, /^14 forwarders of the old server are not here: n0@shop\.test, .*n9@shop\.test and 4 more\./);
+});

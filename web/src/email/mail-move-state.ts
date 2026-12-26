@@ -13,6 +13,7 @@ import type { MailArrival } from "@/lib/mail-finish";
 import { useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { useMailCopy } from "./mail-copy-state";
+import { useOldForwards } from "./old-forwards-state";
 
 // The behaviour of the card "Bring mailboxes from the old server"
 // (MailMoveCard.tsx): what it loads and sends, one step at a time, and the
@@ -31,13 +32,14 @@ function useSourceInAddress(): [string | undefined, (id: string | undefined) => 
   return [typeof raw === "string" && /^[a-f0-9]{32}$/.test(raw) ? raw : undefined, set];
 }
 
-export type MailMoveStep = "open" | "connect" | "confirm" | "look" | "bring" | "disconnect" | "finish";
+export type MailMoveStep = "open" | "connect" | "confirm" | "look" | "bring" | "forward" | "disconnect" | "finish";
 const failed: Record<MailMoveStep, string> = {
   open: "The connection to the old server could not be opened again.",
   connect: "Sifruno could not connect to the old server.",
   confirm: "The fingerprint was not confirmed.",
   look: mailMoveFailed.look,
   bring: mailMoveFailed.bring,
+  forward: "The forwarders were not made.",
   disconnect: "The connection was not closed.",
   finish: mailFinishFailed.finish,
 };
@@ -115,6 +117,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   };
 
   const lookThrough = (migration: string) => run("look", async () => {
+    forwards.clear();
     const next = await lookMailMove(id, email.revision, migration);
     // What it found may have been made or deleted since the page was read.
     if (mounted.current) await refresh();
@@ -153,6 +156,12 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     ended: () => { leave(); setAsked(true); },
   });
 
+  const forwards = useOldForwards({
+    email, look, announcer, onMake: onBring, run: (work) => run("forward", work), here: () => mounted.current,
+    // A forwarder settles no mailbox that was brought.
+    take: (next) => { shown.current = next; replace(next); },
+  });
+
   // Closes the connection to the old server, and says what became of the key.
   const closeSource = async (migration: string): Promise<string> => {
     const words = await cancelSource(migration).then(disconnectedWords, (error: unknown) => {
@@ -164,7 +173,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   };
 
   return {
-    copying, record, made, usable, source, look, lastLook, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
+    copying, forwards, record, made, usable, source, look, lastLook, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
     // The line to run on the old server stays in sight until a look got
     // through: that is what a first one most often fails for.
     stage: !source ? (asked ? "connect" : "closed") : look ? "choose" : busy === "look" ? "looking" : "confirm",

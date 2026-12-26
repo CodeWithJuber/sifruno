@@ -23,6 +23,7 @@ import type { Announcer } from "@/websites/state";
 import { MailCopyPart } from "./MailCopyPart";
 import { MailFinishPart } from "./MailFinishPart";
 import { useMailArrival } from "./mail-finish-state";
+import { OldForwardersPart } from "./OldForwardersPart";
 import { MovedPasswordDialog, MovedSizeDialog } from "./mail-move-dialogs";
 import { useMailMove } from "./mail-move-state";
 import { panel, sizeOf } from "./parts";
@@ -30,9 +31,10 @@ import { panel, sizeOf } from "./parts";
 // "Bring mailboxes from the old server", for an admin, on the Email page of
 // a website that was moved here from cPanel: connect to the old server over
 // SSH, look which mailboxes it has, tick them, and they are made here with
-// their old passwords. Then their old mail can be copied (MailCopyPart.tsx),
-// and once it is here the steps follow that move the domain's new mail and
-// finish (MailFinishPart.tsx). For another website it is one line that opens
+// their old passwords. The domain's forwarders and its default address can
+// come along too (OldForwardersPart.tsx). Then their old mail can be copied
+// (MailCopyPart.tsx), and once it is here the steps follow that move the
+// domain's new mail and finish (MailFinishPart.tsx). For another website it is one line that opens
 // the card, since the panel keeps no more than its newest moves and a
 // website may have come from cPanel in another way. While the website is
 // suspended or its email is off, only an open connection is left of it, which
@@ -267,7 +269,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
           onTick={(name, on) => move.choose(name, { ticked: on })} onTickAll={move.chooseAll} onSize={(box) => setOpen({ kind: "size", box })} onPassword={(box) => setOpen({ kind: "password", box })} />
         <p className="text-sm" data-testid="mail-move-from-now">From then on, mail that websites on this server send to these addresses arrives here. Mail from elsewhere arrives here once the domain's MX record names this server.</p>
       </>}
-      {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>The old server has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "Nothing is left to bring."} {toCopy || needed ? `The connection is still needed to copy mail.${steps ? " Finish can close it." : ""}` : "Press Disconnect to remove Sifruno's key from the old server."}</p>}
+      {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>The old server has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "Nothing is left to bring."} {toCopy || needed ? `The connection is still needed to copy mail.${steps ? " Finish can close it." : ""}` : move.forwards.chosen.length > 0 ? "What can come along besides is below." : "Press Disconnect to remove Sifruno's key from the old server."}</p>}
       <Stays look={look} />
       {check?.problem && (checked || check.allowance) && rows.length > 0 && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive" data-testid="mail-move-does-not-fit">{check.problem}
         {check.allowance && onAllowance && <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={onAllowance} data-testid="mail-move-allowance">Change allowance</Button>}</div>}
@@ -282,6 +284,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
         <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void move.lookAgain()} data-testid="mail-move-look">Look again</Button>
         {disconnect}
       </div>
+      <OldForwardersPart email={email} look={look} forwards={move.forwards} busy={Boolean(busy)} making={busy === "forward"} first={rows.length === 0} />
     </>}
 
     {open?.kind === "size" && choices[open.box.name] && <MovedSizeDialog box={open.box} domain={email.domain} choice={choices[open.box.name]} onClose={() => setOpen(undefined)}

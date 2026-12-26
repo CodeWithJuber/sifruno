@@ -244,7 +244,7 @@ function adminPage(host: HostFacts): EmailPage {
             "from another Linux server, it copies the website's files, one database (the one WordPress names, or one you type in) and its cron jobs; email, DNS and FTP accounts stay on the old server.",
           ], testId: "email-move-left" },
           // email/MailMoveCard.tsx, on a hosted website's Email page.
-          { kind: "p", text: "Once this server hosts email, the Email page of a website that came from a cPanel server can move its email too: the mailboxes, their old mail and then the domain's new mail. That takes root SSH access to the old server.", testId: "email-move-bring" },
+          { kind: "p", text: "Once this server hosts email, the Email page of a website that came from a cPanel server can move its email too: the mailboxes and forwarders, the old mail and then the domain's new mail. That takes root SSH access to the old server.", testId: "email-move-bring" },
           // MoveWebsite.tsx, "Point the domain at this server".
           { kind: "p", text: "At Cutover, the move asks you to check the domain's MX record before you change its records.", testId: "email-move-cutover" },
           { kind: "p", text: "Before you turn the old server off, make sure each customer's email has a home here or elsewhere: email kept on that server stops with it. If that server also runs the domain's DNS, move the DNS first, with its MX and TXT records.", testId: "email-move-old-server" },

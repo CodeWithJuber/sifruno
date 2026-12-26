@@ -53,6 +53,7 @@ const (
 	CopyInterrupted     = "interrupted"      // the account service was restarted
 	CopyConnectionEnded = "connection_ended" // the connection to the old server was closed or ran out
 	CopyOldServer       = "old_server"       // the old server does not answer, or refused
+	CopyOldMailbox      = "old_mailbox"      // the old server has no mail folder for this mailbox (any more)
 	CopyMailServer      = "mail_server"      // the mail server here does not answer
 	CopyMailRefused     = "mail_refused"     // the mail server here takes no message at all
 	CopyCertificate     = "certificate"      // the mail server's certificate has run out, or is another one
@@ -68,7 +69,7 @@ const (
 	CopyFailed          = "failed"       // anything else; the account service's log says what
 )
 
-var copyProblems = []string{CopyAsked, CopyInterrupted, CopyConnectionEnded, CopyOldServer, CopyMailServer, CopyMailRefused, CopyCertificate,
+var copyProblems = []string{CopyAsked, CopyInterrupted, CopyConnectionEnded, CopyOldServer, CopyOldMailbox, CopyMailServer, CopyMailRefused, CopyCertificate,
 	CopyMailboxFull, CopyNoKey, CopyMdbox, CopyBothForms, CopyTooMany, CopyDiskFull, CopyUnsaved, CopyEmailOff, CopyMailboxGone, CopyFailed}
 
 // MailCopy is how far a mailbox's copy is. A mailbox whose mail was never
@@ -108,6 +109,10 @@ type MailCopyReport struct {
 	Name      string            `json:"name"`
 	NotCopied []MailNotCopied   `json:"not_copied"`
 	Folders   []MailFolderMoved `json:"folders"`
+	// Unfetched is how many messages the old server lists but did not hand
+	// over, twice in a row. They count as not copied, and which they are is
+	// not known here.
+	Unfetched int `json:"unfetched,omitempty"`
 }
 
 // MailNotCopied is a message that stays on the old server. It has no sender
@@ -155,7 +160,7 @@ func (r MailCopyReport) valid() bool {
 	shown := func(name string) bool {
 		return name != "" && len(name) <= 256 && utf8.ValidString(name) && !slices.ContainsFunc([]rune(name), unicode.IsControl)
 	}
-	return validMailboxName(r.Name) && r.NotCopied != nil && r.Folders != nil && len(r.NotCopied) <= maxCopyNotes && len(r.Folders) <= maxCopyNotes &&
+	return validMailboxName(r.Name) && r.NotCopied != nil && r.Folders != nil && r.Unfetched >= 0 && len(r.NotCopied) <= maxCopyNotes && len(r.Folders) <= maxCopyNotes &&
 		!slices.ContainsFunc(r.NotCopied, func(m MailNotCopied) bool { return !shown(m.Folder) || !copyReasonPattern.MatchString(m.Reason) }) &&
 		!slices.ContainsFunc(r.Folders, func(f MailFolderMoved) bool {
 			return !shown(f.Folder) || !shown(f.Here) || !copyReasonPattern.MatchString(f.Reason)

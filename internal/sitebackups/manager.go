@@ -803,13 +803,13 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	m.mu.Unlock()
 	if prune {
 		p := BackupPrune{}
-		got, err := m.broker.PruneBackups(ctx, hostaccounts.PruneInput{Reason: "Weekly prune: keep 7 daily and 4 weekly"}, "scheduler")
+		got, err := m.broker.PruneBackups(ctx, hostaccounts.PruneInput{Reason: "Weekly prune: keep all of the last 7 days, 7 daily and 4 weekly"}, "scheduler")
 		p.At = m.now().UTC()
 		if err != nil {
 			p.Message, p.Step, p.Detail = Explain(err, "prune")
 		} else {
 			p.Passed, p.Removed = true, got.Removed
-			p.Message = "Old backups beyond 7 daily and 4 weekly were removed."
+			p.Message = "Old backups were removed. Every one from the last 7 days is kept, and 4 weekly ones."
 		}
 		m.mu.Lock()
 		m.st.LastPrune = &p

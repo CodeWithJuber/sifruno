@@ -236,7 +236,7 @@ func TestResticArguments(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("backup arguments %q", got)
 	}
-	if got := forgetArgs(); !slices.Equal(got, []string{"forget", "--json", "--host", "sifruno", "--keep-daily", "7", "--keep-weekly", "4", "--prune"}) {
+	if got := forgetArgs(); !slices.Equal(got, []string{"forget", "--json", "--host", "sifruno", "--keep-within", "7d", "--keep-daily", "7", "--keep-weekly", "4", "--prune"}) {
 		t.Fatalf("forget arguments %q", got)
 	}
 	if got := snapshotsArgs(id); !slices.Contains(got, "--no-lock") || !slices.Contains(got, "acct-"+id) {

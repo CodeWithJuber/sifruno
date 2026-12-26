@@ -1632,7 +1632,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps 7 daily and 4 weekly snapshots per site, and of each server's own copies. |
+| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies. |
 | `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long
@@ -1957,9 +1957,9 @@ Limits for now:
   with views, triggers, routines or events.
 - A restore does not remove files, tables, views, routines or events added
   since the backup.
-- `restic forget` keeps the last 7 daily and 4 weekly snapshots of a
-  deleted site, or of one from another server, until they are removed by
-  hand.
+- `restic forget` counts from a site's newest snapshot, so it keeps the
+  last 7 days, 7 daily and 4 weekly of a deleted site, or of one from
+  another server, until they are removed by hand.
 - The server copy goes to the same storage as the websites' backups, so
   whoever can delete there deletes both, and one password opens both.
 - A server copy comes back by hand and brings back the panel's state only.

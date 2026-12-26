@@ -53,9 +53,13 @@ const (
 	// spelled.
 	hostKeyAlias = "sifruno-backup-target"
 
-	// Retention: 7 daily and 4 weekly snapshots per site, pruned weekly.
-	keepDaily  = 7
-	keepWeekly = 4
+	// Retention, pruned weekly: every snapshot of a site from the seven days
+	// before its newest, so that two restores on one day both keep the
+	// backup made before them; then its last 7 days that have one, and 4
+	// weekly.
+	keepAllWithin = "7d"
+	keepDaily     = 7
+	keepWeekly    = 4
 	// The drill reads one eighth of the repository's data each week, so all
 	// of it is read every eight weeks.
 	drillSubsets = 8
@@ -512,7 +516,7 @@ func snapshotsArgs(id string) []string {
 }
 
 func forgetArgs() []string {
-	return []string{"forget", "--json", "--host", backupHost, "--keep-daily", strconv.Itoa(keepDaily), "--keep-weekly", strconv.Itoa(keepWeekly), "--prune"}
+	return []string{"forget", "--json", "--host", backupHost, "--keep-within", keepAllWithin, "--keep-daily", strconv.Itoa(keepDaily), "--keep-weekly", strconv.Itoa(keepWeekly), "--prune"}
 }
 
 // drillSubset names the week's share of the repository the drill reads.

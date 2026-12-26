@@ -358,7 +358,9 @@
   Backups tab: the files, the databases or both, after typing the domain.
   The website is first backed up as it is: restoring that backup, which the
   list marks, puts back what the restore replaced, while files and tables the
-  restore added stay. When that backup fails, nothing is restored.
+  restore added stay. When that backup fails, nothing is restored. The
+  weekly clean-up now keeps every backup from the last 7 days, not one a day,
+  so a second restore on the same day does not cost the first one's.
   While the website is suspended its customer restores nothing and is
   offered to ask its host. Running a backup by hand and the restore test
   stay the admin's, and an admin's own restore is as before. The website's

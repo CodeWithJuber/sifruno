@@ -521,7 +521,7 @@ export function BackupStorage() {
       <div className="mt-3 flex flex-col gap-2 text-muted-foreground">
         <div>Every night the panel copies its own settings, then each website's files and databases, to the backup storage, encrypted with a password only this server holds.</div>
         <div>The storage must be another server you can reach over SSH, such as a storage box or a second Sifruno server, so the backups survive if this one fails.</div>
-        <div>Each week the panel restores one website's newest backup into a private folder and compares it with its file list. Old backups beyond {retention} are removed.</div>
+        <div>Each week the panel restores one website's newest backup into a private folder and compares it with its file list. Older backups are then removed; what stays is {retention}.</div>
       </div>
     </details>
 

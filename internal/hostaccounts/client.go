@@ -626,8 +626,8 @@ func (c *client) DrillAccount(ctx context.Context, id string, in DrillInput, act
 	return out, err
 }
 
-// PruneBackups applies the retention rule (7 daily, 4 weekly) to every
-// site's snapshots.
+// PruneBackups applies the retention rule (all of the last 7 days,
+// 7 daily, 4 weekly) to every site's snapshots.
 func (c *client) PruneBackups(ctx context.Context, in PruneInput, actor string) (PruneResult, error) {
 	if !validText(in.Reason, 500) || !validText(actor, 120) {
 		return PruneResult{}, ErrInvalid

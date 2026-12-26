@@ -41,6 +41,7 @@
   "GET /api/v1/status": "adminOnly",
   "GET /api/v1/trail": "adminOnly",
   "GET /api/v1/updates": "adminOnly",
+  "GET /api/v1/websites/allowance": "adminOnly",
   "GET /api/v1/websites/backup-storage": "adminOnly",
   "GET /api/v1/websites/backup-storage/old-websites": "adminOnly",
   "GET /api/v1/websites/jobs": "adminOnly",

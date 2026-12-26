@@ -200,6 +200,10 @@ func build(o Options) (http.Handler, *routeMux) {
 			o.Operator.CheckWebsitesWith(missingWebsites(o.Accounts))
 		}
 		o.Operator.CheckPlansWith(planIDs(o))
+		if o.Wizard != nil {
+			// Also what a panel that stopped had left to hand over.
+			o.Wizard.GiveWith(giveWebsites(o.Operator))
+		}
 	}
 	collector := func() *serverinfo.Collector {
 		if o.Server != nil {

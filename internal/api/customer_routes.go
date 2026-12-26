@@ -268,6 +268,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/php-limits":   adminOnly,
 	"GET /api/v1/websites/jobs":          adminOnly,
 	"GET /api/v1/websites/jobs/{id}":     adminOnly,
+	"GET /api/v1/websites/allowance":     adminOnly,
 
 	// Updating Sifruno on the server (updates.go).
 	"GET /api/v1/updates":  adminOnly,

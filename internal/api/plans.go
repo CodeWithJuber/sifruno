@@ -279,6 +279,9 @@ func registerPlans(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: method, Path: path, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	huma.Register(a, op("list-plans", http.MethodGet, plansPath), func(ctx context.Context, _ *struct{}) (*planListOutput, error) {
+		if p, _ := requestPrincipal(ctx); p.Restricted() {
+			return resellerPlans(ctx, o, p)
+		}
 		return list(ctx)
 	})
 	values := func(b PlanBody) (plans.Limits, uint64, error) {

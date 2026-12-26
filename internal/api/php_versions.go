@@ -59,6 +59,12 @@ func registerPHPVersions(a huma.API, o Options) {
 		func(ctx context.Context, _ *struct{}) (*phpVersionsOutput, error) {
 			out := &phpVersionsOutput{}
 			out.Body.Installed = installedPHP()
+			if p, _ := requestPrincipal(ctx); p.Restricted() {
+				// A reseller chooses among what is installed: what else the
+				// server could get, or is getting, is the host's to know.
+				out.Body.Installable = []string{}
+				return out, nil
+			}
 			out.Body.Installable = slices.DeleteFunc(slices.Clone(websitePHP), func(v string) bool { return slices.Contains(out.Body.Installed, v) })
 			if php, ok := o.Accounts.(hostaccounts.PHPService); ok {
 				ctx, cancel := context.WithTimeout(ctx, phpStatusWait)

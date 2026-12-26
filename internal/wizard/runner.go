@@ -202,12 +202,15 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 			return Job{}, err
 		}
 	}
+	taken := func(format string, args ...any) error {
+		return &Refusal{Reason: ErrConflict, Detail: fmt.Sprintf(format, args...), Field: "domain"}
+	}
 	for _, a := range accounts {
 		if a.Domain == in.Domain {
-			return Job{}, refuse(ErrConflict, "%s already belongs to the hosting account %s. Use another domain, or remove that account first.", in.Domain, a.Username)
+			return Job{}, taken("%s already belongs to the hosting account %s. Use another domain, or remove that account first.", in.Domain, a.Username)
 		}
 		if a.SiteDomains != nil && slices.Contains(a.SiteDomains.Aliases, in.Domain) {
-			return Job{}, refuse(ErrConflict, "%s is already a domain of the website %s. Use another domain, or remove it from that website first.", in.Domain, a.Domain)
+			return Job{}, taken("%s is already a domain of the website %s. Use another domain, or remove it from that website first.", in.Domain, a.Domain)
 		}
 	}
 	if in.wantsDatabase() {

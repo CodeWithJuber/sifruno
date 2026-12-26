@@ -102,17 +102,18 @@ public repository; [AGENTS.md](AGENTS.md) lists them.
 
 ## Releases
 
-**The version changes only when the maintainer pushes a version tag.** Merging
-pull requests never changes it, however many there are: they collect under
-"Unreleased" in [CHANGELOG.md](CHANGELOG.md), and servers keep getting the
-last tagged release. A version that seems stuck means no tag was pushed.
+**A release is made by merging a pull request "Release X.Y.Z".** That one
+raises the version in the package files. Merging any other pull request
+releases nothing, however many there are: they collect under "Unreleased" in
+[CHANGELOG.md](CHANGELOG.md), and servers keep getting the last release. A
+version that seems stuck means no such pull request was merged.
 
 The shortest path for the maintainer, with X.Y.Z as the new version:
 
-1. Open and merge a pull request "Release X.Y.Z" that adds the changelog's
-   heading and raises the version in the two `package.json` files.
-2. Tag that merge commit `vX.Y.Z` and push the tag.
-3. Approve the **Release** run in the Actions tab.
+1. Open a pull request "Release X.Y.Z" that adds the changelog's heading and
+   raises the version in the two `package.json` files.
+2. Merge it. The **Release** run then makes the tag `vX.Y.Z` and the release
+   by itself, usually within ten minutes or so.
 
 [Cutting a release](#cutting-a-release) has the commands. A contributor does
 one thing for a release: a line under "Unreleased" for a change people will
@@ -120,11 +121,11 @@ notice.
 
 Nobody builds or uploads a release by hand:
 [.github/workflows/release.yml](.github/workflows/release.yml) runs every
-source check on the tagged commit, builds the tarball with the pinned Go and
-Node versions, checks it and publishes it with its checksum and the
-changelog's section as notes. That published release is what `get.sh` installs
-on a new server and what the panel's **Updates** page offers to an installed
-one.
+source check on the merged commit, builds the tarball with the pinned Go and
+Node versions, checks it, tags the commit and publishes the release with its
+checksum and the changelog's section as notes. That published release is what
+`get.sh` installs on a new server and what the panel's **Updates** page offers
+to an installed one.
 
 ### Settings that guard a release
 
@@ -132,15 +133,17 @@ The workflow's checks catch mistakes. Only the repository's settings stop
 someone with push access from publishing, and only the owner can see and
 change them. Under **Settings**, these belong there:
 
-- **Rules → Rulesets**, a tag ruleset for `refs/tags/v*` that lets only the
-  maintainer create, move or delete these tags. Without it, anyone who can
-  push can push a version tag.
+- **Rules → Rulesets**, a tag ruleset for `refs/tags/v*` that restricts
+  updates and deletions, so nobody moves or removes a release's tag. Leave
+  creations open: the Release workflow makes the tag. If you restrict them
+  too, its publish job stops and asks you to push the tag yourself.
 - **Rules → Rulesets**, a branch ruleset for `main` that requires a pull
-  request and the source checks, so a commit of `main` has been reviewed
-  before it can be tagged.
-- **Environments**, one named `release` with the maintainer as its required
-  reviewer. The publish job waits there, so a pushed tag publishes nothing
-  until the maintainer approves the run.
+  request and the source checks. A merge can make a release, so this is
+  what stands before one.
+- **Environments**, one named `release`. With the maintainer as its required
+  reviewer, the publish job waits there for a click before anything reaches a
+  server. Without a reviewer, a merged "Release X.Y.Z" is published as soon
+  as its checks and its build pass.
 - **General → Releases → Enable release immutability**, so a published
   release's files and tag can never be changed. It applies only to releases
   published after it is turned on.
@@ -154,40 +157,34 @@ change them. Under **Settings**, these belong there:
    - Raise the version in the package files: run
      `npm version X.Y.Z --no-git-tag-version` in the repository's root and
      again in `web/`.
-2. After it is merged, tag the commit the merge made, not whatever `main`
-   points to by then, and push the tag. The pull request's page names that
-   commit ("merged commit …"):
-
-   ```bash
-   git fetch origin
-   git switch --detach MERGE_COMMIT
-   bash scripts/ci/release.sh check vX.Y.Z
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   git switch main
-   ```
-
-   `release.sh check` is the workflow's first step. It refuses a tag that is
-   not a commit of `main` or is not newer than the last release, and a commit
-   whose changelog has no section for the version or still has entries under
+   `bash scripts/ci/release.sh check vX.Y.Z` says what is still missing. Run
+   it on your branch with `SIFRUNO_RELEASE_MAIN=HEAD` before it.
+2. Merge it, and watch the **Release** run in the Actions tab. It refuses a
+   version that is not newer than the last release, and a commit whose
+   changelog has no section for the version or still has entries under
    "Unreleased", or whose package files carry another version. Each refusal
    says what to do.
-3. Watch the **Release** run in the Actions tab. When it reaches the publish
-   job, it waits for approval: open the run, choose **Review deployments**,
-   tick `release` and approve. When the run is green, the release is on the
+3. If the `release` environment has a required reviewer, the publish job
+   waits for approval: open the run, choose **Review deployments**, tick
+   `release` and approve. When the run is green, the release is on the
    [Releases page](https://github.com/CodeWithJuber/sifruno/releases), and a
    server's **Updates** page offers it within a few minutes.
 
+Do not merge another pull request with a changelog entry until the run is
+green. If this one has to be repeated, that entry would stop it.
+
 ### When a release run fails
 
-- **A check or the build failed.** Nothing was published. Fix the cause in a
-  pull request that puts its changelog entry in the `## [X.Y.Z]` section, not
-  under "Unreleased". Then delete the tag (`git push origin :refs/tags/vX.Y.Z`
-  and `git tag -d vX.Y.Z`) and repeat step 2 on the new merge commit.
+- **A check or the build failed.** Nothing was published and there is no tag.
+  Fix the cause in a pull request that puts its changelog entry in the
+  `## [X.Y.Z]` section, not under "Unreleased". Merging it makes the release.
 - **The run stopped for a reason outside the repository** (a runner or
   network error) or was cancelled. Open the run and choose **Re-run failed
-  jobs**. The publish job checks again that the tag still names the commit
-  that was built.
+  jobs**. The publish job checks again that the tag, where there is one,
+  names the commit that was built.
+- **The publish job could not make the tag.** Push it yourself on the commit
+  the job names: `git tag vX.Y.Z COMMIT`, then `git push origin vX.Y.Z`. The
+  pushed tag starts the workflow again.
 - **The publish job says a release for the tag already exists.** If it is a
   draft that an interrupted run left behind, delete the draft on the Releases
   page and re-run the publish job. If it is published, leave it: release the

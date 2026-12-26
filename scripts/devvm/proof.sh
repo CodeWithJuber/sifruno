@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | panelctl-websites | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -127,6 +127,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 is listed but never read, an edit of index.php changes what
                 the site serves (a stale save is refused), and deleting a
                 folder with links inside leaves their targets alone.
+  panelctl-websites
+                Websites from the command line: with a new panel and the real
+                broker, panelctl makes a PHP website with a database from a
+                password file and waits for it, the site answers, it is listed
+                and backed up, and what the panel refuses is refused. Run
+                backups first where the VM has no restic.
   backups       Website backups with restic, off the server: an SFTP user
                 on the VM stands in for the storage server (a wrong host
                 key is refused), a WordPress site is backed up, its files
@@ -910,6 +916,32 @@ GUEST
     } 2>&1 | tee "$run.txt"
     echo "Transcript: $run.txt (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
+    ;;
+  panelctl-websites)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    guest="/var/lib/sifpanel/panelctl-$(date -u +%Y%m%dT%H%M%SZ)"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/panelctl" ./cmd/panelctl
+    build "$stage/hostbroker" ./cmd/hostbroker
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    # An earlier proof's broker and panel may still hold the binaries.
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker panelctl; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/panelctl-websites.guest.sh" /opt/sifruno-proof/panelctl-websites.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panelctl /opt/sifruno-proof/panelctl-websites.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/panelctl-websites-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh "/opt/sifruno-proof/panelctl-websites.guest.sh $guest" | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
     ;;
   admin-reset)
     "$HERE/vm.sh" ssh 'install -d -m 0755 /opt/sifruno-proof'

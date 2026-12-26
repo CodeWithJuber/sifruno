@@ -195,7 +195,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   // what the form holds now, so after a failure it is the one "Try again"
   // the problem's next step names, not a second button beside Connect.
   const connectLabel = busy ? "Connecting…" : problem ? "Try again" : "Connect";
-  const emailStays = <p className="text-foreground">Email and DNS stay on the old server for now. The old website keeps running until you change DNS. If this server hosts email, the website's Email page brings its mailboxes, their old mail and then its new mail, once the move is done and email is on for the website. That takes root SSH access to the old server.</p>;
+  const emailStays = <p className="text-foreground">Email and DNS stay on the old server for now. The old website keeps running until you change DNS. If this server hosts email, the website's Email page brings its mailboxes, their old mail and then its new mail, once the move is done and email is on for the website. That takes the old server's WHM login for root, or root SSH access to it.</p>;
   const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={emailStays} {...props} />;
 

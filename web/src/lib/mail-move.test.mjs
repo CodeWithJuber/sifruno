@@ -290,7 +290,7 @@ test("where a move says that mail stays, it says what the mailboxes need", () =>
   for (const file of ["../MoveWebsite.tsx", "../move/MoveQueue.tsx", "../../../internal/cpmove/read.go"]) {
     const [words] = read(file).match(/If this server hosts email[^\n]*Email page[^\n<"]*/) ?? [""];
     assert.match(words, /email is on for the website|turn it on for the website/, file);
-    assert.match(words, /root SSH/, file);
+    assert.match(words, /WHM login for root,? or root SSH/, file);
     assert.match(words, /brings (its|the) mailboxes.*old mail and (then its|the domain's) new mail/, file);
     assert.doesNotMatch(read(file), /Email[^\n.]* stay (on|with) the old (server|host)(?! for now)/, `${file}: it stays until someone moves it`);
   }

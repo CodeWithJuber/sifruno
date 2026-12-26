@@ -570,7 +570,7 @@ var migrationCases = map[string]migrationCase{
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
 	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
-	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz) or a DirectAdmin user backup (user.ADMIN.NAME.tar.gz). Then upload it again", detail: true},
+	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz) or a DirectAdmin user backup (user.ADMIN.NAME.tar.gz), then upload it again", detail: true},
 	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).
 	"mail_domain": {why: "The mailboxes could not be listed.", next: "Press Disconnect, then connect to the server that has this domain. If the domain was removed there, its mailboxes are gone too.", detail: true, whole: true},
 	"mail_list":   {why: "The mailboxes could not be listed.", next: "Fix what the message names on the old server. A suspended account has to be unsuspended there first", detail: true},

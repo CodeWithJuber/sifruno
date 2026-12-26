@@ -20,7 +20,7 @@ import (
 
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
-	"sifruno/internal/dabackup"
+	"sifruno/internal/cyberbackup"
 	"sifruno/internal/htaccess"
 )
 
@@ -236,7 +236,7 @@ func (f *fakeMigrate) ServerFiles(_ context.Context, _ migrationRecord, src serv
 	}
 	return MigrateFilesResult{WordPress: src.dbName != ""}, f.failFiles
 }
-func (f *fakeMigrate) SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error) {
+func (f *fakeMigrate) SaveArchive(ctx context.Context, id string, size int64, body io.Reader, taken func(string) bool) (*cpmove.Archive, error) {
 	data, err := io.ReadAll(io.LimitReader(body, size))
 	if err != nil || int64(len(data)) != size {
 		return nil, &MigrationError{Step: "archive", Detail: "short upload"}
@@ -247,7 +247,7 @@ func (f *fakeMigrate) SaveArchive(ctx context.Context, id string, size int64, bo
 	}
 	f.folders[id], f.archives[id] = true, data
 	f.mu.Unlock()
-	return f.ReadArchive(ctx, migrationRecord{ID: id, Via: ViaArchive})
+	return readFakeArchive(ctx, data, accountNames(taken))
 }
 func (f *fakeMigrate) SaveMailFile(ctx context.Context, id, domain string, size int64, body io.Reader) (mailFile, error) {
 	return f.disk.SaveMailFile(ctx, id, domain, size, body)
@@ -266,7 +266,11 @@ func (f *fakeMigrate) ReadArchive(ctx context.Context, m migrationRecord) (*cpmo
 	if !ok {
 		return nil, ErrUnavailable
 	}
-	a, err := dabackup.Open(ctx, bytes.NewReader(data), cpmove.DefaultLimits(), discardArchive{})
+	return readFakeArchive(ctx, data, archiveAccountNames(m))
+}
+
+func readFakeArchive(ctx context.Context, data []byte, names cyberbackup.Names) (*cpmove.Archive, error) {
+	a, err := cyberbackup.Open(ctx, bytes.NewReader(data), cpmove.DefaultLimits(), discardArchive{}, names)
 	if err != nil {
 		return nil, archiveFailure(err)
 	}

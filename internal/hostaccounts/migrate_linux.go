@@ -402,6 +402,17 @@ func scanSite(dir string) (htaccess.SiteResult, bool, error) {
 	return report.Sites[0], false, nil
 }
 
+// pointStagedWPConfig points a CyberPanel backup's staged wp-config.php at
+// the renamed database, as a site from another Linux server's is.
+func pointStagedWPConfig(stage *os.File, w *ArchiveWordPress) error {
+	public, err := openDirectoryAt(int(stage.Fd()), "files/public_html")
+	if err != nil {
+		return &MigrationError{Step: "copy", Detail: "The website's folder did not arrive from the backup file."}
+	}
+	defer public.Close()
+	return rewriteStagedWPConfig(public, w.Database, w.User)
+}
+
 func (m *migrator) room(need uint64) error {
 	avail, total, _, err := m.e.space(m.e.stage)
 	if err != nil {
@@ -443,6 +454,11 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 		moved, err := archiveLinks(a.Links, home, fromBackupFile)
 		if err != nil {
 			return MigrateFilesResult{}, err
+		}
+		if rec.Archive != nil && rec.Archive.WordPress != nil {
+			if err := pointStagedWPConfig(stage, rec.Archive.WordPress); err != nil {
+				return MigrateFilesResult{}, err
+			}
 		}
 		return m.placeMoved(ctx, stage, stagePath, home, r, protect, moved, nil, directAdminDomain(rec))
 	}

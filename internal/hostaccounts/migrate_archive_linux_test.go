@@ -20,7 +20,7 @@ import (
 func archiveRecord(t *testing.T, m *migrator, data []byte) migrationRecord {
 	t.Helper()
 	id := strings.Repeat("d", 32)
-	if _, err := m.SaveArchive(context.Background(), id, int64(len(data)), bytes.NewReader(data)); err != nil {
+	if _, err := m.SaveArchive(context.Background(), id, int64(len(data)), bytes.NewReader(data), nil); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Lstat(filepath.Join(m.mail, id, archiveName))
@@ -210,7 +210,7 @@ func TestSaveArchiveKeepsNothingOfAShortUpload(t *testing.T) {
 	data := fixtureArchive(t, "cpmove-fixtureacct", nil)
 	id := strings.Repeat("e", 32)
 	var failed *MigrationError
-	if _, err := m.SaveArchive(context.Background(), id, int64(len(data))+10, bytes.NewReader(data)); !errors.As(err, &failed) || failed.Step != "archive" {
+	if _, err := m.SaveArchive(context.Background(), id, int64(len(data))+10, bytes.NewReader(data), nil); !errors.As(err, &failed) || failed.Step != "archive" {
 		t.Fatalf("short upload: %v", err)
 	}
 }
@@ -357,5 +357,34 @@ func TestDirectAdminPasswordFileUnderTheOldPath(t *testing.T) {
 	}
 	if len(got.Users) != 1 {
 		t.Fatalf("protection: %+v", got)
+	}
+}
+
+// A CyberPanel backup's home is the account's home, its WordPress
+// database's dump is the one under the old name, and the staged
+// wp-config.php names the new one.
+func TestArchiveFilesStageACyberPanelBackup(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, cyberArchive(t, nil))
+	name := "fixtureacct_" + cyberDatabase
+	rec.Archive.Panel, rec.Archive.Home, rec.Archive.Databases = PanelCyberPanel, "/home/fixture.test", []string{name}
+	rec.Archive.WordPress = &ArchiveWordPress{Source: cyberDatabase, Database: name, User: name}
+	l := backupLeftover{Op: strings.Repeat("b", 32)}
+	if _, err := m.Files(context.Background(), rec, rec.Archive.Home, engineRecord(filepath.Dir(m.e.dir)), 1, l, noProtection(t)); err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	config, err := os.ReadFile(filepath.Join(m.e.stage, l.Op, "files", "public_html", "wp-config.php"))
+	if err != nil || !strings.Contains(string(config), "'DB_NAME', '"+name+"'") || !strings.Contains(string(config), "'DB_USER', '"+name+"'") {
+		t.Fatalf("wp-config.php: %q %v", config, err)
+	}
+	stage := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stage, "db"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.archiveDump(context.Background(), rec, stage, name); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(stage, "db", name+".sql")); err != nil || string(b) != "CREATE TABLE t (id int);\n" {
+		t.Fatalf("dump: %q %v", b, err)
 	}
 }

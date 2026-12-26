@@ -73,7 +73,7 @@ function StaleKeys() {
 // and the address keeps the choice and the open Source (useMoveAddress).
 const sources: { value: MoveFrom; title: string; what: string; icon: typeof Server }[] = [
   { value: "cpanel", title: "cPanel server", what: "Sign in with WHM, or run one line as root.", icon: Server },
-  { value: "archive", title: "Backup file", what: "Upload a backup file from cPanel or DirectAdmin.", icon: FileArchive },
+  { value: "archive", title: "Backup file", what: "Upload a backup file from cPanel, DirectAdmin or CyberPanel.", icon: FileArchive },
   { value: "server", title: "Another Linux server", what: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel or DirectAdmin), over SSH as root.", icon: Terminal },
 ];
 

@@ -115,10 +115,10 @@ type migrateEngine interface {
 	Database(ctx context.Context, m migrationRecord, source, db string, r record, l backupLeftover) (MigrateDatabaseResult, error)
 	// SaveArchive makes the migration's folder for an uploaded backup file
 	// and writes exactly size bytes of body into it, root's and 0600, within
-	// the disk margin; then it reads the file once (cpmove.Read) without
-	// extracting anything. For a backup file's migration, Preflight, Files
+	// the disk margin; then it reads the file once (cyberbackup.Open) without
+	// extracting anything, taken saying which account names are in use. For a backup file's migration, Preflight, Files
 	// and Database take their part from the file instead of the old server.
-	SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error)
+	SaveArchive(ctx context.Context, id string, size int64, body io.Reader, taken func(string) bool) (*cpmove.Archive, error)
 	// SaveMailFile makes the migration's folder in mailFileRoot and unpacks
 	// the mail of domain into it, out of the size bytes of a backup file in
 	// body, while they arrive (mailfile.go). ReadMailFile and MailFilePart
@@ -931,8 +931,8 @@ func (s *store) planTier(ctx context.Context, m migrationRecord, home string, sr
 		plan.NotCarried = append(plan.NotCarried, serverPHPSettings(&conv, site, src.site)...)
 	} else if conv.Native {
 		why := cpanelFolderPHP
-		if m.Archive != nil && m.Archive.Panel == PanelDirectAdmin {
-			why = directAdminFolderPHP
+		if m.Archive != nil && archiveFolderPHP[m.Archive.Panel] != "" {
+			why = archiveFolderPHP[m.Archive.Panel]
 		}
 		plan.NotCarried = append(plan.NotCarried, folderPHPNotes(conv.FolderLines, why)...)
 	}
@@ -971,6 +971,12 @@ const cpanelFolderPHP = "cPanel runs a website's PHP with one of several handler
 // directAdminFolderPHP is the same for a DirectAdmin backup, whose way of
 // running PHP the move does not read either.
 const directAdminFolderPHP = "Whether such lines applied depends on how the old server ran PHP, which a DirectAdmin backup does not say. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
+
+// cyberPanelFolderPHP is the same for a CyberPanel backup.
+const cyberPanelFolderPHP = "Whether such lines applied depends on which web server the old server ran, which a CyberPanel backup does not say. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
+
+// archiveFolderPHP is the reason for a backup of another panel than cPanel.
+var archiveFolderPHP = map[string]string{PanelDirectAdmin: directAdminFolderPHP, PanelCyberPanel: cyberPanelFolderPHP}
 
 // folderPHPNotes names a site's folder .htaccess PHP lines in the plan,
 // one note for each file (htaccess.FolderPHPFileNotes).

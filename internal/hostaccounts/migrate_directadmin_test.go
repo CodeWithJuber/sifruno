@@ -32,6 +32,13 @@ func directAdminArchive(t *testing.T, extra map[string]string) []byte {
 	for k, v := range extra {
 		files[k] = v
 	}
+	return directAdminTar(t, files)
+}
+
+// directAdminTar writes the files in name order; a name that ends in "/" is
+// a folder.
+func directAdminTar(t *testing.T, files map[string]string) []byte {
+	t.Helper()
 	names := make([]string, 0, len(files))
 	for k := range files {
 		names = append(names, k)
@@ -95,8 +102,15 @@ func TestDirectAdminArchiveMigration(t *testing.T) {
 // shows, and naming both kinds when the file is neither.
 func TestArchiveFailureNamesBothKinds(t *testing.T) {
 	for _, err := range []error{dabackup.ErrNotDirectAdmin, cpmove.ErrNotCPMove, cpmove.ErrArchive, &dabackup.Refusal{Text: "why"}} {
+		// A backup that was read and is not moved has a step of its own, so
+		// the panel does not say to check that the file is whole.
+		var refusal *dabackup.Refusal
+		step := "archive"
+		if errors.As(err, &refusal) {
+			step = "archive_refused"
+		}
 		var failed *MigrationError
-		if !errors.As(archiveFailure(err), &failed) || failed.Step != "archive" || len(failed.Detail) > 512 {
+		if !errors.As(archiveFailure(err), &failed) || failed.Step != step || len(failed.Detail) > 512 {
 			t.Errorf("%v: %+v", err, failed)
 		}
 	}

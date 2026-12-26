@@ -3057,13 +3057,16 @@ reads `apache_tls/DOMAIN` and checks it as an SSH move's certificate. No
 command runs on any other server.
 
 The same route takes a DirectAdmin user backup
-(`user.ADMIN.NAME.tar.zst` or `.tar.gz`): `dabackup.Open` tells the two apart by what is
-in the file, never by its name, and `internal/dabackup` reads this one into
-the same model, with `domains/DOMAIN/public_html` as the home's
-`public_html`. The record's `archive.panel` is `directadmin`, and no other
-value is taken. The operations and their fields are the same. An
-`.htaccess` in `domains/` or the domain's folder is treated as one in the
-home (`home_htaccess`), and an `AuthUserFile` under
+(`user.ADMIN.NAME.tar.zst` or `.tar.gz`) and a CyberPanel website backup
+(`backup-DOMAIN-DATE.tar.gz`): the three are told apart by what is in the
+file, never by its name. `internal/dabackup` and `internal/cyberbackup` read
+those two into the same model. The record's `archive.panel` is `directadmin`
+or `cyberpanel`, empty for cPanel, and a file that no longer reads as that
+panel's is refused. The operations and their fields are the same. A backup
+that reads and is not moved fails at `archive_refused`, with the reader's
+words. In a DirectAdmin backup `domains/DOMAIN/public_html` is the home's
+`public_html`: an `.htaccess` in `domains/` or the domain's folder is treated
+as one in the home (`home_htaccess`), and an `AuthUserFile` under
 `domains/DOMAIN/public_html` is read from `public_html`. A release from
 before this field cannot read such a record (docs/installation.md, going
 back). A file in zstd is read as one in gzip is, with the same bounds on

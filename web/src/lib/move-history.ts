@@ -107,8 +107,9 @@ export interface MoveLine {
   stale?: boolean;
 }
 
-// The server's two names for a move from an uploaded file.
-export const fromBackupFile = (sourceHost: string) => sourceHost === "a cPanel backup file" || sourceHost === "a DirectAdmin backup file";
+// The server's name for a move from an uploaded file, "a cPanel backup file"
+// and the like. A server's name has no spaces.
+export const fromBackupFile = (sourceHost: string) => /^a \S+ backup file$/.test(sourceHost);
 // The server says the same restart words for every website job (job.go
 // restartWhat, restartWhy, restartNext: "being created", "the job", "create
 // it again"); a move's line says them for a move. The server's own words

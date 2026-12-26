@@ -1,4 +1,4 @@
-// A cPanel or DirectAdmin backup file for "Move a website here": the shape of what the
+// A cPanel, DirectAdmin or CyberPanel backup file for "Move a website here": the shape of what the
 // server read from an uploaded file, and the checks on a chosen file before
 // it is sent.
 import { formatBytes } from "./format";
@@ -12,7 +12,10 @@ export interface ArchiveItem { part: string; text: string; where: string }
 // php_source is the site's PHP package as the file's userdata names it,
 // such as ea-php74; empty when it names none. www says the site answers for
 // www.<domain> too; false from a server from before it was sent.
-export interface MigrationArchive { user: string; domain: string; databases: string[]; bytes: number; home_bytes: number; php_source: string; www: boolean; not_carried: ArchiveItem[]; panel: "cpanel" | "directadmin" }
+// The panels whose backup files the server reads.
+export const archivePanels = { cpanel: "cPanel", directadmin: "DirectAdmin", cyberpanel: "CyberPanel" } as const;
+export type ArchivePanel = keyof typeof archivePanels;
+export interface MigrationArchive { user: string; domain: string; databases: string[]; bytes: number; home_bytes: number; php_source: string; www: boolean; not_carried: ArchiveItem[]; panel: ArchivePanel }
 // php_plan is the PHP version the copy runs, from the file's userdata, and
 // whether it is installed here; left out by a server from before PHP
 // versions.
@@ -30,7 +33,8 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
   if (!object(s) || !text(s.id) || !/^[a-f0-9]{32}$/.test(s.id) || s.via !== "archive" || !text(s.expires_at, 40)) return undefined;
   const a = s.archive;
   if (!object(a) || !text(a.user, 32) || !/^[a-z][a-z0-9_]{2,31}$/.test(a.user) || !text(a.domain, 253) || !count(a.bytes) || !count(a.home_bytes) || !(a.php_source === undefined || text(a.php_source, 64)) || !(a.www === undefined || typeof a.www === "boolean")) return undefined;
-  if (!(a.panel === undefined || a.panel === "directadmin")) return undefined;
+  // The server sends no panel for a cPanel file.
+  if (!(a.panel === undefined || a.panel === "directadmin" || a.panel === "cyberpanel")) return undefined;
   if (!Array.isArray(a.databases) || a.databases.length > 64 || !a.databases.every((d) => text(d, 64))) return undefined;
   if (!Array.isArray(a.not_carried) || a.not_carried.length > 200) return undefined;
   const items: ArchiveItem[] = [];
@@ -40,7 +44,7 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
   }
   const php = s.php === undefined ? undefined : parseMovePhp(s.php);
   if (s.php !== undefined && !php) return undefined;
-  return { id: s.id, expires_at: s.expires_at, ...(php ? { php_plan: php } : {}), archive: { user: a.user, domain: a.domain, databases: a.databases as string[], bytes: a.bytes, home_bytes: a.home_bytes, php_source: (a.php_source as string | undefined) ?? "", www: a.www === true, not_carried: items, panel: a.panel === "directadmin" ? "directadmin" : "cpanel" } };
+  return { id: s.id, expires_at: s.expires_at, ...(php ? { php_plan: php } : {}), archive: { user: a.user, domain: a.domain, databases: a.databases as string[], bytes: a.bytes, home_bytes: a.home_bytes, php_source: (a.php_source as string | undefined) ?? "", www: a.www === true, not_carried: items, panel: a.panel ?? "cpanel" } };
 }
 
 // What to do with a file that is too large, by what it is uploaded for.
@@ -48,10 +52,10 @@ export const archiveElsewhere = { website: "Move the website from its server ins
 
 // checkArchiveFile says why a chosen file cannot be a backup file this
 // server takes, or undefined. instead says what the file is uploaded for: a
-// website's move reads both panels' files, its mail only cPanel's. DirectAdmin
+// website's move reads all three panels' files, its mail only cPanel's. DirectAdmin
 // writes .tar.zst unless it is told otherwise; cPanel does not.
 const archiveKinds = {
-  website: { names: /\.(tar\.gz|tgz|tar|tar\.zst)$/i, no: "This is not a backup file Sifruno reads. Choose a cPanel full backup or a DirectAdmin user backup; its name ends in .tar.gz or .tar.zst." },
+  website: { names: /\.(tar\.gz|tgz|tar|tar\.zst)$/i, no: "This is not a backup file Sifruno reads. Choose a cPanel full backup, a DirectAdmin user backup or a CyberPanel website backup; its name ends in .tar.gz or .tar.zst." },
   mail: { names: /\.(tar\.gz|tgz|tar)$/i, no: "This is not a cPanel backup file. Choose the file cPanel's Backup page downloaded; its name ends in .tar.gz." },
 } as const;
 

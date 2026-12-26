@@ -262,12 +262,13 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     </Field>
     {sent && <div className="flex flex-col gap-2" data-testid="mail-move-upload">
       <Progress value={percent}><ProgressLabel>Uploading the backup file</ProgressLabel><ProgressValue /></Progress>
-      <p className="text-sm tabular-nums">{sent.sent < sent.total ? `${formatBytes(sent.sent)} of ${formatBytes(sent.total)} sent. Keep this page open.` : "All of it is sent. The server reads the rest of it."}</p>
+      <p className="text-sm tabular-nums">{sent.sent < sent.total ? `${formatBytes(sent.sent)} of ${formatBytes(sent.total)} sent. Keep this page open.` : "All of it is sent. The server reads the rest of it. Keep this page open."}</p>
     </div>}
     {problem}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={Boolean(busy)} data-testid="mail-move-send"><Upload aria-hidden="true" data-icon="inline-start" />{sent ? "Uploading…" : "Upload"}</Button>
-      {sent ? <Button type="button" variant="outline" onClick={move.stopUpload} data-testid="mail-move-stop-upload">Stop the upload</Button> : buttons}
+      {/* Once all is sent the server may be at its end with it, and a stop would come too late. */}
+      {!sent ? buttons : sent.sent < sent.total && <Button type="button" variant="outline" onClick={move.stopUpload} data-testid="mail-move-stop-upload">Stop the upload</Button>}
     </div>
   </form>;
   const connectForm = way === "file" ? fileForm : way === "whm"

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { batches, bringMailboxes, broughtWords, canLook, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookFirst, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf } from "@/lib/mail-move";
+import { batches, bringMailboxes, broughtWords, canLook, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookFirst, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf, uploadProblem, uploadStopped } from "@/lib/mail-move";
 import type { Choice, Choices, MailMove, MailMoveProblem, Seen } from "@/lib/mail-move";
 import { cancelSource, certificateToConfirm, confirmFingerprint, connectWHM, getSource, openSource, signInWHM, uploadMailFile } from "@/lib/migration-api";
 import type { MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
@@ -230,18 +230,18 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     upload, stopUpload: () => sending.current?.abort(),
     sendFile: async (file: File) => {
       const controller = sending.current = new AbortController();
-      let opened: MigrationSource | undefined;
+      let opened: MigrationSource | undefined, all = false;
       await run("connect", async () => {
         setUpload({ sent: 0, total: file.size });
         try {
-          opened = await uploadMailFile(id, file, (sent, total) => { if (mounted.current) setUpload({ sent, total }); }, { signal: controller.signal });
+          opened = await uploadMailFile(id, file, (sent, total) => { all = sent >= total; if (mounted.current) setUpload({ sent, total }); }, { signal: controller.signal });
         } catch (error) {
           if (!controller.signal.aborted) throw error;
-          if (mounted.current) setNotice("The upload was stopped. Nothing of the file was kept.");
+          if (mounted.current) setNotice(uploadStopped(all));
         } finally {
           if (mounted.current) setUpload(undefined);
         }
-      }, (problem) => ({ ...problem, what: "The backup file was not taken." }));
+      }, (problem) => uploadProblem(problem, all));
       if (opened && mounted.current) setReceived(opened);
     },
     connectWHM: (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => withLogin("connect", async () => {

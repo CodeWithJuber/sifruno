@@ -81,6 +81,24 @@ test("a look into a backup file says up to when its mail goes, and what was left
   assert.equal(m.disconnectedWords({ removed_from_source: true, detail: "What was unpacked was deleted." }, true), "Disconnected. What was unpacked was deleted.");
 });
 
+test("an upload without its good end claims only what the page can know", () => {
+  const problem = (change = {}) => ({ what: "x", why: "The server's words.", next: "Do this.", technical: "t", status: 422, code: "", ...change }), says = (p, all) => { const { what, why, next } = m.uploadProblem(p, all); return `${what} ${why} ${next}`; };
+  const cannotTell = /^This page cannot tell whether the server took the backup file\. /, kept = /What the server unpacked all the same is deleted after 24 hours\.$/;
+  // A refusal is one, whenever it came. A line that broke on the way too.
+  for (const [p, all] of [[problem(), true], [problem(), false], [problem({ status: 503 }), true], [problem({ status: 0 }), false], [problem({ status: 504 }), false]]) assert.equal(says(p, all), "The backup file was not taken. The server's words. Do this.");
+  for (const status of [0, 502, 504]) assert.ok(cannotTell.test(says(problem({ status }), true)) && kept.test(says(problem({ status }), true)) && !says(problem({ status }), true).includes("The server's words."), String(status));
+  // The panel's own word that it does not know.
+  for (const all of [true, false]) assert.equal(says(problem({ status: 503, code: "stopped" }), all), "This page cannot tell whether the server took the backup file. The server's words. Do this.");
+  assert.equal(m.uploadStopped(false), "The upload was stopped. Nothing of the file was kept.");
+  assert.ok(!/[Nn]othing/.test(m.uploadStopped(true)) && kept.test(m.uploadStopped(true)));
+  // Once all is sent there is no Stop that could come too late.
+  const card = read("../email/MailMoveCard.tsx"), state = read("../email/mail-move-state.ts");
+  assert.match(card, /\{!sent \? buttons : sent\.sent < sent\.total && <Button [^>]*onClick=\{move\.stopUpload\}/);
+  assert.match(state, /\(sent, total\) => \{ all = sent >= total; /);
+  assert.match(state, /if \(!controller\.signal\.aborted\) throw error;\n {10}if \(mounted\.current\) setNotice\(uploadStopped\(all\)\);/);
+  assert.match(state, /\(problem\) => uploadProblem\(problem, all\)\);/);
+});
+
 test("what comes along with its old password starts ticked, and choices stay after another look", () => {
   const first = look([box("info"), box("locked", { password: "new", size_mb: 50 }), box("here", { status: "mailbox" })]);
   const choices = m.choicesOf(first, {});

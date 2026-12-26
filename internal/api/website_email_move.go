@@ -75,7 +75,7 @@ const (
 	emailMoveEnded     = "ended"      // connect again
 	emailMoveSignedOut = "signed_out" // sign in to WHM again; a copy goes on
 	emailMoveChanged   = "changed"    // look again
-	emailMoveStopped   = "stopped"    // read what is here, then bring the rest
+	emailMoveStopped   = "stopped"    // it may be done: read what is here, then go on
 
 	emailMoveReload = "Reload the page, then try again."
 	emailMoveAgain  = "Press Look again to see the mailboxes as they are now."

@@ -127,19 +127,20 @@ func TestWebsiteMailFileRefused(t *testing.T) {
 	for name, c := range map[string]struct {
 		err       error
 		status    int
+		code      string
 		why, next string
 	}{
-		"another account": {&hostaccounts.MigrationError{Step: "mail_file", Detail: "The account shop in the backup file does not have the domain example.com."}, 422, "The mailboxes could not be read from this backup file. The account shop in the backup file does not", kept},
-		"no room":         {&hostaccounts.MigrationError{Step: "space", Detail: "It needs more than the 2.0 GiB that is free."}, 422, "This server does not have room for the mail in the backup file. It needs more than the 2.0 GiB", "Free space on this server, then press Upload again."},
-		"a conflict":      {hostaccounts.ErrConflict, 409, "The website was changed during the upload, or 16 connections", "Reload the page, then upload the file again."},
-		"email is off":    {hostaccounts.ErrEmailNotHosted, 409, "Email is not on for this website.", "turn email on"},
-		"an old service":  {hostaccounts.ErrNotFound, 503, "The account service on this server is older than this panel", "Restart it as root"},
-		"no answer":       {hostaccounts.ErrUnavailable, 503, "The account service on this server did not answer, so nothing of the file was kept.", "press Upload again."},
-		"another error":   {errors.New("x"), 503, "The account service on this server did not answer", "Upload again."},
+		"another account": {&hostaccounts.MigrationError{Step: "mail_file", Detail: "The account shop in the backup file does not have the domain example.com."}, 422, "", "The mailboxes could not be read from this backup file. The account shop in the backup file does not", kept},
+		"no room":         {&hostaccounts.MigrationError{Step: "space", Detail: "It needs more than the 2.0 GiB that is free."}, 422, "", "This server does not have room for the mail in the backup file. It needs more than the 2.0 GiB", "Free space on this server, then press Upload again."},
+		"a conflict":      {hostaccounts.ErrConflict, 409, "", "The website was changed during the upload, or 16 connections", "Reload the page, then upload the file again."},
+		"email is off":    {hostaccounts.ErrEmailNotHosted, 409, "", "Email is not on for this website.", "turn email on"},
+		"an old service":  {hostaccounts.ErrNotFound, 503, "", "The account service on this server is older than this panel", "Restart it as root"},
+		"no answer":       {hostaccounts.ErrUnavailable, 503, "stopped", "The account service on this server did not answer, so the panel cannot tell whether it took the file.", "press Upload again. What it unpacked all the same is deleted after 24 hours."},
+		"another error":   {errors.New("x"), 503, "stopped", "The account service on this server did not answer", "Upload again."},
 	} {
 		f.b.fileErr = c.err
 		w, unread := f.upload(strings.Repeat("x", 1<<20), fileBytes, f.cookie, f.csrf)
-		f.refused(w, c.status, "", c.why, c.next)
+		f.refused(w, c.status, c.code, c.why, c.next)
 		if unread != 0 {
 			t.Errorf("%s: %d bytes unread", name, unread)
 		}

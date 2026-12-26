@@ -278,6 +278,20 @@ export function notMade(problem: MailMoveProblem, done: number, total: number): 
   return { ...problem, why: `${problem.why} ${left}` };
 }
 
+// The words for an upload of a backup file without its good end. all: all of the
+// file had been sent, so without the server's word on it nobody knows whether it
+// took the file. Its id is in the answer alone, so what it unpacked then is a
+// connection that no page can end.
+const leftUnpacked = "What the server unpacked all the same is deleted after 24 hours.";
+export function uploadProblem(problem: MailMoveProblem, all: boolean): MailMoveProblem {
+  const unknown = "This page cannot tell whether the server took the backup file.";
+  if (problem.code === "stopped") return { ...problem, what: unknown };
+  return all && [0, 502, 504].includes(problem.status)
+    ? { ...problem, what: unknown, why: "All of the file was sent, and no answer of the server says what became of it.", next: `Check that this computer is online, then press Upload again. ${leftUnpacked}` }
+    : { ...problem, what: "The backup file was not taken." };
+}
+export const uploadStopped = (all: boolean): string => all ? `The upload was stopped after all of the file had been sent. ${leftUnpacked}` : "The upload was stopped. Nothing of the file was kept.";
+
 // ---- The connection to the old server ------------------------------------------
 
 // Where the card is. signedOut: the panel has the WHM login of this connection

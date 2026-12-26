@@ -32,10 +32,14 @@ type mailMoveRecord struct {
 	StartedAt  time.Time       `json:"started_at"`
 	Actor      string          `json:"actor"`
 	Mailboxes  []mailMoveEntry `json:"mailboxes"`
+	// Journal is the account's newest email journal row when this was saved.
+	// What later rows say happened after it (since).
+	Journal uint64 `json:"journal"`
 }
 
 // mailMoveEntry is one mailbox the move made. MailID is Stalwart's id of it,
-// "" when the broker was stopped before it knew that.
+// "" when nothing proves that the mailbox is the move's to change: the broker
+// was stopped before it knew the id, or a person may have set a password.
 type mailMoveEntry struct {
 	Name     string `json:"name"`
 	MailID   string `json:"mail_id,omitempty"`
@@ -45,7 +49,7 @@ type mailMoveEntry struct {
 }
 
 // again is whether the move may set the mailbox's password once more: it is
-// this very mailbox, and nobody was given a password for it.
+// this very mailbox, and no person has set one for it.
 func (e mailMoveEntry) again() bool { return e.MailID != "" && e.State != MovedReady }
 
 func (e mailMoveEntry) view() MovedMailbox {
@@ -83,6 +87,35 @@ func (r *mailMoveRecord) live(accounts []stalwartAccount) {
 	})
 }
 
+// since takes in what the account's journal, rows, says of the unfinished
+// mailboxes after the record was saved. A broker older than the record writes
+// the journal and not the record, and one that was stopped may have written
+// only the journal. A password row that nobody refused means that a person may
+// have set one: from then on the move sets none there. So it is, too, when
+// rows between have dropped out of the journal. A mailbox made or deleted
+// since is not the move's.
+func (r *mailMoveRecord) since(rows []EmailEvent) {
+	leave := func(e *mailMoveEntry) { e.MailID, e.State, e.Problem = "", MovedNeedsPassword, MovedInterrupted }
+	unknown := len(rows) == 0 || rows[0].Sequence > r.Journal+1
+	for n, row := range rows {
+		i := r.index(row.Mailbox)
+		if row.Sequence <= r.Journal || i < 0 || r.Mailboxes[i].State == MovedReady || n+1 < len(rows) && rows[n+1].Action == "refused" {
+			continue
+		}
+		switch row.Action {
+		case "mailbox_password":
+			leave(&r.Mailboxes[i])
+		case "mailbox_created", "mailbox_deleted":
+			r.Mailboxes = slices.Delete(r.Mailboxes, i, i+1)
+		}
+	}
+	for i := range r.Mailboxes {
+		if unknown && r.Mailboxes[i].State != MovedReady {
+			leave(&r.Mailboxes[i])
+		}
+	}
+}
+
 // mailMoveOf reads the account's record, an empty one when nothing was moved
 // or the account has another domain since.
 func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
@@ -102,9 +135,15 @@ func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
 		if d.Decode(&r) != nil || !r.valid() || r.AccountID != id {
 			return ErrUnavailable
 		}
-		if r.Domain == domain {
-			out = r
+		if r.Domain != domain {
+			return nil
 		}
+		rows, err := emailRows(tx, id)
+		if err != nil {
+			return err
+		}
+		r.since(rows)
+		out = r
 		return nil
 	})
 	return out, err
@@ -119,6 +158,13 @@ func (s *store) putMailMove(r mailMoveRecord) error {
 		}
 		if len(r.Mailboxes) == 0 {
 			return b.Delete([]byte(r.AccountID))
+		}
+		rows, err := emailRows(tx, r.AccountID)
+		if err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			r.Journal = rows[len(rows)-1].Sequence
 		}
 		if !r.valid() {
 			return ErrInvalid
@@ -410,6 +456,11 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 		return MailMove{}, err
 	}
 	defer done()
+	// One that was cut off is shut before anything else, for the same reason
+	// as in setMailboxPassword.
+	if s.mailMoveFollow(ctx, id) != nil {
+		return MailMove{}, ErrUnavailable
+	}
 	m, err := s.emailSeen(work, r.Account.Domain, "")
 	if err != nil {
 		return MailMove{}, err
@@ -516,6 +567,9 @@ func (s *store) bringMailbox(ctx context.Context, m mailState, move *mailMoveRec
 	err = s.emailJournaled(event, func() (err error) {
 		if e.MailID == "" {
 			err = s.createMoved(work, m.domain.ID, move, e, first, size)
+		} else if s.putMailMove(*move) != nil {
+			// The row above is the move's own, not a person's.
+			return ErrUnavailable
 		} else {
 			err = s.mail.SetPassword(work, e.MailID, first)
 		}
@@ -656,20 +710,16 @@ func (s *store) mailMoveFollow(ctx context.Context, id string) error {
 	return s.putMailMove(move)
 }
 
-// mailMoveSettled says that a person gives the mailbox a password: the move
-// does not set another from now on. undo takes that back when the mail
-// server refuses it.
-func (s *store) mailMoveSettled(id, domain, name string) (undo func(), err error) {
+// mailMoveSettled notes that a person gave the mailbox a password. It is done
+// after the password is set, so that the record never says "ready" too soon;
+// until then, and when it fails, the journal's row says enough (since).
+func (s *store) mailMoveSettled(id, domain string, box stalwartAccount) {
 	move, err := s.mailMoveOf(id, domain)
-	i := move.index(name)
-	if err != nil || i < 0 || move.Mailboxes[i].State == MovedReady {
-		return func() {}, err
+	if i := move.index(box.Name); err == nil && i >= 0 && move.Mailboxes[i].State != MovedReady {
+		move.Mailboxes[i] = mailMoveEntry{Name: box.Name, MailID: box.ID, State: MovedReady, Password: PasswordNew}
+		err = s.putMailMove(move)
 	}
-	before := move
-	before.Mailboxes = slices.Clone(move.Mailboxes)
-	e := &move.Mailboxes[i]
-	if e.State, e.Password, e.Problem = MovedReady, PasswordNew, ""; e.MailID == "" {
-		move.Mailboxes = slices.Delete(move.Mailboxes, i, i+1)
+	if err != nil {
+		logFailure("email", id, "note the new password of a mailbox that was moved here", ErrUnavailable)
 	}
-	return func() { _ = s.putMailMove(before) }, s.putMailMove(move)
 }

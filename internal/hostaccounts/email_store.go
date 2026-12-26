@@ -836,15 +836,16 @@ func (s *store) setMailboxPassword(ctx context.Context, id string, in MailboxPas
 	if err != nil {
 		return EmailDomain{}, err
 	}
-	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_password", Mailbox: in.Name, Actor: actor}
-	undo, err := s.mailMoveSettled(id, r.Account.Domain, in.Name)
-	if err != nil {
+	// A mailbox whose making was cut off is shut before the row below makes
+	// it a person's, since the move leaves it alone from then on.
+	if s.mailMoveFollow(ctx, id) != nil {
 		return EmailDomain{}, ErrUnavailable
 	}
+	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_password", Mailbox: in.Name, Actor: actor}
 	if err = s.emailJournaled(event, func() error { return s.mail.SetPassword(work, box.ID, in.Password) }); err != nil {
-		undo()
 		return EmailDomain{}, err
 	}
+	s.mailMoveSettled(id, r.Account.Domain, box)
 	return s.readEmail(work, r)
 }
 
@@ -1314,32 +1315,35 @@ var (
 )
 
 // emailEvents is the account's newest recentEmailEvents journal rows,
-// oldest first. A row that does not read back as one the broker wrote is
-// ErrUnavailable.
-func (s *store) emailEvents(accountID string) ([]EmailEvent, error) {
-	out := []EmailEvent{}
-	prefix := []byte(accountID + "/")
-	err := s.db.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket(emailBucket)
-		if b == nil {
-			return nil
-		}
-		c := b.Cursor()
-		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
-			var e EmailEvent
-			d := json.NewDecoder(bytes.NewReader(v))
-			d.DisallowUnknownFields()
-			if len(out) >= maxEmailEvents+1 || d.Decode(&e) != nil || !e.valid() || e.AccountID != accountID || !bytes.Equal(k, dnsEventKey(accountID, e.Sequence)) {
-				return ErrUnavailable
-			}
-			out = append(out, e)
-		}
-		return nil
+// oldest first.
+func (s *store) emailEvents(accountID string) (out []EmailEvent, err error) {
+	err = s.db.View(func(tx *bolt.Tx) error {
+		out, err = emailRows(tx, accountID)
+		return err
 	})
-	if len(out) > recentEmailEvents {
-		out = out[len(out)-recentEmailEvents:]
+	return out[max(0, len(out)-recentEmailEvents):], err
+}
+
+// emailRows is all of the account's journal, oldest first. A row that does
+// not read back as one the broker wrote is ErrUnavailable.
+func emailRows(tx *bolt.Tx, accountID string) ([]EmailEvent, error) {
+	out := []EmailEvent{}
+	b := tx.Bucket(emailBucket)
+	if b == nil {
+		return out, nil
 	}
-	return out, err
+	prefix := []byte(accountID + "/")
+	c := b.Cursor()
+	for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
+		var e EmailEvent
+		d := json.NewDecoder(bytes.NewReader(v))
+		d.DisallowUnknownFields()
+		if len(out) >= maxEmailEvents+1 || d.Decode(&e) != nil || !e.valid() || e.AccountID != accountID || !bytes.Equal(k, dnsEventKey(accountID, e.Sequence)) {
+			return out, ErrUnavailable
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 // appendEmailEvent journals one row after the account's newest, and drops

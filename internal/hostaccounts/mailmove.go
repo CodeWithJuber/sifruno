@@ -44,7 +44,8 @@ const (
 )
 
 // The states of a mailbox a move made. making: the broker is at it, or was
-// stopped in the middle. needs_password: nobody knows its password.
+// stopped in the middle. needs_password: it was not finished, and the broker
+// cannot tell which password it has.
 const (
 	MovedMaking        = "making"
 	MovedReady         = "ready"

@@ -114,6 +114,19 @@ func (p *movePeer) moved(t *testing.T) string {
 	return strings.Join(out, ", ")
 }
 
+// edit makes the record what a broker that was stopped left.
+func (p *movePeer) edit(t *testing.T, change func(r *mailMoveRecord)) {
+	t.Helper()
+	r, err := p.s.mailMoveOf(p.a.ID, "fixture.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(&r)
+	if err = p.s.putMailMove(r); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (p *movePeer) opens(name, password string) bool {
 	box := p.mail.named(name)
 	return box != nil && p.mail.opens(box, password)
@@ -522,7 +535,14 @@ func TestMailMoveCutOffAnywhere(t *testing.T) {
 			if want := map[bool]string{true: "info unfinished old", false: "info free old"}[box != nil]; !strings.Contains(statusOf(p.look(t)), want) {
 				t.Fatalf("%s: %s", label, statusOf(p.look(t)))
 			}
-			// The size may be another now.
+			// The size may be another now. A broker that is stopped here finds
+			// a mailbox to shut, not one whose password a person set.
+			p.mail.hook = func(method string, _ map[string]any) (string, any, bool) {
+				if r, err := p.s.mailMoveOf(p.a.ID, "fixture.test"); method == "x:AppPassword/set" && (err != nil || r.Mailboxes[0].State != MovedMaking || !r.Mailboxes[0].again()) {
+					t.Errorf("%s: again: %+v %v", label, r, err)
+				}
+				return "", nil, false
+			}
 			m, err := p.bring(BringMailbox{"info", 300, "old", ""})
 			if err != nil || fmt.Sprint(m.Mailboxes) != "[{info ready old  false}]" || !p.opens("info", oldPasswordOf("info")) || p.opens("info", oldHashes["info"]) {
 				t.Fatalf("%s: again: %+v %v", label, m, err)
@@ -543,18 +563,7 @@ func TestMailMoveAfterABrokerThatStopped(t *testing.T) {
 	if _, err := p.bring(keep("info"), keep("sales")); err != nil {
 		t.Fatal(err)
 	}
-	entry := func(change func(r *mailMoveRecord)) {
-		t.Helper()
-		r, err := p.s.mailMoveOf(p.a.ID, "fixture.test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		change(&r)
-		if err = p.s.putMailMove(r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	entry(func(r *mailMoveRecord) {
+	p.edit(t, func(r *mailMoveRecord) {
 		r.Mailboxes[0].State = MovedMaking
 		r.Mailboxes[1].State, r.Mailboxes[1].MailID = MovedMaking, ""
 	})
@@ -571,7 +580,7 @@ func TestMailMoveAfterABrokerThatStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A server whose email is gone has nothing to shut.
-	entry(func(r *mailMoveRecord) { r.Mailboxes[0].State, r.Mailboxes[0].Problem = MovedMaking, "" })
+	p.edit(t, func(r *mailMoveRecord) { r.Mailboxes[0].State, r.Mailboxes[0].Problem = MovedMaking, "" })
 	os.Remove(filepath.Join(p.s.mail.(*stalwartJMAP).dir, "api.key"))
 	if !newEmailFollower().follow(ctx, p.s) {
 		t.Fatal("waits for a mail server that is not there")
@@ -677,6 +686,127 @@ func TestMailMoveLeavesOtherPasswordsAlone(t *testing.T) {
 			}
 		}
 	})
+}
+
+// cutOff is a move that was stopped with info in state, its password the text
+// of a hash the mail server takes for a password.
+func cutOff(t *testing.T, state string) *movePeer {
+	t.Helper()
+	p := moveFixture(t)
+	if _, err := p.bring(keep("info"), keep("sales")); err != nil {
+		t.Fatal(err)
+	}
+	delete(p.mail.hashes, oldHashes["info"])
+	p.edit(t, func(r *mailMoveRecord) {
+		r.Mailboxes[0].State = state
+		if state == MovedNeedsPassword {
+			r.Mailboxes[0].Problem = MovedHashRefused
+		}
+	})
+	return p
+}
+
+// A broker older than the record is started in between. It writes the email
+// journal alone, and the newer one goes by that: what a person set stays.
+func TestMailMoveAfterAnOlderBroker(t *testing.T) {
+	ctx := context.Background()
+	const theirs = "A-password-somebody-chose-1"
+	row := func(p *movePeer, actions ...string) {
+		t.Helper()
+		for _, action := range actions {
+			e := EmailEvent{AccountID: p.a.ID, Domain: "fixture.test", Action: action, Mailbox: "info", Actor: "test operator"}
+			if action == "mailbox_created" || action == "mailbox_quota" {
+				e.SizeMB = 50
+			}
+			if err := p.s.appendEmailEvent(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, state := range []string{MovedMaking, MovedNeedsPassword} {
+		for name, c := range map[string]struct {
+			older func(p *movePeer)
+			moved string // what the record says of info then
+			again bool
+		}{
+			"sets a password": {func(p *movePeer) {
+				row(p, "mailbox_password")
+				p.mail.named("info").password = theirs
+			}, "info needs_password old interrupted, ", false},
+			"makes the mailbox anew": {func(p *movePeer) {
+				row(p, "mailbox_deleted", "mailbox_created")
+				p.mail.accounts = p.mail.accounts[1:]
+				p.mail.add(fakeMailObject{name: "info", kind: "User", domain: p.mail.domainID("fixture.test"), quota: 50 << 20, password: theirs})
+			}, "", false},
+			"does so much that the journal no longer says": {func(p *movePeer) {
+				row(p, "mailbox_password")
+				p.mail.named("info").password = theirs
+				for range maxEmailEvents {
+					row(p, "mailbox_quota")
+				}
+			}, "info needs_password old interrupted, ", false},
+			"is refused":        {func(p *movePeer) { row(p, "mailbox_password", "refused", "mailbox_deleted", "refused") }, "info needs_password old ", true},
+			"does other things": {func(p *movePeer) { row(p, "mailbox_quota", "forwarder_deleted") }, "info needs_password old ", true},
+		} {
+			p := cutOff(t, state)
+			c.older(p)
+			if !newEmailFollower().follow(ctx, p.s) {
+				t.Fatal(name)
+			}
+			if got := p.moved(t); !strings.HasPrefix(got, c.moved) || strings.Contains(got, "again") != c.again || !strings.HasSuffix(got, "sales ready old") {
+				t.Errorf("%s, %s: %q", state, name, got)
+			}
+			_, err := p.bring(BringMailbox{"info", 200, "new", testMailPassword})
+			if c.again && (err != nil || !p.opens("info", testMailPassword)) || !c.again && (!errors.Is(err, ErrMailboxTaken) || !p.opens("info", theirs)) {
+				t.Errorf("%s, %s: %v", state, name, err)
+			}
+		}
+	}
+}
+
+// Whatever happens while a person's password is set, the record does not say
+// that the mailbox is ready before it is, no other password is set after it,
+// and what the text of the hash might open is shut first.
+func TestMailMoveWhileAPersonSetsAPassword(t *testing.T) {
+	ctx := context.Background()
+	const theirs = "A-password-somebody-chose-1"
+	for _, state := range []string{MovedMaking, MovedNeedsPassword} {
+		for _, lost := range []bool{false, true} {
+			p := cutOff(t, state)
+			during := ""
+			p.mail.hook = func(method string, args map[string]any) (string, any, bool) {
+				if raw := fmt.Sprint(args["update"]); method != "x:Account/set" || !strings.Contains(raw, theirs) {
+					return "", nil, false
+				}
+				// What a broker finds that is started after this one was killed here.
+				r, err := p.s.mailMoveOf(p.a.ID, "fixture.test")
+				during = fmt.Sprint(r.view().Mailboxes, err)
+				if state == MovedMaking && p.opens("info", oldHashes["info"]) {
+					t.Error("the text of the hash still opens the mailbox")
+				}
+				if lost {
+					p.mail.set("x:Account", args)
+				}
+				return "error", map[string]any{"type": "serverFail"}, lost
+			}
+			_, err := p.s.setMailboxPassword(ctx, p.a.ID, MailboxPasswordInput{p.a.Revision, "info", theirs}, "test operator")
+			p.mail.hook = nil
+			const unknown = "info needs_password old interrupted"
+			if during != "[{"+unknown+" false} {sales ready old  false}] <nil>" {
+				t.Errorf("%s, lost %v: %s", state, lost, during)
+			}
+			if want := map[bool]string{true: unknown, false: "info ready new"}[lost]; errors.Is(err, ErrUnavailable) != lost || p.moved(t) != want+", sales ready old" {
+				t.Errorf("%s, lost %v: %v, %q", state, lost, err, p.moved(t))
+			}
+			if _, err = p.bring(keep("info")); !errors.Is(err, ErrMailboxTaken) || !newEmailFollower().follow(ctx, p.s) || !p.opens("info", theirs) {
+				t.Errorf("%s, lost %v: the password was changed: %v", state, lost, err)
+			}
+			// Set once more, it is ready.
+			if _, err = p.s.setMailboxPassword(ctx, p.a.ID, MailboxPasswordInput{p.a.Revision, "info", theirs + "2"}, "test operator"); err != nil || p.moved(t) != "info ready new, sales ready old" || !p.opens("info", theirs+"2") {
+				t.Errorf("%s, lost %v: %v, %q", state, lost, err, p.moved(t))
+			}
+		}
+	}
 }
 
 func TestMailMoveOfADeletedAccount(t *testing.T) {

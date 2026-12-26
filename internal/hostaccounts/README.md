@@ -2227,6 +2227,20 @@ What is particular about it:
   password, at the broker's start or when Stalwart answers again, and it is
   `needs_password` from then on. It may be brought again, or given a password
   as any mailbox. One that was cut off before its id was known is left as it is.
+- Whether a person has set a password is read from the email journal: the
+  record keeps the number of the newest row it knows, and a later
+  `mailbox_password` row for an unfinished mailbox that Stalwart did not refuse
+  means that one may have been set. The move then never sets another, and the
+  mailbox is `needs_password` until a password is set and confirmed (`ready`).
+  This covers a broker that was stopped between the row and the password, and
+  an older broker, which writes the journal and does not know the record.
+- What stays open with an older broker started in between: while it runs,
+  nobody shuts a mailbox that was cut off. One in which it set a password, or
+  failed to, is not shut afterwards either, since a person's password would go
+  with it; if that change failed and Stalwart had taken the hash's text for the
+  password, the text still opens it. A person's own next password ends that.
+  And the journal keeps 50 rows: after more than that, an unfinished mailbox is
+  left alone, and has to be given a password or be deleted.
 - Everything that can be refused is, before the first mailbox is made. When
   Stalwart stops in the middle, the answer is 503 `mail_move_stopped` with the
   `mailbox`, and those before it are here.

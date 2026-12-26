@@ -68,7 +68,10 @@
 #   all      to team
 #   robot    to a program, with a token in its command
 #   sales    the mailbox of that name also passes its mail on to info
-# and mail to addresses that do not exist goes to info.
+#   partner  to old, of the second domain, which this server does not have
+#   gone     refuses its mail
+# and mail to addresses that do not exist goes to info. It refuses to show its
+# mailing lists.
 set -uo pipefail
 
 BIN=/opt/sifruno-proof
@@ -159,19 +162,21 @@ standin() {
   { printf '!!'; openssl passwd -6 -stdin < "$dir/former"; } > "$dir/former.hash"
   { for name in info sales former; do printf '%s:%s:20812::::::\n' "$name" "$(cat "$dir/$name.hash")"; done; } > "$dir/shadow"
   head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/token"
-  python3 - "$dir" "$user" "$domain" <<'PY'
+  python3 - "$dir" "$user" "$domain" "$second" <<'PY'
 import html, json, sys, urllib.parse
-dir, user, domain = sys.argv[1:]
+dir, user, domain, second = sys.argv[1:]
 rows = [("team", f"info@{domain}"), ("team", f"sales@{domain}"), ("all", f"team@{domain}"), ("sales", f"info@{domain}"),
+        ("partner", f"old@{second}"), ("gone", ":fail: No such person here"),
         ("robot", f"|/usr/bin/php -q /home/{user}/tickets.php --token {open(f'{dir}/token').read()}")]
-def answer(call, data):
+def answer(call, data, errors=None):
     with open(f"{dir}/{call}.json", "w") as f:
-        json.dump({"apiversion": 3, "func": call, "module": "Email", "result": {"data": data, "errors": None, "messages": None, "metadata": {"transformed": 1}, "status": 1, "warnings": None}}, f)
+        json.dump({"apiversion": 3, "func": call, "module": "Email", "result": {"data": data, "errors": errors, "messages": None, "metadata": {"transformed": 1}, "status": 0 if errors else 1, "warnings": None}}, f)
 answer("list_forwarders", [{f"{form}{part}": write(text) for part, text in (("dest", f"{name}@{domain}"), ("forward", to))
                             for form, write in (("", str), ("html_", html.escape), ("uri_", urllib.parse.quote_plus))} for name, to in rows])
 answer("list_default_address", [{"domain": domain, "defaultaddress": f"info@{domain}"}])
-for call in ("list_domain_forwarders", "list_auto_responders", "list_lists"):
+for call in ("list_domain_forwarders", "list_auto_responders"):
     answer(call, [])
+answer("list_lists", None, ["The stand-in does not show its mailing lists."])
 PY
   printf '%s %s\n' "$user" "$domain" > "$dir/accounts"
   cat > "$dir/pops.json" <<JSON
@@ -206,9 +211,11 @@ STUB
 # STAND-IN for cPanel's uapi in the mailbox proof: not cPanel. It prints
 # the JSON shapes cPanel's public API documentation gives: no database, the
 # mailboxes in /etc/standin/pops.json, and the forwarders and the default
-# address of the account's domain. It notes what it was asked for.
+# address of the account's domain, each for that account alone. It notes what
+# it was asked for.
 read -r u d < /etc/standin/accounts
 echo "$2 ${*:3}" >> /var/log/uapi-proof.log
+[ "$1 $2" = "--output=json --user=$u" ] || { echo "stand-in uapi: not asked for its account" >&2; exit 1; }
 case "$3 $4" in
 "Mysql list_databases" | "Mysql list_users") printf '{"apiversion":3,"func":"%s","module":"Mysql","result":{"data":[],"errors":null,"messages":null,"metadata":{"transformed":1},"status":1,"warnings":null}}\n' "$4" ;;
 "Email list_pops_with_disk") cat /etc/standin/pops.json ;;
@@ -651,6 +658,17 @@ print("yes" if found else "no")
 box.logout()
 PY
 }
+# left_for ADDRESS [SECONDS]: the mail server took a message for this address of
+# another server into its queue of outgoing mail, by its own log. No server
+# answers for the address: names under .test do not exist.
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+left_for() {
+  local last=$((SECONDS + ${2:-20}))
+  while ! journalctl -b -u stalwart --no-pager -o cat "MESSAGE=Queued message for delivery" "TO=[$1]" 2>/dev/null | grep Queued >/dev/null; do
+    [ "$SECONDS" -lt "$last" ] || return 1
+    sleep 1
+  done
+}
 # cut_loose CONNECTION: the way to the old server is gone, on both ends.
 cut_loose() {
   check "the old server's root has none of Sifruno's keys" in_ctr "test \"\$(grep -c sifruno-migration /root/.ssh/authorized_keys)\" = 0"
@@ -1067,7 +1085,8 @@ PY
   forwarded)
     domain="$(kept domain)"
     step "Mail to the forwarders and the default address that came along"
-    for name in team all sales robot nobody-has-this; do
+    refused "no message has left for the second domain, which is not here" left_for "old@second-$domain" 0
+    for name in team all sales robot gone partner nobody-has-this; do
       check "a message from outside to $name@$domain is taken in" client deliver someone@outside.example.org "$name@$domain" --subject "proof for $name"
     done
     for name in team all; do
@@ -1076,6 +1095,8 @@ PY
     check "an address that does not exist reaches info, the old server's default address" test "$(got info "proof for nobody-has-this")" = yes
     check "and info alone" test "$(got sales "proof for nobody-has-this" 5)" = no
     check "so does the one that ran a program there, as the page said" test "$(got info "proof for robot")" = yes
+    check "and gone, which the old server refuses, as the page said" test "$(got info "proof for gone")" = yes
+    check "partner passes its mail on, out of this server" left_for "old@second-$domain"
     check "sales, a mailbox that passed its mail on there, keeps it to itself here" test "$(got sales "proof for sales") $(got info "proof for sales" 5)" = "yes no"
     asked="$(in_ctr "cut -d ' ' -f 2,3 /var/log/uapi-proof.log" | sort -u | paste -sd , -)"
     echo "  the old server's uapi was asked for: $asked"

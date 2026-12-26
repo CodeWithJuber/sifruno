@@ -155,8 +155,9 @@ try {
   const forwards = async () => Object.fromEntries(await by("old-forward").evaluateAll((rows) => rows.map((r) => [r.dataset.name, r.dataset.status + (r.dataset.state === "selected" ? ", ticked" : "")])));
   const forwardsAre = async (wanted) => { const now = await forwards(); return Object.keys(now).length === Object.keys(wanted).length && Object.entries(wanted).every(([name, status]) => now[name] === status); };
   const forward = async (name) => (await page.locator(`[data-testid="old-forward"][data-name="${name}"]`).innerText()).replace(/\s+/g, " ");
-  check("its forwarders and its default address wait for the mailboxes they lead to", await forwardsAre({ all: "needs", robot: "stays", sales: "mailbox", team: "needs", "": "needs" }) && (await forward("team")).includes(`Bring the mailboxes info@${domain} and sales@${domain} first.`), JSON.stringify(await forwards()));
+  check("its forwarders and its default address wait for the mailboxes they lead to", await forwardsAre({ all: "needs", gone: "stays", partner: "free, ticked", robot: "stays", sales: "mailbox", team: "needs", "": "needs" }) && (await forward("team")).includes(`Bring the mailboxes info@${domain} and sales@${domain} first.`), JSON.stringify(await forwards()));
   check("the one that runs a program is named as that, and stays", (await forward("robot")).includes("a program on the old server"), await forward("robot"));
+  check("the page says which list the old server did not show, and where it is there", (await words("old-forwards-unread")).includes("did not show its mailing lists") && (await words("old-forwards-unread")).includes("cPanel"), await words("old-forwards-unread").catch(() => "nothing"));
   check("neither the page nor the panel's answer has the program's command", looks.length > 0 && !/tickets\.php|--token/.test(looks.join("\n") + await page.content()));
   await shoot("choose");
   await row("former").getByTestId("mail-move-password").click();
@@ -176,7 +177,8 @@ try {
   await by("mailbox").nth(2).waitFor({ timeout: 60_000 }).catch(() => {});
   check("the page's list has the three", (await by("mailbox").count()) === 3);
   check("the page no longer says to make a mailbox next", (await by("email-notice").count()) === 0);
-  check("the forwarders can be made now, and are ticked", await until("the forwarders' ticks", 60, () => forwardsAre({ all: "free, ticked", robot: "stays", sales: "mailbox", team: "free, ticked", "": "free, ticked" })), JSON.stringify(await forwards()));
+  check("the forwarders can be made now, and are ticked", await until("the forwarders' ticks", 60, () => forwardsAre({ all: "free, ticked", gone: "stays", partner: "free, ticked", robot: "stays", sales: "mailbox", team: "free, ticked", "": "free, ticked" })), JSON.stringify(await forwards()));
+  check("with the default address ticked, its row and gone's say that this mailbox then gets what the old server refuses", (await forward("")).includes(`Mail to gone@${domain}, which the old server refuses, then goes there as well.`) && (await forward("gone")).includes(`Here it goes to info@${domain} with the tick at`), `${await forward("")} | ${await forward("gone")}`);
   await shoot("made");
 
   console.log("## Who can sign in, and where nothing may be");
@@ -303,8 +305,9 @@ try {
   await by("old-forwards-rows").waitFor({ timeout: 180_000 });
   const refused = await words("mail-refused").catch(() => "");
   check("and before that, that this server will refuse mail to addresses it does not have", refused.includes("this server refuses mail to every address that it does not have") && !refused.includes("may have"), refused);
-  const missing = `3 forwarders of the old server are not here: all@${domain}, robot@${domain} and team@${domain}. Mail to them will be refused once new mail arrives here. Mail to addresses that do not exist goes to info@${domain} on the old server, and will be refused here.`;
-  check("it names the old server's forwarders that are not here, and its default address", (await words("mail-forwarders-missing").catch(() => "")) === missing, await words("mail-forwarders-missing").catch(() => "nothing"));
+  const unknown = "The old server did not show its mailing lists, so nobody can tell from here what else changes. Look in cPanel there, under Email, Mailing Lists.";
+  const missing = `4 forwarders of the old server are not here: all@${domain}, partner@${domain}, robot@${domain} and team@${domain}. Mail to them will be refused once new mail arrives here. Then mail to sales@${domain} is no longer passed on as on the old server. Mail to addresses that do not exist goes to info@${domain} on the old server, and will be refused here. ${unknown}`;
+  check("it names the old server's forwarders that are not here, the mailbox whose forwarding stops, the default address, and the list that nobody saw", (await words("mail-forwarders-missing").catch(() => "")) === missing, await words("mail-forwarders-missing").catch(() => "nothing"));
   await shoot("mail-elsewhere");
   // Finishing now would leave mail behind, and the dialog says so.
   const finishDialog = async () => {
@@ -323,12 +326,14 @@ try {
   console.log("## The old server's forwarders and default address are made here");
   await by("old-forwards-make").click();
   await by("old-forwards-said").waitFor({ timeout: 300_000 });
-  check("the page says what was made", (await words("old-forwards-said")) === `Made 2 forwarders. Mail to addresses of ${domain} that do not exist now goes to info@${domain}.`, await words("old-forwards-said"));
-  check("the rows say that they are here, and there is no more to make", await forwardsAre({ all: "here", robot: "stays", sales: "mailbox", team: "here", "": "here" }) && !await there("old-forwards-make"), JSON.stringify(await forwards()));
+  check("the page says what was made", (await words("old-forwards-said")) === `Made 3 forwarders. Mail to addresses of ${domain} that do not exist now goes to info@${domain}.`, await words("old-forwards-said"));
+  check("the rows say that they are here, and there is no more to make", await forwardsAre({ all: "here", gone: "stays", partner: "here", robot: "stays", sales: "mailbox", team: "here", "": "here" }) && !await there("old-forwards-make"), JSON.stringify(await forwards()));
   const email = await wanted("reading the website's email", await call("GET", `/api/v1/websites/sites/${id}/email`));
-  check("each leads to the mailboxes that its mail came to in the end, all by way of team", JSON.stringify(email.forwarders.map((f) => [f.name, [...f.to].sort()]).sort()) === JSON.stringify(["all", "team"].map((name) => [name, [`info@${domain}`, `sales@${domain}`]])) && email.catch_all === `info@${domain}`, JSON.stringify([email.forwarders, email.catch_all]));
-  check("the page's own list has them too", (await by("forwarder").count()) === 2 && (await words("catch-all-now")).includes(`info@${domain}`), await words("catch-all-now"));
-  check("what is missing now is the one that runs a program, whose mail the catch-all will get", (await words("mail-forwarders-missing")) === `1 forwarder of the old server is not here: robot@${domain}. Mail to it will go to the catch-all info@${domain} once new mail arrives here.`, await words("mail-forwarders-missing"));
+  const both = [`info@${domain}`, `sales@${domain}`];
+  check("each leads to where its mail came to in the end, all by way of team, and partner out of this server", JSON.stringify(email.forwarders.map((f) => [f.name, [...f.to].sort()]).sort()) === JSON.stringify([["all", both], ["partner", [`old@second-${domain}`]], ["team", both]]) && email.catch_all === `info@${domain}`, JSON.stringify([email.forwarders, email.catch_all]));
+  check("the page's own list has them too", (await by("forwarder").count()) === 3 && (await words("catch-all-now")).includes(`info@${domain}`), await words("catch-all-now"));
+  const stops = `mail to sales@${domain} is no longer passed on as on the old server, and mail to gone@${domain}, which the old server refuses, goes to the catch-all info@${domain}.`;
+  check("what is missing now is the one that runs a program, whose mail the catch-all will get, as it does what the old server refuses", (await words("mail-forwarders-missing")) === `1 forwarder of the old server is not here: robot@${domain}. Mail to it will go to the catch-all info@${domain} once new mail arrives here. Then ${stops} ${unknown}`, await words("mail-forwarders-missing"));
   await shoot("forwarders");
 
   await by("mail-to-records").click();
@@ -347,7 +352,7 @@ try {
   console.log("## Finish");
   const ends = await finishDialog();
   check("the dialog says before what ends", ends.includes("mail that is still on the old server can no longer be copied") && ends.includes("The mailboxes here, their mail and their passwords stay as they are") && ends.includes(aDay), ends);
-  check("and what became of the forwarder that is not here", ends.includes(`robot@${domain}. Mail to it goes to the catch-all info@${domain}.`), ends);
+  check("and what became of the forwarder that is not here, and of the rest", ends.includes(`robot@${domain}. Mail to it goes to the catch-all info@${domain}. Here, ${stops}`), ends);
   const last = (await kept()).mailboxes, box = (name) => page.locator(`[data-testid="mail-finish-box"][data-name="${name}"]`);
   for (const { name, copy } of last) {
     const text = (await box(name).innerText()).replace(/\s+/g, " ");

@@ -80,7 +80,9 @@ func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 			writeError(w, ErrInvalid)
 			return
 		}
-		result, err := s.openMailFile(ctx, id, in.Input, file, in.Actor)
+		// ctx has the 45 seconds of other requests. Whether somebody still waits
+		// for the answer to this one, only the request's own says.
+		result, err := s.openMailFile(r.Context(), id, in.Input, file, in.Actor)
 		if err != nil {
 			// Whoever still sends hears the answer only once all is read.
 			_, _ = io.Copy(io.Discard, file)

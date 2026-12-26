@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -21,6 +22,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -657,6 +659,111 @@ func TestMailFileUploadCutOff(t *testing.T) {
 	if _, err := disk.SaveMailFile(ctx, strings.Repeat("d", 32), "fixture.test", int64(len(b)), bytes.NewReader(b)); err != errMailFileCut {
 		t.Error(err)
 	}
+}
+
+// whenRead calls then once its last byte was handed out.
+type whenRead struct {
+	r    *bytes.Reader
+	then func()
+}
+
+func (w *whenRead) Read(p []byte) (int, error) {
+	n, err := w.r.Read(p)
+	if w.r.Len() == 0 && w.then != nil {
+		w.then()
+		w.then = nil
+	}
+	return n, err
+}
+
+// The id of the migration is in the answer alone, so nobody can end one whose
+// answer nobody hears: with a stop once all of the file was sent, or a page
+// that was closed then, nothing of the file stays.
+func TestMailFileThatNobodyWaitsFor(t *testing.T) {
+	p, disk := filePeer(t)
+	b := p.backup(t)
+	nothing := func(what string) {
+		t.Helper()
+		items, err := p.s.migrationRecords()
+		left, _ := os.ReadDir(disk.mail)
+		if err != nil || len(items) != 0 || len(left) != 0 || len(p.s.uploading) != 0 {
+			t.Errorf("%s: %d records, folders %v, %v %v", what, len(items), left, p.s.uploading, err)
+		}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	if _, err := p.s.openMailFile(ctx, p.a.ID, MailFileInput{int64(len(b)), p.a.Revision}, &whenRead{bytes.NewReader(b), stop}, "test operator"); err != errMailFileCut {
+		t.Error(err)
+	}
+	nothing("the caller's context")
+
+	// The same through the server, which hears that the panel hung up.
+	ctx, stop = context.WithCancel(context.Background())
+	h, answered := handler(p.s), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(answered)
+		all := &countedBody{ReadCloser: r.Body}
+		r.Body = all
+		disk.e.space = func(string) (uint64, uint64, uint64, error) {
+			if all.n == r.ContentLength && ctx.Err() == nil {
+				stop()
+				select {
+				case <-r.Context().Done():
+				case <-time.After(10 * time.Second):
+					t.Error("the server does not hear that nobody waits")
+				}
+			}
+			return 500 << 30, 1 << 40, 4096, nil
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	head := fmt.Sprintf(`{"input":{"size":%d,"expected_revision":%d},"actor":"test operator"}`+"\n", len(b), p.a.Revision)
+	r, err := http.NewRequestWithContext(ctx, "POST", server.URL+"/v1/accounts/"+p.a.ID+"/mail-move/file", bytes.NewReader(append([]byte(head), b...)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Host = "unix"
+	r.Header.Set("Content-Type", "application/octet-stream")
+	if answer, err := server.Client().Do(r); err == nil {
+		answer.Body.Close()
+		t.Errorf("answered %d", answer.StatusCode)
+	}
+	<-answered
+	if ctx.Err() == nil {
+		t.Error("the panel did not hang up")
+	}
+	nothing("a panel that hung up")
+}
+
+// countedBody is a request's body that counts what was read of it.
+type countedBody struct {
+	io.ReadCloser
+	n int64
+}
+
+func (b *countedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.n += int64(n)
+	return n, err
+}
+
+// An upload has two hours, not the 45 seconds of the other requests.
+func TestMailFileUploadTakesItsTime(t *testing.T) {
+	p, _ := filePeer(t)
+	b, h, now := p.backup(t), handler(p.s), time.Now()
+	synctest.Test(t, func(t *testing.T) {
+		// The certificates of the mail server's stand-in are of today.
+		time.Sleep(time.Until(now))
+		head := fmt.Sprintf(`{"input":{"size":%d,"expected_revision":%d},"actor":"test operator"}`+"\n", len(b), p.a.Revision)
+		body := io.MultiReader(strings.NewReader(head), &whenRead{bytes.NewReader(b), func() { time.Sleep(30 * time.Minute) }})
+		r := httptest.NewRequest("POST", "http://unix/v1/accounts/"+p.a.ID+"/mail-move/file", body)
+		r.ContentLength = int64(len(head) + len(b))
+		r.Header.Set("Content-Type", "application/octet-stream")
+		w := httptest.NewRecorder()
+		if h.ServeHTTP(w, r); w.Code != 200 {
+			t.Errorf("%d %s", w.Code, w.Body)
+		}
+	})
 }
 
 // A state of the broker that was put back (sifruno-rollback) can name a file

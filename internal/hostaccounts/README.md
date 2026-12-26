@@ -2305,6 +2305,10 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
   not: the sweep removes a folder that no record names, and a record whose folder
   is gone. Until then that migration has ended for every request (409
   `mail_move_ended`).
+- The migration's id is in the answer to `POST /file` and nowhere else. When the
+  caller has gone before the record is made, what was unpacked is removed and
+  there is no record. One that goes in the moment after leaves a migration that
+  nobody knows, for the sweep.
 - cPanel documents which folders a backup file has, and says that this can
   change at any time. What its documentation says and what is assumed stands in
   `cpmove/mail.go` and `cpsource/backupfile.go`.

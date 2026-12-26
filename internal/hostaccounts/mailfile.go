@@ -201,7 +201,13 @@ func (s *store) openMailFile(ctx context.Context, id string, in MailFileInput, b
 		MailFile: &MigrationMailFile{User: file.User, Domain: domain, Bytes: in.Size, Newest: newest(file.Boxes...), LeftOut: file.LeftOut}}
 	s.migrateMu.Lock()
 	defer s.migrateMu.Unlock()
-	if err := s.putMigration(m); err != nil {
+	// Its id is in the answer and nowhere else. When nobody waits for that any
+	// more (the upload was stopped, the page closed), nobody could end the
+	// migration, and the hashes would stay for a day.
+	if err = errMailFileCut; ctx.Err() == nil {
+		err = s.putMigration(m)
+	}
+	if err != nil {
 		_ = s.migrate.Forget(migration)
 		return Migration{}, err
 	}

@@ -235,7 +235,7 @@ function adminPage(host: HostFacts): EmailPage {
         id: "email-move",
         heading: "What a move leaves out",
         blocks: [
-          { kind: "list", lead: "A move copies the website, never its email:", items: [
+          { kind: "list", lead: "A move copies the website. Its email is not part of that:", items: [
             // internal/hostaccounts/migrate.go migrateExcludes: /mail/ and /etc/.
             "from a cPanel server, it copies the website's files, database and cron jobs; the account's mail folder and its email settings stay on the old server;",
             // internal/cpmove/read.go, the "mail" parts a backup file names.
@@ -243,9 +243,11 @@ function adminPage(host: HostFacts): EmailPage {
             // internal/hostaccounts/migrate_server.go: one database, the folder owner's cron jobs.
             "from another Linux server, it copies the website's files, one database (the one WordPress names, or one you type in) and its cron jobs; email, DNS and FTP accounts stay on the old server.",
           ], testId: "email-move-left" },
+          // email/MailMoveCard.tsx, on a hosted website's Email page.
+          { kind: "p", text: "Once this server hosts email, the Email page of a website that came from a cPanel server can move its email too: the mailboxes, their old mail and then the domain's new mail. That takes root SSH access to the old server.", testId: "email-move-bring" },
           // MoveWebsite.tsx, "Point the domain at this server".
           { kind: "p", text: "At Cutover, the move asks you to check the domain's MX record before you change its records.", testId: "email-move-cutover" },
-          { kind: "p", text: "Before you turn the old server off, make sure each customer's email has a home elsewhere: email kept on that server stops with it. If that server also runs the domain's DNS, move the DNS first, with its MX and TXT records.", testId: "email-move-old-server" },
+          { kind: "p", text: "Before you turn the old server off, make sure each customer's email has a home here or elsewhere: email kept on that server stops with it. If that server also runs the domain's DNS, move the DNS first, with its MX and TXT records.", testId: "email-move-old-server" },
           // lib/site-backups-api.ts exportLeaves.
           { kind: "p", text: "A website downloaded as a cPanel backup file holds no email accounts or mail either.", testId: "email-move-export" },
         ],

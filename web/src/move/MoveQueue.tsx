@@ -281,7 +281,7 @@ function QueueReport({ mq }: { mq: Queue }) {
     </Alert>
     <section className="flex flex-col gap-2" aria-labelledby="move-queue-report-not-carried" data-testid="move-queue-report-not-carried">
       <h3 id="move-queue-report-not-carried" className="text-base">Not carried</h3>
-      <p className="text-sm text-foreground">Email and DNS stay on the old server for every website. If this server hosts email, a website's Email page can make its mailboxes here, once email is on for the website. That takes root SSH access to the old server.</p>
+      <p className="text-sm text-foreground">Email and DNS stay on the old server for now, for every website. If this server hosts email, a website's Email page brings its mailboxes, their old mail and then its new mail, once email is on for the website. That takes root SSH access to the old server.</p>
       {notes.length === 0 && <p className="text-sm">The moves noted nothing else.</p>}
       {notes.map((n) => <div key={n.user} className="flex min-w-0 flex-col gap-1" data-user={n.user}>
         <h4 className="text-sm font-medium break-all"><bdi translate="no">{n.domain}</bdi> <span className="font-normal text-muted-foreground tabular-nums">({n.notes.length})</span></h4>

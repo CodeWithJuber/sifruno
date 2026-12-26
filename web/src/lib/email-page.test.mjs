@@ -163,6 +163,7 @@ test("what each kind of move leaves out, and what a cPanel zone does with MX", (
   assert.ok(excludes.includes('"/mail/"') && excludes.includes('"/etc/"'), "a cPanel server's mail folder and settings stay");
   const cpmove = repo("internal/cpmove/read.go");
   for (const line of ["Email accounts and their mail stay with the old host", "Email forwarders and autoresponders are not carried.", "Mailing lists are not carried."]) assert.ok(cpmove.includes(line), line);
+  assert.match(text(email.emailPage("admin", empty)), /the Email page of a website that came from a cPanel server can move its email too/);
   assert.match(cpmove, /rd\.meta\["cron\/"\+rd\.user\]/, "a backup file's cron jobs are read");
   assert.ok(repo("internal/hostaccounts/migrate_server.go").includes("Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs."));
   assert.match(read("./site-backups-api.ts"), /"Email accounts and mail: this file holds none/);

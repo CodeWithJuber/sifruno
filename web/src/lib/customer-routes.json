@@ -179,6 +179,7 @@
   "POST /api/v1/websites/sites/{account_id}/email/mailboxes/password": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/email/mailboxes/quota": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/email/move/copy": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/email/move/finish": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/email/move/look": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/email/move/mailboxes": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/email/move/stop": "adminOnly",

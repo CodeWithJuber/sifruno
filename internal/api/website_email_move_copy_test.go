@@ -95,6 +95,8 @@ type copyFixture struct {
 	folder string
 	cookie *http.Cookie
 	csrf   string
+	// options are the handler's, with another fake for the account service.
+	options func(hostaccounts.Service) Options
 }
 
 func mailCopyFixture(t *testing.T, activity *activitylog.Store) copyFixture {
@@ -113,9 +115,12 @@ func mailCopyFixture(t *testing.T, activity *activitylog.Store) copyFixture {
 	done := make(chan struct{})
 	go func() { defer close(done); copies.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
-	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, Activity: activity, MailCopies: copies, Migrations: b, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	options := func(accounts hostaccounts.Service) Options {
+		return Options{Operator: f.manager, Accounts: accounts, Wizard: runner, Activity: activity, MailCopies: copies, Migrations: b, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	}
+	f.handler = New(options(b))
 	cookie, csrf := websiteSignIn(t, f)
-	return copyFixture{f, t, b, site, copies, folder, cookie, csrf}
+	return copyFixture{f, t, b, site, copies, folder, cookie, csrf, options}
 }
 
 func (f copyFixture) post(action, body string) *httptest.ResponseRecorder {
@@ -295,7 +300,7 @@ func TestWebsiteMailCopyRefusals(t *testing.T) {
 	f.b.moveErr = hostaccounts.ErrEmailNotHosted
 	copying("Email is not on for this website.", "", 409, "turn email on")
 	for _, name := range []string{"desk", "gone"} {
-		f.refused(f.post("move/copy", f.body(`["info","`+name+`"]`)), 409, "", "One of these mailboxes was deleted here meanwhile, or is not finished. Nothing was started.", "press Copy the mail again")
+		f.refused(f.post("move/copy", f.body(`["info","`+name+`"]`)), 409, "", "One of these mailboxes was deleted here meanwhile, is not finished being made, or its move is finished. Nothing was started.", "press Copy the mail again")
 		f.nothingLeft()
 	}
 	blocked := filepath.Join(f.folder, f.site.AccountID+".json")

@@ -36,7 +36,7 @@ type WebsiteMailCopy struct {
 type WebsiteMailCopyBody struct {
 	ExpectedRevision uint64   `json:"expected_revision"`
 	Migration        string   `json:"migration"`
-	Mailboxes        []string `json:"mailboxes" doc:"1 to 100 names of mailboxes that were brought and are ready."`
+	Mailboxes        []string `json:"mailboxes" doc:"1 to 100 names of mailboxes that were brought and are ready, and whose move is not finished."`
 }
 
 // emailCopyService is the broker client's side of the report
@@ -99,11 +99,11 @@ func registerWebsiteMailCopy(a huma.API, o Options,
 			}
 			ready := map[string]bool{}
 			for _, box := range m.Mailboxes {
-				ready[box.Name] = box.State == hostaccounts.MovedReady
+				ready[box.Name] = box.State == hostaccounts.MovedReady && box.Finish == ""
 			}
 			for _, name := range b.Mailboxes {
 				if !ready[name] {
-					return nil, emailMoveProblem(http.StatusConflict, "", "One of these mailboxes was deleted here meanwhile, or is not finished. Nothing was started.", "Look at the list as it is now, then press Copy the mail again.", nil)
+					return nil, emailMoveProblem(http.StatusConflict, "", "One of these mailboxes was deleted here meanwhile, is not finished being made, or its move is finished. Nothing was started.", "Look at the list as it is now, then press Copy the mail again.", nil)
 				}
 			}
 			if err := openConnection(ctx, o.Migrations, b.Migration); err != nil {

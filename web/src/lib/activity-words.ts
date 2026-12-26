@@ -103,6 +103,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "bring-website-mailboxes": "Made mailboxes from a website's old server here",
   "copy-website-mail": "Started copying a website's old mail from its old server",
   "stop-website-mail-copy": "Stopped copying a website's old mail",
+  "finish-website-mail-move": "Finished the move of a website's mailboxes from its old server",
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",

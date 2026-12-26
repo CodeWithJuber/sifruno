@@ -273,7 +273,7 @@ const (
 
 var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/mailboxes|move/copy|move/stop)$`)
+var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/mailboxes|move/copy|move/stop|move/finish)$`)
 
 // allowedEmailMutation is one of the email POSTs.
 func allowedEmailMutation(r *http.Request) bool {
@@ -325,6 +325,8 @@ func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 	case "move/copy":
 		// The names of 100 mailboxes.
 		fields, limit = append(fields, text("migration"), wizardField{name: "mailboxes", texts: true}), 16<<10
+	case "move/finish":
+		fields, limit = append(fields, wizardField{name: "names", texts: true}), 16<<10
 	case "move/stop":
 		// Stop waits for no page to be read again.
 		fields = nil

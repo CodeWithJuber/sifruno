@@ -168,6 +168,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/email/move/stop":                 adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/email/move/report/{name}":         adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/email/move/arrival":               adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/move/finish":               adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases/users":                 ownWebsite,

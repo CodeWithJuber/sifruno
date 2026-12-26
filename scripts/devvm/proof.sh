@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -218,6 +218,14 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 WordPress site whose service login signs in, suspends it
                 (403), unsuspends and terminates it; no token or password is
                 in its log.
+  fossbilling-module
+                The FOSSBilling server manager (integrations/fossbilling) with
+                the VM's lsphp CLI against the real panel and broker: it makes
+                a WordPress site for an order, refuses to delete it for any
+                other order, suspends it (403), unsuspends, grows its disk,
+                gives a client a sign-in setup link only with the sign-in
+                token, accepts a delete made in the panel, makes the site
+                again and cancels it; no token is in its log or records.
   panel-shell   Phase 1 panel shell and admin sign-in: the panel runs in the VM
                 with throwaway state and a browser on this host drives it
                 (first-run admin setup with 2FA, sign-in, code replay and rate
@@ -1187,6 +1195,29 @@ print(*[x.getsockname()[1] for x in s])')
     domain="whmcs$(date +%s | tail -c 6).proof.test"
     status=0
     "$HERE/vm.sh" ssh "/opt/sifruno-proof/whmcs-module.guest.sh $guest $domain" | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  fossbilling-module)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/fossbilling-$stamp"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    tar -czf "$stage/fossbilling.tgz" -C "$REPO/integrations/fossbilling" library tests/stubs.php -C "$HERE/proofs" fossbilling-module.drive.php
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    "$HERE/vm.sh" put "$stage/hostbroker" /opt/sifruno-proof/hostbroker
+    for file in sifruno fossbilling.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/fossbilling-module.guest.sh" /opt/sifruno-proof/fossbilling-module.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/fossbilling-module.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/fossbilling-module-$stamp.txt"
+    domain="billing$(date +%s | tail -c 6).proof.test"
+    status=0
+    "$HERE/vm.sh" ssh "/opt/sifruno-proof/fossbilling-module.guest.sh $guest $domain" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

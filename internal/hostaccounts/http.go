@@ -981,6 +981,36 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			}
 			result, err := s.restoreAccount(ctx, id, in.Input, in.Actor)
 			answerBackup(w, result, err)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/backup-files"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/backup-files")
+			var in struct {
+				Input BackupFilesInput `json:"input"`
+				Actor string           `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"snapshot", "path"}) != nil || !validText(in.Actor, 120) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupListTimeout) {
+				return
+			}
+			list, err := s.listBackupFiles(ctx, id, in.Input)
+			answerBackup(w, list, err)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/restore-file"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/restore-file")
+			var in struct {
+				Input RestoreFileInput `json:"input"`
+				Actor string           `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "snapshot", "path", "copy_as", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTimeout) {
+				return
+			}
+			result, err := s.restoreBackupFile(ctx, id, in.Input, in.Actor)
+			answerBackup(w, result, err)
 		case r.Method == "GET" && r.URL.Path == "/v1/backup/old-websites":
 			if r.ContentLength != 0 {
 				writeError(w, ErrInvalid)

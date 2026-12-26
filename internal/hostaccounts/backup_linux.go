@@ -746,8 +746,9 @@ func modeFixArgs(change string) []string {
 // added here is listed, by its path relative to the staged home, in a
 // manifest per change (modeFixes): root 0600 files in the staging folder,
 // NUL-separated, which stagedModes reads back after the copy. The staged
-// home itself and public_html are not listed: the broker sets their mode.
-func (e *resticEngine) groupStaged(stage *os.File, dir string, gid int) error {
+// home itself and own are not listed: the broker sets their mode. own is
+// "public_html" for a whole home, and nothing for one file or folder of it.
+func (e *resticEngine) groupStaged(stage *os.File, dir string, gid int, own string) error {
 	if gid <= 0 {
 		return ErrUnavailable
 	}
@@ -782,7 +783,7 @@ func (e *resticEngine) groupStaged(stage *os.File, dir string, gid int) error {
 		if err != nil || strings.ContainsRune(rel, 0) {
 			return ErrUnavailable
 		}
-		if missing := add &^ perm; missing != 0 && rel != "." && rel != "public_html" {
+		if missing := add &^ perm; missing != 0 && rel != "." && rel != own {
 			change := map[os.FileMode]string{0040: "g-r", 0050: "g-rx", 0010: "g-x"}[missing]
 			lists[change].WriteString(rel)
 			lists[change].WriteByte(0)
@@ -809,12 +810,12 @@ func (e *resticEngine) groupStaged(stage *os.File, dir string, gid int) error {
 
 // stagedModes takes back, after the copy into the home, the group bits
 // groupStaged added, so restored and moved files keep their own modes.
-// xargs and chmod run as the site user in its home, with the manifest
-// (root 0600, opened here) on standard input and the paths relative to the
-// home. chmod follows a link it is given: if the tenant swapped a listed
+// xargs and chmod run as the site user in dir, the folder the copy went
+// into (the home, for a whole one), with the manifest (root 0600, opened
+// here) on standard input and the paths relative to it. chmod follows a link it is given: if the tenant swapped a listed
 // path for a link meanwhile, the change reaches only what the site user
 // may change itself, its own files, as its own chmod would.
-func (e *resticEngine) stagedModes(ctx context.Context, stage *os.File, r record) ([]byte, error) {
+func (e *resticEngine) stagedModes(ctx context.Context, stage *os.File, r record, dir string) ([]byte, error) {
 	for _, f := range modeFixes {
 		fd, err := unix.Openat(int(stage.Fd()), f.manifest, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if errors.Is(err, unix.ENOENT) {
@@ -824,7 +825,7 @@ func (e *resticEngine) stagedModes(ctx context.Context, stage *os.File, r record
 			return nil, ErrUnavailable
 		}
 		list := os.NewFile(uintptr(fd), f.manifest)
-		out, code, err := e.run(ctx, backupCommand{path: xargsPath, args: modeFixArgs(f.change), env: siteEnv(r), dir: r.Account.Home, stdin: list, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
+		out, code, err := e.run(ctx, backupCommand{path: xargsPath, args: modeFixArgs(f.change), env: siteEnv(r), dir: dir, stdin: list, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 		list.Close()
 		if err != nil || code != 0 {
 			return out, ErrUnavailable
@@ -937,7 +938,7 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 		// go to root and the site's group (groupStaged). The copy gives the
 		// home the staged folder's mode, so it gets the mode the broker
 		// requires of a home.
-		err = e.groupStaged(stage, stagePath+"/files", r.Account.GID)
+		err = e.groupStaged(stage, stagePath+"/files", r.Account.GID, "public_html")
 		if err == nil {
 			err = files.Chmod(0750)
 		}
@@ -955,7 +956,7 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 		if err != nil || code != 0 {
 			return "", backupFailed("copy", out)
 		}
-		if out, err := e.stagedModes(ctx, stage, r); err != nil {
+		if out, err := e.stagedModes(ctx, stage, r, r.Account.Home); err != nil {
 			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 		}
 	}

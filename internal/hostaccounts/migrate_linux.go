@@ -594,7 +594,7 @@ func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, ho
 	// does (groupStaged): nothing counts against the site's quota until its
 	// own copy. The copy gives the home and public_html the staged folders'
 	// modes: the ones the broker records for them.
-	err = m.e.groupStaged(stage, stagePath+"/files", r.Account.GID)
+	err = m.e.groupStaged(stage, stagePath+"/files", r.Account.GID, "public_html")
 	if err == nil {
 		err = files.Chmod(0750)
 	}
@@ -658,7 +658,7 @@ func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, ho
 		return MigrateFilesResult{}, migrationFailed("copy", out)
 	}
 	// The old server's modes come back: the group bits staging added go.
-	if out, err := m.e.stagedModes(ctx, stage, r); err != nil {
+	if out, err := m.e.stagedModes(ctx, stage, r, r.Account.Home); err != nil {
 		return MigrateFilesResult{}, &MigrationError{Step: "copy", Detail: "The files were copied, but some kept a group read bit the old server did not give them.", Output: installDetail(out)}
 	}
 	return result, nil

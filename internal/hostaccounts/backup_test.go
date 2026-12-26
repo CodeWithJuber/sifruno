@@ -297,6 +297,8 @@ type fakeBackup struct {
 	cleaned     []string
 	failCleanup bool
 	failRestore error
+	files       []RestoreFileInput // single files and folders restored
+	kind        string             // what RestoreFile finds in the snapshot; "" is a file
 	drill       DrillResult
 	drillErr    error
 	gate        chan struct{}
@@ -363,6 +365,26 @@ func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []st
 		<-f.gate
 	}
 	return ConfigNone, f.failRestore
+}
+func (f *fakeBackup) ListFiles(_ context.Context, _ BackupTarget, _ record, in BackupFilesInput) (BackupFiles, error) {
+	return BackupFiles{Path: in.Path, Entries: []BackupFile{{Name: "index.php", Type: "file", Size: 12}}}, nil
+}
+func (f *fakeBackup) RestoreFile(_ context.Context, _ BackupTarget, _ record, in RestoreFileInput, place func(string) error, _ backupLeftover) (RestoreFileResult, error) {
+	items, _ := f.store.leftovers()
+	f.mu.Lock()
+	f.seen = items
+	f.mu.Unlock()
+	kind := f.kind
+	if kind == "" {
+		kind = "file"
+	}
+	if err := place(kind); err != nil {
+		return RestoreFileResult{}, err
+	}
+	f.mu.Lock()
+	f.files = append(f.files, in)
+	f.mu.Unlock()
+	return RestoreFileResult{Snapshot: in.Snapshot, Path: in.Path, CopyAs: in.CopyAs, Type: kind, Files: 1, Bytes: 12}, f.failRestore
 }
 func (f *fakeBackup) Drill(_ context.Context, _ BackupTarget, r record, _ backupLeftover, now time.Time) (DrillResult, error) {
 	if f.drillErr != nil {

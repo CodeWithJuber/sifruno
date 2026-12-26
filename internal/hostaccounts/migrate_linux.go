@@ -42,6 +42,10 @@ type migrator struct {
 	// a test that is not root can run the engine on scratch folders.
 	prepareDir func() error
 	tools      func() error
+	// mail is mailFileRoot, root 0700: one folder for each backup file whose
+	// mail was unpacked (mailfile_linux.go). prepareMail makes it.
+	mail        string
+	prepareMail func() error
 	// webUID is the web server's user (OpenLiteSpeed's), 0 while the web
 	// operation is off.
 	webUID int
@@ -51,8 +55,14 @@ type migrator struct {
 }
 
 func newMigrator(stateDir string, e *resticEngine, webUID int) *migrator {
-	m := &migrator{e: e, dir: stateDir + "/migrate", tools: checkMigrateTools, webUID: webUID, groupOf: stagedGroup}
+	m := &migrator{e: e, dir: stateDir + "/migrate", tools: checkMigrateTools, webUID: webUID, groupOf: stagedGroup, mail: mailFileRoot}
 	m.prepareDir = func() error { return ensureOwnDir(filepath.Dir(m.dir), filepath.Base(m.dir), 0700) }
+	m.prepareMail = func() error {
+		if authority(filepath.Dir(m.mail)) != nil {
+			return ErrUnavailable
+		}
+		return ensureOwnDir(filepath.Dir(m.mail), filepath.Base(m.mail), 0700)
+	}
 	return m
 }
 
@@ -82,11 +92,14 @@ func (m *migrator) env() []string {
 	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + m.dir}
 }
 
-func (m *migrator) folder(id string) (*os.File, error) {
-	if !idPattern.MatchString(id) || m.prepareDir() != nil {
+func (m *migrator) folder(id string) (*os.File, error) { return m.folderIn(m.dir, m.prepareDir, id) }
+
+// folderIn opens the migration's folder in root, which prepare makes.
+func (m *migrator) folderIn(root string, prepare func() error, id string) (*os.File, error) {
+	if !idPattern.MatchString(id) || prepare() != nil {
 		return nil, ErrUnavailable
 	}
-	parent, err := openRootDir(m.dir)
+	parent, err := openRootDir(root)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -1152,24 +1165,23 @@ func (m *migrator) Forget(id string) error {
 	if !idPattern.MatchString(id) {
 		return ErrInvalid
 	}
-	if err := os.RemoveAll(filepath.Join(m.dir, id)); err != nil {
+	if errors.Join(os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.mail, id))) != nil {
 		return ErrUnavailable
 	}
 	return nil
 }
 
 func (m *migrator) Folders() ([]string, error) {
-	entries, err := os.ReadDir(m.dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, ErrUnavailable
-	}
 	var out []string
-	for _, e := range entries {
-		if idPattern.MatchString(e.Name()) {
-			out = append(out, e.Name())
+	for _, root := range []string{m.dir, m.mail} {
+		entries, err := os.ReadDir(root)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, ErrUnavailable
+		}
+		for _, e := range entries {
+			if idPattern.MatchString(e.Name()) {
+				out = append(out, e.Name())
+			}
 		}
 	}
 	return out, nil

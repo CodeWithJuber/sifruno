@@ -191,7 +191,7 @@ func TestMailFile(t *testing.T) {
 	if said := p.disconnect(t); said != mailFileEnded {
 		t.Error(said)
 	}
-	if _, err := os.Lstat(filepath.Join(disk.dir, first)); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(disk.mail, first)); !errors.Is(err, fs.ErrNotExist) {
 		t.Error("the mail stays on the disk: ", err)
 	}
 	if _, err := p.copy(); !errors.Is(err, ErrMailMoveEnded) {
@@ -411,7 +411,7 @@ func TestMailFileHardLinks(t *testing.T) {
 	if l := p.look(t); l.File.LeftOut != 6 {
 		t.Errorf("%d left out", l.File.LeftOut)
 	}
-	box := filepath.Join(disk.dir, p.migration, "mail/info")
+	box := filepath.Join(disk.mail, p.migration, "mail/info")
 	first, err := os.Lstat(filepath.Join(box, "cur/1700000001.M1P1.old:2,S"))
 	if err != nil {
 		t.Fatal(err)
@@ -459,9 +459,9 @@ func TestMailFileMoreNamesThanAFileHas(t *testing.T) {
 	if box := file.box("info"); err != nil || box.Messages != links+1 || box.Bytes != (links+1)*int64(len(text)) || file.LeftOut != 0 {
 		t.Fatalf("%+v %v", file, err)
 	}
-	folder := filepath.Join(m.dir, id, "mail/info/.Copies/cur")
+	folder := filepath.Join(m.mail, id, "mail/info/.Copies/cur")
 	names, err := os.ReadDir(folder)
-	first, firstErr := os.Lstat(filepath.Join(m.dir, id, "mail/info/cur/1:2,S"))
+	first, firstErr := os.Lstat(filepath.Join(m.mail, id, "mail/info/cur/1:2,S"))
 	if err := errors.Join(err, firstErr); err != nil || len(names) != links {
 		t.Fatal(len(names), err)
 	}
@@ -506,7 +506,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 	if l.File.LeftOut != 3 || l.AccountBytes != uint64(len(letter("the account's own"))) || !slices.Equal(l.Others, []OldMailDomain{{"shop2.test", 1}}) {
 		t.Errorf("%+v %+v", l, l.File)
 	}
-	folder := filepath.Join(disk.dir, p.migration)
+	folder := filepath.Join(disk.mail, p.migration)
 	var files []string
 	hashes := map[string]bool{}
 	search := func(root string) {
@@ -543,7 +543,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	search(filepath.Dir(disk.dir))
+	search(filepath.Dir(disk.mail)) // the broker's other folders too
 	search(p.root)
 	for path, has := range hashes {
 		if has != (path == folder+"/shadow") {
@@ -566,7 +566,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 	}
 	// What the copy program read of the hidden folder was a copy.
 	p.disconnect(t)
-	if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
 		t.Error("left behind: ", left)
 	}
 }
@@ -606,7 +606,7 @@ func TestMailFileRefused(t *testing.T) {
 		if !errors.As(err, &failed) || failed.Step != c.step || !strings.Contains(failed.Detail, c.says) {
 			t.Errorf("%s: %v %+v", name, err, failed)
 		}
-		if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+		if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
 			t.Fatal(name, " leaves ", left)
 		}
 	}
@@ -621,7 +621,7 @@ func TestMailFileRefused(t *testing.T) {
 	if !errors.As(err, &failed) || failed.Step != "space" || !strings.Contains(failed.Detail, "more than the 70.0 MiB that is free") {
 		t.Errorf("%v %+v", err, failed)
 	}
-	if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
 		t.Error("left behind: ", left)
 	}
 	if items, err := p.s.migrationRecords(); err != nil || len(items) != 0 || len(p.s.uploading) != 0 {
@@ -648,7 +648,7 @@ func TestMailFileUploadCutOff(t *testing.T) {
 		if err != errMailFileCut {
 			t.Errorf("%s: %v", name, err)
 		}
-		if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+		if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
 			t.Error(name, " leaves ", left)
 		}
 	}
@@ -656,6 +656,58 @@ func TestMailFileUploadCutOff(t *testing.T) {
 	cancel()
 	if _, err := disk.SaveMailFile(ctx, strings.Repeat("d", 32), "fixture.test", int64(len(b)), bytes.NewReader(b)); err != errMailFileCut {
 		t.Error(err)
+	}
+}
+
+// A state of the broker that was put back (sifruno-rollback) can name a file
+// whose mail is long gone. That connection has ended, and its record goes.
+func TestMailFileRecordWithoutItsFolder(t *testing.T) {
+	ctx := context.Background()
+	p, disk := filePeer(t)
+	server := p.connect(t)
+	p.connectFile(t, p.backup(t))
+	if err := os.Rename(disk.mail, disk.mail+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.routes().LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
+	if !errors.Is(err, ErrMailMoveEnded) {
+		t.Error("a look: ", err)
+	}
+	if _, err = p.bring(keep("sales")); !errors.Is(err, ErrMailMoveEnded) {
+		t.Error("mailboxes: ", err)
+	}
+	if _, err = p.copy(); !errors.Is(err, ErrMailMoveEnded) {
+		t.Error("a copy: ", err)
+	}
+	if err = p.s.sweepMigrations(ctx, time.Now().UTC()); err != nil {
+		t.Error(err)
+	}
+	if items, err := p.s.migrationRecords(); err != nil || len(items) != 1 || items[0].ID != server {
+		t.Error("after the sweep: ", len(items), err)
+	}
+}
+
+// An update and a rollback copy the broker's state whole, and three of those
+// copies stay (sifruno-rollback). The hashes and the mail lie in none.
+func TestMailFileIsInNoKeptCopy(t *testing.T) {
+	raw, err := os.ReadFile("../../scripts/install/sifruno-rollback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := regexp.MustCompile(`(?m)^readonly RB_STATE=\((.*)\)$`).FindSubmatch(raw)
+	if kept == nil {
+		t.Fatal("sifruno-rollback no longer says what it keeps as RB_STATE")
+	}
+	const state = "/var/lib/sifruno-broker"
+	paths := strings.Fields(string(kept[1]))
+	m := newMigrator(state, nil, 0)
+	if !slices.Contains(paths, state) || !strings.HasPrefix(m.dir, state+"/") {
+		t.Errorf("%q %s", paths, m.dir)
+	}
+	for _, path := range paths {
+		if m.mail == "" || strings.HasPrefix(m.mail+"/", path+"/") || strings.HasPrefix(path+"/", m.mail+"/") {
+			t.Errorf("%s is kept with %s", m.mail, path)
+		}
 	}
 }
 
@@ -732,20 +784,20 @@ func TestMailFileEndsAfterADay(t *testing.T) {
 	ctx := context.Background()
 	p, disk := filePeer(t)
 	p.connectFile(t, p.backup(t))
-	if err := os.Mkdir(filepath.Join(disk.dir, strings.Repeat("f", 32)), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(disk.mail, strings.Repeat("f", 32)), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.s.sweepMigrations(ctx, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	left, _ := os.ReadDir(disk.dir)
+	left, _ := os.ReadDir(disk.mail)
 	if len(left) != 1 || left[0].Name() != p.migration {
 		t.Error("before its end: ", left)
 	}
 	if err := p.s.sweepMigrations(ctx, time.Now().UTC().Add(migrationLifetime+time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if left, _ = os.ReadDir(disk.dir); len(left) != 0 {
+	if left, _ = os.ReadDir(disk.mail); len(left) != 0 {
 		t.Error("after it: ", left)
 	}
 	if stale, err := p.s.staleKeys(); err != nil || len(stale) != 0 {
@@ -799,7 +851,7 @@ func TestMailFileListsLikeRsync(t *testing.T) {
 	}
 	summary := func(messages int) {
 		raw, err := json.Marshal(mailFile{User: "fixtureacct", Boxes: []cpmove.MailBox{{Name: "info", Messages: messages}}})
-		if err := errors.Join(err, os.WriteFile(filepath.Join(m.dir, rec.ID, "mail.json"), raw, 0o600)); err != nil {
+		if err := errors.Join(err, os.WriteFile(filepath.Join(m.mail, rec.ID, "mail.json"), raw, 0o600)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -852,12 +904,12 @@ func unpackedFixture(t *testing.T) (*migrator, migrationRecord, string) {
 	t.Helper()
 	m, _, _ := testMigrator(t)
 	id := strings.Repeat("c", 32)
-	d, err := m.newFolder(id)
+	d, err := m.newFolder(m.mail, m.prepareMail, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
-	box := filepath.Join(m.dir, id, "mail/info")
+	box := filepath.Join(m.mail, id, "mail/info")
 	if err := os.MkdirAll(box, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -954,7 +1006,7 @@ func TestMailFileRoute(t *testing.T) {
 			t.Errorf("%s: %d %s", name, code, said)
 		}
 	}
-	if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
 		t.Error("left behind: ", left)
 	}
 	code, said := ask("POST", bytesOf, head(good), b)

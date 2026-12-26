@@ -271,8 +271,10 @@ func testMigrator(t *testing.T) (*migrator, *fakeSource, *[]chownCall) {
 	e, _, calls := testEngine(t)
 	f := &fakeSource{t: t, home: map[string]string{}, remote: map[string]string{}}
 	e.run = f.run
-	m := &migrator{e: e, dir: filepath.Dir(e.dir) + "/migrate", tools: func() error { return nil }, groupOf: f.stagedGroup}
+	m := &migrator{e: e, dir: filepath.Dir(e.dir) + "/migrate", tools: func() error { return nil }, groupOf: f.stagedGroup,
+		mail: filepath.Dir(e.dir) + "/mailfile"}
 	m.prepareDir = func() error { return os.MkdirAll(m.dir, 0700) }
+	m.prepareMail = func() error { return os.MkdirAll(m.mail, 0700) }
 	return m, f, calls
 }
 

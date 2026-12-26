@@ -44,7 +44,7 @@ func (m *migrator) SaveMailFile(ctx context.Context, id, domain string, size int
 	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
 		return mailFile{}, ErrUnavailable
 	}
-	d, err := m.newFolder(id)
+	d, err := m.newFolder(m.mail, m.prepareMail, id)
 	if err != nil {
 		return mailFile{}, err
 	}
@@ -57,7 +57,7 @@ func (m *migrator) SaveMailFile(ctx context.Context, id, domain string, size int
 		return mailFile{}, ErrUnavailable
 	}
 	defer top.Close()
-	avail, total, _, err := m.e.space(m.dir)
+	avail, total, _, err := m.e.space(m.mail)
 	if err != nil {
 		return mailFile{}, ErrUnavailable
 	}
@@ -244,7 +244,7 @@ func (u *mailUnpacker) room(more uint64) error {
 		return nil
 	}
 	u.since = 0
-	avail, total, _, err := u.m.e.space(u.m.dir)
+	avail, total, _, err := u.m.e.space(u.m.mail)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -317,12 +317,13 @@ func putMessage(dir *os.File, name string, mode uint32, size int64, date time.Ti
 	return unix.UtimesNanoAt(int(dir.Fd()), name, []unix.Timespec{when, when}, unix.AT_SYMLINK_NOFOLLOW)
 }
 
-// newFolder makes the migration's folder, root's and 0700.
-func (m *migrator) newFolder(id string) (*os.File, error) {
-	if !idPattern.MatchString(id) || m.prepareDir() != nil {
+// newFolder makes the migration's folder in root, which prepare makes: root's
+// and 0700.
+func (m *migrator) newFolder(root string, prepare func() error, id string) (*os.File, error) {
+	if !idPattern.MatchString(id) || prepare() != nil {
 		return nil, ErrUnavailable
 	}
-	parent, err := openRootDir(m.dir)
+	parent, err := openRootDir(root)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -341,8 +342,15 @@ func (m *migrator) newFolder(id string) (*os.File, error) {
 	return d, nil
 }
 
-// ReadMailFile reads what SaveMailFile noted of the mail.
+// ReadMailFile reads what SaveMailFile noted of the mail. A migration whose
+// folder is gone has ended: it goes before the record of it does, and a state
+// that was put back can name one that is long gone (sweepMigrations).
 func (m *migrator) ReadMailFile(rec migrationRecord) (file mailFile, err error) {
+	if idPattern.MatchString(rec.ID) {
+		if _, err := os.Lstat(filepath.Join(m.mail, rec.ID)); errors.Is(err, fs.ErrNotExist) {
+			return mailFile{}, ErrMailMoveEnded
+		}
+	}
 	raw, err := m.mailPart(rec, mailFileSummary, maxMailFileSummary)
 	if err != nil || json.Unmarshal(raw, &file) != nil || file.User != rec.MailFile.User {
 		return mailFile{}, ErrUnavailable
@@ -366,7 +374,7 @@ func (m *migrator) mailPart(rec migrationRecord, name string, most int64) ([]byt
 	if rec.Via != ViaMailFile {
 		return nil, ErrInvalid
 	}
-	d, err := m.folder(rec.ID)
+	d, err := m.folderIn(m.mail, m.prepareMail, rec.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +418,7 @@ func (m *migrator) unpackedBox(rec migrationRecord, o oldMailbox) (*os.File, err
 	if !validMailboxName(o.name) || o.domain != rec.MailFile.Domain {
 		return nil, ErrInvalid
 	}
-	d, err := m.folder(rec.ID)
+	d, err := m.folderIn(m.mail, m.prepareMail, rec.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +447,7 @@ func (m *migrator) listUnpacked(ctx context.Context, rec migrationRecord, o oldM
 	defer box.Close()
 	file, err := m.ReadMailFile(rec)
 	if err != nil {
-		return err
+		return ErrUnavailable
 	}
 	capped := &cappedWriter{w: list, max: mailcopy.MaxListBytes}
 	w := bufio.NewWriterSize(capped, 64<<10)

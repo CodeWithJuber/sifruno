@@ -18,9 +18,10 @@ import (
 // those of mailmove.go, mailcopy.go and mailfinish.go.
 //
 // The file itself is not kept. While the panel sends it, the broker unpacks
-// what belongs to the website's own domain into the folder of a migration of a
-// kind of its own, and reads past the rest (cpmove.ReadMail says what is where
-// in the file, and which of that cPanel documents):
+// what belongs to the website's own domain into a folder below mailFileRoot,
+// for a migration of a kind of its own, and reads past the rest
+// (cpmove.ReadMail says what is where in the file, and which of that cPanel
+// documents):
 //
 //	mail/BOX/...    the messages, root's, 0600 in folders of 0700
 //	shadow          the hashes of the mailboxes' passwords
@@ -42,6 +43,13 @@ import (
 // cPanel backup file. No step of a website's move takes it, and the steps for
 // mailboxes take no website's backup file (ViaArchive).
 const ViaMailFile = "mail_file"
+
+// mailFileRoot holds the mail and the hashes that were unpacked, a folder for
+// each migration of this kind, root's and 0700. It is beside the broker's state
+// and not in it: an update and a rollback copy the state whole and keep three
+// copies (sifruno-rollback), and what a person was told is gone after 24 hours
+// is not to lie in those.
+const mailFileRoot = "/var/lib/sifruno-mailfile"
 
 // MailFileInput comes with the backup file of Size bytes.
 type MailFileInput struct {

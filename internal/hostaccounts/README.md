@@ -2284,8 +2284,8 @@ migration does, it serves the domain it was made for alone, and the backup file
 of a website's move (`archive`) is none for these.
 
 The file is not kept. While it arrives, what belongs to the website's own domain
-is unpacked into `<migrations>/<id>/`, root's, 0600 in folders of 0700, and
-the rest is read past:
+is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
+0700, and the rest is read past:
 
 | Here | Out of the file |
 | --- | --- |
@@ -2298,6 +2298,13 @@ the rest is read past:
   ask the person for the file at each request. It is there until the migration
   ends: with Finish or Disconnect, or by the sweep after 24 hours. It is in no
   record, log, error or answer (`TestMailFileOnTheDisk` searches them).
+- The folder is beside the broker's state and not in it. An update and a rollback
+  copy the state whole and keep three copies (`sifruno-rollback`, `RB_STATE`), in
+  which the hashes and the mail would lie for months
+  (`TestMailFileIsInNoKeptCopy`). When a state is put back, what was unpacked is
+  not: the sweep removes a folder that no record names, and a record whose folder
+  is gone. Until then that migration has ended for every request (409
+  `mail_move_ended`).
 - cPanel documents which folders a backup file has, and says that this can
   change at any time. What its documentation says and what is assumed stands in
   `cpmove/mail.go` and `cpsource/backupfile.go`.

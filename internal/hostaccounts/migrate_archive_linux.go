@@ -32,7 +32,7 @@ func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body 
 	if err := m.room(uint64(size) + 64<<20); err != nil {
 		return nil, err
 	}
-	d, err := m.newFolder(id)
+	d, err := m.newFolder(m.dir, m.prepareDir, id)
 	if err != nil {
 		return nil, err
 	}

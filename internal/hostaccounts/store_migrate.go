@@ -119,17 +119,19 @@ type migrateEngine interface {
 	// extracting anything. For a backup file's migration, Preflight, Files
 	// and Database take their part from the file instead of the old server.
 	SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error)
-	// SaveMailFile makes the migration's folder and unpacks the mail of
-	// domain into it, out of the size bytes of a backup file in body, while
-	// they arrive (mailfile.go). ReadMailFile and MailFilePart read what lies
-	// beside the mail, a part that the backup had not as nil.
+	// SaveMailFile makes the migration's folder in mailFileRoot and unpacks
+	// the mail of domain into it, out of the size bytes of a backup file in
+	// body, while they arrive (mailfile.go). ReadMailFile and MailFilePart
+	// read what lies beside the mail, a part that the backup had not as nil.
+	// ReadMailFile answers ErrMailMoveEnded when the folder is gone.
 	SaveMailFile(ctx context.Context, id, domain string, size int64, body io.Reader) (mailFile, error)
 	ReadMailFile(m migrationRecord) (mailFile, error)
 	MailFilePart(m migrationRecord, part string) ([]byte, error)
 	// ReadArchive reads the migration's backup file again, extracting
 	// nothing.
 	ReadArchive(ctx context.Context, m migrationRecord) (*cpmove.Archive, error)
-	// Forget removes the migration's folder: its private key goes.
+	// Forget removes the migration's folder: its private key goes, or what
+	// was unpacked of a backup file.
 	Forget(id string) error
 	// Folders names the migration folders on disk.
 	Folders() ([]string, error)
@@ -360,7 +362,8 @@ func (s *store) forgetMigration(id string) error {
 }
 
 // sweepMigrations ends every expired migration (expireMigration), and
-// removes every folder no record names (a broker stopped between the two).
+// removes every folder no record names (a broker stopped between the two),
+// and the record of a backup file's mail that is not there any more.
 // Callers hold migrateMu.
 func (s *store) sweepMigrations(ctx context.Context, now time.Time) error {
 	items, err := s.migrationRecords()
@@ -388,6 +391,13 @@ func (s *store) sweepMigrations(ctx context.Context, now time.Time) error {
 	folders, err := s.migrate.Folders()
 	if err != nil {
 		return err
+	}
+	for _, m := range items {
+		// The broker's state can be put back to a day when this one was open
+		// (sifruno-rollback), and what was unpacked is in no copy of it.
+		if m.Via == ViaMailFile && known[m.ID] && !slices.Contains(folders, m.ID) && s.dropMigration(m.ID) != nil {
+			failed = true
+		}
 	}
 	for _, id := range folders {
 		if !known[id] && s.migrate.Forget(id) != nil {

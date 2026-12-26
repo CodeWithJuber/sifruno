@@ -289,10 +289,12 @@ func TestWebsiteMailCopyRefusals(t *testing.T) {
 	copying("The connection to the old server has ended", "ended", 409, "Connect to the old server again. What was copied stays.")
 	f.b.connection.ExpiresAt = time.Now().Add(-time.Second)
 	copying("The connection to the old server has ended", "ended", 409, "Connect to the old server again.")
-	f.b.connection.Via = "whm"
-	copying("This is no confirmed SSH connection", "", 422, "Connect to the old server again.")
+	for _, via := range []string{hostaccounts.ViaServer, hostaccounts.ViaArchive} {
+		f.b.connection.Via = via
+		copying("This is no confirmed connection to a cPanel server", "", 422, "Connect to the old server again.")
+	}
 	f.b.connection.Pinned = ""
-	copying("This is no confirmed SSH connection", "", 422, "Connect to the old server again.")
+	copying("This is no confirmed connection to a cPanel server", "", 422, "Connect to the old server again.")
 	f.b.connectionErr = hostaccounts.ErrUnavailable
 	copying("The account service on this server did not answer. Nothing was started.", "", 503, "press Try again")
 	f.b.moveErr = hostaccounts.ErrUnavailable

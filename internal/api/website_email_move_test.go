@@ -26,6 +26,8 @@ type emailMoveBroker struct {
 	move    hostaccounts.MailMove
 	look    hostaccounts.MailMoveLook
 	moveErr error
+	// answers are WHM's in the last request for a look or for mailboxes.
+	answers *hostaccounts.CPanelAnswers
 }
 
 func (b *emailMoveBroker) moved(call string) error {
@@ -40,10 +42,12 @@ func (b *emailMoveBroker) MailMove(_ context.Context, id string) (hostaccounts.M
 }
 
 func (b *emailMoveBroker) LookMailMove(_ context.Context, id string, in hostaccounts.MailMoveLookInput, actor string) (hostaccounts.MailMoveLook, error) {
+	b.answers = in.CPanel
 	return b.look, b.moved(fmt.Sprintf("look %s rev=%d from=%s actor=%s", id, in.ExpectedRevision, in.Migration, actor))
 }
 
 func (b *emailMoveBroker) BringMailboxes(_ context.Context, id string, in hostaccounts.MailMoveInput, actor string) (hostaccounts.MailMove, error) {
+	b.answers = in.CPanel
 	call := fmt.Sprintf("bring %s rev=%d from=%s actor=%s", id, in.ExpectedRevision, in.Migration, actor)
 	for _, m := range in.Mailboxes {
 		call += fmt.Sprintf(" %s:%d:%s:%d", m.Name, m.SizeMB, m.Password, len(m.NewPassword))
@@ -204,7 +208,7 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		{"look", step("unreachable", ""), 422, "", "Sifruno could not reach the old server", "press Try again"},
 		{"mailboxes", step("no_answer", ""), 422, "", "The old server did not answer in time.", "not overloaded"},
 		{"look", step("key_refused", ""), 422, "", "The old server did not accept the migration key", "press Try again"},
-		{"look", step("cpanel_tool", ""), 422, "", "cPanel's own tools on the old server did not answer properly.", "cPanel support can help"},
+		{"look", step("cpanel_tool", ""), 422, "", "cPanel's own tools on the old server did not answer properly.", "press Disconnect and connect with the WHM login."},
 		{"look", step("mail_domain", "The old server has no account with the domain example.com."), 422, "", "The mailboxes could not be listed. The old server has no account with the domain example.com.", "Press Disconnect"},
 		{"look", step("mail_list", "cPanel does not list the mailboxes of the account shop. It is suspended."), 422, "", "The mailboxes could not be listed. cPanel does not list the mailboxes of the account shop. It is suspended.", "unsuspended"},
 	} {
@@ -222,9 +226,6 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		// says nothing about all of them.
 		if strings.Contains(strings.ToLower(p.Detail), "no mailbox was made") {
 			t.Errorf("%v speaks of more than its own request: %q", c.err, p.Detail)
-		}
-		if strings.Contains(p.Next, "WHM login") {
-			t.Errorf("%v: the card has no WHM login: %q", c.err, p.Next)
 		}
 		if other := seen[p.Detail]; other != "" {
 			t.Errorf("%v says the same as %s", c.err, other)

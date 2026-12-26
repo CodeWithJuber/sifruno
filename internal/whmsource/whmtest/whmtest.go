@@ -50,6 +50,9 @@ type Server struct {
 	// MailCalls are the functions of UAPI Email called, each with its own
 	// parameters.
 	MailCalls []string
+	// Added is another domain of the account, which its web server serves under
+	// a name below the main one's.
+	Added string
 	// Drops is the function of UAPI Email at which the connection is cut.
 	Drops string
 	// Seen are the Authorization headers received, to check what was sent.
@@ -183,6 +186,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(w, function, 1, "OK", map[string]any{"acct": acct})
 	case "domainuserdata":
+		if s.Added != "" && q.Get("domain") == s.Added {
+			answer(w, function, 1, "OK", map[string]any{"userdata": map[string]any{"user": User, "homedir": "/home/" + User, "documentroot": "/home/" + User + "/" + s.Added, "servername": "added." + Domain, "serveralias": s.Added + " www." + s.Added + " www.added." + Domain}})
+			return
+		}
 		if q.Get("domain") != Domain {
 			answer(w, function, 0, "No userdata for that domain", nil)
 			return

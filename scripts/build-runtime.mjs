@@ -5,6 +5,7 @@ import { chmod, copyFile, lstat, mkdir, readFile, readdir, realpath, rename, wri
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {commandsForTarget, commandMetadata, executableFixup, layoutQuickstart} from './runtime-package.mjs';
+import { copyLicenses, moduleFormat } from './third-party-licenses.mjs';
 import { configure, Uint8ArrayReader, Uint8ArrayWriter, ZipReader, ZipWriter } from '@zip.js/zip.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -103,67 +104,8 @@ async function copyTree(source, destination) {
 }
 
 async function notices(destination, target) {
-  const index = [];
-  async function licenses(directory, label, metadata) {
-    const names = (await readdir(directory)).filter(name => /^(license|licence|copying|notice)(\.|$|-)/i.test(name)).sort();
-    if (!names.length) throw new Error(`License notice is missing for ${label}`);
-    const copied = [];
-    for (const name of names) {
-      const source = join(directory, name);
-      const info = await lstat(source);
-      if (!info.isFile() || info.isSymbolicLink()) continue;
-      const output = join(destination, label, name);
-      await mkdir(dirname(output), { recursive: true });
-      await copyFile(source, output);
-      copied.push(normalized(relative(destination, output)));
-    }
-    if (!copied.length) throw new Error(`No regular license file found for ${label}`);
-    index.push({ ...metadata, files: copied });
-  }
-  await licenses(join(root, '.tools/go'), 'go', { name: 'Go', source: 'https://go.dev' });
-  const mods = run(go, ['list', '-mod=readonly', '-buildvcs=false', '-deps', '-f', '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}', ...commandsForTarget(target).map(command => `./cmd/${command}`)], environment(target));
-  for (const line of [...new Set(mods.split(/\r?\n/).filter(Boolean))].sort()) {
-    const [name, version, directory] = line.split('|');
-    if (!version) continue;
-    await licenses(directory, `go-modules/${name.replaceAll('/', '__')}@${version}`, { name, version, source: 'Go module build dependency' });
-  }
-  // Include licenses for actual UI imports and their runtime dependency closure.
-  // shadcn CLI is a build tool; its MIT license is retained for generated source.
-  const queue = ['react', 'react-dom', '@base-ui/react', '@tanstack/react-router', 'lucide-react', 'class-variance-authority', 'cn', 'tw-animate-css', 'tailwindcss'];
-  const seen = new Set();
-  while (queue.length) {
-    const name = queue.shift();
-    if (seen.has(name)) continue;
-    seen.add(name);
-    const directory = join(root, 'web/node_modules', name);
-    const pkg = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
-    const metadata = { name: pkg.name, version: pkg.version, declared_license: pkg.license };
-    const hasNotice = (await readdir(directory)).some(file => /^(license|licence|copying|notice)(\.|$|-)/i.test(file));
-    const upstreamNotices = {};
-    if (!hasNotice && upstreamNotices[name]) {
-      // A package whose npm distribution omits LICENSE needs its official
-      // commit-pinned upstream notice in web/licenses (none does now);
-      // unknown packages still fail closed.
-      const [noticeFolder, repository] = upstreamNotices[name];
-      const noticeDirectory = join(root, 'web/licenses', noticeFolder);
-      const provenanceBytes = await readFile(join(noticeDirectory, 'provenance.json'));
-      assert(provenanceBytes.length < 64 * 1024, 'Upstream license provenance exceeds bounds');
-      const provenance = JSON.parse(provenanceBytes);
-      assert(pkg.license === 'MIT' && provenance.packages?.some(item => item.name === name && item.version === pkg.version), 'UI package version lacks matching license provenance');
-      assert(/^[a-f0-9]{40}$/.test(provenance.source_commit) && provenance.source_url === `https://raw.githubusercontent.com/${repository}/${provenance.source_commit}/LICENSE`, 'Upstream license source is not commit-pinned');
-      const noticeBytes = await readFile(join(noticeDirectory, 'LICENSE'));
-      assert(noticeBytes.length < 8192 && sha256(noticeBytes) === provenance.sha256 && noticeBytes.toString('utf8').startsWith('MIT License'), 'Upstream license checksum/content mismatch');
-      await licenses(noticeDirectory, `ui/${name.replaceAll('/', '__')}`, { ...metadata, notice_source: provenance.source_url, notice_sha256: provenance.sha256 });
-    } else {
-      await licenses(directory, `ui/${name.replaceAll('/', '__')}`, metadata);
-    }
-    queue.push(...Object.keys(pkg.dependencies ?? {}).filter(dep => !dep.startsWith('@types/')));
-  }
-  for (const [name, directory] of [['shadcn', join(root, 'web/node_modules/shadcn')], ['zip.js-build-tool', join(root, 'node_modules/@zip.js/zip.js')]]) {
-    const pkg = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
-    await licenses(directory, `build-tools/${name}`, { name: pkg.name, version: pkg.version, declared_license: pkg.license });
-  }
-  await writeFile(join(destination, 'index.json'), JSON.stringify(index, null, 2) + '\n');
+  const modules = run(go, ['list', '-mod=readonly', '-buildvcs=false', '-deps', '-f', moduleFormat, ...commandsForTarget(target).map(command => `./cmd/${command}`)], environment(target));
+  await copyLicenses({ root, destination, goRoot: join(root, '.tools/go'), modules, tools: { 'zip.js-build-tool': join(root, 'node_modules/@zip.js/zip.js') } });
 }
 
 function quickstart(target) {

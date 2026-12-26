@@ -9,8 +9,9 @@
 # hostsetup, panelctl, sifruno-files, sifruno-mailcopy, sifruno-rollback and
 # sifruno-update with the get.sh it runs), ui/ (the built panel), phpmyadmin/
 # (phpMyAdmin's configuration and sign-in script), email/ (the mail
-# server's setup and its nightly copies), install.sh and a
-# SHA256SUMS of those files. Set SIFRUNO_RELEASE_OUT to write somewhere else.
+# server's setup and its nightly copies), install.sh, the licences (LICENSE,
+# NOTICE, LICENSING.md, LICENSES/ and third-party/) and a SHA256SUMS of those
+# files. Set SIFRUNO_RELEASE_OUT to write somewhere else.
 #
 # The programs say which Sifruno they are (sifruno --version, the panel's
 # Updates page). A release is built from its tag: SIFRUNO_RELEASE_TAG=v1.2.3,
@@ -31,7 +32,7 @@ die() {
   exit 1
 }
 
-for tool in go npm tar sha256sum; do
+for tool in go node npm tar sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || die "missing program: $tool"
 done
 if [ ! -d "$REPO/node_modules" ] || [ ! -d "$REPO/web/node_modules" ]; then
@@ -79,7 +80,8 @@ echo "Building the programs (linux/amd64, CGO off, -trimpath)"
 # sifruno-files is the file manager's helper, which the broker runs as a
 # site's user (internal/sitefiles), and sifruno-mailcopy the program that adds
 # old mail to a mailbox that was moved here (internal/mailcopy).
-for program in sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy; do
+programs=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy)
+for program in "${programs[@]}"; do
   (cd "$REPO" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags "$stamp" -o "$root/bin/$program" "./cmd/$program")
 done
@@ -99,13 +101,15 @@ cp -- "$HERE/phpmyadmin/config.inc.php" "$HERE/phpmyadmin/sifruno-signon.php" "$
 # installs for the mail's nightly copies; it downloads Stalwart itself.
 mkdir -p "$root/email"
 cp -- "$HERE/email/stalwart-setup.py" "$HERE/email/stalwart-backups" "$root/email/"
+echo "Copying the licences"
+node "$HERE/release-licenses.mjs" "$root" "${programs[@]}"
 
 # Fixed modes, whatever the build machine's umask or checkout made them.
 chmod -R u=rwX,go=rX "$root"
 chmod 0755 "$root/install.sh" "$root"/bin/*
-find "$root/ui" "$root/phpmyadmin" "$root/email" -type f -exec chmod 0644 {} +
+find "$root/ui" "$root/phpmyadmin" "$root/email" "$root/LICENSE" "$root/NOTICE" "$root/LICENSING.md" "$root/LICENSES" "$root/third-party" -type f -exec chmod 0644 {} +
 
-(cd "$root" && find bin ui phpmyadmin email install.sh -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+(cd "$root" && find bin ui phpmyadmin email install.sh LICENSE NOTICE LICENSING.md LICENSES third-party -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 
 mkdir -p "$OUT"
 # Root owns every file in the archive, so unpacking as root on the server

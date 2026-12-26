@@ -719,7 +719,7 @@ test("the nightly helper keeps one finished copy before the next, and closes the
 test("the release holds both programs, and install.sh wants them", () => {
   const build = readFileSync(at("./install/build-release.sh"), "utf8");
   assert.match(build, /cp -- "\$HERE\/email\/stalwart-setup\.py" "\$HERE\/email\/stalwart-backups" "\$root\/email\/"/);
-  assert.match(build, /find bin ui phpmyadmin email install\.sh -type f/);
+  assert.match(build, /find bin ui phpmyadmin email install\.sh LICENSE NOTICE LICENSING\.md LICENSES third-party -type f/);
   assert.match(source, /for name in [^;]*email\/stalwart-setup\.py email\/stalwart-backups; do/);
   assert.match(sh("print_email_rollback").stdout, /^ 11\. Email: not installed \(it needs --email\)\.\n$/);
   const rollback = sh('parse_args "$@"; print_email_rollback', { args: email }).stdout;

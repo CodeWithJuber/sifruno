@@ -4,6 +4,12 @@
 
 ### Added
 
+- A release file carries Sifruno's licence and those of the Go modules and
+  npm packages it was built from: `LICENSE`, `NOTICE`, `LICENSES/` and
+  `third-party/`, with a list in `third-party/index.json`.
+- An alert when the DNS server (PowerDNS) or the mail server (Stalwart) has
+  stopped, on a server that has one. Server health lists both with the hosting
+  services, so a stopped one shows as a problem there too.
 - Deploy from Git, on a website's Files page: it takes its files from one
   branch of a public repository over HTTPS, or of a private one over SSH
   with a key made for that website alone, which its page shows to add as a

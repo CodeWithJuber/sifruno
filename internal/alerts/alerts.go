@@ -33,6 +33,8 @@ const (
 	KindWebService      = "web-service"
 	KindDatabaseService = "database-service"
 	KindBrokerService   = "broker-service"
+	KindDNSService      = "dns-service"
+	KindMailService     = "mail-service"
 )
 
 // The thresholds, as the Settings page states them. WebsiteDiskNearPercent

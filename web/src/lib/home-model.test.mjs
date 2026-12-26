@@ -1108,8 +1108,8 @@ test("server readings get a word and a tone", () => {
   assert.deepEqual(server.meter("memory", null), { tone: "neutral", word: "Not measured" });
   assert.equal(server.uptimeReading(60).word, "Restarted recently");
   const unit = (name, status = "running") => ({ id: name, name, display_name: name, status, start_type: "automatic" });
-  const { hosting, other } = server.splitServices([unit("apt-daily.service", "stopped"), unit("sshd.service"), unit("mariadb.service"), unit("lshttpd.service"), unit("sifruno.service")]);
-  assert.deepEqual(hosting.map((h) => h.title), ["Web server", "Databases", "Panel", "SSH"]);
+  const { hosting, other } = server.splitServices([unit("apt-daily.service", "stopped"), unit("sshd.service"), unit("mariadb.service"), unit("lshttpd.service"), unit("stalwart.service"), unit("pdns.service"), unit("sifruno.service")]);
+  assert.deepEqual(hosting.map((h) => h.title), ["Web server", "Databases", "DNS", "Email", "Panel", "SSH"]);
   assert.deepEqual(other.map((o) => o.name), ["apt-daily.service"]);
   assert.equal(server.serviceReading("stopped", true).tone, "danger");
   assert.equal(server.serviceReading("stopped", false).tone, "neutral");

@@ -125,7 +125,7 @@ func run() error {
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {
-		return errors.New("this development workbench must bind an explicit loopback IP")
+		return errors.New("--listen must be an explicit loopback IP address and port")
 	}
 	if *sitesListen != "" {
 		websiteHost, _, e := net.SplitHostPort(*sitesListen)
@@ -719,7 +719,7 @@ func run() error {
 	for i, running := range servers {
 		go func(s *http.Server, l net.Listener) { done <- s.Serve(l) }(running, listeners[i])
 	}
-	fmt.Printf("Sifruno local workbench http://%s — compatibility unverified\n", *listen)
+	fmt.Printf("Sifruno panel http://%s\n", *listen)
 	if *sitesListen != "" {
 		fmt.Printf("Local static website listener http://%s\n", *sitesListen)
 	}

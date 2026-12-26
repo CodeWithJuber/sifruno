@@ -35,6 +35,8 @@ const hostingUnits: readonly { match: RegExp; title: string; software: string }[
   { match: /^(lshttpd|lsws|openlitespeed)\.service$/, title: "Web server", software: "OpenLiteSpeed" },
   { match: /^httpd\.service$/, title: "Web server (Compat tier)", software: "Apache" },
   { match: /^(mariadb|mysqld|mysql)\.service$/, title: "Databases", software: "MariaDB" },
+  { match: /^pdns\.service$/, title: "DNS", software: "PowerDNS" },
+  { match: /^stalwart\.service$/, title: "Email", software: "Stalwart" },
   { match: /^(php[\d.]*-fpm|php-fpm)\.service$/, title: "PHP", software: "PHP-FPM" },
   { match: /^sifruno\.service$/, title: "Panel", software: "Sifruno" },
   { match: /^sifruno-broker\.service$/, title: "Panel helper", software: "Sifruno broker" },

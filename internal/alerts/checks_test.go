@@ -86,6 +86,16 @@ func TestServiceAlertsKeepUnknownAndResolveIndependently(t *testing.T) {
 	if sender.count() != 3 || len(sender.last().Resolved) != 1 || sender.last().Resolved[0].Kind != KindDatabaseService {
 		t.Fatal("expected database recovery only")
 	}
+	// The DNS and mail servers are on some servers only: every run above had
+	// neither and said nothing of them.
+	run(serverinfo.Service{Name: "pdns.service", Status: "stopped"}, serverinfo.Service{Name: "stalwart.service", Status: "stopped"})
+	if sender.count() != 4 || len(sender.last().New) != 2 || sender.last().New[0].Kind != KindDNSService || sender.last().New[1].Kind != KindMailService {
+		t.Fatalf("expected the DNS and mail servers' alerts: %+v", sender.last())
+	}
+	run(serverinfo.Service{Name: "pdns.service", Status: "running"}, serverinfo.Service{Name: "stalwart.service", Status: "running"})
+	if sender.count() != 5 || len(sender.last().Resolved) != 2 {
+		t.Fatalf("expected both to be resolved: %+v", sender.last())
+	}
 }
 
 func TestDiskCheck(t *testing.T) {

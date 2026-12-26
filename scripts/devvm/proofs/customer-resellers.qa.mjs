@@ -120,6 +120,22 @@ async function choose(page, name, item) {
   await row(page, name).getByTestId("login-actions").click();
   await page.getByTestId(item).click();
 }
+// Opens the new login's form and waits for the websites to choose from. When
+// the slow VM did not answer in time the page behind says so: this closes the
+// form and presses "Try again", as a person would.
+async function newLogin(page) {
+  const pick = page.getByTestId("pick-website"), problem = page.getByTestId("customer-sites-problem");
+  for (let tries = 0; ; tries++) {
+    await page.getByTestId("new-login").click();
+    await page.getByTestId("create-login").waitFor();
+    await pick.or(problem).first().waitFor({ timeout: 60_000 }).catch(() => {});
+    if (await pick.count() || !await problem.count() || tries === 5) return;
+    console.log(`  ${(await problem.innerText()).split("\n")[0]} Pressing Try again.`);
+    await page.getByTestId("create-login").getByRole("button", { name: "Cancel", exact: true }).click();
+    await problem.getByRole("button", { name: "Try again", exact: true }).click();
+    await page.waitForTimeout(12_000);
+  }
+}
 // Presses a dialog's button and answers what the server said.
 async function press(page, button) {
   const answer = page.waitForResponse((r) => r.request().method() === "POST" && /\/api\/v1\/session\/(my-)?customers/.test(r.url()));
@@ -209,7 +225,7 @@ try {
   await r.page.getByTestId("customers-empty").waitFor();
   check("without signing in again it has a Customers page, empty, with its number", (await r.page.getByTestId("logins-count").innerText()) === "0 of at most 1");
   await shoot(r.page, "reseller-empty");
-  await r.page.getByTestId("new-login").click();
+  await newLogin(r.page);
   await r.page.getByTestId("login-username").fill(bakery);
   const choices = r.page.getByTestId("create-login").locator("label").filter({ has: r.page.getByTestId("pick-website") });
   const offered = await choices.allInnerTexts();

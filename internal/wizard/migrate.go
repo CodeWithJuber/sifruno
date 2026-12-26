@@ -296,6 +296,8 @@ type MigrationInput struct {
 	// a credential: the run holds it in memory for the plan and the
 	// database's copy only, and it never reaches the job record.
 	Database *hostaccounts.TypedDatabase
+	// Plan is the named plan the moved website is put on, or nil.
+	Plan *Plan
 }
 
 // The two answers to a site whose PHP version is not installed here,
@@ -413,7 +415,7 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	r.mu.Unlock()
 	reserved = false
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationLimit)
-	j := &run{runner: r, job: job.clone(), in: Input{Kind: KindMigration}, actor: actor, migration: &migrationRun{options: o, database: in.Database}}
+	j := &run{runner: r, job: job.clone(), in: Input{Kind: KindMigration}, actor: actor, migration: &migrationRun{options: o, database: in.Database, named: in.Plan}}
 	if in.Database != nil {
 		j.secrets = append(j.secrets, in.Database.Password)
 	}
@@ -440,6 +442,8 @@ type migrationRun struct {
 	// the run ends, and is in no record.
 	database *hostaccounts.TypedDatabase
 	plan     hostaccounts.MigrationPlan
+	// named is the plan the website is put on, or nil.
+	named *Plan
 	// php is the version the copy runs; installPHP is set when the php
 	// step installs it first, nearest when it is the nearest installed
 	// version instead of the old site's.
@@ -797,10 +801,14 @@ func (j *run) migrateAccount(ctx context.Context) (string, *stepError) {
 	}
 	j.accountID, j.revision = a.ID, a.Revision
 	j.migration.home = a.Home
-	if j.job.Migration.Via == hostaccounts.ViaServer {
-		return "Created the hosting account " + a.Username + " for " + j.job.Domain + ".", nil
+	on, failure := j.putOnPlan(ctx, a, j.migration.named)
+	if failure != nil {
+		return "", failure
 	}
-	return "Created the hosting account " + a.Username + ", the same name as on the old server.", nil
+	if j.job.Migration.Via == hostaccounts.ViaServer {
+		return "Created the hosting account " + a.Username + " for " + j.job.Domain + on + ".", nil
+	}
+	return "Created the hosting account " + a.Username + on + ", the same name as on the old server.", nil
 }
 
 // migrationQuota is the old account's quota, or room for twice what it
@@ -811,6 +819,20 @@ func migrationQuota(used, limit int64) int {
 		q = max(limit, used+256)
 	}
 	return int(min(max(q, 64), 1<<20))
+}
+
+// planQuota is the moved website's disk limit: the plan's when it holds
+// more than the old website uses, else the one migrationQuota gives, with
+// the words that say why it is not the plan's. No plan: migrationQuota.
+func planQuota(named *Plan, used, limit int64) (int, string) {
+	quota := migrationQuota(used, limit)
+	switch {
+	case named == nil:
+		return quota, ""
+	case int64(named.DiskMiB) >= used+256:
+		return named.DiskMiB, ""
+	}
+	return quota, fmt.Sprintf(" The old website uses %d MiB, which the plan %s's %d MiB does not hold with room to spare, so the website's disk limit is larger and it shows as different from its plan.", used, named.Name, named.DiskMiB)
 }
 
 // decidePHP settles the version the copy runs before anything is made:
@@ -876,7 +898,7 @@ func phpGone(version string, technical string) *stepError {
 
 func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {
 	plan := j.migration.plan
-	quota := migrationQuota(plan.DiskUsedMiB, plan.DiskLimitMiB)
+	quota, about := planQuota(j.migration.named, plan.DiskUsedMiB, plan.DiskLimitMiB)
 	// Checked again: someone may have removed the version since the
 	// summary or the php step, and the site must not go live without it.
 	status, err := j.migration.options.Broker.PHPStatus(ctx)
@@ -897,7 +919,7 @@ func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {
 		return "", j.brokerFailure(err)
 	}
 	j.revision = res.Account.Revision
-	return fmt.Sprintf("The site is on this server with PHP %s and %d MiB of disk.%s Visitors still reach the old server: DNS has not changed.", j.migration.php, quota, j.keepWWW(ctx)), nil
+	return fmt.Sprintf("The site is on this server with PHP %s and %d MiB of disk.%s%s Visitors still reach the old server: DNS has not changed.", j.migration.php, quota, about, j.keepWWW(ctx)), nil
 }
 
 // keepWWW adds www.<domain> to the moved website's Domains, as an Alias,

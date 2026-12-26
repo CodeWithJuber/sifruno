@@ -39,6 +39,7 @@ import (
 	"sifruno/internal/panelcert"
 	"sifruno/internal/panelstate"
 	"sifruno/internal/phpmyadmin"
+	"sifruno/internal/plans"
 	"sifruno/internal/securestate"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
@@ -152,6 +153,10 @@ func run() error {
 	// The host's name and support contact, set on Settings and shown to
 	// customers.
 	hostContact, err := hostcontact.Open(filepath.Join(dir, "host-contact"))
+	if err != nil {
+		return err
+	}
+	namedPlans, err := plans.Open(filepath.Join(dir, "plans"))
 	if err != nil {
 		return err
 	}
@@ -568,7 +573,7 @@ func run() error {
 	}
 	checks = append(checks, alerts.ServiceChecks(monitor)...)
 	alertEvaluator := alerts.NewEvaluator(alertStore, checks, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.

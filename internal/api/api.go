@@ -23,6 +23,7 @@ import (
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
 	"sifruno/internal/operator"
+	"sifruno/internal/plans"
 	"sifruno/internal/platform"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
@@ -102,6 +103,8 @@ type Options struct {
 	// HostContact keeps the host's name and support contact, which
 	// customers see (host_contact.go). Nil answers 503 on its routes.
 	HostContact *hostcontact.Store
+	// Plans keeps the host's named plans (plans.go).
+	Plans *plans.Store
 	// Alerts runs the checks and keeps the alert settings and findings
 	// (alerts.go). Nil answers 503 on its routes.
 	Alerts *alerts.Evaluator
@@ -149,6 +152,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerPHPVersions(api, o)
 	registerUpdates(api, o)
 	registerHostContact(api, o)
+	registerPlans(api, o)
 	registerAlerts(api, o)
 	registerActivity(api, o)
 	registerPanelAddress(api, o)
@@ -374,7 +378,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path)) {
+		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path) || tokenRefusedPlans(r)) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}

@@ -243,6 +243,7 @@ type migrationStartInput struct {
 		Username string `json:"username" maxLength:"32" doc:"The account to move; it keeps this name here. For another Linux server, the account name the website gets here."`
 		Site     string `json:"site,omitempty" maxLength:"253" doc:"For another Linux server only: the domain of the website to move, as its web server names it."`
 		PHP      string `json:"php,omitempty" enum:"install,nearest" doc:"When the site's PHP version is not installed here: install, to install it first so the site keeps its version (the default), or nearest, to run the nearest installed version, which may break the site."`
+		Plan     string `json:"plan,omitempty" doc:"The ID or name of the plan the moved website is put on. Its disk limit is the plan's when the old website uses less than that; else it is sized from the old website and the move says so. Left out: no plan."`
 		// The database of a website on another Linux server that is not
 		// WordPress, as the admin typed it: all three or none.
 		DatabaseName     string `json:"database_name,omitempty" maxLength:"64" doc:"For another Linux server only, a website that is not WordPress: its database's name there. With database_user and database_password, the server signs in to check the database is the website's, then copies it under the account's name."`
@@ -484,7 +485,12 @@ func registerMigrations(a huma.API, o Options) {
 			return nil, huma.Error422UnprocessableEntity("The database password is longer than 1 KiB, more than Sifruno hands to the old server's database.")
 		}
 		b.DatabasePassword = ""
-		job, err := o.Wizard.StartMigration(ctx, wizard.MigrationInput{Source: b.Source, Username: b.Username, Site: b.Site, PHP: b.PHP, Database: database}, siteActor(ctx))
+		plan, err := newSitePlan(o, b.Plan)
+		if err != nil {
+			database = nil
+			return nil, err
+		}
+		job, err := o.Wizard.StartMigration(ctx, wizard.MigrationInput{Plan: plan, Source: b.Source, Username: b.Username, Site: b.Site, PHP: b.PHP, Database: database}, siteActor(ctx))
 		database = nil
 		if err != nil {
 			return nil, wizardError(err)

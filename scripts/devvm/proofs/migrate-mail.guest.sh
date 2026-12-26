@@ -7,6 +7,13 @@
 #                                          sign in and who cannot, and where no password or
 #                                          hash may be; the password given to the locked
 #                                          mailbox comes on stdin
+#   migrate-mail.guest.sh copied ID CONNECTION
+#                                          the old mail that the page has copied, message
+#                                          by message against a count on the old server
+#   migrate-mail.guest.sh cut-off ID CONNECTION
+#                                          more old mail, copied through the broker's
+#                                          socket: the program and its unit, Stop, and a
+#                                          broker that is killed while it copies
 #   migrate-mail.guest.sh disconnected ID  what is left of the connection ID to the old
 #                                          server once the panel has disconnected
 #   migrate-mail.guest.sh deleted ID       what is left once the website is deleted
@@ -20,9 +27,12 @@
 # mailboxes (Email list_pops_with_disk) but not the file with their password
 # hashes: ~/etc/DOMAIN/shadow has the form that people who run cPanel
 # servers describe. The account has these mailboxes:
-#   info     a password as cPanel's own generator makes them, SHA-512 crypt
+#   info     a password as cPanel's own generator makes them, SHA-512 crypt;
+#            2,000 messages in five folders, one of 25 MB, one over 50 MB, one
+#            with a header no mail server takes, and besides them links to
+#            /etc/shadow and /etc and a pipe
 #   sales    a password that is easy to guess, kept as MD5 crypt, as an old
-#            account has it; one read message in its Maildir
+#            account has it; one read message in its Maildir, three in Junk
 #   former   suspended: "!!" before its hash, so nobody can sign in there
 #   old      of a second domain of the account, which stays
 # and the account's own mailbox, which cPanel calls Main Account.
@@ -36,6 +46,8 @@ WORK=/root/migrate-mail
 # docker.io/library/almalinux:9.6, linux/amd64, pushed 2025-11-17.
 IMAGE=docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
 CTR=sifruno-mail-standin
+# Where the release installs the program that copies old mail.
+HELPER=/usr/local/lib/sifruno/bin/sifruno-mailcopy
 fails=0
 
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -133,6 +145,351 @@ httpd -k start
 SETUP
 }
 
+# step WHAT: a part of the proof begins; says how long the one before took.
+step() {
+  [ -z "${step_began:-}" ] || echo "  (took $((SECONDS - step_began)) s)"
+  step_began=$SECONDS
+  [ -z "${1:-}" ] || echo "# $1"
+}
+
+# start_broker: the broker of this checkout, as the installed one runs.
+start_broker() {
+  local ols_user
+  ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
+  systemctl stop sifruno-broker-proof 2>/dev/null
+  systemctl reset-failed sifruno-broker-proof 2>/dev/null
+  systemd-run --quiet --unit sifruno-broker-proof --collect \
+    "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
+  for _ in $(seq 1 120); do curl -s -o /dev/null --unix-socket "$SOCKET" http://unix/ && return; sleep 1; done
+  return 1
+}
+
+# old_mail BOX first|more: puts mail into a mailbox of the old server, as
+# Dovecot keeps it there: one file for each message, lines ending with LF.
+old_mail() {
+  podman exec -i "$CTR" python3 - "/home/$(kept user)/mail/$(kept domain)/$1" "$2" "$(kept user)" <<'PY'
+import email.utils, os, pwd, random, sys, time
+base, part, user = sys.argv[1:]
+rand, owner, made = random.Random(part), pwd.getpwnam(user), 0
+words = "invoice meeting garden project winter ticket report holiday contract boat lamp order".split()
+
+def text(lines):
+    return "".join(" ".join(rand.choice(words) for _ in range(12)) + "\n" for _ in range(lines)).encode()
+
+def folder(name):
+    for path in [f"{base}/{name}"] + [f"{base}/{name}/{sub}" for sub in ("cur", "new", "tmp")]:
+        if not os.path.isdir(path):
+            os.mkdir(path, 0o750)
+        os.chown(path, owner.pw_uid, owner.pw_gid)
+
+def put(name, sub, flags, at, body, header=""):
+    global made
+    made += 1
+    raw = (f"From: Sender {made} <s{made}@outside.example.org>\nTo: someone@example.org\nSubject: {rand.choice(words)} {made}\n"
+           f"Message-ID: <{part}.{made}@outside.example.org>\nDate: {email.utils.formatdate(at)}\n{header}\n").encode() + body
+    path = f"{base}/{name}/{sub}/{at}.M{made}P{part}.old,S={len(raw)}" + (f":2,{flags}" if sub == "cur" else "")
+    with open(path, "wb") as f:
+        f.write(raw)
+    os.chown(path, owner.pw_uid, owner.pw_gid)
+    os.utime(path, (at, at))
+
+if part == "first" and base.endswith("/info"):
+    # "Café" in the form IMAP has for it.
+    many = {"": 900, ".Sent": 500, ".Caf&AOk-": 300, ".Work.2024": 200, ".Drafts": 100}
+    order = [name for name, count in many.items() for _ in range(count)]
+    for name in many:
+        folder(name)
+    with open(f"{base}/.Work.2024/dovecot-keywords", "w") as f:
+        f.write("0 $Label1\n1 NonJunk\n")
+    os.chown(f"{base}/.Work.2024/dovecot-keywords", owner.pw_uid, owner.pw_gid)
+    rand.shuffle(order)
+    for n, name in enumerate(order):
+        at = 1420070400 + n * 86000
+        flags = rand.choice(["S", "S", "RS", "", "FS", "PS"]) + ("ab" if name == ".Work.2024" and n % 3 == 0 else "")
+        sub = "new" if name == "" and n > 1950 else "cur"
+        if n == 300:
+            put(name, sub, flags, at, (b"x" * 999 + b"\n") * 25000)
+        elif n == 1500:
+            put(name, sub, flags, at, (b"y" * 999 + b"\n") * 53000)
+        elif n == 1000:
+            put(name, sub, flags, at, text(3), "X-Long: " + ("z" * 70 + "\n ") * 8000 + "end\n")
+        else:
+            put(name, sub, flags, at, text(rand.randrange(5, 90)))
+    # None of these is a message, though each has the name of one.
+    os.symlink("/etc/shadow", f"{base}/cur/1766570001.M1P9.old:2,S")
+    os.symlink("/etc", f"{base}/.Etc")
+    os.mkfifo(f"{base}/cur/1766570002.M2P9.old:2,S", 0o644)
+elif part == "first":
+    folder(".spam")
+    for n in range(3):
+        put(".spam", "cur", "S", int(time.time()) - 86400 - n, text(20))
+else:
+    for n in range(1500):
+        put(rand.choice(["", ".Sent"]), "cur", "S", 1735689600 + n * 20000, text(150))
+print(made, "messages")
+PY
+}
+
+# old_list BOX: a line for each message of the old server's mailbox that
+# this one can take: folder, SHA-256 with the line ends of a mail program,
+# flags, date. Made there with find, sed and sha256sum; the message whose
+# header is too long is left out by its number.
+old_list() {
+  podman exec -i "$CTR" bash -s -- "/home/$(kept user)/mail/$(kept domain)/$1" <<'OLD'
+set -euo pipefail
+cd "$1"
+copy="$(mktemp -d)"
+trap 'rm -rf -- "$copy"' EXIT
+messages() { find . -type f \( -path '*/cur/*' -o -path '*/new/*' \) -size -52428801c ! -name '*.M1001Pfirst.*' "$@"; }
+messages -print0 | tar --null -T - -cf - | tar -xf - -C "$copy"
+messages -printf '%Ts %P\n' | sort -k2 > /tmp/dates
+cd "$copy"
+find . -type f -print0 | xargs -0 -r sed -i 's/\r\?$/\r/'
+find . -type f -print0 | xargs -0 -r sha256sum | sed 's/^\([0-9a-f]*\) .\.\//\1 /' | sort -k2 > /tmp/sums
+join -1 2 -2 2 /tmp/dates /tmp/sums | awk '{
+  path = $1; date = $2; sum = $3; folder = "INBOX"; flags = ""
+  if (path ~ /^\./) { folder = substr(path, 2); sub(/\/.*/, "", folder) }
+  if (folder == "Sent") folder = "Sent Items"
+  if (folder == "spam") folder = "Junk Mail"
+  gsub(/\./, "/", folder)
+  if (path ~ /:2,/) flags = substr(path, index(path, ":2,") + 3)
+  print folder "\t" sum "\t" flags "\t" date
+}'
+OLD
+}
+
+# same BOX OTHERS: what the old server has of the mailbox and what a mail
+# program reads here are the same, and OTHERS messages here are not from there.
+same() {
+  local box="$1" others="$2"
+  old_list "$box" > "$WORK/$box.old"
+  client dump "$box@$(kept domain)" "$(password_of "$box")" > "$WORK/$box.here"
+  tail -1 "$WORK/$box.here" | grep -qx end || { fail "$box is read here"; return; }
+  if python3 - "$WORK/$box.old" "$WORK/$box.here" "$others" <<'PY'; then pass "$box: each message is here once, whole, in its folder, with its flags and date"; else fail "$box: each message is here once, whole, in its folder, with its flags and date"; fi
+import collections, sys
+known = {"S": "\\seen", "R": "\\answered", "F": "\\flagged", "D": "\\draft", "T": "\\deleted", "P": "$forwarded", "a": "$label1"}
+def read(path, flags):
+    folders = collections.defaultdict(collections.Counter)
+    for line in open(path, encoding="utf-8").read().splitlines():
+        if "\t" in line:
+            folder, digest, said, date = line.split("\t")
+            folders[folder][digest, flags(said), int(date)] += 1
+    return folders
+old = read(sys.argv[1], lambda letters: " ".join(sorted(known[c] for c in letters if c in known)))
+# Stalwart notes these two itself.
+here = read(sys.argv[2], lambda words: " ".join(w for w in words.split() if w not in ("\\recent", "$hasattachment", "$hasnoattachment")))
+others, right = 0, True
+for folder in sorted(set(old) | set(here)):
+    there, now = old.get(folder, collections.Counter()), here.get(folder, collections.Counter())
+    texts = {key[0] for key in there}
+    ours = collections.Counter({key: n for key, n in now.items() if key[0] in texts})
+    more = sum(now.values()) - sum(ours.values())
+    others += more
+    right &= ours == there
+    print(f"  {folder}: {sum(there.values())} there, {sum(ours.values())} here" + (f" and {more} from elsewhere" if more else "") + ("" if ours == there else f"; {sum((there - ours).values())} missing or changed, {sum((ours - there).values())} too many or changed"))
+if others != int(sys.argv[3]):
+    right = False
+    print(f"  {others} messages are not from the old server, and {sys.argv[3]} were made here")
+sys.exit(not right)
+PY
+}
+password_of() { if [ "$1" = former ]; then echo "$WORK/given"; else echo "$WORK/old/$1"; fi; }
+
+# drive ID CONNECTION PART: copies the old mail of info through the broker's
+# socket, as the panel's user does.
+#   stop   copies until 100 more messages are here, asks it to stop, and says
+#          how long the program stayed after that
+#   leave  copies until 300 more are here and comes back, with the copy running
+#   state  prints how far it is
+#   end    copies until it is done, or stops for another reason than its time
+# Each prints the longest time that a question for the state took meanwhile.
+drive() {
+  runuser -u sifpanel -- python3 - "$SOCKET" "$@" <<'PY'
+import http.client, json, os, socket, sys, threading, time
+path, account, connection, part = sys.argv[1:]
+
+class Broker(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(1500)
+        self.sock.connect(path)
+
+def ask(method, where, input=None):
+    c = Broker("unix")
+    body = None if method == "GET" else json.dumps({"input": input or {}, "actor": "proof"})
+    c.request(method, "/v1/accounts" + where, body, {} if body is None else {"Content-Type": "application/json"})
+    r = c.getresponse()
+    return r.status, json.loads(r.read())
+
+def info(answer):
+    return next(m for m in answer["mailboxes"] if m["name"] == "info").get("copy") or {}
+
+slowest = 0
+def state():
+    global slowest
+    began = time.monotonic()
+    status, answer = ask("GET", f"/{account}/mail-move")
+    slowest = max(slowest, time.monotonic() - began)
+    return info(answer) if status == 200 else {}
+
+def say(**facts):
+    print(json.dumps(facts), flush=True)
+
+revision = next(a for a in ask("GET", "")[1]["items"] if a["id"] == account)["revision"]
+answers = []
+def copy():
+    answers.append(ask("POST", f"/{account}/mail-move/copy", {"migration": connection, "expected_revision": revision, "name": "info"}))
+
+def programs():
+    n = 0
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            n += open(f"/proc/{pid}/comm").read().startswith("sifruno-mailcop")
+        except OSError:
+            pass
+    return n
+
+began = state()
+if part == "state":
+    say(**began)
+elif part == "end":
+    for _ in range(10):
+        copy()
+        now = info(answers[-1][1]) if answers[-1][0] == 200 else {"state": answers[-1]}
+        if now["state"] != "paused":
+            break
+    say(**now)
+else:
+    want = {"stop": 100, "leave": 300}[part]
+    copying = threading.Thread(target=copy, daemon=True)
+    copying.start()
+    while copying.is_alive():
+        now = state()
+        if now.get("state") == "running" and began.get("copied", 0) + want <= now["copied"] < now["found"] - 100:
+            break
+        time.sleep(0.05)
+    say(met=copying.is_alive(), copied=now.get("copied"), found=now.get("found"), slowest_get=round(slowest, 2), programs=programs())
+    if part == "stop":
+        asked = time.monotonic()
+        ask("POST", f"/{account}/mail-move/stop")
+        answered = time.monotonic() - asked
+        while programs() and time.monotonic() - asked < 60:
+            time.sleep(0.05)
+        gone = time.monotonic() - asked
+        after = state()
+        time.sleep(5)
+        say(answered=round(answered, 1), gone=round(gone, 1), stopped=after, later=state() == after)
+sys.stdout.flush()
+os._exit(0)
+PY
+}
+# fact LINE NAME: a value of what drive printed in $WORK/driven.
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+under() { python3 -c 'import sys; sys.exit(not float(sys.argv[1]) < float(sys.argv[2]))' "$@"; }
+ask() { runuser -u sifpanel -- curl -s --max-time 60 --unix-socket "$SOCKET" "http://unix/v1/accounts${1:+/$1}"; }
+fact() { sed -n "$1p" "$WORK/driven" | python3 -c 'import json,sys; v=json.load(sys.stdin)
+for name in sys.argv[1].split("."): v = v.get(name) if isinstance(v, dict) else None
+print(v)' "$2" 2>/dev/null; }
+units() { systemctl list-units --all --plain --no-legend 'sifruno-mailcopy-*' | awk '{print $1}'; }
+
+# watch_program: notes in $WORK/program what root can see of each run of
+# sifruno-mailcopy, until it is ended.
+watch_program() {
+  cat > "$WORK/watch.py" <<'PY'
+import json, os, pwd, subprocess, time
+seen = set()
+def read(pid, name):
+    with open(f"/proc/{pid}/{name}", "rb") as f:
+        return f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+while True:
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if pid in seen or not read(pid, "comm").startswith("sifruno-mailcop"):
+                continue
+            status = dict(line.split(":", 1) for line in read(pid, "status").splitlines() if ":" in line)
+            uid = int(status["Uid"].split()[0])
+            unit = read(pid, "cgroup").rsplit("/", 1)[1]
+            mount = [line.split() for line in read(pid, "mountinfo").splitlines() if " /run/sifruno-mail " in line]
+            one = {"uid": uid, "user": pwd.getpwuid(uid).pw_name, "unit": unit, "args": read(pid, "cmdline"), "environment": read(pid, "environ"),
+                   "capabilities": status["CapEff"].strip(), "no_new_privileges": status["NoNewPrivs"].strip(), "groups": status["Groups"].split(),
+                   "selinux": read(pid, "attr/current"), "folder": sorted(os.listdir(f"/proc/{pid}/root/run/sifruno-mail")), "mount": mount[0][5] if mount else ""}
+            seen.add(pid)
+            print(json.dumps(one), flush=True)
+            shown = subprocess.run(["systemctl", "show", unit, "-p", "DynamicUser,MemoryMax,TasksMax,LimitCORE,RuntimeMaxUSec,IPAddressAllow,IPAddressDeny,RestrictAddressFamilies"], capture_output=True, text=True).stdout
+            print(json.dumps({"unit": unit, "shown": shown.split()}), flush=True)
+        except (OSError, KeyError, ValueError, IndexError):
+            pass
+    time.sleep(0.02)
+PY
+  setsid nohup python3 "$WORK/watch.py" > "$WORK/program" 2> /dev/null < /dev/null &
+  echo "$!" > "$WORK/watcher"
+}
+# program_facts ID: says what watch_program saw, and whether that is right.
+# shellcheck disable=SC2329 # called by the parts below
+program_facts() {
+  python3 - "$WORK/program" "$STATE/mailmove/$1/info/stage" "$HELPER" <<'PY'
+import json, pwd, re, sys
+lines = [json.loads(line) for line in open(sys.argv[1])]
+runs, shown = [one for one in lines if "uid" in one], {one["unit"]: dict(f.split("=", 1) for f in one["shown"] if "=" in f) for one in lines if "shown" in one}
+one = runs[-1]
+print(f"{len(runs)} runs, the last as {one['user']} ({one['uid']}) in {one['unit']}, SELinux {one['selinux']}, with {' '.join(one['folder'])} in its folder ({one['mount']})")
+print(f"its unit: {' '.join(f'{k}={v}' for k, v in sorted(shown.get(one['unit'], {}).items()))}")
+users = {account.pw_name for account in pwd.getpwall()}
+for one in runs:
+    assert 61184 <= one["uid"] <= 65519 and one["user"] not in users, one["user"]
+    assert re.fullmatch(r"sifruno-mailcopy-[0-9a-f]{16}\.service", one["unit"]), one["unit"]
+    assert one["args"] == sys.argv[3], "its arguments"
+    assert one["capabilities"] == "0" * 16 and one["no_new_privileges"] == "1", one["capabilities"]
+    assert set(one["folder"]) <= {"list", "kept", "round", "files"} and "ro" in one["mount"].split(","), one["mount"]
+limits = [s for s in shown.values() if s.get("DynamicUser") == "yes"]
+assert limits, "no unit was seen"
+for s in limits:
+    assert s["MemoryMax"] == str(512 << 20) and s["TasksMax"] == "32" and s["LimitCORE"] == "0" and s["RuntimeMaxUSec"] != "infinity", s
+PY
+}
+
+# php_looks SITE_USER: a PHP script of the website looks for the stage, the
+# unit's folder and the program, again and again while mail is copied. What it
+# saw while a program ran is in $WORK/php.
+php_looks() {
+  local page="/home/$1/public_html/sifruno-proof.php"
+  cat > "$page" <<PHP
+<?php
+error_reporting(0);
+\$saw = [];
+foreach (['/run/sifruno-mail', '$STATE', '$STATE/mailmove', '$STATE/mailmove/$2/info', '$STATE/mailmove/$2/info/stage'] as \$dir) {
+  if (\$names = array_diff(scandir(\$dir) ?: [], ['.', '..'])) \$saw[] = \$dir . ': ' . implode(' ', \$names);
+}
+foreach (['list', 'round', 'kept'] as \$file) if (file_get_contents('$STATE/mailmove/$2/info/stage/' . \$file) !== false) \$saw[] = \$file;
+foreach (glob('/proc/[0-9]*') ?: [] as \$proc) {
+  if (strncmp((string) file_get_contents(\$proc . '/comm'), 'sifruno-mailcop', 15)) continue;
+  foreach (['environ', 'root/run/sifruno-mail/list', 'cwd/list', 'mem'] as \$file) if (file_get_contents(\$proc . '/' . \$file, false, null, 0, 1) !== false) \$saw[] = \$proc . '/' . \$file;
+  if (scandir(\$proc . '/fd')) \$saw[] = \$proc . '/fd';
+}
+file_put_contents(__DIR__ . '/sifruno-proof.out', 'x');
+echo 'looked and saw: ', \$saw ? implode(', ', \$saw) : 'nothing';
+PHP
+  chown "$1:$1" "$page"
+  : > "$WORK/php"
+  setsid nohup bash -c "while :; do
+      before=\"\$(systemctl list-units --plain --no-legend 'sifruno-mailcopy-*' | cut -d' ' -f1)\"
+      answer=\"\$(curl -s --max-time 30 --resolve '$(kept domain):80:127.0.0.1' 'http://$(kept domain)/sifruno-proof.php')\"
+      after=\"\$(systemctl list-units --plain --no-legend 'sifruno-mailcopy-*' | cut -d' ' -f1)\"
+      if [ -n \"\$before\" ] && [ \"\$before\" = \"\$after\" ]; then echo \"\$answer\" >> '$WORK/php'; fi
+      sleep 0.2
+    done" > /dev/null 2>&1 < /dev/null &
+  echo "$!" > "$WORK/looker"
+}
+
+# no_denials: SELinux denied nothing to what is ours since the proof began.
+no_denials() {
+  local denials
+  # shellcheck disable=SC2046 # a date and a time
+  denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $(kept started) 2>/dev/null | grep 'denied' | grep -E 'stalwart|sifruno|hostbroker' || true)"
+  [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'
+  check "SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy" test "$(getenforce)/$denials" = "Enforcing/"
+}
+
 # nowhere: none of the secrets in $WORK/secrets is where it may not be. The
 # mail server's own database is left out: keeping the hashes is its work.
 # shellcheck disable=SC2329 # called by the parts below
@@ -159,6 +516,7 @@ case "${1:-}" in
       exit 1
     fi
     date '+%m/%d/%Y %H:%M:%S' > "$WORK/started"
+    step "The stand-in for the old server"
     # An installed Sifruno holds the broker's state and socket: it is
     # stopped for the proof and started again by finish.
     for unit in sifruno.service sifruno-broker.service; do
@@ -182,21 +540,24 @@ case "${1:-}" in
     podman run -d --name "$CTR" --cap-add AUDIT_WRITE --hostname cpanel-standin "$IMAGE" sleep infinity >/dev/null
     tar -C /etc/pki/ca-trust/source/anchors --exclude 'sifruno-proof-*' -cf - . |
       podman exec -i "$CTR" tar -xf - -C /etc/pki/ca-trust/source/anchors && in_ctr "update-ca-trust extract"
-    in_ctr "dnf -y -q install openssh-server rsync httpd cronie procps-ng findutils >/dev/null 2>&1; install -d -m 0755 /etc/standin"
+    in_ctr "dnf -y -q install openssh-server rsync httpd cronie procps-ng findutils python3 >/dev/null 2>&1; install -d -m 0755 /etc/standin"
     for file in accounts pops.json shadow whmapi1 uapi setup.sh; do podman cp "$WORK/old/$file" "$CTR:/etc/standin/$file"; done
     check "the stand-in has its account, website, mailboxes and sshd" in_ctr "bash /etc/standin/setup.sh"
+    echo "  info: $(old_mail info first); sales: $(old_mail sales first)"
+    have="$(in_ctr "cd /home/$(kept user)/mail/$(kept domain) && for box in info sales; do find \$box -type f \\( -path '*/cur/*' -o -path '*/new/*' \\) | wc -l; done" | paste -sd ' ')"
+    check "with 2,000 old messages for info, and 4 for sales" test "$have" = "2000 4"
     podman inspect -f '{{.NetworkSettings.IPAddress}}' "$CTR" | tr -d '\n' > "$WORK/address"
     in_ctr "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" | awk '{printf "%s", $2}' > "$WORK/fingerprint"
     # The old site is reached by its domain, as DNS would reach it.
     echo "$(kept address) $(kept domain) www.$(kept domain) # sifruno-mail-proof" >> /etc/hosts
     check "the old website answers" bash -c "curl -s --max-time 20 'http://$(kept domain)/' | grep -q 'Moved with its mailboxes'"
 
-    ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
-    systemctl stop sifruno-broker-proof 2>/dev/null
-    systemctl reset-failed sifruno-broker-proof 2>/dev/null
-    systemd-run --quiet --unit sifruno-broker-proof --collect \
-      "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
-    for _ in $(seq 1 120); do [ -S "$SOCKET" ] && break; sleep 1; done
+    step "The broker and the panel"
+    install -d -o root -g root -m 0755 "${HELPER%/bin/*}" "${HELPER%/*}"
+    [ -e "$HELPER" ] || touch "$WORK/helper"
+    install -o root -g root -m 0755 "$BIN/sifruno-mailcopy" "$HELPER"
+    restorecon "$HELPER" 2>/dev/null
+    start_broker
     check "the broker runs" test -S "$SOCKET"
     cd "$dir" || exit 1
     tar -xzf dist.tgz && tar -xzf state.tgz && chown -R sifpanel:sifpanel "$dir" && chmod 0755 sifruno
@@ -209,6 +570,7 @@ case "${1:-}" in
     # five times a second until the mailboxes are made.
     setsid nohup bash -c 'while :; do ps -eo args; systemd-cgls --no-pager -l; sleep 0.2; done' > "$WORK/samples" 2>/dev/null < /dev/null &
     echo "$!" > "$WORK/sampler"
+    step
     ;;
   fact)
     case "${2:-}" in user | domain | address | fingerprint) kept "$2" ;; *) exit 2 ;; esac
@@ -256,10 +618,80 @@ case "${1:-}" in
     check "the person sees the added message" bash -c "grep -qF 'an old message' <<<\"\$0\"" "$(client read "info@$domain" "$WORK/old/info")"
     check "with the person's own password the same three work" test "$(client add "info@$domain" "$WORK/old/info" --subject "a newer message")" = "add OK, read OK, delete OK"
     check "the key is in no process's arguments and in no log" bash -c "! grep -qFf '$WORK/copy-key' '$WORK/samples' && ! journalctl -b --no-pager -o cat | grep -qFf '$WORK/copy-key' && ! grep -rqsFf '$WORK/copy-key' '$(kept dir)' /var/log"
-    # shellcheck disable=SC2046 # a date and a time
-    denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $(kept started) 2>/dev/null | grep 'denied' | grep -E 'stalwart|sifruno|hostbroker' || true)"
-    [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'
-    check "SELinux denied nothing to the mail server or the broker" test -z "$denials"
+    no_denials
+    ;;
+  copied)
+    id="$2"
+    step "What came of info, whose links and pipe look like messages"
+    drive "$id" "$3" state > "$WORK/driven"
+    if [ "$(fact 1 state)" != "done" ]; then
+      # Without the page's copy the proof goes on, with one of its own.
+      echo "  the page did not copy it to the end; copied now: $(drive "$id" "$3" end)"
+    fi
+    box="/home/$(kept user)/mail/$(kept domain)/info"
+    check "the old mailbox has a link to /etc/shadow, one to /etc and a pipe" in_ctr "test -L $box/cur/1766570001.M1P9.old:2,S -a -L $box/.Etc -a -p $box/cur/1766570002.M2P9.old:2,S"
+    same info 2
+    ask "$id/mail-move/report/info" > "$WORK/report"
+    check "the report names two: one over 50 MB, one that the mail server does not take" python3 -c '
+import json, sys
+left = json.load(open(sys.argv[1]))["not_copied"]
+assert sorted(m["reason"] for m in left) == ["refused", "too_large"]
+assert all(set(m) == {"folder", "date", "bytes", "reason"} for m in left)' "$WORK/report"
+    step "What came of sales, with mail in Junk, and of former, which had none"
+    same sales 1
+    same former 0
+    step
+    ;;
+  cut-off)
+    id="$2"
+    connection="$3"
+    site_user="$(ask "" | python3 -c 'import json,sys; print(next(a["username"] for a in json.load(sys.stdin)["items"] if a["id"]==sys.argv[1]))' "$id")"
+    step "Stop, while 1,500 more messages are copied"
+    check "no copy runs" test -z "$(units)"
+    old_mail info more
+    watch_program
+    php_looks "$site_user" "$id"
+    drive "$id" "$connection" stop | tee "$WORK/driven" | sed 's/^/  /'
+    check "it was met in the middle" test "$(fact 1 met)" = True
+    check "a question for the state took under a second meanwhile" under "$(fact 1 slowest_get)" 1
+    check "after Stop the program was gone within 10 s" under "$(fact 2 gone)" 10
+    check "and its unit" test -z "$(units)"
+    check "the copy says that it was asked to" test "$(fact 2 stopped.state)/$(fact 2 stopped.problem)" = stopped/asked
+    check "and nothing was added after it" test "$(fact 2 later)" = True
+
+    step "Copying again, and the broker is killed meanwhile"
+    broker="$(systemctl show -P MainPID sifruno-broker-proof)"
+    drive "$id" "$connection" leave > "$WORK/driven"
+    kill -KILL "$broker"
+    sed 's/^/  /' "$WORK/driven"
+    check "it was met in the middle, with its program" test "$(fact 1 met)/$(fact 1 programs)" = True/1
+    for _ in $(seq 40); do [ -n "$(units)" ] || break; sleep 0.25; done
+    check "the program and its unit do not outlive the broker" test -z "$(units)"
+    start_broker
+    check "the broker is back" test -S "$SOCKET"
+    drive "$id" "$connection" state > "$WORK/driven"
+    sed 's/^/  /' "$WORK/driven"
+    check "the copy says that it was interrupted" test "$(fact 1 state)/$(fact 1 problem)" = stopped/interrupted
+    check "and its stage is empty" test ! -e "$STATE/mailmove/$id/info/stage"
+    drive "$id" "$connection" end | tee "$WORK/driven" | sed 's/^/  /'
+    check "copied again it is done, but for the two" test "$(fact 1 state)/$(fact 1 found)/$(fact 1 copied)/$(fact 1 not_copied)" = done/3500/3498/2
+    kill "$(kept watcher)" "$(kept looker)" 2>/dev/null
+    same info 2
+
+    step "Who read the old mail, and who could not"
+    check "sifruno-mailcopy ran as a user of its own, in a unit of its own, with no more than it needs" program_facts "$id"
+    program_facts "$id" 2>&1 | sed 's/^/  /'
+    seen="$(sort "$WORK/php" | uniq -c | sed 's/^ */  /')"
+    echo "  a PHP script of the website, while the program ran:"
+    printf '%s\n' "$seen" | cut -c1-300 | head -5 | sed 's/^/  /'
+    check "the script ran as the website's user" test "$(stat -c %U "/home/$site_user/public_html/sifruno-proof.out")" = "$site_user"
+    check "and saw neither the stage nor the unit's folder nor into the program" test "$(sort -u "$WORK/php")" = "looked and saw: nothing"
+    check "on this server the unit's folder holds nothing" test -z "$(ls -A /run/sifruno-mail 2>/dev/null)"
+    rm -f "/home/$site_user/public_html/sifruno-proof.php" "/home/$site_user/public_html/sifruno-proof.out"
+    check "the copy key is not in the program's arguments or environment, nor in any log" bash -c "test -s '$WORK/program' && ! grep -qFf '$WORK/copy-key' '$WORK/program' && ! journalctl -b --no-pager -o cat | grep -qFf '$WORK/copy-key' && ! grep -rqsFf '$WORK/copy-key' '$(kept dir)' /var/log"
+    nowhere
+    no_denials
+    step
     ;;
   disconnected)
     domain="$(kept domain)"
@@ -273,16 +705,17 @@ case "${1:-}" in
     nowhere
     ;;
   finish)
-    [ ! -s "$WORK/sampler" ] || kill "$(kept sampler)" 2>/dev/null
+    for one in sampler watcher looker; do [ ! -s "$WORK/$one" ] || kill "$(kept "$one")" 2>/dev/null; done
     pkill -x sifruno
     systemctl stop sifruno-broker-proof 2>/dev/null
+    [ ! -e "$WORK/helper" ] || rm -f "$HELPER"
     podman rm -f "$CTR" >/dev/null 2>&1
     sed -i '/ # sifruno-mail-proof$/d' /etc/hosts
     if [ -s "$WORK/installed" ]; then xargs systemctl start < "$WORK/installed"; fi
     rm -rf -- "$WORK"
     ;;
   *)
-    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | disconnected ID | deleted ID | finish" >&2
+    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | disconnected ID | deleted ID | finish" >&2
     exit 2
     ;;
 esac

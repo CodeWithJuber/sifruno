@@ -719,6 +719,7 @@ case "${1:-}" in
     port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
     build "$stage/sifruno" ./cmd/sifruno
     build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/sifruno-mailcopy" ./cmd/sifruno-mailcopy
     (cd "$REPO" && npm run --silent panel:build >/dev/null)
     # Seed the state here so the browser can read its access key from a file.
     timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
@@ -726,7 +727,9 @@ case "${1:-}" in
     tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
     tar -czf "$stage/state.tgz" -C "$stage" state
     "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
-    "$HERE/vm.sh" put "$stage/hostbroker" /opt/sifruno-proof/hostbroker
+    for file in hostbroker sifruno-mailcopy; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
     for file in sifruno dist.tgz state.tgz; do
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done

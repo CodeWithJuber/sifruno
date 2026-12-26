@@ -10,9 +10,11 @@ NAME is the name its certificate is checked against. Passwords are read from
 files, never from the arguments.
 """
 import argparse
+import datetime
 import email.utils
 import hashlib
 import imaplib
+import re
 import smtplib
 import socket
 import ssl
@@ -44,6 +46,9 @@ p = sub.add_parser("read", help="sign in over IMAP and list the subjects")
 p.add_argument("user")
 p.add_argument("password_file")
 p.add_argument("--headers", action="store_true")
+p = sub.add_parser("dump", help="sign in over IMAP and print a line for each message: folder, SHA-256, flags, date")
+p.add_argument("user")
+p.add_argument("password_file")
 p = sub.add_parser("add", help="add an old message to the inbox over IMAP, then try to read and to delete it")
 p.add_argument("user")
 p.add_argument("password_file")
@@ -130,6 +135,24 @@ def read():
     return "\n".join(out) or "no messages"
 
 
+def dump():
+    box = imaplib.IMAP4_SSL(args.host, 993, ssl_context=tls, timeout=600)
+    box.login(args.user, secret(args.password_file))
+    for line in box.list()[1]:
+        folder = line.decode().rsplit(' "/" ', 1)[1].strip('"')
+        ok, count = box.select(f'"{folder}"', readonly=True)
+        for first in range(1, int(count[0]) + 1 if ok == "OK" else 1, 200):
+            for part in box.fetch(f"{first}:{first + 199}", "(FLAGS INTERNALDATE BODY.PEEK[])")[1]:
+                if not isinstance(part, tuple):
+                    continue
+                said = part[0].decode()
+                date = datetime.datetime.strptime(re.search(r'INTERNALDATE "([^"]+)"', said).group(1).strip(), "%d-%b-%Y %H:%M:%S %z")
+                flags = " ".join(sorted(re.search(r"FLAGS \(([^)]*)\)", said).group(1).lower().split()))
+                print(folder, hashlib.sha256(part[1]).hexdigest(), flags, int(date.timestamp()), sep="\t")
+    box.logout()
+    return "end"
+
+
 def add():
     # Each try has a connection of its own: Stalwart ends the connection of
     # a key that asks for what it may not do.
@@ -169,7 +192,7 @@ def expand():
 
 
 try:
-    print({"deliver": deliver, "submit": submit, "read": read, "add": add, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
+    print({"deliver": deliver, "submit": submit, "read": read, "dump": dump, "add": add, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
 except smtplib.SMTPRecipientsRefused as e:
     print("; ".join(f"{code} {text.decode()}" for code, text in e.recipients.values()))
     sys.exit(1)

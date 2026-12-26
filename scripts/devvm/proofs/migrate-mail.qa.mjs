@@ -237,6 +237,8 @@ try {
 
   console.log("## Disconnected");
   const connection = new URL(page.url()).searchParams.get("source");
+  // While it is still connected: what came, and a copy that is cut off.
+  for (const part of ["copied", "cut-off"]) guestChecks("", part, id, connection);
   await by("mail-move-disconnect").click();
   await by("mail-move-disconnect-yes").click();
   await by("mail-move-notice").waitFor();

@@ -2188,7 +2188,7 @@ and in the end the keys that this takes go (Finishing, below). The panel offers 
 | `POST /look` | `migration`, `expected_revision`, `cpanel` (WHM login only) | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have; `forwarding`, where the mail of the domain's other addresses goes there |
 | `POST /file` | one JSON line with `size` and `expected_revision`, then the backup file's bytes | a migration that is the domain's mail out of that file (From a backup file, below) |
 | `POST /mailboxes` | `migration`, `expected_revision`, `cpanel` and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
-| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, `up_to`, and for one from a backup file `from_file` and `newest` (types in `mailcopy.go`) |
+| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, `up_to`, and with a backup file `from_file`, `newest` and `last_from_file` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
 | `POST /finish` | `expected_revision`, `names` (1 to 100) | ends the move of these mailboxes: their copy keys go; as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
@@ -2343,6 +2343,10 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
   therefore stays what the last copy over a connection made it, and `newest` is
   the date of the newest message in the file, by the date of its file. One that
   is still to come does not count.
+- `from_file` and `newest` say what the mail that is here came from, so they
+  change only when a copy is `done`, and in the first one: a later copy over a
+  connection that fails takes the sentence about mail after the backup away from
+  nobody. `last_from_file` is of the copy that is on, or was the last.
 - An older broker refuses what it does not know: while such a migration is open,
   every migration, and of a website whose mailboxes came from a file alone the
   mailboxes' move. End these migrations before going back to one; email itself

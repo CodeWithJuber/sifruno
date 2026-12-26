@@ -548,7 +548,7 @@ func (c *copying) address() string { return c.box.Name + "@" + c.domain }
 // run copies, and leaves how it ended in the books.
 func (c *copying) run() {
 	now := time.Now().UTC()
-	c.books = mailCopyBooks{MailID: c.box.MailID, Actor: c.actor, Copy: MailCopy{State: CopyRunning, StartedAt: now, ChangedAt: now}}
+	c.books = mailCopyBooks{MailID: c.box.MailID, Actor: c.actor, Copy: MailCopy{State: CopyRunning, LastFromFile: c.file != nil, StartedAt: now, ChangedAt: now}}
 	err := c.open()
 	if err == nil {
 		err = c.passes()
@@ -560,6 +560,7 @@ func (c *copying) run() {
 			// What the old server lists and twice did not hand over.
 			b.Unfetched = b.Copy.Left()
 			b.Copy.NotCopied += b.Unfetched
+			b.Copy.FromFile, b.Copy.Newest = c.file != nil, c.newest()
 			if c.file == nil {
 				// passes ends with two listings at the least. A backup file says
 				// nothing of the mail that came after it was made.
@@ -753,7 +754,7 @@ func (c *copying) open() (err error) {
 		}
 		books = c.books
 	}
-	books.Actor = c.actor
+	books.Actor, books.Copy.LastFromFile = c.actor, c.file != nil
 	if books.Copy.State == CopyDone {
 		// From here on, so also when this copy cannot write that it began and
 		// ends as CopyStopped, which the next one goes on from.
@@ -766,8 +767,9 @@ func (c *copying) open() (err error) {
 	}
 	if err = c.save(func(b *mailCopyBooks) {
 		b.KeptBytes, b.Copy.State, b.Copy.Problem = size, CopyRunning, ""
-		if b.Copy.FromFile, b.Copy.Newest = c.file != nil, nil; c.file != nil {
-			b.Copy.Newest = newest(c.file.box(c.box.Name))
+		if !b.Copy.Later && b.Copy.UpTo == nil {
+			// None was done before, so this one says nothing wrong of what is here.
+			b.Copy.FromFile, b.Copy.Newest = c.file != nil, c.newest()
 		}
 	}); err != nil {
 		return c.kept("write the books", err)
@@ -783,6 +785,15 @@ func (c *copying) open() (err error) {
 		return err
 	}
 	return c.source()
+}
+
+// newest is the date of the newest message that the backup file has of the
+// mailbox, nil for a copy over a connection.
+func (c *copying) newest() *time.Time {
+	if c.file == nil {
+		return nil
+	}
+	return newest(c.file.box(c.box.Name))
 }
 
 // ---- What is checked again and again ----

@@ -105,10 +105,15 @@ type MailCopy struct {
 	// listing can miss a message that moves just then, and the next has it.
 	// Later copies move it only when they are done.
 	UpTo *time.Time `json:"up_to,omitempty"`
-	// FromFile: the last copy was from a backup file (mailfile.go), which is
-	// then what "the old server" above means; it leaves UpTo as it was. Newest
-	// is the date of the newest message that the file has for this mailbox,
-	// absent when it has none. Mail that came later is not in the file.
+	// LastFromFile: the last copy, or the one that is on, is from a backup file
+	// (mailfile.go), which is then what "the old server" above means; it leaves
+	// UpTo as it was.
+	LastFromFile bool `json:"last_from_file,omitempty"`
+	// FromFile and Newest say the same of what is here: the last copy that was
+	// CopyDone was from a backup file, and that is the date of the newest
+	// message it has for this mailbox, absent when it has none. Mail that came
+	// later is not in the file, which stays true while a later copy over a
+	// connection is on or fails. Before one was CopyDone they are of the last.
 	FromFile bool       `json:"from_file,omitempty"`
 	Newest   *time.Time `json:"newest,omitempty"`
 	// StartedAt is when the first copy began, ChangedAt when anything above

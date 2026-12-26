@@ -178,7 +178,7 @@ func TestMailFile(t *testing.T) {
 	}
 
 	c := p.copyOf(t, "info")
-	if brief(&c) != "done found 7 copied 7 not 0" || c.Added != 7 || c.Later || !c.FromFile || c.Newest == nil || c.Newest.Unix() != 1_700_000_420 || c.UpTo != nil {
+	if brief(&c) != "done found 7 copied 7 not 0" || c.Added != 7 || c.Later || !c.FromFile || !c.LastFromFile || c.Newest == nil || c.Newest.Unix() != 1_700_000_420 || c.UpTo != nil {
 		t.Errorf("%s %+v %s", brief(&c), c, p.log)
 	}
 	if got := p.imap.has(); !slices.Equal(got, oldLetters) {
@@ -215,7 +215,7 @@ func TestMailFile(t *testing.T) {
 		t.Errorf("the same file again: %+v", c)
 	}
 	// A mailbox that this file has no folder of.
-	if c = p.copyOf(t, "sales"); brief(&c) != "stopped old_mailbox found 0 copied 0 not 0" || !c.FromFile || c.Newest != nil {
+	if c = p.copyOf(t, "sales"); brief(&c) != "stopped old_mailbox found 0 copied 0 not 0" || !c.FromFile || !c.LastFromFile || c.Newest != nil {
 		t.Errorf("%s %+v", brief(&c), c)
 	}
 	if len(p.movePeer.old.commands) != 0 {
@@ -239,7 +239,7 @@ func TestMailFileAfterAConnection(t *testing.T) {
 	p.old.put(t, "new/1700000008.M1P1.old", letter("eight"))
 	p.connectFile(t, p.backup(t))
 	c = p.copied(t)
-	if brief(&c) != "done found 8 copied 8 not 0" || c.Added != 1 || !c.Later || !c.FromFile || c.UpTo == nil || !c.UpTo.Equal(*upTo) || len(p.imap.has()) != 8 {
+	if brief(&c) != "done found 8 copied 8 not 0" || c.Added != 1 || !c.Later || !c.FromFile || !c.LastFromFile || c.UpTo == nil || !c.UpTo.Equal(*upTo) || len(p.imap.has()) != 8 {
 		t.Errorf("a file after a connection: %+v", c)
 	}
 	// Bringing from a file does not forget which server the others came from.
@@ -253,7 +253,7 @@ func TestMailFileAfterAConnection(t *testing.T) {
 	p.old.put(t, "new/1700000009.M1P1.old", letter("nine"))
 	p.migration = connection
 	c = p.copyOf(t, "info")
-	if brief(&c) != "done found 9 copied 9 not 0" || c.Added != 1 || c.FromFile || c.Newest != nil || c.UpTo == nil || !c.UpTo.After(*upTo) || len(p.imap.has()) != 9 {
+	if brief(&c) != "done found 9 copied 9 not 0" || c.Added != 1 || c.FromFile || c.LastFromFile || c.Newest != nil || c.UpTo == nil || !c.UpTo.After(*upTo) || len(p.imap.has()) != 9 {
 		t.Errorf("a connection after a file: %+v", c)
 	}
 }
@@ -271,6 +271,70 @@ func TestMailFileBeforeAConnection(t *testing.T) {
 	if c := p.copied(t); brief(&c) != "done found 7 copied 7 not 0" || c.Added != 0 || !c.Later || c.FromFile || c.UpTo == nil || !slices.Equal(p.imap.has(), oldLetters) {
 		t.Errorf("%+v %q", c, p.imap.has())
 	}
+}
+
+// What the mail that is here came from stays said while a later copy runs,
+// fails or is stopped, and with it that mail from after the backup is not here:
+// only a copy that is done says something else. Before the first one that is
+// done there is nothing to lose. Which of the two the last one was is said by
+// itself.
+func TestMailFileStaysNamedUntilAnotherCopyIsDone(t *testing.T) {
+	newest := time.Unix(1_700_000_420, 0)
+	check := func(what string, c *MailCopy, want string, last, from bool) {
+		t.Helper()
+		if c == nil || c.State+" "+c.Problem != want || c.LastFromFile != last || c.FromFile != from || (c.Newest != nil) != from || from && !c.Newest.Equal(newest) || !c.valid() {
+			t.Errorf("%s: %+v", what, c)
+		}
+	}
+	p, _ := filePeer(t)
+	p.connectFile(t, p.backup(t))
+	c := p.copied(t)
+	check("a file", &c, "done ", true, true)
+	p.disconnect(t)
+	p.migration = p.connect(t)
+	p.old.put(t, "new/1700000008.M1P1.old", letter("eight"))
+	for what, one := range map[string]struct {
+		want string
+		list func() error
+	}{
+		"no way in": {"stopped old_server", func() error { return &MigrationError{Step: "unreachable"} }},
+		"stopped":   {"stopped asked", func() error { p.s.copies.ask(p.a.ID); return ErrUnavailable }},
+	} {
+		p.old.list = func() error {
+			check(what+", while it runs", p.now(t), "running ", false, true)
+			return one.list()
+		}
+		c = p.copied(t)
+		check(what, &c, one.want, false, true)
+		p.restart()
+		check(what+", after a restart", p.now(t), one.want, false, true)
+	}
+	// Also when it brought what is new and then lost the way.
+	p.old.list, p.old.fetched = nil, func() error { return fmt.Errorf("after: %w", &MigrationError{Step: "unreachable"}) }
+	c = p.copied(t)
+	check("a round and no more", &c, "stopped old_server", false, true)
+	p.old.fetched = nil
+	c = p.copied(t)
+	check("a connection to the end", &c, "done ", false, false)
+	if c.UpTo == nil || c.Added != 1 || !c.Later || len(p.imap.has()) != 8 {
+		t.Errorf("%+v", c)
+	}
+	// And the other way round.
+	p.old.put(t, "new/1700000009.M1P1.old", letter("nine"))
+	p.connectFile(t, p.backup(t))
+	p.old.fetched = func() error { return ErrUnavailable }
+	c = p.copied(t)
+	check("a file that fails", &c, "stopped failed", true, false)
+
+	p, _ = filePeer(t)
+	p.connectFile(t, p.backup(t))
+	p.old.fetched = func() error { return ErrUnavailable }
+	c = p.copied(t)
+	check("the first, a file, fails", &c, "stopped failed", true, true)
+	p.disconnect(t)
+	p.migration, p.old.list = p.connect(t), func() error { return &MigrationError{Step: "unreachable"} }
+	c = p.copied(t)
+	check("the next, over a connection, too", &c, "stopped old_server", false, false)
 }
 
 // Which account and home the old mail is of is what the last look at the same

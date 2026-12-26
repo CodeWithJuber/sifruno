@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -388,6 +388,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 unless --restore-state asks for the old ones, and a kept
                 release whose broker cannot start names the way out. It
                 leaves the VM on the newer release with both units stopped.
+  update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz
+                On a new VM (vm.sh destroy, create, start), which it changes
+                for good: installs an older published release, makes an admin,
+                a customer, a WordPress website, a PHP website and an API
+                token on it, and updates it with the panel's Update now (or
+                with NEW.tar.gz's install.sh). The logins, the token and the
+                websites must be as they were and still change, a visitor
+                must get no server error meanwhile, and all of it again after
+                sifruno-rollback to the old release and forward once more.
   admin-reset   An admin who lost the authenticator app, on the installed
                 release: root runs panelctl admin reset, the old login and
                 its sessions end, the one-time link sets it up again, and
@@ -1019,6 +1028,30 @@ RESET
     transcript="$OUT/update-rollback-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/update-rollback.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  update-release)
+    # The older release's tarball, and what to update to: a published
+    # release's tag, or a tarball to test before it is published.
+    if [ $# -ne 3 ] || [ ! -f "$2" ] || { [ ! -f "$3" ] && ! [[ "$3" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; }; then
+      echo "usage: proof.sh update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz (on a new VM: vm.sh destroy, create, start)" >&2
+      exit 2
+    fi
+    guest=/root/update-release
+    to="$3"
+    "$HERE/vm.sh" ssh "test ! -e /usr/local/lib/sifruno || { echo 'proof.sh: Sifruno is installed in this VM already. Make a new one: vm.sh destroy, create, start.' >&2; exit 1; }; rm -rf $guest; install -d -m 0700 $guest $guest/old $guest/new"
+    "$HERE/vm.sh" put "$2" "$guest/old.tar.gz"
+    if [ -f "$3" ]; then
+      "$HERE/vm.sh" put "$3" "$guest/new.tar.gz"
+      to="$guest/new/sifruno-linux-amd64"
+    fi
+    "$HERE/vm.sh" put "$HERE/proofs/update-release.guest.sh" "$guest/run.sh"
+    "$HERE/vm.sh" ssh "for part in old new; do if [ -f $guest/\$part.tar.gz ]; then tar -xzf $guest/\$part.tar.gz -C $guest/\$part --no-same-owner || exit 1; fi; done"
+    mkdir -p "$OUT"
+    transcript="$OUT/update-release-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh "bash $guest/run.sh $guest/old/sifruno-linux-amd64 $to" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

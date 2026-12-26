@@ -101,6 +101,29 @@ test("what a change was about: a website by its domain, a deleted one, named ids
     `HTTP 200\nPOST /api/v1/websites/sites/{account_id}/state\nOperation set-website-state (suspended)\nEntry 1\n3 times, 2026-12-11T11:00:00Z to 2026-12-11T12:00:00Z\nNot listed before it: 2\naccount_id ${siteId}`);
 });
 
+test("a sign-in: how, from where, who, and its words", () => {
+  const signIn = (over = {}) => entry({ operation: "operator-login", route: "/api/v1/session/login", ids: {}, admin: "alex", access_key: false, address: "203.0.113.9", ...over });
+  assert.equal(aw.how(signIn()), "Signed in with a password and a code");
+  assert.equal(aw.how(signIn({ admin: "", access_key: true })), "Signed in with the server's access key");
+  assert.equal(aw.how(signIn({ operation: "operator-passkey-login-finish" })), "Signed in with a passkey");
+  assert.equal(aw.how(signIn({ operation: "operator-customer-setup-finish" })), "Signed in by setting up the login from its link");
+  assert.equal(aw.how(signIn({ operation: "operator-sign-in-link-finish" })), "Signed in from a sign-in link");
+  // One this page does not know is still shown.
+  assert.equal(aw.how(signIn({ operation: "new", method: "POST", route: "/api/v1/session/new" })), "POST /api/v1/session/new");
+  assert.equal(aw.whereFrom("203.0.113.9"), "from 203.0.113.9");
+  assert.equal(aw.whereFrom("2001:db8::1"), "from 2001:db8::1");
+  for (const own of ["127.0.0.1", "::1"]) assert.equal(aw.whereFrom(own), "from the server itself");
+  for (const none of ["", undefined]) assert.equal(aw.whereFrom(none), "from an unknown address");
+  assert.ok(aw.technical(signIn()).includes("\nAddress 203.0.113.9"));
+  for (const typed of ["alex", "203.0.113", "password alex", "from 203.0.113.9"]) assert.equal(aw.matches(signIn(), typed, undefined, "signIns"), true, typed);
+  assert.equal(aw.matches(signIn({ address: "127.0.0.1" }), "127.0.0.1", undefined, "signIns"), true);
+  assert.equal(aw.matches(signIn(), "passkey", undefined, "signIns"), false);
+  assert.equal(aw.countLine(1, 1, false, "signIns"), "1 sign-in loaded");
+  assert.equal(aw.countLine(2, 60, true, "signIns"), "2 of 60 match");
+  assert.equal(aw.skippedText(3, "en-US", "signIns"), "3 more sign-ins by this login were not listed: too many in a short time.");
+  assert.equal(aw.skippedText(1, "en-US", "signIns"), "1 more sign-in by this login was not listed: too many in a short time.");
+});
+
 test("the search matches who, what and the domain, every word, ignoring case", () => {
   assert.equal(aw.matches(entry(), "", domains), true);
   assert.equal(aw.matches(entry(), "  ", domains), true);

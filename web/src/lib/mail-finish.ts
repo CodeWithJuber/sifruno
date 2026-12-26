@@ -203,9 +203,11 @@ export const ttlWords = "A day before the change, set the time to live (TTL) of 
 
 // The mailboxes by what the steps have to say of them. here: their old mail is
 // here, up to a time. rest: it is still to come. stuck: it cannot come. begun:
-// finishing their move did not get to the end.
-export interface Boxes { here: MovedMailbox[]; rest: MovedMailbox[]; stuck: MovedMailbox[]; begun: MovedMailbox[] }
+// finishing their move did not get to the end. notReady: they were not brought
+// to the end, so no mail is copied into them.
+export interface Boxes { here: MovedMailbox[]; rest: MovedMailbox[]; stuck: MovedMailbox[]; begun: MovedMailbox[]; notReady: MovedMailbox[] }
 
+const notReady = (move: MailMove) => move.mailboxes.filter((m) => m.state !== "ready");
 const isHere = (m: MovedMailbox) => m.copy !== undefined && (m.copy.state === "done" || m.copy.up_to !== "");
 
 // undefined while there is no step to take: no old mail is here yet, and some
@@ -214,10 +216,10 @@ export function stepsOf(move: MailMove | undefined): Boxes | undefined {
   if (!move) return undefined;
   const open = openBoxes(move), here = open.filter(isHere), others = open.filter((m) => !isHere(m));
   const stuck = others.filter(cannotGoOn), rest = others.filter((m) => !cannotGoOn(m)), begun = readyBoxes(move).filter((m) => m.finish === "begun");
-  return begun.length > 0 || here.length > 0 || stuck.length > 0 && rest.length === 0 ? { here, rest, stuck, begun } : undefined;
+  return begun.length > 0 || here.length > 0 || stuck.length > 0 && rest.length === 0 ? { here, rest, stuck, begun, notReady: notReady(move) } : undefined;
 }
-// Every mailbox that was brought is finished.
-export const allFinished = (move: MailMove): boolean => { const ready = readyBoxes(move); return ready.length > 0 && ready.every((m) => m.finish === "done"); };
+// Every mailbox that was brought is finished, or was to be brought.
+export const allFinished = (move: MailMove): boolean => move.mailboxes.length > 0 && move.mailboxes.every((m) => m.finish === "done");
 
 // Up to when all of them have their old mail, "" when one does not say.
 const upTo = (boxes: readonly MovedMailbox[]): string => {
@@ -228,20 +230,22 @@ const when = (time: string) => time && formatDateTime(time, "auto");
 
 // The first step: whether the old mail is here, and up to when.
 export function hereWords(boxes: Boxes, domain: string): { done: boolean; words: string } {
-  const { here, rest, stuck } = boxes, time = upTo(here), kept = here.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0);
+  const { here, rest, stuck, notReady: open } = boxes, time = upTo(here), kept = here.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0);
   const words = here.length === 0 ? "" : `${time ? `What had arrived on the old server before ${when(time)} is here` : "The old mail is here"}${kept > 0 ? `, but for ${messages(kept)} that could not be copied` : ""}.`;
-  return { done: here.length > 0 && rest.length + stuck.length === 0, words: sentence(words,
+  return { done: here.length > 0 && rest.length + stuck.length + open.length === 0, words: sentence(words,
     rest.length > 0 ? `Not yet the old mail of ${named(rest, domain)}: copy it first, in the list above.` : "",
-    stuck.length > 0 ? `Sifruno cannot copy the old mail of ${named(stuck, domain)}: the list above says why, and what to do.` : "") };
+    stuck.length > 0 ? `Sifruno cannot copy the old mail of ${named(stuck, domain)}: the list above says why, and what to do.` : "",
+    open.length > 0 ? `${named(open, domain)} ${open.length === 1 ? "is" : "are"} not finished here, and nothing was copied for ${open.length === 1 ? "it" : "them"}: the list above says why, and what to do.` : "") };
 }
 
 // What the last copy of new mail found, with its time.
 export const cameAt = (move: MailMove): string => cameWords(move, when(upTo(boxesCopiedAgain(move))));
-// Those whose old mail is here and whose last copy did not get to the end:
-// the old server may have more for them.
+// Those that the old server may have more for: their old mail is here and the
+// last copy did not get to the end, or they were not brought to the end.
 export function notAllNew(move: MailMove): string {
-  const cut = openBoxes(move).filter((m) => isHere(m) && m.copy?.state !== "done");
-  return cut.length === 0 ? "" : `The last copy did not get to the end for ${named(cut, move.domain)}. The list above says why.`;
+  const cut = openBoxes(move).filter((m) => isHere(m) && m.copy?.state !== "done"), open = notReady(move);
+  return sentence(cut.length === 0 ? "" : `The last copy did not get to the end for ${named(cut, move.domain)}. The list above says why.`,
+    open.length === 0 ? "" : `Nothing is copied for ${named(open, move.domain)}: ${open.length === 1 ? "that mailbox is" : "those mailboxes are"} not finished here.`);
 }
 
 // Said once, where new mail is copied.
@@ -317,4 +321,4 @@ export const finished = (move: MailMove | undefined, names: readonly string[]): 
 // Whether the connection to the old server is of no more use: nothing is left
 // that mail could still come to.
 export const nothingLeft = (move: MailMove, finishing: readonly string[]): boolean =>
-  readyBoxes(move).every((m) => m.finish === "done" || finishing.includes(m.name)) && !move.mailboxes.some((m) => m.state !== "ready");
+  readyBoxes(move).every((m) => m.finish === "done" || finishing.includes(m.name)) && notReady(move).length === 0;

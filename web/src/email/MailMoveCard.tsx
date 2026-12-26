@@ -49,7 +49,7 @@ function Made({ mailboxes, domain, next, ended, connected }: { mailboxes: MovedM
     {heading && <Alert variant="info" data-testid="mail-move-made">
       <AlertTitle>{heading}</AlertTitle>
       {!ended && <AlertDescription className="flex flex-col gap-2 text-foreground">
-        {ready.every((m) => !m.copy) && <div><strong>{ready.length === 1 ? "Its" : "Their"} old mail is not here yet.</strong> You can copy it below.</div>}
+        {ready.some((m) => m.finish === "") && ready.every((m) => !m.copy) && <div><strong>{ready.length === 1 ? "Its" : "Their"} old mail is not here yet.</strong> You can copy it below.</div>}
         {!next && <div data-testid="mail-move-then">New mail still arrives on the old server for as long as the domain's MX record points there. Once the old mail is here, this card leads you through moving the new mail too.</div>}
         <div data-testid="mail-move-keep">Keep the account on the old server until the move is finished.</div>
       </AlertDescription>}

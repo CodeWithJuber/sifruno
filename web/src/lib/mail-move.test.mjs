@@ -218,7 +218,7 @@ test("every address says why it stays, or what to know before it comes", () => {
 
 test("the card says what is not here, and that the old account stays until the move is finished", () => {
   const card = read("../email/MailMoveCard.tsx");
-  assert.match(card, /\{ready\.every\(\(m\) => !m\.copy\) && <div><strong>\{ready\.length === 1 \? "Its" : "Their"\} old mail is not here yet\./);
+  assert.match(card, /\{ready\.some\(\(m\) => m\.finish === ""\) && ready\.every\(\(m\) => !m\.copy\) && <div><strong>\{ready\.length === 1 \? "Its" : "Their"\} old mail is not here yet\./);
   assert.match(card, /New mail still arrives on the old server for as long as the domain's MX record points there/);
   assert.match(card, /Once the old mail is here, this card leads you through moving the new mail too\./);
   assert.match(card, /\{!ended && <AlertDescription[\s\S]*Keep the account on the old server until the move is finished\./);

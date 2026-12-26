@@ -202,16 +202,18 @@ test("the steps come once old mail is here, and go when every move is finished",
   assert.equal(steps(box("new")), undefined);
   assert.equal(steps(box("a", copy("running", { copied: 3 }))), undefined, "the first copy is still on");
   assert.equal(steps(box("a", copy("stopped", { problem: "no_key" })), box("b")), undefined);
-  assert.deepEqual(steps(box("a", copy("done")), box("b"), box("c", undefined, { state: "needs_password" })), { here: "a", rest: "b", stuck: "", begun: "" });
+  assert.deepEqual(steps(box("a", copy("done")), box("b"), box("c", undefined, { state: "needs_password" })), { here: "a", rest: "b", stuck: "", begun: "", notReady: "c" });
   // Copied again, and that is not over: what was here stays here.
-  assert.deepEqual(steps(box("a", copy("running", { up_to: at })), box("b", copy("stopped", { up_to: at, problem: "no_key" }))), { here: "a,b", rest: "", stuck: "", begun: "" });
-  assert.deepEqual(steps(box("a", copy("done", { up_to: "" }))), { here: "a", rest: "", stuck: "", begun: "" }, "a record from before there was up_to");
-  assert.deepEqual(steps(box("a", copy("stopped", { problem: "both_forms" }))), { here: "", rest: "", stuck: "a", begun: "" });
-  assert.deepEqual(steps(box("a", copy("done"), { finish: "begun" })), { here: "", rest: "", stuck: "", begun: "a" });
+  assert.deepEqual(steps(box("a", copy("running", { up_to: at })), box("b", copy("stopped", { up_to: at, problem: "no_key" }))), { here: "a,b", rest: "", stuck: "", begun: "", notReady: "" });
+  assert.deepEqual(steps(box("a", copy("done", { up_to: "" }))), { here: "a", rest: "", stuck: "", begun: "", notReady: "" }, "a record from before there was up_to");
+  assert.deepEqual(steps(box("a", copy("stopped", { problem: "both_forms" }))), { here: "", rest: "", stuck: "a", begun: "", notReady: "" });
+  assert.deepEqual(steps(box("a", copy("done"), { finish: "begun" })), { here: "", rest: "", stuck: "", begun: "a", notReady: "" });
   assert.equal(steps(box("a", copy("done"), { finish: "done" })), undefined);
   assert.equal(steps(box("a", copy("done"), { finish: "done" }), box("b")), undefined, "another one was brought later");
-  assert.deepEqual(steps(box("a", copy("done"), { finish: "done" }), box("b", copy("done"))), { here: "b", rest: "", stuck: "", begun: "" });
-  assert.ok(f.allFinished(move([box("a", undefined, { finish: "done" }), box("b", undefined, { state: "making" })])));
+  assert.deepEqual(steps(box("a", copy("done"), { finish: "done" }), box("b", copy("done"))), { here: "b", rest: "", stuck: "", begun: "", notReady: "" });
+  assert.ok(f.allFinished(move([box("a", undefined, { finish: "done" }), box("b", copy("done"), { finish: "done" })])));
+  // The old server is still needed for one that was not brought to the end.
+  for (const state of ["making", "needs_password"]) assert.ok(!f.allFinished(move([box("a", undefined, { finish: "done" }), box("b", undefined, { state })])), state);
   assert.ok(!f.allFinished(move([])) && !f.allFinished(move([box("a", undefined, { finish: "done" }), box("b")])) && !f.allFinished(move([box("a", undefined, { finish: "begun" })])));
 });
 
@@ -226,6 +228,10 @@ test("the first step says up to when the old mail is here, and has its tick only
   assert.ok(!rest.done && rest.words.endsWith("Not yet the old mail of b@shop.test and c@shop.test: copy it first, in the list above."), rest.words);
   const stuck = old(box("a", copy("done")), box("b", copy("stopped", { problem: "both_forms" })));
   assert.ok(!stuck.done && /Sifruno cannot copy the old mail of b@shop\.test: /.test(stuck.words), stuck.words);
+  // One that was not brought to the end has nothing here at all.
+  for (const state of ["making", "needs_password"]) assert.deepEqual(old(box("a", copy("done")), box("b", undefined, { state })),
+    { done: false, words: "What had arrived on the old server before Dec 20, 2026, 10:05 AM is here. b@shop.test is not finished here, and nothing was copied for it: the list above says why, and what to do." });
+  assert.match(old(box("a", copy("done")), box("b", undefined, { state: "making" }), box("c", undefined, { state: "making" })).words, / b@shop\.test and c@shop\.test are not finished here, and nothing was copied for them: /);
   assert.match(old(box("x", copy("done")), ...["a", "b", "c", "d", "e"].map((name) => box(name))).words, /of a@shop\.test, b@shop\.test, c@shop\.test and 2 more: /);
 });
 
@@ -264,6 +270,9 @@ test("what the last copy found is said for all only when it was for all", () => 
   assert.deepEqual(came(box("a", again(0)), box("b", again(0)), box("c"), box("d", copy("stopped", { problem: "both_forms" }))), ["Nothing new for a@shop.test and b@shop.test (looked at Dec 20, 2026, 10:05 AM).", ""]);
   assert.deepEqual(came(box("a", copy("stopped", { up_to: at, problem: "no_key" }))), ["", "The last copy did not get to the end for a@shop.test. The list above says why."]);
   assert.deepEqual(came(box("a", again(5), { finish: "done" }), box("b", again(0))), ["Nothing new on the old server (looked at Dec 20, 2026, 10:05 AM).", ""], "a finished one is not asked for any more");
+  assert.deepEqual(came(box("a", again(0)), box("b", undefined, { state: "needs_password" })), ["Nothing new for a@shop.test (looked at Dec 20, 2026, 10:05 AM).", "Nothing is copied for b@shop.test: that mailbox is not finished here."]);
+  assert.deepEqual(came(box("a", again(2)), box("b", copy("stopped", { up_to: at })), box("c", undefined, { state: "making" }), box("d", undefined, { state: "making" })), ["The last copy brought 2 new messages (looked at Dec 20, 2026, 10:05 AM).",
+    "The last copy did not get to the end for b@shop.test. The list above says why. Nothing is copied for c@shop.test and d@shop.test: those mailboxes are not finished here."]);
   assert.match(came(box("a", again(5), { finish: "begun" }), box("b", again(0)))[0], /^Nothing new for b@shop\.test \(/, "one whose finish broke off is not finished");
 });
 

@@ -337,7 +337,7 @@ class Connection:
 fake = Fake()
 jmap = m.Jmap(lambda: Connection(fake), "Basic x")
 options = types.SimpleNamespace(mail_host="mail.example.com", tls="/etc/stalwart/tls", rules="/etc/stalwart/rules.json.gz",
-                                backups="/var/lib/stalwart-backups", key_file=folder + "/api.key", new_key=False)
+                                backups="/var/lib/stalwart-backups", key_file=folder + "/api.key", new_key=False, own_ips=[])
 def rounds():
     before = len(fake.sets)
     missing = m.converge(jmap, options)
@@ -424,6 +424,45 @@ fake.kinds.setdefault("MtaInboundThrottle", {}).update(stock)
 first = rounds()
 print(json.dumps({"first": first[0], "again": rounds(), "on": [fake.kinds["MtaInboundThrottle"][k]["enable"] for k in ("s1", "s2")]}))`);
   assert.deepEqual(out, { first: [], again: [[], 0], on: [true, false] });
+});
+
+test("setup keeps the server's own address clear of the limits for one sender outside", () => {
+  const { out } = python(String.raw`
+fake.kinds["AllowedIp"] = {"a0": {"id": "a0", "address": "192.0.2.77", "reason": "the office"}}
+fake.kinds["MtaInboundThrottle"] = {"s1": {"id": "s1", "enable": True, "description": "Sender IP throttle", "match": {"match": {}, "else": "true"}}}
+def state():
+    return [sorted(a["address"] for a in fake.kinds["AllowedIp"].values()), fake.kinds["MtaInboundThrottle"]["s1"]["match"]["else"]]
+options.own_ips = m.addresses("10.0.0.5,203.0.113.10")
+rounds(); fake.start(); rounds()
+said = {"behind NAT": state(), "again": rounds()[1]}
+options.own_ips = m.addresses("192.0.2.77,203.0.113.11")
+rounds()
+said["moved"] = state()
+options.own_ips = m.addresses("")
+rounds()
+said["unknown"] = state()
+said["refused"] = []
+for text in ("203.0.113.10'], x) || contains(['", "2001:db8::1", "mail.example.com", "203.0.113.0/24"):
+    try: m.addresses(text)
+    except ValueError: said["refused"].append(text)
+print(json.dumps(said))`);
+  assert.deepEqual(out["behind NAT"], [["10.0.0.5", "192.0.2.77", "203.0.113.10"], "!contains(['127.0.0.1', '10.0.0.5', '203.0.113.10'], remote_ip)"]);
+  assert.equal(out.again, 0);
+  assert.deepEqual(out.moved, [["192.0.2.77", "203.0.113.11"], "!contains(['127.0.0.1', '192.0.2.77', '203.0.113.11'], remote_ip)"], "the old addresses go");
+  assert.deepEqual(out.unknown, [["192.0.2.77"], "!contains(['127.0.0.1'], remote_ip)"], "the administrator's own entry stays");
+  assert.equal(out.refused.length, 4, "only IPv4 addresses reach the rule");
+});
+
+test("the installer passes the server's own addresses on, and a changed one sets the mail server up again", () => {
+  const ips = (route, publicIp) => sh(`ip() { [ -z "$1" ] || printf '%s' '${route}'; }; PUBLIC_IP="${publicIp}"; own_ips`).stdout;
+  const from = (ip) => `1.1.1.1 via ${ip.replace(/\d+$/, "1")} dev eth0 src ${ip} uid 0 \\    cache`;
+  assert.equal(ips(from("203.0.113.10"), "203.0.113.10"), "203.0.113.10\n");
+  assert.equal(ips(from("10.0.0.5"), "203.0.113.10"), "10.0.0.5,203.0.113.10\n", "behind NAT, with --public-ip");
+  assert.equal(ips(from("10.0.0.5"), ""), "10.0.0.5\n", "behind NAT, without it");
+  assert.equal(ips("", ""), "\n");
+  const id = (ip) => sh(`ip() { :; }; PUBLIC_IP="${ip}"; stalwart_setup_id`).stdout;
+  assert.notEqual(id("203.0.113.10"), id("203.0.113.11"));
+  assert.match(source, / --own-ips "\$\(own_ips\)" --key-file /);
 });
 
 test("setup keeps the key unless it is gone or refused, and follows a new mail host and new spam rules", () => {

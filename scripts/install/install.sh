@@ -2632,11 +2632,25 @@ stalwart_mail_cert() {
 # What the settings in Stalwart's database came from. The file MAIL_ETC/setup
 # holds this line once they are all in place, so a run that finds it there
 # leaves the mail server alone, and one that does not (a first run, one that
-# was cut off, another mail host, another release) sets them. The file is
-# there, with or without the line, once they were complete a first time.
+# was cut off, another mail host, another address, another release) sets
+# them. The file is there, with or without the line, once they were complete
+# a first time.
 stalwart_setup_id() {
-  printf '%s %s %s %s\n' "$STALWART_VERSION" "$MAIL_HOST" "$STALWART_RULES_SHA256" \
-    "$(sha256sum "$HERE/email/stalwart-setup.py" | cut -d' ' -f1)"
+  printf '%s %s %s %s %s\n' "$STALWART_VERSION" "$MAIL_HOST" "$STALWART_RULES_SHA256" \
+    "$(sha256sum "$HERE/email/stalwart-setup.py" | cut -d' ' -f1)" "$(own_ips)"
+}
+
+# own_ips prints the addresses the websites' own mail reaches the mail server
+# from, with commas between them: the default route's, and the public one
+# (--public-ip) where that is another, as behind NAT.
+own_ips() {
+  local route
+  route="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || route=""
+  if [ -z "$route" ] || [ "$route" = "$PUBLIC_IP" ]; then
+    printf '%s\n' "$PUBLIC_IP"
+  else
+    printf '%s\n' "$route${PUBLIC_IP:+,$PUBLIC_IP}"
+  fi
 }
 
 # stalwart_setup_due has the settings looked at again.
@@ -2667,7 +2681,7 @@ stalwart_setup() {
   if ! out="$(unshare --net -- /usr/bin/python3 -I "$HERE/email/stalwart-setup.py" setup \
     --binary "$STALWART_BIN" --config "$STALWART_ETC/config.json" --user "$STALWART_USER" --tls "$STALWART_TLS" \
     --mail-host "$MAIL_HOST" --rules "$STALWART_RULES" --backups "$STALWART_BACKUPS" \
-    --key-file "$MAIL_ETC/api.key" "$@" 2>&1)"; then
+    --own-ips "$(own_ips)" --key-file "$MAIL_ETC/api.key" "$@" 2>&1)"; then
     stalwart_failed "The mail server's settings could not be set." \
       "Stalwart did not start for its setup, or refused a setting." "$out"
   fi

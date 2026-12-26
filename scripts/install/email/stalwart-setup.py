@@ -31,6 +31,7 @@ install that has dnf.
 import argparse
 import base64
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -236,14 +237,34 @@ def bring(jmap, kind, have, want):
 # owner. All bounces count as one domain, and an address that is only named
 # counts too, so anyone could keep a provider's mail from a mailbox.
 PER_SENDER = "Sender address to recipient throttle"
+# Every website here sends its mail from the server's own address, which
+# Stalwart takes for one sender outside. It would close all but five
+# connections a second to it, and would shut the address out for an hour once
+# one website had written to 36 addresses that do not exist, or had tried 100
+# wrong passwords. The mail of all the others would stop with it. The bans
+# protected no password from a website here: loopback never gets one.
+PER_SECOND = "Sender IP throttle"
+OWN_ADDRESS = "Sifruno: this server's own address"
 
 
-def own_limits(jmap):
+def own_limits(jmap, own_ips):
     """Changes the limits a new Stalwart starts with where they would hold up
     ordinary mail."""
+    here = ", ".join("'%s'" % ip for ip in ["127.0.0.1"] + own_ips)
     for throttle in jmap.all("MtaInboundThrottle"):
         if throttle.get("description") == PER_SENDER:
             bring(jmap, "MtaInboundThrottle", throttle, {"enable": False})
+        elif throttle.get("description") == PER_SECOND:
+            bring(jmap, "MtaInboundThrottle", throttle, {"match": expression("!contains([%s], remote_ip)" % here)})
+
+    # Entries the administrator made stay, and one of ours goes with the
+    # address it names.
+    allowed = jmap.all("AllowedIp")
+    for ip in own_ips:
+        if not any(a.get("address") == ip for a in allowed):
+            jmap.create("AllowedIp", {"address": ip, "reason": OWN_ADDRESS})
+    jmap.destroy("AllowedIp", [a["id"] for a in allowed
+                               if a.get("reason") == OWN_ADDRESS and a.get("address") not in own_ips])
 
 
 def converge(jmap, options):
@@ -253,7 +274,7 @@ def converge(jmap, options):
 
     for kind, want in singletons(options).items():
         bring(jmap, kind, jmap.one(kind), want)
-    own_limits(jmap)
+    own_limits(jmap, options.own_ips)
 
     # The service's own log goes to the journal, not to a folder of files.
     tracers = jmap.all("Tracer")
@@ -562,12 +583,19 @@ def check(options):
         raise SetupError("The API key works, but Stalwart does not list the domain %s" % PANEL_DOMAIN)
 
 
+def addresses(text):
+    """The server's own IPv4 addresses, with commas between them. They go into
+    a rule Stalwart evaluates, so nothing else gets through."""
+    return [str(ipaddress.IPv4Address(ip)) for ip in text.split(",") if ip]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Sets up and checks Stalwart for Sifruno's install.sh")
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("setup")
     for name in ("binary", "config", "user", "tls", "mail-host", "rules", "backups", "key-file"):
         one.add_argument("--" + name, required=True)
+    one.add_argument("--own-ips", type=addresses, default=[])
     one.add_argument("--new-key", action="store_true")
     two = commands.add_parser("check")
     two.add_argument("--mail-dir", required=True)

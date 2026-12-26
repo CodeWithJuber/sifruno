@@ -2,7 +2,7 @@
 PASS  the broker and the panel run, the panel as sifpanel
 ## The admin signs in
 PASS  the admin is signed in
-PASS  the website ps35977.proof.test is made
+PASS  the website ps50999.proof.test is made
 PASS  it holds a page of its own
 ## Limits on its Settings tab
 PASS  limits-form fits at 390 px
@@ -16,6 +16,7 @@ PASS  dig reads the website's address from this server
 PASS  dig reads the MX record added in the browser
 PASS  dns-zone fits at 390 px
 PASS  dns-zone fits at 1440 px
+PASS  the website other-ps50999.proof.test is made
 ## Its email, on the real mail server mail.proof.test
 PASS  email-turn-on fits at 390 px
 PASS  email-turn-on fits at 1440 px
@@ -31,13 +32,44 @@ PASS  email-records-written fits at 1440 px
 PASS  dig reads the MX record the page wrote, in place of the one before
 PASS  and the SPF record
 PASS  a message from outside is read with the password the page made
+## Its forwarders, and mail for addresses that do not exist
+PASS  a misspelled address of the website is found
+PASS  before a forwarder to another provider is saved, the page says what may happen
+PASS  email-new-forwarder fits at 390 px
+PASS  email-new-forwarder fits at 1440 px
+PASS  an ending the mail server does not know is named, and nothing is saved
+PASS  email-forwarder-refused fits at 390 px
+PASS  email-forwarder-refused fits at 1440 px
+PASS  a forwarder to a forwarder is refused
+PASS  email-catch-all fits at 390 px
+PASS  email-catch-all fits at 1440 px
+PASS  email-forwarders fits at 390 px
+PASS  email-forwarders fits at 1440 px
+PASS  a message to the forwarder is read in the mailbox
+PASS  a deletion for an older page is refused, and nothing is deleted
+PASS  email-changed-meanwhile fits at 390 px
+PASS  email-changed-meanwhile fits at 1440 px
+PASS  email-suspended fits at 390 px
+PASS  email-suspended fits at 1440 px
+PASS  while the website is suspended the admin deletes a forwarder, and can only turn the catch-all off besides
+PASS  the website is resumed
+PASS  another website passes mail on to the mailbox
+PASS  deleting the mailbox names the catch-all and the forwarder that go with it
+PASS  and says that the other website's mail is lost with it
+PASS  email-delete-mailbox fits at 390 px
+PASS  email-delete-mailbox fits at 1440 px
+PASS  and that is what happens
+PASS  then the page names the address and whose forwarder leads to it
+PASS  and the name cannot become a forwarder
+PASS  email-forwarder-elsewhere fits at 390 px
+PASS  email-forwarder-elsewhere fits at 1440 px
+PASS  the other website's email is off again
 PASS  email-turn-off fits at 390 px
 PASS  email-turn-off fits at 1440 px
 PASS  email is off again
 PASS  email-off fits at 390 px
 PASS  email-off fits at 1440 px
 ## Its customers, from the website's own page
-PASS  the website other-ps35977.proof.test is made
 PASS  a customer login for another website is made
 PASS  customers-dialog fits at 390 px
 PASS  customers-dialog fits at 1440 px
@@ -50,7 +82,7 @@ PASS  the page says so
 ## Back the website up, delete it, and bring it back
 PASS  the backup succeeded
 PASS  the website is deleted
-PASS  the website ps35977.proof.test is made
+PASS  the website ps50999.proof.test is made
 PASS  made again, it does not have the page
 PASS  the storage lists the deleted website by its address
 PASS  old-websites fits at 390 px
@@ -72,8 +104,8 @@ PASS  Activity shows no raw route or account id
 PASS  activity fits at 390 px
 PASS  activity fits at 1440 px
 ## A new, empty panel takes the records from the server copy
-PASS  ps35977.proof.test is deleted
-PASS  other-ps35977.proof.test is deleted
+PASS  ps50999.proof.test is deleted
+PASS  other-ps50999.proof.test is deleted
 The copy is in /root/old-server-screens.
   brought back: operator
   brought back: host-contact
@@ -84,11 +116,11 @@ PASS  the admin signs in with the old password and app
 PASS  the customer login of the copy is back
 PASS  rebuilt-customers fits at 390 px
 PASS  rebuilt-customers fits at 1440 px
-PASS  the website ps35977.proof.test is made
+PASS  the website ps50999.proof.test is made
 PASS  rebuilt-change-websites fits at 390 px
 PASS  rebuilt-change-websites fits at 1440 px
 PASS  the customer has its website again, and none of the lost ids
 ## Tidy up
-PASS  ps35977.proof.test is deleted
+PASS  ps50999.proof.test is deleted
 PASS  no unexpected browser errors
-74 passed, 0 failed
+105 passed, 0 failed

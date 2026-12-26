@@ -125,6 +125,7 @@ test("whatever cannot come along says what it is and what to do", () => {
 test("the default address comes along to a mailbox, and says why it stays otherwise", () => {
   const note = (d, change, now) => { const one = row(o.oldRows(there(forwarding([], { default: d, ...change })), here(now)), ""); return [one.status, one.note]; };
   assert.deepEqual(note(none), ["refused", "The old server refuses it, as this one does. There is nothing to do."]);
+  assert.match(note(none, {}, { catch_all: "x@shop.test" })[1], /^The old server refuses it\. Here it goes to the catch-all x@shop\.test\. If that is not right, change it under /);
   assert.match(note({ status: "stays", to: [], why: "user" })[1], /hosting account's own mailbox, which does not come along\. Here it is refused and the sender is told\. To keep it, choose a mailbox under “Mail for addresses/);
   assert.match(note({ status: "stays", to: [], why: "blackhole" })[1], /there is nothing to do/);
   assert.match(note({ status: "stays", to: ["a@b.test"], why: "address" })[1], /^It goes to a@b\.test, and here only a mailbox of this website can take it in\./);
@@ -321,7 +322,7 @@ test("a default address that a domain forwarder may override has no tick beforeh
   const look = there(forwarding([f("a", ["x@b.test"])], { ...toInfo, unread: ["domain"] })), rows = o.oldRows(look, here(info));
   assert.deepEqual(o.tickedRows(rows, {}, here(info)).map((one) => one.name), ["a"]);
   assert.deepEqual(o.tickedRows(rows, { "": true }, here(info)).map((one) => one.name), ["a", ""]);
-  assert.equal(row(rows, "").note, "That mailbox then also gets the spam sent to guessed addresses. The old server did not show whether a domain forwarder sends this mail elsewhere instead, so it has no tick yet. Look in cPanel there, under Email, Forwarders.");
+  assert.equal(row(rows, "").note, "That mailbox then also gets the spam sent to guessed addresses. The old server did not show whether a domain forwarder sends this mail elsewhere instead. Before you make it here, look in cPanel there, under Email, Forwarders.");
   // One sentence says both, and none says that it was not shown where it goes.
   assert.equal(notHereWords(look, here({ ...info, forwarders: [{ name: "a", to: ["x@b.test"] }] })), "Mail to addresses that do not exist will be refused here. On the old server it goes to info@shop.test, unless a domain forwarder sends it elsewhere: the old server did not show that, so look in cPanel there, under Email, Forwarders.");
 });
@@ -337,28 +338,33 @@ test("before the switch: which forwarders are not here, and what becomes of thei
   assert.match(notHereWords(there(forwarding([f("a", ["x@b.test"], "fail"), f("b", [], "fail")])), here()), /^1 forwarder of the old server is not here: a@shop\.test\./);
   assert.match(notHereWords(undefined, here()), /was not looked up since this page was opened\. .*cPanel there has them under Email, Forwarders\.$/);
   const many = notHereWords(there(forwarding([...Array(14)].map((_, i) => f(`n${i}`, ["a@b.test"])))), here());
-  assert.match(many, /^14 forwarders of the old server are not here: n0@shop\.test, n1@shop\.test, n2@shop\.test, n3@shop\.test and 10 more\./);
+  assert.match(many, /^14 forwarders of the old server are not here: n0@shop\.test, n1@shop\.test, n2@shop\.test, .*, n9@shop\.test and 4 more\. /);
 });
 
 test("before the switch: what stops though the address is here", () => {
   const look = there(forwarding([f("boss", ["x@b.test"]), f("new", ["x@b.test"]), f("hand", ["x@b.test"]), f("same", ["x@b.test"])], { autoresponders: ["away"], lists: ["news"] }), ["boss"]);
   const now = here({ mailboxes: named("boss", "new"), forwarders: [{ name: "hand", to: ["else@b.test"] }, { name: "same", to: ["x@b.test"] }] });
   // Three changes or more are a list; an address keeps its first letter.
-  const list = ["Mail to boss@shop.test, new@shop.test and hand@shop.test is no longer passed on as on the old server.", "The mailing list news@shop.test does not go on.", "away@shop.test no longer answers by itself."];
+  const list = ["Mail to boss@shop.test and new@shop.test is no longer passed on as on the old server.", "Mail to hand@shop.test is passed on, but not to the same places as on the old server.", "The mailing list news@shop.test does not go on.", "away@shop.test no longer answers by itself."];
   assert.deepEqual(o.notHere(look, now), { first: "", lead: "Once new mail arrives here:", list, rest: "" });
   assert.deepEqual(o.notHere(look, now, true), { first: "", lead: "Here:", list, rest: "" });
   assert.equal(notHereWords(look, now), `Once new mail arrives here: ${list.join(" ")}`);
-  assert.match(notHereWords(look, now, true), /^Here: Mail to boss@shop\.test, /);
+  assert.match(notHereWords(look, now, true), /^Here: Mail to boss@shop\.test and /);
   // It follows what is not here, and comes before where to look.
   const all = there(forwarding([f("boss", ["x@b.test"]), f("free", ["x@b.test"])], { ...toInfo, unread: ["domain"] }), ["boss"]);
   assert.match(notHereWords(all, here()), /^1 forwarder of the old server is not here: free@shop\.test\. .* once new mail arrives here\. Then mail to boss@shop\.test is no longer passed on as on the old server\. Mail to addresses that do not exist will be refused here\./);
-  // Each kind alone, several of it, and at most four names.
+  // Each kind alone, several of it, and at most ten names.
   const only = (change, forwarders = []) => notHereWords(there(forwarding(forwarders, change)), here());
   assert.equal(only({ autoresponders: ["a", "b"] }), "Once new mail arrives here, a@shop.test and b@shop.test no longer answer by themselves.");
-  assert.equal(only({ lists: ["a", "b", "c", "d", "e", "g"] }), "Once new mail arrives here, the mailing lists a@shop.test, b@shop.test, c@shop.test, d@shop.test and 2 more do not go on.");
+  assert.equal(only({ lists: ["a", "b"] }), "Once new mail arrives here, the mailing lists a@shop.test and b@shop.test do not go on.");
+  assert.match(only({ lists: [..."abcdefghijkl"] }), /, i@shop\.test, j@shop\.test and 2 more do not go on\.$/);
+  // Made by hand here for a program there, or with an address more: it is passed on.
+  for (const old of [f("hand", [], "program"), f("hand", ["else@b.test", "x@b.test"])]) assert.equal(notHereWords(there(forwarding([old])), here({ forwarders: [{ name: "hand", to: ["else@b.test"] }] })), "Once new mail arrives here, mail to hand@shop.test is passed on, but not to the same places as on the old server.");
   // A catch-all here that is another than the one there.
   const another = { ...info, catch_all: "x@shop.test" };
   assert.equal(notHereWords(there(forwarding([], toInfo)), here(another)), "Once new mail arrives here, mail to addresses that do not exist goes to x@shop.test, not to info@shop.test as on the old server.");
+  // Whether that is where it goes nobody knows when a domain forwarder may override it.
+  assert.equal(notHereWords(there(forwarding([], { ...toInfo, unread: ["domain"] })), here(another)), "Once new mail arrives here, mail to addresses that do not exist goes to x@shop.test, while the old server's default address leads to info@shop.test. The old server did not show its domain forwarders, so nobody can tell from here what else changes. Look in cPanel there, under Email, Forwarders.");
   // Nothing changes for anybody.
   assert.equal(notHereWords(there(forwarding([f("same", ["x@b.test"])], toInfo)), here({ ...taking, forwarders: [{ name: "same", to: ["x@b.test"] }] })), "");
   assert.equal(notHereWords(there(forwarding(refusedThere)), here(info)), "");
@@ -373,7 +379,14 @@ test("before the switch: where mail to addresses that do not exist goes there, u
   assert.equal(goes(stays("program")), "a program");
   assert.equal(goes(none, { domain_to: "new.test" }), "the same names at new.test");
   assert.equal(goes(stays("fail", "a@b.test")), "a@b.test", "it reaches somebody there");
-  for (const nobody of [none, stays("blackhole"), stays("defer")]) for (const now of [{}, taking]) assert.equal(notHereWords(there(forwarding([], { default: nobody })), here(now)), "");
+  // It reaches nobody there: nothing changes, unless a catch-all here takes it in.
+  for (const [nobody, does] of [[none, "refuses"], [stays("blackhole"), "throws away"], [stays("defer"), "puts off"]]) {
+    const said = (change, now) => notHereWords(there(forwarding([], { default: nobody, ...change })), here(now));
+    assert.equal(said({}, {}), "");
+    assert.equal(said({}, taking), `Once new mail arrives here, mail to addresses that do not exist, which the old server ${does}, goes to the catch-all info@shop.test.`);
+    assert.match(said({ unread: ["domain"] }, taking), new RegExp(`^Once new mail arrives here, mail to addresses that do not exist, which the old server's default address ${does}, goes to `));
+    assert.doesNotMatch(said({ domain_to: "new.test" }, taking), /which the old server/);
+  }
   assert.equal(goes(stays("user"), {}, { catch_all: "info@shop.test" }), undefined);
 });
 

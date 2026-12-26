@@ -153,9 +153,9 @@ function defaultNote(d: OldDefault, status: OldRowStatus, there: There, here: He
       const refused = loose(there, here);
       return say(`That mailbox then also gets the spam sent to guessed addresses${unsure ? "" : ", as it does now"}.`,
         refused.length > 0 ? `Mail to ${few(refused.map((f) => address(f.name, here.domain)))}, which the old server ${refusing(refused)}, then goes there as well.` : "",
-        unsure ? `The old server did not show whether a domain forwarder sends this mail elsewhere instead, so it has no tick yet. Look in cPanel there, under ${inCpanel("domain")}.` : "");
+        unsure ? `The old server did not show whether a domain forwarder sends this mail elsewhere instead. Before you make it here, look in cPanel there, under ${inCpanel("domain")}.` : "");
     }
-    case "refused": return "The old server refuses it, as this one does. There is nothing to do.";
+    case "refused": return here.catch_all ? `The old server refuses it. Here it goes to the catch-all ${here.catch_all}. If that is not right, change it under ${below}.` : "The old server refuses it, as this one does. There is nothing to do.";
     case "here": return "It is here already.";
     case "other": return `Here it goes to ${here.catch_all}. If that is not right, change it under ${below}.`;
     case "needs": return needsWords([d.name], there, here);
@@ -327,20 +327,26 @@ function fallbackThere(there: There): string {
 // What else changes for somebody with the switch, though the address is here
 // or has nobody behind it there. Each is half a sentence.
 function changes(there: There, here: Here): string[] {
-  const f = there.forwarding, full = (names: readonly string[]) => few(names.map((name) => address(name, here.domain)));
+  const f = there.forwarding, d = f?.default, full = (names: readonly string[]) => some(names.map((name) => address(name, here.domain)));
   if (!f) return [];
   const at = (one: OldForwarder) => arrivesAt(one.name, here), own = (one: OldForwarder) => hasMailbox(here, one.name) || hasForwarder(here, one.name);
   const elsewhere = f.forwarders.filter((one) => at(one) !== "" && !sameThere(one, at(one), here)).map((one) => one.name);
   const status = new Map(oldRows(there, here).map((row) => [row.name, row.status]));
-  const stops = f.forwarders.filter((one) => !dead(one) && at(one) === "" && ["mailbox", "taken", "other"].includes(status.get(one.name) ?? "")).map((one) => one.name);
+  const passed = (...as: OldRowStatus[]) => f.forwarders.filter((one) => !dead(one) && at(one) === "" && as.some((is) => status.get(one.name) === is)).map((one) => one.name);
+  const stops = passed("mailbox", "taken"), differs = passed("other");
   const caught = here.catch_all ? loose(there, here) : [], accepted = f.forwarders.filter((one) => dead(one) && own(one)), fallback = here.catch_all ? fallbackThere(there) : "";
+  // What the default address there does with it when nobody gets it, and what
+  // of all this is only what it says: a domain forwarder would override it.
+  const nobody = here.catch_all && !f.domain_to && d && (d.none || dead(d)) ? refusals[d.none ? "fail" : d.why]?.which ?? "" : "", unsure = f.unread.includes("domain");
   const names = (of: OldForwarder[]) => `mail to ${full(of.map((one) => one.name))}, which the old server ${refusing(of)},`;
   return [
     stops.length > 0 ? `mail to ${full(stops)} is no longer passed on as on the old server` : "",
+    differs.length > 0 ? `mail to ${full(differs)} is passed on, but not to the same places as on the old server` : "",
     elsewhere.length > 0 ? `mail to ${full(elsewhere)} arrives at the address before the +` : "",
     accepted.length > 0 ? `${names(accepted)} is accepted` : "",
     caught.length > 0 ? `${names(caught)} goes to the catch-all ${here.catch_all}` : "",
-    fallback && fallback !== here.catch_all ? `mail to addresses that do not exist goes to ${here.catch_all}, not to ${fallback} as on the old server` : "",
+    nobody ? `mail to addresses that do not exist, which the old server${unsure ? "'s default address" : ""} ${nobody}, goes to the catch-all ${here.catch_all}` : "",
+    fallback && fallback !== here.catch_all ? `mail to addresses that do not exist goes to ${here.catch_all}, ${unsure ? `while the old server's default address leads to ${fallback}` : `not to ${fallback} as on the old server`}` : "",
     f.lists.length > 0 ? `the mailing list${f.lists.length === 1 ? "" : "s"} ${full(f.lists)} ${f.lists.length === 1 ? "does" : "do"} not go on` : "",
     f.autoresponders.length > 0 ? `${full(f.autoresponders)} no longer ${f.autoresponders.length === 1 ? "answers by itself" : "answer by themselves"}` : "",
   ].filter(Boolean);
@@ -370,7 +376,7 @@ export function notHere(there: There | undefined, here: Here, arrives = false): 
   const listed = others.length > 2, when = arrives ? "Here" : left.length > 0 ? "Then" : "Once new mail arrives here";
   return {
     first: say(
-      left.length > 0 ? `${forwardersWord(left.length)} of the old server ${one ? "is" : "are"} not here: ${few(left)}. Mail to ${one ? "it" : "them"} ${fate}${once}.` : "",
+      left.length > 0 ? `${forwardersWord(left.length)} of the old server ${one ? "is" : "are"} not here: ${some(left)}. Mail to ${one ? "it" : "them"} ${fate}${once}.` : "",
       others.length > 0 && !listed ? `${when === "Then" ? when : `${when},`} ${others.join(", and ")}.` : "",
     ),
     lead: listed ? `${when}:` : "",

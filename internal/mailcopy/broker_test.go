@@ -218,7 +218,7 @@ func TestTheBrokerAnswersFound(t *testing.T) {
 	} {
 		r, in := &records{t: t, intent: c.pending}, &sink{}
 		a, err := Add(in, strings.NewReader(lines(t, c.say...)), AddRun{Messages: 2, Pending: c.pending}, r)
-		if err != nil || a.Copied != c.copied || a.Doubtful != c.doubt || !strings.Contains(in.String(), "\n"+c.answer+"\n") {
+		if err != nil || a.Copied != c.copied || a.Same != strings.Count(c.name, ", there")*2 || a.Doubtful != c.doubt || !strings.Contains(in.String(), "\n"+c.answer+"\n") {
 			t.Errorf("%s: %+v, %v, said %q", c.name, a, err, in.String())
 		}
 	}

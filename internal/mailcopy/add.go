@@ -190,6 +190,7 @@ func (a *adder) copyFolder(folder string, items []*item) error {
 	}
 	var batch []*item
 	var bytes int64
+	var twice []Entry
 	noted := false
 	flush := func() error {
 		if err := a.sayMoves(); err != nil || len(batch) == 0 {
@@ -217,8 +218,11 @@ func (a *adder) copyFolder(folder string, items []*item) error {
 				return err
 			}
 			continue
-		case a.memory.kept[i.entry] || a.queued[i.entry]:
+		case a.memory.kept[i.entry]:
 			a.ended.Same++
+			continue
+		case a.queued[i.entry]:
+			twice = append(twice, i.entry)
 			continue
 		}
 		if move, ok := a.memory.moved(i.entry); ok {
@@ -238,7 +242,17 @@ func (a *adder) copyFolder(folder string, items []*item) error {
 		batch = append(batch, i)
 		bytes += i.size
 	}
-	return flush()
+	if err := flush(); err != nil {
+		return err
+	}
+	for _, e := range twice {
+		if a.memory.kept[e] {
+			a.ended.Same++
+		} else {
+			a.ended.Missing++ // the first of them did not arrive
+		}
+	}
+	return nil
 }
 
 func (a *adder) scan(i *item) error {

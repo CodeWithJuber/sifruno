@@ -516,6 +516,28 @@ func TestMailCopyMissedByAListing(t *testing.T) {
 	}
 }
 
+// An rsync into the old mailbox, or a backup put back over it, can leave two
+// files of one name. With the same bytes they are one message, which is here
+// once and counts as copied; with other bytes they are two.
+func TestMailCopyOneNameTwice(t *testing.T) {
+	p := copyFixture(t)
+	p.old.put(t, "cur/1700000001.M1P1.old:2,RS", letter("one"))
+	p.old.put(t, "new/1700000002.M1P1.old", letter("two"))
+	for n := range 2 {
+		if got := p.copied(t); brief(&got) != "done found 9 copied 9 not 0" || len(p.imap.has()) != 7 {
+			t.Errorf("copy %d: %s, %q", n, brief(&got), p.imap.has())
+		}
+	}
+	p.old.put(t, "new/1700000002.M1P1.old", letter("two, or another"))
+	if got := p.copied(t); brief(&got) != "done found 9 copied 9 not 0" || len(p.imap.has()) != 8 {
+		t.Errorf("another message: %s, %q", brief(&got), p.imap.has())
+	}
+	r, err := p.routes().MailCopyReport(context.Background(), p.a.ID, "info")
+	if err != nil || r.Unfetched != 0 || len(r.NotCopied) != 0 {
+		t.Errorf("%+v %v", r, err)
+	}
+}
+
 // Stop does not wait for a mail server that does not answer. What arrives
 // after that is found by the next copy, and taught the spam filter nothing.
 func TestMailCopyStopEndsIt(t *testing.T) {

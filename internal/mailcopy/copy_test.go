@@ -316,6 +316,7 @@ func (b *broker) copy(o *oldBox) (Added, error) {
 		a, err := b.add(c.Messages)
 		sum.Copied += a.Copied
 		sum.Moved += a.Moved
+		sum.Same += a.Same
 		sum.Missing += a.Missing
 		sum.Doubtful += a.Doubtful
 		sum.Junk = sum.Junk || a.Junk
@@ -495,4 +496,24 @@ func TestOneNameForTwoMessages(t *testing.T) {
 	o.put("new/3.c", body(4)) // the name of one that is here, with other bytes
 	b.mustCopy(o)
 	s.want("INBOX", 1, 2, 3, 4)
+}
+
+// The second file of a message is here only if the first is.
+func TestTwoFilesOfOneMessage(t *testing.T) {
+	s, o := newServer(t), newOldBox(t)
+	b := newBroker(t, s.server)
+	o.put("cur/1.a:2,S", body(1))
+	o.put("cur/1.a:2,RS", body(1))
+	s.append = func(int, *folder, []mail) (int, string) { return 0, "NO [CANNOT] no" }
+	if a := b.mustCopy(o); a.Copied != 0 || a.Same != 0 || a.Missing != 1 || a.NotCopied[Refused] != 1 {
+		t.Errorf("refused: %+v", a)
+	}
+	s.append = nil
+	if a := b.mustCopy(o); a.Copied != 1 || a.Same != 1 || a.Missing != 0 {
+		t.Errorf("taken: %+v", a)
+	}
+	if a := b.mustCopy(o); a.Copied != 0 || a.Same != 2 || a.Missing != 0 {
+		t.Errorf("once more: %+v", a)
+	}
+	s.want("INBOX", 1)
 }

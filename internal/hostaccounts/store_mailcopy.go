@@ -1055,6 +1055,7 @@ func (c *copying) add(messages int, pending *mailcopy.Intent) (added mailcopy.Ad
 	saved := c.kept("write the books", c.save(func(b *mailCopyBooks) {
 		b.Copy.NotCopied = before.NotCopied
 		b.Copy.NotCopied += min(refused, b.Copy.Left())
+		b.add(added.Same)
 	}))
 	learned := error(nil)
 	if !added.Unanswered {

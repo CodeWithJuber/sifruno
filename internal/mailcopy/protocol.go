@@ -447,9 +447,12 @@ type said struct {
 type ended struct {
 	// Missing were not in the stage, or changed while they were read: they
 	// come with the next listing.
-	Missing int    `json:"missing,omitempty"`
-	Same    int    `json:"same,omitempty"` // in the listing under one name twice
-	Reason  string `json:"reason,omitempty"`
+	Missing int `json:"missing,omitempty"`
+	// Same are here already under this name: the listing has it once more, and
+	// only the bytes could say that it is no other message. They are fetched
+	// again with every listing.
+	Same   int    `json:"same,omitempty"`
+	Reason string `json:"reason,omitempty"`
 	// Detail is the mail server's answer without its words: "NO [LIMIT]".
 	Detail string `json:"detail,omitempty"`
 }

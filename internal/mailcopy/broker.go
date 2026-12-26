@@ -243,6 +243,7 @@ type Added struct {
 	Bytes     int64 // of these, as they were sent
 	Moved     int   // were here already, and moved on the old server
 	Doubtful  int   // sent again though they may have arrived: perhaps here twice
+	Same      int   // are here already under this very name: the old server has it twice
 	Missing   int   // were not in the stage: they come with the next listing
 	NotCopied map[string]int
 	// Junk says that mail went, or may have gone, into the folder that
@@ -329,7 +330,7 @@ func (a *adding) step() (done bool, err error) {
 		if e.Missing < 0 || e.Same < 0 || e.Missing > a.messages || e.Same > a.messages || e.Reason != "" || e.Detail != "" {
 			return false, ErrDialog
 		}
-		a.sum.Missing = e.Missing
+		a.sum.Missing, a.sum.Same = e.Missing, e.Same
 		// Every message of the round ended somewhere. A program that lost
 		// one on its way is wrong, and is not to be believed that the
 		// round is done.

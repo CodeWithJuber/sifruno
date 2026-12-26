@@ -343,6 +343,108 @@ func TestMailFileLookLeavesTheRecord(t *testing.T) {
 	look("a server after a file", p)
 }
 
+// second is a message's other name, as tar writes the second name of a file.
+func second(name, target string) mailEntry {
+	return mailEntry{name: name, h: &tar.Header{Typeflag: tar.TypeLink, Linkname: target, ModTime: time.Unix(1_700_000_060, 0)}}
+}
+
+// A message that somebody copied to another folder has two names at the old
+// server. It is here in both, with the flags that each says.
+func TestMailFileHardLinks(t *testing.T) {
+	p, disk := filePeer(t)
+	one := fileMail + "info/cur/1700000001.M1P1.old:2,S"
+	extra := []mailEntry{
+		second(fileMail+"info/.Sent/cur/1700000101.M1P1.old:2,", one),
+		second(fileMail+"info/.Projekte.2024/cur/1700000102.M1P1.old:2,FS", one),
+		// A folder with a name as a message has, by a message in it that is of
+		// no folder of mail.
+		{name: fileMail + "info/cur/cur/1700000103.M1P1.old", body: letter("odd")},
+		second(fileMail+"info/.Sent/cur/1700000104.M1P1.old:2,", fileMail+"info/cur/cur"),
+		second(fileMail+"info/.Sent/cur/1700000105.M1P1.old:2,", fileMail+"info/cur/none"),
+		second(fileMail+"info/.Sent/cur/1700000106.M1P1.old:2,", one+"/none"),
+		second(fileMail+"info/.Sent/cur/1700000107.M1P1.old:2,", fileMail+"info/cur/"+strings.Repeat("n", 300)),
+		second(fileMail+"info/.Sent/cur/1700000108.M1P1.old:2,", fileTop+"homedir/etc/fixture.test/shadow"),
+		second(fileMail+"sales/cur/1700000109.M1P1.old:2,", one),
+	}
+	p.connectFile(t, p.backup(t, extra...))
+	if l := p.look(t); l.File.LeftOut != 6 {
+		t.Errorf("%d left out", l.File.LeftOut)
+	}
+	box := filepath.Join(disk.dir, p.migration, "mail/info")
+	first, err := os.Lstat(filepath.Join(box, "cur/1700000001.M1P1.old:2,S"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".Sent/cur/1700000101.M1P1.old:2,", ".Projekte.2024/cur/1700000102.M1P1.old:2,FS"} {
+		if info, err := os.Lstat(filepath.Join(box, name)); err != nil || !os.SameFile(info, first) || info.Mode() != 0o600 {
+			t.Errorf("%s: %v %v", name, info, err)
+		}
+	}
+	if left, err := os.ReadDir(filepath.Join(box, ".Sent/cur")); err != nil || len(left) != 2 {
+		t.Error(left, err)
+	}
+	want := append(slices.Clone(oldLetters), "Sent Items||"+letter("one"), "Projekte/2024|\\Flagged \\Seen|"+letter("one"))
+	slices.Sort(want)
+	if c := p.copied(t); brief(&c) != "done found 10 copied 9 not 1" || !slices.Equal(p.imap.has(), want) {
+		t.Errorf("%s %q %s", brief(&c), p.imap.has(), p.log)
+	}
+	p.disconnect(t)
+
+	// The mail server keeps both, so the room that is needed is that of both.
+	disk.e.space = func(string) (uint64, uint64, uint64, error) { return freeMargin(1<<40) + 75<<20, 1 << 40, 4096, nil }
+	large := mailEntry{name: fileMail + "info/cur/1700000090.M1P1.old:2,", body: strings.Repeat("x", 40<<20)}
+	if _, err := p.upload(p.backup(t, large)); err != nil {
+		t.Error("one of 40 MiB: ", err)
+	}
+	var failed *MigrationError
+	if _, err := p.upload(p.backup(t, large, second(fileMail+"info/.Sent/cur/1700000091.M1P1.old:2,", large.name))); !errors.As(err, &failed) || failed.Step != "space" {
+		t.Errorf("the same in two folders: %v", err)
+	}
+}
+
+// A file can have only so many names, 65,000 on ext4. A message with more is
+// whole in each folder all the same.
+func TestMailFileMoreNamesThanAFileHas(t *testing.T) {
+	const links = 70_000
+	m, _, _ := testMigrator(t)
+	text, one := letter("one"), fileMail+"info/cur/1:2,S"
+	entries := []mailEntry{{name: fileTop + "cp/fixtureacct", body: "DNS=fixture.test\n"}, {name: one, body: text, at: time.Unix(1_700_000_060, 0)}}
+	for n := range links {
+		entries = append(entries, second(fmt.Sprintf("%sinfo/.Copies/cur/%d:2,S", fileMail, n), one))
+	}
+	b := mailBackup(t, entries...)
+	id := strings.Repeat("c", 32)
+	file, err := m.SaveMailFile(context.Background(), id, "fixture.test", int64(len(b)), bytes.NewReader(b))
+	if box := file.box("info"); err != nil || box.Messages != links+1 || box.Bytes != (links+1)*int64(len(text)) || file.LeftOut != 0 {
+		t.Fatalf("%+v %v", file, err)
+	}
+	folder := filepath.Join(m.dir, id, "mail/info/.Copies/cur")
+	names, err := os.ReadDir(folder)
+	first, firstErr := os.Lstat(filepath.Join(m.dir, id, "mail/info/cur/1:2,S"))
+	if err := errors.Join(err, firstErr); err != nil || len(names) != links {
+		t.Fatal(len(names), err)
+	}
+	own := 0
+	for _, d := range names {
+		info, err := d.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if os.SameFile(info, first) {
+			continue
+		}
+		own++
+		if raw, err := os.ReadFile(filepath.Join(folder, d.Name())); err != nil || string(raw) != text || info.Mode() != 0o600 || !info.ModTime().Equal(first.ModTime()) {
+			t.Fatalf("%s: %q %v %v", d.Name(), raw, info, err)
+		}
+	}
+	t.Logf("%d of %d are files of their own", own, links)
+	rec := migrationRecord{ID: id, Via: ViaMailFile, MailFile: &MigrationMailFile{User: "fixtureacct", Domain: "fixture.test", Bytes: 1}}
+	if err := m.listUnpacked(context.Background(), rec, testOld, io.Discard, time.Minute); err != nil {
+		t.Error(err)
+	}
+}
+
 // What is on the disk of a file: the domain's mail with its dates, root's
 // alone, a large message as an empty file of its size, and the hashes in one
 // file, which goes with the rest. No other place of the broker has a hash.

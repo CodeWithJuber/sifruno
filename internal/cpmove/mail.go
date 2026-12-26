@@ -3,6 +3,7 @@ package cpmove
 import (
 	"archive/tar"
 	"context"
+	"hash/maphash"
 	"io"
 	"slices"
 	"strings"
@@ -39,9 +40,20 @@ import (
 // domain, by its name, as the directories they are copied from do; and that
 // the DNS lines of cp/USER name the account's domains.
 //
+// A message in two folders is often one file with two names, and in the archive
+// a file and a hard link to it (both read 2026-12-26):
+//
+//   - https://github.com/dovecot/documentation/blob/main/data/settings.js:
+//     maildir_copy_with_hardlinks, on by default: "copying of a message is done
+//     with hard links whenever possible".
+//   - https://www.gnu.org/software/tar/manual/html_node/hard-links.html: "when
+//     tar archives a hard link, it writes a block to the archive naming the
+//     target of the link", so that the contents are "stored in file only once".
+//
 // The archive is untrusted: see members for the stream and its names. Regular
-// files and folders count alone; links of both kinds, devices and pipes in the
-// domain's mail are left out and counted.
+// files and folders count, and hard links to a message that the same mailbox
+// had before (link). Other links, devices and pipes in the domain's mail are
+// left out and counted.
 
 // MailWanted is whose mail ReadMail reads.
 type MailWanted struct {
@@ -60,6 +72,11 @@ type MailSink interface {
 	// File is a message or the names of a folder's flags, of size bytes. body
 	// is nil when only its name, size and date matter: it cannot be copied.
 	File(box, path string, size int64, date time.Time, body io.Reader) error
+	// Size is that of the message path, and whether it is there: File or Link
+	// was called for it.
+	Size(box, path string) (size int64, ok bool, err error)
+	// Link is a message that is the same file as from, one that Size knows.
+	Link(box, path, from string) error
 }
 
 // Mail is what the file has for the domain. Shadow is a credential: the file
@@ -77,7 +94,8 @@ type Mail struct {
 	Others                         map[string]int
 	AccountBytes                   int64
 	Shadow, Aliases, DomainAliases []byte
-	// LeftOut counts the links and special files among the domain's mail.
+	// LeftOut counts what is among the domain's mail and was not taken: links,
+	// but those to a message (ReadMail), and special files.
 	LeftOut int
 }
 
@@ -113,6 +131,12 @@ type mailReader struct {
 	// taken and past bound the entries that are handed on and those that are
 	// not, each with what its names cost.
 	taken, past struct{ entries, cost int }
+	// sizes are those of the messages of mailboxes that are not wanted, by the
+	// hash of their names: what a link to one of them counts. It holds
+	// maxSizes; a link to one that did not fit is left out.
+	sizes    map[uint64]int64
+	seed     maphash.Seed
+	maxSizes int
 }
 
 // ReadMail reads the mail of one domain. limits bound the stream as they bound
@@ -122,14 +146,18 @@ func ReadMail(ctx context.Context, r io.Reader, limits Limits, want MailWanted, 
 	if ctx == nil || r == nil || sink == nil || want.Box == nil || !cpsource.ValidDomain(want.Domain) || !limits.valid() {
 		return nil, ErrInvalid
 	}
-	rd := &mailReader{want: want, sink: sink, now: time.Now(), boxes: map[string]*MailBox{}, others: map[string]map[string]bool{}}
+	rd := &mailReader{want: want, sink: sink, now: time.Now(), boxes: map[string]*MailBox{}, others: map[string]map[string]bool{}, sizes: map[uint64]int64{}, seed: maphash.MakeSeed(), maxSizes: limits.MaxEntries}
 	err := members(ctx, r, limits, func(name string, h *tar.Header, body io.Reader) error {
 		count := &rd.past
 		if _, rest, _ := strings.Cut(name, "/"); strings.HasPrefix(rest, "homedir/mail/"+want.Domain+"/") {
 			count = &rd.taken
 		}
 		count.entries++
-		if count.cost += nameCost(h.Name); count.entries > skippedRatio*limits.MaxEntries || count.cost > maxSkippedCost {
+		count.cost += nameCost(h.Name)
+		if h.Typeflag == tar.TypeLink {
+			count.cost += nameCost(h.Linkname)
+		}
+		if count.entries > skippedRatio*limits.MaxEntries || count.cost > maxSkippedCost {
 			return ErrLimit
 		}
 		return rd.entry(name, h, body)
@@ -241,11 +269,14 @@ func (rd *mailReader) mail(rel string, h *tar.Header, body io.Reader) error {
 		return rd.another()
 	}
 	rd.Owned = true
+	name, path, _ := strings.Cut(below, "/")
+	if h.Typeflag == tar.TypeLink {
+		return rd.link(name, path, h)
+	}
 	if !isFile(h) && h.Typeflag != tar.TypeDir {
 		rd.LeftOut++
 		return nil
 	}
-	name, path, _ := strings.Cut(below, "/")
 	if path == "" {
 		return nil // a mailbox's folder, or a file beside them
 	}
@@ -282,14 +313,7 @@ func (rd *mailReader) mail(rel string, h *tar.Header, body io.Reader) error {
 			return rd.file(name, path, h, body)
 		}
 	case kind != mailcopy.KindOther:
-		box.Maildir = box.Maildir || form == "cur" || form == "new"
-		box.Messages++
-		box.Bytes += h.Size
-		if date := h.ModTime; date.Unix() > 0 && date.After(box.Newest) && !date.After(rd.now) {
-			box.Newest = date
-		}
-		// One more than a copy takes is handed on, so that it says so.
-		if !wanted || box.Messages > mailcopy.MaxMessages+1 {
+		if !rd.message(box, path, h.Size, h.ModTime) {
 			return nil
 		}
 		if kind == mailcopy.KindOdd || h.Size > mailcopy.MaxMessageBytes {
@@ -298,6 +322,69 @@ func (rd *mailReader) mail(rel string, h *tar.Header, body io.Reader) error {
 		return rd.file(name, path, h, body)
 	}
 	return nil
+}
+
+// message counts a message, and says whether it is handed on.
+func (rd *mailReader) message(box *MailBox, path string, size int64, date time.Time) bool {
+	form, _, _ := strings.Cut(path, "/")
+	box.Maildir = box.Maildir || form == "cur" || form == "new"
+	box.Messages++
+	box.Bytes += size
+	if date.Unix() > 0 && date.After(box.Newest) && !date.After(rd.now) {
+		box.Newest = date
+	}
+	if !rd.want.Box(box.Name) {
+		if len(rd.sizes) < rd.maxSizes {
+			rd.sizes[rd.hash(box.Name, path)] = size
+		}
+		return false
+	}
+	// One more than a copy takes is handed on, so that it says so.
+	return box.Messages <= mailcopy.MaxMessages+1
+}
+
+func (rd *mailReader) hash(box, path string) uint64 {
+	return maphash.String(rd.seed, box+"/"+path)
+}
+
+// link is a hard link among the domain's mail: one more message, when it leads
+// to one that this read has taken before it, of the same mailbox. Any other is
+// left out. The size is that of the message: a link has none of its own.
+func (rd *mailReader) link(name, path string, h *tar.Header) error {
+	target, clean := canonicalName(h.Linkname, false)
+	from, same := strings.CutPrefix(target, rd.top+"/homedir/mail/"+rd.want.Domain+"/"+name+"/")
+	box := rd.boxes[name]
+	if !clean || !same || box == nil || from == path || !linked(path, from) {
+		rd.LeftOut++
+		return nil
+	}
+	size, ok := rd.sizes[rd.hash(name, from)]
+	if rd.want.Box(name) {
+		var err error
+		if size, ok, err = rd.sink.Size(name, from); err != nil {
+			return err
+		}
+	}
+	if !ok {
+		rd.LeftOut++
+		return nil
+	}
+	if !rd.message(box, path, size, h.ModTime) {
+		return nil
+	}
+	return rd.sink.Link(name, path, from)
+}
+
+// linked says whether path can be a second name of the message from. One at a
+// place that is no Maildir folder's was handed on without its bytes, so only a
+// name at another such place can.
+func linked(path, from string) bool {
+	if strings.Count(path, "/") >= maxMailDepth || strings.Count(from, "/") >= maxMailDepth || strings.HasPrefix(path, "storage/") {
+		return false
+	}
+	kind, target := mailcopy.KindOf(path), mailcopy.KindOf(from)
+	return target == mailcopy.KindMessage && (kind == mailcopy.KindMessage || kind == mailcopy.KindOdd) ||
+		target == mailcopy.KindOdd && kind == mailcopy.KindOdd
 }
 
 // box is the mailbox of that name, nil when no mailbox has such a name.

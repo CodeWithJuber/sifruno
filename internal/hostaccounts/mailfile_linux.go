@@ -24,7 +24,8 @@ import (
 //
 // The names below a mailbox are the archive's. They are clean and relative
 // (cpmove.ReadMail), and every one is opened below a folder that is held open,
-// without following a link. There is none: only files and folders are made.
+// without following a link. There is no symbolic one: only files and folders
+// are made, and second names of files that were made here (Link).
 
 const (
 	mailFileFolder  = "mail"
@@ -164,18 +165,74 @@ func (u *mailUnpacker) enter(name string) error {
 }
 
 func (u *mailUnpacker) File(box, name string, size int64, date time.Time, body io.Reader) error {
-	folder, file := path.Split(box + "/" + name)
-	if err := u.enter(strings.TrimSuffix(folder, "/")); err != nil {
-		return err
-	}
-	if body != nil {
-		u.sizes[box] += uint64(size)
-		u.largest = max(u.largest, u.sizes[box])
-	}
-	if err := u.room(uint64(size) + 4096); err != nil {
+	file, err := u.place(box, name, size, body != nil)
+	if err != nil {
 		return err
 	}
 	return u.failed(putMessage(u.dir, file, 0600, size, date, body, u.buf))
+}
+
+// place enters the folder of a file that is to be made, and counts its size:
+// whole says whether a copy fetches it.
+func (u *mailUnpacker) place(box, name string, size int64, whole bool) (file string, err error) {
+	folder, file := path.Split(box + "/" + name)
+	if err := u.enter(strings.TrimSuffix(folder, "/")); err != nil {
+		return "", err
+	}
+	if whole {
+		u.sizes[box] += uint64(size)
+		u.largest = max(u.largest, u.sizes[box])
+	}
+	return file, u.room(uint64(size) + 4096)
+}
+
+// Size is that of a message that was made here.
+func (u *mailUnpacker) Size(box, name string) (int64, bool, error) {
+	f, info, err := openBelow(u.top, box+"/"+name)
+	switch {
+	case err == nil:
+		f.Close()
+		return info.Size(), true, nil
+	case errors.Is(err, unix.ENOENT), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.ENAMETOOLONG), err == ErrUnavailable:
+		return 0, false, nil // nothing, or a folder
+	}
+	return 0, false, u.failed(err)
+}
+
+// Link gives a message its second name. That is one on the disk too, and not a
+// copy: so a small file with many links to one large message fills no disk,
+// and no message here is written to once it is made, by either name. Its size
+// counts each time all the same (place), since the mail server keeps both.
+//
+// from is the name of a file that Size found. Its folder is opened part by
+// part and held, and linkat takes the file in there, not what a link leads to.
+func (u *mailUnpacker) Link(box, name, from string) error {
+	folder, first := path.Split(box + "/" + from)
+	at, err := makeFolders(u.top, strings.TrimSuffix(folder, "/"), 0700) // they are there
+	if err != nil {
+		return u.failed(err)
+	}
+	defer at.Close()
+	f, info, err := openBelow(at, first)
+	if err != nil {
+		return u.failed(err)
+	}
+	defer f.Close()
+	whole := mailcopy.KindOf(name) == mailcopy.KindMessage && info.Size() <= mailcopy.MaxMessageBytes
+	file, err := u.place(box, name, info.Size(), whole)
+	if err != nil {
+		return err
+	}
+	if err = unix.Linkat(int(at.Fd()), first, int(u.dir.Fd()), file, 0); errors.Is(err, unix.EMLINK) {
+		// A file has only so many names, 65,000 on ext4. This one becomes a
+		// file of its own, without its bytes where File would not have them.
+		var body io.Reader
+		if whole {
+			body = f
+		}
+		err = putMessage(u.dir, file, 0600, info.Size(), info.ModTime(), body, u.buf)
+	}
+	return u.failed(err)
 }
 
 // room looks at the free space now and then: what is left of it has to hold

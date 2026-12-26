@@ -2302,12 +2302,19 @@ the rest is read past:
   change at any time. What its documentation says and what is assumed stands in
   `cpmove/mail.go` and `cpsource/backupfile.go`.
 - The file is not trusted. It is read with the guards of a website's backup
-  file (`cpmove/read.go`). Only regular files and folders are made; links,
-  devices and hard links are left out and counted (`left_out`). Every name is
-  opened below a folder that is held open, without following a link. A message
-  over 50 MiB is an empty file of its size, so that the report can name it.
-  There may be 2,000,000 entries of the domain's mail and as many others, and
-  5,000 mailboxes.
+  file (`cpmove/read.go`). Only regular files and folders are made, and second
+  names of messages (next point); other links, devices and pipes are left out
+  and counted (`left_out`). Every name is opened below a folder that is held
+  open, without following a link. A message over 50 MiB is an empty file of its
+  size, so that the report can name it. There may be 2,000,000 entries of the
+  domain's mail and as many others, and 5,000 mailboxes.
+- A message that somebody copied to another folder is one file with two names on
+  the old server (Dovecot's `maildir_copy_with_hardlinks`, on by default), and
+  `tar` stores the second as a hard link. It is one more message here when it
+  leads to one of the same mailbox that was unpacked before it. It gets a second
+  name on the disk too (`linkat`), so many links to one large message fill no
+  disk, and a file of its own where a file can have no more names. Its size
+  counts each time, since the mail server keeps both.
 - It may take what is free beyond what this server keeps free, less the largest
   mailbox once more, since a copy needs that at the mail server.
 - An upload that is cut off, a file that is damaged, not cPanel's, of an account

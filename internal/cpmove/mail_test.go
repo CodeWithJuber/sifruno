@@ -6,7 +6,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +26,7 @@ type memMail struct {
 	folders []string
 	files   map[string]string // the bytes, or "(size)" of one that is only named
 	dates   map[string]time.Time
+	links   []string
 	fail    error
 }
 
@@ -46,6 +52,25 @@ func (m *memMail) File(box, path string, size int64, date time.Time, body io.Rea
 	}
 	m.files[name], m.dates[name] = text, date.UTC()
 	return nil
+}
+
+// Size is that of a message by what File kept of it.
+func (m *memMail) Size(box, path string) (int64, bool, error) {
+	text, ok := m.files[box+": "+path]
+	if size, err := strconv.ParseInt(strings.Trim(text, "()"), 10, 64); err == nil && text[0] == '(' {
+		return size, ok, m.fail
+	}
+	return int64(len(text)), ok, m.fail
+}
+
+func (m *memMail) Link(box, path, from string) error {
+	name, text := box+": "+path, m.files[box+": "+from]
+	if _, twice := m.files[name]; twice {
+		return errors.New("twice")
+	}
+	m.files[name] = text
+	m.links = append(m.links, name+" = "+from)
+	return m.fail
 }
 
 func readMail(t testing.TB, b []byte) (*Mail, *memMail, error) {
@@ -94,7 +119,8 @@ func TestReadMailOfOneDomain(t *testing.T) {
 		dir(p+"example.com/info/.Empty/cur/"),
 		dated(file(p+"example.com/info/Nested/cur/7.a:2,S", "odd place"), at),
 		link(p+"example.com/info/cur/8.link:2,S", "/etc/shadow"),
-		syntheticEntry{h: tar.Header{Name: p + "example.com/info/cur/9.hard:2,S", Typeflag: tar.TypeLink, Linkname: p + "example.com/info/cur/1.a:2,S"}},
+		// One message in two folders, one of them with the name of the other.
+		dated(hard(p+"example.com/info/.Sent/cur/9.hard:2,S", p+"example.com/info/cur/1.a:2,S"), at),
 		syntheticEntry{h: tar.Header{Name: p + "example.com/info/new/10.pipe", Typeflag: tar.TypeFifo}},
 		syntheticEntry{h: tar.Header{Name: p + "example.com/info/new/11.device", Typeflag: tar.TypeChar, Devmajor: 1, Devminor: 3}},
 		link(p+"example.com/linked", "info"),
@@ -103,6 +129,7 @@ func TestReadMailOfOneDomain(t *testing.T) {
 		dir(p+"example.com/dense/storage/"), file(p+"example.com/dense/storage/m.1", "12345"),
 		dir(p+"example.com/both/storage/"), dir(p+"example.com/both/cur/"),
 		dated(file(p+"example.com/Odd Name/cur/1.a", "never made here"), at),
+		dated(hard(p+"example.com/Odd Name/.Sent/cur/2.a", p+"example.com/Odd Name/cur/1.a"), at),
 		file(p+"example.com/"+strings.Repeat("n", 65)+"/cur/1.a", "x"),
 		file(p+"second.example/a/cur/1.a", "x"), file(p+"second.example/a/cur/2.a", "x"), file(p+"second.example/b/storage/m.1", "x"), file(p+"second.example/c/notes", "x"),
 		file(p+"no_domain/a/cur/1.a", "x"),
@@ -113,14 +140,14 @@ func TestReadMailOfOneDomain(t *testing.T) {
 	}
 	want := &Mail{User: "shop", Home: "/home2/shop", Owned: true, Others: map[string]int{"second.example": 2}, AccountBytes: 7,
 		Shadow: []byte("info:hash:1::::::\n"), Aliases: []byte("*: shop\n"), DomainAliases: []byte("example.com: example.net\n"),
-		// Two links and a hard one, a pipe, a device, one far too deep, and a
-		// name that is too long.
-		LeftOut: 7,
+		// Two links, a pipe, a device, one far too deep, and a name that is
+		// too long.
+		LeftOut: 6,
 		Boxes: []MailBox{
-			{Name: "Odd Name", Bytes: 15, Messages: 1, Newest: at, Maildir: true},
+			{Name: "Odd Name", Bytes: 2 * 15, Messages: 2, Newest: at, Maildir: true},
 			{Name: "both", Maildir: true, Mdbox: true},
 			{Name: "dense", Bytes: 5, Mdbox: true},
-			{Name: "info", Bytes: int64(3 + 7 + len(big) + 4 + 9), Messages: 6, Newest: at.Add(time.Hour), Maildir: true},
+			{Name: "info", Bytes: int64(3 + 7 + len(big) + 4 + 9 + 3), Messages: 7, Newest: at.Add(time.Hour), Maildir: true},
 		}}
 	for i := range got.Boxes {
 		if !got.Boxes[i].Newest.IsZero() {
@@ -131,7 +158,7 @@ func TestReadMailOfOneDomain(t *testing.T) {
 		t.Errorf("read %+v\nwant %+v", got, want)
 	}
 	if files := map[string]string{"info: cur/1.a:2,S": "one", "info: new/2.a": "two two", "info: cur/3.a:2,S": "", "info: cur/4.big:2,S": "(" + strconv.Itoa(len(big)) + ")",
-		"info: dovecot-keywords": "0 $Forwarded\n", "info: .Sent/cur/6.a:2,S": "sent", "info: Nested/cur/7.a:2,S": "(9)"}; !reflect.DeepEqual(sink.files, files) {
+		"info: dovecot-keywords": "0 $Forwarded\n", "info: .Sent/cur/6.a:2,S": "sent", "info: Nested/cur/7.a:2,S": "(9)", "info: .Sent/cur/9.hard:2,S": "one"}; !reflect.DeepEqual(sink.files, files) {
 		t.Errorf("handed on %q", sink.files)
 	}
 	if want := []string{"info: cur", "info: new", "info: .Sent/cur", "info: .Empty/cur", "both: cur"}; !reflect.DeepEqual(sink.folders, want) {
@@ -139,6 +166,152 @@ func TestReadMailOfOneDomain(t *testing.T) {
 	}
 	if !sink.dates["info: new/2.a"].Equal(at.Add(time.Hour)) {
 		t.Errorf("dated %v", sink.dates)
+	}
+}
+
+func hard(name, target string) syntheticEntry {
+	return syntheticEntry{h: tar.Header{Name: name, Typeflag: tar.TypeLink, Linkname: target, Mode: 0644}}
+}
+
+// A message that was copied to another folder is one file with two names, and
+// in the archive the second is a link. It comes along when what it leads to
+// did, in the same mailbox, and else it is left out and counted.
+func TestReadMailHardLinks(t *testing.T) {
+	top, at := "cpmove-shop/", time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	p := top + "homedir/mail/example.com/info/"
+	odd := top + "homedir/mail/example.com/Odd Name/"
+	big := strings.Repeat("x", mailcopy.MaxMessageBytes+1)
+	before := []syntheticEntry{
+		file(top+"homedir/etc/example.com/shadow", "info:hash:1::::::\n"),
+		dir(p + "cur/"), dir(p + ".Sent/cur/"),
+		dated(file(p+"cur/1", "first"), at),
+		file(p+"Nested/cur/1", "odd place"), file(p+"dovecot-keywords", "0 $Forwarded\n"), file(p+"dovecot-uidlist", "3 V1\n"),
+		file(top+"homedir/mail/example.com/sales/cur/1", "another's"),
+		file(top+"homedir/mail/second.example/info/cur/1", "another's"),
+		file(top+"homedir/mail/cur/1", "the account's own"),
+		file(odd+"cur/1", "never made"),
+	}
+	base := mailArchive(t, before...)
+	was, _, err := readMail(t, base)
+	if err != nil || was.LeftOut != 0 {
+		t.Fatal(was, err)
+	}
+	count := func(m *Mail, name string) (messages int, bytes int64) {
+		for _, b := range m.Boxes {
+			if b.Name == name {
+				return b.Messages, b.Bytes
+			}
+		}
+		return 0, 0
+	}
+	for name, c := range map[string]struct {
+		links []syntheticEntry
+		more  int64  // the bytes of the messages that came, 0 when none did
+		made  string // the links that were made
+	}{
+		"to another folder":           {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"cur/1")}, more: 5, made: "info: .Sent/cur/2 = cur/1"},
+		"to the same folder":          {links: []syntheticEntry{hard(p+"cur/2", p+"cur/1")}, more: 5, made: "info: cur/2 = cur/1"},
+		"with a dot in front":         {links: []syntheticEntry{hard("./"+p+".Sent/cur/2", "./"+p+"cur/1")}, more: 5, made: "info: .Sent/cur/2 = cur/1"},
+		"to one that is a link":       {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"cur/1"), hard(p+".Work/new/3", p+".Sent/cur/2")}, more: 10, made: "info: .Sent/cur/2 = cur/1, info: .Work/new/3 = .Sent/cur/2"},
+		"to one that is too large":    {links: []syntheticEntry{file(p+"cur/big", big), hard(p+".Sent/cur/2", p+"cur/big")}, more: 2 * int64(len(big)), made: "info: .Sent/cur/2 = cur/big"},
+		"at a place of no folder":     {links: []syntheticEntry{hard(p+"Nested/cur/2", p+"cur/1")}, more: 5, made: "info: Nested/cur/2 = cur/1"},
+		"both at such a place":        {links: []syntheticEntry{hard(p+"Nested/cur/2", p+"Nested/cur/1")}, more: 9, made: "info: Nested/cur/2 = Nested/cur/1"},
+		"to a place of no folder":     {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"Nested/cur/1")}},
+		"up and down again":           {links: []syntheticEntry{hard(p+".Sent/cur/2", p+".Sent/../cur/1")}},
+		"out of the archive":          {links: []syntheticEntry{hard(p+".Sent/cur/2", "../"+p+"cur/1")}},
+		"to an absolute name":         {links: []syntheticEntry{hard(p+".Sent/cur/2", "/"+p+"cur/1")}},
+		"to /etc/shadow":              {links: []syntheticEntry{hard(p+".Sent/cur/2", "/etc/shadow")}},
+		"to nothing":                  {links: []syntheticEntry{hard(p+".Sent/cur/2", "")}},
+		"to another top folder":       {links: []syntheticEntry{hard(p+".Sent/cur/2", strings.Replace(p, "shop", "else", 1)+"cur/1")}},
+		"to another mailbox":          {links: []syntheticEntry{hard(p+".Sent/cur/2", top+"homedir/mail/example.com/sales/cur/1")}},
+		"to one that is not wanted":   {links: []syntheticEntry{hard(p+".Sent/cur/2", odd+"cur/1")}},
+		"to another domain":           {links: []syntheticEntry{hard(p+".Sent/cur/2", top+"homedir/mail/second.example/info/cur/1")}},
+		"to the account's own":        {links: []syntheticEntry{hard(p+".Sent/cur/2", top+"homedir/mail/cur/1")}},
+		"to the hashes":               {links: []syntheticEntry{hard(p+".Sent/cur/2", top+"homedir/etc/example.com/shadow")}},
+		"to a folder":                 {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"cur")}},
+		"to the names of the flags":   {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"dovecot-keywords")}},
+		"to a file that did not come": {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"dovecot-uidlist")}},
+		"to one that comes later":     {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"cur/later"), file(p+"cur/later", "later")}, more: 5},
+		"to itself":                   {links: []syntheticEntry{hard(p+"cur/1", p+"cur/1")}},
+		"to itself, new":              {links: []syntheticEntry{hard(p+"cur/2", p+"cur/2")}},
+		"of the names of the flags":   {links: []syntheticEntry{hard(p+".Sent/dovecot-keywords", p+"dovecot-keywords")}},
+		"of a file that is no mail":   {links: []syntheticEntry{hard(p+"tmp/2", p+"cur/1")}},
+		"in the other form's folder":  {links: []syntheticEntry{hard(p+"storage/cur/2", p+"cur/1")}},
+		"of a mailbox":                {links: []syntheticEntry{hard(top+"homedir/mail/example.com/other", p+"cur/1")}},
+		"of a new mailbox":            {links: []syntheticEntry{hard(top+"homedir/mail/example.com/other/cur/2", p+"cur/1")}},
+		"too deep":                    {links: []syntheticEntry{hard(p+strings.Repeat("deep/", 15)+"cur/2", p+"cur/1")}},
+	} {
+		m, sink, err := readMail(t, mailArchive(t, append(before, c.links...)...))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		made := strings.Join(sink.links, ", ")
+		messages, bytes := count(m, "info")
+		wasMessages, wasBytes := count(was, "info")
+		came := messages - wasMessages
+		if made != c.made || bytes-wasBytes != c.more || came+m.LeftOut != len(c.links) || (c.more == 0) != (came == 0) || len(m.Boxes) != len(was.Boxes) {
+			t.Errorf("%s: made %q, %d messages and %d bytes more, %d left out, %d mailboxes", name, made, came, bytes-wasBytes, m.LeftOut, len(m.Boxes))
+		}
+	}
+
+	// One is a message like any other, with its own date.
+	m, _, err := readMail(t, mailArchive(t, append(before, dated(hard(p+".Sent/cur/2", p+"cur/1"), at.Add(time.Hour)))...))
+	if err != nil || !m.Boxes[1].Newest.Equal(at.Add(time.Hour)) {
+		t.Errorf("%+v %v", m, err)
+	}
+	// A mailbox that is not wanted: counted alone, by what was counted.
+	m, sink, err := readMail(t, mailArchive(t, append(before, hard(odd+".Sent/cur/2", odd+"cur/1"), hard(odd+".Work/cur/3", odd+".Sent/cur/2"), hard(odd+".Work/cur/4", odd+"cur/none"))...))
+	if messages, bytes := count(m, "Odd Name"); err != nil || messages != 3 || bytes != 3*10 || m.LeftOut != 1 || len(sink.links) != 0 {
+		t.Errorf("%+v %q %v", m, sink.links, err)
+	}
+	// The same name twice is no archive of cPanel's, also when it is a link.
+	if _, _, err := readMail(t, mailArchive(t, append(before, file(p+"cur/2", "second"), hard(p+"cur/2", p+"cur/1"))...)); err == nil {
+		t.Error("a name twice")
+	}
+}
+
+// What GNU tar makes of a mailbox with a message that was copied.
+func TestReadMailHardLinksOfRealTar(t *testing.T) {
+	const program = "/usr/bin/tar"
+	if _, err := os.Stat(program); err != nil {
+		t.Skip("no tar on this machine")
+	}
+	root := t.TempDir()
+	box := filepath.Join(root, "cpmove-shop/homedir/mail/example.com/info")
+	long := strings.Repeat("a name that is too long for a header of tar ", 5) + ":2,S"
+	for _, d := range []string{box + "/cur", box + "/.Sent/cur", box + "/.Work/cur", root + "/cpmove-shop/cp"} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, text := range map[string]string{root + "/cpmove-shop/cp/shop": "DNS=example.com\n", box + "/cur/1:2,S": "the first", box + "/cur/" + long: "the second"} {
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for to, from := range map[string]string{"/.Sent/cur/2:2,S": "/cur/1:2,S", "/.Work/cur/3:2,S": "/cur/1:2,S", "/.Work/cur/" + long: "/cur/" + long} {
+		if err := os.Link(box+from, box+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{"info: cur/1:2,S": "the first", "info: .Sent/cur/2:2,S": "the first", "info: .Work/cur/3:2,S": "the first", "info: cur/" + long: "the second", "info: .Work/cur/" + long: "the second"}
+	for _, args := range [][]string{{"-cf", "-", "cpmove-shop"}, {"-czf", "-", "cpmove-shop"}, {"-cf", "-", "./cpmove-shop"}, {"-cf", "-", "--format=ustar", "--exclude=a name*", "cpmove-shop"}, {"-cf", "-", "--format=pax", "cpmove-shop"}} {
+		c := exec.Command(program, append([]string{"-C", root}, args...)...)
+		c.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+		b, err := c.Output()
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		m, sink, err := readMail(t, b)
+		wanted, links := maps.Clone(want), 3
+		if slices.Contains(args, "--format=ustar") { // it has no names that long
+			maps.DeleteFunc(wanted, func(name, _ string) bool { return strings.Contains(name, long) })
+			links = 2
+		}
+		if err != nil || m.LeftOut != 0 || len(m.Boxes) != 1 || m.Boxes[0].Messages != len(wanted) || !maps.Equal(sink.files, wanted) || len(sink.links) != links {
+			t.Errorf("%q: %+v %q %v", args, m, sink.files, err)
+		}
 	}
 }
 
@@ -233,6 +406,18 @@ func TestReadMailBounds(t *testing.T) {
 	if err := read(201, message); !errors.Is(err, ErrLimit) {
 		t.Errorf("201 messages: %v", err)
 	}
+	copies := func(i int) syntheticEntry {
+		if i == 0 {
+			return message(0)
+		}
+		return hard(message(i).h.Name, message(0).h.Name)
+	}
+	if err := read(200, copies); err != nil {
+		t.Errorf("199 links to a message: %v", err)
+	}
+	if err := read(201, copies); !errors.Is(err, ErrLimit) {
+		t.Errorf("200 links to a message: %v", err)
+	}
 	if err := read(201, picture); !errors.Is(err, ErrLimit) {
 		t.Errorf("201 pictures: %v", err)
 	}
@@ -252,6 +437,7 @@ func FuzzReadMail(f *testing.F) {
 	p := "cpmove-shop/homedir/mail/example.com/info/"
 	f.Add(mailArchive(f, dir(p+"cur/"), file(p+"cur/1.a:2,S", "x"), link(p+"cur/2", "../../x")))
 	f.Add(tarOf(f, file("cpmove-shop/cp/shop", "DNS=example.com\n"), file(p+"cur/1", "x")))
+	f.Add(tarOf(f, file("cpmove-shop/cp/shop", "DNS=example.com\n"), file(p+"cur/1", "x"), hard(p+".Sent/cur/2", p+"cur/1"), hard(p+".Sent/cur/3", "../../etc/passwd")))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		limits := DefaultLimits()
 		limits.MaxExpandedBytes = 1 << 20

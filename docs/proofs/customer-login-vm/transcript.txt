@@ -1,0 +1,164 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:35795 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+## Admin: first-run setup and sign-in
+PASS  the admin is signed in
+## Two websites
+PASS  the wizard starts a PHP site for a.cl22623.proof.test
+PASS  the site a.cl22623.proof.test is made
+PASS  the wizard starts a PHP site for b.cl22623.proof.test
+PASS  the site b.cl22623.proof.test is made
+PASS  the admin's list has both websites
+  websites: a.cl22623.proof.test (the customer's) and b.cl22623.proof.test (not the customer's)
+## Admin: a login for the first website
+PASS  Customers opens the customer logins page at /customers
+PASS  the old hosting-accounts screen is in the menu, folded under More
+PASS  the admin gets a one-time setup link with its secret after #
+PASS  the new login waits for setup
+## Customer: setup from the link over HTTPS
+PASS  the setup page takes the secret out of the address bar
+PASS  the password field asks for a new password
+PASS  a wrong code does not finish the setup
+PASS  setup signs the customer in and ends on the welcome
+PASS  the welcome's first button opens Websites
+PASS  the setup link works only once
+## Customer: what it sees
+PASS  the customer's menu is Home, Websites, Files and Email, with Account at its foot
+PASS  the customer sees one website
+PASS  the customer's list shows a.cl22623.proof.test and not b.cl22623.proof.test
+PASS  the customer opens its own website's page
+## Customer: only what it can use
+PASS  the customer's session lists the routes it may use
+PASS  the customer is not offered new-website-link
+PASS  the customer is not offered move-website-link
+PASS  the customer is not offered static-sites-link
+PASS  the customer is not offered site-action-php
+PASS  the customer is not offered use-current-folder
+PASS  the customer is not offered change-state
+PASS  the customer is not offered delete-website
+PASS  the customer is not offered back-up-now
+PASS  the customer is not offered drill-now
+PASS  the customer is not offered go-backup-storage
+## Customer: restores its own website from a backup
+PASS  the admin sets up backup storage
+PASS  the customer writes a page
+PASS  and a folder with a page in it
+PASS  the customer runs no backup by itself
+PASS  the admin backs the website up
+PASS  the backup succeeded
+PASS  the customer spoils the page
+PASS  the page says the customer can restore, and who runs a backup now
+PASS  no request to the host is offered instead
+PASS  the dialog says the website is backed up as it is first
+PASS  without the domain typed nothing starts
+PASS  the restore succeeded
+PASS  the good page is back
+PASS  the website as it was just before is a backup of its own
+PASS  the list marks the backup made before the restore
+PASS  the customer restores the backup made before the restore
+PASS  the page is as it was before the first restore
+PASS  a restore into the other website is refused like one that does not exist
+## Customer: brings back one file, then one folder
+PASS  the backup opens at the website's folder
+PASS  the preview shows the backup's file beside the website's
+PASS  a copy's name is proposed, with the backup's day
+PASS  the copy was restored
+PASS  the copy holds the backup's page, and the page itself is untouched
+PASS  a copy needs no backup first
+PASS  the copy has the page's own permissions
+PASS  the customer changes another page the backup has
+PASS  Restore here says the website is backed up first
+PASS  the page was put back where it was
+PASS  the website as it was just before is kept
+PASS  the rest of the website stays as it is now, a page the backup has too
+PASS  the customer deletes the folder
+PASS  a page whose folder is gone is asked for
+PASS  and is not restored: its folder comes back instead
+PASS  the folder is asked for
+PASS  the folder is back with what was in it, and its permissions
+PASS  a copy under a taken name is asked for
+PASS  and replaces nothing
+PASS  and no unfinished copy is left in the folder
+PASS  the whole site folder is refused
+PASS  a path out of the website is refused
+PASS  a full path is refused
+PASS  the other website is refused
+PASS  a folder or a backup that is not there is not found
+PASS  the admin backs up the other website, with a page of its own
+PASS  the admin finds that page in that website's backup
+PASS  the customer's website does not list the other website's backup, and answers as for one that does not exist
+PASS  a page of the other website's backup is asked for
+PASS  and is not restored into the customer's website
+PASS  the admin suspends the website
+PASS  nor is one file of it
+PASS  a suspended website is not restored by its customer
+PASS  its page offers to ask the host instead
+PASS  the admin resumes the website
+PASS  the customer's Backups has no horizontal overflow at 390
+## Customer: changes the PHP settings the admin allows
+PASS  until the admin allows something the customer only reads them
+PASS  and the server refuses a change
+PASS  the suggested limits are filled in, not saved
+PASS  a largest form post below the largest upload is not sent
+PASS  the admin saves how far customers may go
+PASS  the admin's own page of the website stays without limits
+PASS  the admin sets one the customer has no say in
+PASS  the customer's page says how far it may go
+PASS  the form has the allowed settings only
+PASS  a value above the limit is named by its field
+PASS  the customer saves its PHP settings
+PASS  the admin's own setting is as it was
+PASS  sent past the page, a value above the limit is refused
+PASS  sent past the page, a setting that is not open to it is refused
+PASS  a form made from other limits is refused and changes nothing
+PASS  the customer cannot move its own limits
+PASS  the other website's PHP settings are refused like one that does not exist
+PASS  PHP runs the website with the customer's values and the admin's
+PASS  the customer's PHP settings have no horizontal overflow at 390
+## Customer: another website is refused
+PASS  the address of b.cl22623.proof.test does not show it
+PASS  the API refuses the other website like one that does not exist
+PASS  a change to the other website is refused
+PASS  the customer cannot use GET /api/v1/server
+PASS  the customer cannot use GET /api/v1/accounts
+PASS  the customer cannot use GET /api/v1/session/customers
+PASS  the customer cannot use GET /api/v1/websites/jobs
+PASS  the customer cannot use POST /api/v1/websites/sites/8261ca3089580bea301ea2f7e3363421/state
+PASS  an admin page shows a notice to the customer, not its data
+## Customer: sign out and sign in again
+PASS  the customer signs in with its password and a fresh code
+PASS  the customer's Websites has no horizontal overflow at 390
+## Customer: changes its password on Account
+PASS  Account offers the password and authenticator changes
+PASS  a wrong current code is refused, saying what, why and what next
+PASS  the password change works, its dialog closes and this session stays
+PASS  the old password stops working
+PASS  the new password signs in
+## Admin: view as the customer
+PASS  viewing as the customer shows a banner naming whose account it is
+PASS  while viewing, the admin sees only the customer's website
+PASS  while viewing, New website is not offered
+PASS  while viewing, the menu is the customer's
+PASS  while viewing, the other website is refused
+PASS  the banner fits at 390 with no horizontal overflow
+PASS  Back to admin view ends viewing and returns to Customers
+PASS  the admin sees every website again
+## Admin: the controls the customer is not offered
+PASS  the admin is offered new-website-link
+PASS  the admin is offered move-website-link
+PASS  the admin is offered static-sites-link
+PASS  the admin is offered site-action-php
+PASS  the admin is offered change-state
+PASS  the admin is offered delete-website
+PASS  the admin is offered Back up now, or Set up backup storage before any
+PASS  the admin's menu has Account, with the same password change
+## Admin: turn the login off
+PASS  turning the login off signs the customer out at once
+PASS  and its websites are closed to it
+PASS  no unexpected browser errors
+139 passed, 0 failed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

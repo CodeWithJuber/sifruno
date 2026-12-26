@@ -35,7 +35,7 @@ The audits' ten problems, and where each was fixed. The proofs are pictures and 
 | Suspending was split, without a reason | Suspend or resume all of a customer's websites with one reason, which the customer reads | `web/src/customers/CustomerWebsites.tsx`, `internal/suspendnote`; [proof](proofs/ux-customer-jobs/u02-customer-websites) |
 | Limits were a dead end | Disk, processes, memory, CPU and disk speed on a website's Settings tab, or a named plan | `web/src/websites/LimitsSection.tsx`, `web/src/Plans.tsx`; [limits](proofs/ux-admin-jobs/u01-site-limits), [plans](proofs/README.md#plans-for-websites-on-the-dev-vm) |
 | The host had no name | The Admin sets a name and contact in Settings, and customers read it | `web/src/shell/HostContact.tsx`; [proof](proofs/ux-daily-tools/u03-your-host) |
-| Nothing was ever sent | Alerts by webhook or email, and setup links by email, through an SMTP account of the Admin's | `internal/alerts`, `internal/outmail`; [webhook](proofs/ux-alerts/u01-alerts). Email is built; not yet run on the dev VM |
+| Nothing was ever sent | Alerts by webhook or email, and setup links by email, through an SMTP account of the Admin's | `internal/alerts`, `internal/outmail`; [webhook](proofs/ux-alerts/u01-alerts), [email](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | Activity listed file checkpoints | Who changed what, on which website, and how it ended, with a tab for sign-ins | `internal/activitylog`; [proof](proofs/ux-activity/u03-activity-log) |
 
 ## The model

@@ -46,8 +46,8 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | FOSSBilling server manager | Done against stand-ins of FOSSBilling's classes: [run](proofs/README.md#the-fossbilling-server-manager-on-the-dev-vm) |
 | WHMCS module: create, suspend, unsuspend, terminate | Done: [run](proofs/real-server-2026-11-25/whmcs-module.txt), driven without a WHMCS installation |
 | WHMCS module: change package, client sign-in, usage | Done: [run](proofs/README.md#the-whmcs-module-with-plans-and-client-sign-in-on-the-dev-vm), driven without a WHMCS installation |
-| A customer restores its own website, a file or a folder | Built |
-| A customer changes PHP settings, as far as the admin allows | Built |
+| A customer restores its own website, a file or a folder | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
+| A customer changes PHP settings, as far as the admin allows | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
 | WordPress "Check for updates" and "Update all" | Built |
 | Webmail | Waiting for a decision |

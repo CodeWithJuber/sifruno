@@ -562,6 +562,8 @@
 
 ### Fixed
 
+- Moving a website says that its files and databases are copied once, and
+  what to do when something changed on the old website after the copy.
 - A folder in `/home` that is no website's, such as the home of a Linux user
   an admin adds, made the server refuse every change, and the panel only said
   that an account needs a check. The panel now names the folder under

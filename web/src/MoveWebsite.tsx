@@ -100,7 +100,7 @@ export function MoveWebsite() {
     <section className="flex flex-col gap-4" aria-labelledby="move-from-heading" data-testid="move-from">
       <div className="flex flex-col gap-1">
         <h2 id="move-from-heading" ref={headingRef} tabIndex={-1} className="outline-none">Where is the website now?</h2>
-        <p>The old website keeps running until you change DNS.</p>
+        <p>The old website keeps running until you change DNS. Files and databases are copied once: an order, a comment or an upload made there after the copy does not come along.</p>
       </div>
       <ul role="list" className="grid gap-3 md:grid-cols-3">
         {sources.map((s) => <li key={s.value}>
@@ -377,6 +377,7 @@ function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: La
         </div>
         <CopyBlock id="move-dns-address" label="The address they point to" value={m.address} />
       </div></li>
+      <li data-testid="move-copied-once">Change DNS soon. What changed on the old website after the copy, such as an order, a comment or an upload, is not here. If something did change, delete this copy on the Websites page and move the website again before you change DNS.</li>
       <li>Keep the old server running for 14 days, so you can switch back.</li>
     </ol>
     <p className="text-sm">DNS changes can take a few hours to reach everyone. <span data-testid="move-certificate">{certificateNote(m)}</span></p>

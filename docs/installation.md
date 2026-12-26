@@ -170,7 +170,7 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | Area | Change |
 | --- | --- |
 | Repositories | Adds LiteSpeed, EPEL and Remi, and enables CRB. |
-| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB and OpenLiteSpeed are enabled and started. |
+| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, Git (for a website's Deploy from Git), and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB and OpenLiteSpeed are enabled and started. |
 | Users | Creates the system user `sifpanel`, which the panel runs as. |
 | `/etc/nsswitch.conf` | Sets `passwd`, `group` and `shadow` to `files`. Users from SSSD or LDAP no longer resolve. If authselect manages the file, do not apply an authselect profile afterwards. A backup is kept beside the file. |
 | sshd | Writes `/etc/ssh/sshd_config.d/40-sifruno.conf`: password sign-in off, and every user except root and members of `wheel` is SFTP-only with keys the broker manages in `/etc/sifruno/ssh/authorized_keys`. Checked with `sshd -t`, then sshd is reloaded. |
@@ -372,7 +372,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
-| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys and cron jobs | By hand. `accounts.json` in the copy lists them |
+| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
 
 **Not brought back:** the history of each website's CPU and memory use, DNS zones with their DNSSEC keys, the PowerDNS key, mail, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
 

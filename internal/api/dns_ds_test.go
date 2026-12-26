@@ -22,16 +22,29 @@ type dsServer struct {
 	udp, tcp atomic.Int32
 }
 
+// listenBoth takes one port for UDP and TCP. For port 0 the system picks one
+// that is free for UDP; when another program has it for TCP, it is asked for
+// another.
+func listenBoth(t *testing.T, address string) (net.PacketConn, net.Listener) {
+	t.Helper()
+	for tries := 1; ; tries++ {
+		packets, err := net.ListenPacket("udp", address)
+		if err == nil {
+			var listener net.Listener
+			if listener, err = net.Listen("tcp", packets.LocalAddr().String()); err == nil {
+				return packets, listener
+			}
+			_ = packets.Close()
+		}
+		if tries == 50 || !strings.HasSuffix(address, ":0") {
+			t.Fatal(err)
+		}
+	}
+}
+
 func startDSServer(t *testing.T, address string, answer func(network string, q *dns.Msg) *dns.Msg) *dsServer {
 	t.Helper()
-	packets, err := net.ListenPacket("udp", address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp", packets.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	packets, listener := listenBoth(t, address)
 	s := &dsServer{}
 	_, s.port, _ = net.SplitHostPort(packets.LocalAddr().String())
 	handle := func(network string, asked *atomic.Int32) dns.HandlerFunc {

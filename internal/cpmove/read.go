@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/klauspost/compress/zstd"
+
 	"sifruno/internal/cpsource"
 	"sifruno/internal/htaccess"
 	"sifruno/internal/sitemodel"
@@ -183,7 +185,7 @@ func Members(ctx context.Context, r io.Reader, limits Limits, each func(name str
 	return walk(ctx, r, limits, true, each)
 }
 
-// members reads one TAR stream, bare or in gzip, from its first byte to its
+// members reads one TAR stream, bare, in gzip or in zstd, from its first byte to its
 // strict end, and hands on each entry with its checked name: the one reading
 // of a backup file, for Read and ReadMail. It keeps Inspect's framing guards:
 // the bytes of the stream, unpacked and as they come, and each entry's size
@@ -193,23 +195,41 @@ func members(ctx context.Context, r io.Reader, limits Limits, each func(name str
 	return walk(ctx, r, limits, false, each)
 }
 
+// maxZstdWindow is how far back a zstd frame may refer, which the decoder
+// keeps in memory: 128 MiB, what the zstd program itself takes without being
+// told otherwise, and what its highest level writes. A file that asks for
+// more is refused before the memory is taken.
+const maxZstdWindow = 128 << 20
+
+// decompress opens a stream by its first bytes, never by its name: gzip,
+// zstd (RFC 8878, 3.1.1), or neither. The zstd decoder runs in the reader's
+// own goroutine, checks each frame's checksum and knows no dictionary.
+func decompress(r *bufio.Reader) (io.ReadCloser, error) {
+	magic, err := r.Peek(4)
+	if len(magic) < 2 {
+		return nil, err
+	}
+	switch {
+	case magic[0] == 0x1f && magic[1] == 0x8b:
+		return gzip.NewReader(r)
+	case bytes.Equal(magic, []byte{0x28, 0xb5, 0x2f, 0xfd}):
+		d, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxZstdWindow))
+		if err != nil {
+			return nil, err
+		}
+		return d.IOReadCloser(), nil
+	}
+	return io.NopCloser(r), nil
+}
+
 // walk is members; rootOK lets "." through.
 func walk(ctx context.Context, r io.Reader, limits Limits, rootOK bool, each func(name string, h *tar.Header, body io.Reader) error) error {
 	source := &boundedReader{ctx: ctx, r: r, max: limits.MaxArchiveBytes}
-	buffered := bufio.NewReaderSize(source, 32768)
-	magic, err := buffered.Peek(2)
+	decoded, err := decompress(bufio.NewReaderSize(source, 32768))
 	if err != nil {
 		return sanitize(err)
 	}
-	var decoded io.Reader = buffered
-	if magic[0] == 0x1f && magic[1] == 0x8b {
-		gz, err := gzip.NewReader(buffered)
-		if err != nil {
-			return sanitize(err)
-		}
-		defer gz.Close()
-		decoded = gz
-	}
+	defer decoded.Close()
 	expanded := &boundedReader{ctx: ctx, r: decoded, max: limits.MaxExpandedBytes}
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)

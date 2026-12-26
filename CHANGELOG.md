@@ -21,12 +21,13 @@
   `docs/installation.md` says what to do before going back. (Needs human
   review: permissions.)
 - "Move a website here" takes a DirectAdmin user backup file
-  (`user.ADMIN.NAME.tar.gz`) as well as a cPanel one, on the same card: the
+  (`user.ADMIN.NAME.tar.zst`, as DirectAdmin makes it unless told otherwise,
+  or `.tar.gz`) as well as a cPanel one, on the same card: the
   website's files, databases with their data and password hashes, cron jobs,
   certificate and `.htaccess` rules. The plan names what does not move
   (email, FTP, DNS, other domains as websites) and that the file names no PHP
-  version. A `.tar.zst` is refused with how to make a `.tar.gz`. The layout
-  comes from public pages: no backup from a real DirectAdmin server has been
+  version. zstd files are read with a new module, `klauspost/compress`. The
+  layout comes from public pages: no backup from a real DirectAdmin server has been
   read yet. Before going back to a release without this, finish or stop each
   move from a DirectAdmin backup file: an older release cannot read its
   record, and every move there fails until it is gone. (Needs human review:

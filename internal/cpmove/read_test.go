@@ -2,6 +2,7 @@ package cpmove
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -25,6 +26,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	"sifruno/internal/cpsource"
 	"sifruno/internal/sitemodel"
@@ -857,5 +860,27 @@ func TestRootSinkStaysInside(t *testing.T) {
 	entries, err := os.ReadDir(top)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("top holds %v", entries)
+	}
+}
+
+// A zstd frame says how much memory reading it takes. What the zstd program
+// takes by default is read; one step more is refused before the memory is
+// taken.
+func TestZstdWindow(t *testing.T) {
+	// The magic number, no content size, a window of 2^(10+n) and one empty
+	// last block.
+	frame := func(n byte) []byte { return []byte{0x28, 0xb5, 0x2f, 0xfd, 0, n << 3, 1, 0, 0} }
+	for n, want := range map[byte]error{17: nil, 18: zstd.ErrWindowSizeExceeded, 31: zstd.ErrWindowSizeExceeded} {
+		r, err := decompress(bufio.NewReader(bytes.NewReader(frame(n))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(r); !errors.Is(err, want) {
+			t.Errorf("window of 2^%d: %v, want %v", 10+n, err, want)
+		}
+		r.Close()
+	}
+	if err := Members(context.Background(), bytes.NewReader(frame(18)), DefaultLimits(), func(string, *tar.Header, io.Reader) error { return nil }); err != ErrArchive {
+		t.Errorf("read: %v", err)
 	}
 }

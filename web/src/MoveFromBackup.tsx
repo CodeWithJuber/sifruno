@@ -21,7 +21,7 @@ import { acts, useBackupMove } from "@/move-state";
 // What is sent and kept lives in useBackupMove (move-state.ts).
 
 const steps = moveSteps.archive;
-const how = <p>In cPanel, open Backup, then Download a Full Account Backup. In DirectAdmin, make a user backup (user.ADMIN.NAME.tar.gz). One hosting account per file, up to 32 GiB. Email and DNS stay where they are.</p>;
+const how = <p>In cPanel, open Backup, then Download a Full Account Backup. In DirectAdmin, make a user backup (user.ADMIN.NAME.tar.zst or .tar.gz). One hosting account per file, up to 32 GiB. Email and DNS stay where they are.</p>;
 const panels = { cpanel: "cPanel", directadmin: "DirectAdmin" } as const;
 
 export function MoveFromBackup({ onBack }: { onBack: () => void }) {
@@ -52,7 +52,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       title="Upload the backup file" lead="A cPanel full backup or a DirectAdmin user backup of one hosting account, up to 32 GiB.">
       <form noValidate onSubmit={upload} className="flex flex-col gap-6">
         <Field data-invalid={touched && Boolean(fileProblem)}>
-          <FieldLabel htmlFor="move-backup-file">Backup file (.tar.gz)</FieldLabel>
+          <FieldLabel htmlFor="move-backup-file">Backup file (.tar.gz or .tar.zst)</FieldLabel>
           <FieldDescription id="move-backup-file-help">cPanel: Backup, then Download a Full Account Backup. DirectAdmin: a user backup of the account.</FieldDescription>
           <Input id="move-backup-file" type="file" accept=".tar.gz,.tgz,.tar,.tar.zst,application/gzip,application/x-tar" disabled={Boolean(busy)}
             onChange={(e) => { setFile(e.target.files?.[0]); move.clearProblem(); }}

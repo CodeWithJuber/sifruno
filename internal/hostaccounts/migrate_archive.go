@@ -19,7 +19,7 @@ import (
 
 // A migration from a backup file (docs/migration-design.md): the admin
 // uploads a cPanel account backup (cpmove-USER.tar.gz) or a DirectAdmin user
-// backup (user.ADMIN.NAME.tar.gz, internal/dabackup) through the panel, which streams it to
+// backup (user.ADMIN.NAME.tar.zst or .tar.gz, internal/dabackup) through the panel, which streams it to
 // POST /v1/migrations/archive. The broker keeps it root's, 0600, in the
 // migration's own folder below mailFileRoot, which no update and no rollback
 // copies, for the 24 hours any migration lives, and reads
@@ -452,10 +452,8 @@ func archiveFailure(err error) error {
 		return &MigrationError{Step: "archive", Detail: "The backup file holds " + linkWords(below.Entry) + " inside " + linkWords(below.Link) + ", which the same file makes a link. A backup of real folders never holds both, and writing it would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
 	case errors.As(err, &refused):
 		return &MigrationError{Step: "archive", Detail: refused.Text}
-	case errors.Is(err, dabackup.ErrZstd):
-		return &MigrationError{Step: "archive", Detail: "The file is compressed with zstd (.tar.zst), which Sifruno does not read. Make a .tar.gz of it (on your computer: zstd -dc NAME.tar.zst | gzip > NAME.tar.gz), or on the DirectAdmin server set zstd to 0 and backup_gzip to 1 (da config-set) and make the backup again."}
 	case errors.Is(err, cpmove.ErrNotCPMove), errors.Is(err, dabackup.ErrNotDirectAdmin):
-		return &MigrationError{Step: "archive", Detail: "Sifruno reads two kinds of backup file: a cPanel full account backup (with a cp/USER file and a readable main domain) and a DirectAdmin user backup (user.ADMIN.NAME.tar.gz, with backup/user.conf). This file is neither."}
+		return &MigrationError{Step: "archive", Detail: "Sifruno reads two kinds of backup file: a cPanel full account backup (with a cp/USER file and a readable main domain) and a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz, with backup/user.conf). This file is neither."}
 	case errors.Is(err, cpmove.ErrLimit):
 		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 files and folders (or 200,000 folders, counting those it does not list) besides the account's mail, logs and other parts that do not move, more than 2,000,000 of those, a name longer than 4096 bytes, names or links that take too long to read and follow, more data than this server has free, or more than 64 times its own size once unpacked."}
 	case errors.Is(err, sitemodel.ErrInvalid):
@@ -463,7 +461,7 @@ func archiveFailure(err error) error {
 	case errors.Is(err, cpmove.ErrCanceled):
 		return &MigrationError{Step: "archive", Detail: "Reading the backup file took longer than this server waits, so it stopped."}
 	case errors.Is(err, cpmove.ErrArchive), errors.Is(err, cpmove.ErrUnsupported):
-		return &MigrationError{Step: "archive", Detail: "The backup file is damaged or in a form Sifruno does not read. It must be the whole .tar.gz (or .tar) that cPanel's backup or DirectAdmin's user backup made, as it was made."}
+		return &MigrationError{Step: "archive", Detail: "The backup file is damaged or in a form Sifruno does not read. It must be the whole .tar.gz, .tar.zst or .tar that cPanel's backup or DirectAdmin's user backup made, as it was made."}
 	}
 	return ErrUnavailable
 }

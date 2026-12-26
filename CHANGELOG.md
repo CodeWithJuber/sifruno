@@ -4,6 +4,10 @@
 
 ### Added
 
+- `panelctl customers`: on the server, list the customers, add one and get the
+  setup link to send to them, change which websites they manage and what name
+  and email you keep, make a new setup link, turn a login off and on, and
+  delete it. What takes a working sign-in away asks for the username twice.
 - `panelctl websites restore`, `suspend`, `resume` and `delete`. A restore and
   a delete need the domain a second time with `--confirm`, as the panel's own
   dialogs do, and a restore backs the website up as it is first unless

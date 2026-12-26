@@ -5,8 +5,9 @@
 # then does with panelctl what the Websites page does: makes a PHP website and
 # waits for it, lists it, backs it up to the stand-in storage, restores it,
 # suspends it, lets it answer again, deletes it, and is refused what the panel
-# refuses. No password or key is printed or passed as an
-# argument.
+# refuses. A customer gets a login for it the same way, sets it up and signs in
+# as the panel's pages do. No password, key or setup link is printed or passed
+# as an argument.
 set -uo pipefail
 
 dir="$1"
@@ -34,13 +35,15 @@ check() {
   if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi
 }
 # ctl NAME ARGS...: run panelctl, show what it said, keep it in $WORK/NAME.
+# GROUP says which of its commands. A setup link is kept and not shown.
+GROUP=websites
 ctl() {
   local name="$1" status
   shift
-  echo "\$ panelctl websites $*"
-  "${CTL[@]}" websites "$@" > "$WORK/$name" 2>&1
+  echo "\$ panelctl $GROUP $*"
+  "${CTL[@]}" "$GROUP" "$@" > "$WORK/$name" 2>&1
   status=$?
-  sed 's/^/  /' "$WORK/$name"
+  sed -E 's/^/  /; s/#[A-Za-z0-9_-]{43}/#(kept out of this file)/' "$WORK/$name"
   echo "  (exit $status)"
   return "$status"
 }
@@ -203,6 +206,121 @@ check "resume exits 0" test $? = 0
 check "the website answers again" shows 'This website is ready'
 ctl again2 resume --domain "$DOMAIN"
 check "a resume of an active website changes nothing and exits 0" grep -q 'is not suspended' "$WORK/again2"
+
+echo "## A second website, and a customer for both"
+SECOND="two-$DOMAIN"
+ctl second create --domain "$SECOND" --type php --php 8.3 --wait
+check "the second website is made" test $? = 0
+# customer.py VERB: what a customer's browser sends. The password, the
+# authenticator's secret and the session stay in a file of $WORK.
+cat > "$WORK/customer.py" <<'PY'
+import base64, hashlib, hmac, http.cookiejar, json, os, re, secrets, struct, sys, time, urllib.error, urllib.request
+work, panel, verb = sys.argv[1], sys.argv[2], sys.argv[3]
+kept = os.path.join(work, "customer.json")
+state = json.load(open(kept)) if os.path.exists(kept) else {}
+jar = http.cookiejar.LWPCookieJar(os.path.join(work, "customer.jar"))
+if os.path.exists(jar.filename):
+    jar.load(ignore_discard=True)
+browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(panel + path, data, {"Origin": panel, "Content-Type": "application/json"}, method=method)
+    try:
+        with browser.open(request, timeout=120) as answer:
+            return answer.status, json.load(answer)
+    except urllib.error.HTTPError as answer:
+        return answer.code, {}
+def code():
+    # A code works once: wait for one that was not used yet.
+    while int(time.time()) // 30 <= state.get("step", 0):
+        time.sleep(1)
+    state["step"] = int(time.time()) // 30
+    key = base64.b32decode(state["secret"] + "=" * (-len(state["secret"]) % 8))
+    digest = hmac.new(key, struct.pack(">Q", state["step"]), hashlib.sha1).digest()
+    at = digest[-1] & 15
+    return "%06d" % ((struct.unpack(">I", digest[at:at + 4])[0] & 0x7FFFFFFF) % 1000000)
+if verb == "setup":
+    token = re.search(r"/setup#([A-Za-z0-9_-]{43})", open(sys.argv[4]).read()).group(1)
+    status, begun = call("POST", "/api/v1/session/customer-setup/begin", {"token": token})
+    if status == 200:
+        state = {"username": begun["username"], "secret": begun["secret"], "password": secrets.token_urlsafe(18)}
+        status, _ = call("POST", "/api/v1/session/customer-setup/finish", {"token": token, "password": state["password"], "totp_code": code()})
+    print(status)
+elif verb == "login":
+    jar.clear()
+    print(call("POST", "/api/v1/session/login", {"username": state["username"], "password": state["password"], "totp_code": code()})[0])
+elif verb == "sites":
+    status, answer = call("GET", "/api/v1/websites/sites")
+    print(status, *sorted(site["domain"] for site in answer.get("sites") or []))
+os.umask(0o077)
+json.dump(state, open(kept, "w"))
+jar.save(ignore_discard=True)
+PY
+# shellcheck disable=SC2317
+customer() { python3 -I "$WORK/customer.py" "$WORK" "$PANEL" "$@"; }
+# says WANT VERB...: what the customer's browser got.
+# shellcheck disable=SC2317
+says() {
+  local want="$1" got
+  shift
+  got="$(customer "$@")"
+  echo "$got" > "$WORK/got"
+  [ "$got" = "$want" ]
+}
+NAME="anna${RUNID: -6}"
+GROUP=customers
+ctl none list
+check "there are no customers" grep -q '^There are no customers' "$WORK/none"
+refused nosite 'No website has the domain' add --username "$NAME" --website "no-$DOMAIN"
+ctl add add --username "$NAME" --website "$DOMAIN" --name 'Anna Example' --email anna@example.com
+check "add exits 0" test $? = 0
+check "it prints a setup link" grep -Eq '^  .*/setup#[A-Za-z0-9_-]{43}$' "$WORK/add"
+ctl waiting list
+check "the list says that the login waits for setup" grep -Eq "^$NAME +waits for setup until .* $DOMAIN\$" "$WORK/waiting"
+ctl link link --username "$NAME"
+check "until it is set up a new link needs no --confirm" test $? = 0
+check "the first link does not open any more" says 404 setup "$WORK/add"
+check "the new one does: a password and an authenticator are set" says 200 setup "$WORK/link"
+check "the customer is signed in and sees the one website" says "200 $DOMAIN" sites
+ctl works list
+check "the list says that the sign-in works" grep -Eq "^$NAME +works +Anna Example +anna@example.com +- +$DOMAIN\$" "$WORK/works"
+
+ctl give websites --username "$NAME" --add "$SECOND"
+check "it is given the second website" test $? = 0
+check "the customer sees both at once" says "200 $DOMAIN $SECOND" sites
+ctl take websites --username "$NAME" --remove "$DOMAIN"
+check "and only the second when the first is taken away" says "200 $SECOND" sites
+refused last 'Choose at least one website' websites --username "$NAME" --remove "$SECOND"
+ctl back websites --username "$NAME" --add "$DOMAIN"
+ctl edit edit --username "$NAME" --name 'Anna B. Example'
+check "a new name keeps the email" grep -q 'name Anna B. Example, email anna@example.com' "$WORK/edit"
+
+ctl off off --username "$NAME"
+check "off exits 0" test $? = 0
+check "the customer is signed out at once" says 401 sites
+check "and cannot sign in" says 401 login
+check "its website goes on" shows 'This website is ready'
+ctl on on --username "$NAME"
+check "on again, the same password signs in" says 200 login
+refused reset 'Give --confirm' link --username "$NAME"
+check "that refusal left the customer signed in" says "200 $DOMAIN $SECOND" sites
+ctl reset2 link --username "$NAME" --confirm "$NAME"
+check "with --confirm the sign-in is reset" grep -q 'was reset' "$WORK/reset2"
+check "the customer is signed out" says 401 sites
+check "and the old password is refused" says 401 login
+
+GROUP=websites
+ctl delete2 delete --domain "$SECOND" --confirm "$SECOND"
+GROUP=customers
+ctl fewer list
+check "a deleted website is off the customer's list" grep -Eq " $DOMAIN\$" "$WORK/fewer"
+refused kept 'cannot be undone' delete --username "$NAME"
+ctl removed delete --username "$NAME" --confirm "$NAME"
+check "delete exits 0" test $? = 0
+ctl none2 list
+check "the list says there are no customers" grep -q '^There are no customers' "$WORK/none2"
+check "the customer's website is still there" shows 'This website is ready'
+GROUP=websites
 
 echo "## Delete it"
 refused undeleted 'cannot be undone' delete --domain "$DOMAIN"

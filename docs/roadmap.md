@@ -70,6 +70,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Deploy from Git, by hand and automatically | Built. `proof.sh git-deploy`; no run is saved |
 | CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
 | Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Built. `proof.sh panelctl-websites`; no run is saved |
+| Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Built. `proof.sh panelctl-websites`; no run is saved |
 
 ## Waiting for a decision
 
@@ -88,7 +89,6 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 Nothing to decide yet, and nobody works on them:
 
 - moving in from Plesk backup files (a website on such a server can already move over SSH, as from any other Linux server);
-- customers in `panelctl`: nothing there adds or changes one;
 - AI help that only reads.
 
 ## Not planned

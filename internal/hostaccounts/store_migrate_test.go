@@ -20,6 +20,7 @@ import (
 
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
+	"sifruno/internal/dabackup"
 	"sifruno/internal/htaccess"
 )
 
@@ -265,7 +266,7 @@ func (f *fakeMigrate) ReadArchive(ctx context.Context, m migrationRecord) (*cpmo
 	if !ok {
 		return nil, ErrUnavailable
 	}
-	a, err := cpmove.Read(ctx, bytes.NewReader(data), cpmove.DefaultLimits(), discardArchive{})
+	a, err := dabackup.Open(ctx, bytes.NewReader(data), cpmove.DefaultLimits(), discardArchive{})
 	if err != nil {
 		return nil, archiveFailure(err)
 	}

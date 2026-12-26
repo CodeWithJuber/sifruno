@@ -131,14 +131,21 @@ const (
 // entry below a link is a *LinkError; past the bounds, ErrLimit. A link
 // whose text leaves the home is kept all the same: Links says so.
 func (h *Home) Add(name string, kind EntryKind, target string) error {
+	_, err := h.Make(name, kind, target)
+	return err
+}
+
+// Make is Add for a reader that also writes the entry: made says a link's
+// text stays inside the home, so a copy may make it. A reader makes no
+// other link.
+func (h *Home) Make(name string, kind EntryKind, target string) (made bool, err error) {
 	if err := h.charge(nameCost(name)); err != nil {
-		return err
+		return false, err
 	}
 	if clean, ok := canonicalName(name, false); !ok || clean != name || kind < EntryFolder || kind > EntryLink {
-		return ErrArchive
+		return false, ErrArchive
 	}
-	_, err := h.add(name, uint8(kind), target)
-	return err
+	return h.add(name, uint8(kind), target)
 }
 
 // charge counts n units of work; past the budget it is ErrLimit.
@@ -148,6 +155,10 @@ func (h *Home) charge(n int) error {
 	}
 	return nil
 }
+
+// NameCost is what looking at a name part by part costs, for a reader that
+// bounds the names it skips.
+func NameCost(name string) int { return nameCost(name) }
 
 // nameCost is what looking at a name part by part costs.
 func nameCost(name string) int {

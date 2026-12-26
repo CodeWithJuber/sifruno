@@ -1,6 +1,6 @@
 // Package sitemodel is one website as Sifruno will host it, read from any
-// source: a cPanel server, a cPanel backup file, another Linux server over
-// SSH (docs/migration-design.md). Source adapters fill a Site; the panel
+// source: a cPanel server, a cPanel or DirectAdmin backup file, another
+// Linux server over SSH (docs/migration-design.md). Source adapters fill a Site; the panel
 // shows what it holds and what cannot move before anything is created, and
 // the broker's typed copy steps move what it names.
 //
@@ -25,7 +25,9 @@ import (
 const (
 	SourceCPanel  = "cpanel"
 	SourceArchive = "cpanel-archive"
-	SourceSSH     = "ssh"
+	// SourceDirectAdmin is a DirectAdmin user backup file (internal/dabackup).
+	SourceDirectAdmin = "directadmin-archive"
+	SourceSSH         = "ssh"
 )
 
 // Bounds on what one Site may hold, so a hostile source cannot make the
@@ -173,7 +175,7 @@ func invalid(format string, a ...any) error {
 // than the bounds allow.
 func (s *Site) Check() error {
 	switch {
-	case s.Source != SourceCPanel && s.Source != SourceArchive && s.Source != SourceSSH:
+	case s.Source != SourceCPanel && s.Source != SourceArchive && s.Source != SourceSSH && s.Source != SourceDirectAdmin:
 		return invalid("unknown source")
 	case !cpsource.UserPattern.MatchString(s.Account):
 		return invalid("the account name must be 3 to 32 lowercase letters, digits or _, starting with a letter")

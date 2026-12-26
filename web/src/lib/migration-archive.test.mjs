@@ -45,6 +45,13 @@ test("whether the site answers for its www. form is read", () => {
   assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, www: "yes" } } }), undefined);
 });
 
+test("which panel made the file is read, and no other is taken", () => {
+  const base = answer().source;
+  assert.equal(archive.parseArchiveSource(answer()).archive.panel, "cpanel");
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, panel: "directadmin" } } }).archive.panel, "directadmin");
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, panel: "plesk" } } }), undefined);
+});
+
 test("an answer that is not a backup file's source is refused", () => {
   assert.equal(archive.parseArchiveSource(answer({ via: "whm" })), undefined);
   assert.equal(archive.parseArchiveSource(answer({ id: "not an id" })), undefined);
@@ -59,7 +66,11 @@ test("a chosen file is checked before it is sent", () => {
   assert.equal(archive.checkArchiveFile({ name: "backup-11.26.2026_10-00-00_shopone.tar.gz", size: 10 }), undefined);
   assert.equal(archive.checkArchiveFile({ name: "shopone.TGZ", size: 10 }), undefined);
   assert.match(archive.checkArchiveFile(undefined), /Choose the backup file/);
-  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /^This is not a cPanel backup file\. .*\.tar\.gz\.$/);
+  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /^This is not a backup file Sifruno reads\. .*cPanel.*DirectAdmin.*\.tar\.gz\.$/);
+  // A move sends a .tar.zst all the same: the server says how to make a .tar.gz of it.
+  assert.equal(archive.checkArchiveFile({ name: "user.admin.shopone.tar.zst", size: 10 }), undefined);
+  // A website's mail is read from a cPanel file only.
+  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }, archive.archiveElsewhere.mail), /^This is not a cPanel backup file\. .*\.tar\.gz\.$/);
   // The glossary's words, not cPanel's file prefix.
   assert.doesNotMatch(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /cpmove/);
   assert.match(archive.checkArchiveFile({ name: "cpmove-shopone.tar.gz", size: 0 }), /empty/);

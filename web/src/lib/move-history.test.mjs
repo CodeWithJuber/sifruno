@@ -75,6 +75,7 @@ test("a move still reading the old server has no domain yet, so it is named by i
   assert.equal(line.open, "Open the move");
   // A move from a backup file names the file, in the server's words.
   assert.equal(h.moveLine(move(8, "running", { domain: "", steps: steps(0), migration: record({ source_host: "a cPanel backup file" }) })).origin, "From a cPanel backup file");
+  assert.match(h.moveLine(move(9, "succeeded", { steps: steps(9, "pending"), migration: record({ source_host: "a DirectAdmin backup file" }) })).detail, /uploaded backup file/);
   // A move that stopped before the domain was read says that instead.
   assert.equal(h.moveLine(move(9, "failed", { domain: "" })).nameNote, "It stopped before the website's domain was read.");
 });

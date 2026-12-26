@@ -172,6 +172,17 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 	return rd.archive()
 }
 
+// Members is members for another backup format's reader (internal/dabackup),
+// which reads files that are just as hostile: the same framing guards, the
+// same names. It also hands on "./", a stream's own root folder, as ".",
+// which a TAR of one folder's contents starts with.
+func Members(ctx context.Context, r io.Reader, limits Limits, each func(name string, h *tar.Header, body io.Reader) error) error {
+	if ctx == nil || r == nil || each == nil || !limits.valid() {
+		return ErrInvalid
+	}
+	return walk(ctx, r, limits, true, each)
+}
+
 // members reads one TAR stream, bare or in gzip, from its first byte to its
 // strict end, and hands on each entry with its checked name: the one reading
 // of a backup file, for Read and ReadMail. It keeps Inspect's framing guards:
@@ -179,6 +190,11 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 // and names are within limits (how many entries may be is the caller's to
 // say), and no name is absolute or holds "..". What each says ends the read.
 func members(ctx context.Context, r io.Reader, limits Limits, each func(name string, h *tar.Header, body io.Reader) error) error {
+	return walk(ctx, r, limits, false, each)
+}
+
+// walk is members; rootOK lets "." through.
+func walk(ctx context.Context, r io.Reader, limits Limits, rootOK bool, each func(name string, h *tar.Header, body io.Reader) error) error {
 	source := &boundedReader{ctx: ctx, r: r, max: limits.MaxArchiveBytes}
 	buffered := bufio.NewReaderSize(source, 32768)
 	magic, err := buffered.Peek(2)
@@ -218,7 +234,7 @@ func members(ctx context.Context, r io.Reader, limits Limits, each func(name str
 			return ErrLimit
 		}
 		name, ok := canonicalName(h.Name, h.Typeflag == tar.TypeDir)
-		if !ok || name == "." {
+		if !ok || (name == "." && !rootOK) {
 			return ErrArchive
 		}
 		if err := each(name, h, tr); err != nil {
@@ -480,17 +496,22 @@ func (rd *reader) group(name, group string) error {
 	return nil
 }
 
-// file hands one member to the sink and checks it took all of it. A read
+// file hands one member to the sink and checks it took all of it.
+func (rd *reader) file(name string, mode fs.FileMode, size int64, body io.Reader) error {
+	return Hand(rd.ctx, rd.sink, name, mode, size, body)
+}
+
+// Hand hands one member to the sink and checks it took all of it. A read
 // failure (a bound, a broken archive, a cancel) is the archive's, not the
 // sink's.
-func (rd *reader) file(name string, mode fs.FileMode, size int64, body io.Reader) error {
+func Hand(ctx context.Context, sink Sink, name string, mode fs.FileMode, size int64, body io.Reader) error {
 	counted := &countingReader{r: body}
-	if err := rd.sink.File(name, mode, counted); err != nil {
-		if rd.ctx.Err() != nil {
+	if err := sink.File(name, mode, counted); err != nil {
+		if ctx.Err() != nil {
 			return ErrCanceled
 		}
 		if counted.err != nil {
-			return sanitize(counted.err)
+			return Sanitize(counted.err)
 		}
 		return ErrIO
 	}
@@ -834,6 +855,13 @@ func unescapeDB(s string) string {
 // account's virtual host served, into the archive; the model gets what the
 // certificate says, never the key.
 func (rd *reader) certificate(a *Archive, s *sitemodel.Site, data []byte) {
+	a.Certificate(s, data, "apache_tls/"+s.Domain)
+}
+
+// Certificate takes the first private key and every certificate of the PEM
+// blocks in data into the archive, and what the first certificate says into
+// s. where names the backup's file, for the note when none can be read.
+func (a *Archive) Certificate(s *sitemodel.Site, data []byte, where string) {
 	if len(data) == 0 {
 		return
 	}
@@ -851,14 +879,15 @@ func (rd *reader) certificate(a *Archive, s *sitemodel.Site, data []byte) {
 			key = pem.EncodeToMemory(block)
 		}
 	}
+	unread := "The backup's certificate for " + s.Domain + " could not be read, so it was not carried. The website gets a new one once its domain points here."
 	block, _ := pem.Decode(certs)
 	if block == nil {
-		s.Skip("certificate", "The backup's certificate for "+s.Domain+" could not be read, so it was not carried. The website gets a new one once its domain points here.", "apache_tls/"+s.Domain)
+		s.Skip("certificate", unread, where)
 		return
 	}
 	leaf, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		s.Skip("certificate", "The backup's certificate for "+s.Domain+" could not be read, so it was not carried. The website gets a new one once its domain points here.", "apache_tls/"+s.Domain)
+		s.Skip("certificate", unread, where)
 		return
 	}
 	s.Certificate = &sitemodel.Certificate{Domains: append([]string{}, leaf.DNSNames...), Issuer: clip(leaf.Issuer.CommonName), NotAfter: leaf.NotAfter.UTC(), HasKey: key != nil}

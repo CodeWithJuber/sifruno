@@ -471,7 +471,7 @@ func (m *migrator) ServerFiles(ctx context.Context, rec migrationRecord, src ser
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}
-	return m.placeMoved(ctx, stage, stagePath, src.stagedHome(), r, protect, moved, &src.site)
+	return m.placeMoved(ctx, stage, stagePath, src.stagedHome(), r, protect, moved, &src.site, "")
 }
 
 // watchedRsync runs a copy's rsync while the staging disk is read every 2

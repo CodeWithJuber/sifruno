@@ -137,8 +137,8 @@ type MigrationOpenInput struct {
 // ViaWHM is a migration connected with the old server's WHM login.
 const ViaWHM = "whm"
 
-// ViaArchive is a migration from a cPanel backup file the admin uploaded
-// (migrate_archive.go): no server, no key; the file is the source.
+// ViaArchive is a migration from a cPanel or DirectAdmin backup file the
+// admin uploaded (migrate_archive.go): no server, no key; the file is the source.
 const ViaArchive = "archive"
 
 // MigrationArchive is what an uploaded backup file holds, as the broker
@@ -160,6 +160,9 @@ type MigrationArchive struct {
 	// WWW says the site answered for www.<Domain> too (userdata's
 	// serveralias, or a Sifruno site's www. alias), so the summary says so.
 	WWW bool `json:"www"`
+	// Panel is PanelDirectAdmin for a DirectAdmin user backup, as its
+	// contents say; "" for a cPanel one.
+	Panel string `json:"panel,omitempty"`
 }
 
 // MigrationArchiveInput is an upload's framing line: the file's exact

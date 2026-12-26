@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -63,6 +63,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 that keeps cutover locked, an admin installs 8.4 on the
                 Settings route, and a version off the list is refused.
                 KEEP_STANDIN=1 keeps the stand-in for screenshots.
+  migrate-directadmin
+                A backup file in DirectAdmin's user backup layout, as public
+                pages give it, made by a stand-in (not DirectAdmin) with a
+                real MariaDB dump: uploaded through the panel, the site moves
+                with files, database, hash and cron; a .tar.zst, a climbing
+                name and a file of neither kind are refused.
   migrate-mail  Run email and dns first: they set the mail server and
                 PowerDNS up. The mailboxes of a website moved here from a
                 cPanel stand-in (not cPanel), with their old passwords: a
@@ -475,9 +481,14 @@ case "${1:-}" in
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  migrate-cpanel)
+  migrate-cpanel|migrate-directadmin)
     mode="${2:-}"
-    case "$mode" in ''|whm|cert|archive|php) ;; *) usage >&2; exit 2 ;; esac
+    if [ "$1" = migrate-directadmin ]; then
+      test -z "$mode" || { usage >&2; exit 2; }
+      mode=directadmin
+    else
+      case "$mode" in ''|whm|cert|archive|php) ;; *) usage >&2; exit 2 ;; esac
+    fi
     keep="${KEEP_STANDIN:-0}"
     case "$keep" in 0|1) ;; *) usage >&2; exit 2 ;; esac
     stage="$(mktemp -d)"
@@ -508,7 +519,7 @@ case "${1:-}" in
     "$HERE/vm.sh" put "$REPO/internal/htaccess/testdata/wordpress-plugins.htaccess" /opt/sifruno-proof/wordpress-plugins.htaccess
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panelctl /opt/sifruno-proof/migrate-cpanel.guest.sh; restorecon -R /opt/sifruno-proof'
     mkdir -p "$OUT"
-    transcript="$OUT/migrate-cpanel-$stamp.txt"
+    transcript="$OUT/$1-$stamp.txt"
     status=0
     "$HERE/vm.sh" ssh "KEEP_STANDIN=$keep /opt/sifruno-proof/migrate-cpanel.guest.sh $guest $port $mode" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"

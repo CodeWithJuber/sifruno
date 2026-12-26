@@ -682,7 +682,8 @@ case "${1:-}" in
       fail "PowerDNS runs: run proof.sh dns first, it installs it"
       exit 1
     fi
-    date '+%m/%d/%Y %H:%M:%S' > "$WORK/started"
+    # In the form that ausearch takes in this locale (no_denials).
+    LC_ALL=C date '+%x %X' > "$WORK/started"
     step "The stand-in for the old server"
     # An installed Sifruno holds the broker's state and socket: it is
     # stopped for the proof and started again by finish.

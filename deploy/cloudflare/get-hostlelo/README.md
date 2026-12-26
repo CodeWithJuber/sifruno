@@ -43,25 +43,11 @@ All four are plain variables in `wrangler.toml`. None of them is a secret.
 | `GET_SH_SHA256` | Optional. The SHA-256 of get.sh at that ref. When it is set, the Worker serves only a file with exactly that SHA-256. |
 | `DOCS_URL` | Where other paths and the error script point: the installation guide. |
 
-`GET_SH_REF` is set to `v0.1.0`, the first release. Until that tag exists the Worker answers with the error script, which says there is no installer at `v0.1.0` yet and points to the guide.
+`GET_SH_REF` is set to `v0.1.0`, the first release. That is on purpose: get.sh installs the latest release whichever tag it is read from, so the pin stays until get.sh itself changes ([When the pin has to move](#when-the-pin-has-to-move)).
 
 ## Before you deploy
 
-1. **Publish a release.**
-   1. Tag a commit that contains `scripts/install/get.sh`.
-   2. Build the release from it with `scripts/install/build-release.sh`.
-   3. Attach both of its files to a GitHub release of that tag: `sifruno-linux-amd64.tar.gz` and `sifruno-linux-amd64.tar.gz.sha256`.
-
-   For example, with the GitHub CLI:
-
-   ```sh
-   git tag -a v0.1.0 -m 'Sifruno v0.1.0' && git push origin v0.1.0
-   scripts/install/build-release.sh
-   gh release create v0.1.0 artifacts/release/sifruno-linux-amd64.tar.gz \
-     artifacts/release/sifruno-linux-amd64.tar.gz.sha256 --verify-tag
-   ```
-
-   get.sh asks GitHub for the latest release, so the one-liner installs whatever is published as latest.
+1. **Have a release.** The tag in `GET_SH_REF` must exist, and so must a published release for get.sh to install. A release is made by pushing a version tag, never by hand: see [CONTRIBUTING.md](../../../CONTRIBUTING.md#releases). get.sh asks GitHub for the latest one, so the one-liner installs whatever is published as latest.
 2. **Check the zone.** The Cloudflare account must hold the `hostlelo.com` zone. `get.hostlelo.com` must have no DNS record yet: Cloudflare cannot put a Custom Domain on a name that has a CNAME record.
 3. **Pin the script (recommended).** Set `GET_SH_REF` to the release tag, or to its full commit SHA. Set `GET_SH_SHA256` to the output of this command, run at that commit:
 
@@ -113,6 +99,22 @@ curl -fsSL https://get.hostlelo.com | bash -s -- --help
 
 On a fresh AlmaLinux 9 test server, run `curl -fsSL https://get.hostlelo.com | sudo bash -s -- --dry-run`. It checks the server, downloads and verifies the release, and shows the plan without changing anything.
 
+## When the pin has to move
+
+A new release alone does not need a new pin. Move it when `scripts/install/get.sh` has changed since the pinned tag in a way that matters to the person who runs the one-liner:
+
+- **It must move** when the old script can no longer install the latest release: the names of the release's files, what is in the tarball or how it is checked has changed.
+- **It must move** when a fault in the old script is fixed, above all in how it checks what it downloads.
+- **It should move** at the next release when only its `--help` has changed. get.sh hands every option it does not know to the release's `install.sh`, so new installer options work with an old get.sh; its `--help` just does not list them.
+
+To see what changed since the pinned tag:
+
+```sh
+git diff v0.1.0 -- scripts/install/get.sh
+```
+
+From v0.1.0 to v0.4.0, and on `main` since, only the help text has changed: `--dns` and `--email` are among the options it now lists.
+
 ## Update it
 
 When a new get.sh should be served:
@@ -121,7 +123,7 @@ When a new get.sh should be served:
 2. Change `GET_SH_SHA256` to the new file's SHA-256, or leave it empty.
 3. Run `npx wrangler deploy` again.
 
-The edge cache keeps the old file for up to 5 minutes. A new release does not need a new get.sh: the script installs the latest release by itself.
+The edge cache keeps the old file for up to 5 minutes.
 
 To roll back, deploy the previous `GET_SH_REF` and `GET_SH_SHA256`, or run `npx wrangler rollback`.
 

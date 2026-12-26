@@ -85,10 +85,15 @@ async function shoot(name) {
   for (const [width, height] of [[390, 844], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => scrollTo(0, 0)); // or the sticky bar lands in the middle of the picture
+    // The browser draws a file's row only near the visible part of the page, so
+    // a picture of the whole page would show those further down empty.
+    const drawn = (how) => page.evaluate((how) => { for (const row of document.querySelectorAll('[data-testid="file-row"]')) row.style.contentVisibility = how; }, how);
+    await drawn("visible");
     await sleep(600);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(`${name} fits at ${width} px`, wide <= 1, `${wide} px too wide`);
     await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("backup-password"), by("mailbox-password"), by("password-value")] });
+    await drawn("");
   }
 }
 
@@ -199,6 +204,13 @@ try {
     const over = await call("POST", `${filesBase}/copy`, { path: "public_html", names: ["shop"], to: "kept" });
     check("a second copy over it is refused, naming the folder", over.status === 409 && over.text.includes("shop"), `HTTP ${over.status} ${over.text.slice(0, 200)}`);
     await shoot("files-done");
+    // As the page is, without what shoot does for its pictures.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const last = by("file-row").last();
+    await last.scrollIntoViewIfNeeded();
+    await sleep(600);
+    check("on a phone, the last file of the list is drawn once scrolled to", await last.evaluate((row) => getComputedStyle(row).contentVisibility === "auto" && row.firstElementChild.checkVisibility({ contentVisibilityAuto: true })));
+    await page.setViewportSize({ width: 1440, height: 900 });
   }
 
   console.log("## Its DNS zone, on real PowerDNS");

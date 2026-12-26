@@ -338,7 +338,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
 
     {usable && stage === "choose" && source && look && <>
       {look.file ? <div className="flex flex-col gap-1 text-sm wrap-anywhere" data-testid="mail-move-connected">
-        <p>This is the backup file of the hosting account <bdi translate="no">{look.source_user}</bdi>. {fileWords(look.file)}</p>
+        <p>This is the backup file of the hosting account <bdi translate="no">{look.source_user}</bdi>. {fileWords(look.file, look.mailboxes)}</p>
         {look.file.left_out > 0 && <p data-testid="mail-move-left-out">{leftOutWords(look.file.left_out)}</p>}
         <p className="text-muted-foreground">Sifruno keeps what it took out of the file until {dateLabel(source.expires_at)}, or until you press Disconnect.</p>
       </div> : <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="mail-move-connected">Connected to <bdi translate="no">{source.host}</bdi> (hosting account <bdi translate="no">{look.source_user}</bdi>), until {dateLabel(source.expires_at)}.</p>}

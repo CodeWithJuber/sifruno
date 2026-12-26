@@ -72,8 +72,14 @@ test("a look into a backup file says up to when its mail goes, and what was left
   assert.deepEqual(of({}).file, { newest: "", left_out: 0 });
   assert.ok(!("file" in look([box("info")])), "a look at the old server");
   for (const wrong of [{ newest: 5 }, { left_out: -1 }]) assert.equal(of(wrong), undefined, JSON.stringify(wrong));
-  assert.match(m.fileWords({ newest }), /^The newest message in it is from .*2026.*\. Mail that came to the old server after the backup was made is not in it\.$/);
-  assert.equal(m.fileWords({ newest: "" }), "It has no mail of this domain.");
+  const said = (newest, ...boxes) => m.fileWords({ newest }, of({ newest }, { mailboxes: boxes }).mailboxes), empty = box("sales", { used_bytes: 0 });
+  assert.match(said(newest, box("info"), empty), /^The newest message in it is from .*2026.*\. Mail that came to the old server after the backup was made is not in it\.$/);
+  assert.equal(said("", empty), "It has no mail of this domain.");
+  assert.equal(said(""), "It has no mail of this domain.");
+  // Mail that nobody can date here is mail all the same.
+  const undated = "It has mail of this domain, but no date that says up to when. Mail that came to the old server after the backup was made is not in it.";
+  for (const mail of [box("info", { used_bytes: 4000, format: "mdbox" }), box("info", { used_bytes: 0, format: "mdbox" }), box("info"), box("info", { used_bytes: 0, missing: 1 })]) assert.equal(said("", empty, mail), undated, JSON.stringify(mail));
+  assert.match(said(newest, box("info"), box("alt", { format: "mdbox" })), /^The newest message that Sifruno can read in it is from .*2026/);
   assert.equal(m.leftOutWords(0), "");
   // All that the server counts there (cpmove's Mail.LeftOut), and not links alone.
   const why = "That happens to links that are no messages of their own, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.";

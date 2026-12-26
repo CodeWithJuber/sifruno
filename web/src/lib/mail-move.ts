@@ -478,9 +478,13 @@ export const othersWords = (other: { domain: string; mailboxes: number }) =>
   `${other.mailboxes === 1 ? "1 address" : `${other.mailboxes} addresses`} of ${other.domain} ${other.mailboxes === 1 ? "stays" : "stay"} on the old server. To bring ${other.mailboxes === 1 ? "it" : "them"}, first add ${other.domain} as a website here, then open its Email page.`;
 
 // What a look into a backup file found, before anything is chosen: up to when
-// its mail goes, and what was not taken.
-export const fileWords = (file: { newest: string }): string => file.newest === "" ? "It has no mail of this domain."
-  : `The newest message in it is from ${formatDateTime(file.newest)}. Mail that came to the old server after the backup was made is not in it.`;
+// its mail goes, and what was not taken. Without newest there can still be mail:
+// in a form that Sifruno cannot read, or with dates that cannot be right.
+export function fileWords(file: { newest: string }, mailboxes: readonly OldMailbox[]): string {
+  const unread = mailboxes.some((box) => box.format !== ""), some = unread || mailboxes.some((box) => box.used_bytes > 0 || box.missing > 0);
+  if (file.newest === "" && !some) return "It has no mail of this domain.";
+  return `${file.newest === "" ? "It has mail of this domain, but no date that says up to when." : `The newest message ${unread ? "that Sifruno can read " : ""}in it is from ${formatDateTime(file.newest)}.`} Mail that came to the old server after the backup was made is not in it.`;
+}
 export const leftOutWords = (n: number): string => n === 0 ? ""
   : `${n === 1 ? "1 entry among its mail was" : `${formatNumber(n)} entries among its mail were`} left out. That happens to links that are no messages of their own, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.`;
 

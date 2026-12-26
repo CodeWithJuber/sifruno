@@ -123,6 +123,7 @@ func TestWebsiteMailFinishRefusals(t *testing.T) {
 		{hostaccounts.ErrEmailNotHosted, "", 409, "", "Email is not on for this website.", "turn email on"},
 		{hostaccounts.ErrEmailOff, "", 409, "", "This server does not host email.", "install.sh"},
 		{hostaccounts.ErrRecovery, "", 503, "", websiteRecovery, "journalctl"},
+		{hostaccounts.ErrMailMoveNotStarted, "", 503, "", "The mail server or the account service on this server did not answer, so nothing was finished.", "sifruno-broker and stalwart"},
 		{hostaccounts.ErrUnavailable, "", 503, "stopped", "The server did not confirm the change, so the panel cannot tell which mailboxes are finished.", "press Finish again"},
 	} {
 		f, b := mailFinishFixture(t)

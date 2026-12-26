@@ -42,8 +42,8 @@ type emailFinishService interface {
 	FinishMailMove(ctx context.Context, id string, in hostaccounts.MailFinishInput, actor string) (hostaccounts.MailMove, error)
 }
 
-// emailFinishError says what the broker's refusal means. After every one of
-// them some of the mailboxes may be finished, and the record says which.
+// emailFinishError says what the broker's refusal means. Unless it says that
+// nothing was finished some of the mailboxes may be, and the record says which.
 func emailFinishError(err error, domain string) error {
 	box := "one of the mailboxes"
 	var named *hostaccounts.MailboxError
@@ -54,6 +54,8 @@ func emailFinishError(err error, domain string) error {
 	switch {
 	case errors.Is(err, hostaccounts.ErrMailFinishKey):
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The mail server did not confirm that the key for adding old mail to "+box+" is gone, so that mailbox is not finished. The ones before it are.", "Wait a minute, then press Finish again. If it keeps failing, check the stalwart service on this server.", err)
+	case errors.Is(err, hostaccounts.ErrMailMoveNotStarted):
+		return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service on this server did not answer, so nothing was finished.", "Check that the sifruno-broker and stalwart services are running on this server, then press Finish again.", err)
 	case errors.Is(err, hostaccounts.ErrMailCopyBusy):
 		return emailMoveProblem(http.StatusConflict, emailMoveCopying, "The old mail of these mailboxes is still being copied, so nothing was finished.", "Press Stop, wait until the copy has stopped, then press Finish again.", err)
 	case errors.Is(err, hostaccounts.ErrMailCopyNotReady), errors.Is(err, hostaccounts.ErrMailboxNotFound):

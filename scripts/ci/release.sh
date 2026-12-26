@@ -3,6 +3,11 @@
 # builds a release, and the notes it publishes with one. CONTRIBUTING.md
 # ("Releases") has the steps for the person who cuts a release.
 #
+#   bash scripts/ci/release.sh due
+#     Prints vX.Y.Z when package.json carries version X.Y.Z and there is no
+#     tag vX.Y.Z: main holds a release that is not made yet. Prints nothing
+#     when the tag exists, which is so between two releases.
+#
 #   bash scripts/ci/release.sh check vX.Y.Z
 #     Passes when the tag is a release tag newer than every release tag there
 #     is, the commit checked out is a commit of main with no changed files,
@@ -12,8 +17,8 @@
 #     that is wrong, why it matters and what to do, and exits 1.
 #
 #     It guards against mistakes. It cannot stop someone who may push to the
-#     repository, since a tag runs the copy of this script in its own commit:
-#     the tag ruleset and the release environment's reviewer do that
+#     repository, since a run uses the copy of this script in its own commit:
+#     the rulesets and the release environment's reviewer do that
 #     (CONTRIBUTING.md, "Releases").
 #
 #   bash scripts/ci/release.sh notes vX.Y.Z TARBALL.sha256
@@ -40,7 +45,7 @@ release_tag="^v${number}[.]${number}[.]${number}\$"
 notes_limit=100000
 
 usage() {
-  echo 'usage: release.sh check vX.Y.Z | release.sh notes vX.Y.Z TARBALL.sha256' >&2
+  echo 'usage: release.sh due | release.sh check vX.Y.Z | release.sh notes vX.Y.Z TARBALL.sha256' >&2
   exit 2
 }
 
@@ -70,6 +75,19 @@ section() {
 # npm writes it (two spaces, one key a line).
 package_version() {
   awk -F'"' '/^  "version": "/ { print $4; exit }' "$1"
+}
+
+due() {
+  local version tag
+  version="$(package_version "$REPO/package.json")"
+  tag="v$version"
+  if ! [[ "$tag" =~ $release_tag ]]; then
+    problem "package.json says version \"$version\", which cannot be released." \
+      "A release's number is MAJOR.MINOR.PATCH, such as 1.2.3, and the package file says which one main holds." \
+      "Run \"npm version X.Y.Z --no-git-tag-version\" in the repository's root and again in web/, with the last release's number or the next one's."
+    exit 1
+  fi
+  git -C "$REPO" show-ref --verify --quiet "refs/tags/$tag" || printf '%s\n' "$tag"
 }
 
 check() {
@@ -110,12 +128,12 @@ check() {
   if ! grep -q '^- ' <<<"$body"; then
     problem "CHANGELOG.md has no section \"## [$version]\" with an entry." \
       "That section is the release's notes, and the panel's Updates page links to them." \
-      "Add the heading \"## [$version] - $(date -u +%Y-%m-%d)\" directly under \"## [Unreleased]\", so that the entries below it become this release's. Merge that to main, then tag the merged commit."
+      "Add the heading \"## [$version] - $(date -u +%Y-%m-%d)\" directly under \"## [Unreleased]\", so that the entries below it become this release's. Merge that to main, which makes the release."
   fi
   if grep -q '^- ' <<<"$(section Unreleased)"; then
     problem "CHANGELOG.md has entries under \"## [Unreleased]\" at this commit." \
       "They are changes this commit holds, merged after the release's own pull request, and the release's notes would leave them out." \
-      "Tag the commit where the \"Release $version\" pull request was merged, or move these entries under \"## [$version]\" in another pull request first."
+      "Move these entries under \"## [$version]\" in another pull request. Merging it makes the release."
   fi
 
   for file in package.json web/package.json; do
@@ -123,7 +141,7 @@ check() {
     if [ "$found" != "$version" ]; then
       problem "$file says version \"$found\", not \"$version\"." \
         "The version in the package files is the release's number, so it is raised with each release." \
-        "Run \"npm version $version --no-git-tag-version\" in the repository's root and again in web/. Merge that to main, then tag the merged commit."
+        "Run \"npm version $version --no-git-tag-version\" in the repository's root and again in web/. Merge that to main, which makes the release."
     fi
   done
 
@@ -169,6 +187,10 @@ notes() {
 }
 
 case "${1:-}" in
+  due)
+    [ $# -eq 1 ] || usage
+    due
+    ;;
   check)
     [ $# -eq 2 ] || usage
     check "$2"

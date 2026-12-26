@@ -189,5 +189,5 @@ The plan moves this file into the single SQLite store with the broker rework.
 ## Not done yet
 
 - Passkeys cannot be renamed yet, and Account does not show which password manager holds one.
-- A reseller that makes websites and chooses their plans, or shows its own name to its customers (Phase 2).
+- A reseller that suspends, deletes or moves websites, changes their plan, or shows its own name to its customers (Phase 2).
 - An outside review of this package and the broker, which the plan requires before a paying customer.

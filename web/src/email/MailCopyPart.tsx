@@ -76,7 +76,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
 }
 
 export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; look: MailMoveLook | undefined; usable: boolean; copying: MailCopying }) {
-  const { on, busy, failure, stale, connection, held, names } = copying;
+  const { on, busy, failure, stale, connection, first, held, names } = copying;
   const [detail, setDetail] = useState<string>();
   const [checked, setChecked] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -113,7 +113,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
     {(finished || ended || usable && free.size > 0 && !on) && <p className="text-sm" data-testid="mail-copy-trash">{finished || ended ? trashWords.after : trashWords.before}</p>}
 
     <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="mail-copy-boxes">{boxes.map((m) => {
-      const line = copyLine(m, job), full = address(m.name, move.domain), size = look?.mailboxes.find((box) => box.name === m.name)?.used_bytes;
+      const line = copyLine(m, job, first), full = address(m.name, move.domain), size = look?.mailboxes.find((box) => box.name === m.name)?.used_bytes;
       return <li key={m.name} className="flex items-start gap-3 p-3 text-sm" data-testid="mail-copy-box" data-name={m.name} data-state={line.state}>
         {ticks && (free.has(m.name)
           ? <Checkbox className="mt-0.5" checked={names.includes(m.name)} disabled={Boolean(busy)} onCheckedChange={(to) => { setChecked(false); copying.tick(m.name, to); }} aria-label={`Copy the mail of ${full}`} data-testid="mail-copy-tick" />

@@ -279,6 +279,13 @@ export function stageOf({ source, asked, signedOut, looked, looking }: { source:
   return signedOut ? "sign_in" : looked ? "choose" : "confirm";
 }
 
+// What to press before mail is copied again of a mailbox that was not found on
+// the old server. Over SSH every copy asks whose the domain is. With the WHM
+// login only a look does, and signing in again ends in one.
+export type LookFirst = "look" | "sign_in" | undefined;
+export const lookFirst = (via: MigrationSource["via"] | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }): LookFirst =>
+  via !== "whm" ? undefined : signedOut ? "sign_in" : looked ? "look" : undefined;
+
 // The connection that old mail can come over: one that a look got through.
 // Without the WHM login nobody can look, and mail comes over SSH all the same.
 export const copyOver = (source: string | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }) => looked || signedOut ? source : undefined;

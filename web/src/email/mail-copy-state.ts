@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import { copyIsOn, copyMail, copyNews, mailCopyFailed, stopMailCopy, tickedToCopy, toGoOn } from "@/lib/mail-copy";
 import type { inOrder } from "@/lib/mail-copy";
 import { getMailMove, mailMoveProblem } from "@/lib/mail-move";
-import type { MailMove, MailMoveProblem } from "@/lib/mail-move";
+import type { LookFirst, MailMove, MailMoveProblem } from "@/lib/mail-move";
 import type { WebsiteEmail } from "@/lib/website-email-api";
 import type { Announcer } from "@/websites/state";
 
@@ -27,13 +27,15 @@ interface Input {
   mounted: RefObject<boolean>;
   // The open connection to the old server that mail can come over.
   connection: string | undefined;
+  // What to press there before a mailbox that was not found is copied again.
+  first: LookFirst;
   // The card is at something that changes the website, or its connection.
   held: boolean;
   // The connection turned out to be over.
   ended: () => void;
 }
 
-export function useMailCopy({ email, record, order, replaceRecord, refresh, announcer, mounted, connection, held, ended }: Input) {
+export function useMailCopy({ email, record, order, replaceRecord, refresh, announcer, mounted, connection, first, held, ended }: Input) {
   const id = email.account_id;
   const [own, setOwn] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<"copy" | "stop">();
@@ -44,13 +46,16 @@ export function useMailCopy({ email, record, order, replaceRecord, refresh, anno
   const running = useRef(false);
   const on = record !== undefined && copyIsOn(record);
 
+  const latest = useRef({ record, refresh, replaceRecord, first });
+  latest.current = { record, refresh, replaceRecord, first };
+
   // What changed is said once, whoever changed it.
   const before = useRef<MailMove>(undefined), said = useRef("");
   useEffect(() => {
     const was = before.current;
     before.current = record;
     if (!record) return;
-    const news = was ? copyNews(was, record) : "";
+    const news = was ? copyNews(was, record, latest.current.first) : "";
     if (news && news !== said.current) announcer.say("mail-copy", news);
     if (news) said.current = news;
     // The copy does what was asked for after all, or another page asked.
@@ -59,8 +64,6 @@ export function useMailCopy({ email, record, order, replaceRecord, refresh, anno
     if (!copyIsOn(record)) setFailure((f) => f?.step === "stop" ? undefined : f);
   }, [record, announcer]);
 
-  const latest = useRef({ record, refresh, replaceRecord });
-  latest.current = { record, refresh, replaceRecord };
   const pace = record?.copy && record.copy.waiting !== "" ? waitingMs : everyMs;
   useEffect(() => {
     if (!on) { setStale(undefined); return; }
@@ -140,7 +143,7 @@ export function useMailCopy({ email, record, order, replaceRecord, refresh, anno
   }, [connection, waits.length, held, busy]);
 
   return {
-    on, busy, failure, stale, connection, held,
+    on, busy, failure, stale, connection, first, held,
     names: record ? tickedToCopy(record, own) : [],
     tick: (name: string, to: boolean) => setOwn((all) => ({ ...all, [name]: to })),
     copy,

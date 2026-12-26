@@ -223,6 +223,16 @@ test("every cause has words of its own, and what to do next where a person has t
   for (const problem of ["no_key", "both_forms", "too_many"]) assert.doesNotMatch(c.copyLine(box("info", copy("stopped", { problem })), undefined).next, /opy it again/, problem);
   assert.match(c.copyLine(box("info", copy("stopped", { problem: "mailbox_full" })), undefined).next, /Change size\)\. Then copy it again: it goes on where it was\.$/);
   assert.match(c.copyLine(box("info", copy("stopped", { problem: "mdbox" })), undefined).next, /Mailbox Conversion.*Then copy it again\.$/);
+  // A copy with the WHM login goes by the account that the last look found.
+  const gone = box("info", copy("stopped", { problem: "old_mailbox" })), next = (first) => c.copyLine(gone, undefined, first).next;
+  assert.equal(next(), "Check in cPanel there that the mailbox still exists. Then copy it again: it goes on where it was.");
+  assert.equal(next("look"), 'Press "Look again" first (next to Disconnect): the hosting account can have another name there now. Check in cPanel there, too, that the mailbox still exists. Then copy it again: it goes on where it was.');
+  assert.match(next("sign_in"), /^Sign in to WHM again first, further down: the hosting account/);
+  assert.equal(c.copyLine(box("info", copy("stopped", { problem: "mdbox" })), undefined, "look").next, c.copyLine(box("info", copy("stopped", { problem: "mdbox" })), undefined).next);
+  // And so it is said to those who hear the page.
+  const running = { ...move([box("info", copy("running"))]), copy: job(["info"]) };
+  assert.match(c.copyNews(running, move([gone]), "look"), /Press "Look again" first/);
+  assert.match(c.copyNews(running, { ...move([gone, box("sales", copy("running"))]), copy: job(["sales"]) }, "look"), /Press "Look again" first/);
   assert.ok(c.copyLine(box("info", copy("stopped", { problem: "mailbox_full" })), undefined).attention && !c.copyLine(box("info", copy("stopped", { problem: "asked" })), undefined).attention);
 });
 

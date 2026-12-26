@@ -182,6 +182,11 @@ test("without the WHM login the card asks for it again, and mail goes on over th
   assert.equal(m.copyOver("one", { looked: true, signedOut: false }), "one");
   assert.equal(m.copyOver("one", { looked: false, signedOut: true }), "one");
   assert.equal(m.copyOver(undefined, { looked: false, signedOut: true }), undefined);
+  // What is pressed before a mailbox that was not found is copied again.
+  assert.equal(m.lookFirst("whm", { looked: true, signedOut: false }), "look");
+  assert.equal(m.lookFirst("whm", { looked: true, signedOut: true }), "sign_in");
+  assert.equal(m.lookFirst("whm", { looked: false, signedOut: false }), undefined, "neither is on the page");
+  for (const via of ["", undefined]) assert.equal(m.lookFirst(via, { looked: true, signedOut: false }), undefined);
 });
 
 test("with the WHM login one key is confirmed with one button; over SSH a person picks the one the old server prints", () => {

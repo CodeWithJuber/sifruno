@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { batches, bringMailboxes, broughtWords, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf } from "@/lib/mail-move";
+import { batches, bringMailboxes, broughtWords, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookFirst, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf } from "@/lib/mail-move";
 import type { Choice, Choices, MailMove, MailMoveProblem, Seen } from "@/lib/mail-move";
 import { cancelSource, certificateToConfirm, confirmFingerprint, connectWHM, getSource, openSource, signInWHM } from "@/lib/migration-api";
 import type { MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
@@ -174,6 +174,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const copying = useMailCopy({
     email, record: email.hosted ? record.data : undefined, order, replaceRecord, refresh: (known) => refresh(known, true), announcer, mounted,
     connection: usable ? copyOver(source?.id, { looked: look !== undefined, signedOut }) : undefined,
+    first: lookFirst(source?.via, { looked: look !== undefined, signedOut }),
     held: busy !== undefined,
     ended: () => { leave(); setAsked(true); },
   });

@@ -104,6 +104,10 @@ test("what was not copied to the end starts ticked, and nothing while a copy is 
   assert.deepEqual(c.tickedToCopy(idle, {}), ["new", "half"]);
   assert.deepEqual(c.tickedToCopy(idle, { new: false, done: true, open: true }), ["half", "done"]);
   for (const problem of ["no_key", "both_forms", "too_many"]) assert.deepEqual(c.tickedToCopy(move([box("a", copy("stopped", { problem }))]), {}), [], `${problem}: it would stop again`);
+  // Once all is here "Copy the mail" fetches what is new, without a tick first.
+  const over = move([box("a", copy("done")), box("b", copy("done")), box("c", copy("stopped", { problem: "no_key" }))]);
+  assert.deepEqual(c.tickedToCopy(over, {}), ["a", "b"]);
+  assert.deepEqual(c.tickedToCopy(over, { a: false }), ["b"]);
   assert.deepEqual(c.tickedToCopy(on, {}), []);
   assert.deepEqual(c.tickedToCopy(on, { new: true, half: true }), ["new"], "half is on the way");
   assert.equal(c.copyLabel(idle, ["new", "half", "done"]), "Copy the mail");

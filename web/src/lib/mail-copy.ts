@@ -110,10 +110,14 @@ const final = ["no_key", "both_forms", "too_many"];
 // record says.
 export const toBeCopied = (m: MovedMailbox) => m.copy?.state !== "done" && !(m.copy?.state === "stopped" && final.includes(m.copy.problem));
 
-// Ticked, unless a person chose otherwise (own): what is still to be copied.
-// While a copy is on nothing is, so that it stays the one thing to see.
-export const tickedToCopy = (move: MailMove, own: Record<string, boolean>): string[] =>
-  copyable(move).filter((m) => Object.hasOwn(own, m.name) ? own[m.name] : !copyIsOn(move) && toBeCopied(m)).map((m) => m.name);
+// Ticked, unless a person chose otherwise (own): what is still to be copied,
+// and once nothing is, all that was copied, to fetch what is new. While a
+// copy is on nothing is, so that it stays the one thing to see.
+export function tickedToCopy(move: MailMove, own: Record<string, boolean>): string[] {
+  const boxes = copyable(move), rest = boxes.some(toBeCopied);
+  const first = (m: MovedMailbox) => !copyIsOn(move) && (rest ? toBeCopied(m) : m.copy?.state === "done");
+  return boxes.filter((m) => Object.hasOwn(own, m.name) ? own[m.name] : first(m)).map((m) => m.name);
+}
 
 export function copyLabel(move: MailMove, names: readonly string[]): string {
   return names.length === 0 || names.length === readyBoxes(move).length ? "Copy the mail" : `Copy the mail of ${names.length === 1 ? "1 mailbox" : `${names.length} mailboxes`}`;

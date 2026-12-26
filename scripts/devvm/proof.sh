@@ -58,20 +58,24 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 that keeps cutover locked, an admin installs 8.4 on the
                 Settings route, and a version off the list is refused.
                 KEEP_STANDIN=1 keeps the stand-in for screenshots.
-  migrate-mail  Run email first: it sets the mail server up. The mailboxes of
-                a website moved here from a cPanel stand-in (not cPanel),
-                with their old passwords: a browser on this host moves the
-                website, turns email on, and on the card "Bring mailboxes
-                from the old server" connects, sees three mailboxes, gives
-                the suspended one a new password and makes them here. A mail
-                program then signs in with the old passwords, a weak one too;
-                wrong passwords and the text of each hash are refused; the
-                old mail is not here; the key kept for it can add a message
-                and neither read nor delete one; no password or hash is in
-                the broker's or the panel's state, the journal, systemd-cgls,
-                a process's arguments or the panel's answers; Disconnect
+  migrate-mail  Run email and dns first: they set the mail server and
+                PowerDNS up. The mailboxes of a website moved here from a
+                cPanel stand-in (not cPanel), with their old passwords: a
+                browser on this host moves the website, turns email on, and
+                on the card "Bring mailboxes from the old server" connects,
+                sees three mailboxes, gives the suspended one a new password
+                and makes them here. A mail program then signs in with the
+                old passwords, a weak one too; wrong passwords and the text
+                of each hash are refused; no password or hash is in the
+                broker's or the panel's state, the journal, systemd-cgls, a
+                process's arguments or the panel's answers. The card copies
+                the old mail, which is compared with the old server's; Stop
+                and a killed broker cut a copy off, and one more message
+                comes along with the next. The domain's MX record goes from
+                the old server to this one, and Finish removes the keys and
+                leaves the mail. Another mailbox comes after that; Disconnect
                 removes the key from the old server; and deleting the website
-                removes the kept keys. Needs Node and Playwright's Chromium
+                removes what was kept. Needs Node and Playwright's Chromium
                 (or SIFRUNO_PROOF_CHROME).
   broker-web    The broker's web operation: OpenLiteSpeed may read the home,
                 a quota is set, the vhost is rendered, tested and reloaded,

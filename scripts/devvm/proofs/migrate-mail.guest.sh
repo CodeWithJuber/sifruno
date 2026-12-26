@@ -680,7 +680,11 @@ case "${1:-}" in
     # the world does once the domain's name servers are this server's. It
     # refuses names of other zones, which the VM's resolver then answers.
     { echo "nameserver 127.0.0.1"; cat /etc/resolv.conf; } > "$WORK/resolv.conf"
-    unshare --mount sh -c "mount --bind '$WORK/resolv.conf' /etc/resolv.conf && exec runuser -u sifpanel -- sh -c \"cd $dir || exit 1; nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
+    # And its own /etc/hosts gives the mail host the server's public address,
+    # as DNS would. Nothing connects to it: the mail programs of this proof
+    # and the broker are not in this mount namespace.
+    { grep -vwF "$(mail_host)" /etc/hosts; echo "$ADDRESS $(mail_host)"; } > "$WORK/hosts"
+    unshare --mount sh -c "mount --bind '$WORK/resolv.conf' /etc/resolv.conf && mount --bind '$WORK/hosts' /etc/hosts && exec runuser -u sifpanel -- sh -c \"cd $dir || exit 1; nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
       --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf --dns-ns1 $NS1 --dns-ns2 $NS2 --dns-ip $ADDRESS --mail-host $(mail_host) >> panel.log 2>&1 &\""
     for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 2; done
     check "the panel answers, with the mail host $(mail_host)" curl -fs -o /dev/null "http://127.0.0.1:$port/"

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -20,8 +21,8 @@ import (
 // mailmove.go). An admin connects to the old server as for a move
 // (migrations.go: the same routes, over SSH), looks which mailboxes it has,
 // and makes the ones they tick here, with their old passwords. Their mail is
-// not copied yet. All three routes are the admin's own (customer_routes.go):
-// they need root on the old server.
+// copied afterwards (website_email_move_copy.go). All these routes are the
+// admin's own (customer_routes.go): they need root on the old server.
 //
 // A password's hash never reaches the panel; the broker says only whether the
 // old password can come along. A new password comes in the body, goes to the
@@ -44,7 +45,8 @@ type WebsiteEmailMove struct {
 	Domain     string                      `json:"domain"`
 	Offered    bool                        `json:"offered" doc:"The website was moved here from a cPanel server, or mailboxes were. For another website the page only says that it can be done."`
 	SourceHost string                      `json:"source_host,omitempty" doc:"The old server, as far as it is known: where the mailboxes came from, or else the website."`
-	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: it was not finished, and the server cannot tell which password it has; problem says why, and again that it may be brought again. making: the server is at it."`
+	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: it was not finished, and the server cannot tell which password it has; problem says why, and again that it may be brought again. making: the server is at it. copy: how far its old mail is, absent when that was never copied."`
+	Copy       *WebsiteMailCopy            `json:"copy,omitempty" doc:"The copy of old mail that is on, absent when none is."`
 }
 
 type WebsiteEmailLookBody struct {
@@ -181,7 +183,21 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 		if m.SourceHost != "" {
 			body.SourceHost = m.SourceHost
 		}
+		if s, on := mailCopyState(o, account.ID); on {
+			body.Copy = &s
+		}
 		return body
+	}
+	// read is the record and the copy that is on, from one moment: a copy
+	// that ends between the two reads would else say something the record
+	// does not.
+	read := func(ctx context.Context, account hostaccounts.Account, service emailMoveService) (hostaccounts.MailMove, error) {
+		before, _ := mailCopyState(o, account.ID)
+		m, err := service.MailMove(ctx, account.ID)
+		if after, _ := mailCopyState(o, account.ID); err == nil && !reflect.DeepEqual(before, after) {
+			m, err = service.MailMove(ctx, account.ID)
+		}
+		return m, err
 	}
 	operation := func(id, method, path, summary, description string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: route + path, MaxBodyBytes: hostaccounts.MaxMailMoveRequest, BodyReadTimeout: 30 * time.Second,
@@ -196,7 +212,7 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 			if err != nil {
 				return nil, err
 			}
-			m, err := service.MailMove(ctx, account.ID)
+			m, err := read(ctx, account, service)
 			if errors.Is(err, hostaccounts.ErrNotFound) && !shown(account, m).Offered {
 				// An account service without these operations, on the page of a
 				// website that needs none of them.
@@ -224,7 +240,7 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 		})
 
 	huma.Register(a, operation("bring-website-mailboxes", http.MethodPost, "/mailboxes", "Make the old server's mailboxes here",
-		"Makes mailboxes of the website's domain with the passwords they have on the old server, or with a new one. Their mail is not copied. All that can be refused is refused before the first is made, and then none was. Code stopped means that it ended in the middle, or that the answer was lost: those made stay."),
+		"Makes mailboxes of the website's domain with the passwords they have on the old server, or with a new one. Their mail is not copied by this. All that can be refused is refused before the first is made, and then none was. Code stopped means that it ended in the middle, or that the answer was lost: those made stay."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailBringBody]) (*output, error) {
 			account, service, err := find(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -236,4 +252,5 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 			}
 			return &output{shown(account, m)}, nil
 		})
+	registerWebsiteMailCopy(a, o, operation, find, shown, read)
 }

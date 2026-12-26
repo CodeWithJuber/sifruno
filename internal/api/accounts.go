@@ -260,10 +260,11 @@ func registerAccounts(a huma.API, o Options) {
 }
 
 // forgetWebsite takes a deleted hosting account off every customer's
-// websites. The delete already happened, so a failure to save is logged and
+// websites, and drops the copy of its old mail (internal/mailmove). The delete already happened, so a failure to save is logged and
 // the answer stays a success: the ID then gives nothing, because hosting
 // account IDs are random and never reused.
 func forgetWebsite(o Options, accountID string) {
+	forgetMailCopy(o, accountID)
 	if o.Operator == nil {
 		return
 	}

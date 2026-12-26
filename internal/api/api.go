@@ -21,6 +21,7 @@ import (
 	"sifruno/internal/compat"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
+	"sifruno/internal/mailmove"
 	"sifruno/internal/operator"
 	"sifruno/internal/platform"
 	"sifruno/internal/serverinfo"
@@ -88,6 +89,9 @@ type Options struct {
 	// Migrations is the broker's migration surface for "Move a website
 	// here"; nil answers 503 on /api/v1/websites/migrations.
 	Migrations hostaccounts.MigrationService
+	// MailCopies copies the old mail of moved websites' mailboxes, one after
+	// the other (internal/mailmove). Nil answers 503 on its routes.
+	MailCopies *mailmove.Runner
 	// MigrationLogins holds, in memory, the WHM login of each move connected
 	// with it (D-0005); the wizard holds the same store.
 	MigrationLogins *whmsource.Sessions

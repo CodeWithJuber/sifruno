@@ -273,7 +273,7 @@ const (
 
 var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/mailboxes)$`)
+var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/mailboxes|move/copy|move/stop)$`)
 
 // allowedEmailMutation is one of the email POSTs.
 func allowedEmailMutation(r *http.Request) bool {
@@ -298,7 +298,7 @@ func tokenRefusedEmail(p string) bool {
 func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 	text := func(name string) wizardField { return wizardField{name: name} }
 	whole := func(name string) wizardField { return wizardField{name: name, whole: true} }
-	fields := []wizardField{whole("expected_revision")}
+	fields, limit := []wizardField{whole("expected_revision")}, int64(4096)
 	switch m := emailMutationPath.FindStringSubmatch(r.URL.Path); m[1] {
 	case "enable", "allowance":
 		fields = append(fields, whole("allowance_mb"))
@@ -322,8 +322,14 @@ func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields = append(fields, text("migration"))
 	case "move/mailboxes":
 		return prepareEmailMoveJSON(w, r)
+	case "move/copy":
+		// The names of 100 mailboxes.
+		fields, limit = append(fields, text("migration"), wizardField{name: "mailboxes", texts: true}), 16<<10
+	case "move/stop":
+		// Stop waits for no page to be read again.
+		fields = nil
 	}
-	if !prepareStrictJSON(w, r, fields) {
+	if !prepareStrictJSONWithin(w, r, fields, limit) {
 		return false
 	}
 	raw, err := io.ReadAll(r.Body)
@@ -889,7 +895,11 @@ func registerWebsiteEmail(a huma.API, o Options) {
 				return nil, huma.Error422UnprocessableEntity(emailDomainTyped)
 			}
 			return change(ctx, in.AccountID, b.ExpectedRevision, true, false, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
-				return s.DisableEmail(ctx, account.ID, hostaccounts.DisableEmailInput{ExpectedRevision: account.Revision, Domain: b.Domain}, siteActor(ctx))
+				e, err := s.DisableEmail(ctx, account.ID, hostaccounts.DisableEmailInput{ExpectedRevision: account.Revision, Domain: b.Domain}, siteActor(ctx))
+				if err == nil {
+					forgetMailCopy(o, account.ID)
+				}
+				return e, err
 			})
 		})
 
@@ -919,7 +929,11 @@ func registerWebsiteEmail(a huma.API, o Options) {
 		func(ctx context.Context, in *websiteEmailInput[WebsiteMailboxDeleteBody]) (*websiteEmailOutput, error) {
 			b := in.Body
 			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, "", emailRefused, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
-				return s.DeleteMailbox(ctx, account.ID, hostaccounts.DeleteMailboxInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name}, siteActor(ctx))
+				e, err := s.DeleteMailbox(ctx, account.ID, hostaccounts.DeleteMailboxInput{ExpectedRevision: account.Revision, ExpectedVersion: b.ExpectedVersion, Name: b.Name}, siteActor(ctx))
+				if err == nil && o.MailCopies != nil {
+					o.MailCopies.ForgetMailbox(account.ID, b.Name)
+				}
+				return e, err
 			})
 		})
 

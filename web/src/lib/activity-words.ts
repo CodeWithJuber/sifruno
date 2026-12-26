@@ -101,6 +101,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "write-website-email-dns": "Wrote a website's email records into its DNS zone",
   "look-website-email-move": "Listed a website's mailboxes on its old server",
   "bring-website-mailboxes": "Made mailboxes from a website's old server here",
+  "copy-website-mail": "Started copying a website's old mail from its old server",
+  "stop-website-mail-copy": "Stopped copying a website's old mail",
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",

@@ -235,3 +235,53 @@ func TestCopyKeyFolderMustBeTheBrokers(t *testing.T) {
 }
 
 func idFor(letter string) string { return strings.Repeat(letter, 32) }
+
+// The samples of the mailbox itself, all pages of them, and in calls no
+// larger than Stalwart takes. One that is gone already is no failure.
+func TestTrainingSamples(t *testing.T) {
+	ctx := context.Background()
+	p, f := stalwartFixture(t)
+	domain := f.addDomain("fixture.test")
+	want := []string{}
+	for n := range 2*maxDestroyed + 5 {
+		want = append(want, fmt.Sprint("s", n))
+	}
+	box := f.add(fakeMailObject{name: "info", kind: "User", domain: domain, password: testMailPassword, samples: slices.Clone(want)})
+	other := f.add(fakeMailObject{name: "sales", kind: "User", domain: domain, password: testMailPassword, samples: []string{"o1"}})
+	key, err := p.CreateCopyKey(ctx, "info@fixture.test", testMailPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.TrainingSamples(ctx, "info@fixture.test", key)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatal(len(got), err)
+	}
+	if err = p.ForgetTrainingSamples(ctx, "info@fixture.test", key, append(want[1:], "gone")); err != nil || !slices.Equal(box.samples, want[:1]) || len(other.samples) != 1 {
+		t.Error(err, len(box.samples), other.samples)
+	}
+	if err = p.ForgetTrainingSamples(ctx, "info@fixture.test", key, nil); err != nil {
+		t.Error(err)
+	}
+	for name, answer := range map[string]map[string]any{
+		"the same page for ever": {"ids": []string{"a1"}},
+		"no id":                  {"ids": []string{"../a"}},
+		"not a list":             {"ids": 5},
+		"one that stays":         {"notDestroyed": map[string]any{"s0": map[string]any{"type": "forbidden"}}},
+		"no word of it":          {},
+	} {
+		f.hook = func(method string, args map[string]any) (string, any, bool) {
+			return method, answer, (args["destroy"] != nil) == (answer["ids"] == nil)
+		}
+		_, listed := p.TrainingSamples(ctx, "info@fixture.test", key)
+		if forgot := p.ForgetTrainingSamples(ctx, "info@fixture.test", key, []string{"s0"}); (listed == nil) == (forgot == nil) || listed != nil && listed != ErrUnavailable || forgot != nil && forgot != ErrUnavailable {
+			t.Errorf("%s: %v %v", name, listed, forgot)
+		}
+		box.samples = want[:1]
+	}
+	f.hook = nil
+	box.appPasswords = nil
+	_, listed := p.TrainingSamples(ctx, "info@fixture.test", key)
+	if forgot := p.ForgetTrainingSamples(ctx, "info@fixture.test", key, want); listed != errKeyRefused || forgot != errKeyRefused {
+		t.Error(listed, forgot)
+	}
+}

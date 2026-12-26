@@ -41,6 +41,30 @@ func (p *stalwartJMAP) postAs(ctx context.Context, address, password string, cal
 	return p.post(ctx, tlsConfig, "Basic "+base64.StdEncoding.EncodeToString([]byte(address+":"+password)), calls)
 }
 
+// errKeyRefused: the mail server does not let the mailbox sign in with this
+// key: it ended or was removed, or the mailbox is gone or stopped.
+var errKeyRefused = errors.New("the mail server refuses the key")
+
+// askAs makes one call signed in as the mailbox, and reads its answer into
+// out.
+func (p *stalwartJMAP) askAs(ctx context.Context, address, password, method string, args, out any) error {
+	call := jmapCall{method, args}
+	status, raw, err := p.postAs(ctx, address, password, call)
+	switch {
+	case err != nil:
+		return err
+	case status == 401 || status == 403:
+		return errKeyRefused
+	case status != 200:
+		return ErrUnavailable
+	}
+	answers, err := jmapAnswers(raw, []jmapCall{call})
+	if err != nil || json.Unmarshal(answers[0], out) != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 // SignsIn asks for nothing (Core/echo): the status says it. Stalwart 1.3.2
 // answers 401 to a wrong password, and 403 to the right one of a mailbox
 // that may not sign in.
@@ -62,19 +86,11 @@ func (p *stalwartJMAP) SignsIn(ctx context.Context, address, password string) (b
 func (p *stalwartJMAP) CreateCopyKey(ctx context.Context, address, password string) (copyKey, error) {
 	const object = "x:AppPassword"
 	ask := func(method string, args any, out any) error {
-		call := jmapCall{object + method, args}
-		status, raw, err := p.postAs(ctx, address, password, call)
-		if err != nil {
-			return err
-		}
-		if status != 200 {
+		err := p.askAs(ctx, address, password, object+method, args, out)
+		if err == errKeyRefused {
 			return ErrUnavailable
 		}
-		answers, err := jmapAnswers(raw, []jmapCall{call})
-		if err != nil || json.Unmarshal(answers[0], out) != nil {
-			return ErrUnavailable
-		}
-		return nil
+		return err
 	}
 	var old struct {
 		List []struct {
@@ -121,6 +137,55 @@ func (p *stalwartJMAP) CreateCopyKey(ctx context.Context, address, password stri
 		return copyKey{}, ErrUnavailable
 	}
 	return key, nil
+}
+
+const (
+	// maxDestroyed is how many objects Stalwart takes in one call; with more
+	// it refuses the whole call.
+	maxDestroyed = 500
+	// maxSamples bounds the training samples of one mailbox that are read.
+	maxSamples = 200_000
+)
+
+// TrainingSamples lists the messages of the mailbox that the spam filter of
+// the whole server learns from: those in its Junk folder. Another mailbox's
+// are not among them.
+func (p *stalwartJMAP) TrainingSamples(ctx context.Context, address string, key copyKey) ([]string, error) {
+	ids, seen := []string{}, map[string]bool{}
+	for {
+		var page struct {
+			IDs []string `json:"ids"`
+		}
+		if err := p.askAs(ctx, address, key.Secret, "x:SpamTrainingSample/query", map[string]any{"position": len(ids)}, &page); err != nil {
+			return nil, err
+		}
+		if len(page.IDs) == 0 {
+			return ids, nil
+		}
+		for _, id := range page.IDs {
+			if !stalwartID.MatchString(id) || seen[id] || len(ids) >= maxSamples {
+				return nil, ErrUnavailable
+			}
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+}
+
+// ForgetTrainingSamples removes these samples. The messages stay.
+func (p *stalwartJMAP) ForgetTrainingSamples(ctx context.Context, address string, key copyKey, ids []string) error {
+	for some := range slices.Chunk(ids, maxDestroyed) {
+		var gone jmapSet
+		if err := p.askAs(ctx, address, key.Secret, "x:SpamTrainingSample/set", map[string]any{"destroy": some}, &gone); err != nil {
+			return err
+		}
+		for _, id := range some {
+			if !slices.Contains(gone.Destroyed, id) && gone.NotDestroyed[id].Type != "notFound" {
+				return ErrUnavailable
+			}
+		}
+	}
+	return nil
 }
 
 // ---- What a move keeps on this server --------------------------------------

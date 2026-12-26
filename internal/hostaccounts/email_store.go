@@ -102,6 +102,12 @@ type mailSystem interface {
 	// CreateCopyKey makes the key that adds old mail to the mailbox address,
 	// signed in to it with password, in place of an earlier one.
 	CreateCopyKey(ctx context.Context, address, password string) (copyKey, error)
+	// TrainingSamples lists what of the mailbox address the spam filter
+	// learns from, and ForgetTrainingSamples removes these from it, both
+	// signed in with the copy key. They answer errKeyRefused when it opens
+	// nothing.
+	TrainingSamples(ctx context.Context, address string, key copyKey) ([]string, error)
+	ForgetTrainingSamples(ctx context.Context, address string, key copyKey, ids []string) error
 }
 
 // emailError keeps the errors a caller acts on and makes the rest

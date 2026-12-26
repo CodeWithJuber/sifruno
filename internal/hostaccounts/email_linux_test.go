@@ -75,6 +75,7 @@ type fakeMailObject struct {
 	suspended              bool
 	to                     []string // a mailing list's
 	appPasswords           []fakeAppPassword
+	samples                []string // what the spam filter learned from
 }
 
 type fakeAppPassword struct {
@@ -174,6 +175,23 @@ func (f *fakeStalwart) asMailbox(w http.ResponseWriter, r *http.Request, address
 	case method == "x:AppPassword/set" && destroy != nil:
 		a.appPasswords = slices.DeleteFunc(a.appPasswords, func(k fakeAppPassword) bool { return slices.Contains(destroy, any(k.id)) })
 		result = map[string]any{"destroyed": destroy}
+	case method == "x:SpamTrainingSample/query":
+		// Stalwart answers all of them without a limit; pages of three here.
+		at, _ := args["position"].(float64)
+		page := a.samples[min(int(at), len(a.samples)):]
+		result = map[string]any{"ids": page[:min(3, len(page))]}
+	case method == "x:SpamTrainingSample/set" && len(destroy) > 500:
+		name, result = "error", map[string]any{"type": "requestTooLarge"}
+	case method == "x:SpamTrainingSample/set" && destroy != nil:
+		gone, not := []any{}, map[string]any{}
+		for _, id := range destroy {
+			if i := slices.Index(a.samples, id.(string)); i >= 0 {
+				a.samples, gone = slices.Delete(a.samples, i, i+1), append(gone, id)
+			} else {
+				not[id.(string)] = map[string]any{"type": "notFound"}
+			}
+		}
+		result = map[string]any{"destroyed": gone, "notDestroyed": not}
 	default:
 		name, result = "error", map[string]any{"type": "forbidden"}
 	}

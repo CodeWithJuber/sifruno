@@ -23,7 +23,7 @@ import (
 
 // A website's DNS zone, on its Domains and SSL tab: the zone this server
 // hosts in PowerDNS for the website's own domain, through the root broker's
-// five DNS operations (internal/hostaccounts/dns.go). The name servers and
+// seven DNS operations (internal/hostaccounts/dns.go). The name servers and
 // the address the zone starts with come from the panel's own flags
 // (--dns-ns1, --dns-ns2 and --dns-ip), never from the request. The routes
 // sit under /api/v1/websites/, so the wizard's admission applies: a
@@ -55,6 +55,9 @@ type WebsiteDNS struct {
 	Address     string                  `json:"address" doc:"The address a new zone's A records point at, from the panel's --dns-ip; empty for a customer."`
 	Ready       bool                    `json:"ready" doc:"The name servers and address can make a zone; when false, not_ready says why. Always false for a customer, who cannot make one."`
 	NotReady    string                  `json:"not_ready,omitempty"`
+	Signed      bool                    `json:"signed" doc:"The zone is signed with DNSSEC. Resolvers check that only once the domain's registrar has its DS record (keys)."`
+	Keys        []WebsiteDNSKey         `json:"keys" doc:"The zone's public keys with the DS record each needs at the registrar; empty while it is not signed. One of them there is enough. There is more than one only when someone changed them by hand."`
+	OldRecords  string                  `json:"old_records,omitempty" doc:"When the move that made this website read its domain's DNS zone on the old server, RFC 3339; GET dns/import/old answers that zone file. Absent when none is kept."`
 }
 
 // WebsiteDNSRecordSet is one record set and, for a customer, whether the
@@ -62,6 +65,18 @@ type WebsiteDNS struct {
 type WebsiteDNSRecordSet struct {
 	hostaccounts.DNSRecordSet
 	Kept string `json:"kept,omitempty" enum:"website,server,answer" doc:"For a customer only: the host keeps this record, so a change to it is refused. website: the website's address at a name it serves. server: a name server's or the panel's own name, or the zone's own SOA and NS. answer: it decides what one of those names answers, such as a wildcard."`
+}
+
+// WebsiteDNSKey is one of a signed zone's keys: the DS record for the
+// domain's registrar, and the DNSKEY for one that asks for that instead.
+type WebsiteDNSKey struct {
+	KeyTag        uint16 `json:"key_tag"`
+	Algorithm     uint8  `json:"algorithm" doc:"The algorithm's number: 13 is ECDSA P-256 with SHA-256."`
+	AlgorithmName string `json:"algorithm_name" doc:"The algorithm's name as DNS software writes it, such as ECDSAP256SHA256."`
+	DigestType    uint8  `json:"digest_type" doc:"Always 2, SHA-256."`
+	Digest        string `json:"digest" doc:"In lowercase hexadecimal."`
+	Flags         uint16 `json:"flags" doc:"The DNSKEY's flags: 257 for a key a DS record names."`
+	PublicKey     string `json:"public_key" doc:"The DNSKEY's public key, in base64."`
 }
 
 type websiteDNSOutput struct{ Body WebsiteDNS }
@@ -86,6 +101,7 @@ type WebsiteDNSRecordsBody struct {
 type WebsiteDNSDisableBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
 	ExpectedSerial   uint32 `json:"expected_serial"`
+	ConfirmDomain    string `json:"confirm_domain,omitempty" maxLength:"253" doc:"For a signed zone only, as for unsign: the website's domain, typed by the person to accept that it may stop working."`
 }
 
 // WebsiteDNSNameserversBody makes the zone name the panel's name servers.
@@ -147,6 +163,8 @@ const (
 	// The broker makes a change and then reads the zone again: no answer, or
 	// a failed one, may come after the change was made.
 	dnsNotConfirmed = "The DNS server did not confirm the change, so the panel cannot tell whether it was made. Reload the page to see the zone as it is now before you try again."
+	// An admin's: signing, stopping it and the zone's name servers.
+	dnsOlderService = "The account service on this server is older than this panel and does not know this change, so nothing was changed. Update Sifruno on the server, then restart the account service."
 	dnsNoNameserver = "The panel does not know two different name servers of this server's own, so DNS hosting cannot be turned on. Run the installer again with --dns, --dns-ns1 and --dns-ns2, giving this server's two name server host names."
 	dnsNoAddress    = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
 )
@@ -162,9 +180,11 @@ func dnsNote(err error, step string) error { return errors.New(err.Error() + "; 
 
 var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|nameservers|disable)$`)
+var dnsOlderServiceNote = errors.New("account service: not_found for this operation, and the zone is still here; update Sifruno, then restart the account service (sifruno-broker)")
 
-// allowedDNSMutation is one of the zone's four POSTs.
+var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|sign|unsign|disable)$`)
+
+// allowedDNSMutation is one of the zone's eight POSTs.
 func allowedDNSMutation(r *http.Request) bool {
 	return r.Method == http.MethodPost && dnsMutationPath.MatchString(r.URL.Path)
 }
@@ -173,14 +193,20 @@ func allowedDNSMutation(r *http.Request) bool {
 // decodes it: only the change's own keys, each of its kind.
 func prepareDNSJSON(w http.ResponseWriter, r *http.Request) bool {
 	revision, serial := wizardField{name: "expected_revision", whole: true}, wizardField{name: "expected_serial", whole: true}
-	fields := []wizardField{revision}
+	fields, limit := []wizardField{revision}, int64(4<<10)
 	switch m := dnsMutationPath.FindStringSubmatch(r.URL.Path); m[1] {
 	case "records":
 		return prepareDNSRecordsJSON(w, r)
-	case "nameservers", "disable":
+	case "import/preview":
+		fields, limit = append(fields, wizardField{name: "text"}), dnsImportBodyLimit
+	case "import":
+		fields, limit = append(fields, serial, wizardField{name: "expected_plan"}, wizardField{name: "text"}, wizardField{name: "take", rows: true}), dnsImportBodyLimit
+	case "nameservers", "sign":
 		fields = append(fields, serial)
+	case "unsign", "disable":
+		fields = append(fields, serial, wizardField{name: "confirm_domain"})
 	}
-	if !prepareStrictJSONWithin(w, r, fields, 4<<10) {
+	if !prepareStrictJSONWithin(w, r, fields, limit) {
 		return false
 	}
 	return dnsSerialFits(w, r)
@@ -289,7 +315,7 @@ func dnsReadiness(nameservers []string, address string) string {
 	return ""
 }
 
-// dnsPanelHosts are the panel's own host names (--panel-host) that lie in
+// dnsPanelHosts are the server's own host names (ownHosts) that lie in
 // domain's zone: the names the broker keeps pointing at this server. An IP
 // address, or a name of another domain, is never one.
 func dnsPanelHosts(hosts []string, domain string) []string {
@@ -414,7 +440,8 @@ func dnsActorFor(own, actor string) string {
 
 // customerDNS is the zone as a customer reads it: which rows the host
 // keeps, by the broker's own rule, and none of the panel's own settings or
-// anyone else's name. server are the server's own names in the zone: the
+// anyone else's name. The DS record stays: it is public, and the domain's
+// registrar is often the customer's. server are the server's own names in the zone: the
 // panel's and its name servers.
 func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string, customer string) WebsiteDNS {
 	sets := make([]hostaccounts.DNSRecordSet, len(body.RecordSets))
@@ -432,6 +459,8 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 	return body
 }
 
+// registerWebsiteDNS adds the zone's routes; the import's are in
+// website_dns_import.go and DNSSEC's in website_dns_sign.go.
 func registerWebsiteDNS(a huma.API, o Options) {
 	changes := &dnsChangeLimiter{running: map[string]bool{}, began: map[string][]time.Time{}}
 	answer := func(ctx context.Context, account hostaccounts.Account, z hostaccounts.DNSZone) *websiteDNSOutput {
@@ -439,14 +468,17 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		body := WebsiteDNS{
 			AccountID: account.ID, Revision: account.Revision, Available: z.Available, Domain: z.Domain, Hosted: z.Hosted, Serial: z.Serial,
 			RecordSets: make([]WebsiteDNSRecordSet, len(z.RecordSets)), Recent: z.Recent, Nameservers: append([]string{}, o.DNSNameservers...), Address: o.ServerAddress,
-			Ready: notReady == "", NotReady: notReady,
+			Ready: notReady == "", NotReady: notReady, Signed: z.Signed, Keys: websiteDNSKeys(z),
 		}
 		for i, set := range z.RecordSets {
 			body.RecordSets[i].DNSRecordSet = set
 		}
+		if o.Wizard != nil {
+			body.OldRecords = o.Wizard.OldZoneAt(account.ID, account.Domain)
+		}
 		if !mayNameOthers(ctx) {
 			p, _ := requestPrincipal(ctx)
-			server := slices.Concat(dnsPanelHosts(o.PanelHosts, account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))
+			server := slices.Concat(dnsPanelHosts(ownHosts(o), account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))
 			body = customerDNS(body, account, server, p.Customer)
 		}
 		return &websiteDNSOutput{Body: body}
@@ -477,6 +509,8 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: dnsRoute + path, MaxBodyBytes: dnsBodyLimit, BodyReadTimeout: 30 * time.Second,
 			SkipValidateBody: true, SkipValidateParams: true, Summary: summary, Description: description}
 	}
+
+	stopping := dnsStopping{limits: newDNSCheckLimiter(), lookup: dnsLookup}
 
 	huma.Register(a, huma.Operation{OperationID: "get-website-dns", Method: http.MethodGet, Path: dnsRoute, SkipValidateParams: true,
 		Summary:     "Read a website's DNS zone",
@@ -515,7 +549,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			if why := dnsReadiness(o.DNSNameservers, o.ServerAddress); why != "" {
 				return nil, huma.Error409Conflict(why)
 			}
-			z, err := service.EnableDNS(ctx, account.ID, hostaccounts.EnableDNSInput{ExpectedRevision: account.Revision, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress, PanelHosts: dnsPanelHosts(o.PanelHosts, account.Domain)}, siteActor(ctx))
+			z, err := service.EnableDNS(ctx, account.ID, hostaccounts.EnableDNSInput{ExpectedRevision: account.Revision, Nameservers: slices.Clone(o.DNSNameservers), Address: o.ServerAddress, PanelHosts: dnsPanelHosts(ownHosts(o), account.Domain)}, siteActor(ctx))
 			if err != nil {
 				return nil, websiteDNSError(err, dnsZoneTaken, dnsBadStart)
 			}
@@ -540,7 +574,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			// Whose change it is comes from the session: a customer's, and an
 			// admin's viewing as one, keeps to what is the customer's.
 			if !mayNameOthers(ctx) {
-				change.Customer, change.PanelHosts = true, dnsPanelHosts(o.PanelHosts, account.Domain)
+				change.Customer, change.PanelHosts = true, dnsPanelHosts(ownHosts(o), account.Domain)
 				change.Nameservers, change.Address = dnsZoneNameservers(o.DNSNameservers, account.Domain), dnsCustomerAddress(o.ServerAddress)
 				wait, why, ok := changes.start(account.ID, dnsChangeNow())
 				if !ok {
@@ -575,12 +609,12 @@ func registerWebsiteDNS(a huma.API, o Options) {
 				return nil, huma.Error409Conflict(dnsNSCNAME, err)
 			}
 			if err != nil {
-				return nil, websiteDNSError(err, dnsNSTaken, dnsNSRefused)
+				return nil, dnsNewChangeError(ctx, service, account.ID, err, dnsNSTaken, dnsNSRefused)
 			}
 			return answer(ctx, account, z), nil
 		})
 	huma.Register(a, mutation("disable-website-dns", "/disable", "Stop hosting a website's DNS zone on this server",
-		"Removes the zone; this server stops answering for the domain. The zone's serial must still be expected_serial."),
+		"Removes the zone; this server stops answering for the domain. The zone's serial must still be expected_serial. A signed zone's keys go too, so the domain's DS record is looked up first, as for unsign. "+dnsLookIsNoProof),
 		func(ctx context.Context, in *websiteDNSDisableInput) (*websiteDNSOutput, error) {
 			account, service, err := zoneSite(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -589,12 +623,30 @@ func registerWebsiteDNS(a huma.API, o Options) {
 			if in.Body.ExpectedSerial == 0 {
 				return nil, huma.Error422UnprocessableEntity(dnsNoSerial)
 			}
+			if err := stopping.allow(ctx, service, account, in.Body.ExpectedSerial, in.Body.ConfirmDomain); err != nil {
+				return nil, err
+			}
 			z, err := service.DisableDNS(ctx, account.ID, hostaccounts.DisableDNSInput{ExpectedRevision: account.Revision, ExpectedSerial: in.Body.ExpectedSerial}, siteActor(ctx))
 			if err != nil {
 				return nil, websiteDNSError(err, "", dnsRefused)
 			}
 			return answer(ctx, account, z), nil
 		})
+	registerDNSSigning(a, dnsSigning{zoneSite: zoneSite, answer: answer, mutation: mutation, stopping: stopping})
+	registerDNSImport(a, dnsImporting{o: o, changes: changes, zoneSite: zoneSite, answer: answer})
+}
+
+// dnsNewChangeError is websiteDNSError for a change that an account service
+// older than the panel may not know, which is what a panel updated by itself
+// talks to. It answers not_found to such a change, as it does when the zone
+// is gone; reading the zone again tells one from the other.
+func dnsNewChangeError(ctx context.Context, service hostaccounts.DNSService, id string, err error, taken, invalid string) error {
+	if errors.Is(err, hostaccounts.ErrNotFound) {
+		if z, readErr := service.DNSZone(ctx, id); readErr == nil && z.Hosted {
+			return huma.Error503ServiceUnavailable(dnsOlderService, dnsOlderServiceNote)
+		}
+	}
+	return websiteDNSError(err, taken, invalid)
 }
 
 // websiteDNSError says what a refused zone read or change means. taken is

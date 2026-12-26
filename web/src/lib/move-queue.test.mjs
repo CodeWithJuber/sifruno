@@ -68,7 +68,7 @@ test("the review groups the selection: cannot be moved with the reason, needs a 
   assert.equal(q.reviewTitle({ cannot: r.cannot, choose: [], ready: [] }), "None of the selected accounts can be moved");
   // Not carried: email and DNS first, a nearest PHP named per website, and what is read later.
   const lines = q.notCarriedBefore(r.choose, { gamma: "nearest" });
-  assert.match(lines[0], /^Email and DNS stay on the old server/);
+  assert.match(lines[0], /^Email and DNS stay on the old server .* If this server hosts email, a website's Email page can move its email afterwards\.$/);
   assert.equal(lines[1], "gamma.example.com runs PHP 8.1 here instead of PHP 7.4, and may not work the same.");
   assert.match(lines.at(-1), /report lists it/);
   assert.equal(q.notCarriedBefore(r.choose, {}).length, 2, "install is the default and changes nothing");

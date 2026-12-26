@@ -26,6 +26,8 @@ import (
 // fakeMigrate is the migration engine with a cPanel server behind it: it
 // answers the fixed commands with the documented shapes.
 type fakeMigrate struct {
+	// oldMail is the folder of the old server's one mailbox (ListMail).
+	oldMail  *oldMaildir
 	mu       sync.Mutex
 	folders  map[string]bool
 	pinned   map[string]string
@@ -75,6 +77,7 @@ func newFakeMigrate() *fakeMigrate {
 			cpsource.SQLCommand():                "sifruno-user\tfixtureacct_wpu\nCREATE USER `fixtureacct_wpu`@`localhost` IDENTIFIED BY PASSWORD '" + hash + "'\nsifruno-grant\tfixtureacct_wpu\tfixtureacct\\_wp\t" + strings.TrimSuffix(strings.Repeat("Y\t", 18), "\t") + "\n",
 			"/usr/bin/crontab -l -u fixtureacct": "*/5 * * * * php /home/fixtureacct/public_html/wp-cron.php\n",
 			cpsource.ClientAddressCommand():      "203.0.113.5 51234 198.51.100.7 22\n",
+			"/usr/local/cpanel/bin/whmapi1 --output=json export_zone_files zone=fixture.test": `{"data":{"payload":[{"zone":"fixture.test","text_b64":"bWFpbCBJTiBBIDE5Mi4wLjIuMTAK"}]},"metadata":{"result":1}}`,
 		}}
 }
 
@@ -416,6 +419,29 @@ func TestMigrationPlanReadsTheAccount(t *testing.T) {
 	if items, _ := s.leftovers(); len(items) != 0 || len(b.cleaned) != 1 {
 		t.Fatalf("the preflight's staging folder must be removed: %v %v", items, b.cleaned)
 	}
+	if plan.DNSZone != "mail IN A 192.0.2.10\n" || len(plan.NotCarried) != 0 {
+		t.Fatalf("zone: %q %+v", plan.DNSZone, plan.NotCarried)
+	}
+	// A server that gives no zone, or too large a one, still gives its
+	// website, and the plan says that the zone is not kept.
+	const zoneCommand = "/usr/local/cpanel/bin/whmapi1 --output=json export_zone_files zone=fixture.test"
+	zone := f.answers[zoneCommand]
+	for answer, want := range map[string]string{
+		`{"metadata":{"result":0,"reason":"Unknown app requested"}}`: "the old server did not give it (it answered: Unknown app requested)",
+		"cpsrvd is not running":           "the old server did not give it, or not in the form cPanel documents",
+		"":                                "the old server did not give it, or not in the form cPanel documents",
+		strings.Repeat(" ", 9<<20) + zone: "the old server did not give it, or not in the form cPanel documents",
+		`{"data":{"payload":[{"zone":"fixture.test","text_b64":"` + strings.Repeat("QUFB", 90_000) + `"}]},"metadata":{"result":1}}`: "it is larger than 256 KiB",
+	} {
+		if f.answers[zoneCommand] = answer; answer == "" {
+			delete(f.answers, zoneCommand)
+		}
+		if plan, err = s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "Move a website here"}, "test operator"); err != nil || plan.DNSZone != "" ||
+			len(plan.NotCarried) != 1 || plan.NotCarried[0].Part != "dns" || !strings.Contains(plan.NotCarried[0].Text, "not kept with this move: "+want+".") {
+			t.Fatalf("%.60q: %+v %v", answer, plan.NotCarried, err)
+		}
+	}
+	f.answers[zoneCommand] = zone
 	// A source whose sshd does not say where this server comes from still
 	// plans; verify then fails the folders that depend on it.
 	f.answers[cpsource.ClientAddressCommand()] = "\n"

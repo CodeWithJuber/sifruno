@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"sifruno/internal/cpmove"
+	"sifruno/internal/cpsource"
 	"sifruno/internal/sitemodel"
 )
 
@@ -41,6 +42,7 @@ func fixtureArchiveLinks(t *testing.T, top string, extra, links map[string]strin
 		"mysql.sql":                     "GRANT USAGE ON *.* TO 'fixtureacct_wpu'@'localhost' IDENTIFIED BY PASSWORD '" + hash + "';\nGRANT ALL PRIVILEGES ON `fixtureacct\\_wp`.* TO 'fixtureacct_wpu'@'localhost';\n",
 		"mysql/fixtureacct_wp.sql":      "CREATE TABLE t (id int);\n",
 		"homedir/public_html/index.php": "<?php echo 1;\n",
+		"dnszones/fixture.test.db":      "mail IN A 192.0.2.10\n",
 		"homedir/mail/inbox":            "stays\n",
 	}
 	for k, v := range extra {
@@ -110,6 +112,9 @@ func TestArchiveMigrationMovesTheBackupsAccount(t *testing.T) {
 	if plan.Domain != "fixture.test" || plan.PHPSource != "ea-php82" || !plan.WWW || plan.Tier != "native" || len(plan.Cron) != 1 || len(plan.Users) != 1 || plan.Users[0].Hash == "" ||
 		len(plan.Databases) != 1 || !slices.Equal(plan.Databases[0].Users, []string{"fixtureacct_wpu"}) || len(plan.NotCarried) == 0 {
 		t.Fatalf("plan = %+v", plan)
+	}
+	if plan.DNSZone != "mail IN A 192.0.2.10\n" || !strings.Contains(notCarried(m), "info: "+cpsource.ZoneKept) || strings.Contains(notCarried(m), "192.0.2.10") {
+		t.Fatalf("zone = %q\n%s", plan.DNSZone, notCarried(m))
 	}
 	// No command ran on any server.
 	if len(f.commands) != 0 {

@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,11 +60,14 @@ const wizardUnavailable = "Website creation is not set up on this server"
 
 // wizardFields are each POST's keys under /api/v1/websites, exactly as the
 // contract spells them and in its order: the wizard's request, and the site
-// page's changes by action. A key is text unless it is whole or a flag.
+// page's changes by action. A key is text unless it is whole, a flag or rows.
 type wizardField struct {
 	name          string
 	whole         bool // a whole number, as a revision is
 	flag          bool // true or false, as a switch is
+	rows          bool // a list of objects that hold text only
+	texts         bool // a list of texts
+	objects       bool // a list, whose objects the caller checks
 	optionalLimit bool // a positive integer with a default only when omitted
 }
 
@@ -155,7 +159,7 @@ func registerWizard(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)
 		}
 		b := in.Body
-		if panelHost(o.PanelHosts, b.Domain) {
+		if panelHost(ownHosts(o), b.Domain) {
 			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
 		}
 		job, err := runner.Start(ctx, wizard.Input{Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
@@ -176,7 +180,7 @@ func registerWizard(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)
 		}
 		b := in.Body
-		if panelHost(o.PanelHosts, b.Domain) {
+		if panelHost(ownHosts(o), b.Domain) {
 			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
 		}
 		database := false
@@ -311,6 +315,14 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 			}
 			continue
 		}
+		if field.rows {
+			var rows []map[string]string
+			if v[0] != '[' || json.Unmarshal(v, &rows) != nil {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a list of objects that hold text.")
+				return false
+			}
+			continue
+		}
 		if field.whole && !wholeNumber.Match(v) {
 			operator.WriteError(w, 422, "invalid_request", key+" must be a whole number.")
 			return false
@@ -322,6 +334,21 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 				operator.WriteError(w, 422, "invalid_request", key+" must be a positive whole number.")
 				return false
 			}
+		}
+		if field.objects {
+			if v[0] != '[' {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a list.")
+				return false
+			}
+			continue
+		}
+		if field.texts {
+			var list []json.RawMessage
+			if v[0] != '[' || json.Unmarshal(v, &list) != nil || slices.ContainsFunc(list, func(e json.RawMessage) bool { return e[0] != '"' }) {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a list of texts.")
+				return false
+			}
+			continue
 		}
 		if !field.whole && (len(v) == 0 || v[0] != '"') {
 			operator.WriteError(w, 422, "invalid_request", key+" must be text.")

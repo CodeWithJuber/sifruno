@@ -108,6 +108,15 @@ func (s *Sessions) Certificate(ctx context.Context, id, domain string) (json.Raw
 	return v.client.Certificate(ctx, domain)
 }
 
+// Zone fetches, through WHM, domain's DNS zone as a zone file (Client.Zone).
+func (s *Sessions) Zone(ctx context.Context, id, domain string) (string, error) {
+	v, ok := s.get(id)
+	if !ok {
+		return "", errNoLogin
+	}
+	return v.client.Zone(ctx, domain)
+}
+
 // Finisher is the broker's end of a migration.
 type Finisher interface {
 	FinishMigration(context.Context, string, hostaccounts.MigrationFinishInput, string) (hostaccounts.MigrationFinishResult, error)

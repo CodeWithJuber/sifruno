@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -16,20 +17,23 @@ import (
 )
 
 // dnsBroker adds the broker's DNS operations to the sites fake: one zone,
-// err the answer of the next operation when set, calls each one asked.
+// err the answer of the next operation when set (of a change only, with
+// changesOnly), calls each one asked.
 type dnsBroker struct {
 	*sitesBroker
 	mu    sync.Mutex
 	err   error
 	zone  hostaccounts.DNSZone
 	calls []string
+
+	changesOnly bool
 }
 
 func (b *dnsBroker) answer(call string) (hostaccounts.DNSZone, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls = append(b.calls, call)
-	if b.err != nil {
+	if b.err != nil && !(b.changesOnly && strings.HasPrefix(call, "read ")) {
 		return hostaccounts.DNSZone{}, b.err
 	}
 	return b.zone, nil
@@ -59,6 +63,14 @@ func (b *dnsBroker) SetDNSNameservers(_ context.Context, id string, in hostaccou
 	return b.answer(fmt.Sprintf("nameservers %s rev=%d serial=%d ns=%s addr=%s actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, strings.Join(in.Nameservers, ","), in.Address, actor))
 }
 
+func (b *dnsBroker) SignDNS(_ context.Context, id string, in hostaccounts.SignDNSInput, actor string) (hostaccounts.DNSZone, error) {
+	return b.answer(fmt.Sprintf("sign %s rev=%d serial=%d actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, actor))
+}
+
+func (b *dnsBroker) UnsignDNS(_ context.Context, id string, in hostaccounts.UnsignDNSInput, actor string) (hostaccounts.DNSZone, error) {
+	return b.answer(fmt.Sprintf("unsign %s rev=%d serial=%d actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, actor))
+}
+
 func (b *dnsBroker) DisableDNS(_ context.Context, id string, in hostaccounts.DisableDNSInput, actor string) (hostaccounts.DNSZone, error) {
 	return b.answer(fmt.Sprintf("disable %s rev=%d serial=%d actor=%s", id, in.ExpectedRevision, in.ExpectedSerial, actor))
 }
@@ -85,6 +97,80 @@ func TestWebsiteDNSReadsTheZoneAndWhatANewOneUses(t *testing.T) {
 	}
 	if len(b.calls) != 1 || b.calls[0] != "read "+site.AccountID {
 		t.Fatalf("%q", b.calls)
+	}
+}
+
+// An admin signs a live website's zone, with the serial the page showed.
+func TestWebsiteDNSSign(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	cookie, csrf := websiteSignIn(t, f)
+	b.zone.Hosted, b.zone.Serial, b.zone.Signed, b.zone.Keys = true, 8, true, []hostaccounts.DNSKey{labKey}
+	send := func(body string) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", sitePath(site, "dns/sign"), body, cookie, csrf)
+	}
+	for body, status := range map[string]int{
+		fmt.Sprintf(`{"expected_revision":%d}`, site.Revision):                                                    422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":4294967296}`, site.Revision):                       422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7,"algorithm":"rsasha1"}`, site.Revision):          422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7,"confirm_domain":"example.com"}`, site.Revision): 422,
+		fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision+1):                              409,
+	} {
+		if w := send(body); w.Code != status {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if len(b.calls) != 0 {
+		t.Fatalf("a refused request reached the broker: %q", b.calls)
+	}
+	body := fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision)
+	var got WebsiteDNS
+	if w := send(body); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Signed || got.Serial != 8 || len(got.Keys) != 1 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if want := fmt.Sprintf("sign %s rev=%d serial=7 actor=local-operator", site.AccountID, site.Revision); len(b.calls) != 1 || b.calls[0] != want {
+		t.Fatalf("%q, want %q", b.calls, want)
+	}
+	b.err = hostaccounts.ErrConflict
+	if w := send(body); w.Code != 409 || problemDetail(t, w) != dnsStale {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.err = hostaccounts.ErrUnavailable
+	if w := send(body); w.Code != 503 || problemDetail(t, w) != dnsNotConfirmed {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.err = nil
+	b.sitesBroker.mu.Lock()
+	b.sitesBroker.accounts[0].State = "suspended"
+	b.sitesBroker.mu.Unlock()
+	if w := send(body); w.Code != 409 || problemDetail(t, w) != dnsSignNotLive {
+		t.Fatalf("suspended: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A signed zone's DS record and DNSKEY are read by an admin and a customer
+// alike; a zone that is not signed has neither.
+func TestWebsiteDNSShowsTheDSRecordOfASignedZone(t *testing.T) {
+	f, b, site := dnsFixture(t, "203.0.113.10")
+	b.zone.Hosted, b.zone.Serial = true, 7
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	for _, who := range []*http.Cookie{adminCookie, cookie} {
+		b.zone.Signed, b.zone.Keys = false, nil
+		w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, who, "")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"signed":false,"keys":[]`) {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		b.zone.Signed, b.zone.Keys = true, []hostaccounts.DNSKey{labKey, {KeyTag: 1, Algorithm: 250, Flags: 257, PublicKey: "AAAA", Digest: strings.Repeat("0", 64)}}
+		var got WebsiteDNS
+		if w = websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, who, ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Signed || len(got.Keys) != 2 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		if want := (WebsiteDNSKey{KeyTag: 46288, Algorithm: 13, AlgorithmName: "ECDSAP256SHA256", DigestType: 2, Digest: labKey.Digest, Flags: 257, PublicKey: labKey.PublicKey}); got.Keys[0] != want {
+			t.Fatalf("%+v", got.Keys[0])
+		}
+		if got.Keys[1].AlgorithmName != "algorithm 250" {
+			t.Fatalf("%+v", got.Keys[1])
+		}
 	}
 }
 
@@ -174,6 +260,7 @@ func TestWebsiteDNSRecordsAndDisableNameTheSerial(t *testing.T) {
 	}
 	want := []string{
 		fmt.Sprintf("set %s rev=%d serial=2026122001 _dmarc TXT ttl=300 v=DMARC1; p=none actor=local-operator", site.AccountID, site.Revision),
+		"read " + site.AccountID,
 		fmt.Sprintf("disable %s rev=%d serial=2026122002 actor=local-operator", site.AccountID, site.Revision),
 	}
 	if strings.Join(b.calls, "\n") != strings.Join(want, "\n") {
@@ -242,7 +329,7 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 		"end not confirmed":             {hostaccounts.ErrUnavailable, "dns/disable", serial, 503, dnsNotConfirmed},
 	} {
 		b.mu.Lock()
-		b.err = tc.err
+		b.err, b.changesOnly = tc.err, true
 		b.mu.Unlock()
 		w := websiteRequest(f.handler, "POST", sitePath(site, tc.path), tc.body, cookie, csrf)
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.words) {
@@ -257,11 +344,12 @@ func TestWebsiteDNSSaysWhatWentWrong(t *testing.T) {
 func TestWebsiteDNSNeverSaysAnUnconfirmedChangeChangedNothing(t *testing.T) {
 	f, b, site := dnsFixture(t, "203.0.113.10")
 	cookie, csrf := websiteSignIn(t, f)
-	b.err = hostaccounts.ErrUnavailable
+	b.err, b.changesOnly = hostaccounts.ErrUnavailable, true
 	for path, body := range map[string]string{
 		"dns/enable":      fmt.Sprintf(`{"expected_revision":%d}`, site.Revision),
 		"dns/records":     fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1,"name":"a","type":"A"}`, site.Revision),
 		"dns/nameservers": fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
+		"dns/unsign":      fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
 		"dns/disable":     fmt.Sprintf(`{"expected_revision":%d,"expected_serial":1}`, site.Revision),
 	} {
 		w := websiteRequest(f.handler, "POST", sitePath(site, path), body, cookie, csrf)
@@ -269,6 +357,7 @@ func TestWebsiteDNSNeverSaysAnUnconfirmedChangeChangedNothing(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
 	}
+	b.changesOnly = false
 	if w := websiteRequest(f.handler, "GET", sitePath(site, "dns"), nil, cookie, ""); w.Code != 503 || problemDetail(t, w) != dnsNoAnswer || strings.Contains(dnsNoAnswer, "changed") {
 		t.Fatalf("read: %d %s", w.Code, w.Body.String())
 	}
@@ -403,7 +492,7 @@ func TestCustomerChangesItsOwnDNSRecords(t *testing.T) {
 	if w = websiteRequest(f.handler, "POST", sitePath(site, "dns/records"), strings.Replace(record, `"name"`, `"customer":false,"name"`, 1), cookie, csrf); w.Code != 422 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	for _, path := range []string{"dns/enable", "dns/nameservers", "dns/disable"} {
+	for _, path := range []string{"dns/enable", "dns/nameservers", "dns/sign", "dns/unsign", "dns/disable"} {
 		if w = websiteRequest(f.handler, "POST", sitePath(site, path), fmt.Sprintf(`{"expected_revision":%d,"expected_serial":7}`, site.Revision), cookie, csrf); w.Code != 403 || problem(w) != "customer_not_allowed" {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
@@ -561,6 +650,13 @@ func TestCustomerDNSSentencesUsePlainWords(t *testing.T) {
 		"dnsNotSetUp": dnsNotSetUp, "dnsOff": dnsOff, "dnsNoAnswer": dnsNoAnswer, "dnsRefused": dnsRefused, "dnsGone": dnsGone, "dnsStale": dnsStale, "dnsNoSerial": dnsNoSerial,
 		"dnsRecordsNotLive": dnsRecordsNotLive, "dnsNameTaken": dnsNameTaken, "dnsNameKept": dnsNameKept, "dnsAddressKept": dnsAddressKept, "dnsWildcardKept": dnsWildcardKept, "dnsCNAMEAlone": dnsCNAMEAlone, "dnsBadRecord": dnsBadRecord,
 		"dnsSetTooLarge": dnsSetTooLarge, "dnsNotConfirmed": dnsNotConfirmed, "dnsChangeStillOn": dnsChangeStillOn, "dnsTooManyChanges": dnsTooManyChanges,
+		"dnsImportNoText": dnsImportNoText, "dnsImportEmpty": dnsImportEmpty, "dnsImportTooLarge": dnsImportTooLarge, "dnsImportTooMany": dnsImportTooMany, "dnsImportDirective": dnsImportDirective, "dnsImportNoMail": dnsImportNoMail,
+		"dnsImportNoneTaken": dnsImportNoneTaken, "dnsImportMoved": dnsImportMoved, "dnsImportFull": dnsImportFull, "dnsImportOtherZone": dnsImportOtherZone("other.test", "example.com"), "dnsImportUnnamed": dnsImportUnnamed("mail.example.com", "MX of example.com"),
+		"importOutside": importOutside, "importSOA": importSOA, "importNS": importNS, "importNSBelow": importNSBelow, "importNoType": importNoType, "importCPanelSRV": importCPanelSRV, "importCPanel": importCPanel, "importProof": importProof,
+		"importName": importName, "importDot": importDot, "importNoMail": importNoMail, "importText": importText, "importValue": importValue, "importTooLarge": importTooLarge, "importCNAMEFile": importCNAMEFile, "importCNAMEThere": importCNAMEThere,
+		"importOthersThere": importOthersThere, "importNameTaken": importNameTaken, "importWebsite": importWebsite, "importWebsiteSix": importWebsiteSix, "importKept": importKept, "importKeptAnswer": importKeptAnswer,
+		"importReplaces": importReplaces, "importOldServer": importOldServer, "importFollows": importFollows, "importFollowsHere": importFollowsHere, "importMX": importMX, "importMXHere": importMXHere, "importMXName": importMXName, "importMXHosted": importMXHosted, "importMXOwn": importMXOwn,
+		"importSPF": importSPF, "importSPFHere": importSPFHere, "importSPFHosted": importSPFHosted, "importDKIMHosted": importDKIMHosted, "importMailHosted": importMailHosted,
 	} {
 		if m := internal.FindString(text); m != "" {
 			t.Errorf("%s names %q, which belongs under Technical details: %q", name, m, text)
@@ -684,7 +780,7 @@ func TestWebsiteDNSRefusesAnAPIToken(t *testing.T) {
 		t.Fatalf("token %d %s", w.Code, w.Body.String())
 	}
 	revision := map[string]any{"expected_revision": site.Revision, "expected_serial": 1}
-	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"POST", "dns/nameservers"}, {"POST", "dns/disable"}} {
+	for _, call := range []struct{ method, path string }{{"GET", "dns"}, {"POST", "dns/enable"}, {"POST", "dns/records"}, {"GET", "dns/import/old"}, {"POST", "dns/import/preview"}, {"POST", "dns/import"}, {"POST", "dns/nameservers"}, {"POST", "dns/sign"}, {"POST", "dns/unsign"}, {"POST", "dns/disable"}} {
 		var body any
 		if call.method == "POST" {
 			body = revision

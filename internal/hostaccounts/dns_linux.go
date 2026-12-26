@@ -271,3 +271,52 @@ func (p *pdnsHTTP) DeleteZone(ctx context.Context, name string) error {
 	}
 	return pdnsStatus(status, 204)
 }
+
+// SignZone is one request either way. api_rectify keeps the signed zone's
+// proofs of absence right after each record change.
+//
+// PowerDNS makes the key first, then sets NSEC3 and api_rectify, and one of
+// those may still fail: its 422 or 500 leaves a zone that is signed without
+// them (measured on 5.1.8), whose proofs of absence go wrong with the next
+// record. The key is new, so no registrar has a DS record of it: the zone is
+// unsigned again. That may fail too, so 422 is no refusal here as it is
+// elsewhere, and any answer but success is ErrUnavailable: not confirmed,
+// read it again.
+func (p *pdnsHTTP) SignZone(ctx context.Context, name string, sign bool) error {
+	stop := struct {
+		DNSSEC bool `json:"dnssec"`
+	}{false}
+	var body any = stop
+	if sign {
+		body = struct {
+			DNSSEC     bool   `json:"dnssec"`
+			APIRectify bool   `json:"api_rectify"`
+			NSEC3Param string `json:"nsec3param"`
+		}{true, true, dnsSigningNSEC3}
+	}
+	status, err := p.do(ctx, "PUT", "/zones/"+name, body, nil)
+	if err != nil {
+		return err
+	}
+	if status == 204 {
+		return nil
+	}
+	if sign && status != 404 {
+		_, _ = p.do(ctx, "PUT", "/zones/"+name, stop, nil)
+	}
+	return ErrUnavailable
+}
+
+// Keys reads the list, which holds no private key. The path never goes on to
+// one key's number: that answer would.
+func (p *pdnsHTTP) Keys(ctx context.Context, name string) ([]pdnsKey, error) {
+	var keys []pdnsKey
+	status, err := p.do(ctx, "GET", "/zones/"+name+"/cryptokeys", nil, &keys)
+	if err != nil {
+		return nil, err
+	}
+	if err = pdnsStatus(status, 200); err != nil {
+		return nil, err
+	}
+	return keys, nil
+}

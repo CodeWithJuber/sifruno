@@ -102,12 +102,14 @@ Each of these runs on an AlmaLinux 9 server today. The scripts that prove them a
 - **New website wizard.** It makes a WordPress site, installed and ready to sign in to, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
 - **A page per website.** Tabs for Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and Settings.
 - **Domains:** other domains and redirects for a website.
+- **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel or taken over from a cPanel, Cloudflare or BIND zone file.
+- **Email** (`--email`): mailboxes for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. No webmail yet.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
 - **Files:** a file manager in the browser, and SFTP with keys.
 - **Cron jobs, logs and usage** for each website.
 - **Limits:** per-account disk limits, enforced by XFS quota. Each account runs under its own Linux user, isolated from the others.
 - **Backups:** off-server, with restic, plus a restore drill that tests a backup. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.
-- **Moving websites in:** from a cPanel server with WHM, from a cPanel backup file, or from another Linux server over SSH.
+- **Moving websites in:** from a cPanel server with WHM, from a cPanel backup file, or from another Linux server over SSH. From a cPanel server the email can follow over SSH: the mailboxes with their passwords, their old mail, and then the domain's new mail.
 - **Sign-in and customers:** admin sign-in with a password and an authenticator app; customers sign in to their own websites.
 - **WHMCS:** a provisioning module that creates, suspends, unsuspends and terminates accounts.
 - **The plugins' rules:** the access rules WordPress plugins ship in `.htaccess` are applied to OpenLiteSpeed automatically.
@@ -128,7 +130,7 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 - **The panel** (`sifruno`) runs as an unprivileged user.
 - **The root broker** (`hostbroker`) makes every change to the host. It accepts only a fixed list of typed operations over a local socket: create an account, give a site its web server configuration, install WordPress, back up and restore, and so on. The panel and its API reach the host only through that list.
 - **Websites** run on OpenLiteSpeed with LSPHP, each under its own Linux user with an XFS disk quota.
-- **Databases** are MariaDB. **Backups** use restic.
+- **Databases** are MariaDB. **Backups** use restic. **DNS** is PowerDNS and **email** is Stalwart, each installed only when you ask for it.
 
 ## Documentation
 

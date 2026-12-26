@@ -17,6 +17,7 @@ Status: `scripts/devvm/fresh-install-test.sh` installs on a new server and saves
 - **An SSH key for root** (or for a member of `wheel`). The installer turns password sign-in over SSH off. It refuses to run if it finds no key, so that you are not locked out.
 - **`/home` on its own XFS filesystem, mounted with user quota, and empty.** Each website's disk limit is an XFS user quota. XFS turns quota on only when the filesystem is mounted, so it cannot be added later with a remount. The account broker also takes `/home` as its own: every folder in it must be an account the broker made.
 - **Ports 80 and 443 open** for websites, and 8443 if you want the panel reachable from other machines. When firewalld runs on the server, the installer opens them in it ([what it opens](#the-firewall)). A firewall in front of the server, such as your provider's cloud firewall, you open yourself.
+- **To host email too** (`--email`): 2 GB of memory with 512 MiB of it free, no other mail server on ports 25, 465, 587 and 993, a host name for the mail server, and a provider that lets the server send on port 25 ([Email hosting](#email-hosting)).
 
 ### Set up /home
 
@@ -147,7 +148,7 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
    ./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS
    ```
 
-   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is. `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server (see [DNS hosting](#dns-hosting)).
+   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is. `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)).
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -178,7 +179,8 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | Files | Programs in `/usr/local/lib/sifruno/bin` (with the updater `sifruno-update` and this release's `get.sh`), this run's options in `/etc/sifruno/install-options` (root's, 0600; [Update Sifruno](#update-sifruno)), the panel UI in `/usr/local/lib/sifruno/ui`, WP-CLI (pinned checksum) in `/usr/local/lib/sifruno/wp-cli.phar`, restic 0.20.0 for backups (pinned checksum) in `/usr/local/lib/sifruno/restic`. |
 | Folders | `/var/lib/sifpanel` and the panel's state in it, `/var/lib/sifruno-broker`, `/var/lib/sifruno-acme`, `/var/lib/sifruno-lscache` (root's, 0711: each website's page cache), `/var/lib/sifruno-update` (root's, 0700: the last update's state and log), `/etc/sifruno`, `/run/sifruno-broker`. On an upgrade, page caches that earlier releases kept in `/usr/local/lsws/cachedata` are removed, as OpenLiteSpeed's user, once no website uses them. |
 | Services | `sifruno-broker.service` (root; the only part that changes the host) and `sifruno.service` (the panel, as `sifpanel`), enabled and started. |
-| firewalld | Only when it runs: opens `http` and `https`, and `8443/tcp` with `--panel-host`, in its default zone ([The firewall](#the-firewall)). |
+| Email | Only with `--email`: the mail server Stalwart, its user, folders and two units ([Email hosting](#email-hosting)). |
+| firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). |
 
 It never changes the SELinux mode, and it never installs, enables or starts a firewall. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
 
@@ -192,6 +194,7 @@ A fresh AlmaLinux 9 server often runs firewalld, which admits only SSH, Cockpit 
 | The `https` service | TCP 443 | Websites over HTTPS |
 | Port `8443/tcp`, only with `--panel-host` | TCP 8443 | The panel's HTTPS address |
 | The `dns` service, only with `--dns` | TCP and UDP 53 | Answers for the DNS zones this server hosts |
+| Ports `25/tcp`, `465/tcp`, `587/tcp` and `993/tcp`, only with `--email` | TCP 25, 465, 587, 993 | Mail from other servers (25), and mail apps sending (465, 587) and reading (993) |
 
 It saves them with `firewall-cmd --permanent` and then runs `firewall-cmd --reload`, so they stay open after a reboot. A run that finds them open already says "nothing changed" and does not reload: a reload drops rules that were added without `--permanent`. phpMyAdmin's port 8444 stays closed; the installer prints the command that opens it.
 
@@ -203,13 +206,102 @@ With `--dns` the installer adds PowerDNS's repository for Authoritative 5.1 and 
 
 The broker hosts each account's zone through this API, always for the account's own domain. Before every connection it checks the kernel's socket table and sends the key only while the `pdns` user alone listens on port 18053, so a local program that takes the port first never receives it.
 
-An admin hosts a website's zone from its Domains and SSL tab, under DNS zone. "Host DNS here" makes the zone with this server's two name servers and points every name that already works here at its public address: the domain and its www, the website's other domains, and the panel's own name or a name server when it lies inside the domain. Mail records do not come along: add them before you change the registrar. The tab then shows the two name servers to set at the domain's registrar; until they are set there, the zone is not what visitors see. "Check the name servers" asks DNS from this server whether the domain uses them yet and whether each leads to this server; the answer can be up to two days old, because the DNS servers in `/etc/resolv.conf` keep answers. Each name server's own name must resolve to this server (with both on one server, both names have A records for its address).
+An admin hosts a website's zone from its Domains and SSL tab, under DNS zone. "Host DNS here" makes the zone with this server's two name servers and points every name that already works here at its public address: the domain and its www, the website's other domains, and the panel's own name or a name server when it lies inside the domain. Mail and other records do not come along by themselves: before you change the registrar, choose "Import records" and give it the zone file from the domain's present DNS host, or, after a move from cPanel, "Records from the old server". Both show what each record would change and write only what you tick. The tab then shows the two name servers to set at the domain's registrar; until they are set there, the zone is not what visitors see. "Check the name servers" asks DNS from this server whether the domain uses them yet and whether each leads to this server; the answer can be up to two days old, because the DNS servers in `/etc/resolv.conf` keep answers. Each name server's own name must resolve to this server (with both on one server, both names have A records for its address).
 
 Once a zone is hosted, a customer who may open the website sees it on the same tab and adds, edits and removes its records, such as MX and TXT, at most 30 changes in 10 minutes for each website. The host keeps the records that make the website and the server work, and the broker refuses a customer's change to them: the addresses of the domain, its www and its other domains, everything at or below a name server (the zone's own and the panel's two) or the panel's own name inside the domain, and any record one of those names leads to, such as the target of its CNAME or a wildcard that answers for it. A domain added to the website after its zone was made has no address there yet; the customer can add an A record for it with this server's public address, and no other. Only an admin hosts a zone, repairs its name servers or turns it off. No backup holds a zone yet: turning DNS hosting off, or losing `/var/lib/pdns`, loses its records.
+
+**DNSSEC.** A domain with DNSSEC has a DS record at its registrar that names one key, and many internet providers then accept only answers signed with that key. When the domain's present DNS host uses DNSSEC, remove the DS record at the registrar before you change the name servers, and wait as long as others can keep it: with the DS record still there, the domain stops working for those providers' visitors. "Check the name servers" also asks for the DS record and says whether there is none, whether it fits the zone here, or what to do when it does not.
+
+An admin can sign a zone here with "Sign this zone (DNSSEC)". PowerDNS makes one key for the zone (algorithm 13, ECDSAP256SHA256) and signs every answer with it; records are added and changed as before. Nothing changes for visitors until the DS record that the tab then shows is at the registrar; the tab also has the DNSKEY for a registrar that asks for that instead. If the registrar has another DS record, of the DNS host before or of an earlier signing here, remove that one first.
+
+**Enter the DS record two days after the last of these two: the domain's name servers were changed to this server's, and the zone was signed.** Correcting the address of a name server counts as a change of the name servers. Other DNS servers can remember the old name servers for up to two days, and a record of the zone for up to one: until then some of them have answers without a signature by this key, and with the DS record there they refuse the domain. The tab shows when the panel signed the zone, for as long as that is one of its ten newest changes. The rule holds again after you stop signing and sign again, which makes another key with another DS record.
+
+Before you stop signing, turn DNS hosting off or move the domain to another server or DNS host, remove the DS record at the registrar and wait two days. The panel looks for the DS record itself before it stops signing or removes a signed zone, and refuses while the registrar has one or when it cannot tell, unless the admin types the domain to accept that it may stop working. That look does not settle it: a DS record entered within the last day may not be seen yet, because the DNS servers in `/etc/resolv.conf` keep the answer that there is none. The panel cannot tell when those servers do not pass on DS records.
+
+The key is only in `/var/lib/pdns` on this server. The panel does not show it, and no backup of Sifruno holds it. If this server is lost while the registrar has the DS record, remove that record first: until it is gone, the domain does not work for providers that check DNSSEC, at any DNS host.
 
 The panel takes the name servers from its `--dns-ns1` and `--dns-ns2` options and the address from `--dns-ip`. The installer sets `--dns-ip` from `--public-ip`, and the name servers from its own `--dns-ns1` and `--dns-ns2`, which go with `--dns`: give both, such as `--dns --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com`, as two different lowercase host names. Without both, or while `--dns-ip` is not a public IPv4 address, the panel hosts no new zone, and the tab says which option to set. A zone already made keeps the name servers it was made with. When they are not the panel's any more, its tab says so and offers "Use this panel's name servers", which rewrites only those records. It keeps an address a name server inside the zone already has; the tab says so when that is not this server's. A website cannot be deleted while its zone is hosted: turn DNS hosting off on the tab first.
 
 Without `--dns` nothing about DNS is installed, and an update from the panel adds nothing either: it uses the options this server was installed with.
+
+### Email hosting
+
+With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.3.2 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name. Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
+
+**Before you start:**
+
+- Give the mail host an A record with this server's public IPv4 address.
+- Ask your provider to set the address's reverse name (PTR) to the mail host. Many mail servers refuse mail from an address whose reverse name does not match.
+- Ask your provider whether outgoing port 25 is open. Many block it until you ask; mail to other servers waits in the queue until then.
+
+The installer warns when the first two are not in place, and goes on. It refuses, before it changes anything, when another program holds one of the mail ports (it never stops or removes a mail server that is there), when the server has less than 1700 MiB of memory or less than 512 MiB of it free, and when it finds a Stalwart that Sifruno did not set up.
+
+| What | Where |
+| --- | --- |
+| Ports for everyone | 25 (mail from other servers), 465 and 587 (mail apps sending), 993 (mail apps reading, IMAP). IPv4 only. No POP3, no webmail, no web administration |
+| Management port | `127.0.0.1:18054`. It answers only a caller with the client certificate, and takes orders only with the API key besides |
+| Program | `/usr/local/lib/sifruno/stalwart`, downloaded from Stalwart's GitHub release and checked against a pinned SHA-256 |
+| User | `stalwart`, a system user in no other group. The service may open ports below 1024 and has no other privilege |
+| Mail, accounts and settings | `/var/lib/stalwart` (the user's, 0700) |
+| Settings files | `/etc/stalwart` (root's; the `stalwart` user reads them) |
+| The mail host's certificate and key | `/etc/stalwart/tls/mail.pem`, self-signed at first. The panel replaces it with one from Let's Encrypt when `--acme-email` is given and the mail host's name leads here. The installer keeps the file as long as it covers the mail host |
+| The broker's client certificate and API key | `/etc/sifruno/mail` (root's, 0700). The key can manage domains, mailboxes, forwarders and DKIM signatures and reload certificates; it cannot change the server's settings |
+| Memory | Around 180 MB when idle. The service is held to 40% of the server's memory and ended at 50% |
+
+**What leaves the server.** For each incoming message the spam filter asks public block lists on the internet about the sender's address and the links in it. The filter's rules come with the release's pinned download and change with a Sifruno update, not by themselves; four lists that Stalwart would fetch from other sites are off. Reports about DMARC, TLS, SPF and DKIM are not sent.
+
+**Limits.** The installer sets these in Stalwart. If you change one there, it stays until the installer sets the mail server up again: after an update that changes its settings, or when the server's address or `--mail-host` is another. To have them set back now, run `truncate -s 0 /etc/sifruno/mail/setup` as root and then the installer with the options you installed with.
+
+- Each website sends at most 300 messages an hour, counted by its domain. Mail to mailboxes on this server counts too, so a website that has just sent a newsletter waits with its contact form's mail as well. The messages above 300 wait and go out later.
+- Mail from outside that forwarders pass on is counted apart, for all websites of the server together: one receiving domain, such as gmail.com, gets at most 1,000 of these messages an hour. A message counts once per receiving domain, however many addresses there get a copy. The rest waits; what still waits after three days is dropped, and nobody is told.
+- So that one address cannot use all of that up, each mail server elsewhere may send 200 messages an hour to one address here, mailbox or forwarder. A mailbox's addresses with a plus sign (`info+word@`) count as the mailbox itself; those of all forwarders of a domain (`team+word@`) have 200 together. The server elsewhere is asked to try the ones above that again later, which mail servers do by themselves. One server that uses five forwarders, or many servers at once, can still fill the 1,000.
+- One server elsewhere opens at most 5 connections a second, sends at most 1,000 messages over each, and names at most 100 recipients in a message. Mail servers bring the rest in a new connection or message.
+- A server elsewhere that names more than 200 addresses in an hour that do not exist here is shut out for an hour, and so is an address with 100 wrong passwords in a day. One that scans the ports is shut out for a day. None is shut out for good.
+- The mail that waits to be delivered is at most 100,000 messages or 10 GiB. One website may have 20,000 of them or 2 GiB, and what waits for one address may be 1 GiB. Above that, new mail is refused for now: a mail server tries again later, a website or mail program gets an error. 500 messages leave the server at a time.
+- Mail for a full mailbox is taken in and waits for up to three days: it is delivered once there is room. After that its sender gets a notice, except for mail that came through a forwarder: that is dropped, and nobody is told.
+
+The websites here send their mail from the server's own address, so the limits and the shutting out that go by the sender's address leave that one out: otherwise one website could stop the mail of all others. When the server gets another address, run the installer again.
+
+**Forwarders and catch-all.** On a website's Email page a forwarder passes mail on to one to ten addresses, with at most 50 forwarders per website, and one mailbox can take in mail for addresses that do not exist. A forwarder cannot lead to another forwarder: name the addresses that one goes to. When a mailbox on this server that a forwarder of another website names is deleted, or email is turned on for a domain whose addresses forwarders already name, mail to those addresses is taken in and lost. The dialog that deletes such a mailbox says so first; which websites it is about, only the admin is told. The Email page then marks the forwarder, and the domain's own page, also before its email is on, lists the addresses that need a mailbox. A suspended website's forwarders and catch-all go on; an admin can delete a forwarder or turn the catch-all off there without resuming the website. Forwarded mail keeps its original sender, so SPF fails for it at the other provider, and DMARC passes only when the sender signed the message with DKIM. Strict providers such as Gmail may put it in spam or refuse it, and then nobody is told: name a mailbox here as well to keep a copy. Spam is passed on too. A mail server set up by a release without forwarders gets them when the installer runs again with its options, which an update from the panel does.
+
+**Mailboxes from a cPanel server.** On the Email page of a website that was moved here, an admin can bring its mailboxes over SSH, with the passwords people use now, and then copy their old mail. Once that is here, the page leads through the switch. Keep the account on the old server until it is finished.
+
+1. A day before, set the time to live (TTL) of the domain's MX record to 5 minutes, where the domain's DNS is hosted.
+2. Make here what people still write to on the old server and what was not brought: other mailboxes, forwarders and the default address. Once new mail arrives here, this server refuses mail to addresses it does not have, unless one mailbox takes it in.
+3. Point the MX record to this server. When the zone is hosted here, "Write these records" does it; otherwise the page shows the record to copy. The page looks up where new mail arrives now, with this server's own resolver, and has a button to look again. A name counts only when its A and its AAAA records all lead here.
+4. In cPanel on the old server, open Email Routing and set the domain to Remote Mail Exchanger. Otherwise the websites there go on delivering the domain's mail there. Sifruno cannot see whether this was done.
+5. Press Copy new mail, and once more a day after the change: other mail servers may go on delivering to the old server for up to a day. The page says how many new messages came.
+6. Press Finish after that day. The keys for copying are removed and no more old mail can be copied into these mailboxes; the mailboxes, their mail and their passwords stay. The dialog says before that what is known to stay behind, and can close the connection to the old server.
+
+Good to know:
+
+- The copy adds what is not here yet and changes nothing on the old server. It goes on with the page closed and after a restart. One mailbox is copied at a time on the whole server.
+- A message over 50 MiB is not copied, nor one that the mail server refuses, for example for a header that is far too long. The page lists each one with its folder, date and size.
+- Mail that is in Trash or Junk is copied too, and this server deletes it after 30 days there, counted from its arrival here.
+- A mailbox whose mail the old server keeps as mdbox has to be converted to maildir there first, and one with more than 500,000 messages is not copied.
+- What someone deletes, moves or reads on the old server after the first copy stays as it is here. What someone deleted here does not come back.
+- Mailboxes that were not brought can still be brought after others are finished.
+- Mail can be added to a mailbox for 30 days after it was brought here, or until its move is finished. The page says so when less than a week is left. The key for that is in `/var/lib/sifruno-broker/mailmove`, readable by root alone; it can add mail, and neither read, delete nor send any.
+- The copy waits when the disk is nearly full. Each round needs room for its messages twice, for as long as it takes.
+
+**Copies.** Every night at 03:00, server time, Stalwart copies its data to `/var/lib/stalwart-backups` while it runs. The newest copy and the one before it stay. No copy is made when the disk has less room than the mail needs plus 1 GiB; `systemctl status sifruno-mail-backups` says so. They are on the same server: keep one somewhere else as well. Website backups do not hold mail.
+
+To put the newest copy back, as root (the mail that is there now is moved aside, not deleted; mail that came after the copy is only there):
+
+```bash
+systemctl stop stalwart
+mv /var/lib/stalwart /var/lib/stalwart.aside
+install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart
+runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups
+systemctl start stalwart
+truncate -s 0 /etc/sifruno/mail/setup
+```
+
+`--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
+
+**Changing the mail host.** Run the installer again with the new name. It makes a new self-signed certificate if the present one does not cover the name, and the hosted domains and their mail stay. Each domain's MX record must then name the new host.
+
+**An update with a newer Stalwart** stops the mail server, keeps its program (`/usr/local/lib/sifruno/stalwart.previous`) and a copy of the mail (`/var/lib/stalwart.before-upgrade`), and starts the newer one. If that one does not work, the installer puts both back, keeps what the newer one left in `/var/lib/stalwart.failed-DATE`, and stops with the reason. The copy stays until the next such update; remove it earlier if you need the room. Mail sent to you while the server is stopped is tried again by the sender.
 
 ### Update Sifruno
 
@@ -221,7 +313,7 @@ An update installs a newer release over this one, the way an install does: get.s
 2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
 3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the access key, the restart ends that session: sign in again when the page asks.
 
-The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1` and `--dns-ns2`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
+The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1`, `--dns-ns2`, `--email` and `--mail-host`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
 
 `--public-ip` must be this server's public IPv4 address: Sifruno serves websites over IPv4 only, so `install.sh` refuses an IPv6 address or an empty one. On a server installed earlier with an IPv6 `--public-ip`, an update from the panel stops for that reason before it changes anything. Update once from the command line, as below, with `--public-ip` and the server's public IPv4 address; that run records it.
 
@@ -261,7 +353,7 @@ The command saves the current release first, stops both services for the copy an
 
 If an interrupted update left the UI folder missing, rollback still saves the surviving files in a private `partial-` folder. This copy is for manual recovery only. It is not listed or rotated with complete releases. Remove it manually once the restored release works and you no longer need the files.
 
-**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, open its link and finish the setup before going back to a release without that command: while a reset is pending, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
+**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, open its link and finish the setup before going back to a release without that command: while a reset is pending, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
 
@@ -278,7 +370,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys and cron jobs | By hand. `accounts.json` in the copy lists them |
 
-**Not brought back:** DNS zones and the PowerDNS key, mail, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
+**Not brought back:** DNS zones with their DNSSEC keys, the PowerDNS key, mail, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
 
 **The old broker state cannot be put into service on a new server.** Each hosting account's record names the exact folders of its home on the old disk, and the broker refuses an account whose folders are not those. The copy holds that state (`broker/`) so that you can look something up. Do not copy it into `/var/lib/sifruno-broker`.
 
@@ -322,7 +414,7 @@ Run the commands as root, on the new server:
 
 7. On **Customers**, use **Change websites** in each customer's menu to give them their websites again. The list to choose from has this server's websites only. The lost server's, which the page counts as deleted, leave the login when you save.
 
-8. Point DNS at the new server. When the websites answer, choose **Copy now** on **Server > Backups**, then remove what is left:
+8. Point DNS at the new server. For a domain whose zone was signed on the lost server, first remove its DS record at the registrar; a zone that you sign on the new server gets a new one, which goes there two days after the name servers were changed and the zone was signed (see [DNS hosting](#dns-hosting)). When the websites answer, choose **Copy now** on **Server > Backups**, then remove what is left:
 
    ```bash
    rm -rI -- /root/old-server /root/new-server-state
@@ -332,7 +424,7 @@ Run the commands as root, on the new server:
 
 1. Back up the server and verify that you can sign in over SSH without the panel. Wait for updates, backups and restores to finish.
 2. As root, follow **step 1 only** of [Roll back](#roll-back) to disable and remove the two units. Check that neither service is active with `systemctl is-active sifruno.service sifruno-broker.service`.
-3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements.
+3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. With `--email` the mail server runs on as well.
 
 ### Roll back
 
@@ -379,6 +471,19 @@ The installer prints these steps with the real backup names at the end of every 
    firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
    firewall-cmd --reload
    ```
+
+7. With `--email`: stop the mail server and remove its units, programs and settings. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`:
+
+   ```bash
+   systemctl disable --now stalwart.service sifruno-mail-backups.timer
+   rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+   systemctl daemon-reload
+   rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups
+   rm -rf /etc/stalwart
+   rm -f /etc/sifruno/mail/api.key
+   ```
+
+   Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
 
 Packages, the `sifpanel` user, websites and databases stay. Remove them by hand if you want them gone.
 

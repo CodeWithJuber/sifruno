@@ -186,6 +186,139 @@
   `--fetch-server-copy` bring a copy back, and docs/installation.md has the
   steps ("Rebuild on a new server"). (Needs human review: root broker,
   credentials.)
+- A website's DNS zone can take records from a zone file (#159): one that
+  cPanel, Cloudflare or BIND wrote, pasted or chosen from the computer, by
+  the admin or the website's customer. The page shows which records are
+  new, which are there already, what each one replaces and what is left out
+  with the reason, and writes only what is ticked, MX last. The website's
+  own address, the name servers and the names the host keeps are never
+  taken from the file. Mail goes on to the old server: an MX record that
+  names the domain itself gets a name with the old address, and one whose
+  server would have no address is refused. When anything changed since the
+  person looked, nothing is written. New routes: POST
+  `/api/v1/websites/sites/{account_id}/dns/import/preview` and
+  `.../dns/import`, GET `.../dns/import/old`. API tokens are refused.
+- A move from cPanel keeps the old server's DNS zone file with the
+  website, read over SSH, with the WHM login or from the backup file, and
+  the website's Domains and SSL page offers its records under "Records from
+  the old server" (#159). The move itself changes no DNS record. A zone
+  that the old server does not give is a note of the move and never stops
+  it; a backup file that holds none says so.
+- DNSSEC for a website's DNS zone hosted here (#159), for an admin: "Sign
+  this zone" makes a key and signs every answer, and the page shows the DS
+  record and the DNSKEY for the domain's registrar. It says when to enter
+  them: two days after the last of the name servers' change and the signing,
+  since resolvers that still have the answers from before would refuse the
+  domain. "Stop signing", and "Turn off DNS hosting" for a signed zone, look
+  the DS record up first and are refused while the registrar has one, or
+  when the panel cannot tell, unless the admin types the domain. The key is
+  on this server only and in no backup. New routes: POST
+  `/api/v1/websites/sites/{account_id}/dns/sign` and `.../dns/unsign`; the
+  zone's answer has `signed` and `keys`. API tokens are refused. After going
+  back to an older release, the DNS part of a website that was signed does
+  not open, while its zone still answers.
+- "Check the name servers" looks up the domain's DS record too, for signed
+  and unsigned zones, and warns when it would stop the domain working, such
+  as one left from the DNS host before.
+- `install.sh --email --mail-host NAME` sets up the Stalwart 1.3.2 mail
+  server as a service of its own, as its own user (#158): ports 25, 465, 587
+  and 993 over IPv4, its management port on `127.0.0.1:18054` only for a
+  caller with the broker's client certificate and API key, a spam filter
+  whose rules come with the pinned download, at most 300 messages an hour
+  from one domain, and a copy of the mail every night, of which two stay. It
+  stops before changing anything when another program holds a mail port, when
+  there is a Stalwart that Sifruno did not set up, and with too little
+  memory. An update to a newer Stalwart keeps the older program and a copy
+  of the mail, and puts both back when the newer one does not work. Email is
+  opt-in: install-options records `email=yes` and `mail_host`, so an update
+  from the panel keeps it, and adds nothing to a server installed without
+  it. (Needs human review: root installer, credentials.)
+- Email hosting for a website's own domain, on a server installed with
+  `--email` (#158). An admin turns email on or off for a website and sets
+  how much room its mailboxes may take together; the admin or the website's
+  customer makes mailboxes, gives them a new password or another size, and
+  deletes them. The Email page shows the settings for a mail program and
+  the MX, SPF, DKIM and DMARC records, and says how the zone on this server
+  stands to them. "Write these records" shows what each one replaces and
+  then writes them there, the MX record last: an SPF record already there
+  keeps its other senders, a DMARC record there stays, and two SPF records,
+  one that already asks for ten DNS lookups, or a CNAME at the name are left
+  alone with the reason. New routes: GET
+  `/api/v1/websites/sites/{account_id}/email` and eight POSTs under it. An
+  API token may use none of them, and a mailbox's password is in no answer,
+  log line or activity entry. A mailbox password may not begin with `$` or
+  `{`, which the mail server would take for another password's stored hash.
+- The broker's email operations (#158), over Stalwart's management port on
+  `127.0.0.1:18054` with a client certificate and an API key of its own. It
+  changes only the account's own domain and journals each change before it
+  asks for it. Suspending an account stops its mailboxes signing in and
+  sending while mail keeps arriving, and resuming opens them again. When
+  the mail server is stopped at that moment, the website's change stands,
+  its answer says that the mailboxes do not follow yet (the new
+  `mailboxes_pending`, which the panel shows as a warning), and the broker
+  tries again every minute, also after a restart of its own, until they
+  do. (Needs human review: root broker, credentials.)
+- The panel gets the mail host's certificate from Let's Encrypt and renews
+  it, as it does for its own name, and the broker gives it to the mail
+  server, which reads it without a restart (#158). A certificate for another
+  name, or one that its key does not fit, is refused. (Needs human review:
+  root broker, credentials.)
+- Forwarders and a catch-all for a website's email (#158), for the admin and
+  the website's customer. A forwarder passes the mail of an address on to one
+  to ten mailboxes or outside addresses, never to another forwarder, with up
+  to 50 for each website. One mailbox can take in the mail for addresses that
+  do not exist; without that, such mail is refused. The Email page names the
+  addresses whose mail is lost because they do not exist here. Deleting a
+  mailbox takes it out of the website's own forwarders and catch-all, and the
+  page says beforehand when another website's forwarder leads to it: whose it
+  is only to the admin. While a website is suspended, an admin can still
+  delete a forwarder or turn the catch-all off. A change made from an
+  outdated page is refused. (Needs human review: root broker, permissions.)
+- What the mail server lets through is set for a server that many websites
+  share (#158). Off is Stalwart's limit of 25 messages an hour from one
+  sender's domain to one address, which held up a provider's, a contact
+  form's and bounce mail. The server's own address, from which all websites
+  send, cannot be shut out by one of them, and one website or address can use
+  only a part of the queue. One outside server may send 200 messages an hour
+  to one address, and forwarders pass on 1,000 an hour from outside to one
+  receiving domain; the rest waits. A signed-in mailbox cannot ask where a
+  forwarder leads (EXPN is off). `docs/installation.md` lists the limits.
+  (Needs human review: root installer.)
+- An admin can make a moved website's old mailboxes here with the passwords
+  people use now (#158). On the website's Email page, "Bring mailboxes from
+  the old server" connects to the cPanel server as root over SSH, lists the
+  mailboxes of the website's domain and makes the ticked ones. A mailbox
+  whose password cannot come along needs a new one. The broker keeps, for each
+  mailbox, a key that can only add mail, for 30 days, readable by root alone;
+  it goes when the website is deleted. The routes are
+  `GET /api/v1/websites/sites/{id}/email/move`, `POST .../move/look` and
+  `POST .../move/mailboxes`, for admins only. (Needs human review: root
+  broker, credentials, permissions.)
+- An admin can copy the old mail of these mailboxes from the cPanel server
+  (#158): "Copy the old mail" on the same card. Folders, dates and flags are
+  kept, and nothing changes on the old server. The copy goes on with the page
+  closed and after a restart, can be stopped, goes on where it stopped, and
+  lists each message that could not be copied and why. A copy that was cut
+  off can leave a message twice, and the page says how many at most. The
+  messages are read by a new program without privileges, `sifruno-mailcopy`,
+  which can reach only this server's mail server, with a key that can add
+  mail and not read it.
+  The routes are `POST /api/v1/websites/sites/{id}/email/move/copy`,
+  `POST .../move/stop` and `GET .../move/report/{name}`, for admins only.
+  (Needs human review: root broker, root installer, credentials,
+  permissions.)
+- The same card leads through moving the domain's new mail from the cPanel
+  server to this one (#158): it looks up where new mail arrives now, says
+  what to do about the MX record and Email Routing, and "Copy new mail"
+  brings what came since, with the number of new messages and up to when the
+  old mail is here. "Finish" then ends the move: each mailbox's key for
+  adding old mail is removed at the mail server and what was kept for the
+  copy is deleted. The mailboxes, their mail and passwords stay, and so does
+  the list of what was not copied. The dialog says before what stays on the
+  old server. The routes are
+  `GET /api/v1/websites/sites/{id}/email/move/arrival` and
+  `POST .../move/finish`, for admins only. (Needs human review: root broker,
+  credentials, permissions.)
 
 ### Changed
 
@@ -206,9 +339,24 @@
 - The Files menu opens the only website there is. The steps of a new or moved
   website say HTTPS, cron jobs and move key, and the Customers page says what
   it is for.
+- An account cannot be deleted while its email is hosted, or while the mail
+  server does not say whether it is (#158). Nothing is removed; turning
+  email off first lets the delete go ahead. New broker error codes:
+  `email_hosted` (409) and `email_unchecked` (503).
+- The mail server's own name is kept for this server as the panel's is
+  (#158): no website may take it as a domain, and in a zone hosted here its
+  address record cannot be changed away from this server.
+- The DNS help, a move's cutover step and a website's download say when this
+  server takes a domain's email, now that it can.
 
 ### Fixed
 
+- A website moves from a cPanel backup file whose account holds many
+  messages. Mail does not move, but each message counted as one of the
+  100,000 files a website may have, so a backup with that many was refused
+  whole. Mail, logs and the other parts that stay behind have a limit of
+  their own now, two million files. (Needs human review: migration, root
+  broker.)
 - A move copies the old server's certificate also when that server takes more
   than 45 seconds to answer. Until now the move then went on without it and
   said that the account service did not answer. (Needs human review: root

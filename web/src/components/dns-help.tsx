@@ -37,7 +37,7 @@ export function dnsTitle(domain: string): Words {
 
 // One value with its own Copy button and status line. A refused clipboard
 // says so where the button is, and how to copy it by hand.
-function CopyValue({ value, label, testId }: { value: string; label: string; testId: string }) {
+export function CopyValue({ value, label, testId }: { value: string; label: string; testId: string }) {
   const [state, setState] = useState<"" | "copied" | "failed">("");
   useEffect(() => {
     if (state !== "copied") return;

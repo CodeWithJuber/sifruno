@@ -358,7 +358,7 @@ test("the cPanel backup file's state is read strictly", () => {
   assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);
   // Email is hosted elsewhere; the DNS zone may be hosted here, so the line
   // says where its page is and that no backup holds it.
-  assert.ok(api.exportLeaves.includes("Email accounts and mail: Sifruno does not host them, so manage them where they are now."));
+  assert.ok(api.exportLeaves.includes("Email accounts and mail: this file holds none. Mailboxes stay where they are now, on this server or with their email provider."));
   assert.ok(api.exportLeaves.includes("The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL tab, under DNS zone; if not, they are with the domain's DNS provider."));
   assert.match(readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8"), />DNS zone<\/h3>/);
   // GLOSSARY: SSH key, not SFTP key.

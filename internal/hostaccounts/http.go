@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -422,6 +423,10 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case emailRoutePattern.MatchString(r.URL.Path):
+			serveEmail(ctx, w, r, s)
+		case mailMovePattern.MatchString(r.URL.Path):
+			serveMailMove(ctx, w, r, s)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns"):
 			// The account's zone (dns.go): PowerDNS's answer, typed.
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns")
@@ -478,6 +483,38 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			zone, err := s.setDNSNameservers(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			encodeDNS(w, zone)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/sign"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/sign")
+			var in struct {
+				Input SignDNSInput `json:"input"`
+				Actor string       `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "expected_serial"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			zone, err := s.signDNS(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			encodeDNS(w, zone)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns/unsign"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns/unsign")
+			var in struct {
+				Input UnsignDNSInput `json:"input"`
+				Actor string         `json:"actor"`
+			}
+			if !idPattern.MatchString(id) || decodeBody(w, r, &in, []string{"expected_revision", "expected_serial"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			zone, err := s.unsignDNS(ctx, id, in.Input, in.Actor)
 			if err != nil {
 				writeError(w, err)
 				return
@@ -750,6 +787,33 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "GET" && r.URL.Path == "/v1/mail/certificate":
+			// The mail host's certificate (mail_certificate.go), without its key.
+			if r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			certificate, err := s.mailCertificate(ctx)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(certificate)
+		case r.Method == "POST" && r.URL.Path == "/v1/mail/certificate":
+			var in struct {
+				Input MailCertificateInput `json:"input"`
+				Actor string               `json:"actor"`
+			}
+			if decodeBodyWithin(w, r, &in, []string{"cert_pem", "key_pem"}, maxCertificateRequestBytes) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			result, err := s.setMailCertificate(ctx, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 		case r.Method == "GET" && r.URL.Path == "/v1/update":
 			if r.ContentLength != 0 {
 				writeError(w, ErrInvalid)
@@ -1004,9 +1068,120 @@ func answerBackup(w http.ResponseWriter, result any, err error) {
 	}
 	json.NewEncoder(w).Encode(result)
 }
+
+// emailRoutePattern matches the account's email routes (email.go).
+var emailRoutePattern = regexp.MustCompile(`^/v1/accounts/([^/]+)/email(|/enable|/allowance|/disable|/mailbox-create|/mailbox-password|/mailbox-quota|/mailbox-delete|/forwarder-set|/forwarder-delete|/catch-all)$`)
+
+func serveEmail(ctx context.Context, w http.ResponseWriter, r *http.Request, s *store) {
+	match := emailRoutePattern.FindStringSubmatch(r.URL.Path)
+	id, op := match[1], match[2]
+	var out EmailDomain
+	err := ErrInvalid
+	switch {
+	case !idPattern.MatchString(id):
+	case r.Method == "GET" && op == "" && r.ContentLength == 0:
+		out, err = s.email(ctx, id)
+	case r.Method != "POST":
+	case op == "/enable":
+		out, err = emailRequest(ctx, w, r, id, s.enableEmail, "expected_revision", "allowance_mb")
+	case op == "/allowance":
+		out, err = emailRequest(ctx, w, r, id, s.setEmailAllowance, "expected_revision", "allowance_mb")
+	case op == "/disable":
+		out, err = emailRequest(ctx, w, r, id, s.disableEmail, "expected_revision", "domain")
+	case op == "/mailbox-create":
+		out, err = emailRequest(ctx, w, r, id, s.createMailbox, "expected_revision", "name", "password", "quota_mb")
+	case op == "/mailbox-password":
+		out, err = emailRequest(ctx, w, r, id, s.setMailboxPassword, "expected_revision", "name", "password")
+	case op == "/mailbox-quota":
+		out, err = emailRequest(ctx, w, r, id, s.setMailboxQuota, "expected_revision", "name", "quota_mb")
+	case op == "/mailbox-delete":
+		out, err = emailRequest(ctx, w, r, id, s.deleteMailbox, "expected_revision", "expected_version", "name")
+	case op == "/forwarder-set":
+		out, err = emailRequest(ctx, w, r, id, s.setForwarder, "expected_revision", "expected_version", "name", "new", "to")
+	case op == "/forwarder-delete":
+		out, err = emailRequest(ctx, w, r, id, s.deleteForwarder, "expected_revision", "expected_version", "name")
+	case op == "/catch-all":
+		out, err = emailRequest(ctx, w, r, id, s.setCatchAll, "expected_revision", "expected_version", "name")
+	}
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	json.NewEncoder(w).Encode(out)
+}
+
+// emailRequest reads one email change's input, with only its keys, and
+// makes the change.
+func emailRequest[T any](ctx context.Context, w http.ResponseWriter, r *http.Request, id string, change func(context.Context, string, T, string) (EmailDomain, error), keys ...string) (EmailDomain, error) {
+	var in struct {
+		Input T      `json:"input"`
+		Actor string `json:"actor"`
+	}
+	if decodeBody(w, r, &in, keys) != nil {
+		return EmailDomain{}, ErrInvalid
+	}
+	return change(ctx, id, in.Input, in.Actor)
+}
+
 func writeError(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
+	case errors.Is(err, ErrMailMoveEnded):
+		code, status = "mail_move_ended", 409
+	case errors.Is(err, ErrMailMoveChanged):
+		code, status = "mail_move_changed", 409
+	case errors.Is(err, ErrMailCopyBusy):
+		code, status = "mail_copy_busy", 409
+	case errors.Is(err, ErrMailCopyNotReady):
+		code, status = "mail_copy_not_ready", 409
+	case errors.Is(err, ErrMailFinishKey):
+		code, status = "mail_finish_key", 503
+	case errors.Is(err, ErrMailFinishState):
+		code, status = "mail_finish_state", 503
+	case errors.Is(err, ErrMailMoveNotStarted):
+		code, status = "mail_move_not_started", 503
+	case errors.Is(err, ErrMailMoveUnsaved):
+		code, status = "mail_move_unsaved", 503
+	case errors.Is(err, ErrMailMoveStopped):
+		code, status = "mail_move_stopped", 503
+	case errors.Is(err, ErrEmailOff):
+		code, status = "email_off", 409
+	case errors.Is(err, ErrEmailNotHosted):
+		code, status = "email_not_hosted", 409
+	case errors.Is(err, ErrEmailDomainTaken):
+		code, status = "email_domain_taken", 409
+	case errors.Is(err, ErrMailboxTaken):
+		code, status = "mailbox_taken", 409
+	case errors.Is(err, ErrMailboxNotFound):
+		code, status = "mailbox_not_found", 404
+	case errors.Is(err, ErrForwarderTaken):
+		code, status = "forwarder_taken", 409
+	case errors.Is(err, ErrForwarderNotFound):
+		code, status = "forwarder_not_found", 404
+	case errors.Is(err, ErrForwarderLimit):
+		code, status = "forwarder_limit", 409
+	case errors.Is(err, ErrForwarderNamed):
+		code, status = "forwarder_named", 409
+	case errors.Is(err, ErrForwardTo):
+		code, status = "forward_to", 422
+	case errors.Is(err, ErrForwardToForwarder):
+		code, status = "forward_to_forwarder", 422
+	case errors.Is(err, ErrForwardRefused):
+		code, status = "forward_refused", 422
+	case errors.Is(err, ErrEmailStale):
+		code, status = "email_stale", 409
+	case errors.Is(err, ErrForwardersOff):
+		code, status = "forwarders_off", 409
+	case errors.Is(err, ErrMailboxLimit):
+		code, status = "mailbox_limit", 409
+	case errors.Is(err, ErrEmailAllowance):
+		code, status = "email_allowance", 409
+	case errors.Is(err, ErrMailboxPasswordWeak):
+		code, status = "mailbox_password_weak", 422
+	case errors.Is(err, ErrEmailHosted):
+		code, status = "email_hosted", 409
+	case errors.Is(err, ErrEmailUnchecked):
+		code, status = "email_unchecked", 503
 	case errors.Is(err, ErrDNSSetTooLarge):
 		code, status = "dns_set_too_large", 422
 	case errors.Is(err, ErrInvalid):
@@ -1046,10 +1221,25 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrDeleteStopped):
 		code, status = "delete_stopped", 503
 	}
+	var address string
+	if at := (*ForwardAddressError)(nil); errors.As(err, &at) {
+		address = at.Address
+	}
+	var named *NamedBy
+	if in := (*ForwarderNamedError)(nil); errors.As(err, &in) {
+		named = in.By
+	}
+	var mailbox string
+	if one := (*MailboxError)(nil); errors.As(err, &one) {
+		mailbox = one.Name
+	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
-		Error string `json:"error"`
-	}{code})
+		Error   string   `json:"error"`
+		Address string   `json:"address,omitempty"`
+		NamedBy *NamedBy `json:"named_by,omitempty"`
+		Mailbox string   `json:"mailbox,omitempty"`
+	}{code, address, named, mailbox})
 }
 func decodeBody(w http.ResponseWriter, r *http.Request, out any, inputKeys []string) error {
 	return decodeBodyWithin(w, r, out, inputKeys, MaxRequestBytes)
@@ -1132,6 +1322,18 @@ func strictObject(d *json.Decoder, allowed map[string]bool, requireAll bool, nes
 			}
 			for _, item := range raw {
 				if strictObject(json.NewDecoder(bytes.NewReader(item)), map[string]bool{"name": true, "value": true}, true, nil, false) != nil {
+					return ErrInvalid
+				}
+			}
+		} else if key == "mailboxes" && nested == nil {
+			// The mailboxes a move brings, inside the input: an array of
+			// objects, each with only its own keys, each once, in this case.
+			var raw []json.RawMessage
+			if d.Decode(&raw) != nil || raw == nil {
+				return ErrInvalid
+			}
+			for _, item := range raw {
+				if strictObject(json.NewDecoder(bytes.NewReader(item)), map[string]bool{"name": true, "size_mb": true, "password": true, "new_password": true}, false, nil, false) != nil {
 					return ErrInvalid
 				}
 			}

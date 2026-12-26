@@ -70,6 +70,12 @@ type migrateEngine interface {
 	// key; stdin, when set, is its input, stdout, when set, takes its
 	// output. Exit 255 is ssh's own failure.
 	Remote(ctx context.Context, m migrationRecord, command string, stdin io.Reader, stdout io.Writer, limit time.Duration) ([]byte, int, error)
+	// ListMail writes the list of an old mailbox's messages to list, a file
+	// in dir, and FetchMail brings the files that the list round names,
+	// bytes together, into dest (mailcopy_fetch.go). The error is one of
+	// those there or a MigrationError.
+	ListMail(ctx context.Context, m migrationRecord, o oldMailbox, list io.Writer, dir string, limit time.Duration) (whole bool, err error)
+	FetchMail(ctx context.Context, m migrationRecord, o oldMailbox, round, dest string, bytes uint64, limit time.Duration) error
 	// Preflight copies only the site's .htaccess files into a root-only
 	// staging folder and scans them; home is whether the home itself,
 	// above public_html, has one.
@@ -735,7 +741,29 @@ func (s *store) planMigration(ctx context.Context, id string, in MigrationPlanIn
 	if err = s.planTier(work, m, site.HomeDir, nil, &plan); err != nil {
 		return MigrationPlan{}, err
 	}
+	if m.Via != ViaWHM {
+		s.planZone(work, m, &plan)
+	}
 	return plan, nil
+}
+
+// planZone reads the domain's DNS zone from the old server for the panel to
+// keep (whmapi1 export_zone_files, which changes nothing there). It never
+// stops the plan: a server that is too old for it, or that hosts no DNS,
+// still gives its website, and the plan says that the zone is not kept.
+func (s *store) planZone(ctx context.Context, m migrationRecord, plan *MigrationPlan) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	command, err := cpsource.ZoneCommand(plan.Domain)
+	if err == nil {
+		var out []byte
+		if out, err = s.remote(ctx, m, command, nil, "cpanel_tool"); err == nil {
+			plan.DNSZone, err = cpsource.ParseZone(out, plan.Domain)
+		}
+	}
+	if err != nil {
+		plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "dns", Text: cpsource.ZoneNotKept(cpsource.ZoneFailure(err))})
+	}
 }
 
 // sourceClient reads the address the source sees this server come from,

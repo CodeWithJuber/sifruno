@@ -23,8 +23,8 @@
 //   public address; it refuses an IPv6 one;
 // - email: the reviewed advice is on the Email page (email-page.ts,
 //   sections email-dns and email-dns-admin). This card says only that the
-//   MX record can carry email here and that this server receives none, and
-//   links there for the steps;
+//   MX record can carry email here and that this server takes it only for a
+//   website whose email is on, and links there for the steps;
 // - "Check now": what DNS says, from this server, about the names the
 //   card lists (dns-check-api.ts and internal/api/dns_check.go). The words
 //   for each answer are below, under "Check now";
@@ -135,8 +135,8 @@ export function addressProblem(address: Address, admin: boolean, hostName?: stri
 // The email check: short, with the Email page for the steps.
 export function emailCheck(admin: boolean): DnsHelpView["email"] {
   return admin
-    ? { text: "Check the domain's email first. If its MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends the domain's new email to this server, which receives none.", link: "What to check first, on the Email page", hash: "email-dns-admin" }
-    : { text: "Check your email first. If your domain's MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends your new email to this server, which does not receive email.", link: "What to check first, on the Email page", hash: "email-dns" };
+    ? { text: "Check the domain's email first. If its MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends the domain's new email to this server, which takes it only if email is on for the website here.", link: "What to check first, on the Email page", hash: "email-dns-admin" }
+    : { text: "Check your email first. If your domain's MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends your new email to this server, which takes it only if email is on for your website here.", link: "What to check first, on the Email page", hash: "email-dns" };
 }
 
 export function dnsHelp({ domain, names, address, admin, hostName }: { domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string }): DnsHelpView {
@@ -628,7 +628,7 @@ export interface NameServersResult {
 }
 
 export const nameServersCheckLabel = "Check the name servers";
-export const nameServersCheckIntro = "See whether the domain uses them yet.";
+export const nameServersCheckIntro = "See whether the domain uses them yet, and whether a DS record (DNSSEC) is in the way.";
 // The answer comes from the DNS this server asks, which keeps answers.
 export const nameServersTiming = "This is what DNS tells this server. After a change at the registrar, it can keep telling the older answer for up to two days.";
 // Said when the answer has no name servers: the zone could not be read in
@@ -652,7 +652,18 @@ function astrayName(name: CheckedName, domain: string, ours: string, admin: bool
   return { name: name.name, what, next };
 }
 
-export function nameServersResult(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string): NameServersResult {
+// dsWrong: the same check found a DS record that has to go first, and the
+// page says so above (dsGoesFirst). It goes before any change of the name
+// servers, and it is why a DNS server that checks DNSSEC cannot give them:
+// this server's own settings are not the place to look then.
+export function nameServersResult(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string, dsWrong = false): NameServersResult {
+  const result = nameServersAlone(servers, domain, pointTo, admin, hostName);
+  if (!dsWrong || !result.next) return result;
+  if (servers.state === "not_checked") return { ...result, why: "The DS record above is the likely reason.", next: "Remove it first, then check again." };
+  return { ...result, next: `First remove the DS record${servers.state === "points_elsewhere" ? " and wait" : ""}, as said above. ${result.next}` };
+}
+
+function nameServersAlone(servers: CheckedNameServers, domain: string, pointTo: PointTo, admin: boolean, hostName?: string): NameServersResult {
   const astray = servers.addresses.filter((name) => name.state !== "points_here").map((name) => astrayName(name, domain, pointTo.address, admin, hostName));
   const base = { foundLead: "", found: [], why: "", next: "", astray };
   const gave = { foundLead: "DNS gave:", found: servers.found };

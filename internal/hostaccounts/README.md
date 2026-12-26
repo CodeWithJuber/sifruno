@@ -1381,9 +1381,9 @@ database would not.
   step and every process it starts, and then executes setpriv itself: the
   program's input and output are the broker's own pipes, and its exit
   status comes back directly (`start_transient_scope` in `src/run/run.c` at
-  systemd v252). A scope is started through PID 1's private socket; the
-  earlier `--wait --pipe` transient service needed the system bus, and from
-  the broker's service it failed with "Connection reset by peer".
+  systemd v252). An earlier `--wait --pipe` transient service failed from
+  the broker's service with "Connection reset by peer": SELinux lets
+  systemd take no pipe of a service (`mailCopyWire`).
   systemd-run's own `--uid`, which would skip `setgroups`, is not used.
   setpriv (util-linux 2.37) drops to the account's UID and GID with no
   supplementary group, sets no_new_privs, empties the inheritable and
@@ -2092,11 +2092,292 @@ operation, which admits `xfs_quota` and knows the web server's user.
   files written after it are read. Usage reads run one at a time; a counter
   is saved only while its account exists, and delete removes it.
 
+## Email
+
+With `--email` the broker is the only caller of Stalwart's management API
+(`email.go`, `email_store.go`, `email_linux.go`). Each operation works on the
+account's own domain, is journaled before it is made, and answers the
+account's email as it is afterwards. `GET /v1/accounts/{id}/email` reads it.
+
+| `POST /v1/accounts/{id}/email/` | Input besides `expected_revision` | On a suspended account |
+| --- | --- | --- |
+| `enable`, `allowance` | `allowance_mb` | refused |
+| `disable` | `domain`, the account's | allowed |
+| `mailbox-create` | `name`, `password`, `quota_mb` | refused |
+| `mailbox-password`, `mailbox-quota` | `name` and `password` or `quota_mb` | refused |
+| `mailbox-delete` | `expected_version`, `name` | allowed |
+| `forwarder-set` | `name`, `new`, `to`: 1 to 10 whole addresses; `expected_version` unless `new` | refused |
+| `forwarder-delete` | `expected_version`, `name` | allowed |
+| `catch-all` | `expected_version`, `name`: a mailbox, or empty for off | off is allowed |
+
+The account's revision does not move with its email, so a read answers a
+`version`: a digest of the mailboxes' names, the forwarders with their
+addresses, and the catch-all. A change made for what a page showed names it,
+and is refused (409 `email_stale`), with nothing changed, when another person
+was faster. Turning email off asks for the domain instead.
+
+A forwarder is a Stalwart `MailingList`; an account has at most 50. With
+`new` true a name that is taken is refused, `mailbox_taken` or
+`forwarder_taken` by what stands there; without it the forwarder must exist
+(`forwarder_not_found`). Lists Stalwart holds that this broker would not make
+are left alone and not shown, and go when email is turned off.
+
+What Stalwart 1.3.2 does with a forwarder, seen on a real server, and what
+the broker does about it:
+
+- It takes mail for a forwarder whose address leads to a mailbox that does not
+  exist, and drops it: the sender gets no error and no bounce, and the
+  catch-all does not get it either. So `forwarder-set` refuses an address of
+  any domain hosted here that does not exist (422 `forward_to`), and
+  `mailbox-delete` first takes the address out of the account's forwarders,
+  deletes one left with no address (its senders then get 550) and turns off a
+  catch-all that leads there. Each is a journal row of its own.
+- Another account's change can still leave a forwarder dead: its mailbox is
+  deleted, or email is turned on for a domain that a forwarder already names.
+  Every read says so. A forwarder's `lost` are its addresses on a domain hosted
+  here that do not exist there. `missing` are the account's own addresses that
+  some forwarder on this server names and that do not exist, also while its
+  email is off. Anyone with a website here can name some, so names no mailbox
+  can have are left out, one website's forwarders add at most 20 and all
+  together 100, the account's own first; `missing_more` counts the rest.
+- So a read also says which websites' forwarders lead to an address, before the
+  address goes: `named_by` of a mailbox (the other websites') and of a missing
+  address, and of the 409 `forwarder_named` below. It has their `domains`, at
+  most ten, and `more`. It is for the administrator; the panel tells a customer
+  only that there is a forwarder to the mailbox, not whose.
+- It follows a forwarder to a forwarder, sends one copy for each way through
+  them (50 of them turned one message into 451 copies), and refuses all mail
+  for a circle. So a forwarder never leads to one: `forwarder-set` refuses an
+  address that is a forwarder, one of the account's own as
+  `forward_to_forwarder` and another account's as `forward_to`, as if it did
+  not exist; and it refuses a new forwarder whose address any forwarder on this
+  server names (409 `forwarder_named`). A mailbox may have that name. One
+  message that names all 50 forwarders of an account still makes 500 copies;
+  a signed-in customer may send 300 messages an hour to many recipients each
+  anyway, so nothing bounds that further.
+- It knows which endings of domains exist, and refuses a list with an address
+  under another, such as `.con`, without saying which address. The broker then
+  asks about each one alone, for a list in a domain that does not exist, so
+  that none is made, and names it (422 `forward_refused`). These three 422
+  answers have the `address`.
+- It keeps the outside sender as the envelope sender, does not sign the copy
+  and asks the next server for no notice: when that server refuses the copy,
+  nobody is told.
+- It cannot be asked for the lists of one domain or those that name an address,
+  so a read goes over all lists on the server: 0.3 s for 6,000 of them, and
+  0.4 s for an account whose forwarders name 500 different domains.
+
+A loop through an outside address that sends the mail back is not seen here;
+the mail server's limits bound it. Lists made by hand in Stalwart count as
+forwarders above, but an alias made by hand does not count as an address.
+
+A server set up by a release without forwarders gives the broker's key no
+right to them. The read then has `forwarders_off`, `forwarder-set` and
+`forwarder-delete` answer 409 `forwarders_off`, and everything else works. The
+next run of `install.sh` adds the right and keeps the key.
+
+### Mailboxes from the old server
+
+A website that came from a cPanel server over SSH (Migration, below) can have
+its old mailboxes here with the passwords people already have
+(`mailmove.go`, `store_mailmove.go`), then their old mail (Old mail, below),
+and in the end the keys that this takes go (Finishing, below). The panel offers it to administrators only.
+
+| `/v1/accounts/{id}/mail-move` | Input | Answer |
+| --- | --- | --- |
+| `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends, until it is finished |
+| `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
+| `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
+| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, and `up_to` (types in `mailcopy.go`) |
+| `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
+| `POST /finish` | `expected_revision`, `names` (1 to 100) | ends the move of these mailboxes: their copy keys go; as `GET`, where each has `finish` (`begun`, `done`) |
+| `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
+
+`/look` and `/mailboxes` need an active account whose email is on, and an open migration
+over SSH whose host key was confirmed. They run three or four fixed commands
+on the old server and change nothing there: `whmapi1 domainuserdata` for the
+domain, which names the account that has it (the website's domain may be an
+added one there), `uapi Email list_pops_with_disk`, and as that account
+`head -c` of its `etc/<domain>/shadow` and, for a look, `find` for the two
+folders that show whether the mail is kept as Maildir or mdbox. An address
+that is taken here, or that this server gives to no mailbox, is listed with
+that `status`. Each has seven minutes, two of them for the old server, and goes
+on when the caller gives up.
+
+What is particular about it:
+
+- The password comes along as its hash, which is a credential. It is read
+  again for each request and is in this process's memory alone, between the
+  SSH connection and the request to Stalwart. No answer, error, journal row,
+  file or log has it (`TestNoPasswordHashLeavesTheMove` searches them).
+- Stalwart 1.3.2 takes a text it does not know as a hash as the password
+  itself: a mailbox that is locked on the old server (`!$6$...`) would open
+  with that text. So only whole hashes of the forms it was seen to check are
+  taken (`cpsource/mail.go`), and any other mailbox needs a new password. After
+  one is set, the broker signs in with the hash's text, over the management
+  port. Unless that is clearly refused, the mailbox gets a random password at
+  once, before the request is answered.
+- A mailbox begins with a random password that nobody is told. With it the
+  broker makes the copy key: an app password that ends after 30 days and may
+  only sign in over IMAP from 127.0.0.1, make folders, add messages, undo what
+  those taught the spam filter, and remove itself. Only the mailbox itself can
+  make one, so it cannot be made later. It is kept in
+  `<state>/mailmove/<account id>/<name>/key` (root, 0700 and 0600) for the copy
+  of the old mail, with the end Stalwart was given for it (`copy_until`). One
+  that cannot be kept there is removed at Stalwart again.
+- The record (bucket `hostbroker-mailmove-v1`) keeps Stalwart's id of each
+  mailbox the move made, and the move sets a password in no other: not in one
+  of the same name made since, and not in one a person has given a password.
+  `making` is a mailbox that was cut off. `emailFollower` gives it a random
+  password, at the broker's start or when Stalwart answers again, and it is
+  `needs_password` from then on. It may be brought again, or given a password
+  as any mailbox, with which the broker makes the copy key it may lack; when
+  Stalwart did not take the old one (`hash_refused`), it
+  is brought again with a new password only. One that was cut off before its id was known is left as it is.
+- Whether a person has set a password is read from the email journal: the
+  record keeps the number of the newest row it knows, and a later
+  `mailbox_password` row for an unfinished mailbox that Stalwart did not refuse
+  means that one may have been set. The move then never sets another, and the
+  mailbox is `needs_password` until a password is set and confirmed (`ready`).
+  This covers a broker that was stopped between the row and the password, and
+  an older broker, which writes the journal and does not know the record.
+- What stays open with an older broker started in between: while it runs,
+  nobody shuts a mailbox that was cut off. One in which it set a password, or
+  failed to, is not shut afterwards either, since a person's password would go
+  with it; if that change failed and Stalwart had taken the hash's text for the
+  password, the text still opens it. A person's own next password ends that.
+  And the journal keeps 50 rows: after more than that, an unfinished mailbox is
+  left alone, and has to be given a password or be deleted.
+- Everything that can be refused is, before the first mailbox is made. When
+  Stalwart stops in the middle, the answer is 503 `mail_move_stopped` with the
+  `mailbox`, and those before it are here; `mail_move_unsaved` is the same with
+  this server's disk as the cause. 503 `mail_move_not_started` came before the
+  first mailbox. An old server that does not end a command in time is a
+  migration's failure, with the step `no_answer`.
+- The email journal has the ordinary rows (`mailbox_created`,
+  `mailbox_password`, `mailbox_quota`), since an older broker refuses a row it
+  does not know.
+
+Deleting a mailbox, turning email off and deleting the account remove what is
+kept.
+
+### Old mail
+
+`POST /copy` copies the old mail of one such mailbox (`store_mailcopy.go`), in
+passes: rsync lists the old mailbox, a round of up to 5,000 messages or 1 GiB
+that are not here yet is chosen, fetched and added, and so on. The copy is
+`done` when its second or a later listing brings nothing more. The first is
+never the last: a message that somebody opens while rsync lists the folders
+moves, and can be missed. It is `paused` when its 20 minutes are over, or
+after five listings, and the next request goes on from there. One mailbox on this server is copied at a time.
+
+What a later copy brought is `added`: the messages that came since the copy was
+last `done`, over as many requests as that took. One that was only moved on the
+old server is not among them. `later` says that there was such a copy before; it
+is false for the first, whose `added` is all of the old mail. The counts cannot
+say it: everything that is on the old server now may be new, when the mailbox was
+empty before or a mail program took its mail away. `up_to` is the time before which all old mail is
+here or in the report. It is when the listing before the last one was asked
+for, since one listing can miss a message that moves just then and the next has
+it. A copy that is not `done` leaves it as it was.
+
+- **The old server is only read**, by `rsync` as the old account's user over
+  the migration's SSH connection. Links, devices and pipes are not
+  followed or fetched, nor another file system. The list may have 128 MiB and
+  500,000 messages, and rsync 512 MiB of memory here.
+- **The broker opens no message.** What the old server sends goes into a stage,
+  which the program `sifruno-mailcopy` (`internal/mailcopy`) reads, in a unit of
+  its own (`mailcopy_unit_linux.go`): a user that exists only for that run, no
+  capability, the stage read-only at `/run/sifruno-mail`, no address but
+  127.0.0.1, 512 MiB, 32 tasks, no core dump, and a time after which systemd
+  ends it. Its standard files are sockets: systemd may not take a pipe from the
+  broker under SELinux. It gets the copy key on its standard input and adds the
+  messages over IMAP. What it says is checked against what the broker knows
+  (`internal/mailcopy/broker.go`).
+- **Nothing twice, nothing lost.** Before a batch goes out, the broker writes
+  down which messages it has and what the folder held (`intent`), and once it
+  arrived adds them to the list of what is here (`copied`). A copy that was cut
+  off compares the folder with `intent` first. When other mail arrived in the
+  same moment and nobody can say what is here, the batch is sent again and
+  counted as `doubled`. `TestMailCopyCutOffAnywhere` cuts a copy off before
+  each write.
+- **It ends with its mailbox.** Suspending or deleting the account, deleting
+  the mailbox, turning email off and stopping the broker end the copy
+  before they answer, or after ten seconds. The mailbox is known by Stalwart's
+  id, before and after each round, so one that was made anew under the same
+  name gets nothing. A broker that was killed leaves a program without its
+  standard input, which ends; the next broker stops the unit, empties the stage
+  and shows the copy as `interrupted`.
+- **The spam filter does not learn from it.** Stalwart takes each message added
+  to Junk as a sample for the filter of all mailboxes. The broker notes which
+  samples the mailbox has before (`samples`) and removes the new ones after;
+  `emailFollower` does what is left when Stalwart did not answer.
+- Messages over 50 MiB, and those the mail server refuses, stay on the old
+  server and are in the report, with neither sender nor subject. Those the old
+  server lists and does not hand over are its `unfetched`.
+
+What is kept is beside the key: `copy`, `copied`, `intent` and `samples`, root's
+alone. An older broker leaves these files as they are. Each `problem` is
+explained in `mailcopy.go`; the log has more on `failed` and `unsaved`.
+
+### Finishing
+
+`POST /finish` ends the move of mailboxes, once the domain's new mail arrives
+here (`mailfinish.go`, `store_mailfinish.go`). It needs neither the old server nor
+an open migration. The mailboxes, their mail and their passwords stay as they
+are. What can be refused is refused before the first mailbox: one that no move
+brought, or that is not `ready` (409 `mail_copy_not_ready`), one that is being
+copied (409 `mail_copy_busy`; the others can be finished meanwhile), and a
+suspended website, whose keys cannot remove themselves. Then each in turn:
+
+1. The record says `begun`, and nothing is copied into the mailbox any more.
+2. A last batch that got no answer is looked for in the mailbox, as the next
+   copy would, so that the report counts it. If nobody can say, or another
+   mailbox is being copied, it stays among those that were found and are not
+   counted as copied.
+3. What the copy taught the spam filter is taken back, which needs the key.
+4. The key removes itself. Neither the broker's API key nor anyone else but the
+   mailbox may do it. The broker then signs in with it: only when Stalwart
+   answers 401 is it gone. An error, no answer, and the 403 of a mailbox that is
+   shut leave it open, with 503 `mail_finish_key` and the `mailbox`. So does
+   step 3 when Stalwart does not do it.
+5. Its file and what is kept for copying go. `copy` stays, which is the report.
+6. The record says `done`.
+
+A broker that is stopped anywhere in between leaves `begun`, and asking again
+does the steps once more. The key's file is there for as long as the key may
+open something. `TestMailFinishCutOffAnywhere` cuts before each write and each
+change at Stalwart, also with the change made and its answer lost.
+
+Other causes have their own answers. 503 `mail_move_unsaved`: this server's disk
+does not take a write. 503 `mail_finish_state`: the record or a file cannot be
+read; the log says which. For the file of a key, nobody here can then ask whether
+the key is gone. It ends 30 days after it was made, and Finish goes on once that
+file is right or was removed by hand. 409 `mail_copy_busy` with a `mailbox`: a
+copy began just before its `begun` and did not end when it was asked to. With a
+`mailbox` in the answer, that one is at `begun` and those before it are finished.
+Without one, nothing was begun.
+
+Between two mailboxes other changes of email on this server go first. The
+website, its revision and the record are then checked again. A mailbox that was
+deleted meanwhile is left out. 503 `mail_move_stopped` names the first one that
+was not begun because the check failed, for example when the website was
+suspended.
+
+A key also counts as gone when it was refused from the start: it ended, or its
+mailbox is gone. What is kept for a mailbox that was deleted, or made anew under
+its name, is removed, and nothing is asked of the new one. A finished mailbox
+cannot be copied into again, nor brought again until it is deleted.
+
+One key can stay behind: when the answer to its making was lost, nobody here has
+its secret, and it ends after its 30 days.
+
 ## Migration
 
 Migration v1 (the product plan's Phase 1) moves one website account
 from a cPanel server, over root SSH, into a Sifruno account of the same
-name. Mail and DNS stay on the old server. The panel's website job
+name. Mail and DNS stay on the old server; its mailboxes can be made here
+afterwards (Mailboxes from the old server, above). The panel's website job
 (`internal/wizard`, kind `migration`) drives it; the broker does every
 root step. The design, with the owner's choices recorded from Jev on
 2026-11-24:
@@ -2121,7 +2402,8 @@ root step. The design, with the owner's choices recorded from Jev on
 - Every source command is fixed: `internal/cpsource` builds it from fixed
   words and names that passed strict patterns, and cites cPanel's public
   API page for each (`whmapi1 listaccts`, `domainuserdata`,
-  `php_get_vhost_versions`; `uapi Mysql list_databases`, `list_users`);
+  `php_get_vhost_versions`, `export_zone_files`; `uapi Mysql
+  list_databases`, `list_users`);
   `crontab -l -u`; SQL to the source's MariaDB on standard input (`SHOW
   CREATE USER` for each user's `mysql_native_password` hash, the
   `mysql.db` grant table); the dump tool; `printf '%s\n'
@@ -2139,7 +2421,8 @@ root step. The design, with the owner's choices recorded from Jev on
   `domainuserdata`, `php_get_vhost_versions` for its virtual host, and
   UAPI `Mysql list_databases` and `list_users` through `uapi_cpanel`, and
   for the certificate step alone `fetch_vhost_ssl_components` for the
-  site's virtual host. Plan, `migrate-files`, `migrate-database` and
+  site's virtual host. (It also asks `export_zone_files` for the domain's
+  DNS zone and keeps the answer itself; the broker is not sent it.) Plan, `migrate-files`, `migrate-database` and
   `migrate-certificate` carry them as `cpanel` (at most 1
   MiB a request) and the broker reads them with the same `cpsource`
   parsers and checks as the same answers over SSH: they are the old
@@ -2166,6 +2449,17 @@ root step. The design, with the owner's choices recorded from Jev on
   public_html's own `.user.ini`, into a root-only staging folder, and
   `internal/htaccess` scans and converts them there. The answer carries the hashes: the panel hands them to its
   database service on standard input and records none.
+- The domain's DNS zone (issue #159). A plan over SSH ends with `whmapi1
+  export_zone_files` for the domain, and a backup file's takes
+  `dnszones/<domain>.db`; the answer's `dns_zone` is that zone file as text,
+  at most 256 KiB. The broker does not parse it, keeps no copy and writes
+  no record from it: the panel keeps it with the move and offers its
+  records later, through `SetDNSRecords` like any other import. A zone that
+  cannot be had (an old server from before cPanel's function or without
+  its DNS role, a zone that is too large or empty) never stops the plan:
+  `dns_zone` is empty and a `dns` item in `not_carried` says why. A backup
+  file that never held one says so in an `info` item, which keeps no
+  cutover gate closed.
 - Tier (Jev: refuse what is not Native, 0.96; then D-0003, 0.93: build a
   fail-closed converter first). Only OpenLiteSpeed serves hosted accounts
   today. Native means rewrite rules, access rules the converter
@@ -2389,8 +2683,9 @@ line with its exact `size` (at most 32 GiB) and the reason, then the bytes
 `<state>/migrate/<id>/archive`, root 0600, in a folder of its own (root
 0700), after a room check, and reads it with `cpmove.Read`
 (docs/migration-design.md): one TAR stream, every size, count and path
-bounded, names outside the archive's one top folder refused, links out of
-the home, hard links and special files left out with a reason, setuid,
+bounded (100,000 files and folders, and two million more of mail, logs and
+the other parts that do not move, one per message in a mailbox), names
+outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason, setuid,
 setgid and sticky bits dropped. The record has `via: "archive"`, no host,
 port or keys, and what the file holds (account, domain, databases, the
 old home's path, what does not move); it lives 24 hours like any

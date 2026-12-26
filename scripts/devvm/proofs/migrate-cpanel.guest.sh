@@ -19,8 +19,8 @@
 # and two small scripts at /usr/local/cpanel/bin/whmapi1 and
 # /usr/local/cpanel/bin/uapi that print the JSON shapes cPanel's public API
 # documentation gives for listaccts, domainuserdata,
-# php_get_vhost_versions, Mysql list_databases and list_users, for exactly
-# the accounts this script makes. Six accounts:
+# php_get_vhost_versions, export_zone_files, Mysql list_databases and
+# list_users, for exactly the accounts this script makes. Six accounts:
 #   shop<id>   WordPress with the .htaccess blocks of WP Rocket, Wordfence,
 #              Solid Security and the hardening guide (<Files> rules for
 #              wp-config.php, xmlrpc.php, .user.ini ...), cPanel's PHP
@@ -488,6 +488,13 @@ for d in sorted(os.listdir(root)) if os.path.isdir(root) else []:
 print(json.dumps({'data': {'components': comps}, 'metadata': {'command': 'fetch_vhost_ssl_components', 'reason': 'OK', 'result': 1, 'version': 1}}))
 PY
   ;;
+export_zone_files)
+  zone="${3#zone=}"
+  if [ -f "/etc/standin-zones/$zone.db" ]; then
+    printf '{"data":{"payload":[{"text_b64":"%s","zone":"%s"}]},"metadata":{"command":"export_zone_files","reason":"OK","result":1,"version":1}}\n' "$(base64 -w0 "/etc/standin-zones/$zone.db")" "$zone"
+  else
+    printf '{"metadata":{"command":"export_zone_files","reason":"The stand-in has no zone %s","result":0,"version":1}}\n' "$zone"
+  fi ;;
 *) echo "stand-in whmapi1: $fn is not part of the proof" >&2; exit 1 ;;
 esac
 STUB
@@ -525,6 +532,33 @@ podman cp "$WORK/whmapi1" "$CTR:/usr/local/cpanel/bin/whmapi1"
 podman cp "$WORK/uapi" "$CTR:/usr/local/cpanel/bin/uapi"
 podman cp "$WORK/accounts" "$CTR:/etc/standin-accounts"
 in_ctr "chmod 0755 /usr/local/cpanel/bin/whmapi1 /usr/local/cpanel/bin/uapi"
+# Each old site's DNS zone, as cPanel writes one: whmapi1 answers it and a
+# backup file holds it. race has none, as on a server whose DNS role is off.
+OLD_DNS_IP=192.0.2.10
+install -d -m 0755 "$WORK/standin-zones"
+while read -r _ d _; do
+  [ "$d" = "$RACE_DOMAIN" ] && continue
+  cat > "$WORK/standin-zones/$d.db" <<ZONE
+; cPanel first:110.0.12 (update_time):1766570000 11.110.0.12: Cpanel::ZoneFile::VERSION:1.3 hostname:old.example.net latest:110.0.12
+; Zone file for $d
+\$TTL 14400
+$d.	86400	IN	SOA	ns1.example.net.	root.old.example.net.	( 2026120304 3600 1800 1209600 86400 )
+$d.	86400	IN	NS	ns1.example.net.
+$d.	14400	IN	A	$OLD_DNS_IP
+$d.	14400	IN	MX	0	$d.
+mail	14400	IN	CNAME	$d.
+www	14400	IN	CNAME	$d.
+$d.	14400	IN	TXT	"v=spf1 +a +mx ~all"
+blog	14400	IN	A	$OLD_DNS_IP
+ZONE
+done < "$WORK/accounts"
+podman cp "$WORK/standin-zones" "$CTR:/etc/standin-zones"
+# old_zone SITE: what the panel kept of the old zone with the website's
+# move, asked as its DNS records section does; $code and $WORK/answer.json.
+old_zone() { call GET "/api/v1/websites/sites/$1/dns/import/old"; }
+# same_zone DOMAIN: the last answer is that domain's zone, byte for byte.
+# shellcheck disable=SC2317 # called through check
+same_zone() { python3 -c "import json,sys; sys.exit(json.load(open(sys.argv[1]))['text'] != open(sys.argv[2]).read())" "$WORK/answer.json" "$WORK/standin-zones/$1.db"; }
 check "the stand-in whmapi1 prints listaccts JSON for the $COUNT_WORD accounts" bash -c "podman exec $CTR /usr/local/cpanel/bin/whmapi1 --output=json listaccts | python3 -c 'import json,sys; assert len(json.load(sys.stdin)[\"data\"][\"acct\"]) == $COUNT'"
 # The old site is reached by its domain, as DNS would reach it.
 for d in "$SHOP_DOMAIN" "$STAFF_DOMAIN" "$TRIG_DOMAIN" "$RACE_DOMAIN" "$HARD_DOMAIN" "$ODD_DOMAIN" $(awk '{print $2}' <<< "$EXTRA_ACCOUNTS"); do echo "$CIP $d www.$d # sifruno-migrate-proof-$RUNID" >> /etc/hosts; done
@@ -593,7 +627,7 @@ fi
 # over SSH, as cPanel's preload protection did on the owner's server, and a
 # small WHM API 1 stub on port 2087 (Python over HTTPS with a self-signed
 # certificate; not cPanel) answers listaccts, domainuserdata,
-# php_get_vhost_versions, uapi_cpanel and the key calls (importsshkey,
+# php_get_vhost_versions, export_zone_files, uapi_cpanel and the key calls (importsshkey,
 # authorizesshkey, deletesshkey, listsshkeys) as cPanel's public API
 # documentation gives them, for root's API token only.
 whm_standin() { # whm_standin SECTION: writes and starts the WHM API stub; STUB_FP
@@ -667,10 +701,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         LOG.write('%s\n' % function)
         if os.path.exists('/etc/standin-whm/broken'):
             return self.text(200, '2026/01/02 03:04:05 LD_Preload detected, refusing to run\n2026/01/02 03:04:05 libinjected.so.1 The subprocess reported error number 3 when it ended. at bin/apitool.pl line 369.\n')
-        if function in ('listaccts', 'domainuserdata', 'php_get_vhost_versions', 'fetch_vhost_ssl_components'):
+        if function in ('listaccts', 'domainuserdata', 'php_get_vhost_versions', 'fetch_vhost_ssl_components', 'export_zone_files'):
             args = ['/usr/local/cpanel/bin/whmapi1', '--output=json', function]
             if function == 'domainuserdata':
                 args.append('domain=' + q.get('domain', ''))
+            if function == 'export_zone_files':
+                args.append('zone=' + q.get('zone', ''))
             for k in ('api.filter.enable', 'api.filter.a.field', 'api.filter.a.arg0', 'api.filter.a.type'):
                 if function == 'fetch_vhost_ssl_components' and k in q:
                     args.append('%s=%s' % (k, q[k]))
@@ -867,6 +903,14 @@ print(json.dumps(b))" "$CIP" "$1" "$2" > "$WORK/whm.json"
   check "the database ${SHOP}_wp has the same rows (wp_posts $src_posts = $dst_posts)" test -n "$src_posts" -a "$src_posts" = "$dst_posts"
   check "the copy answers with the site's title on this server" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/ | grep -q '$TITLE'"
   echo "  verify: $(json "$WORK/job.json" "d['job']['migration']['verify']['verdict']")"
+  check "WHM was asked for the DNS zone too" in_ctr "grep -qx export_zone_files /var/log/whm-standin.log"
+  old_zone "$(json "$WORK/job.json" "d['job']['result']['account_id']")"
+  check "the panel keeps the old DNS zone with the website, as WHM gave it" same_zone "$SHOP_DOMAIN"
+  # The job ends before its last step, the key's removal, has run.
+  for _ in $(seq 1 60); do
+    case "$(json "$WORK/job.json" "d['job']['steps'][-1]['state']")" in pending | running) ;; *) break ;; esac
+    sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+  done
   key="$(json "$WORK/job.json" "d['job']['steps'][-1]['message']")"
   echo "  key step: $key"
   check "the key step says how the key went" bash -c "grep -q 'authorized_keys there no longer holds it' <<< \"\$1\" && grep -q 'WHM' <<< \"\$1\"" _ "$key"
@@ -908,7 +952,7 @@ printf 'pkgacct version: 10\narchive version: 4\n' > "$T/version"
 printf 'DNS=%s\nUSER=%s\nPLAN=default\n' "$d" "$u" > "$T/cp/$u"
 printf -- '---\naddon_domains: {}\nmain_domain: %s\nparked_domains: []\nsub_domains: []\n' "$d" > "$T/userdata/main"
 printf -- '---\ndocumentroot: /home/%s/public_html\ngroup: %s\nhomedir: /home/%s\nphpversion: ea-php%s\nserveralias: www.%s\nservername: %s\nuser: %s\n' "$u" "$u" "$u" "$php" "$d" "$d" "$u" > "$T/userdata/$d"
-printf '$ORIGIN %s.\n@ 14400 IN A 192.0.2.10\n' "$d" > "$T/dnszones/$d.db"
+cp "/etc/standin-zones/$d.db" "$T/dnszones/$d.db"
 crontab -l -u "$u" > "$T/cron/$u" 2>/dev/null || :
 for db in $(mysql -N -B -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE '${u}\\_%'"); do
   mysqldump --single-transaction "$db" > "$T/mysql/$db.sql"
@@ -973,8 +1017,9 @@ archive_proof() {
   check "the upload is read: account $SHOP, $SHOP_DOMAIN, the database ${SHOP}_wp" test "$code" = 200 -a "$(json "$WORK/answer.json" "d['source']['archive']['user']+' '+d['source']['archive']['domain']+' '+','.join(d['source']['archive']['databases'])")" = "$SHOP $SHOP_DOMAIN ${SHOP}_wp"
   # Since 11f4a13 the shop's root .htaccess holds cPanel's MultiPHP INI
   # block, whose session.save_path (in both its IfModule branches) is
-  # cPanel's own folder and does not move.
-  check "it says that mail, the DNS zone and cPanel's session.save_path do not move" test "$(json "$WORK/answer.json" "(sorted({i['part'] for i in d['source']['archive']['not_carried']}), sorted({i['text'] for i in d['source']['archive']['not_carried'] if i['part'] == 'php'}))")" = "(['dns', 'mail', 'php'], ['The PHP setting session.save_path is not one a website sets for itself here, so it was not carried.'])"
+  # cPanel's own folder. PHP here keeps sessions in its own folder, so that
+  # line needs no word (CarryPHP in internal/htaccess).
+  check "it says that mail does not move and what happens to the DNS zone, and nothing about cPanel's own session.save_path" test "$(json "$WORK/answer.json" "sorted(i['part'] for i in d['source']['archive']['not_carried'])")" = "['info', 'mail']"
   check "the file is root's 0600 in the migration's own 0700 folder" test "$(stat -c '%U %a' "$STATE/migrate/$SRC/archive" "$STATE/migrate/$SRC" 2>/dev/null | paste -sd ' ')" = "root 600 root 700"
   check "the file is the one uploaded (same sha256)" test "$(sha256sum < "$STATE/migrate/$SRC/archive" | cut -d' ' -f1)" = "$(sha256sum < "$WORK/cpmove-$SHOP.tar.gz" | cut -d' ' -f1)"
   check "no migration key was made for a backup file" test ! -e "$STATE/migrate/$SRC/ssh_key"
@@ -1011,6 +1056,8 @@ archive_proof() {
   done
   check "the copy answers 200 for the allow-listed akismet.css, as the old site" test "$(new "$SHOP_DOMAIN" /wp-content/plugins/akismet/_inc/akismet.css)" = 200
   check "the scheduled job arrived in the site user's crontab" grep -q "wp-cron.php" "/var/spool/cron/$SHOP"
+  old_zone "$account"
+  check "the panel keeps the backup's DNS zone with the website" same_zone "$SHOP_DOMAIN"
   check "the preview (this server, the site's Host header) serves the site's title" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/ | grep -q '$TITLE'"
   check "the preview serves the moved post" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' 'http://127.0.0.1/?s=Moved' | grep -q 'Moved with Sifruno'"
   echo "  verify: $(jm "['verify']['verdict']")"
@@ -1233,6 +1280,9 @@ cert_proof() {
   check "this server does not serve the expired certificate ($race_fp)" test "$race_fp" != "$(fingerprint_of "$CA/race.pem")"
   check "it serves the listener's self-signed certificate for $RACE_DOMAIN before DNS changes" test -n "$race_fp" -a "$race_fp" = "$(fingerprint_of /etc/sifruno/tls/listener.crt)"
   check "the copy answers over https, to a client that accepts that certificate" bash -c "curl -sk --resolve $RACE_DOMAIN:443:127.0.0.1 https://$RACE_DOMAIN/ | grep -q Race"
+  check "a note says that its DNS zone is not kept, with the old server's own answer, and what to do" bash -c "grep -qF 'The stand-in has no zone $RACE_DOMAIN' <<< \"\$1\" && grep -qF 'download the zone file' <<< \"\$1\"" _ "$(jm "['notes']")"
+  old_zone "$race_account"
+  check "and the website offers no records from the old server (404)" test "$code" = 404
   check "plain http is not sent to https" test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $RACE_DOMAIN" http://127.0.0.1/)" = 200
   check "the broker staged and installed nothing for it" test ! -e "/etc/sifruno/tls/u${race_account:0:31}/cert.pem" -a ! -e "/etc/sifruno/tls/u${race_account:0:31}/key.pem"
   echo "  the Domains tab's record: https $(site_https "$race_account")"
@@ -1619,6 +1669,10 @@ check "and from this server" test ! -e "$STATE/migrate/$SRC"
 check "the job says the key is gone, as the old server showed in the sign-in that removed it" bash -c "[ \"\$1\" = True ] && grep -q 'authorized_keys there no longer holds it' <<< \"\$2\"" _ "$(m "['key_removed']")" "$(json "$WORK/job.json" "d['job']['steps'][-1]['message']")"
 check "no password or hash was in any process's arguments during the move" bash -c "! grep -qF -e \"$(cat "$WORK/shop.pw")\" -e '$src_hash' $WORK/ps-samples.txt"
 check "the job record holds no password or hash" bash -c "! grep -qF -e \"$(cat "$WORK/shop.pw")\" -e '$src_hash' $DIR/state/wizard/jobs.json"
+old_zone "$account"
+check "the panel keeps the old DNS zone with the website, as whmapi1 gave it" same_zone "$SHOP_DOMAIN"
+check "the source step says so" bash -c "grep -qF \"The old DNS zone's records are kept too\" <<< \"\$1\"" _ "$(json "$WORK/job.json" "d['job']['steps'][0]['message']")"
+check "the kept zone is the panel's own 0600 file, apart from the job records" bash -c "[ \"\$(stat -c '%U %a' $DIR/state/wizard/zones/$JOB.zone)\" = 'sifpanel 600' ] && ! grep -qF 'Cpanel::ZoneFile' $DIR/state/wizard/jobs.json"
 check "the panel lists the moved site under Websites" bash -c "curl -s -b $JAR $API/api/v1/websites/sites | grep -q '\"domain\":\"$SHOP_DOMAIN\"'"
 
 echo
@@ -1809,7 +1863,7 @@ while read -r job; do
   echo "  job $job: key step $last"
 done < "$WORK/move-jobs.txt"
 moves="$(wc -l < "$WORK/key-steps.txt")"
-proved="$(grep -c "^done The old server removed the migration key: root's authorized_keys there no longer holds it\." "$WORK/key-steps.txt")"
+proved="$(grep -c "^done The old server removed the move key: root's authorized_keys there no longer holds it\." "$WORK/key-steps.txt")"
 echo "  key steps that report the key proved gone in the sign-in that removed it: $proved of $moves"
 check "every move's key step, after a success or a failure, reports the key proved gone ($proved of $moves)" test "$moves" -ge 7 -a "$proved" = "$moves"
 echo "  the stand-in's sshd accepted $(in_ctr "grep -c 'Accepted publickey for root' /var/log/sshd-proof.log") sign-ins from this server; its lines about penalties and dropped connections:"

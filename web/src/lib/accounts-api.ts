@@ -15,6 +15,9 @@ export interface Account {
   updated_at: string;
   // The account's website (the server's WebState); left out without one.
   web?: { php_version?: string; quota_mib?: number };
+  // In a state change's answer only: the mail server did not answer, so the
+  // account's mailboxes do not follow yet; the server tries again.
+  mailboxes_pending?: boolean;
 }
 
 export interface AccountsCapability {

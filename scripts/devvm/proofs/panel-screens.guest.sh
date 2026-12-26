@@ -5,6 +5,11 @@
 #                                              stand-in storage; prints its host key
 #   panel-screens.guest.sh dig NAME TYPE       ask this server's PowerDNS
 #   panel-screens.guest.sh page DOMAIN         the website's home page over http
+#   panel-screens.guest.sh mail-host           the mail server's name, "" without one
+#   panel-screens.guest.sh mail ADDRESS [TO]   as another server and as a mail program:
+#                                              deliver a message, to the forwarder TO
+#                                              when given, and read it in ADDRESS,
+#                                              with its password from stdin
 #   panel-screens.guest.sh rebuild DIR PORT    a new, empty panel takes the records
 #                                              from the server copy, as in
 #                                              docs/installation.md, "Rebuild on a
@@ -33,6 +38,8 @@ put_back() {
   rm -rf -- "$PANEL_STATE"
   mv -- "$KEPT" "$PANEL_STATE"
 }
+# The name install.sh --email set the mail server up for.
+mail_host() { awk '{print $2}' /etc/sifruno/mail/setup 2>/dev/null; }
 start_broker() {
   local ols_user
   ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
@@ -46,9 +53,11 @@ start_broker() {
 start_panel() { # start_panel DIR PORT
   # "cd && nohup &" would leave a shell that holds this script's output open,
   # and ssh waits for that.
+  local mail
+  mail="$(mail_host)"
   runuser -u sifpanel -- sh -c "cd $1 || exit 1; nohup ./sifruno --listen 127.0.0.1:$2 --sites-listen '' --state $PANEL_STATE --ui ./dist \
     --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf \
-    --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 >> panel.log 2>&1 &"
+    --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 ${mail:+--mail-host $mail} >> panel.log 2>&1 &"
   for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$2/" && return 0; sleep 2; done
   tail -5 "$1/panel.log"
   fail "the panel answers"
@@ -64,6 +73,7 @@ case "${1:-}" in
     port="$3"
     echo "# guest: $(cat /etc/almalinux-release), $(rpm -q openlitespeed pdns | paste -sd ' '), SELinux $(getenforce)"
     systemctl is-active --quiet pdns || fail "PowerDNS runs: run proof.sh dns first, it installs it"
+    [ -z "$(mail_host)" ] || systemctl is-active --quiet stalwart || fail "the mail server runs: proof.sh email sets it up"
     start_broker
     put_back
     if [ -d "$PANEL_STATE" ]; then mv -- "$PANEL_STATE" "$KEPT"; else install -d -m 0700 "$KEPT"; fi
@@ -88,6 +98,21 @@ case "${1:-}" in
     ;;
   dig) dig +short +time=5 @127.0.0.1 "$2" "$3" ;;
   page) curl -s --max-time 20 -H "Host: $2" http://127.0.0.1/ ;;
+  mail-host) mail_host ;;
+  mail)
+    secret="$(mktemp)"
+    trap 'rm -f -- "$secret"' EXIT
+    cat > "$secret"
+    client() { python3 "$BIN/email.client.py" --host "$(mail_host)" "$@"; }
+    subject="from outside${3:+ to $3}"
+    client deliver someone@outside.example.org "${3:-$2}" --subject "$subject" || exit 1
+    for _ in $(seq 20); do
+      found="$(client read "$2" "$secret")"
+      case "$found" in *"$subject"*) break ;; esac
+      sleep 3
+    done
+    printf '%s\n' "$found"
+    ;;
   rebuild)
     stop_panel
     systemctl stop sifruno-broker-proof
@@ -119,7 +144,7 @@ case "${1:-}" in
     rm -rf -- "$STORE_HOME"/screens-* "$OLD" "$ASIDE"
     ;;
   *)
-    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | finish" >&2
+    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | mail-host | mail ADDRESS [TO] | finish" >&2
     exit 2
     ;;
 esac

@@ -21,7 +21,7 @@ const pageText = (view) => email.emailSentences(email.emailPage(view, host)).joi
 test("a customer is told that its WordPress email may not arrive, and to send it through its email provider's SMTP server", () => {
   assert.deepEqual(note.wordpressEmailNote("customer"), {
     title: "WordPress password resets may not arrive",
-    text: "This panel does not set up a way for your website to send email, so it may not arrive. To send it reliably, send it through your email provider's SMTP server.",
+    text: "This panel does not set up a way for your website to send email, so it may not arrive. To send it reliably, send it through the SMTP server your mailbox is on.",
     link: { text: "How to send it, on the Email page", to: "/email", hash: "email-website" },
   });
 });
@@ -29,7 +29,7 @@ test("a customer is told that its WordPress email may not arrive, and to send it
 test("an admin is told the same, and what to tell customers", () => {
   assert.deepEqual(note.wordpressEmailNote("admin"), {
     title: "WordPress password resets may not arrive",
-    text: "Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through their email provider's SMTP server: their Email page says how.",
+    text: "Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through the SMTP server their mailbox is on: their Email page says how.",
     link: { text: "More on the Email page", to: "/email", hash: "email-server" },
   });
 });
@@ -41,7 +41,7 @@ test("New website's WordPress email field says what the address is for, and that
     assert.equal(hint.text, `WordPress sends password resets to this address. ${short.text}`, view);
     assert.deepEqual(hint.link, short.link, view);
   }
-  assert.equal(note.adminEmailHint("admin").text, "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through their email provider's SMTP server: their Email page says how.");
+  assert.equal(note.adminEmailHint("admin").text, "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive. Tell customers to send it through the SMTP server their mailbox is on: their Email page says how.");
 });
 
 test("the note repeats the Email page's own sentences, in the same view, and links to the section that holds them", () => {
@@ -69,9 +69,9 @@ test("each reader gets its own words: a customer is never sent to the admin's si
   const customer = JSON.stringify(note.wordpressEmailNote("customer"));
   const admin = JSON.stringify(note.wordpressEmailNote("admin"));
   assert.doesNotMatch(customer, /Sifruno|Tell customers|their Email page|Settings|installer|server's log/);
-  assert.match(customer, /your email provider's SMTP server/);
+  assert.match(customer, /the SMTP server your mailbox is on/);
   assert.doesNotMatch(admin, /your email provider|your website/);
-  assert.match(admin, /Tell customers to send it through their email provider's SMTP server/);
+  assert.match(admin, /Tell customers to send it through the SMTP server their mailbox is on/);
   // The page picks its view the same way: a restricted session reads the customer's.
   assert.equal(email.emailViewFor(true), "customer");
   assert.equal(email.emailViewFor(false), "admin");

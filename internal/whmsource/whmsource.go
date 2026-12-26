@@ -505,6 +505,26 @@ func (c *Client) Certificate(ctx context.Context, domain string) (json.RawMessag
 	return answer, err
 }
 
+// Zone fetches the domain's DNS zone as a zone file, for the panel to keep
+// with the move. A WHM that gives none (too old for the function, no DNS
+// role, a login without the right to it) answers *cpsource.ZoneError with
+// its own reason.
+// WHM API 1 export_zone_files: https://api.docs.cpanel.net/openapi/whm/operation/export_zone_files/
+func (c *Client) Zone(ctx context.Context, domain string) (string, error) {
+	if !cpsource.ValidDomain(domain) {
+		return "", hostaccounts.ErrInvalid
+	}
+	out, err := c.call(ctx, "export_zone_files", url.Values{"zone": {domain}})
+	var failed *hostaccounts.MigrationError
+	if errors.As(err, &failed) && (failed.Step == "whm_failed" || failed.Step == "whm_login") {
+		return "", &cpsource.ZoneError{Reason: failed.Output}
+	}
+	if err != nil {
+		return "", err
+	}
+	return cpsource.ParseZone(out, domain)
+}
+
 // onlyVhost keeps the domain's entry of php_get_vhost_versions' list, in
 // the same shape.
 func onlyVhost(out []byte, domain string) ([]byte, error) {

@@ -21,6 +21,7 @@ import (
 	"sifruno/internal/compat"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
+	"sifruno/internal/mailmove"
 	"sifruno/internal/operator"
 	"sifruno/internal/platform"
 	"sifruno/internal/serverinfo"
@@ -66,6 +67,10 @@ type Options struct {
 	// PanelHosts are the panel's own --panel-host names, which no website
 	// may take as a domain.
 	PanelHosts []string
+	// MailHost is the mail server's own name (--mail-host), or "". The MX
+	// record of every domain hosted here names it, so it is kept as a panel
+	// host is (ownHosts).
+	MailHost string
 	// PanelAddress is how people reach the panel, for Settings, Panel
 	// address (panel_address.go); its Let's Encrypt part is read at each
 	// request. Nil answers 503 on its route.
@@ -84,6 +89,9 @@ type Options struct {
 	// Migrations is the broker's migration surface for "Move a website
 	// here"; nil answers 503 on /api/v1/websites/migrations.
 	Migrations hostaccounts.MigrationService
+	// MailCopies copies the old mail of moved websites' mailboxes, one after
+	// the other (internal/mailmove). Nil answers 503 on its routes.
+	MailCopies *mailmove.Runner
 	// MigrationLogins holds, in memory, the WHM login of each move connected
 	// with it (D-0005); the wizard holds the same store.
 	MigrationLogins *whmsource.Sessions
@@ -149,6 +157,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsitePHPSettings(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteDNS(api, o)
+	registerWebsiteEmail(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
 	registerSiteBackups(api, o)
@@ -359,13 +368,13 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path)) {
+		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path)) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
@@ -447,6 +456,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				if allowedDNSMutation(r) {
 					prepare = prepareDNSJSON
 				}
+				if allowedEmailMutation(r) {
+					prepare = prepareEmailJSON
+				}
 				if allowedSFTPKeysMutation(r) {
 					prepare = prepareSFTPKeysJSON
 				}
@@ -467,7 +479,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			// site action waits for the broker, whose web change takes minutes
 			// on a busy host.
 			wait := 60 * time.Second
-			if mutation && (websiteAction(r.URL.Path) != "" || allowedPHPSettingsMutation(r) || r.URL.Path == phpInstallPath) {
+			if mutation && (websiteAction(r.URL.Path) != "" || allowedPHPSettingsMutation(r) || allowedEmailMutation(r) || allowedDNSImport(r) || r.URL.Path == phpInstallPath) {
 				wait = websiteActionWait
 			}
 			if mutation && allowedBackupMutation(r) {

@@ -12,11 +12,13 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -24,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"sifruno/internal/cpsource"
 	"sifruno/internal/sitemodel"
 )
 
@@ -246,13 +249,62 @@ func TestReadCPanelBackup(t *testing.T) {
 		texts = append(texts, item.Part+": "+item.Text)
 	}
 	joined := strings.Join(texts, "\n")
-	for _, want := range []string{"mail: ", "dns: ", "domain: The sub-domain or addon domain blog.example.com", "database: The database user shop is the cPanel account's own", "database: A grant of shop_wp from hosts other than localhost", "cron: A scheduled-job line was not copied: a variable line"} {
+	for _, want := range []string{"mail: ", "info: " + cpsource.ZoneKept, "domain: The sub-domain or addon domain blog.example.com", "database: The database user shop is the cPanel account's own", "database: A grant of shop_wp from hosts other than localhost", "cron: A scheduled-job line was not copied: a variable line"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("not carried lacks %q:\n%s", want, joined)
 		}
 	}
 	if strings.Contains(joined, testHash) || strings.Contains(joined, "not read") {
 		t.Fatal("the model quotes a hash or the shadow file")
+	}
+	if a.Zone != "$ORIGIN example.com.\n" || strings.Contains(joined, "$ORIGIN") {
+		t.Fatalf("zone = %q", a.Zone)
+	}
+}
+
+// The main domain's zone file is kept as text, wherever it stands in the
+// archive. One that cannot be kept never stops the read: the model says why.
+// A backup without one is an ordinary backup, so that is told, not noted.
+func TestReadKeepsTheMainDomainsZone(t *testing.T) {
+	const zone = "$TTL 14400\n@ IN SOA ns1.example.net. root.example.net. 1 2 3 4 5\nmail IN A 192.0.2.10\n"
+	account := []syntheticEntry{file("cpmove-shop/cp/shop", "DNS=example.com\n"), file("cpmove-shop/userdata/main", "main_domain: example.com\n")}
+	other := file("cpmove-shop/dnszones/example.net.db", "other\n")
+	db := func(text string) syntheticEntry { return file("cpmove-shop/dnszones/example.com.db", text) }
+	full := strings.Repeat("; "+strings.Repeat("x", 1021)+"\n", cpsource.MaxZone>>10)
+	many := []syntheticEntry{}
+	for i := range 20 {
+		many = append(many, file(fmt.Sprintf("cpmove-shop/dnszones/d%d.test.db", i), full))
+	}
+	for _, c := range []struct {
+		name    string
+		entries []syntheticEntry
+		want    string
+		note    string
+	}{
+		{"after the account's file", append(slices.Clone(account), other, db(zone)), zone, "info: " + cpsource.ZoneKept},
+		{"before the account's file", append([]syntheticEntry{other, db(zone)}, account...), zone, "info: " + cpsource.ZoneKept},
+		{"of the largest size", append([]syntheticEntry{db(full)}, account...), full, "info: " + cpsource.ZoneKept},
+		{"too large", append([]syntheticEntry{db(full + "x")}, account...), "", "dns: The old DNS zone's records are not kept with this move: it is larger than 256 KiB."},
+		{"behind the zones of many domains", append(append(many, db(zone)), account...), "", "dns: The old DNS zone's records are not kept with this move: it is larger than 256 KiB."},
+		{"with a byte that is not text", append([]syntheticEntry{db("a TXT \"\xff\"\n")}, account...), "a TXT \"\uFFFD\"\n", "info: " + cpsource.ZoneKept},
+		{"empty", append([]syntheticEntry{db(" \n")}, account...), "", "dns: The old DNS zone's records are not kept with this move: the zone file in the backup is empty."},
+		{"another domain's", append([]syntheticEntry{other}, account...), "", "info: " + cpsource.ZoneNone},
+		{"a link", append([]syntheticEntry{link("cpmove-shop/dnszones/example.com.db", "/etc/shadow")}, account...), "", "info: " + cpsource.ZoneNone},
+		{"an empty folder", append([]syntheticEntry{dir("cpmove-shop/dnszones/")}, account...), "", "info: " + cpsource.ZoneNone},
+		{"no folder", account, "", "info: " + cpsource.ZoneNone},
+	} {
+		a, err := Read(context.Background(), bytes.NewReader(tarOf(t, c.entries...)), DefaultLimits(), newMemSink(t))
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		note := ""
+		for _, item := range a.Site.NotCarried {
+			note += item.Part + ": " + item.Text
+		}
+		if a.Zone != c.want || !strings.HasPrefix(note, c.note) {
+			t.Errorf("%s: zone of %d bytes, note %q", c.name, len(a.Zone), note)
+		}
 	}
 }
 
@@ -613,6 +665,68 @@ func TestReadChargesEveryName(t *testing.T) {
 		t.Fatalf("a large home costs %d units of %d", h.cost, maxReadCost)
 	}
 	t.Logf("a large home: %d units of %d", h.cost, maxReadCost)
+}
+
+// An account's mail is one file per message, and Read makes nothing of it:
+// it does not count as the website's entries, which are read and made as
+// from a file without mail. What is left out has bounds of its own.
+func TestReadCountsMailApart(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	few := DefaultLimits()
+	few.MaxEntries = 40
+	message := func(i int) syntheticEntry {
+		return file(p+"mail/example.com/info/cur/"+strconv.Itoa(i)+".M1P1.old:2,S", "Subject: x\n\nx\n")
+	}
+	mailbox := func(n int) []byte {
+		var entries []syntheticEntry
+		for i := range n {
+			entries = append(entries, message(i))
+		}
+		return shopArchive(t, entries...)
+	}
+	want, wantSink, err := readShop(t, shopArchive(t, message(0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := newMemSink(t)
+	got, err := Read(context.Background(), bytes.NewReader(mailbox(700)), few, sink)
+	if err != nil {
+		t.Fatalf("700 messages beside a website of under 40 entries: %v", err)
+	}
+	// Each file made here has a certificate of its own.
+	for _, a := range []*Archive{got, want} {
+		a.CertificatePEM, a.KeyPEM, a.Site.Certificate = nil, nil, nil
+	}
+	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(sink.files, wantSink.files) || !reflect.DeepEqual(sink.links, wantSink.links) {
+		t.Fatal("the messages changed what was read")
+	}
+	if _, err := Read(context.Background(), bytes.NewReader(mailbox(skippedRatio*few.MaxEntries+1)), few, newMemSink(t)); !errors.Is(err, ErrLimit) {
+		t.Fatalf("messages past their own bound: %v", err)
+	}
+	// The website's own files count as before, whatever their folder's name.
+	for _, folder := range []string{"public_html/mail/", "mailer/", "public_html/logs/"} {
+		var entries []syntheticEntry
+		for i := range few.MaxEntries {
+			entries = append(entries, file(p+folder+strconv.Itoa(i), "x"))
+		}
+		if _, err := Read(context.Background(), bytes.NewReader(shopArchive(t, entries...)), few, newMemSink(t)); !errors.Is(err, ErrLimit) {
+			t.Errorf("%s: %v", folder, err)
+		}
+	}
+	// A name below mail that leads elsewhere is refused all the same.
+	if _, _, err := readShop(t, shopArchive(t, file(p+"mail/../public_html/x.php", "x"))); !errors.Is(err, ErrArchive) {
+		t.Fatalf("a name out of the mail folder: %v", err)
+	}
+	// Names of the most parts run into the bound on their work, long before
+	// two million of them are read.
+	read := 0
+	_, err = Read(context.Background(), streamOf(t, 40_000, func(i int) syntheticEntry {
+		read = i
+		return file(p+"mail/"+strings.Repeat("a/", 2000)+strconv.Itoa(i), "")
+	}), DefaultLimits(), newMemSink(t))
+	if !errors.Is(err, ErrLimit) {
+		t.Fatalf("deep names in the mail folder: %v after %d", err, read)
+	}
 }
 
 // A home built from another listing with Add follows its links as Read

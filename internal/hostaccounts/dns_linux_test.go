@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -211,5 +213,69 @@ func TestPDNSConstantsMatchTheInstaller(t *testing.T) {
 	}
 	if !strings.HasSuffix(pdnsAPIAddress, ":18053") || pdnsAPIPort != 18053 {
 		t.Fatal("the port and the address disagree")
+	}
+}
+
+// Signing is one PUT, stopping another, and the keys come from the list: the
+// request for one key, which PowerDNS answers with the private key, is never
+// made, and a private key in the list all the same goes nowhere.
+func TestPDNSClientSignsAndReadsPublicKeysOnly(t *testing.T) {
+	var asked, bodies []string
+	list := `[{"active":true,"algorithm":"ECDSAP256SHA256","bits":256,"dnskey":"257 3 13 ` + strings.Fields(testKey(7).DNSKey)[3] + `","ds":["50007 13 2 ` + strings.Repeat("07", 32) + `"],"flags":257,"id":1,"keytype":"csk","published":true,"type":"Cryptokey","privatekey":"Private-key-format: v1.2\nPrivateKey: SECRETSECRET"}]`
+	p, _, _ := pdnsFixture(t, func() error { return nil }, func(uint16) error { return nil }, func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+strings.TrimPrefix(r.URL.Path, pdnsAPIBase))
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		switch {
+		case r.Method == "PUT" && r.URL.Path == pdnsAPIBase+"/zones/fixture.test.":
+			w.WriteHeader(204)
+		case r.Method == "PUT" && strings.HasSuffix(r.URL.Path, "/zones/half.test."):
+			// As 5.1.8 answers when it has made the key and cannot set NSEC3.
+			w.WriteHeader(422)
+			io.WriteString(w, `{"error": "NSEC3PARAMs provided for zone 'half.test.' are invalid."}`)
+		case r.Method == "PUT" && strings.HasSuffix(r.URL.Path, "/zones/broken.test."):
+			w.WriteHeader(500)
+		case r.Method == "PUT":
+			w.WriteHeader(404)
+		case strings.HasSuffix(r.URL.Path, "/zones/fixture.test./cryptokeys"):
+			io.WriteString(w, list)
+		default:
+			w.WriteHeader(500)
+		}
+	})
+	ctx := context.Background()
+	if err := p.SignZone(ctx, "fixture.test.", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SignZone(ctx, "fixture.test.", false); err != nil {
+		t.Fatal(err)
+	}
+	// Not one of them says that nothing was changed: the zone may be signed.
+	for _, name := range []string{"other.test.", "half.test.", "broken.test."} {
+		if err := p.SignZone(ctx, name, true); !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	listed, err := p.Keys(ctx, "fixture.test.")
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("%+v %v", listed, err)
+	}
+	keys, err := dnsSigningKeys(listed)
+	if err != nil || len(keys) != 1 || keys[0].KeyTag != 50007 {
+		t.Fatalf("%+v %v", keys, err)
+	}
+	if all := fmt.Sprintf("%+v %+v", listed, keys); strings.Contains(all, "SECRET") || strings.Contains(all, "Private") {
+		t.Fatalf("a private key passed: %s", all)
+	}
+	if _, err := p.Keys(ctx, "other.test."); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if want := []string{"PUT /zones/fixture.test.", "PUT /zones/fixture.test.", "PUT /zones/other.test.", "PUT /zones/half.test.", "PUT /zones/half.test.", "PUT /zones/broken.test.", "PUT /zones/broken.test.", "GET /zones/fixture.test./cryptokeys", "GET /zones/other.test./cryptokeys"}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %q", asked)
+	}
+	// A signing PowerDNS stopped half way is undone: half.test. and broken.test..
+	sign, stop := `{"dnssec":true,"api_rectify":true,"nsec3param":"1 0 0 -"}`, `{"dnssec":false}`
+	if want := []string{sign, stop, sign, sign, stop, sign, stop, "", ""}; !slices.Equal(bodies, want) {
+		t.Fatalf("sent %q", bodies)
 	}
 }

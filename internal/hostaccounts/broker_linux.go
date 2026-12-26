@@ -199,6 +199,28 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()
+	// Email: Stalwart's management API on loopback, with the installer's
+	// client certificate and key (email_store.go); without --email there is
+	// no key and email answers off.
+	stalwart := newLinuxEmail()
+	s.mail = stalwart
+	s.moveFiles = mailMoveDir{state: s.opts.StateDir, owner: 0}
+	// The mail host's certificate is a file Stalwart reads again when told.
+	s.mailTLS.system = linuxMailTLS{dir: mailTLSDir, gid: stalwartGID, reload: stalwart.ReloadCertificates}
+	// Old mail is copied by a program in a transient unit of its own
+	// (store_mailcopy.go). What an earlier broker left running of that
+	// ends now, before the next copy or a delete.
+	s.copies.files, s.copies.runner, s.copies.address, s.copies.time = mailMoveDir{state: s.opts.StateDir, owner: 0}, unitMailCopy{}, mailCopyAddress, MailCopyTime
+	ending, cancelEnding := context.WithTimeout(ctx, 30*time.Second)
+	if s.mailCopiesAtStart(ending) != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: what an interrupted copy of old mail left could not all be cleaned up at start; the next copy tries again first")
+	}
+	cancelEnding()
+	// Mailboxes a suspend or resume did not reach follow their account now,
+	// and after each step that failed.
+	follower := newEmailFollower()
+	s.emailWake = follower.wake
+	go follower.run(ctx, s)
 	// "Always use HTTPS" stops at a certificate's NotAfter: with the web
 	// operation on, the expiry loop renders the config again then
 	// (https_expiry.go). Every journaled change wakes it from here on; it
@@ -329,6 +351,8 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 			return ErrUnavailable
 		}
 	}
+	// A copy of old mail would hold up the shutdown for as long as it runs.
+	s.copies.end("", "", CopyInterrupted)
 	stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if server.Shutdown(stop) != nil {

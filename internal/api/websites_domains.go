@@ -235,7 +235,7 @@ func registerWebsiteDomains(a huma.API, o Options) {
 			return nil, huma.Error422UnprocessableEntity(domain + " is already this website's main domain.")
 		case slices.Contains(t.domains.Aliases, domain):
 			return nil, huma.Error422UnprocessableEntity(domain + " is already a domain of this website.")
-		case panelHost(o.PanelHosts, domain):
+		case panelHost(ownHosts(o), domain):
 			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
 		case len(t.domains.Aliases) >= hostaccounts.MaxSiteAliases:
 			return nil, huma.Error422UnprocessableEntity("A website can have at most 15 other domains. Remove one first.")
@@ -492,10 +492,19 @@ func sameHost(a hostaccounts.Account, domain string) bool {
 // panelHostTaken refuses a website or alias named like the panel: the
 // panel's certificate is validated on port 80 at that name, and the www.
 // form is the same name to OpenLiteSpeed.
-const panelHostTaken = "This name is the panel's own address. Use a different domain for the website."
+const panelHostTaken = "This server uses this name itself, for the panel or its mail server. Use a different domain for the website."
 
-// panelHost reports whether domain, in any case, is one of the panel's
-// --panel-host names or its www. form.
+// ownHosts are the names this server uses itself: the panel's, and the mail
+// server's. phpMyAdminHost takes the panel's first, so it does not ask here.
+func ownHosts(o Options) []string {
+	if o.MailHost == "" || slices.Contains(o.PanelHosts, o.MailHost) {
+		return o.PanelHosts
+	}
+	return append(slices.Clone(o.PanelHosts), o.MailHost)
+}
+
+// panelHost reports whether domain, in any case, is one of the server's own
+// names (ownHosts) or its www. form.
 func panelHost(hosts []string, domain string) bool {
 	key := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(domain)), "www.")
 	for _, h := range hosts {

@@ -192,7 +192,7 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 	plan := MigrationPlan{Username: site.Account, Domain: site.Domain, Aliases: slices.Clone(site.Aliases), WWW: site.WWW, PHPSource: site.PHP.Source,
 		DiskUsedMiB: site.DiskUsedMiB, DiskLimitMiB: site.DiskLimitMiB, Databases: []cpsource.Database{}, Users: slices.Clone(a.Users),
 		GrantsSkipped: []string{}, Cron: slices.Clone(site.Cron), CronSkipped: []string{}, Probes: []MigrationProbe{}, TierCauses: []string{},
-		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: moved.notCarried(slices.Clone(site.NotCarried))}
+		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: moved.notCarried(slices.Clone(site.NotCarried)), DNSZone: a.Zone}
 	for _, d := range site.Databases {
 		db := cpsource.Database{Name: d.Name, Users: []string{}}
 		for _, u := range a.Users {
@@ -425,7 +425,7 @@ func archiveFailure(err error) error {
 	case errors.Is(err, cpmove.ErrNotCPMove):
 		return &MigrationError{Step: "archive", Detail: "The file is not a cPanel account backup: it has no cp/USER file for the account its top folder names, or its main domain cannot be read."}
 	case errors.Is(err, cpmove.ErrLimit):
-		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 entries (or 200,000 folders, counting those it does not list), a name longer than 4096 bytes, names or links that take too long to read and follow, more data than this server has free, or more than 64 times its own size once unpacked."}
+		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 files and folders (or 200,000 folders, counting those it does not list) besides the account's mail, logs and other parts that do not move, more than 2,000,000 of those, a name longer than 4096 bytes, names or links that take too long to read and follow, more data than this server has free, or more than 64 times its own size once unpacked."}
 	case errors.Is(err, sitemodel.ErrInvalid):
 		return &MigrationError{Step: "archive", Detail: installDetail([]byte(err.Error())) + "."}
 	case errors.Is(err, cpmove.ErrCanceled):

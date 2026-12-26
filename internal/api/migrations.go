@@ -254,6 +254,7 @@ type migrationProblem struct {
 	huma.ErrorModel
 	Next      string `json:"next"`
 	Technical string `json:"technical,omitempty"`
+	Code      string `json:"code,omitempty" doc:"Names a refusal the page acts on (website_email_move.go)."`
 }
 
 func newMigrationProblem(status int, why, next, technical string) *migrationProblem {

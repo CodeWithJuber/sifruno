@@ -1,7 +1,10 @@
 package api
 
 import (
+	"slices"
 	"testing"
+
+	"sifruno/internal/hostaccounts"
 )
 
 // A website named like the panel would take the panel's own address on
@@ -9,13 +12,13 @@ import (
 // kinds and the account create refuse it, and its www. form, before the
 // broker or the job store is asked.
 func TestWebsiteCreateRefusesThePanelHost(t *testing.T) {
-	if panelHostTaken != "This name is the panel's own address. Use a different domain for the website." {
+	if panelHostTaken != "This server uses this name itself, for the panel or its mail server. Use a different domain for the website." {
 		t.Fatalf("message %q", panelHostTaken)
 	}
 	f, runner, spy := wizardFixture(t)
-	f.handler = New(Options{Operator: f.manager, Wizard: runner, PanelHosts: []string{"panel.example.org", "203.0.113.9"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	f.handler = New(Options{Operator: f.manager, Wizard: runner, PanelHosts: []string{"panel.example.org", "203.0.113.9"}, MailHost: "mail.example.org", AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	cookie, csrf := websiteSignIn(t, f)
-	for _, domain := range []string{"panel.example.org", "www.panel.example.org"} {
+	for _, domain := range []string{"panel.example.org", "www.panel.example.org", "mail.example.org"} {
 		for path, body := range map[string]string{
 			"/api/v1/websites/wordpress": wizardBody(func(b map[string]any) { b["domain"] = domain }),
 			"/api/v1/websites/php":       phpBody(func(b map[string]any) { b["domain"] = domain }),
@@ -51,5 +54,34 @@ func TestAccountCreateRefusesThePanelHost(t *testing.T) {
 	}
 	if w := websiteRequest(f.handler, "POST", "/api/v1/accounts", `{"username":"nativeuser","domain":"native.example.test","reason":"operator fixture"}`, cookie, csrf); w.Code != 200 || s.calls != 1 {
 		t.Fatalf("another name: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// The mail server's name is the server's own as the panel's are; the panel's
+// stay first, and a name that is both is there once.
+func TestOwnHosts(t *testing.T) {
+	for _, c := range []struct {
+		panel []string
+		mail  string
+		want  []string
+	}{
+		{[]string{"panel.example.org"}, "", []string{"panel.example.org"}},
+		{[]string{"panel.example.org"}, "mail.example.org", []string{"panel.example.org", "mail.example.org"}},
+		{[]string{"panel.example.org"}, "panel.example.org", []string{"panel.example.org"}},
+		{nil, "mail.example.org", []string{"mail.example.org"}},
+	} {
+		if got := ownHosts(Options{PanelHosts: c.panel, MailHost: c.mail}); !slices.Equal(got, c.want) {
+			t.Errorf("%v and %q: %v", c.panel, c.mail, got)
+		}
+	}
+	// phpMyAdmin is reached at the panel's name, never at the mail server's.
+	if got := phpMyAdminHost(t.Context(), Options{MailHost: "mail.example.org"}); got != "" {
+		t.Error(got)
+	}
+	// A customer may not move the name every hosted domain's MX record names.
+	zone := []hostaccounts.DNSRecordSet{{Name: "mail", Type: "A", TTL: 300, Values: []string{"203.0.113.9"}}}
+	keep := hostaccounts.DNSKeep{Server: dnsPanelHosts(ownHosts(Options{MailHost: "mail.example.org"}), "example.org")}
+	if got := hostaccounts.DNSKept(zone, "example.org", keep, zone[0]); got != "server" {
+		t.Errorf("kept: %q", got)
 	}
 }

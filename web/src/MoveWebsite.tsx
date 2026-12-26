@@ -25,7 +25,7 @@ import { getWebsite } from "@/lib/websites-api";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
-import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
+import { AddKeyLine, CopyBlock, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
 import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { formatBytes } from "@/lib/format";
@@ -225,7 +225,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   // what the form holds now, so after a failure it is the one "Try again"
   // the problem's next step names, not a second button beside Connect.
   const connectLabel = busy ? "Connecting…" : problem ? "Try again" : "Connect";
-  const emailStays = <p className="text-foreground">Email and DNS stay on the old server. The old website keeps running until you change DNS.</p>;
+  const emailStays = <p className="text-foreground">Email and DNS stay on the old server for now. The old website keeps running until you change DNS. If this server hosts email, the website's Email page brings its mailboxes, their old mail and then its new mail, once the move is done and email is on for the website. That takes root SSH access to the old server.</p>;
   const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={emailStays} {...props} />;
 
@@ -318,22 +318,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
 
     {stage === "connect" && way === "ssh" && stage_({ title: "Connect to the old server over SSH", lead: "Next you run one line there as root.", testId: "move-connect-ssh", children: <>
       <form noValidate onSubmit={submitSSH} className="flex flex-col gap-6">
-        <FieldGroup className="sm:flex-row">
-          <Field data-invalid={touched && Boolean(hostProblem)} className="sm:flex-1">
-            <FieldLabel htmlFor="move-host">Old server</FieldLabel>
-            <FieldDescription id="move-host-help">Host name or IPv4 address</FieldDescription>
-            <Input id="move-host" value={host} onChange={(e) => setHost(e.target.value.trim())} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url" enterKeyHint="next"
-              aria-invalid={touched && Boolean(hostProblem)} aria-describedby={touched && hostProblem ? "move-host-help move-host-error" : "move-host-help"} data-testid="move-host" />
-            {touched && hostProblem && <FieldError id="move-host-error">{hostProblem}</FieldError>}
-          </Field>
-          <Field data-invalid={touched && Boolean(portProblem)} className="sm:max-w-32">
-            <FieldLabel htmlFor="move-port">SSH port</FieldLabel>
-            <FieldDescription id="move-port-help">Usually 22</FieldDescription>
-            <Input id="move-port" value={port} onChange={(e) => setPort(e.target.value.trim())} inputMode="numeric" autoComplete="off" enterKeyHint="go"
-              aria-invalid={touched && Boolean(portProblem)} aria-describedby={touched && portProblem ? "move-port-help move-port-error" : "move-port-help"} data-testid="move-port" />
-            {touched && portProblem && <FieldError id="move-port-error">{portProblem}</FieldError>}
-          </Field>
-        </FieldGroup>
+        <SSHAddressFields id="move" host={host} port={port} onHost={setHost} onPort={setPort} touched={touched} />
         {problem && <ProblemBox problem={problem} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={Boolean(busy)} data-testid="move-connect">{connectLabel}</Button>
@@ -361,17 +346,8 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
       </form>
     </> })}
 
-    {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "Run this line as root there, then confirm its SSH key.", testId: "move-confirm", children: <>
-      <CopyBlock id="move-install" label="1. Run this as root on the old server" value={source.install_command} />
-      <form onSubmit={confirm} className="flex flex-col gap-6">
-        <FingerprintChoice keys={source.host_keys} value={fingerprint} onChange={move.setFingerprint} label="2. Pick the old server's SSH key" />
-        {problem && <ProblemBox problem={problem} onRetry={retry} />}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!fingerprint || Boolean(busy)} data-testid="move-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />{busy ? "Checking…" : "The fingerprint matches"}</Button>
-          {stop}
-        </div>
-      </form>
-    </> })}
+    {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "Run this line as root there, then confirm its SSH key.", testId: "move-confirm", children:
+      <AddKeyLine source={source} fingerprint={fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} problem={problem && <ProblemBox problem={problem} onRetry={retry} />} stop={stop} onConfirm={() => move.confirm()} /> })}
 
     {stage === "choose" && source && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Each hosting account keeps its name, files and databases.", testId: "move-choose", children: <>
       {problem && <ProblemBox problem={problem} onRetry={retry} />}
@@ -477,8 +453,8 @@ function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: La
   const dns = m.gate === "ready" && <section className="flex flex-col gap-4 rounded-lg border border-border bg-muted p-4" aria-labelledby="move-dns-heading" data-testid="move-dns">
     <h3 id="move-dns-heading">Point <bdi translate="no">{job.domain}</bdi> at this server</h3>
     <ol className="flex list-decimal flex-col gap-4 ps-6 text-sm text-foreground">
-      {/* Email stays on the old server, but an MX record that names the domain itself (a cPanel zone's default) would follow the records below to this server, which receives no email. */}
-      <li data-testid="move-dns-mail">Before you change the domain's records, look at its MX record. If it names <bdi translate="no">{job.domain}</bdi> itself, or an alias of it, email would follow the domain here, and this server receives none. First point the MX record at a name of its own, such as <bdi translate="no">mail.{job.domain}</bdi> with an A record holding the address of the server the email is on now, and check any SPF record that says a or mx. A name that email programs use, such as <bdi translate="no">mail.{job.domain}</bdi> or <bdi translate="no">webmail.{job.domain}</bdi>, follows the domain here as well when it is an alias (CNAME) of it: give it an A record with that address instead. Leave the other email records as they are.</li>
+      {/* Email stays on the old server for now, but an MX record that names the domain itself (a cPanel zone's default) would follow the records below to this server, which takes mail only for a website whose email is on. */}
+      <li data-testid="move-dns-mail">Before you change the domain's records, look at its MX record. If it names <bdi translate="no">{job.domain}</bdi> itself, or an alias of it, email would follow the domain here, and this server takes it only once email is on for the website here. To keep the email where it is for now, first point the MX record at a name of its own, such as <bdi translate="no">mail.{job.domain}</bdi> with an A record holding the address of the server the email is on now, and check any SPF record that says a or mx. A name that email programs use, such as <bdi translate="no">mail.{job.domain}</bdi> or <bdi translate="no">webmail.{job.domain}</bdi>, follows the domain here as well when it is an alias (CNAME) of it: give it an A record with that address instead. Leave the other email records as they are.</li>
       <li><div className="flex flex-col gap-2">
         <span>Where the domain's DNS is managed, change these records:</span>
         <ul role="list" className="flex flex-col gap-2 sm:hidden" data-testid="move-dns-records">

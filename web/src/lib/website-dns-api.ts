@@ -1,5 +1,6 @@
 // Client for a website's DNS zone on its Domains and SSL tab:
-// GET /api/v1/websites/sites/{account_id}/dns and its four changes
+// GET /api/v1/websites/sites/{account_id}/dns, its six changes and the
+// import of a zone file, which has a preview
 // (internal/api/website_dns.go), which reach PowerDNS through the root
 // broker. The name servers and the address a new zone uses are the panel's
 // own; a change names the zone serial the page showed, so two edits never
@@ -15,7 +16,10 @@ export type DnsRecordType = "A" | "AAAA" | "CNAME" | "MX" | "TXT";
 // Why the host keeps a record, in a customer's answer only (WebsiteDNSRecordSet).
 export type DnsKept = "website" | "server" | "answer";
 export interface DnsRecordSet { name: string; type: string; ttl: number; values: string[]; kept?: DnsKept }
-export interface DnsEvent { sequence: number; action: "enabled" | "set" | "nameservers" | "disabled" | "failed"; name?: string; type?: string; values?: string[]; actor: string; recorded_at: string }
+export interface DnsEvent { sequence: number; action: "enabled" | "set" | "nameservers" | "signed" | "unsigned" | "disabled" | "failed"; name?: string; type?: string; values?: string[]; actor: string; recorded_at: string }
+// A signed zone's public key: the DS record the domain's registrar needs, and
+// the DNSKEY for one that asks for that instead (WebsiteDNSKey).
+export interface DnsKey { key_tag: number; algorithm: number; algorithm_name: string; digest_type: number; digest: string; flags: number; public_key: string }
 export interface WebsiteDns {
   account_id: string;
   revision: number;
@@ -29,6 +33,9 @@ export interface WebsiteDns {
   address: string;
   ready: boolean;
   not_ready: string;
+  signed: boolean; // with DNSSEC
+  keys: DnsKey[]; // empty while the zone is not signed, or when its keys were changed by hand and none may be shown
+  old_records: string; // when the website's move read the domain's old zone; "" when none is kept
 }
 
 export const dnsRoute = "GET /api/v1/websites/sites/{account_id}/dns";
@@ -40,15 +47,22 @@ export const maxTtl = 86400;
 const maxSets = 500;
 const maxValues = 100;
 const maxText = 4000;
+const maxKeys = 16;
 const maxSetBytes = 16 * 1024;
 const readTimeoutMs = 20000;
 const changeTimeoutMs = 60000;
+// An import writes up to 500 record sets one at a time.
+const importTimeoutMs = 600000;
+// The server's bounds for a zone file (internal/zonefile).
+export const maxZoneFileBytes = 256 * 1024;
+const maxZoneRecords = 2000;
 
 // ---- Reading the server's answer ----------------------------------------------
 
 type ObjectValue = Record<string, unknown>;
 const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === "string";
+const moment = (v: unknown): v is string => text(v) && !Number.isNaN(Date.parse(v));
 const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
 // The broker's validDNSLabel: letters, digits, hyphens and underscores, no
@@ -71,7 +85,7 @@ function parseSets(v: unknown): DnsRecordSet[] | undefined {
   return out;
 }
 
-const actions = new Set(["enabled", "set", "nameservers", "disabled", "failed"]);
+const actions = new Set(["enabled", "set", "nameservers", "signed", "unsigned", "disabled", "failed"]);
 function parseEvents(v: unknown, domain: string): DnsEvent[] | undefined {
   if (!Array.isArray(v) || v.length > 50) return undefined;
   const out: DnsEvent[] = [];
@@ -83,14 +97,52 @@ function parseEvents(v: unknown, domain: string): DnsEvent[] | undefined {
   return out;
 }
 
+function parseKeys(v: unknown): DnsKey[] | undefined {
+  if (!Array.isArray(v) || v.length > maxKeys) return undefined;
+  const within = (n: unknown, least: number, most: number): n is number => whole(n) && n >= least && n <= most;
+  const out: DnsKey[] = [];
+  for (const k of v) {
+    if (!object(k) || !within(k.key_tag, 0, 65535) || !within(k.algorithm, 1, 255) || !within(k.flags, 0, 65535) || k.digest_type !== 2 || !text(k.algorithm_name) || !/^[A-Za-z0-9 -]{1,40}$/.test(k.algorithm_name)) return undefined;
+    if (!text(k.digest) || !/^[0-9a-f]{64}$/.test(k.digest) || !text(k.public_key) || k.public_key.length > maxText || !/^[A-Za-z0-9+/]+={0,2}$/.test(k.public_key)) return undefined;
+    out.push({ key_tag: k.key_tag, algorithm: k.algorithm, algorithm_name: k.algorithm_name, digest_type: 2, digest: k.digest, flags: k.flags, public_key: k.public_key });
+  }
+  return out;
+}
+
 export function parseWebsiteDns(v: unknown): WebsiteDns | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || typeof v.ready !== "boolean" || !validDomain(v.domain) || !text(v.address) || !textList(v.nameservers, 2, 253)) return undefined;
   const serial = v.serial === undefined ? 0 : v.serial;
-  if (!whole(serial) || (v.hosted && serial === 0) || (v.not_ready !== undefined && !text(v.not_ready)) || (v.hosted && !v.available)) return undefined;
-  const sets = parseSets(v.record_sets), recent = parseEvents(v.recent, v.domain);
-  if (!sets || !recent || (!v.hosted && sets.length > 0)) return undefined;
-  return { account_id: v.account_id, revision: v.revision, available: v.available, domain: v.domain, hosted: v.hosted, serial, record_sets: sets, recent, nameservers: [...v.nameservers], address: v.address, ready: v.ready, not_ready: text(v.not_ready) ? v.not_ready : "" };
+  if (!whole(serial) || (v.hosted && serial === 0) || (v.not_ready !== undefined && !text(v.not_ready)) || (v.old_records !== undefined && !moment(v.old_records)) || (v.hosted && !v.available)) return undefined;
+  const sets = parseSets(v.record_sets), recent = parseEvents(v.recent, v.domain), keys = parseKeys(v.keys);
+  if (!sets || !recent || !keys || typeof v.signed !== "boolean" || (!v.hosted && (sets.length > 0 || v.signed)) || (!v.signed && keys.length > 0)) return undefined;
+  return { account_id: v.account_id, revision: v.revision, available: v.available, domain: v.domain, hosted: v.hosted, serial, record_sets: sets, recent, nameservers: [...v.nameservers], address: v.address, ready: v.ready, not_ready: text(v.not_ready) ? v.not_ready : "", signed: v.signed, keys, old_records: moment(v.old_records) ? v.old_records : "" };
 }
+
+// ---- Importing a zone file ----------------------------------------------------
+
+// One record set of a zone file, and what taking it would do
+// (WebsiteDNSImportRecord in internal/api/dns_import_plan.go).
+export type DnsImportState = "new" | "adds" | "replaces" | "same" | "left_out";
+export interface DnsImportRecord { name: string; outside: boolean; type: string; ttl: number; state: DnsImportState; file: string[]; current: string[]; after: string[]; take: boolean; note: string }
+export interface DnsImportPreview { account_id: string; revision: number; domain: string; serial: number; plan: string; records: DnsImportRecord[]; ttl_limited: boolean; has_mx: boolean }
+
+const importStates = new Set(["new", "adds", "replaces", "same", "left_out"]);
+export function parseDnsImport(v: unknown): DnsImportPreview | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || !validDomain(v.domain) || !whole(v.serial) || v.serial === 0 || !text(v.plan) || !/^[0-9a-f]{64}$/.test(v.plan) || typeof v.ttl_limited !== "boolean" || typeof v.has_mx !== "boolean" || !Array.isArray(v.records) || v.records.length > maxZoneRecords + maxValues) return undefined;
+  const records: DnsImportRecord[] = [];
+  for (const r of v.records) {
+    // What is left out is the file's own words, which may be anything.
+    if (!object(r) || !text(r.name) || r.name === "" || typeof r.outside !== "boolean" || !text(r.type) || !whole(r.ttl) || !text(r.state) || !importStates.has(r.state) || typeof r.take !== "boolean" || (r.note !== undefined && !text(r.note))) return undefined;
+    if (![r.file, r.current, r.after].every((list) => textList(list, maxZoneRecords, 4 * maxZoneFileBytes))) return undefined;
+    const can = r.state === "new" || r.state === "adds" || r.state === "replaces";
+    if (can !== ((r.after as string[]).length > 0) || (r.take && !can) || (can && (r.outside || !validName(r.name) || !(editableTypes as string[]).includes(r.type)))) return undefined;
+    records.push({ name: r.name, outside: r.outside, type: r.type, ttl: r.ttl, state: r.state as DnsImportState, file: [...(r.file as string[])], current: [...(r.current as string[])], after: [...(r.after as string[])], take: r.take, note: text(r.note) ? r.note : "" });
+  }
+  return { account_id: v.account_id, revision: v.revision, domain: v.domain, serial: v.serial, plan: v.plan, records, ttl_limited: v.ttl_limited, has_mx: v.has_mx };
+}
+
+// The zone file a website's move from cPanel read on the old server.
+export interface DnsOldZone { read_at: string; text: string }
 
 // ---- Checking a record before it is sent --------------------------------------
 
@@ -268,6 +320,8 @@ export function eventWords(e: DnsEvent): string {
     case "disabled": return "Turned off DNS hosting";
     case "set": return e.values && e.values.length > 0 ? `Saved ${what}` : `Removed ${what}`;
     case "nameservers": return `Set the zone's name servers to ${(e.values ?? []).join(" and ")}`;
+    case "signed": return "Signed the zone (DNSSEC)";
+    case "unsigned": return "Stopped signing the zone (DNSSEC)";
     case "failed": return what ? `A change to ${what} was not confirmed by the DNS server` : "A change was not confirmed by the DNS server";
   }
 }
@@ -286,15 +340,23 @@ export function actorWords(actor: string, customer: boolean, hostName?: string):
 
 // ---- Errors -------------------------------------------------------------------
 
-export type Operation = "read" | "enable" | "save" | "remove" | "nameservers" | "disable";
+export type Operation = "read" | "enable" | "save" | "remove" | "nameservers" | "sign" | "unsign" | "disable" | "preview" | "old" | "import";
 export const whatFailed: Record<Operation, string> = {
   read: "This website's DNS zone could not be loaded.",
   enable: "DNS hosting was not turned on.",
   save: "The record was not saved.",
   remove: "The record was not removed.",
   nameservers: "The zone's name servers were not changed.",
+  sign: "The zone was not signed.",
+  unsign: "Signing was not stopped.",
   disable: "DNS hosting was not turned off.",
+  preview: "The zone file was not read.",
+  old: "The old server's records were not read.",
+  import: "The import did not finish.",
 };
+// A preview is sent as a change is, and changes nothing; neither does a look
+// at the old server's records.
+const reads = (operation: Operation) => operation === "read" || operation === "preview" || operation === "old";
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
 const seeItNow = "Reload the page to see the zone as it is now before you try again.";
 const notConfirmed = "The panel could not confirm the change.";
@@ -313,10 +375,12 @@ export class DnsApiError extends Error {
   readonly next: string;
   readonly technical: string;
   readonly customerNext: string | undefined;
-  constructor(status: number, what: string, why: string, next: string, technical: string, customerNext?: string) {
+  // The server goes ahead only with the domain typed (body.confirm_domain).
+  readonly typeDomain: boolean;
+  constructor(status: number, what: string, why: string, next: string, technical: string, customerNext?: string, typeDomain = false) {
     super(what);
     this.name = "DnsApiError";
-    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = customerNext;
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = customerNext; this.typeDomain = typeDomain;
   }
 }
 
@@ -327,12 +391,12 @@ function serverText(v: unknown, limit = 600): string {
 // The server's 409, 422, 429 and 503 sentences already end with what to do,
 // so their step stands alone; the steps here stand in when it sent none.
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string } {
-  const change = operation !== "read";
+  const change = !reads(operation);
   switch (status) {
     case 400: case 413: case 415: return { why: detail || "The server could not read the request.", next: versions, customerNext: "Reload the page." };
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
+    case 404: return operation === "old" && detail ? { why: detail, next: "" } : { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
     case 409: return detail ? { why: detail, next: "" } : { why: "The website or its zone changed.", next: seeItNow };
     case 422: return detail ? { why: detail, next: "" } : { why: "The server did not accept the record.", next: "Change what you entered, then try again." };
     case 429: return detail ? { why: detail, next: "" } : { why: "This website's DNS records were changed many times in a short while, so nothing was changed now.", next: "Wait a few minutes, then try again." };
@@ -349,7 +413,8 @@ async function request(operation: Operation, url: string, options: RequestOption
   const method = options.method ?? "GET";
   const where = `${method} ${url}`;
   const note = options.note ? `; ${options.note}` : "";
-  const sent = method === "POST";
+  const post = method === "POST";
+  const sent = post && !reads(operation);
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; controller.abort(); }, options.timeoutMs);
@@ -361,7 +426,7 @@ async function request(operation: Operation, url: string, options: RequestOption
     try {
       response = await fetch(url, {
         method, credentials: "same-origin", cache: "no-store", signal: controller.signal,
-        headers: { Accept: "application/json", ...(sent ? { "Content-Type": "application/json" } : {}), ...(options.csrf ? { "X-CSRF-Token": options.csrf } : {}) },
+        headers: { Accept: "application/json", ...(post ? { "Content-Type": "application/json" } : {}), ...(options.csrf ? { "X-CSRF-Token": options.csrf } : {}) },
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       });
     } catch {
@@ -381,8 +446,8 @@ async function request(operation: Operation, url: string, options: RequestOption
       const { why, next, customerNext } = explain(operation, response.status, detail);
       // An answer that is not one of the handler's own refusals (a proxy's
       // 502, a crash's 500) says nothing about the change either.
-      const unknown = sent && operation !== "read" && (cannotTell.test(detail) || (response.status >= 500 && detail === ""));
-      throw new DnsApiError(response.status, unknown ? notConfirmed : whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}${note}`, customerNext);
+      const unknown = sent && (cannotTell.test(detail) || (response.status >= 500 && detail === ""));
+      throw new DnsApiError(response.status, unknown ? notConfirmed : whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}${note}`, customerNext, Array.isArray(problem.errors) && problem.errors.some((e) => object(e) && e.location === "body.confirm_domain"));
     }
     return value;
   } finally {
@@ -394,8 +459,8 @@ async function request(operation: Operation, url: string, options: RequestOption
 const notAWebsite = (operation: Operation) => new DnsApiError(404, whatFailed[operation], "This address does not point to a website.", "Go back to Websites and choose the website there.", "account id is not 32 lowercase hex characters; nothing was sent");
 
 function unexpected(operation: Operation, where: string): DnsApiError {
-  return operation === "read"
-    ? new DnsApiError(0, whatFailed.read, "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the website DNS contract`, "Reload the page.")
+  return reads(operation)
+    ? new DnsApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the website DNS contract`, "Reload the page.")
     : new DnsApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the website DNS contract`);
 }
 
@@ -422,20 +487,45 @@ async function csrfToken(operation: Operation, signal?: AbortSignal): Promise<st
   return value.csrf_token;
 }
 
-async function change(operation: Operation, zone: WebsiteDns, action: "enable" | "records" | "nameservers" | "disable", body: Record<string, unknown>, signal?: AbortSignal): Promise<WebsiteDns> {
+async function change(operation: Operation, zone: WebsiteDns, action: "enable" | "records" | "nameservers" | "sign" | "unsign" | "disable" | "import", body: Record<string, unknown>, signal?: AbortSignal): Promise<WebsiteDns> {
   if (!validAccountId(zone.account_id)) throw notAWebsite(operation);
   const csrf = await csrfToken(operation, signal);
   const url = `/api/v1/websites/sites/${zone.account_id}/dns/${action}`;
-  const value = await request(operation, url, { method: "POST", body: { expected_revision: zone.revision, ...body }, csrf, timeoutMs: changeTimeoutMs, signal, note: `expected revision ${zone.revision}${zone.serial ? `, serial ${zone.serial}` : ""}` });
+  const value = await request(operation, url, { method: "POST", body: { expected_revision: zone.revision, ...body }, csrf, timeoutMs: operation === "import" ? importTimeoutMs : changeTimeoutMs, signal, note: `expected revision ${zone.revision}${zone.serial ? `, serial ${zone.serial}` : ""}` });
   const next = parseWebsiteDns(value);
   if (!next || next.account_id !== zone.account_id) throw unexpected(operation, `POST ${url}`);
   return next;
 }
 
 export const enableDns = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("enable", zone, "enable", {}, options.signal);
-export const disableDns = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("disable", zone, "disable", { expected_serial: zone.serial }, options.signal);
+// typed: the domain, once the server asked for it (typeDomain).
+export const disableDns = (zone: WebsiteDns, typed = "", options: { signal?: AbortSignal } = {}) => change("disable", zone, "disable", { expected_serial: zone.serial, ...(typed ? { confirm_domain: typed } : {}) }, options.signal);
+export const signDns = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("sign", zone, "sign", { expected_serial: zone.serial }, options.signal);
+export const unsignDns = (zone: WebsiteDns, typed = "", options: { signal?: AbortSignal } = {}) => change("unsign", zone, "unsign", { expected_serial: zone.serial, ...(typed ? { confirm_domain: typed } : {}) }, options.signal);
 export const repairNameservers = (zone: WebsiteDns, options: { signal?: AbortSignal } = {}) => change("nameservers", zone, "nameservers", { expected_serial: zone.serial }, options.signal);
 export const saveRecords = (zone: WebsiteDns, name: string, type: DnsRecordType, ttl: number, values: string[], options: { signal?: AbortSignal } = {}) =>
   change("save", zone, "records", { expected_serial: zone.serial, name: relativeName(name, zone.domain), type, ttl, values }, options.signal);
 export const removeRecords = (zone: WebsiteDns, set: Pick<DnsRecordSet, "name" | "type">, options: { signal?: AbortSignal } = {}) =>
   change("remove", zone, "records", { expected_serial: zone.serial, name: set.name, type: set.type }, options.signal);
+
+// What importing a zone file would do. Nothing changes.
+export async function previewDnsImport(zone: Pick<WebsiteDns, "account_id" | "revision">, file: string, options: { signal?: AbortSignal } = {}): Promise<DnsImportPreview> {
+  if (!validAccountId(zone.account_id)) throw notAWebsite("preview");
+  const csrf = await csrfToken("preview", options.signal);
+  const url = `/api/v1/websites/sites/${zone.account_id}/dns/import/preview`;
+  const preview = parseDnsImport(await request("preview", url, { method: "POST", body: { expected_revision: zone.revision, text: file }, csrf, timeoutMs: changeTimeoutMs, signal: options.signal, note: `expected revision ${zone.revision}` }));
+  if (!preview || preview.account_id !== zone.account_id) throw unexpected("preview", `POST ${url}`);
+  return preview;
+}
+// The zone file a move kept, for that preview. Nothing changes.
+export async function readOldZone(accountId: string, options: { signal?: AbortSignal } = {}): Promise<DnsOldZone> {
+  if (!validAccountId(accountId)) throw notAWebsite("old");
+  const url = `/api/v1/websites/sites/${accountId}/dns/import/old`;
+  const v = await request("old", url, { timeoutMs: readTimeoutMs, signal: options.signal });
+  if (!object(v) || v.account_id !== accountId || !moment(v.read_at) || !text(v.text) || v.text === "") throw unexpected("old", `GET ${url}`);
+  return { read_at: v.read_at, text: v.text };
+}
+// The write names the zone and the website as the preview had them, and the
+// server judges the file again.
+export const importDnsRecords = (zone: WebsiteDns, preview: Pick<DnsImportPreview, "revision" | "serial" | "plan">, file: string, take: Pick<DnsImportRecord, "name" | "type">[], options: { signal?: AbortSignal } = {}) =>
+  change("import", { ...zone, revision: preview.revision, serial: preview.serial }, "import", { expected_serial: preview.serial, expected_plan: preview.plan, text: file, take: take.map(({ name, type }) => ({ name, type })) }, options.signal);

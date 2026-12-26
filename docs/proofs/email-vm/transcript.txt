@@ -1,0 +1,192 @@
+# Email with Stalwart
+# 2026-12-26T01:43:44Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+# account A ema49423 (ema49423.proof.test), account B emb49423 (shop.ema49423.proof.test), mail host mail.proof.test
+
+## 1. The installer's --email steps
+PASS  SELinux is enforcing
+The management port's certificates are in place
+The mail host's certificate covers mail.proof.test and is kept
+The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate
+The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and key, and nobody without them
+  changed: the mail server's settings set for mail.proof.test
+  changed: stalwart.service started
+  pid 3174, stalwart system_u:system_r:unconfined_service_t:s0, 169 MiB in memory
+PASS  stalwart is enabled and active
+PASS  it runs as its own user, not as root
+  port 25: 0.0.0.0:25
+  port 465: 0.0.0.0:465
+  port 587: 0.0.0.0:587
+  port 993: 0.0.0.0:993
+  port 18054: 127.0.0.1:18054
+PASS  mail port 25 listens for the network
+PASS  mail port 465 listens for the network
+PASS  mail port 587 listens for the network
+PASS  mail port 993 listens for the network
+PASS  the management port listens on 127.0.0.1 and nowhere else
+PASS  nothing else of Stalwart's listens
+PASS  the broker's mail secrets are root's alone
+PASS  the mail host's certificate is root:stalwart, 0640
+PASS  the broker's key is in no process's arguments
+PASS  nor in the journal
+PASS  a second run changes nothing
+PASS  and leaves Stalwart running as it was
+
+## 2. The broker turns email on for a website
+PASS  the broker started
+PASS  before that email is off
+PASS  and has no mailboxes to make: broker refused: native account identity or revision conflict: email is off for the account's domain
+PASS  mail for the domain is not taken in: 550 5.7.1 Relay not allowed.
+  DNS records it needs:
+    @ MX 10 mail.proof.test
+    @ TXT v=spf1 mx ~all
+    _dmarc TXT v=DMARC1; p=none
+    v1-ed25519-20261226._domainkey TXT v=DKIM1; k=ed25519; h=sha256; p=h/FsSN8Tf3rbdt0YuREC4ozoBiBJbyYp4aVcqNvJHvE=
+    v1-rsa-20261226._domainkey TXT v=DKIM1; k=rsa; h=sha256; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApiDhXQN+ROgy1wW...
+PASS  MX, SPF, DMARC and two DKIM keys are named
+PASS  a second mailbox of the same name: broker refused: native account identity or revision conflict: the mailbox exists
+PASS  a password that is easy to guess: broker refused: invalid native account input: the mailbox password is easy to guess
+PASS  one that the mail server would store as another one's hash: broker refused: invalid native account input
+PASS  a mailbox past the website's allowance: broker refused: native account identity or revision conflict: the mailbox sizes add up to more than the allowance
+PASS  the website has the two mailboxes
+PASS  another account's website under this domain does not get its mail: broker refused: native account identity or revision conflict: email is off for the account's domain
+PASS  no password reached the broker's records or the journal
+
+## 3. Mail
+PASS  a message from outside is accepted
+PASS  and is in the mailbox
+PASS  a mailbox that does not exist: 550 5.1.1 Mailbox does not exist.
+PASS  mail for elsewhere is not passed on (no open relay): 550 5.7.1 Relay not allowed.
+PASS  nor with a hosted address as its sender: 550 5.7.1 Relay not allowed.
+PASS  the panel's own mail account takes nothing: 550 5.7.1 Relay not allowed.
+  587 before TLS offers: 8bitmime binarymime chunking enhancedstatuscodes no-soliciting pipelining requiretls size smtputf8 starttls
+PASS  587 offers no sign-in before TLS
+PASS  a mail program signs in on 465 and sends
+PASS  and on 587 with STARTTLS
+PASS  both arrive
+PASS  signed with the domain's DKIM key
+PASS  one mailbox cannot send as another: 501 5.5.4 You are not allowed to send from this address.
+PASS  a wrong password: 535 5.7.8 Authentication credentials invalid.
+
+## 4. A new password, a full mailbox and a suspended website
+PASS  the old password stops at once: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  the new one works, and the mail is still there
+PASS  20 MiB message 1 is accepted
+PASS  20 MiB message 2 is accepted
+PASS  both are in the mailbox
+PASS  a third, past the mailbox's 50 MiB, is taken in all the same
+PASS  and is not put in the mailbox: it waits
+  the panel shows 40 MiB used
+PASS  the space shown is what the messages take
+PASS  once the mailbox is larger, the waiting message arrives
+PASS  a suspended website's mailbox cannot sign in: IMAP: command: LOGIN => socket error: EOF
+PASS  nor send: 550 5.7.1 Your account is not authorized to use this service.
+PASS  mail to it is still taken in
+PASS  and is there after it is resumed
+PASS  a suspend among 20 reads of the Email page reaches the mailboxes at once
+PASS  and the mailbox is locked: IMAP: command: LOGIN => socket error: EOF
+PASS  a suspend while the mail server is stopped says that its mailboxes do not follow yet
+PASS  once it runs again, the broker locks them by itself
+PASS  and a resume opens them
+
+## 5. Forwarders and the catch-all
+  team to box@shop.ema49423.proof.test, info@ema49423.proof.test
+PASS  the website has the forwarder with both addresses
+PASS  the other website's mailbox says whose forwarder leads to it
+PASS  the website's own does not
+PASS  mail to it from outside is accepted
+PASS  and is in the website's mailbox
+PASS  and in the other website's
+PASS  nobody signs in as a forwarder: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  nor asks the mail server where it leads: 252 2.5.1 EXPN is disabled.
+PASS  a mailbox under a forwarder's name: broker refused: native account identity or revision conflict: the forwarder exists
+PASS  a forwarder under a mailbox's name: broker refused: native account identity or revision conflict: the mailbox exists
+PASS  a second forwarder of the same name: broker refused: native account identity or revision conflict: the forwarder exists
+PASS  a forwarder to a misspelled address of the website: broker refused: invalid native account input: an address hosted here does not exist (inof@ema49423.proof.test)
+PASS  or of another website here: broker refused: invalid native account input: an address hosted here does not exist (bxo@shop.ema49423.proof.test)
+PASS  a forwarder to itself: broker refused: invalid native account input: an address hosted here does not exist (self@ema49423.proof.test)
+PASS  a forwarder to a forwarder: broker refused: invalid native account input: the address is a forwarder (team@ema49423.proof.test)
+PASS  or to another website's, which is not told: broker refused: invalid native account input: an address hosted here does not exist (team@ema49423.proof.test)
+PASS  an address with an ending the mail server does not know: broker refused: invalid native account input: the mail server refused an address (anna@outside.example.con)
+PASS  an address that does not exist takes no mail: 550 5.1.1 Mailbox does not exist.
+PASS  a catch-all must be a mailbox of the website: broker refused: native account not found: no such mailbox
+PASS  with a catch-all it does
+PASS  and the mail is in that mailbox
+PASS  a change for what was there before that: broker refused: native account identity or revision conflict: the email changed since it was read
+  the journal: catch_all_off, forwarder_deleted only, forwarder_changed team, mailbox_deleted temp
+PASS  deleting a mailbox first takes it out of the catch-all and the forwarders
+PASS  so mail that led only there is refused, not lost: 550 5.1.1 Mailbox does not exist.
+PASS  nor does an address that does not exist take mail: 550 5.1.1 Mailbox does not exist.
+PASS  and the forwarder with another address goes on
+PASS  to that address
+PASS  a suspended website's forwarder still takes mail
+PASS  and passes it on
+PASS  and cannot be changed: broker refused: native account identity or revision conflict
+PASS  but a forwarder can be deleted
+PASS  and the catch-all turned off
+PASS  after which they take no mail: 550 5.1.1 Mailbox does not exist.
+PASS  neither website is told of a lost address while all exist
+PASS  after B deletes its mailbox, A is told which mail is lost and B which address is missing
+PASS  a forwarder of B under that name: broker refused: native account identity or revision conflict: another forwarder leads to the address (ema49423.proof.test)
+PASS  with B's email off its mail goes elsewhere, and B is still told
+PASS  from the moment it is on that mail is lost, and both are told
+PASS  until B makes the mailbox
+PASS  which then gets the forwarder's mail
+PASS  as before
+PASS  a deleted forwarder takes no mail: 550 5.1.1 Mailbox does not exist.
+PASS  an account with only a forwarder left is not deleted: broker refused: native account identity or revision conflict: the account's email is still hosted
+PASS  turning email off takes the forwarder along
+PASS  30 messages of one provider, from three of its servers, are taken in
+PASS  30 of the website's contact form too
+PASS  30 bounces from six servers too
+PASS  a stranger names the address 200 times as another provider
+PASS  his server is then told to wait: 452 4.4.5 Rate limit exceeded, try again later.
+PASS  and 30 messages of that provider are taken in
+PASS  all 30 are in the mailbox: by a provider
+PASS  all 30 are in the mailbox: by the form
+PASS  all 30 are in the mailbox: a bounce
+PASS  all 30 are in the mailbox: by the other one
+
+## 6. What a website's own processes can reach
+PASS  the site's user cannot read /etc/sifruno/mail/api.key
+PASS  the site's user cannot read /etc/sifruno/mail/client.key
+PASS  the site's user cannot read /etc/stalwart/tls/mail.pem
+PASS  the site's user cannot read /etc/stalwart/config.json
+PASS  the site's user cannot read /etc/stalwart/tls/mgmt.key
+PASS  nor list the mail store
+  the management port says to it: curl: (56) OpenSSL SSL_read: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0
+PASS  the management port refuses a caller without the broker's certificate
+
+## 7. The mail host's certificate
+  now: mail.proof.test issued dcce9751a0723bb4295f25fdab27b3b4d5b4ff35d1fe398cf93213be44883a05
+PASS  it is for mail.proof.test
+PASS  the mail ports show it
+PASS  a certificate for another host: broker refused: certificate rejected
+PASS  a certificate with another one's key: broker refused: invalid native account input
+PASS  neither changed the file
+PASS  the mail server confirmed that it reads the new one
+  new: f0547f8a4d4d1533c51b5f21d96b19bdfe1250b43136eb08475dcd109103c9fa
+PASS  993 and 465 show it
+PASS  without a restart
+PASS  a mail program that checks certificates signs in
+PASS  the file is still root:stalwart, 0640
+PASS  the installer run again keeps it
+
+## 8. A restart, and deleting
+PASS  after a restart the mail is there
+PASS  and the new certificate is shown
+PASS  an account is not deleted while its email is hosted: broker refused: native account identity or revision conflict: the account's email is still hosted
+PASS  nor while the mail server cannot say: broker refused: native account service unavailable: Stalwart did not say whether the account's email is hosted
+PASS  a deleted mailbox takes no mail: 550 5.1.1 Mailbox does not exist.
+PASS  one made again under its name is empty
+PASS  turning email off for a domain typed wrong: broker refused: invalid native account input
+PASS  after that no mail is taken in: 550 5.7.1 Relay not allowed.
+PASS  and no one signs in: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+  journal: mailbox_deleted, forwarder_created, catch_all_set, forwarder_deleted, catch_all_off, forwarder_deleted, mailbox_created, mailbox_deleted, mailbox_created, disabled
+PASS  the account can then be deleted
+PASS  and the other one
+
+## 9. SELinux and secrets
+PASS  no denial for Stalwart or the broker during this proof
+PASS  the broker's key is still nowhere in the journal
+
+All checks passed.

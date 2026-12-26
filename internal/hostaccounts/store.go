@@ -289,6 +289,27 @@ type store struct {
 	// hold until PowerDNS has made it.
 	dns   dnsSystem
 	dnsMu sync.Mutex
+	// mailTLS is the mail host's certificate (mail_certificate.go; nil system:
+	// off).
+	mailTLS mailTLSState
+	// mail is Stalwart's management API (email_store.go; nil: off; the
+	// broker always sets it). emailMu lets one email change run at a time,
+	// outside mu. A delete holds dnsMu, then emailMu, then mu; nothing
+	// takes them in another order.
+	mail    mailSystem
+	emailMu sync.Mutex
+	// moveFiles keeps the copy keys of mailboxes moved here from an old
+	// server (store_mailmove.go; nil: off; the broker always sets it).
+	moveFiles mailMoveFiles
+	// copies is the copying of old mail into them, one at a time and outside
+	// every lock of the store (store_mailcopy.go; off until the broker
+	// sets it).
+	copies mailCopies
+	// emailWake asks the follower to put mailboxes right (emailFollower;
+	// nil: none runs).
+	emailWake func()
+	// emailReads holds a slot for each read of an account's email.
+	emailReads chan struct{}
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool
@@ -374,7 +395,7 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt}
+	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt, emailReads: make(chan struct{}, maxEmailReads)}
 	ok := false
 	defer func() {
 		if !ok {
@@ -511,7 +532,7 @@ func (s *store) records() ([]record, error) {
 			if !canonicalSSHKeys(r.SSHKeys) || (r.SSHKeysNext != "" && (r.Pending == nil || r.Pending.Action != "ssh_keys")) {
 				return ErrRecovery
 			}
-			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged || r.Account.TemporaryHTTPS {
+			if (r.Web.enabled() && !validWebState(r.Web)) || (!r.Web.enabled() && r.Web != WebState{}) || (r.WebNext != WebState{} && (r.Pending == nil || r.Pending.Action != "web")) || r.Account.Web != (WebState{}) || r.Account.SiteFolderChanged || r.Account.TemporaryHTTPS || r.Account.MailboxesPending {
 				return ErrRecovery
 			}
 			if (r.TLS.installed() && !validCertificateState(r.TLS)) || (!r.TLS.installed() && r.TLS != CertificateState{}) || r.Account.Certificate != r.TLS || (r.TLSNext != CertificateState{} && (r.Pending == nil || r.Pending.Action != "certificate")) {
@@ -1124,7 +1145,13 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	// change, so no zone is made for the account while it goes.
 	s.dnsMu.Lock()
 	defer s.dnsMu.Unlock()
+	// Its mail domain and mailboxes too; emailMu after dnsMu, as here only.
+	s.emailMu.Lock()
+	defer s.emailMu.Unlock()
 	if err := s.dnsZoneGone(ctx, id); err != nil {
+		return Account{}, err
+	}
+	if err := s.emailGone(ctx, id); err != nil {
 		return Account{}, err
 	}
 
@@ -1151,6 +1178,8 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	if r.Account.Revision != in.ExpectedRevision || s.installing[id] {
 		return Account{}, ErrConflict
 	}
+	// Its email is off, so what a move of mailboxes kept leads nowhere.
+	s.mailMoveForget(id, "", "")
 	// The delete's rows come out of the operator's room, which the
 	// operations a tenant can reach leave free, so its result can always be
 	// journaled.
@@ -1595,7 +1624,28 @@ func (s *store) create(ctx context.Context, in CreateInput, actor string) (Accou
 	}
 	return r.Account, nil
 }
+
+// setState suspends or resumes the account, then its mailboxes. They follow
+// also when the account's own change ended unavailable (its processes did
+// not end) or in recovery: the state it has then, or a suspension it is
+// still being given, is what they take. A state change that was made stays
+// made when the mailboxes did not follow: the answer says so
+// (MailboxesPending).
 func (s *store) setState(ctx context.Context, id string, in StateInput, actor string) (Account, error) {
+	a, err := s.setAccountState(ctx, id, in, actor)
+	if err != nil && !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrRecovery) {
+		return Account{}, err
+	}
+	if in.State != "active" {
+		s.copies.end(id, "", CopyEmailOff)
+	}
+	if s.emailFollowsState(ctx, id, actor) != nil && err == nil {
+		a.MailboxesPending = true
+	}
+	return a, err
+}
+
+func (s *store) setAccountState(ctx context.Context, id string, in StateInput, actor string) (Account, error) {
 	if snapshotReentry(ctx, s) {
 		return Account{}, ErrConflict
 	}

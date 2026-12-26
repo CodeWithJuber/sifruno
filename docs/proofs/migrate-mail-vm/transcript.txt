@@ -1,0 +1,359 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), SELinux Enforcing, openlitespeed-1.9.6-2.el9.x86_64 podman-5.8.5-6.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+# The stand-in for the old server
+PASS  the stand-in's base image is the pinned digest
+PASS  the stand-in has its account, website, mailboxes and sshd
+  info: 2000 messages; sales: 3 messages
+PASS  with 2,000 old messages for info, and 4 for sales
+PASS  the old website answers
+  (took 189 s)
+# The broker and the panel
+PASS  the broker runs
+PASS  the panel answers, with the mail host mail.proof.test
+  (took 7 s)
+## The admin signs in
+PASS  the admin is signed in
+## mm75421.proof.test moves here from the stand-in, without its mail
+PASS  the website is here
+## Its Email page
+PASS  while email is off, the page says that the old mailboxes can come
+PASS  the card says that the old mail comes after the mailboxes
+PASS  start fits at 390 px
+PASS  start fits at 1280 px
+PASS  the old server is filled in
+PASS  the key it shows is the old server's
+PASS  confirm fits at 390 px
+PASS  confirm fits at 1280 px
+PASS  the card lists the domain's three mailboxes
+PASS  info and sales are ticked, former is not: it needs a new password
+PASS  the second domain's mailbox and the account's own stay, and it says so
+PASS  choose fits at 390 px
+PASS  choose fits at 1280 px
+PASS  with a password, former is ticked too
+  the three mailboxes took 24.5 s
+PASS  the card says who has which password, and that the old mail is not here
+PASS  and what comes after that
+PASS  the page's list has the three
+PASS  the page no longer says to make a mailbox next
+PASS  made fits at 390 px
+PASS  made fits at 1280 px
+## Who can sign in, and where nothing may be
+PASS  a mail program signs in as info@mm75421.proof.test with the old password
+PASS  the text of its hash is refused
+PASS  and a wrong password
+PASS  a mail program signs in as sales@mm75421.proof.test with the old password
+PASS  the text of its hash is refused
+PASS  and a wrong password
+PASS  the old mail is not here yet
+PASS  and is still on the old server
+PASS  former@mm75421.proof.test, suspended there, refuses its old password
+PASS  and the text the old server keeps for it
+PASS  and the hash in that text
+PASS  it opens with the password given on the page
+PASS  info writes to sales with its old password
+PASS  and sales reads it with its own
+  the old server was asked, among 66806 lines of processes and control groups:
+    /usr/local/cpanel/bin/uapi --output=json --user=mm75421 Email list_pops_with_disk
+    /usr/sbin/runuser -u mm75421 -- /usr/bin/find /home/mm75421/mail/mm75421.proof.test -mindepth 2 -maxdepth 2 -type d '(' -name cur -o -name storage ')' -print0
+    /usr/sbin/runuser -u mm75421 -- /usr/bin/find /home/mm75421/mail/mm75421.proof.test -mindepth 2 -maxdepth 2 -type d ( -name cur -o -name storage ) -print0
+    /usr/sbin/runuser -u mm75421 -- /usr/bin/head -c 1048577 /home/mm75421/etc/mm75421.proof.test/shadow
+PASS  no password and no hash was in a process's arguments or in systemd-cgls
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+PASS  each mailbox has a key for its old mail, root's alone
+  with that key: add OK, read refused, delete refused
+PASS  the key can add a message, and neither read nor delete one
+PASS  it cannot send mail
+PASS  the person sees the added message
+PASS  with the person's own password the same three work
+PASS  the key is in no process's arguments and in no log
+PASS  SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy
+PASS  no answer of the panel holds a hash or the new password
+PASS  Activity names the look and the mailboxes made
+## Their old mail is copied
+PASS  the old server has enough mail for this, and a message over 50 MiB
+PASS  nothing is copied before someone asks
+PASS  the page says before the copy what becomes of mail in Trash and Junk
+PASS  the copy begins, and the page says that it can be closed
+PASS  Stop ends it
+PASS  before all was here
+PASS  and nothing more is copied after it
+PASS  copy-stopped fits at 390 px
+PASS  copy-stopped fits at 1280 px
+PASS  it can be started again
+PASS  copying fits at 390 px
+PASS  copying fits at 1280 px
+PASS  with its page closed the copy goes on to the end
+  the mail that was left took 90.4 s
+PASS  the page then says that it is done
+PASS  info: all 2000 messages are copied or counted as not copied
+PASS  info: the page says so
+PASS  sales: all 4 messages are copied or counted as not copied
+PASS  sales: the page says so
+PASS  former: all 0 messages are copied or counted as not copied
+PASS  former: the page says so
+PASS  it says once more what becomes of mail in Trash and Junk
+PASS  the steps that follow are there: the old mail is here, up to a time
+PASS  no step is ticked for what was not seen: new mail does not arrive here, and Email Routing is not known
+PASS  copied fits at 390 px
+PASS  copied fits at 1280 px
+PASS  what was not copied is named: too large, its folder, date and size
+PASS  the panel gives no sender and no subject of it
+PASS  not-copied fits at 390 px
+PASS  not-copied fits at 1280 px
+PASS  copied again: the copy began and ended
+PASS  copied again: the page says so
+PASS  copied again: all mail up to then is here
+PASS  which adds nothing that is here
+PASS  Activity names the start and the stop
+# What came of info, whose links and pipe look like messages
+PASS  the old mailbox has a link to /etc/shadow, one to /etc and a pipe
+  Caf&AOk-: 299 there, 299 here
+  Drafts: 100 there, 100 here
+  INBOX: 899 there, 899 here and 2 from elsewhere
+  Sent Items: 500 there, 500 here
+  Work/2024: 200 there, 200 here
+PASS  info: each message is here once, whole, in its folder, with its flags and date
+PASS  the report names two: one over 50 MB, one that the mail server does not take
+  (took 34 s)
+# What came of sales, with mail in Junk, and of former, which had none
+  INBOX: 1 there, 1 here and 1 from elsewhere
+  Junk Mail: 3 there, 3 here
+PASS  sales: each message is here once, whole, in its folder, with its flags and date
+PASS  former: each message is here once, whole, in its folder, with its flags and date
+  (took 11 s)
+# Stop, while 1,500 more messages are copied
+PASS  no copy runs
+1500 messages
+  {"met": true, "copied": 2197, "found": 3500, "slowest_get": 0.77, "programs": 1}
+  {"answered": 1.7, "gone": 1.8, "stopped": {"state": "stopped", "problem": "asked", "found": 3500, "copied": 2297, "not_copied": 2, "added": 299, "later": true, "up_to": "2026-12-26T09:05:57.242835429Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:08:47.041288117Z"}, "later": true}
+PASS  it was met in the middle
+PASS  a question for the state took under a second meanwhile
+PASS  after Stop the program was gone within 10 s
+PASS  and its unit
+PASS  the copy says that it was asked to
+PASS  and nothing was added after it
+  (took 98 s)
+# Copying again, and the broker is killed meanwhile
+  {"met": true, "copied": 2696, "found": 3500, "slowest_get": 0.71, "programs": 1}
+PASS  it was met in the middle, with its program
+PASS  the program and its unit do not outlive the broker
+PASS  the broker is back
+  {"state": "stopped", "problem": "interrupted", "found": 3500, "copied": 2696, "not_copied": 2, "added": 698, "later": true, "up_to": "2026-12-26T09:05:57.242835429Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:09:40.001037287Z"}
+PASS  the copy says that it was interrupted
+PASS  and its stage is empty
+  {"state": "done", "found": 3500, "copied": 3498, "not_copied": 2, "added": 1500, "later": true, "up_to": "2026-12-26T09:10:05.271779813Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:10:40.829459652Z"}
+PASS  copied again it is done, but for the two
+  Caf&AOk-: 299 there, 299 here
+  Drafts: 100 there, 100 here
+  INBOX: 1664 there, 1664 here and 2 from elsewhere
+  Sent Items: 1235 there, 1235 here
+  Work/2024: 200 there, 200 here
+PASS  info: each message is here once, whole, in its folder, with its flags and date
+  (took 159 s)
+# Who read the old mail, and who could not
+PASS  sifruno-mailcopy ran as a user of its own, in a unit of its own, with no more than it needs
+  9 runs, the last as user 62976 in sifruno-mailcopy-e8eee37369f80292.service, SELinux system_u:system_r:unconfined_service_t:s0, with files kept list round in its folder (ro,relatime)
+  its unit: DynamicUser=yes IPAddressAllow=127.0.0.1/32 IPAddressDeny=0.0.0.0/0 LimitCORE=0 MemoryMax=536870912 RestrictAddressFamilies=AF_INET RuntimeMaxUSec=21min TasksMax=32
+  a PHP script of the website, while the program ran:
+    59 looked and saw: nothing
+PASS  the script ran as the website's user
+PASS  and saw neither the stage nor the unit's folder nor into the program
+PASS  on this server the unit's folder holds nothing
+PASS  the copy key is not in the program's arguments or environment, nor in any log
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+PASS  SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy
+  (took 13 s)
+## New mail comes to the old server, and a copied message is deleted here
+# A message comes to info and one to former on the old server, and one that was copied is deleted here
+PASS  a mail program deleted one message that was copied
+PASS  the mailbox is read here again
+PASS  it is gone here
+PASS  and is still on the old server
+  on the old server, for info: 1 messages, and for former: 1 messages
+PASS  the copy key of info still opens the mailbox
+PASS  the copy key of sales still opens the mailbox
+PASS  the copy key of former still opens the mailbox
+  (took 72 s)
+PASS  two messages are new: the copy began and ended
+PASS  two messages are new: the page says so
+PASS  two messages are new: all mail up to then is here
+PASS  and nowhere that nothing is new
+PASS  new-mail fits at 390 px
+PASS  new-mail fits at 1280 px
+# What the copy after that brought
+PASS  info: it is done, and says that it added 1 since a copy before, up to a time after the new mail came
+PASS  former: it is done, and says that it added 1 since a copy before, up to a time after the new mail came
+PASS  sales: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
+  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 1, "later": true, "up_to": "2026-12-26T09:13:27.258835145Z", "started_at": "2026-12-26T09:03:43.588996792Z", "changed_at": "2026-12-26T09:13:37.597088611Z"}
+  info: {"state": "done", "found": 3501, "copied": 3499, "not_copied": 2, "added": 1, "later": true, "up_to": "2026-12-26T09:13:42.067770383Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:14:05.578137291Z"}
+  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T09:14:10.905863026Z", "started_at": "2026-12-26T09:05:09.158371365Z", "changed_at": "2026-12-26T09:14:16.192190679Z"}
+  Caf&AOk-: 299 there, 299 here
+  Drafts: 100 there, 100 here
+  INBOX: 1664 there, 1664 here and 2 from elsewhere
+  Sent Items: 1235 there, 1235 here
+  Work/2024: 200 there, 200 here
+PASS  info: each message is here once, whole, in its folder, with its flags and date
+  INBOX: 1 there, 1 here
+PASS  former: each message is here once, whole, in its folder, with its flags and date
+PASS  the message that was deleted here did not come back
+  (took 54 s)
+PASS  nothing is new: the copy began and ended
+PASS  nothing is new: the page says so
+PASS  nothing is new: all mail up to then is here
+# What the copy after that brought
+PASS  info: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
+PASS  former: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
+PASS  sales: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
+  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T09:15:26.733663178Z", "started_at": "2026-12-26T09:03:43.588996792Z", "changed_at": "2026-12-26T09:15:32.115686726Z"}
+  info: {"state": "done", "found": 3501, "copied": 3499, "not_copied": 2, "added": 0, "later": true, "up_to": "2026-12-26T09:15:36.988793192Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:15:56.582725833Z"}
+  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T09:16:01.002843742Z", "started_at": "2026-12-26T09:05:09.158371365Z", "changed_at": "2026-12-26T09:16:06.816282632Z"}
+  Caf&AOk-: 299 there, 299 here
+  Drafts: 100 there, 100 here
+  INBOX: 1664 there, 1664 here and 2 from elsewhere
+  Sent Items: 1235 there, 1235 here
+  Work/2024: 200 there, 200 here
+PASS  info: each message is here once, whole, in its folder, with its flags and date
+  INBOX: 1 there, 1 here
+PASS  former: each message is here once, whole, in its folder, with its flags and date
+PASS  the message that was deleted here did not come back
+  (took 53 s)
+## The domain's new mail moves here
+# The domain's zone is on this server, and its mail goes to the old one
+PASS  the broker makes the zone
+PASS  with the old server's mail server in it
+PASS  which gets the domain's mail
+  (took 6 s)
+the panel's resolver says: mm75421.proof.test MX 10 mail.mm75421.proof.test.; mail.mm75421.proof.test A 10.88.0.12
+PASS  for the panel's resolver mail.mm75421.proof.test is the domain's only mail server
+PASS  which is the old server
+PASS  the page says that new mail arrives at the old server
+PASS  that a day before the MX record should live 5 minutes, and which button changes it
+PASS  and before that, that this server will refuse mail to addresses it does not have
+PASS  mail-elsewhere fits at 390 px
+PASS  mail-elsewhere fits at 1280 px
+PASS  Finish says that new mail still goes to the old server and stays there
+PASS  and nothing is finished by looking at it
+the panel's resolver says: mm75421.proof.test MX 10 mail.proof.test.; mail.mm75421.proof.test A 10.88.0.12
+PASS  for the panel's resolver mail.proof.test is the domain's only mail server
+PASS  after Write these records the page says that new mail arrives here (the mail host's address comes from this proof's hosts file)
+PASS  and still that a day has to pass before the move is finished
+PASS  Email Routing on the old server still has no tick
+PASS  mail-here fits at 390 px
+PASS  mail-here fits at 1280 px
+PASS  the last copy: the copy began and ended
+PASS  the last copy: the page says so
+PASS  the last copy: all mail up to then is here
+## Finish
+PASS  the dialog says before what ends
+PASS  former: up to when its mail is here, and how much of it stays there
+PASS  info: up to when its mail is here, and how much of it stays there
+PASS  sales: up to when its mail is here, and how much of it stays there
+PASS  closing the connection is offered, and ticked
+PASS  finish fits at 390 px
+PASS  finish fits at 1280 px
+PASS  the move is finished
+PASS  the page says that the keys are gone, the old server's too
+PASS  there is no step and no copy left to ask for
+PASS  finished fits at 390 px
+PASS  finished fits at 1280 px
+PASS  what was not copied can still be read
+PASS  Activity names the finish
+# What is left once the move is finished
+PASS  the broker says of all three that the move is over
+PASS  the mail server refuses the copy key of info
+    it says: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  the mail server refuses the copy key of sales
+    it says: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  the mail server refuses the copy key of former
+    it says: IMAP: b'[AUTHENTICATIONFAILED] Authentication failed'
+  the broker keeps: ./former/copy ./info/copy ./sales/copy
+PASS  the broker keeps the reports of the copies, and nothing else
+PASS  no copy key is anywhere in its state, in the panel's or in a log
+PASS  the report still names the two that were not copied
+PASS  nothing can be copied into it any more
+PASS  the old server's root has none of Sifruno's keys
+PASS  and this server keeps nothing of that connection
+  Caf&AOk-: 299 there, 299 here
+  Drafts: 100 there, 100 here
+  INBOX: 1664 there, 1664 here and 2 from elsewhere
+  Sent Items: 1235 there, 1235 here
+  Work/2024: 200 there, 200 here
+PASS  info: each message is here once, whole, in its folder, with its flags and date
+  INBOX: 1 there, 1 here and 1 from elsewhere
+  Junk Mail: 3 there, 3 here
+PASS  sales: each message is here once, whole, in its folder, with its flags and date
+  INBOX: 1 there, 1 here
+PASS  former: each message is here once, whole, in its folder, with its flags and date
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+PASS  SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy
+  (took 79 s)
+## Another mailbox comes after that
+6 messages
+PASS  the old server is filled in
+PASS  the key it shows is the old server's
+PASS  confirm-again fits at 390 px
+PASS  confirm-again fits at 1280 px
+PASS  the card lists that one alone
+PASS  it is here, and the others stay finished
+PASS  it alone can be copied
+PASS  its old mail is copied
+PASS  and the steps are there for it
+PASS  another fits at 390 px
+PASS  another fits at 1280 px
+# The mailbox that was brought after the others were finished
+PASS  a mail program signs in as desk with the old password
+  INBOX: 3 there, 3 here
+  Sent Items: 3 there, 3 here
+PASS  desk: each message is here once, whole, in its folder, with its flags and date
+PASS  it has a copy key
+PASS  which opens it
+PASS  with the same connection nothing goes into info, whose move is over
+PASS  and its copy key is still refused
+  Caf&AOk-: 299 there, 299 here
+  Drafts: 100 there, 100 here
+  INBOX: 1664 there, 1664 here and 2 from elsewhere
+  Sent Items: 1235 there, 1235 here
+  Work/2024: 200 there, 200 here
+PASS  info: each message is here once, whole, in its folder, with its flags and date
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+  (took 72 s)
+## Disconnected
+PASS  the copied mail stays, and copying new mail needs a connection
+PASS  disconnected fits at 390 px
+PASS  disconnected fits at 1280 px
+PASS  the old server's root has none of Sifruno's keys
+PASS  and this server keeps nothing of that connection
+PASS  the mailboxes still open with the old passwords
+## Tidy up
+PASS  email is turned off
+PASS  its DNS zone is no longer hosted here
+PASS  the website is deleted
+PASS  the keys for the old mail went with the website
+PASS  and nobody signs in any more
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+PASS  no unexpected browser errors
+242 passed, 0 failed

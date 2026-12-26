@@ -1,10 +1,12 @@
 // Browser checks of the panel's newer screens, run by `proof.sh panel-screens`
 // against a real panel, broker, MariaDB, OpenLiteSpeed, PowerDNS and SFTP
-// storage in the dev VM: a website's limits, its DNS zone, its customers, the
+// storage in the dev VM: a website's limits, its DNS zone, its email when
+// proof.sh email has set the mail server up, its customers, the
 // backup storage, the copy of the server's settings, and a deleted website
 // brought back from its backup. It takes screenshots at 1440 and 390 px and
 // checks that no page scrolls sideways. The admin's password, authenticator
-// key and the backup password exist only in this process.
+// key and the backup password exist only in this process, and so does the
+// mailbox's, which the VM reads from stdin.
 //   node panel-screens.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 // guest-command runs panel-screens.guest.sh in the VM with the words after it.
 import { execFileSync } from "node:child_process";
@@ -21,6 +23,7 @@ const checks = [], errors = [];
 const check = (name, ok, detail = "") => { checks.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`); return Boolean(ok); };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const guest = (...words) => execFileSync(guestCommand, words, { encoding: "utf8", timeout: 600_000 }).trim();
+const guestReads = (input, ...words) => execFileSync(guestCommand, words, { encoding: "utf8", timeout: 600_000, input }).trim();
 
 // RFC 6238 with the panel's parameters, to act as the authenticator app.
 function totp(secret, step) {
@@ -71,7 +74,7 @@ async function shoot(name) {
     await sleep(600);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(`${name} fits at ${width} px`, wide <= 1, `${wide} px too wide`);
-    await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("backup-password")] });
+    await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("backup-password"), by("mailbox-password"), by("password-value")] });
   }
 }
 
@@ -139,9 +142,133 @@ try {
   await by("record-dialog").waitFor({ state: "detached" });
   await shoot("dns-zone");
 
+  const other = await make(`other-${domain}`);
+  const mailHost = guest("mail-host");
+  if (mailHost) {
+    console.log(`## Its email, on the real mail server ${mailHost}`);
+    await page.goto(`${origin}/email?site=${id}`);
+    await by("open-enable-email").click();
+    await shoot("email-turn-on");
+    await by("allowance-dialog-confirm").click();
+    await by("no-mailboxes").waitFor();
+    check("email is on", (await by("email-state").innerText()) === "On");
+    await by("open-new-mailbox").click();
+    await by("mailbox-name").fill("info");
+    await by("generate-password").click();
+    const mailPassword = await by("mailbox-password").inputValue();
+    await shoot("email-new-mailbox");
+    await by("new-mailbox-dialog-confirm").click();
+    await page.locator('[data-testid="mailbox"][data-name="info"]').waitFor();
+    // The server makes the signing keys right after it takes the domain.
+    await until("the signing keys", 180, async () => { await page.reload(); await by("email-records").waitFor(); return (await by("dkim-pending").count()) === 0; });
+    await shoot("email-mailboxes");
+    await by("open-write-dns").click();
+    await shoot("email-write-dns");
+    await by("confirm-write-dns").click();
+    await by("records-all-ok").waitFor();
+    await shoot("email-records-written");
+    const moved = guest("dig", domain, "MX"), spf = guest("dig", domain, "TXT");
+    check("dig reads the MX record the page wrote, in place of the one before", moved === `10 ${mailHost}.`, moved);
+    check("and the SPF record", spf.includes("v=spf1"), spf);
+    const read = guestReads(mailPassword, "mail", `info@${domain}`);
+    check("a message from outside is read with the password the page made", read.includes("from outside"), read);
+    console.log("## Its forwarders, and mail for addresses that do not exist");
+    await page.reload();
+    await by("open-new-forwarder").click();
+    await by("forwarder-name").fill("sales");
+    await by("forwarder-to").fill(`inof@${domain}`);
+    await by("forwarder-dialog-confirm").click();
+    const typo = await by("forwarder-to-error").innerText();
+    check("a misspelled address of the website is found", typo.includes(`inof@${domain} does not exist`), typo);
+    await by("forwarder-to").fill("someone@outside.example.org");
+    const warned = await by("forward-elsewhere").innerText();
+    check("before a forwarder to another provider is saved, the page says what may happen", /spam or refuse it/.test(warned) && /Nobody is told/.test(warned), warned);
+    await shoot("email-new-forwarder");
+    await by("forwarder-to").fill("someone@outside.example.con");
+    await by("forwarder-dialog-confirm").click();
+    const ending = await by("forwarder-dialog-problem").innerText();
+    check("an ending the mail server does not know is named, and nothing is saved", ending.includes("someone@outside.example.con, so nothing was saved") && (await by("forwarder").count()) === 0, ending);
+    await shoot("email-forwarder-refused");
+    // Only addresses of this website are saved: no mail leaves the VM.
+    await by("forwarder-to").fill(`info@${domain}`);
+    await by("forwarder-dialog-confirm").click();
+    await page.locator('[data-testid="forwarder"][data-name="sales"]').waitFor();
+    await by("open-new-forwarder").click();
+    await by("forwarder-name").fill("chain");
+    await by("forwarder-to").fill(`sales@${domain}`);
+    await by("forwarder-dialog-confirm").click();
+    const chain = await by("forwarder-to-error").innerText();
+    check("a forwarder to a forwarder is refused", chain.includes(`sales@${domain} is a forwarder itself`), chain);
+    await by("forwarder-dialog").getByRole("button", { name: "Cancel" }).click();
+    await by("open-catch-all").click();
+    await by("catch-all-mailbox").selectOption("info");
+    await shoot("email-catch-all");
+    await by("catch-all-dialog-confirm").click();
+    await page.locator('[data-testid="email-catch-all"][data-on="true"]').waitFor();
+    await shoot("email-forwarders");
+    const passedOn = guestReads(mailPassword, "mail", `info@${domain}`, `sales@${domain}`);
+    check("a message to the forwarder is read in the mailbox", passedOn.includes(`from outside to sales@${domain}`), passedOn);
+    // Someone else changes the catch-all while a dialog is open.
+    await by("open-delete-mailbox").click();
+    const now = (await call("GET", `/api/v1/websites/sites/${id}/email`)).json;
+    const crossed = await call("POST", `/api/v1/websites/sites/${id}/email/forwarders`, { expected_revision: now.revision, name: "extra", to: [`info@${domain}`] });
+    await by("delete-mailbox-dialog-confirm").click();
+    const stale = await by("delete-mailbox-dialog-problem").innerText();
+    check("a deletion for an older page is refused, and nothing is deleted", crossed.status === 200 && stale.includes("changed after you opened the page") && (await by("mailbox").count()) === 1, `${crossed.status} ${stale}`);
+    await shoot("email-changed-meanwhile");
+    await by("delete-mailbox-dialog").getByRole("button", { name: "Keep it" }).click();
+    // A suspended website's forwarders go on, and the admin may stop them.
+    const state = async (to) => call("POST", `/api/v1/websites/sites/${id}/state`, { state: to, expected_revision: (await siteOf(id)).revision });
+    const suspended = await state("suspended");
+    await page.reload();
+    await by("email-not-live").waitFor();
+    await shoot("email-suspended");
+    await page.locator('[data-testid="forwarder"][data-name="extra"]').getByTestId("open-delete-forwarder").click();
+    await by("delete-forwarder-dialog-confirm").click();
+    await page.locator('[data-testid="forwarder"][data-name="extra"]').waitFor({ state: "detached" });
+    check("while the website is suspended the admin deletes a forwarder, and can only turn the catch-all off besides", suspended.status === 200 && (await by("open-change-forwarder").count()) + (await by("open-new-forwarder").count()) === 0 && (await by("open-catch-all").innerText()) === "Turn off", `HTTP ${suspended.status}`);
+    const resumed = await state("active");
+    check("the website is resumed", resumed.status === 200, `HTTP ${resumed.status} ${resumed.text.slice(0, 200)}`);
+    await page.reload();
+    await by("open-delete-mailbox").waitFor();
+    // Once this page is open, another website makes a forwarder to the mailbox.
+    const theirs = `/api/v1/websites/sites/${other.account_id}/email`, seen = { expected_revision: (await siteOf(other.account_id)).revision };
+    const theirOn = await call("POST", `${theirs}/enable`, { ...seen, allowance_mb: 100 });
+    const theirForwarder = await call("POST", `${theirs}/forwarders`, { ...seen, name: "orders", to: [`info@${domain}`] });
+    check("another website passes mail on to the mailbox", theirOn.status === 200 && theirForwarder.status === 200, `HTTP ${theirOn.status} ${theirForwarder.status} ${theirForwarder.text.slice(0, 200)}`);
+    await by("open-delete-mailbox").click();
+    const goesToo = await by("goes-too").innerText();
+    check("deleting the mailbox names the catch-all and the forwarder that go with it", goesToo.includes("catch-all is turned off") && goesToo.includes(`sales@${domain}`), goesToo);
+    const alsoLost = await by("named-elsewhere").innerText();
+    check("and says that the other website's mail is lost with it", alsoLost.includes(`passes mail on to this mailbox: ${other.domain}.`) && /cannot become a forwarder/.test(alsoLost), alsoLost);
+    await shoot("email-delete-mailbox");
+    await by("delete-mailbox-dialog-confirm").click();
+    await by("no-mailboxes").waitFor();
+    check("and that is what happens", (await by("no-forwarders").count()) === 1 && (await by("email-catch-all").getAttribute("data-on")) === "false");
+    const missing = await by("missing-addresses").innerText();
+    check("then the page names the address and whose forwarder leads to it", missing.includes(`info@${domain}`) && missing.includes(`From a forwarder of ${other.domain}`), missing);
+    await by("open-new-forwarder").click();
+    await by("forwarder-name").fill("info");
+    await by("forwarder-to").fill("someone@outside.example.org");
+    await by("forwarder-dialog-confirm").click();
+    const taken = await by("forwarder-dialog-problem").innerText();
+    check("and the name cannot become a forwarder", taken.includes(`A forwarder of ${other.domain} already passes mail on to this address`), taken);
+    await shoot("email-forwarder-elsewhere");
+    await by("forwarder-dialog").getByRole("button", { name: "Cancel" }).click();
+    const theirOff = await call("POST", `${theirs}/disable`, { ...seen, domain: other.domain });
+    check("the other website's email is off again", theirOff.status === 200, `HTTP ${theirOff.status} ${theirOff.text.slice(0, 200)}`);
+    await by("open-disable-email").click();
+    await by("disable-domain").fill(domain);
+    await shoot("email-turn-off");
+    await by("disable-email-dialog-confirm").click();
+    await by("email-off").waitFor();
+    check("email is off again", (await by("email-state").innerText()) === "Off");
+    await by("email-recent").locator("summary").click();
+    await shoot("email-off");
+  }
+
   console.log("## Its customers, from the website's own page");
   const customer = `qacust${run}`;
-  const other = await make(`other-${domain}`);
   const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [other.account_id] });
   check("a customer login for another website is made", login.status < 300, `HTTP ${login.status} ${login.status < 300 ? "" : login.text.slice(0, 200)}`);
   await page.goto(`${origin}/websites/sites/${id}`);

@@ -1,15 +1,16 @@
 // The Email page's words: what this panel does for email today, where a
 // customer's email lives, what to check in DNS before pointing a website
-// here, and who to ask. Sifruno hosts no mailboxes yet, so the page only
-// explains; it has no control. One page for both roles: a customer (or an
+// here, and who to ask. These are the words of a server that hosts no email
+// (installed without --email), so the page only explains and has no control;
+// with email hosting, Email.tsx shows the website's mailboxes instead. One page for both roles: a customer (or an
 // admin viewing as one) reads the customer's view, an admin the host's side
 // of the same facts. Pure, so node tests check the words without a browser
 // (email-page.test.mjs, which also reads the code the facts rest on).
 //
 // Every sentence here is meant to be true of this version's code. Where a
 // sentence rests on the code, the comment above it names the place:
-// - no mail route or screen: customer-routes.json lists none, and pages.ts
-//   has no other email page; the WHM-compatible API's email calls
+// - hosting email: install.sh --email --mail-host NAME, without which the
+//   broker answers that email is off; the WHM-compatible API's email calls
 //   (internal/mailhost, wired in cmd/sifruno/main.go) are admin-only and
 //   write the panel's own files;
 // - no mail server: scripts/install/install.sh's PACKAGES has none; its
@@ -81,9 +82,10 @@ const nameOf = (host: HostFacts) => (host.known ? host.name : undefined);
 // ---- Email a website sends ----------------------------------------------------------
 
 // A website's own email, such as WordPress's password reset. The panel sets
-// up no way to send it (install.sh sets up no mail server; delivery was not
-// checked), so it may not arrive; it arrives when the website sends it
-// through an email provider's SMTP server. The Email page says so in full,
+// up no way to send it, also where the server hosts email (PHP's mail() has
+// no server to hand it to; delivery was not checked), so it may not arrive;
+// it arrives when the website sends it through a mailbox's SMTP server,
+// whoever hosts that mailbox. The Email page says so in full,
 // in its section named here; a WordPress website's Overview and New
 // website say it short with the same sentences (website-email.ts), so the
 // copies cannot disagree. A customer is told the step to take, an admin
@@ -91,12 +93,12 @@ const nameOf = (host: HostFacts) => (host.known ? host.name : undefined);
 export const websiteEmail: Record<EmailView, { notSent: string; step: string; section: string }> = {
   customer: {
     notSent: "This panel does not set up a way for your website to send email, so it may not arrive.",
-    step: "To send it reliably, send it through your email provider's SMTP server.",
+    step: "To send it reliably, send it through the SMTP server your mailbox is on.",
     section: "email-website",
   },
   admin: {
     notSent: "Sifruno does not set up a way for websites to send email, so it may not arrive.",
-    step: "Tell customers to send it through their email provider's SMTP server: their Email page says how.",
+    step: "Tell customers to send it through the SMTP server their mailbox is on: their Email page says how.",
     section: "email-server",
   },
 };
@@ -122,7 +124,7 @@ function customerPage(host: HostFacts): EmailPage {
     view: "customer",
     lead: {
       title: "This panel does not handle email",
-      text: "Your mailboxes and the mail in them stay where they are now: with your email provider, or with your old host. Moving your website here does not move them, but changing your domain's DNS can change where new email goes. Check it first, as below.",
+      text: "Your host can turn email hosting on for this server. Until then your mailboxes and the mail in them stay where they are now: with your email provider, or with your old host. Moving your website here does not move them, but changing your domain's DNS can change where new email goes. Check it first, as below.",
     },
     sections: [
       {
@@ -142,7 +144,7 @@ function customerPage(host: HostFacts): EmailPage {
           // (IPv4 only, so AAAA records go).
           { kind: "p", text: "Pointing your website here means changing your domain's A record to this server's address, and the A record of www when your website uses it. If the domain has AAAA records (IPv6), remove them, because this server serves websites over IPv4 only.", testId: "email-dns-a" },
           // zone.go NewDefaultZone: MX "0 <domain>.", SPF "+a +mx".
-          { kind: "p", text: "That change can also send your email here, because a domain's email record often names the domain itself. This server does not receive email, so mail sent to you would not arrive.", testId: "email-dns-risk" },
+          { kind: "p", text: "That change can also send your email here, because a domain's email record often names the domain itself. This server takes mail only for a website whose email is on here; otherwise mail sent to you would not arrive.", testId: "email-dns-risk" },
           { kind: "list", lead: "Before you change anything, look at your domain's MX record, or ask whoever manages your DNS to:", items: [
             "If the MX record names your email provider's own server (a name ending in your provider's domain), leave it as it is.",
             "If it names your domain itself (such as example.com), or a name that is an alias (CNAME) of it, first give your mail server a name of its own: for example mail.example.com, with an A record holding the address of the server your email is on now. Point the MX record at that name. Only then change the website's records.",
@@ -187,8 +189,8 @@ function adminPage(host: HostFacts): EmailPage {
   return {
     view: "admin",
     lead: {
-      title: "Sifruno does not host email",
-      text: "Your customers' mailboxes stay with their email provider or their old host. Moving a website here leaves them there, but pointing a domain here can send its new email to this server, which receives none.",
+      title: "This server does not host email",
+      text: "To host email here, run install.sh again on the server, as root, with --email --mail-host NAME. Until then your customers' mailboxes stay with their email provider or their old host. Moving a website here leaves them there, but pointing a domain here can send its new email to this server, which receives none.",
     },
     sections: [
       {
@@ -197,9 +199,9 @@ function adminPage(host: HostFacts): EmailPage {
         blocks: [
           { kind: "p", text: "The panel's screens do not create mailboxes, forwarders or webmail, and have no email settings.", testId: "email-no-mailboxes" },
           // main.go: the WHM API server with mailhost; customer-routes.json: /json-api/ adminOnly.
-          { kind: "p", text: "The older cPanel-compatible API (WHM API 1), for admins only, still answers its email calls and keeps what they create in the panel's own files. The installer sets up no mail server to use them, so a mailbox made that way receives no mail.", testId: "email-whm-api" },
+          { kind: "p", text: "The older cPanel-compatible API (WHM API 1), for admins only, still answers its email calls and keeps what they create in the panel's own files. Nothing connects them to a mail server, so a mailbox made that way receives no mail.", testId: "email-whm-api" },
           // install.sh: PACKAGES, firewall_wanted, step_firewall.
-          { kind: "p", text: "The installer sets up no mail server and opens no mail port. When firewalld runs and you did not choose --no-firewall, it opens HTTP and HTTPS, the panel's port when you gave a panel host name, and DNS (port 53) when you chose --dns; otherwise it opens nothing.", testId: "email-no-server" },
+          { kind: "p", text: "Without --email, the installer sets up no mail server and opens no mail port. When firewalld runs and you did not choose --no-firewall, it opens HTTP and HTTPS, the panel's port when you gave a panel host name, and DNS (port 53) when you chose --dns; otherwise it opens nothing.", testId: "email-no-server" },
           // No net/smtp in the Go code; internal/alerts sends to a webhook.
           { kind: "p", text: "The panel itself sends no email. Its alerts go to a webhook.", testId: "email-panel-sends-none" },
           { kind: "link", text: "Alerts in Settings", to: "/settings", hash: "alerts", testId: "email-link-alerts" },
@@ -211,7 +213,7 @@ function adminPage(host: HostFacts): EmailPage {
         heading: "Before a domain points here",
         blocks: [
           // zone.go NewDefaultZone.
-          { kind: "p", text: "In a zone made the cPanel way, the MX record names the domain itself and SPF says +a +mx. Point that domain's A record here and its incoming email follows it to this server, where it is not received.", testId: "email-dns-cpanel-zone" },
+          { kind: "p", text: "In a zone made the cPanel way, the MX record names the domain itself and SPF says +a +mx. Point that domain's A record here and its incoming email follows it to this server, which takes it only once email is on for the website.", testId: "email-dns-cpanel-zone" },
           { kind: "p", text: "So before a domain points here, check where its MX record goes. If it names the domain, or an alias of it, give the mail server a name of its own with an A record holding the mail server's address, point the MX record at that name, and check SPF with whoever runs the mail. A name email programs use, such as mail or webmail, follows the domain too when it is an alias (CNAME) of it; it needs an A record with the mail server's address instead.", testId: "email-dns-admin-check" },
         ],
       },
@@ -233,7 +235,7 @@ function adminPage(host: HostFacts): EmailPage {
         id: "email-move",
         heading: "What a move leaves out",
         blocks: [
-          { kind: "list", lead: "A move copies the website, never its email:", items: [
+          { kind: "list", lead: "A move copies the website. Its email is not part of that:", items: [
             // internal/hostaccounts/migrate.go migrateExcludes: /mail/ and /etc/.
             "from a cPanel server, it copies the website's files, database and cron jobs; the account's mail folder and its email settings stay on the old server;",
             // internal/cpmove/read.go, the "mail" parts a backup file names.
@@ -241,9 +243,11 @@ function adminPage(host: HostFacts): EmailPage {
             // internal/hostaccounts/migrate_server.go: one database, the folder owner's cron jobs.
             "from another Linux server, it copies the website's files, one database (the one WordPress names, or one you type in) and its cron jobs; email, DNS and FTP accounts stay on the old server.",
           ], testId: "email-move-left" },
+          // email/MailMoveCard.tsx, on a hosted website's Email page.
+          { kind: "p", text: "Once this server hosts email, the Email page of a website that came from a cPanel server can move its email too: the mailboxes, their old mail and then the domain's new mail. That takes root SSH access to the old server.", testId: "email-move-bring" },
           // MoveWebsite.tsx, "Point the domain at this server".
           { kind: "p", text: "At Cutover, the move asks you to check the domain's MX record before you change its records.", testId: "email-move-cutover" },
-          { kind: "p", text: "Before you turn the old server off, make sure each customer's email has a home elsewhere: email kept on that server stops with it. If that server also runs the domain's DNS, move the DNS first, with its MX and TXT records.", testId: "email-move-old-server" },
+          { kind: "p", text: "Before you turn the old server off, make sure each customer's email has a home here or elsewhere: email kept on that server stops with it. If that server also runs the domain's DNS, move the DNS first, with its MX and TXT records.", testId: "email-move-old-server" },
           // lib/site-backups-api.ts exportLeaves.
           { kind: "p", text: "A website downloaded as a cPanel backup file holds no email accounts or mail either.", testId: "email-move-export" },
         ],

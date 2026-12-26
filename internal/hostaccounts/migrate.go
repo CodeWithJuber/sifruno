@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
+	"sifruno/internal/rsynclist"
 	"sifruno/internal/sitemodel"
 )
 
@@ -73,8 +74,11 @@ func (e *MigrationError) Is(target error) bool { return target == ErrMigrationFa
 // (cpanel_output); an account the old server does not have
 // (account_missing); a WHM answer the panel did not send (whm_output);
 // and the copy's own steps, among them a database holding what a copy of
-// tables and rows leaves out (database_objects).
-var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "database_objects", "dump", "import", "compare", "remove_key", "archive"}
+// tables and rows leaves out (database_objects). A move of mailboxes
+// (mailmove.go) can end at mail_domain, when the old server does not have the
+// domain, at mail_list, when cPanel does not list its mailboxes, and at
+// no_answer, when a command there did not end in time.
+var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "database_objects", "dump", "import", "compare", "remove_key", "archive", "mail_domain", "mail_list", "no_answer"}
 
 func migrationFailed(step string, out []byte) error {
 	return &MigrationError{Step: step, Output: installDetail(out)}
@@ -311,10 +315,16 @@ type MigrationPlan struct {
 	// say: verify needs it for folders open to some addresses only.
 	ClientAddress string `json:"client_address"`
 	// NotCarried is what a backup file or another Linux server holds that
-	// does not move, each with its reason (sitemodel); empty for a move
-	// from a cPanel server, whose skipped grants and cron lines are listed
-	// above.
+	// does not move, each with its reason (sitemodel); a cPanel server's
+	// skipped grants and cron lines are listed above.
 	NotCarried []sitemodel.Item `json:"not_carried,omitempty"`
+	// DNSZone is the domain's DNS zone on the old cPanel server, or in the
+	// backup file, as text of at most cpsource.MaxZone bytes, for the panel
+	// to keep with the move and offer its records later. The broker does
+	// not read it any further, and no record is written from it here. It is
+	// empty when there is none or it could not be had, which NotCarried
+	// says, and for a move with the WHM login, whose panel asks WHM itself.
+	DNSZone string `json:"dns_zone,omitempty"`
 	// Site is the website read from another Linux server: its folder and
 	// owner there, its web server and the database wp-config.php names;
 	// nil for cPanel.
@@ -741,7 +751,7 @@ func (l *homeListing) entry(line string) error {
 	kind, rest := m[1], m[3]
 	switch kind {
 	case "d", "-":
-		name, ok := unescapeListed(rest)
+		name, ok := rsynclist.Unescape(rest)
 		switch {
 		case !ok:
 			return errListing
@@ -756,7 +766,7 @@ func (l *homeListing) entry(line string) error {
 		// as many bytes as the size says: the last of what follows the
 		// time, once its escapes are undone.
 		size, err := strconv.Atoi(strings.ReplaceAll(m[2], ",", ""))
-		whole, ok := unescapeListed(rest)
+		whole, ok := rsynclist.Unescape(rest)
 		// The size is compared, never added to: the digits may be any.
 		if err != nil || !ok || size < 1 || size > len(whole)-len(" -> ") || whole[len(whole)-size-len(" -> "):len(whole)-size] != " -> " {
 			return errListing
@@ -764,32 +774,6 @@ func (l *homeListing) entry(line string) error {
 		return l.home.Add(whole[:len(whole)-size-len(" -> ")], cpmove.EntryLink, whole[len(whole)-size:])
 	}
 	return nil
-}
-
-// unescapeListed undoes rsync's escapes in a listed name or link text:
-// "\#" and three octal digits is that byte. rsync escapes a backslash that
-// "#" and three digits follow (as "\#134"), so "\#" and three digits is
-// always an escape, and one that is no byte is not rsync's; a "\#" that no
-// three digits follow is the name's own.
-func unescapeListed(s string) (string, bool) {
-	if !strings.Contains(s, `\#`) {
-		return s, true
-	}
-	digit := func(c byte) bool { return c >= '0' && c <= '9' }
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' || i+4 >= len(s) || s[i+1] != '#' || !digit(s[i+2]) || !digit(s[i+3]) || !digit(s[i+4]) {
-			b.WriteByte(s[i])
-			continue
-		}
-		c, err := strconv.ParseUint(s[i+2:i+5], 8, 8)
-		if err != nil {
-			return "", false
-		}
-		b.WriteByte(byte(c))
-		i += 4
-	}
-	return b.String(), true
 }
 
 // migrateKeyscanArgs reads the source's host keys.

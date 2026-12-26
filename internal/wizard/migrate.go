@@ -22,7 +22,8 @@ import (
 // name. The broker does every root step; this job orders them, undoes what
 // it made when a step fails, compares the copy with the old site, and holds
 // the cutover gate. Mail and DNS stay where they are: cutover here means the
-// site is marked ready and the panel names the DNS records to change.
+// site is marked ready and the panel names the DNS records to change. The
+// old DNS zone's text is kept for a person to import from later (zone.go).
 
 // KindMigration is a website moved from another server.
 const KindMigration = "migration"
@@ -566,6 +567,10 @@ var migrationCases = map[string]migrationCase{
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
 	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
 	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file cPanel's backup made for one account (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), then upload it again", detail: true},
+	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).
+	"mail_domain": {why: "The mailboxes could not be listed.", next: "Press Disconnect, then connect to the server that has this domain. If the domain was removed there, its mailboxes are gone too.", detail: true, whole: true},
+	"mail_list":   {why: "The mailboxes could not be listed.", next: "Fix what the message names on the old server. A suspended account has to be unsuspended there first", detail: true},
+	"no_answer":   {why: "The old server did not answer in time.", next: "Check that it is running, that it is not overloaded, and that this server can still reach it"},
 	// The WHM login's own failures (internal/whmsource).
 	"whm_unreachable": {why: "Sifruno could not reach WHM on the old server: nothing answered at that address and port, or the connection was cut.", next: "Check the WHM address (WHM listens on port 2087), that the old server is running, and that its firewall accepts connections from this server", detail: true},
 	"whm_login":       {why: "WHM on the old server refused the login.", next: "Check the API token (in WHM: Development, Manage API Tokens) or root's password, and that it is root's, not a reseller's", detail: true},
@@ -736,7 +741,7 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	if len(plan.Converted) > 0 {
 		converted = fmt.Sprintf(" %d .htaccess rule(s) are converted into the web server's config: %s.", len(plan.Converted), folderPaths(plan.Converted))
 	}
-	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), %s, .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), phpOfMove(plan.PHPSource, want, exact, php), converted), nil
+	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), %s, .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), phpOfMove(plan.PHPSource, want, exact, php), converted+j.keepZone(ctx)), nil
 }
 
 // phpOfMove says which PHP the old site runs and which the copy runs, for

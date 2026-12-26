@@ -26,17 +26,22 @@ import (
 // for its A and AAAA records with this server's resolver, all within a few
 // seconds. While this server hosts the domain's zone, the check also asks
 // which name servers the domain has, and compares them with the zone's own,
-// so the page can say whether the registrar points here yet. So that nobody can make the server hammer DNS, a website has one
-// check at a time and a few seconds between checks, and the server runs a
-// few checks at once in all; a check asked for too soon gets 429 with
-// Retry-After.
+// so the page can say whether the registrar points here yet; and which DS
+// records it has, since a wrong one breaks the domain (dns_ds.go). So that
+// nobody can make the server hammer DNS, a website has one check at a time
+// and a few seconds between checks, and the server runs a few checks at once
+// in all; a check asked for too soon gets 429 with Retry-After.
 
-// DNSLookup asks DNS for a name's addresses and name servers: *net.Resolver's
-// LookupNetIP, with network "ip4" (A records) or "ip6" (AAAA records), and
-// its LookupNS (NS records).
+// DNSLookup asks DNS for a name's addresses, name servers and mail servers:
+// *net.Resolver's LookupNetIP, with network "ip4" (A records) or "ip6" (AAAA
+// records), its LookupNS (NS records) and its LookupMX (MX records, for
+// website_email_move_arrival.go). LookupDS gives the name's DS records, and
+// no error when the parent zone says there are none.
 type DNSLookup interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 	LookupNS(ctx context.Context, name string) ([]*net.NS, error)
+	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
+	LookupDS(ctx context.Context, name string) (dsRecords, error)
 }
 
 var (
@@ -44,7 +49,7 @@ var (
 	// registered: this server's own, through Go's resolver
 	// (/etc/resolv.conf, and /etc/hosts where nsswitch.conf names it).
 	// Tests replace it, so no test asks the network.
-	dnsLookup DNSLookup = &net.Resolver{PreferGo: true}
+	dnsLookup DNSLookup = systemDNS{Resolver: &net.Resolver{PreferGo: true}, config: "/etc/resolv.conf"}
 	// dnsCheckLimit is the time one check may take, its lookups together.
 	dnsCheckLimit = 4 * time.Second
 	// dnsCheckInterval is the least time from the end of a website's
@@ -78,10 +83,11 @@ const (
 type WebsiteDNSCheck struct {
 	CheckedAt string           `json:"checked_at" doc:"When this server finished looking the names up, RFC 3339 in UTC."`
 	PointTo   WebsitePointTo   `json:"point_to" doc:"The address the names were compared with: this server's public address and its record type, as the website's read gives it."`
-	Names     []WebsiteDNSName `json:"names" doc:"One entry per name the website's Main domain card lists: its domain, then www.<domain> when that is one of the website's own domains. Apart from name_servers, no other name is ever looked up."`
+	Names     []WebsiteDNSName `json:"names" doc:"One entry per name the website's Main domain card lists: its domain, then www.<domain> when that is one of the website's own domains. Apart from name_servers and ds, no other name is ever looked up."`
 	// The page shows this under the zone, so an answer without it changes
 	// nothing else on the page.
 	NameServers *WebsiteDNSNameServers `json:"name_servers,omitempty" doc:"The name servers DNS gives for the domain, compared with those of the zone this server hosts for it. Absent when this server hosts no zone for the domain, or could not read the zone in the check's few seconds."`
+	DS          *WebsiteDNSDS          `json:"ds,omitempty" doc:"The DS records the domain has at its registrar (DNSSEC), compared with the zone this server hosts for it. Present and absent with name_servers."`
 }
 
 // WebsiteDNSNameServers is what DNS said about a hosted zone's domain: which
@@ -119,12 +125,18 @@ const (
 var dnsCheckNoAddressNote = errors.New("the panel's --dns-ip is not an address visitors can reach (loopback, private, unspecified or not set); on the server, as root, run install.sh again with --public-ip and the server's public address")
 
 // dnsCheckLimiter holds the limits: the websites being checked, when each
-// website checked last may be checked again, and how many checks run.
+// website checked last may be checked again, and how many checks run. The
+// look before a signed zone stops has one of its own (dnsStopping), and so
+// has the look at a domain's MX records (website_email_move_arrival.go).
 type dnsCheckLimiter struct {
 	mu      sync.Mutex
 	running map[string]bool
 	next    map[string]time.Time
 	count   int
+}
+
+func newDNSCheckLimiter() *dnsCheckLimiter {
+	return &dnsCheckLimiter{running: map[string]bool{}, next: map[string]time.Time{}}
 }
 
 // start admits a check of a website, or says why not and how long to wait.
@@ -174,10 +186,10 @@ func retryAfter(wait time.Duration) string {
 // shared one (documentOperator); the summary and the answer's schema are its
 // own.
 func registerDNSCheck(a huma.API, o Options) {
-	limits := &dnsCheckLimiter{running: map[string]bool{}, next: map[string]time.Time{}}
+	limits := newDNSCheckLimiter()
 	lookup := dnsLookup
 	huma.Register(a, huma.Operation{OperationID: "check-website-dns", Method: http.MethodGet, Path: "/api/v1/websites/sites/{account_id}/dns-check", SkipValidateParams: true,
-		Summary: "What DNS says now about a website's domain, its www and, while its zone is hosted here, its name servers"},
+		Summary: "What DNS says now about a website's domain, its www and, while its zone is hosted here, its name servers and its DS records"},
 		func(ctx context.Context, in *websiteInput) (*websiteDNSCheckOutput, error) {
 			site, _, err := findWebsite(ctx, o, in.AccountID)
 			if err != nil {
@@ -199,32 +211,40 @@ func registerDNSCheck(a huma.API, o Options) {
 			defer cancel()
 			admin := mayNameOthers(ctx)
 			var servers *WebsiteDNSNameServers
+			var ds *WebsiteDNSDS
 			var wg sync.WaitGroup
 			wg.Go(func() {
-				if expected := zoneNameServers(checkCtx, o, site.AccountID); len(expected) > 0 {
+				zone := checkedZone(checkCtx, o, site.AccountID)
+				if expected := zoneNameServers(zone); len(expected) > 0 {
+					wg.Go(func() { ds = checkDS(checkCtx, lookup, site.Domain, zoneDNSKeys(zone), admin) })
 					servers = checkNameServers(checkCtx, lookup, site.Domain, expected, *pointTo, admin)
 				}
 			})
 			names := checkDNSNames(checkCtx, lookup, dnsCheckNames(site), []string{"A", "AAAA"}, *pointTo, admin)
 			wg.Wait()
-			return &websiteDNSCheckOutput{Body: WebsiteDNSCheck{CheckedAt: dnsCheckNow().UTC().Format(time.RFC3339), PointTo: *pointTo, Names: names, NameServers: servers}}, nil
+			return &websiteDNSCheckOutput{Body: WebsiteDNSCheck{CheckedAt: dnsCheckNow().UTC().Format(time.RFC3339), PointTo: *pointTo, Names: names, NameServers: servers, DS: ds}}, nil
 		})
 }
 
-// zoneNameServers are the name servers of the zone this server hosts for the
-// website, as the zone itself names them: the panel's options may have
-// changed since it was made. None when it hosts no zone, or when the account
-// service or PowerDNS did not say within the check's time: the check of the
-// website's addresses stands without them.
-func zoneNameServers(ctx context.Context, o Options, accountID string) []string {
+// checkedZone is the zone this server hosts for the website, or an empty one
+// when it hosts none, or when the account service or PowerDNS did not say
+// within the check's time: the check of the website's addresses stands
+// without it.
+func checkedZone(ctx context.Context, o Options, accountID string) hostaccounts.DNSZone {
 	service, ok := o.Accounts.(hostaccounts.DNSService)
 	if !ok {
-		return nil
+		return hostaccounts.DNSZone{}
 	}
 	zone, err := service.DNSZone(ctx, accountID)
 	if err != nil || !zone.Hosted {
-		return nil
+		return hostaccounts.DNSZone{}
 	}
+	return zone
+}
+
+// zoneNameServers are a zone's name servers, as the zone itself names them:
+// the panel's options may have changed since it was made.
+func zoneNameServers(zone hostaccounts.DNSZone) []string {
 	for _, set := range zone.RecordSets {
 		if set.Name == "@" && set.Type == "NS" {
 			names := dnsNameServerNames(set.Values)

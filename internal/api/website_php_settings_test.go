@@ -363,10 +363,7 @@ func TestWebsitePHPSettingsInTheAPIDescription(t *testing.T) {
 // TestWebsitePHPSettingsChangeIsRecorded: each change is on the Activity
 // page with the website's domain.
 func TestWebsitePHPSettingsChangeIsRecorded(t *testing.T) {
-	store, err := activitylog.Open(filepath.Join(realTempDir(t), "activity"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := openActivity(t, filepath.Join(realTempDir(t), "activity"))
 	f, _, site, _ := phpSettingsFixture(t, store)
 	cookie, csrf := websiteSignIn(t, f)
 	w := websiteRequest(f.handler, "POST", sitePath(site, "php-settings"), map[string]any{"settings": []map[string]string{{"name": "max_input_vars", "value": "3000"}}, "expected_revision": site.Revision}, cookie, csrf)

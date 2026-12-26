@@ -185,7 +185,8 @@ export function CustomersView() {
 
 // Email: a customer's view or an admin's, by who is signed in.
 export function EmailView() {
-  return <Email />;
+  const [site, setSite] = useSearchParam("site");
+  return <Email site={site} onSite={setSite} />;
 }
 
 export function AccountView() {

@@ -85,7 +85,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       </dl>
       {source.php_plan && !source.php_plan.php_installed && <PhpChoiceField id="move-backup-php" plan={source.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
       {a.not_carried.length > 0 && <details className="text-sm" data-testid="move-backup-not-carried">
-        <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move ({a.not_carried.length})</summary>
+        <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move, or moves differently ({a.not_carried.length})</summary>
         {/* By part, databases open: a database left behind is the one to see first. */}
         <div className="mt-2"><NoteGroups groups={groupNotes(a.not_carried, (item) => notePart(item.text, item.part))}
           render={(item) => <>{item.text}{item.where && <span className="block text-xs break-all text-muted-foreground">{item.where}</span>}</>} /></div>

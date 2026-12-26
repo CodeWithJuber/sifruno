@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -423,5 +424,31 @@ func TestSuspendReasonAdmission(t *testing.T) {
 	got := decodeDetail(t, w)
 	if got.State != "suspended" || got.Suspension == nil || got.Suspension.Reason != "Invoice 1042 is unpaid" || got.Suspension.SuspendedBy != "local-operator" {
 		t.Fatalf("token suspend %+v", got.Suspension)
+	}
+}
+
+// mailPendingBroker answers each state change as the broker does while the
+// mail server is stopped.
+type mailPendingBroker struct{ *sitesBroker }
+
+func (b mailPendingBroker) SetState(ctx context.Context, id string, in hostaccounts.StateInput, actor string) (hostaccounts.Account, error) {
+	a, err := b.sitesBroker.SetState(ctx, id, in, actor)
+	a.MailboxesPending = err == nil
+	return a, err
+}
+
+// A suspend whose mailboxes do not follow yet is a suspend: its reason is
+// kept, and the answer says what may still happen.
+func TestSuspendWithTheMailServerStopped(t *testing.T) {
+	f, runner, broker, store, site := suspendNoteFixture(t)
+	f.handler = New(Options{Operator: f.manager, Accounts: mailPendingBroker{broker}, Wizard: runner, SuspendNotes: store, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, csrf := websiteSignIn(t, f)
+	got := decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "state"), stateBody("suspended", site.Revision, "Invoice 12 is unpaid"), cookie, csrf))
+	if got.State != "suspended" || got.Suspension == nil || got.Suspension.Reason != "Invoice 12 is unpaid" || got.SuspensionWarning != websiteMailboxesPending["suspended"] {
+		t.Fatalf("answer %+v %+v", got, got.Suspension)
+	}
+	got = decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "state"), stateBody("active", got.Revision), cookie, csrf))
+	if got.State != "active" || got.SuspensionWarning != websiteMailboxesPending["active"] {
+		t.Fatalf("answer %+v", got)
 	}
 }

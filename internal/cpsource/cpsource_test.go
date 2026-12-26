@@ -54,6 +54,9 @@ func TestCommandsTakeOnlyPlainNames(t *testing.T) {
 		if _, err := DomainUserDataCommand(domain); err == nil {
 			t.Errorf("%q accepted", domain)
 		}
+		if _, err := ZoneCommand(domain); err == nil {
+			t.Errorf("%q accepted", domain)
+		}
 	}
 	for _, db := range []string{"", "a-b", "a b", "a`b", strings.Repeat("d", 65)} {
 		if _, err := DumpCommand(db); err == nil {

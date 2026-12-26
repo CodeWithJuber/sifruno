@@ -379,6 +379,22 @@ func (c *client) SetDNSNameservers(ctx context.Context, id string, in DNSNameser
 	return c.dnsChange(ctx, id, "nameservers", in, actor, MaxRequestBytes)
 }
 
+// SignDNS signs the account's zone with DNSSEC.
+func (c *client) SignDNS(ctx context.Context, id string, in SignDNSInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "sign", in, actor, MaxRequestBytes)
+}
+
+// UnsignDNS stops signing the account's zone and deletes its keys.
+func (c *client) UnsignDNS(ctx context.Context, id string, in UnsignDNSInput, actor string) (DNSZone, error) {
+	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
+		return DNSZone{}, ErrInvalid
+	}
+	return c.dnsChange(ctx, id, "unsign", in, actor, MaxRequestBytes)
+}
+
 // DisableDNS removes the account's zone with every record in it.
 func (c *client) DisableDNS(ctx context.Context, id string, in DisableDNSInput, actor string) (DNSZone, error) {
 	if !idPattern.MatchString(id) || in.ExpectedRevision == 0 || in.ExpectedSerial == 0 || !validText(actor, 120) {
@@ -400,11 +416,11 @@ func (c *client) dnsChange(ctx context.Context, id, op string, in any, actor str
 }
 
 // checkedDNSZone refuses an answer the broker would not have given: a bad
-// domain, a name outside the zone, a value past the bounds, a journal row
-// of another account.
+// domain, a name outside the zone, a value past the bounds, a key that is
+// none, a journal row of another account.
 func checkedDNSZone(z DNSZone, id string) (DNSZone, error) {
 	if !validDomain(z.Domain) || z.RecordSets == nil || z.Recent == nil || len(z.RecordSets) > maxDNSRecordSets ||
-		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) || z.Unanswered && z.Hosted {
+		!z.Available && (z.Hosted || len(z.RecordSets) > 0) || !z.Hosted && (z.Serial != 0 || len(z.RecordSets) > 0) || z.Unanswered && z.Hosted || !validDNSSigning(z) {
 		return DNSZone{}, ErrUnavailable
 	}
 	for _, set := range z.RecordSets {
@@ -694,12 +710,15 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 	}
 	if response.StatusCode != 200 {
 		var failure struct {
-			Error     string `json:"error"`
-			Step      string `json:"step"`
-			Detail    string `json:"detail"`
-			Output    string `json:"output"`
-			Installed bool   `json:"wordpress_installed"`
-			Reason    string `json:"reason"`
+			Error     string   `json:"error"`
+			Step      string   `json:"step"`
+			Detail    string   `json:"detail"`
+			Output    string   `json:"output"`
+			Installed bool     `json:"wordpress_installed"`
+			Reason    string   `json:"reason"`
+			Address   string   `json:"address"`
+			NamedBy   *NamedBy `json:"named_by"`
+			Mailbox   string   `json:"mailbox"`
 		}
 		if json.Unmarshal(b, &failure) != nil {
 			return ErrUnavailable
@@ -727,6 +746,62 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrDNSSetTooLarge
 		case "dns_off":
 			return ErrDNSOff
+		case "email_off":
+			return ErrEmailOff
+		case "email_not_hosted":
+			return ErrEmailNotHosted
+		case "email_domain_taken":
+			return ErrEmailDomainTaken
+		case "mailbox_taken":
+			return mailboxError(ErrMailboxTaken, failure.Mailbox)
+		case "mailbox_not_found":
+			return ErrMailboxNotFound
+		case "forwarder_taken":
+			return mailboxError(ErrForwarderTaken, failure.Mailbox)
+		case "forwarder_not_found":
+			return ErrForwarderNotFound
+		case "forwarder_limit":
+			return ErrForwarderLimit
+		case "forwarder_named":
+			return forwarderNamedError(failure.NamedBy)
+		case "forward_to":
+			return forwardAddressError(ErrForwardTo, failure.Address)
+		case "forward_to_forwarder":
+			return forwardAddressError(ErrForwardToForwarder, failure.Address)
+		case "forward_refused":
+			return forwardAddressError(ErrForwardRefused, failure.Address)
+		case "email_stale":
+			return ErrEmailStale
+		case "forwarders_off":
+			return ErrForwardersOff
+		case "mailbox_limit":
+			return ErrMailboxLimit
+		case "email_allowance":
+			return ErrEmailAllowance
+		case "mailbox_password_weak":
+			return mailboxError(ErrMailboxPasswordWeak, failure.Mailbox)
+		case "mail_move_ended":
+			return ErrMailMoveEnded
+		case "mail_move_changed":
+			return mailboxError(ErrMailMoveChanged, failure.Mailbox)
+		case "mail_copy_busy":
+			return mailboxError(ErrMailCopyBusy, failure.Mailbox)
+		case "mail_copy_not_ready":
+			return ErrMailCopyNotReady
+		case "mail_finish_key":
+			return mailboxError(ErrMailFinishKey, failure.Mailbox)
+		case "mail_finish_state":
+			return mailboxError(ErrMailFinishState, failure.Mailbox)
+		case "mail_move_not_started":
+			return ErrMailMoveNotStarted
+		case "mail_move_unsaved":
+			return mailboxError(ErrMailMoveUnsaved, failure.Mailbox)
+		case "mail_move_stopped":
+			return mailboxError(ErrMailMoveStopped, failure.Mailbox)
+		case "email_hosted":
+			return ErrEmailHosted
+		case "email_unchecked":
+			return ErrEmailUnchecked
 		case "delete_stopped":
 			return ErrDeleteStopped
 		case "not_found":

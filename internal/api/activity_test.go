@@ -29,14 +29,24 @@ type activityFixture struct {
 	options Options
 }
 
-func newActivityFixture(t *testing.T) activityFixture {
+// openActivity opens a record in dir, below a folder the test made before.
+// The record is written in the background, so the test waits for the last
+// line before that folder is deleted.
+func openActivity(t *testing.T, dir string) *activitylog.Store {
 	t.Helper()
-	f, runner, broker, _, site := actionsFixture(t)
-	dir := filepath.Join(realTempDir(t), "activity")
 	store, err := activitylog.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(store.Sync)
+	return store
+}
+
+func newActivityFixture(t *testing.T) activityFixture {
+	t.Helper()
+	f, runner, broker, _, site := actionsFixture(t)
+	dir := filepath.Join(realTempDir(t), "activity")
+	store := openActivity(t, dir)
 	o := Options{Operator: f.manager, Accounts: broker, Wizard: runner, Sites: f.store, Trail: f.journal, Activity: store, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
 	f.handler = New(o)
 	return activityFixture{f, site, store, dir, o}
@@ -491,10 +501,7 @@ func TestActivityWordsCoverEveryChange(t *testing.T) {
 // A change's handler can add an id its address does not hold and a variant
 // word; the recorder keeps them as the record allows.
 func TestActivityHandlerNotes(t *testing.T) {
-	store, err := activitylog.Open(filepath.Join(realTempDir(t), "activity"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := openActivity(t, filepath.Join(realTempDir(t), "activity"))
 	mux := newRouteMux()
 	a := humago.New(mux, huma.DefaultConfig("test", "0"))
 	type stateIn struct {

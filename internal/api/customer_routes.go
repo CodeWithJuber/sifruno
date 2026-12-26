@@ -22,9 +22,13 @@ import (
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
 // their PHP settings, logs and usage, check where their domains point, read
 // their domain's DNS zone here and change the records the host does not
-// keep (website_dns.go, issue #159), see their backups, and download their
-// website as a cPanel backup file, and read the host's name and contact. It
-// may not change the host's contact, turn DNS hosting on or off, change a
+// keep, one by one or from a zone file (website_dns.go and
+// website_dns_import.go, issue #159), the zone file a move kept included,
+// see their backups, and download their website as a cPanel backup file, read
+// their website's email, make and change its mailboxes and forwarders, choose
+// its catch-all and write its mail's records into its zone
+// (website_email.go, issue #158), and read the host's name and contact. It
+// may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, PHP settings, folder,
 // plan or limits, take or restore a backup, set up backup storage, see the
@@ -137,8 +141,34 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/wordpress-updates":               adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/enable":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/records":                     ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/dns/import/old":                   ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/dns/import/preview":              ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/dns/import":                      ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/dns/nameservers":                 adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/dns/sign":                        adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/dns/unsign":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/disable":                     adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/email":                            ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/enable":                    adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/allowance":                 adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/disable":                   adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes":                 ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/password":        ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/quota":           ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/delete":          ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/forwarders":                ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/forwarders/change":         ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/forwarders/delete":         ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/catch-all":                 ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/dns":                       ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/email/move":                       adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/move/look":                 adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/move/mailboxes":            adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/move/copy":                 adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/move/stop":                 adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/email/move/report/{name}":         adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/email/move/arrival":               adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/email/move/finish":               adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/databases":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/databases/users":                 ownWebsite,

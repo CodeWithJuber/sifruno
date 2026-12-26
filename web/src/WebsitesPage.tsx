@@ -658,12 +658,14 @@ export function SuspendDialog({ open, onOpenChange, domain, onConfirm, current }
   </Dialog>;
 }
 
-// The answer's warning when a suspension's reason could not be kept. The
-// website is suspended either way; a warning mark, not the done mark.
+// The answer's warning when a state change was made but not all that goes
+// with it: a suspension's reason could not be kept, or the website's
+// mailboxes do not follow yet. The text says which; a warning mark, not the
+// done mark.
 export function ReasonWarning({ text, testId }: { text: string; testId: string }) {
   return <Alert variant="warning" role="alert" data-testid={testId}>
     <TriangleAlert aria-hidden="true" />
-    <AlertTitle>Suspended, but the reason was not kept</AlertTitle>
+    <AlertTitle>The change was made, but not all of it</AlertTitle>
     <AlertDescription className="wrap-anywhere">{text}</AlertDescription>
   </Alert>;
 }

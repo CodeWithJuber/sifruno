@@ -240,6 +240,30 @@ func (r *Runner) Forget(id string) error {
 	return r.drop(id)
 }
 
+// ForgetMailbox takes a mailbox that was deleted off the website's list. The
+// account service ends its copy when that is on its way.
+func (r *Runner) ForgetMailbox(id, name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if j := r.jobs[id]; j != nil && !j.Stopping && slices.Contains(j.Names, name) {
+		r.done(j, name)
+		r.tell()
+	}
+}
+
+// done takes a mailbox off the list, and ends the job with the last one.
+// r.mu is held.
+func (r *Runner) done(j *job, name string) {
+	j.Names = slices.DeleteFunc(slices.Clone(j.Names), func(n string) bool { return n == name })
+	if len(j.Names) == 0 {
+		_ = r.drop(j.AccountID)
+	} else if err := r.save(j.saved); err != nil {
+		// After a restart it is asked for once more, which copies nothing
+		// twice.
+		r.log(fmt.Sprintf("mail copy: website %s: what is left could not be saved: %v", j.AccountID, err))
+	}
+}
+
 // State is what is left to do for the website; false when nothing is.
 func (r *Runner) State(id string) (State, bool) {
 	r.mu.Lock()
@@ -415,15 +439,8 @@ func (r *Runner) copy(ctx context.Context, f *flight) {
 		if next == nextSkip {
 			r.log(fmt.Sprintf("mail copy: website %s: a mailbox was left: %s", id, problem))
 		}
-		j.Names = slices.DeleteFunc(slices.Clone(j.Names), func(name string) bool { return name == f.name })
 		j.due, j.tries, j.copied, j.waiting, j.problem = time.Time{}, 0, 0, "", ""
-		if len(j.Names) == 0 {
-			_ = r.drop(id)
-		} else if err := r.save(j.saved); err != nil {
-			// After a restart it is asked for once more, which copies nothing
-			// twice.
-			r.log(fmt.Sprintf("mail copy: website %s: what is left could not be saved: %v", id, err))
-		}
+		r.done(j, f.name)
 	case nextOver:
 		r.log(fmt.Sprintf("mail copy: website %s: ended: %s", id, problem))
 		_ = r.drop(id)

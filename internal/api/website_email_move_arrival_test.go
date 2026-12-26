@@ -59,6 +59,7 @@ func leads(a WebsiteMailArrival) string {
 func TestWebsiteMailArrival(t *testing.T) {
 	f, _, dns, clock, site, cookie, _ := arrivalFixture(t, "203.0.113.10")
 	here, there := fakeAnswer{addrs: []string{"203.0.113.10"}}, fakeAnswer{addrs: []string{"198.51.100.7"}}
+	there6 := fakeAnswer{addrs: []string{"2001:db8::7"}}
 	mx := func(records ...string) fakeAnswer { return fakeAnswer{names: records} }
 	timeout := fakeAnswer{err: &net.DNSError{Err: "i/o timeout", Name: "example.com.", Server: testResolver, IsTimeout: true}}
 	for _, c := range []struct {
@@ -75,21 +76,31 @@ func TestWebsiteMailArrival(t *testing.T) {
 		{"here by name only", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test."), "ip4 mail.host.test.": there},
 			"here, 10 mail.host.test ours points_elsewhere", 2},
 		{"another beside it", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test.", "10 old.example.net."), "ip4 mail.host.test.": here, "ip4 old.example.net.": there},
-			"partly_here, 10 mail.host.test ours points_here, 10 old.example.net points_elsewhere", 3},
+			"partly_here, 10 mail.host.test ours points_here, 10 old.example.net points_elsewhere", 4},
 		{"another behind it", map[string]fakeAnswer{"mx example.com.": mx("20 old.example.net.", "10 mail.host.test."), "ip4 mail.host.test.": here, "ip4 old.example.net.": there},
-			"partly_here, 10 mail.host.test ours points_here, 20 old.example.net points_elsewhere", 3},
+			"partly_here, 10 mail.host.test ours points_here, 20 old.example.net points_elsewhere", 4},
 		{"another before it", map[string]fakeAnswer{"mx example.com.": mx("5 old.example.net.", "10 mail.host.test."), "ip4 mail.host.test.": here, "ip4 old.example.net.": there},
-			"partly_here, 5 old.example.net points_elsewhere, 10 mail.host.test ours points_here", 3},
+			"partly_here, 5 old.example.net points_elsewhere, 10 mail.host.test ours points_here", 4},
 		{"elsewhere", map[string]fakeAnswer{"mx example.com.": mx("0 old.example.net."), "ip4 old.example.net.": there},
-			"elsewhere, 0 old.example.net points_elsewhere", 2},
+			"elsewhere, 0 old.example.net points_elsewhere", 3},
 		// A cPanel zone names the domain itself, which may lead here by now.
 		{"the domain itself", map[string]fakeAnswer{"mx example.com.": mx("0 example.com."), "ip4 example.com.": here},
-			"elsewhere, 0 example.com points_here", 2},
+			"elsewhere, 0 example.com points_here", 3},
+		// Its website moved, and the AAAA record beside the A record did not:
+		// a sender with IPv6 goes to the old server.
+		{"the domain itself, half moved", map[string]fakeAnswer{"mx example.com.": mx("0 example.com."), "ip4 example.com.": here, "ip6 example.com.": there6},
+			"elsewhere, 0 example.com partly_here", 3},
+		{"the domain itself, half not looked up", map[string]fakeAnswer{"mx example.com.": mx("0 example.com."), "ip4 example.com.": here, "ip6 example.com.": timeout},
+			"elsewhere, 0 example.com not_checked", 3},
+		{"no record, half moved", map[string]fakeAnswer{"ip4 example.com.": here, "ip6 example.com.": there6}, "no_record, example.com partly_here", 3},
+		// This server's own mail host may have an IPv6 address of its own.
+		{"here, with an AAAA record", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test."), "ip4 mail.host.test.": here, "ip6 mail.host.test.": there6},
+			"here, 10 mail.host.test ours points_here", 2},
 		{"a name without address", map[string]fakeAnswer{"mx example.com.": mx("0 gone.example.net.")},
-			"elsewhere, 0 gone.example.net no_record", 2},
-		{"no record, its address is here", map[string]fakeAnswer{"ip4 example.com.": here}, "no_record, example.com points_here", 2},
-		{"no record, its address is elsewhere", map[string]fakeAnswer{"ip4 example.com.": there}, "no_record, example.com points_elsewhere", 2},
-		{"an answer without an MX record", map[string]fakeAnswer{"mx example.com.": {}, "ip4 example.com.": here}, "no_record, example.com points_here", 2},
+			"elsewhere, 0 gone.example.net no_record", 3},
+		{"no record, its address is here", map[string]fakeAnswer{"ip4 example.com.": here}, "no_record, example.com points_here", 3},
+		{"no record, its address is elsewhere", map[string]fakeAnswer{"ip4 example.com.": there}, "no_record, example.com points_elsewhere", 3},
+		{"an answer without an MX record", map[string]fakeAnswer{"mx example.com.": {}, "ip4 example.com.": here}, "no_record, example.com points_here", 3},
 		{"no mail", map[string]fakeAnswer{"mx example.com.": mx("0 .")}, "no_mail, 0 .", 1},
 		{"no mail beside a server", map[string]fakeAnswer{"mx example.com.": mx("0 .", "10 mail.host.test."), "ip4 mail.host.test.": here},
 			"here, 10 mail.host.test ours points_here", 2},

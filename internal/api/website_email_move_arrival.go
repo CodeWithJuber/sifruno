@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -33,7 +34,7 @@ type WebsiteMailArrival struct {
 	MailHost  string            `json:"mail_host" doc:"This server's own mail host, which the records were compared with."`
 	State     string            `json:"state" enum:"here,partly_here,elsewhere,no_record,no_mail,not_checked" doc:"here: every MX record names mail_host. partly_here: some do, and mail can arrive at the others too. elsewhere: none does. no_record: the domain has no MX record, so other mail servers send its mail to the domain's own address, which address is about. no_mail: its MX record says that it takes no mail at all (RFC 7505). not_checked: the lookup did not answer in time or failed. This is what this server's resolver sees, and it may hold an answer from before a change; other mail servers may as well."`
 	Records   []WebsiteMXRecord `json:"records" doc:"The domain's MX records, those that are tried first at the front, at most 16."`
-	Address   *WebsiteDNSName   `json:"address,omitempty" doc:"With no_record: where the domain's own address leads, compared with this server's public address. Absent when the panel does not know that address."`
+	Address   *WebsiteDNSName   `json:"address,omitempty" doc:"With no_record: where the domain's own addresses (A and AAAA) lead, compared with this server's public address. Absent when the panel does not know that address."`
 	Problem   string            `json:"problem,omitempty" enum:"timeout,failed" doc:"With not_checked only."`
 	Technical string            `json:"technical,omitempty" doc:"With not_checked only: the failed lookup in the resolver's own words, for Technical details."`
 }
@@ -43,7 +44,7 @@ type WebsiteMXRecord struct {
 	Host       string          `json:"host" doc:"The mail server it names, lowercase, without the final dot. A single dot, which stands alone, is the root: no mail goes there."`
 	Preference uint16          `json:"preference" doc:"The lowest number is tried first."`
 	Ours       bool            `json:"ours" doc:"It names mail_host."`
-	Address    *WebsiteDNSName `json:"address,omitempty" doc:"Where that name leads, compared with this server's public address: a record can name another host that leads here, such as the domain itself, or mail_host while that does not. Absent when the panel does not know this server's public address, and for a single dot."`
+	Address    *WebsiteDNSName `json:"address,omitempty" doc:"Where that name's addresses (A and AAAA) lead, compared with this server's public address: a record can name another host that leads here, such as the domain itself, or mail_host while that does not. Of mail_host only the record type of the public address is asked for: its other address may be this server's too, and the panel cannot tell. Absent when the panel does not know this server's public address, and for a single dot."`
 }
 
 // registerWebsiteMailArrival takes emailSite, which finds a website, and
@@ -83,8 +84,9 @@ func registerWebsiteMailArrival(a huma.API, o Options,
 }
 
 // lookMailArrival asks for the domain's MX records, and then where the names
-// in them lead. pointTo is this server's public address, nil when the panel
-// does not know it.
+// in them lead. A name leads here when all its addresses do: a sender takes
+// the AAAA record first when there is one. pointTo is this server's public
+// address, nil when the panel does not know it.
 func lookMailArrival(ctx context.Context, lookup DNSLookup, domain, mailHost string, pointTo *WebsitePointTo) WebsiteMailArrival {
 	out := WebsiteMailArrival{MailHost: mxHost(mailHost), Records: []WebsiteMXRecord{}}
 	found, err := lookup.LookupMX(ctx, domain+".")
@@ -98,16 +100,24 @@ func lookMailArrival(ctx context.Context, lookup DNSLookup, domain, mailHost str
 	if pointTo == nil || out.Problem != "" {
 		return out
 	}
-	var names []string
+	var own, names []string
 	for _, r := range out.Records {
-		if r.Host != "." && !slices.Contains(names, r.Host) {
+		switch {
+		case r.Ours:
+			own = []string{r.Host}
+		case r.Host != "." && !slices.Contains(names, r.Host):
 			names = append(names, r.Host)
 		}
 	}
 	if out.State == dnsNoRecord {
 		names = []string{domain}
 	}
-	for _, name := range checkDNSNames(ctx, lookup, names, []string{pointTo.Type}, *pointTo, true) {
+	var led []WebsiteDNSName
+	var wg sync.WaitGroup
+	wg.Go(func() { led = checkDNSNames(ctx, lookup, own, []string{pointTo.Type}, *pointTo, true) })
+	others := checkDNSNames(ctx, lookup, names, []string{"A", "AAAA"}, *pointTo, true)
+	wg.Wait()
+	for _, name := range append(led, others...) {
 		if out.State == dnsNoRecord {
 			out.Address = &name
 		}

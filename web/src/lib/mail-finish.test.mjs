@@ -88,6 +88,10 @@ test("mail is said to arrive here only when every record leads to this server", 
   assert.equal(where("here", [mx(host, 10, "points_here"), mx(host, 20, "points_here")]), "here");
   assert.equal(where("elsewhere", [mx(domain, 0, "points_here")]), "here", "cPanel's own record names the domain, whose website is here");
   assert.equal(where("no_record", [], { address: leads(domain, "points_here") }), "here");
+  // Its A record is here by now, and its AAAA record is still the old server's.
+  assert.equal(where("elsewhere", [mx(domain, 0, "partly_here")]), "partly");
+  assert.equal(where("no_record", [], { address: leads(domain, "partly_here") }), "partly");
+  assert.equal(where("elsewhere", [mx(domain, 0, "not_checked")]), "elsewhere", "one of the two was not looked up");
   // The right name, and it leads somewhere else or nowhere, or nobody knows.
   assert.equal(where("here", [mx(host, 10, "points_elsewhere")]), "elsewhere");
   assert.equal(where("here", [mx(host, 10, "partly_here")]), "partly");
@@ -115,6 +119,10 @@ test("the words say where new mail goes, and only what was looked up", () => {
   const half = says("partly_here", [mx(host, 10, "points_here"), mx("old.test", 20, "points_elsewhere")]);
   assert.match(half.words, /^Only a part of new mail arrives here: the MX records name mail\.example\.net, and also old\.test\./);
   assert.match(half.next, /^Take out every MX record that names another server\./);
+  for (const both of [says("elsewhere", [mx(domain, 0, "partly_here")]), says("no_record", [], { address: leads(domain, "partly_here", ["192.0.2.1", "2001:db8::7"]) })]) {
+    assert.match(both.words, /^Only a part of new mail arrives here: .* this server and (to )?another one \(192\.0\.2\.1, (198\.51\.100\.7|2001:db8::7)\)\.$/);
+    assert.equal(both.next, "Take the other address out of the A and AAAA records of shop.test, where the domain's DNS is hosted.");
+  }
   const wrong = says("here", [mx(host, 10, "points_elsewhere")]);
   assert.match(wrong.words, /^New mail does not arrive here: .*, but that name leads to another server \(198\.51\.100\.7\)\.$/);
   assert.match(wrong.next, /^Point mail\.example\.net to this server/);

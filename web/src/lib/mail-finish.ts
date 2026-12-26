@@ -29,7 +29,8 @@ export const mailFinishFailed = {
 
 // ---- Where new mail arrives ---------------------------------------------------
 
-// Where a name leads, compared with this server's public address.
+// Where a name leads, by its A and AAAA records, compared with this server's
+// public address.
 export interface ArrivalName { name: string; state: "points_here" | "partly_here" | "points_elsewhere" | "no_record" | "not_checked"; addresses: string[]; technical: string }
 // ours: it names this server's mail host. address is missing when the panel
 // does not know this server's public address.
@@ -119,6 +120,8 @@ export function lands(arrival: MailArrival): Lands {
 }
 
 const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+// Mail goes to any of a name's addresses, and the AAAA record is easily forgotten.
+const takeOut = (name: string) => `Take the other address out of the A and AAAA records of ${name}, where the domain's DNS is hosted.`;
 const unique = (names: readonly string[]) => [...new Set(names)];
 const at = (to: ArrivalName | undefined) => to && to.addresses.length > 0 ? ` (${to.addresses.slice(0, 3).join(", ")})` : "";
 
@@ -137,7 +140,7 @@ export function arrivalWords(arrival: MailArrival, domain: string): ArrivalWords
     const goes = `the domain has no MX record, so it goes where ${domain} itself leads`;
     switch (where) {
       case "here": return say(`New mail arrives here: ${goes}, and that is this server. Add the MX record all the same: without it the mail moves away when the website does.`);
-      case "partly": return say(`Only a part of new mail arrives here: ${goes}, and that is this server and another one${at(arrival.address)}.`);
+      case "partly": return say(`Only a part of new mail arrives here: ${goes}, and that is this server and another one${at(arrival.address)}.`, takeOut(domain));
       case "elsewhere": return say(`New mail does not arrive here: ${goes}, and that is another server${at(arrival.address)}.`);
       case "nowhere": return say("New mail arrives nowhere: the domain has neither an MX record nor an address.");
     }
@@ -148,7 +151,7 @@ export function arrivalWords(arrival: MailArrival, domain: string): ArrivalWords
   // Every record is right, and the rest hangs on where the name leads.
   if (own && others.length === 0) switch (where) {
     case "here": return say(`New mail arrives here: ${names} ${host}, and that name leads to this server.`);
-    case "partly": return say(`Only a part of new mail arrives here: ${names} ${host}, and that name leads to this server and to another one${at(own.address)}.`, `Take the other address out of the record of ${host}, where the domain's DNS is hosted.`);
+    case "partly": return say(`Only a part of new mail arrives here: ${names} ${host}, and that name leads to this server and to another one${at(own.address)}.`, takeOut(host));
     case "elsewhere": return say(`New mail does not arrive here: ${names} ${host}, as it should, but that name leads to another server${at(own.address)}.`, `Point ${host} to this server, where the domain's DNS is hosted.`);
     case "nowhere": return say(`New mail arrives nowhere: ${names} ${host}, as it should, but that name has no address.`, `Point ${host} to this server, where the domain's DNS is hosted.`);
     default: return own.address ? say(`The MX record names ${host}, as it should. Where that name leads could not be looked up just now.`, lookAgain)
@@ -157,8 +160,9 @@ export function arrivalWords(arrival: MailArrival, domain: string): ArrivalWords
   switch (where) {
     case "here": return say(`New mail arrives here: ${names} ${and(all)}, and ${all.length === 1 ? "that name leads" : "those names lead"} to this server. Put ${host} there all the same: that is this server's name for mail.`);
     case "nowhere": return say(`New mail arrives nowhere: ${names} ${and(all)}, and ${all.length === 1 ? "that name has" : "those names have"} no address.`);
-    case "partly": return own ? say(`Only a part of new mail arrives here: the MX records name ${host}, and also ${and(others)}.`, "Take out every MX record that names another server. What arrives there stays there.")
-      : say(`Only a part of new mail arrives here: ${names} ${and(others)}, and not all of that leads to this server.`);
+    case "partly": if (all.length === 1) return say(`Only a part of new mail arrives here: ${names} ${all[0]}, and that name leads to this server and to another one${at(records[0].address)}.`, takeOut(all[0]));
+      return own ? say(`Only a part of new mail arrives here: the MX records name ${host}, and also ${and(others)}.`, "Take out every MX record that names another server. What arrives there stays there.")
+        : say(`Only a part of new mail arrives here: ${names} ${and(others)}, and not all of that leads to this server.`);
   }
   return say(`New mail arrives at ${and(unique(records.filter((r) => leads(r.address, r.ours) !== "nowhere").map((r) => r.host)))}, not here.`);
 }

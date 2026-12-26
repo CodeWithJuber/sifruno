@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs inside the dev VM as root (proof.sh migrate-mail copies it in).
-#   migrate-mail.guest.sh start DIR PORT [whm]
+#   migrate-mail.guest.sh start DIR PORT [whm|file]
 #                                          start the broker, the panel and the stand-in, with
 #                                          whm its WHM API too (whm-standin.py): whmapi1 and
-#                                          uapi there then refuse to run over SSH
+#                                          uapi there then refuse to run over SSH; with file
+#                                          less mail and what a backup file has besides
 #   migrate-mail.guest.sh fact NAME        user, domain, address or fingerprint of the
 #                                          stand-in, or its WHM's certificate or token
 #   migrate-mail.guest.sh old-root         run the line on stdin as root on the stand-in
@@ -51,6 +52,11 @@
 #                                          server has the key of that connection alone
 #   migrate-mail.guest.sh asked            what the old server's WHM was asked for, and that
 #                                          none of cPanel's tools was run over SSH
+#   migrate-mail.guest.sh old-server-off   nobody can sign in to the old server any more
+#   migrate-mail.guest.sh backup           prints a backup file of the old account as it is now
+#   migrate-mail.guest.sh unpacked ID CONNECTION
+#                                          what the broker took out of the backup file
+#   migrate-mail.guest.sh nothing-kept     and that nothing of it is left
 #   migrate-mail.guest.sh finish           stop all of it and remove the stand-in
 #
 # THE OLD SERVER HERE IS A STAND-IN, NOT cPANEL, as in
@@ -82,6 +88,13 @@
 #   gone     refuses its mail
 # and mail to addresses that do not exist goes to info. It refuses to show its
 # mailing lists.
+#
+# With file, info has 200 messages, and a backup file of the account is made
+# by GNU tar in the layout of cPanel's page "Backup Tarball Contents" (read
+# 2026-12-26): cp/USER, homedir, homedir_paths, va and vad. former is locked
+# with "*LOCKED*", as cPanel's page on suspension writes it. That va has a file
+# for each domain, in the form of an Exim alias file, is an assumption. The
+# second domain's mailbox and the account's own have a message each then.
 set -uo pipefail
 
 BIN=/opt/sifruno-proof
@@ -109,6 +122,7 @@ check() {
 }
 in_ctr() { podman exec "$CTR" bash -c "$1"; }
 kept() { cat "$WORK/$1"; }
+bare() { sed 's/^[^$]*//' "$1"; } # a hash without what locks it
 mail_host() { awk '{print $2}' /etc/sifruno/mail/setup 2>/dev/null; }
 client() { python3 "$BIN/email.client.py" --host "$(mail_host)" "$@"; }
 # refused WHAT COMMAND...: the mail server says no; no answer is no proof.
@@ -160,16 +174,17 @@ absent() {
   if [ -z "$said" ]; then pass "$what"; else fail "$what: $said"; fi
 }
 
-# standin DIR USER DOMAIN SECOND: writes what the stand-in answers, and the
-# secrets it answers with, to DIR.
+# standin DIR USER DOMAIN SECOND LOCK: writes what the stand-in answers, and the
+# secrets it answers with, to DIR. LOCK is what a suspended mailbox's hash has
+# in front.
 standin() {
-  local dir="$1" user="$2" domain="$3" second="$4"
+  local dir="$1" user="$2" domain="$3" second="$4" lock="$5"
   head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/info"
   printf 'summer2019' > "$dir/sales"
   openssl passwd -6 -stdin < "$dir/info" > "$dir/info.hash"
   openssl passwd -1 -stdin < "$dir/sales" > "$dir/sales.hash"
   head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/former"
-  { printf '!!'; openssl passwd -6 -stdin < "$dir/former"; } > "$dir/former.hash"
+  { printf '%s' "$lock"; openssl passwd -6 -stdin < "$dir/former"; } > "$dir/former.hash"
   { for name in info sales former; do printf '%s:%s:20812::::::\n' "$name" "$(cat "$dir/$name.hash")"; done; } > "$dir/shadow"
   head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/token"
   python3 - "$dir" "$user" "$domain" "$second" <<'PY'
@@ -292,6 +307,56 @@ whm_standin() {
   in_ctr "rm -f /var/log/over-ssh.log; : > /var/log/whm-standin.log"
 }
 
+# file_standin: what a backup file has and cPanel's tools above do not say: the
+# forwarders in the folders that va and vad are copies of, and mail that is not
+# the domain's.
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+file_standin() {
+  local user domain second
+  user="$(kept user)"
+  domain="$(kept domain)"
+  second="second-$domain"
+  python3 - "$WORK/old" "$domain" > "$WORK/old/valiases" <<'PY'
+import json, sys
+dir, domain = sys.argv[1:]
+data = lambda call: json.load(open(f"{dir}/{call}.json"))["result"]["data"]
+to = {}
+for row in data("list_forwarders"):
+    to.setdefault(row["dest"], []).append(f'"{row["forward"]}"' if row["forward"][0] == "|" else row["forward"])
+for name, places in to.items():
+    print(f"{name}: {','.join(places)}")
+print(f"*: {data('list_default_address')[0]['defaultaddress']}")
+PY
+  head -c 18 /dev/urandom | base64 | openssl passwd -6 -stdin > "$WORK/old/second.hash"
+  cat "$WORK/old/second.hash" >> "$WORK/secrets"
+  podman exec -i "$CTR" sh -c "install -d -m 0755 /etc/valiases /etc/vdomainaliases && cat > /etc/valiases/$domain && : > /etc/vdomainaliases/$domain && echo '*: :fail: No such address' > /etc/valiases/$second" < "$WORK/old/valiases" &&
+    podman exec -i "$CTR" sh -c "mkdir -p /home/$user/etc/$second && sed 's/^/old:/; s/\$/:20812::::::/' > /home/$user/etc/$second/shadow" < "$WORK/old/second.hash" &&
+    in_ctr "cd /home/$user/mail && mkdir -p {.,$second/old}/{cur,new,tmp} &&
+      printf 'From: a@outside.example.org\nSubject: kept with the second domain\n\nhello\n' > $second/old/cur/1766570000.M1P2.old:2,S &&
+      printf 'From: a@outside.example.org\nSubject: kept with the account\n\nhello\n' > cur/1766570000.M1P3.old:2,S &&
+      chown -R $user:$user /home/$user/mail /home/$user/etc"
+}
+
+# make_backup: a backup file of the account on the standard output, and nothing
+# else there.
+make_backup() {
+  podman exec -i "$CTR" bash -s -- "$(kept user)" "$(kept domain)" <<'MK'
+# STAND-IN for cPanel's full account backup in the mailbox proof: not cPanel.
+set -euo pipefail
+u="$1" d="$2" top="$(mktemp -d)"
+trap 'rm -rf -- "$top"' EXIT
+T="$top/cpmove-$u"
+mkdir -p "$T"/{cp,va,vad,homedir}
+printf 'pkgacct version: 10\narchive version: 4\n' > "$T/version"
+printf 'DNS=%s\nDNS1=second-%s\nUSER=%s\nPLAN=default\n' "$d" "$d" "$u" > "$T/cp/$u"
+printf '/home/%s\n' "$u" > "$T/homedir_paths"
+cp /etc/valiases/* "$T/va/"
+cp /etc/vdomainaliases/* "$T/vad/"
+cp -a "/home/$u/." "$T/homedir/"
+tar -C "$top" -czf - "cpmove-$u"
+MK
+}
+
 # start_panel: the panel of this checkout, with the state it had before.
 # shellcheck disable=SC2317,SC2329 # called by the parts below
 start_panel() {
@@ -325,11 +390,11 @@ start_broker() {
   return 1
 }
 
-# old_mail BOX first|more|late|desk: puts mail into a mailbox of the old server, as
+# old_mail BOX first|few|more|late|desk: puts mail into a mailbox of the old server, as
 # Dovecot keeps it there: one file for each message, lines ending with LF.
 old_mail() {
   podman exec -i "$CTR" python3 - "/home/$(kept user)/mail/$(kept domain)/$1" "$2" "$(kept user)" <<'PY'
-import email.utils, os, pwd, random, sys, time
+import base64, email.utils, os, pwd, random, sys, time
 base, part, user = sys.argv[1:]
 rand, owner, made = random.Random(part), pwd.getpwnam(user), 0
 words = "invoice meeting garden project winter ticket report holiday contract boat lamp order".split()
@@ -354,9 +419,13 @@ def put(name, sub, flags, at, body, header=""):
     os.chown(path, owner.pw_uid, owner.pw_gid)
     os.utime(path, (at, at))
 
-if part == "first" and base.endswith("/info"):
+if part in ("first", "few") and base.endswith("/info"):
     # "Café" in the form IMAP has for it.
     many = {"": 900, ".Sent": 500, ".Caf&AOk-": 300, ".Work.2024": 200, ".Drafts": 100}
+    if part == "few":
+        many = {name: count // 10 for name, count in many.items()}
+    # The message of 25 MB, the one over 50 MB and the one with the long header.
+    big, too_big, odd = (300, 1500, 1000) if part == "first" else (None, 150, 100)
     order = [name for name, count in many.items() for _ in range(count)]
     for name in many:
         folder(name)
@@ -367,12 +436,13 @@ if part == "first" and base.endswith("/info"):
     for n, name in enumerate(order):
         at = 1420070400 + n * 86000
         flags = rand.choice(["S", "S", "RS", "", "FS", "PS"]) + ("ab" if name == ".Work.2024" and n % 3 == 0 else "")
-        sub = "new" if name == "" and n > 1950 else "cur"
-        if n == 300:
+        sub = "new" if name == "" and n > len(order) - 50 else "cur"
+        if n == big:
             put(name, sub, flags, at, (b"x" * 999 + b"\n") * 25000)
-        elif n == 1500:
-            put(name, sub, flags, at, (b"y" * 999 + b"\n") * 53000)
-        elif n == 1000:
+        elif n == too_big:
+            # In a backup file it does not get smaller, so that the upload is a real one.
+            put(name, sub, flags, at, (b"y" * 999 + b"\n") * 53000 if part == "first" else base64.encodebytes(rand.randbytes(40_000_000)))
+        elif n == odd:
             put(name, sub, flags, at, text(3), "X-Long: " + ("z" * 70 + "\n ") * 8000 + "end\n")
         else:
             put(name, sub, flags, at, text(rand.randrange(5, 90)))
@@ -408,7 +478,7 @@ set -euo pipefail
 cd "$1"
 copy="$(mktemp -d)"
 trap 'rm -rf -- "$copy"' EXIT
-messages() { find . -type f \( -path '*/cur/*' -o -path '*/new/*' \) -size -52428801c ! -name '*.M1001Pfirst.*' "$@"; }
+messages() { find . -type f \( -path '*/cur/*' -o -path '*/new/*' \) -size -52428801c ! -name '*.M1001Pfirst.*' ! -name '*.M101Pfew.*' "$@"; }
 messages -print0 | tar --null -T - -cf - | tar -xf - -C "$copy"
 messages -printf '%Ts %P\n' | sort -k2 > /tmp/dates
 cd "$copy"
@@ -782,13 +852,19 @@ no_denials() {
 }
 
 # nowhere: none of the secrets in $WORK/secrets is where it may not be. The
-# mail server's own database is left out: keeping the hashes is its work.
+# mail server's own database is left out: keeping the hashes is its work. So is
+# the file that a backup file's hashes wait in while it is connected.
 # shellcheck disable=SC2329 # called by the parts below
 nowhere() {
-  local dir
+  local dir places=("$STATE") hashes
   dir="$(kept dir)"
+  hashes="$(find "$STATE/migrate" -mindepth 2 -maxdepth 2 -name shadow 2>/dev/null)"
+  if [ -n "$hashes" ]; then
+    check "the hashes of the backup file are in one file, which is root's alone" test "$(kept mode) $(stat -c '%U:%G %a' "$hashes")" = "file root:root 600"
+    mapfile -d '' places < <(find "$STATE" -type f -size +0 ! -path "$hashes" -print0)
+  fi
   check "the search finds the hashes where they are, on the old server" bash -c "podman exec $CTR cat '/home/$(kept user)/etc/$(kept domain)/shadow' | grep -qFf '$WORK/secrets'"
-  absent "no password and no hash is in the broker's state" "$WORK/secrets" "$STATE" /run/sifruno-broker /etc/sifruno
+  absent "no password and no hash is in the broker's state" "$WORK/secrets" "${places[@]}" /run/sifruno-broker /etc/sifruno
   absent "nor in the panel's state and log" "$WORK/secrets" "$dir"
   absent "nor in the journal and the logs, the mail server's too" "$WORK/secrets" journal /var/log
   absent "nor in a temporary file" "$WORK/secrets" /tmp /var/tmp
@@ -799,8 +875,10 @@ case "${1:-}" in
   start)
     dir="$2"
     port="$3"
+    mode="${4:-}"
     rm -rf -- "$WORK"
     install -d -m 0700 "$WORK" "$WORK/old"
+    printf '%s' "$mode" > "$WORK/mode"
     echo "# guest: $(cat /etc/almalinux-release), SELinux $(getenforce), $(rpm -q openlitespeed podman openssh-clients | paste -sd ' ')"
     if [ -z "$(mail_host)" ] || ! systemctl is-active --quiet stalwart; then
       fail "the mail server runs: run proof.sh email first, it sets it up"
@@ -824,11 +902,13 @@ case "${1:-}" in
     printf '%s' "$port" > "$WORK/port"
     printf 'mm%s' "$run" > "$WORK/user"
     printf 'mm%s.proof.test' "$run" > "$WORK/domain"
-    standin "$WORK/old" "$(kept user)" "$(kept domain)" "second-$(kept domain)"
+    lock='!!' part=first wanted=2000
+    if [ "$mode" = file ]; then lock='*LOCKED*' part=few wanted=200; fi
+    standin "$WORK/old" "$(kept user)" "$(kept domain)" "second-$(kept domain)" "$lock"
     # What is searched for: the hashes, and the passwords but the one that
     # is a common word, which other files may hold.
     cat "$WORK/old/info.hash" "$WORK/old/sales.hash" "$WORK/old/info" > "$WORK/secrets"
-    { echo; tr -d '!' < "$WORK/old/former.hash"; } >> "$WORK/secrets"
+    { echo; bare "$WORK/old/former.hash"; } >> "$WORK/secrets"
     # And the token in the command of the forwarder to a program.
     { cat "$WORK/old/token"; echo; } >> "$WORK/secrets"
     : > "$WORK/deleted"
@@ -843,11 +923,12 @@ case "${1:-}" in
     in_ctr "dnf -y -q install openssh-server rsync httpd cronie procps-ng findutils python3 >/dev/null 2>&1; install -d -m 0755 /etc/standin"
     for file in accounts pops.json list_{forwarders,default_address,domain_forwarders,auto_responders,lists}.json shadow whmapi1 uapi no-ssh setup.sh; do podman cp "$WORK/old/$file" "$CTR:/etc/standin/$file"; done
     check "the stand-in has its account, website, mailboxes and sshd" in_ctr "bash /etc/standin/setup.sh"
-    echo "  info: $(old_mail info first); sales: $(old_mail sales first)"
+    echo "  info: $(old_mail info "$part"); sales: $(old_mail sales first)"
     have="$(in_ctr "cd /home/$(kept user)/mail/$(kept domain) && for box in info sales; do find \$box -type f \\( -path '*/cur/*' -o -path '*/new/*' \\) | wc -l; done" | paste -sd ' ')"
-    check "with 2,000 old messages for info, and 4 for sales" test "$have" = "2000 4"
+    check "with $wanted old messages for info, and 4 for sales" test "$have" = "$wanted 4"
+    [ "$mode" != file ] || check "and with forwarders, a second domain's mail and its own as a backup file has them" file_standin
     podman inspect -f '{{.NetworkSettings.IPAddress}}' "$CTR" | tr -d '\n' > "$WORK/address"
-    [ "${4:-}" != whm ] || whm_standin
+    [ "$mode" != whm ] || whm_standin
     in_ctr "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" | awk '{printf "%s", $2}' > "$WORK/fingerprint"
     # The old site is reached by its domain, as DNS would reach it.
     echo "$(kept address) $(kept domain) www.$(kept domain) # sifruno-mail-proof" >> /etc/hosts
@@ -897,7 +978,7 @@ case "${1:-}" in
     check "and is still on the old server" in_ctr "grep -q 'kept on the old server' /home/$(kept user)/mail/$domain/sales/cur/*"
     refused "former@$domain, suspended there, refuses its old password" client read "former@$domain" "$WORK/old/former"
     refused "and the text the old server keeps for it" client read "former@$domain" "$WORK/old/former.hash"
-    tr -d '!' < "$WORK/old/former.hash" > "$WORK/bare"
+    bare "$WORK/old/former.hash" > "$WORK/bare"
     refused "and the hash in that text" client read "former@$domain" "$WORK/bare"
     check "it opens with the password given on the page" client read "former@$domain" "$WORK/given"
     check "info writes to sales with its old password" client submit "info@$domain" "$WORK/old/info" "sales@$domain" --subject "with the old password"
@@ -1040,15 +1121,20 @@ PY
     id="$2"
     step "What the copy after that brought"
     ask "$id/mail-move" > "$WORK/brought"
+    # A backup file goes up to its newest message, and says nothing of a time.
+    until="up to a time after the new mail came"
+    [ "$(kept mode)" != file ] || until="and the date of the newest message in the file, not up to when all is here"
     # former had no mail at its first copy, so all it has now is new.
     for expected in "info $3" "former $3" "sales 0"; do
       read -r name added <<<"$expected"
-      check "$name: it is done, and says that it added $added since a copy before, up to a time after the new mail came" python3 -c '
+      check "$name: it is done, and says that it added $added since a copy before, $until" python3 -c '
 import datetime, json, sys
 copy = next(m for m in json.load(open(sys.argv[1]))["mailboxes"] if m["name"] == sys.argv[2])["copy"]
-at = datetime.datetime.strptime(copy["up_to"][:19] + "+0000", "%Y-%m-%dT%H:%M:%S%z")
-assert copy["state"] == "done" and copy["added"] == int(sys.argv[3]) and copy["later"] is True
-assert at.timestamp() >= int(open(sys.argv[4]).read())' "$WORK/brought" "$name" "$added" "$WORK/since"
+file, added = sys.argv[5] == "file", int(sys.argv[3])
+at = datetime.datetime.strptime(copy["newest" if file else "up_to"][:19] + "+0000", "%Y-%m-%dT%H:%M:%S%z").timestamp()
+assert copy["state"] == "done" and copy["added"] == added and copy["later"] is True
+assert (at >= int(open(sys.argv[4]).read())) == (added > 0 or not file)
+assert copy.get("from_file", False) == file and ("up_to" in copy) != file' "$WORK/brought" "$name" "$added" "$WORK/since" "$(kept mode)"
     done
     python3 -c 'import json, sys; [print("  " + m["name"] + ": " + json.dumps(m.get("copy"))) for m in json.load(open(sys.argv[1]))["mailboxes"]]' "$WORK/brought"
     same info 2
@@ -1182,6 +1268,45 @@ PY
     check "none of cPanel's tools was run over SSH" in_ctr "test ! -e /var/log/over-ssh.log"
     step
     ;;
+  old-server-off)
+    step "Nobody can sign in to the old server any more"
+    in_ctr "pkill -x sshd"
+    check "its SSH port is closed" bash -c "! timeout 5 bash -c '</dev/tcp/$(kept address)/22' 2>/dev/null"
+    step
+    ;;
+  backup) make_backup ;;
+  unpacked)
+    folder="$STATE/migrate/$3"
+    user="$(kept user)"
+    step "What the broker took out of the backup file"
+    echo "  $(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -), $(du -sh "$folder" | cut -f 1) in all"
+    check "the domain's mail, its hashes and its forwarders, and not the file" test "$(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -)" = "./aliases ./domain_aliases ./mail ./mail.json ./shadow"
+    check "files and folders alone, all of them root's and closed to others" test "$(find "$folder" ! \( -user root -group root \( -type d -perm 0700 -o -type f -perm 0600 \) \) 2>&1 | wc -l)" = 0
+    for name in info sales former; do
+      count="find $name -type f \( -path '*/cur/*' -o -path '*/new/*' \) | wc -l"
+      old="$(in_ctr "cd /home/$user/mail/$(kept domain) && $count")"
+      check "$name: all $old messages of the old server" test "$old" = "$(cd "$folder/mail" && bash -c "$count" 2>/dev/null)"
+    done
+    printf 'kept with the second domain\nkept with the account\n' > "$WORK/others"
+    podman cp "$WORK/others" "$CTR:/tmp/others"
+    check "the old server has mail of a second domain and of the account itself" test "$(in_ctr "grep -rlFf /tmp/others /home/$user/mail | wc -l")" = 2
+    absent "none of it was taken" "$WORK/others" "$STATE"
+    absent "nor the hash of the second domain's mailbox" "$WORK/old/second.hash" "$STATE"
+    nowhere
+    step
+    ;;
+  nothing-kept)
+    step "What is left of the backup file"
+    # An upload that was cut off ends here a moment later than on the page.
+    for _ in $(seq 20); do [ -n "$(ls -A "$STATE/migrate" 2>&1)" ] || break; sleep 1; done
+    check "the broker keeps nothing of any connection" test -z "$(ls -A "$STATE/migrate" 2>&1)"
+    echo '@outside.example.org' > "$WORK/senders"
+    podman cp "$WORK/senders" "$CTR:/tmp/senders"
+    check "the search finds who wrote the old mail, on the old server" in_ctr "grep -rqFf /tmp/senders /home/$(kept user)/mail"
+    absent "no old message is in the broker's state, the panel's or a temporary file" "$WORK/senders" "$STATE" "$(kept dir)" /tmp /var/tmp
+    nowhere
+    step
+    ;;
   disconnected)
     domain="$(kept domain)"
     cut_loose "$2"
@@ -1203,7 +1328,7 @@ PY
     rm -rf -- "$WORK"
     ;;
   *)
-    echo "usage: migrate-mail.guest.sh start DIR PORT [whm] | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | forwarded ID | disconnected ID | deleted ID | restart | signed-in CONNECTION | asked | finish" >&2
+    echo "usage: migrate-mail.guest.sh start DIR PORT [whm|file] | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | forwarded ID | disconnected ID | deleted ID | restart | signed-in CONNECTION | asked | old-server-off | backup | unpacked ID CONNECTION | nothing-kept | finish" >&2
     exit 2
     ;;
 esac

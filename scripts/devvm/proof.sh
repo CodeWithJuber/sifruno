@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -83,6 +83,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 any more: the copy goes on, and signing in to WHM again gives
                 the login back to the same connection. After one more start
                 Copy new mail and Finish need no login.
+                With file, a shorter run for when nobody can sign in to the
+                old server: a backup file of the account, made by GNU tar in
+                the layout cPanel documents, is uploaded on the page. Half a
+                file and a stopped upload leave nothing; the mailboxes come
+                with their old passwords and their mail; a second file with
+                two more messages brings those two; and Finish deletes all
+                that was unpacked.
                 Needs Node and Playwright's Chromium (or
                 SIFRUNO_PROOF_CHROME).
   broker-web    The broker's web operation: OpenLiteSpeed may read the home,
@@ -725,7 +732,7 @@ case "${1:-}" in
     ;;
   migrate-mail)
     mode="${2:-}"
-    case "$mode" in ''|whm) ;; *) usage >&2; exit 2 ;; esac
+    case "$mode" in ''|whm|file) ;; *) usage >&2; exit 2 ;; esac
     stage="$(mktemp -d)"
     tunnel=""
     trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/migrate-mail.guest.sh finish" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT

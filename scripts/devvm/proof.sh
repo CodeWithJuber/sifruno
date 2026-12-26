@@ -218,12 +218,16 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 web packages, and files.phpmyadmin.net from the VM.
   whmcs-module  The WHMCS module (integrations/whmcs) with the VM's lsphp
                 CLI against the real panel and broker: the panel also serves
-                HTTPS with its self-signed certificate, an API token is made
+                HTTPS with its self-signed certificate, API tokens are made
                 through the session API, and the module tests the connection
                 (a wrong token and no certificate file are refused), creates a
                 WordPress site whose service login signs in, suspends it
-                (403), unsuspends and terminates it; no token or password is
-                in its log.
+                (403), unsuspends it, changes its package to a larger disk and
+                a named plan (read back from XFS and the systemd slice; a
+                smaller disk and an unknown plan change nothing), signs the
+                client in with one-time links that show only its website (a
+                token without the sign-in right gets none) and terminates it;
+                no token, password or link is in a log.
   fossbilling-module
                 The FOSSBilling server manager (integrations/fossbilling) with
                 the VM's lsphp CLI against the real panel and broker: it makes
@@ -1269,7 +1273,7 @@ print(*[x.getsockname()[1] for x in s])')
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/whmcs-module.guest.sh; restorecon -R /opt/sifruno-proof'
     mkdir -p "$OUT"
     transcript="$OUT/whmcs-module-$stamp.txt"
-    domain="whmcs$(date +%s | tail -c 6).proof.test"
+    domain="whmcs$$.proof.test"
     status=0
     "$HERE/vm.sh" ssh "/opt/sifruno-proof/whmcs-module.guest.sh $guest $domain" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"

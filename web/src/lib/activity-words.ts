@@ -119,6 +119,7 @@ export const sentences: Readonly<Record<string, string>> = {
   // Moving a website here
   "open-migration-source": "Connected to another server to move a website",
   "connect-migration-whm": "Connected to a cPanel server to move a website",
+  "sign-in-migration-whm": "Signed in again to a cPanel server a move is connected to",
   "confirm-migration-host-key": "Confirmed another server's identity",
   "install-migration-key": "Installed a key on another server",
   "cancel-migration-source": "Cancelled a connection to another server",

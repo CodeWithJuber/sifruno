@@ -25,7 +25,9 @@ import (
 // .../migrations/whm): the panel lists the accounts and adds the broker's
 // public key for root through WHM's API, holding the login in memory for
 // that connection only (whmsource.Sessions); it is never stored, logged
-// or returned. Copying a command to the old server is the other way in.
+// or returned. Signing in again gives an open connection its login back (POST
+// .../sources/{id}/login). Copying a command to the old server is the other
+// way in.
 
 const (
 	migrationsUnavailable = "Moving websites is not set up on this server."
@@ -37,7 +39,7 @@ const (
 
 var (
 	migrationStalePath  = regexp.MustCompile(`^/api/v1/websites/migrations/stale-keys/[a-f0-9]{32}/cleared$`)
-	migrationSourcePath = regexp.MustCompile(`^/api/v1/websites/migrations/sources/[a-f0-9]{32}/(host-key|cancel|install-key)$`)
+	migrationSourcePath = regexp.MustCompile(`^/api/v1/websites/migrations/sources/[a-f0-9]{32}/(host-key|cancel|install-key|login)$`)
 	migrationJobPath    = regexp.MustCompile(`^/api/v1/websites/migrations/[a-f0-9]{32}/(verify|accept|ready)$`)
 	migrationReadPath   = regexp.MustCompile(`^/api/v1/websites/migrations/sources/[a-f0-9]{32}/(accounts|sites)$`)
 )
@@ -69,7 +71,7 @@ func migrationRoute(p string) string {
 // isMigrationSlow is a route that talks to the old server.
 func isMigrationSlow(r *http.Request) bool {
 	route := migrationRoute(r.URL.Path)
-	return migrationReadPath.MatchString(r.URL.Path) || route == "migration-source" || route == "migration-whm" || route == "migration-cancel" || route == "migration-install-key"
+	return migrationReadPath.MatchString(r.URL.Path) || route == "migration-source" || route == "migration-whm" || route == "migration-login" || route == "migration-cancel" || route == "migration-install-key"
 }
 
 // MigrationSource is the old server as the page shows it: the key line the
@@ -134,6 +136,25 @@ type migrationWHMOutput struct {
 		ConfirmCertificate bool                  `json:"confirm_certificate" doc:"true: this server does not trust WHM's certificate, so nothing was sent to WHM and there is no source yet. Compare certificate.fingerprint with WHM's own certificate and, if it is the same, send the request again with it as tls_fingerprint."`
 		Source             *MigrationSource      `json:"source,omitempty" doc:"The connection to the old server. Left out while confirm_certificate is true."`
 		Accounts           []MigrationAccount    `json:"accounts" doc:"The hosting accounts WHM lists; empty while confirm_certificate is true."`
+		Certificate        whmsource.Certificate `json:"certificate" doc:"WHM's certificate as this server read it."`
+	}
+}
+
+// migrationLoginInput is the WHM login for a connection that is open already.
+// It names no server: that is the connection's own.
+type migrationLoginInput struct {
+	ID   string `path:"id"`
+	Body struct {
+		Token          string `json:"token" maxLength:"128" doc:"A WHM API token for root. Kept in memory for this connection only; never stored, logged or returned."`
+		Password       string `json:"password" maxLength:"1024" doc:"Root's password, instead of a token. Kept in memory for this connection only; never stored, logged or returned."`
+		Port           int    `json:"port" doc:"WHM's HTTPS port on the connection's server; 2087 when left out."`
+		TLSFingerprint string `json:"tls_fingerprint" maxLength:"95" doc:"The SHA-256 fingerprint of WHM's certificate the admin confirmed, when this server does not trust it."`
+	}
+}
+type migrationLoginOutput struct {
+	Body struct {
+		ConfirmCertificate bool                  `json:"confirm_certificate" doc:"true: this server does not trust WHM's certificate, so nothing was sent to WHM. Compare certificate.fingerprint with WHM's own certificate and, if it is the same, send the request again with it as tls_fingerprint."`
+		Source             *MigrationSource      `json:"source,omitempty" doc:"The connection, which has its login again. Left out while confirm_certificate is true."`
 		Certificate        whmsource.Certificate `json:"certificate" doc:"WHM's certificate as this server read it."`
 	}
 }
@@ -317,6 +338,14 @@ func registerMigrations(a huma.API, o Options) {
 		}
 		return connectWHM(ctx, b, o.MigrationLogins, in, siteActor(ctx))
 	})
+	huma.Register(a, op("sign-in-migration-whm", http.MethodPost, "/api/v1/websites/migrations/sources/{id}/login", http.StatusOK), func(ctx context.Context, in *migrationLoginInput) (*migrationLoginOutput, error) {
+		defer func() { in.Body.Token, in.Body.Password = "", "" }()
+		b, err := broker()
+		if err != nil {
+			return nil, err
+		}
+		return signInWHM(ctx, b, o.MigrationLogins, in)
+	})
 	huma.Register(a, op("get-migration-source", http.MethodGet, "/api/v1/websites/migrations/sources/{id}", http.StatusOK), func(ctx context.Context, in *migrationSourceIDInput) (*migrationSourceOutput, error) {
 		b, err := broker()
 		if err != nil {
@@ -485,9 +514,9 @@ func connectWHM(ctx context.Context, b hostaccounts.MigrationService, logins *wh
 	if err != nil {
 		return nil, newMigrationProblem(http.StatusUnprocessableEntity, "WHM's address must be https with the old server's host name or IPv4 address, such as https://server1.example.com:2087 (port 2087 unless you give another).", "Correct the address, "+again, "")
 	}
-	login := whmsource.Login{Token: strings.TrimSpace(in.Body.Token), Password: in.Body.Password}
-	if !login.Valid() {
-		return nil, newMigrationProblem(http.StatusUnprocessableEntity, "Give either a WHM API token for root (letters and digits) or root's password, not both and not neither.", "Enter one of them, "+again, "")
+	login, err := whmLogin(in.Body.Token, in.Body.Password, again)
+	if err != nil {
+		return nil, err
 	}
 	port := in.Body.SSHPort
 	if port == 0 {
@@ -497,23 +526,18 @@ func connectWHM(ctx context.Context, b hostaccounts.MigrationService, logins *wh
 	if port < 1 || port > 65535 || (pinned != "" && !whmsource.ValidFingerprint(pinned)) {
 		return nil, newMigrationProblem(http.StatusUnprocessableEntity, "The SSH port must be 1 to 65535, and a confirmed certificate fingerprint 32 pairs of hex digits.", "Correct it, "+again, "")
 	}
-	cert, err := whmsource.Probe(ctx, address)
+	cert, err := whmCertificate(ctx, address, pinned)
 	if err != nil {
 		return nil, migrationBrokerError(err)
 	}
-	switch {
-	case cert.Trusted:
-		pinned = ""
-	case pinned == "":
+	if !cert.Trusted && pinned == "" {
 		out := &migrationWHMOutput{}
 		out.Body.ConfirmCertificate = true
 		out.Body.Accounts = []MigrationAccount{}
 		out.Body.Certificate = cert
 		return out, nil
-	case pinned != cert.Fingerprint:
-		return nil, migrationBrokerError(&hostaccounts.MigrationError{Step: "whm_tls", Detail: "WHM at " + address.String() + " now presents another certificate than the one you confirmed. Your login was not sent."})
 	}
-	client, err := whmsource.New(address, login, pinned)
+	client, err := whmClient(address, login, pinned, cert)
 	if err != nil {
 		return nil, newMigrationProblem(http.StatusUnprocessableEntity, "The WHM address or login could not be used.", "Check both, "+again, "")
 	}
@@ -537,5 +561,99 @@ func connectWHM(ctx context.Context, b hostaccounts.MigrationService, logins *wh
 	out.Body.Source = &source
 	out.Body.Accounts = migrationAccounts(items)
 	out.Body.Certificate = cert
+	return out, nil
+}
+
+// whmLogin is the login of a request, one of the two.
+func whmLogin(token, password, again string) (whmsource.Login, error) {
+	login := whmsource.Login{Token: strings.TrimSpace(token), Password: password}
+	if !login.Valid() {
+		return whmsource.Login{}, newMigrationProblem(http.StatusUnprocessableEntity, "Give either a WHM API token for root (letters and digits) or root's password, not both and not neither.", "Enter one of them, "+again, "")
+	}
+	return login, nil
+}
+
+// whmCertificate reads WHM's certificate before a login goes there. One this
+// server does not trust has to be pinned, the fingerprint the admin confirmed;
+// without that the caller asks for it and sends nothing.
+func whmCertificate(ctx context.Context, address whmsource.Address, pinned string) (whmsource.Certificate, error) {
+	cert, err := whmsource.Probe(ctx, address)
+	if err == nil && !cert.Trusted && pinned != "" && pinned != cert.Fingerprint {
+		err = &hostaccounts.MigrationError{Step: "whm_tls", Detail: "WHM at " + address.String() + " now presents another certificate than the one you confirmed. Your login was not sent."}
+	}
+	return cert, err
+}
+
+// whmClient holds to pinned unless this server trusts the certificate itself.
+func whmClient(address whmsource.Address, login whmsource.Login, pinned string, cert whmsource.Certificate) (*whmsource.Client, error) {
+	if cert.Trusted {
+		pinned = ""
+	}
+	return whmsource.New(address, login, pinned)
+}
+
+// signInWHM gives a connection made with the WHM login its login back, after a
+// restart of the panel or once WHM refused the old one. The connection stays
+// what it is: its key, its record and a copy that is on. The host is the one in
+// the broker's record; the request has WHM's port alone, which is kept nowhere.
+//
+// WHM must list the connection's own key among root's before the login is kept.
+// That is only for root to ask, and it tells another server at the same address
+// from the one the key was put on. It does not tell a clone, whose root has the
+// same keys: WHM's words would then come from the clone, and the files from the
+// server whose SSH key was confirmed.
+func signInWHM(ctx context.Context, b hostaccounts.MigrationService, logins *whmsource.Sessions, in *migrationLoginInput) (*migrationLoginOutput, error) {
+	if logins == nil {
+		return nil, huma.Error503ServiceUnavailable(migrationsUnavailable)
+	}
+	m, err := b.GetMigration(ctx, in.ID)
+	if err != nil {
+		return nil, migrationBrokerError(err)
+	}
+	if m.Via != hostaccounts.ViaWHM {
+		return nil, newMigrationProblem(http.StatusConflict, "This connection was not made with the WHM login, so it needs none.", "Reload the page.", "")
+	}
+	again := "then sign in again."
+	login, err := whmLogin(in.Body.Token, in.Body.Password, again)
+	if err != nil {
+		return nil, err
+	}
+	address, pinned := whmsource.Address{Host: m.Host, Port: in.Body.Port}, in.Body.TLSFingerprint
+	if address.Port == 0 {
+		address.Port = whmsource.DefaultPort
+	}
+	if address.Port < 1 || address.Port > 65535 || (pinned != "" && !whmsource.ValidFingerprint(pinned)) {
+		return nil, newMigrationProblem(http.StatusUnprocessableEntity, "WHM's port must be 1 to 65535, and a confirmed certificate fingerprint 32 pairs of hex digits.", "Correct it, "+again, "")
+	}
+	cert, err := whmCertificate(ctx, address, pinned)
+	if err != nil {
+		return nil, migrationBrokerError(err)
+	}
+	out := &migrationLoginOutput{}
+	out.Body.Certificate = cert
+	if !cert.Trusted && pinned == "" {
+		out.Body.ConfirmCertificate = true
+		return out, nil
+	}
+	client, err := whmClient(address, login, pinned, cert)
+	if err != nil {
+		return nil, newMigrationProblem(http.StatusUnprocessableEntity, "The WHM port or login could not be used.", "Check both, "+again, "")
+	}
+	ours, err := client.HoldsKey(ctx, m.PublicKey, m.ID)
+	if err != nil {
+		return nil, migrationBrokerError(err)
+	}
+	if !ours {
+		return nil, newMigrationProblem(http.StatusConflict, "WHM on "+m.Host+" took the login, but Sifruno's key for this connection is not among root's SSH keys there, so the login was not kept. Another server may answer at that address now, or somebody deleted the key.",
+			"Check which server answers there. If it is the right one, press Disconnect, then connect again.", "")
+	}
+	logins.Put(m.ID, client, m.PublicKey, m.ExpiresAt)
+	// Closed while WHM was asked, it would leave the login in memory for a day.
+	if m, err = b.GetMigration(ctx, m.ID); err != nil {
+		logins.Forget(in.ID)
+		return nil, migrationBrokerError(err)
+	}
+	source := migrationSource(m)
+	out.Body.Source = &source
 	return out, nil
 }

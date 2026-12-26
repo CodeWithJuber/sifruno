@@ -313,6 +313,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/migrations/whm":                      adminOnly,
 	"POST /api/v1/websites/migrations/archive":                  adminOnly,
 	"GET /api/v1/websites/migrations/sources/{id}":              adminOnly,
+	"POST /api/v1/websites/migrations/sources/{id}/login":       adminOnly,
 	"POST /api/v1/websites/migrations/sources/{id}/host-key":    adminOnly,
 	"GET /api/v1/websites/migrations/sources/{id}/accounts":     adminOnly,
 	"GET /api/v1/websites/migrations/sources/{id}/sites":        adminOnly,

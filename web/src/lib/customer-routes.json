@@ -134,6 +134,7 @@
   "POST /api/v1/websites/migrations/sources/{id}/cancel": "adminOnly",
   "POST /api/v1/websites/migrations/sources/{id}/host-key": "adminOnly",
   "POST /api/v1/websites/migrations/sources/{id}/install-key": "adminOnly",
+  "POST /api/v1/websites/migrations/sources/{id}/login": "adminOnly",
   "POST /api/v1/websites/migrations/stale-keys/{id}/cleared": "adminOnly",
   "POST /api/v1/websites/migrations/whm": "adminOnly",
   "POST /api/v1/websites/migrations/{id}/accept": "adminOnly",

@@ -32,6 +32,9 @@ type emailCopyBroker struct {
 	reportErr        error
 	connection       hostaccounts.Migration
 	connectionErr    error
+	// reads is told how often the connection's record was read.
+	reads func(n int)
+	read  int
 	// later is what happens right after the record was read once.
 	later func()
 }
@@ -76,6 +79,10 @@ func (b *emailCopyBroker) MailCopyReport(_ context.Context, id, name string) (ho
 }
 
 func (b *emailCopyBroker) GetMigration(_ context.Context, id string) (hostaccounts.Migration, error) {
+	if b.reads != nil {
+		b.read++
+		b.reads(b.read)
+	}
 	return b.connection, b.connectionErr
 }
 

@@ -95,6 +95,7 @@ var wizardFields = map[string][]wizardField{
 	"migration-source":        {{name: "host"}, {name: "port", whole: true}, {name: "via"}},
 	"migration-install-key":   {{name: "password"}, {name: "private_key"}, {name: "passphrase"}},
 	"migration-whm":           {{name: "address"}, {name: "token"}, {name: "password"}, {name: "ssh_port", whole: true}, {name: "tls_fingerprint"}},
+	"migration-login":         {{name: "token"}, {name: "password"}, {name: "port", whole: true}, {name: "tls_fingerprint"}},
 	"migration-host-key":      {{name: "fingerprint"}},
 	"migration-cancel":        {},
 	"migration-stale-cleared": {},

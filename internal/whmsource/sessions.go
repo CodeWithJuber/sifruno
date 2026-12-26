@@ -15,7 +15,8 @@ import (
 // Sessions holds each WHM-connected migration's client, with root's WHM
 // login, in this panel's memory only: from the connection until the move
 // ends, is stopped, or its 24 hours are over. Nothing is written to disk; a
-// panel restart forgets them, and such a migration must be connected again.
+// panel restart forgets them, and the admin signs in again for such a migration
+// (internal/api signInWHM) or connects anew.
 // A nil *Sessions holds none.
 type Sessions struct {
 	mu sync.Mutex

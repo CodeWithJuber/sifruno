@@ -3,7 +3,9 @@
 // page, a website made with one, moved to the other, and a changed plan applied
 // to it. What the server enforces is read from the account's systemd slice. It
 // also tries a plan with less disk than the website uses, and deleting a plan in
-// use. Screenshots at 1440 and 390 px; no page may scroll sideways.
+// use. Screenshots at 1440 and 390 px; no page may scroll sideways. However it
+// ends, a failed step or Ctrl-C included, it deletes the website and the file
+// it filled the disk with: the VM's /home is then as it was.
 //   node plans.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 // guest-command reads an account's slice, or fills or empties its folder.
 import { execFileSync } from "node:child_process";
@@ -32,9 +34,13 @@ function totp(secret, step) {
   return String((h.readUInt32BE(h[h.length - 1] & 15) & 0x7fffffff) % 1000000).padStart(6, "0");
 }
 
-const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}) });
+const browser = await chromium.launch({ headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, ...(chrome ? { executablePath: chrome } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
-const page = await context.newPage();
+let page = await context.newPage();
+// Being stopped is a failed step like any other: the page is gone, the step
+// that needs it fails, and the end of the run cleans up. tee may be gone too.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => { console.log(`  stopped by ${signal}`); void page.close(); });
+process.stdout.on("error", () => {});
 page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()} ${new Date().toISOString().slice(11, 19)} ${m.location().url}`); });
@@ -180,7 +186,24 @@ try {
   await page.screenshot({ path: join(outDir, "failed.png"), fullPage: true }).catch(() => {});
 }
 check("no page errors", errors.length === 0, errors.join("; "));
-await browser.close();
+try {
+  console.log("## The website is deleted");
+  page = await context.newPage(); // the run's own may be closed
+  await page.goto(origin + "/");
+  // A website is listed once its job is done; one stopped before that still
+  // makes it.
+  await until("the website's job to end", 900, async () => !(await call("GET", "/api/v1/websites/jobs")).json?.jobs?.some((j) => j.domain === domain && j.state === "running"));
+  const made = (await call("GET", "/api/v1/websites/sites")).json?.sites?.find((s) => s.domain === domain);
+  if (made) {
+    guest("empty", made.username);
+    const gone = await call("POST", `/api/v1/websites/sites/${made.account_id}/delete`, { confirm_domain: domain, expected_revision: made.revision });
+    check(`${domain} is deleted`, gone.status < 300, `HTTP ${gone.status} ${gone.text.slice(0, 200)}`);
+  } else console.log(`  ${domain} was not made`);
+} catch (error) {
+  check(`${domain} is deleted`, false, `${error.message}; delete it before the next proof`);
+} finally {
+  await browser.close();
+}
 const failed = checks.filter((ok) => !ok).length;
 console.log(`${checks.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -162,7 +162,8 @@ type Manager struct {
 	remoteSetupBuckets [remoteLoginBuckets]*rate.Limiter
 	publicAddress      atomic.Pointer[string]
 	websiteCheck       atomic.Pointer[WebsiteCheck]
-	customerRoutes     atomic.Pointer[[]string]
+	plansCheck         atomic.Pointer[PlansCheck]
+	customerRoutes     atomic.Pointer[routeLists]
 	loginEnded         atomic.Pointer[func(string)]
 
 	// Sign-in links for a website's customer (sign_in_link.go): held in

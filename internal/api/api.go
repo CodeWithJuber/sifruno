@@ -195,10 +195,11 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerRestorePreview(mux, api, o)
 	if o.Operator != nil {
 		o.Operator.Register(mux)
-		o.Operator.SetCustomerRoutes(customerAllowedRoutes())
+		o.Operator.SetCustomerRoutes(customerAllowedRoutes(), nil)
 		if o.Accounts != nil {
 			o.Operator.CheckWebsitesWith(missingWebsites(o.Accounts))
 		}
+		o.Operator.CheckPlansWith(planIDs(o))
 	}
 	collector := func() *serverinfo.Collector {
 		if o.Server != nil {

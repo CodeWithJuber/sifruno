@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/operator"
 	"sifruno/internal/plans"
 	"sifruno/internal/wizard"
 )
@@ -555,6 +556,22 @@ func newSitePlan(o Options, ref string) (*wizard.Plan, error) {
 	}
 	l := p.Limits
 	return &wizard.Plan{Name: p.Name, DiskMiB: l.DiskMiB, Limits: hostaccounts.AccountLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent, IOMiBPerSecond: l.IOMiBPerSecond, IOPS: l.IOPS}}, nil
+}
+
+// planIDs answers the IDs of the plans on this server, for the ones an admin
+// lets a reseller use (operator.PlansCheck).
+func planIDs(o Options) operator.PlansCheck {
+	return func(context.Context) ([]string, error) {
+		saved, err := readPlans(o)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, 0, len(saved.Plans))
+		for _, p := range saved.Plans {
+			ids = append(ids, p.ID)
+		}
+		return ids, nil
+	}
 }
 
 // planForCreate is newSitePlan for New website, whose disk limit the plan

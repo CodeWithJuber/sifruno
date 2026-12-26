@@ -199,6 +199,8 @@ var activityVariants = map[string][]string{
 	"send-test-email":     {"not-sent", "unknown"},
 	"email-setup-link":    {"not-sent", "unknown"},
 	"deploy-website-git":  {"stopped"},
+
+	"set-website-git-automatic": {"on", "off"},
 }
 
 // noteActivityID adds to the change's entry an id its address does not

@@ -273,9 +273,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   git-deploy    Deploy from Git, on customer-login's panel and broker with
                 the file helper. A website takes its files from a private
                 repository on the VM's own Git server with the website's
-                key, asks before it replaces a file, stops when the Git
-                server shows another host key, and takes a public repository
-                from GitHub over HTTPS, so the VM needs the internet.
+                key, asks before it replaces a file, takes new commits by
+                itself once that is turned on, stops when the Git server
+                shows another host key, and takes a public repository from
+                GitHub over HTTPS, so the VM needs the internet.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a

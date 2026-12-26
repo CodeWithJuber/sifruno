@@ -78,6 +78,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "connect-website-git": "Set the Git repository of a website",
   "deploy-website-git": "Deployed a website from Git",
   "deploy-website-git:stopped": "Tried to deploy a website from Git; files were in the way, so nothing changed",
+  "set-website-git-automatic": "Changed the automatic deploys of a website",
+  "set-website-git-automatic:on": "Turned on automatic deploys from Git for a website",
+  "set-website-git-automatic:off": "Turned off automatic deploys from Git for a website",
   "disconnect-website-git": "Disconnected a website from Git",
   "set-website-cron": "Changed the cron jobs of a website",
   // Databases
@@ -253,6 +256,8 @@ export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access
     if (e.admin) return `Admin ${e.admin}`;
     return e.access_key ? "Access key" : "Admin";
   }
+  // The panel itself: a deploy from Git that nobody pressed a button for.
+  if (e.actor === "automatic") return "Automatic deploy";
   const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
   if (viewing) {
     const admin = viewing[1] !== "local-operator" ? `Admin ${viewing[1]}` : e.access_key ? "Access key" : "Admin";

@@ -10,15 +10,20 @@
   deploy key. All of the repository or one folder of it goes into
   public_html or a folder the person picks. A deploy adds, changes and
   removes only files that came from Git; it asks before it replaces one of
-  the website's own, or one changed on the website since, and stops when the
-  Git server shows another host key. Customers can do it for their own
-  websites. Git runs as the website's user, never as root, in the file
+  the website's own, or one changed on the website since, names them, and
+  asks again when others are in the way by the time of the answer. It stops
+  when the Git server shows another host key. Customers can do it for their
+  own websites. With "Deploy new commits automatically" on, the panel looks
+  at the branch every five minutes and deploys a new commit by itself; such
+  a deploy never replaces a file it would have to ask about, and the page
+  says that the commit waits. The Git host needs no webhook and no way to
+  reach the panel. Git runs as the website's user, never as root, in the file
   helper (`git_status`, `git_connect`, `git_deploy`, `git_disconnect`). It
   puts files in place as they are: it runs no build and no Composer or npm,
   and leaves out submodules and Git LFS files, and says so. The installer
   adds the package `git-core`; a server that is updated gets it with the
   update. `GET /websites/sites/{id}/git`, and `POST` `/git/connect`,
-  `/git/deploy` and `/git/disconnect`. Proof: `proof.sh git-deploy`.
+  `/git/deploy`, `/git/automatic` and `/git/disconnect`. Proof: `proof.sh git-deploy`.
 - A server manager for FOSSBilling (`integrations/fossbilling`): activating a
   hosting order makes a WordPress website on the panel, and suspend,
   unsuspend, change of hosting plan and cancel act on it, over verified HTTPS

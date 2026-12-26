@@ -1,4 +1,4 @@
-import { formatNumber } from "./format";
+import { formatNumber, formatRelative } from "./format";
 import { validSession } from "./sites-api";
 import { validAccountId } from "./websites-api";
 
@@ -13,36 +13,63 @@ import { validAccountId } from "./websites-api";
 export interface GitSource { url: string; branch: string; folder: string; into: string }
 export interface GitDeploy { commit: string; subject: string; author: string; committed: string; deployed: string; files: number; source: GitSource }
 export interface GitRun {
-  placed: boolean; added: number; changed: number; removed: number;
+  placed: boolean; added: number; changed: number; removed: number; restored: number;
   taken: number; taken_names: string[]; edited: number; edited_names: string[];
   submodules: number; lfs: boolean;
+  // When the deploy stopped: what to send back to replace the named files.
+  question: string;
 }
-export interface SiteGit { connected: boolean; source: GitSource; public_key: string; host_key: string; last?: GitDeploy }
+// Deploys by the panel itself. checked is "" before its first look since the
+// panel started; waiting is a commit that files are in the way of.
+export interface GitAutomatic {
+  available: boolean; on: boolean; minutes: number; checked: string;
+  waiting?: { commit: string; taken: number; edited: number; since: string };
+  problem?: { detail: string; technical: string; since: string };
+}
+export interface SiteGit { connected: boolean; source: GitSource; public_key: string; host_key: string; automatic: GitAutomatic; last?: GitDeploy }
 export interface GitDeployed { git: SiteGit; run: GitRun }
 
 // The routes, as the server's customer table names them (customer-routes.json).
-export const gitRoute = (action: "connect" | "deploy" | "disconnect") => `POST /api/v1/websites/sites/{account_id}/git/${action}`;
+export const gitRoute = (action: "connect" | "deploy" | "automatic" | "disconnect") => `POST /api/v1/websites/sites/{account_id}/git/${action}`;
 
 const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === "string";
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const moment = (v: unknown): v is string => text(v) && !Number.isNaN(Date.parse(v));
 const maxNames = 10;
+const commitID = (v: unknown): v is string => text(v) && /^[0-9a-f]{40}$/.test(v);
 
 function parseSource(v: unknown): GitSource | undefined {
   if (!object(v) || !text(v.url) || !text(v.branch) || !text(v.folder) || !text(v.into)) return undefined;
   return { url: v.url, branch: v.branch, folder: v.folder, into: v.into };
 }
 
+function parseAutomatic(v: unknown): GitAutomatic | undefined {
+  if (!object(v) || typeof v.available !== "boolean" || typeof v.on !== "boolean" || !count(v.minutes) || !text(v.checked) || (v.checked !== "" && !moment(v.checked))) return undefined;
+  const out: GitAutomatic = { available: v.available, on: v.on, minutes: v.minutes, checked: v.checked };
+  if (v.waiting !== undefined) {
+    const w = v.waiting;
+    if (!object(w) || !commitID(w.commit) || !count(w.taken) || !count(w.edited) || w.taken + w.edited === 0 || !moment(w.since)) return undefined;
+    out.waiting = { commit: w.commit, taken: w.taken, edited: w.edited, since: w.since };
+  }
+  if (v.problem !== undefined) {
+    const p = v.problem;
+    if (!object(p) || !text(p.detail) || p.detail === "" || !text(p.technical) || !moment(p.since)) return undefined;
+    out.problem = { detail: p.detail, technical: p.technical, since: p.since };
+  }
+  return v.on ? out : { available: out.available, on: false, minutes: out.minutes, checked: "" };
+}
+
 export function parseSiteGit(v: unknown): SiteGit | undefined {
   if (!object(v) || typeof v.connected !== "boolean" || !text(v.public_key) || !text(v.host_key)) return undefined;
   const source = parseSource(v.source);
-  if (!source || (v.connected && (gitSourceProblems(source).any || !v.public_key.startsWith("ssh-")))) return undefined;
-  const git: SiteGit = { connected: v.connected, source, public_key: v.public_key, host_key: v.host_key };
+  const automatic = parseAutomatic(v.automatic);
+  if (!source || !automatic || (v.connected ? gitSourceProblems(source).any || !v.public_key.startsWith("ssh-") : automatic.on)) return undefined;
+  const git: SiteGit = { connected: v.connected, source, public_key: v.public_key, host_key: v.host_key, automatic };
   if (v.last === undefined) return git;
   const l = v.last;
   const from = object(l) ? parseSource(l.source) : undefined;
-  if (!object(l) || !from || !text(l.commit) || !/^[0-9a-f]{40}$/.test(l.commit) || !text(l.subject) || !text(l.author) || !moment(l.committed) || !moment(l.deployed) || !count(l.files)) return undefined;
+  if (!object(l) || !from || !commitID(l.commit) || !text(l.subject) || !text(l.author) || !moment(l.committed) || !moment(l.deployed) || !count(l.files)) return undefined;
   return { ...git, last: { commit: l.commit, subject: l.subject, author: l.author, committed: l.committed, deployed: l.deployed, files: l.files, source: from } };
 }
 
@@ -53,10 +80,11 @@ export function parseGitDeployed(v: unknown): GitDeployed | undefined {
   const git = parseSiteGit(v.git);
   const r = v.run;
   if (!git?.connected || typeof r.placed !== "boolean" || typeof r.lfs !== "boolean") return undefined;
-  if (!count(r.added) || !count(r.changed) || !count(r.removed) || !count(r.taken) || !count(r.edited) || !count(r.submodules)) return undefined;
+  if (!count(r.added) || !count(r.changed) || !count(r.removed) || !count(r.restored) || !count(r.taken) || !count(r.edited) || !count(r.submodules)) return undefined;
   if (!names(r.taken_names, r.taken) || !names(r.edited_names, r.edited)) return undefined;
-  if (r.placed ? !git.last : r.taken + r.edited === 0) return undefined;
-  return { git, run: { placed: r.placed, added: r.added, changed: r.changed, removed: r.removed, taken: r.taken, taken_names: r.taken_names, edited: r.edited, edited_names: r.edited_names, submodules: r.submodules, lfs: r.lfs } };
+  const question = r.question === undefined ? "" : r.question;
+  if (!text(question) || (r.placed ? !git.last || question !== "" : r.taken + r.edited === 0 || !/^[0-9a-f]{64}$/.test(question))) return undefined;
+  return { git, run: { placed: r.placed, added: r.added, changed: r.changed, removed: r.removed, restored: r.restored, taken: r.taken, taken_names: r.taken_names, edited: r.edited, edited_names: r.edited_names, submodules: r.submodules, lfs: r.lfs, question } };
 }
 
 // ---- The form's rules (sitefiles.GitAddress, GitBranch, GitInto) -------------------
@@ -160,6 +188,7 @@ export function deploySummary({ git, run }: GitDeployed): string {
     run.added > 0 ? `${plural(run.added, "file", "files")} added` : "",
     run.changed > 0 ? `${formatNumber(run.changed)} changed` : "",
     run.removed > 0 ? `${formatNumber(run.removed)} removed` : "",
+    run.restored > 0 ? `${plural(run.restored, "missing file", "missing files")} put back` : "",
   ].filter(Boolean);
   const replaced = [
     run.taken > 0 ? `replaced ${plural(run.taken, "file that did not come from Git", "files that did not come from Git")}` : "",
@@ -190,13 +219,35 @@ export function inTheWay(run: GitRun): { text: string; names: string[]; more: nu
   ];
 }
 
+// What replacing them does, under their names.
+export function replacingMeans(run: GitRun): string {
+  const gone = run.edited > 0 ? " A changed file that the repository no longer has is removed." : "";
+  return `Replacing them puts the repository's version in their place.${gone} What they hold now is lost, unless a backup has it.`;
+}
+
+// Automatic deploys, under their switch.
+export function automaticHint(a: GitAutomatic): string {
+  if (!a.on) return `The panel looks at the branch every ${a.minutes} minutes and deploys a new commit by itself. It never replaces a file that did not come from Git, or that was changed on the website: it waits for you instead.`;
+  return a.checked === "" ? "The panel looks at the branch in a moment." : `Last looked at the branch ${formatRelative(a.checked)}. It looks every ${a.minutes} minutes.`;
+}
+
+// The new commit that waits for a person, and why.
+export function automaticWaits(w: NonNullable<GitAutomatic["waiting"]>): string {
+  const why = [
+    w.taken > 0 ? `${plural(w.taken, "file is", "files are")} already there and did not come from Git` : "",
+    w.edited > 0 ? `${plural(w.edited, "file was", "files were")} changed on the website` : "",
+  ].filter(Boolean).join(", and ");
+  return `Commit ${shortCommit(w.commit)} was not deployed: ${why}. Press Deploy now to see them and choose.`;
+}
+
 // ---- Requests -------------------------------------------------------------------------
 
-export type GitOperation = "read" | "connect" | "deploy" | "disconnect";
+export type GitOperation = "read" | "connect" | "deploy" | "automatic" | "disconnect";
 const whatFailed: Record<GitOperation, string> = {
   read: "The Git settings could not be loaded.",
   connect: "The Git settings were not saved.",
   deploy: "The deploy did not finish.",
+  automatic: "Automatic deploys were not changed.",
   disconnect: "Git was not disconnected.",
 };
 const notConfirmed = "The panel could not confirm the change.";
@@ -204,6 +255,7 @@ const seeItNow: Record<GitOperation, string> = {
   read: "Try again.",
   connect: "Reload the page to see the settings as they are now, then try again.",
   deploy: "The deploy may still be running. Wait some minutes, then reload the page: it shows the last deploy that finished.",
+  automatic: "Reload the page to see whether they are on, then try again.",
   disconnect: "Reload the page to see the settings as they are now, then try again.",
 };
 
@@ -302,11 +354,20 @@ export async function connectGit(accountId: string, source: GitSource, options: 
   return git;
 }
 
-export async function deployGit(accountId: string, overwrite: boolean, options: { signal?: AbortSignal } = {}): Promise<GitDeployed> {
-  const { value, where } = await change("deploy", accountId, { overwrite }, deployTimeoutMs, options.signal);
+// replace is "", or the question of a deploy that stopped: the answer can
+// stop too, with a new question, when other files are in the way by then.
+export async function deployGit(accountId: string, replace: string, options: { signal?: AbortSignal } = {}): Promise<GitDeployed> {
+  const { value, where } = await change("deploy", accountId, { replace }, deployTimeoutMs, options.signal);
   const done = parseGitDeployed(value);
-  if (!done || (overwrite && !done.run.placed)) throw unexpected("deploy", where);
+  if (!done) throw unexpected("deploy", where);
   return done;
+}
+
+export async function setGitAutomatic(accountId: string, on: boolean, options: { signal?: AbortSignal } = {}): Promise<SiteGit> {
+  const { value, where } = await change("automatic", accountId, { on }, changeTimeoutMs, options.signal);
+  const git = parseSiteGit(value);
+  if (!git || git.automatic.on !== on) throw unexpected("automatic", where);
+  return git;
 }
 
 export async function disconnectGit(accountId: string, options: { signal?: AbortSignal } = {}): Promise<SiteGit> {

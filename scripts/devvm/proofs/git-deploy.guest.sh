@@ -9,8 +9,8 @@
 #   git-deploy.guest.sh key KEY                let this public key read the repository
 #   git-deploy.guest.sh new-host-key           the Git server shows another host key
 #   git-deploy.guest.sh page DOMAIN PATH       the status and the page a website serves
-#   git-deploy.guest.sh watch UID              wait for the website's git process and
-#                                              say who runs it, and where
+#   git-deploy.guest.sh watch UID              say ready, wait for the website's git
+#                                              process and say who runs it, and where
 #   git-deploy.guest.sh look UID               what a deploy keeps in the website's home
 #   git-deploy.guest.sh gone UID               whether that is gone
 #   git-deploy.guest.sh stop                   end the Git server and remove its user
@@ -47,6 +47,8 @@ case "${1:-}" in
     if ! rpm -q git-core openssh-clients; then echo "FAIL  git and ssh are installed"; exit 1; fi
     "$0" stop
     useradd --home-dir "$ROOT" --create-home --shell /usr/bin/git-shell "$GIT_USER"
+    # No password, but not locked: sshd without PAM refuses a locked login.
+    usermod -p '*' "$GIT_USER"
     chmod 0755 "$ROOT"
     as_git git init -q --bare -b main "$ROOT/site.git"
     as_git git init -q -b main "$ROOT/work"
@@ -97,6 +99,7 @@ SSHD
     ;;
   page) curl -s --max-time 60 -w '\nstatus %{http_code}\n' -H "Host: $2" "http://127.0.0.1/$3" ;;
   watch)
+    echo ready
     for _ in $(seq 1 1200); do
       pid="$(pgrep -u "$2" -x git | head -n 1)"
       if [ -n "$pid" ]; then

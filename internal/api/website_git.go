@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/activitylog"
+	"sifruno/internal/gitauto"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/sitefiles"
 )
@@ -17,7 +19,8 @@ import (
 // Deploy from Git, on a website's Files page: the website takes its files
 // from one branch of a Git repository. The work is the file helper's
 // (internal/sitefiles/git.go), as the website's own user in its home; the
-// panel checks the form, explains the answer, and keeps nothing itself. The
+// panel checks the form and explains the answer. It keeps only which websites
+// deploy new commits by themselves (internal/gitauto). The
 // routes sit under /api/v1/websites/, so the wizard's admission applies. An
 // API token uses none of them (tokenRefusedSiteGit): a deploy puts code on
 // a website, which a billing system never needs.
@@ -29,6 +32,33 @@ type WebsiteGit struct {
 	PublicKey string            `json:"public_key" doc:"The website's own SSH public key, to be added to a private repository as a read-only deploy key. Its private half stays in the website's home folder."`
 	HostKey   string            `json:"host_key" doc:"The fingerprint of the Git server's SSH key, once it is known; empty for https and before the first deploy from a server this version does not know."`
 	Last      *WebsiteGitDeploy `json:"last,omitempty" doc:"The last deploy that finished."`
+	Automatic WebsiteGitAuto    `json:"automatic"`
+}
+
+// WebsiteGitAuto says whether new commits are deployed without anyone
+// pressing the button, and what became of the last look at the branch.
+type WebsiteGitAuto struct {
+	Available bool               `json:"available" doc:"Whether this panel can do it."`
+	On        bool               `json:"on"`
+	Minutes   int                `json:"minutes" doc:"How many minutes pass between two looks at the branch; more after a failure, up to an hour."`
+	Checked   string             `json:"checked" doc:"When the branch was last looked at, RFC 3339 in UTC; empty before the first time since the panel started."`
+	Waiting   *WebsiteGitWaiting `json:"waiting,omitempty" doc:"A new commit that was not put in place because files are in the way. Deploying by hand asks about them."`
+	Problem   *WebsiteGitProblem `json:"problem,omitempty" doc:"Why the last look failed."`
+}
+
+// WebsiteGitWaiting is a commit that waits for a deploy by hand.
+type WebsiteGitWaiting struct {
+	Commit string `json:"commit"`
+	Taken  int    `json:"taken" doc:"Files in the way that did not come from Git."`
+	Edited int    `json:"edited" doc:"Files that came from Git and were changed on the website since."`
+	Since  string `json:"since"`
+}
+
+// WebsiteGitProblem is a failed look, in the words a deploy by hand gives.
+type WebsiteGitProblem struct {
+	Detail    string `json:"detail"`
+	Technical string `json:"technical" doc:"What Git said; empty when it said nothing."`
+	Since     string `json:"since"`
 }
 
 // WebsiteGitSource is where the files come from and where they go.
@@ -77,6 +107,11 @@ type WebsiteGitDeployBody struct {
 	Replace string `json:"replace" doc:"Empty, or the question of a deploy that stopped: the files it counted are then replaced. When others are in the way by now, or the branch has another commit, the deploy stops with a new question."`
 }
 
+// WebsiteGitAutoBody turns automatic deploys on or off.
+type WebsiteGitAutoBody struct {
+	On bool `json:"on" doc:"Whether new commits of the branch are deployed by themselves. Such a deploy never replaces a file that is in the way."`
+}
+
 type websiteGitOutput struct{ Body WebsiteGit }
 type websiteGitDeployedOutput struct{ Body WebsiteGitDeployed }
 type websiteGitConnectInput struct {
@@ -86,6 +121,10 @@ type websiteGitConnectInput struct {
 type websiteGitDeployInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsiteGitDeployBody
+}
+type websiteGitAutoInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteGitAutoBody
 }
 type websiteGitDisconnectInput struct {
 	AccountID string `path:"account_id"`
@@ -101,6 +140,8 @@ const (
 	gitBadInto   = "That website folder cannot be used, so nothing was saved. Give a folder in the website's home, such as public_html or public_html/shop. The home folder itself, .lsns and .sifruno-git cannot be used."
 	gitBusy      = "The website is busy: a WordPress install or a restore is writing its files, or four file operations are already running. Nothing was deployed or changed. Wait for them to finish, then try again."
 	gitNoAnswer  = "The server did not answer, so the panel cannot tell whether the files were put in place. Reload the page: it shows the last deploy that finished."
+	gitAutoOff   = "This panel cannot deploy by itself, because it could not open its list of websites that do, so nothing was changed. Deploy by hand for now. Whoever runs this server finds the reason in the Sifruno service log."
+	gitAutoSave  = "The panel could not save this, so nothing was changed. Its disk may be full. Try again; if it happens again, ask whoever runs this server."
 	gitBadAnswer = "That does not answer a question of a deploy, so nothing was deployed. Leave replace empty to deploy, and send back the question of the answer to replace the files it names."
 	gitHalf      = "The deploy stopped while it was putting files in place, so the website can hold some new files and some old ones. Deploy again to finish it. If it stops again, look under Technical details for the reason: a full disk quota is the usual one."
 )
@@ -215,17 +256,19 @@ func websiteGitError(err error, write bool) error {
 
 const gitBase = "/api/v1/websites/sites/{account_id}/git"
 
-var gitPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/git(/(connect|deploy|disconnect))?$`)
+var gitPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/git(/(connect|deploy|automatic|disconnect))?$`)
 
 // gitRoutes are the Git POSTs by their last path element, with their
 // fields.
 var gitRoutes = map[string][]wizardField{
 	"connect":    {{name: "url"}, {name: "branch"}, {name: "folder"}, {name: "into"}},
 	"deploy":     {{name: "replace"}},
+	"automatic":  {{name: "on", flag: true}},
 	"disconnect": {},
 }
 
-// gitRoute names a Git POST: "connect", "deploy", "disconnect", or "".
+// gitRoute names a Git POST: "connect", "deploy", "automatic",
+// "disconnect", or "".
 func gitRoute(r *http.Request) string {
 	if r.Method != http.MethodPost {
 		return ""
@@ -265,8 +308,50 @@ func webGitSource(s hostaccounts.GitSource) WebsiteGitSource {
 	return WebsiteGitSource{URL: s.URL, Branch: s.Branch, Folder: s.Folder, Into: s.Into}
 }
 
-func webGit(s hostaccounts.GitStatus) WebsiteGit {
-	out := WebsiteGit{Connected: s.Connected, Source: webGitSource(s.Source), PublicKey: s.PublicKey, HostKey: s.HostKey}
+// deployedCommit is the commit whose files are in place for the settings as
+// they are now, or "".
+func deployedCommit(s hostaccounts.GitStatus) string {
+	if d := s.Last; d != nil && (hostaccounts.GitSource{URL: d.URL, Branch: d.Branch, Folder: d.Folder, Into: d.Into}) == s.Source {
+		return d.Commit
+	}
+	return ""
+}
+
+func webGitAuto(o Options, id string, connected bool) WebsiteGitAuto {
+	out := WebsiteGitAuto{Available: o.GitAuto != nil, Minutes: int(gitauto.Interval / time.Minute)}
+	if !out.Available || !connected {
+		return out
+	}
+	site, checked, on := o.GitAuto.Get(id)
+	out.On = on
+	if !checked.IsZero() {
+		out.Checked = checked.UTC().Format(time.RFC3339)
+	}
+	if w := site.Waiting; w != nil {
+		out.Waiting = &WebsiteGitWaiting{Commit: w.Commit, Taken: w.Taken, Edited: w.Edited, Since: w.Since.UTC().Format(time.RFC3339)}
+	}
+	if p := site.Problem; p != nil {
+		detail, technical := gitRefusal(&hostaccounts.FileError{Code: p.Code, Detail: p.Detail})
+		out.Problem = &WebsiteGitProblem{Detail: detail, Technical: technical, Since: p.Since.UTC().Format(time.RFC3339)}
+	}
+	return out
+}
+
+// RecordAutomaticDeploy records in Activity what an automatic deploy did,
+// as the button's deploy with its own actor.
+func RecordAutomaticDeploy(store *activitylog.Store) func(id, domain string, placed bool) {
+	return func(id, domain string, placed bool) {
+		e := activitylog.Entry{At: time.Now(), Actor: gitauto.Actor, Operation: "deploy-website-git", Method: http.MethodPost, Route: gitBase + "/deploy",
+			IDs: map[string]string{"account_id": id, "domain": domain}, Status: http.StatusOK}
+		if !placed {
+			e.Variant = "stopped"
+		}
+		store.Record(e)
+	}
+}
+
+func webGit(o Options, id string, s hostaccounts.GitStatus) WebsiteGit {
+	out := WebsiteGit{Connected: s.Connected, Source: webGitSource(s.Source), PublicKey: s.PublicKey, HostKey: s.HostKey, Automatic: webGitAuto(o, id, s.Connected)}
 	if d := s.Last; d != nil {
 		out.Last = &WebsiteGitDeploy{
 			Commit: d.Commit, Subject: d.Subject, Author: d.Author, Committed: d.Committed, Deployed: d.Deployed, Files: d.Files,
@@ -319,7 +404,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, gitSettingsError(err, false)
 		}
-		return &websiteGitOutput{Body: webGit(s)}, nil
+		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("connect-website-git", "connect"), func(ctx context.Context, in *websiteGitConnectInput) (*websiteGitOutput, error) {
 		source, err := checkGitSource(in.Body)
@@ -336,7 +421,10 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, gitSettingsError(err, true)
 		}
-		return &websiteGitOutput{Body: webGit(s)}, nil
+		if o.GitAuto != nil {
+			o.GitAuto.Changed(account.ID, deployedCommit(s))
+		}
+		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("deploy-website-git", "deploy"), func(ctx context.Context, in *websiteGitDeployInput) (*websiteGitDeployedOutput, error) {
 		files, account, err := find(ctx, in.AccountID)
@@ -356,11 +444,43 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if !r.Placed {
 			noteActivityVariant(ctx, "stopped")
 		}
-		return &websiteGitDeployedOutput{Body: WebsiteGitDeployed{Git: webGit(s), Run: WebsiteGitRun{
+		if o.GitAuto != nil {
+			o.GitAuto.Deployed(account.ID, *r)
+		}
+		return &websiteGitDeployedOutput{Body: WebsiteGitDeployed{Git: webGit(o, account.ID, s), Run: WebsiteGitRun{
 			Placed: r.Placed, Added: r.Added, Changed: r.Changed, Removed: r.Removed, Restored: r.Restored, Question: r.Question,
 			Taken: r.Taken, TakenNames: namesOrNone(r.TakenNames), Edited: r.Edited, EditedNames: namesOrNone(r.EditedNames),
 			Submodules: r.Submodules, LFS: r.LFS,
 		}}}, nil
+	})
+	huma.Register(a, change("set-website-git-automatic", "automatic"), func(ctx context.Context, in *websiteGitAutoInput) (*websiteGitOutput, error) {
+		files, account, err := find(ctx, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if o.GitAuto == nil {
+			return nil, huma.Error503ServiceUnavailable(gitAutoOff)
+		}
+		ctx, cancel := context.WithTimeout(ctx, filesWait)
+		defer cancel()
+		s, err := files.GitStatus(ctx, account.ID, siteActor(ctx))
+		if err == nil && !s.Connected {
+			err = &hostaccounts.FileError{Code: sitefiles.ErrGitNotConnected}
+		}
+		if err != nil {
+			return nil, gitSettingsError(err, true)
+		}
+		if in.Body.On {
+			noteActivityVariant(ctx, "on")
+			err = o.GitAuto.TurnOn(account.ID, account.Domain, deployedCommit(s))
+		} else {
+			noteActivityVariant(ctx, "off")
+			err = o.GitAuto.TurnOff(account.ID)
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError(gitAutoSave, err)
+		}
+		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("disconnect-website-git", "disconnect"), func(ctx context.Context, in *websiteGitDisconnectInput) (*websiteGitOutput, error) {
 		files, account, err := find(ctx, in.AccountID)
@@ -373,7 +493,12 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, gitSettingsError(err, true)
 		}
-		return &websiteGitOutput{Body: webGit(s)}, nil
+		if o.GitAuto != nil {
+			// One that stays on the list by a disk error is taken off by its
+			// next look, which finds no settings.
+			_ = o.GitAuto.TurnOff(account.ID)
+		}
+		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
 	})
 }
 

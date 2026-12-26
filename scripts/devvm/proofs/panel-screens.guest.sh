@@ -172,7 +172,7 @@ case "${1:-}" in
     stop_panel
     mkdir -m 0700 "$ASIDE"
     cd "$PANEL_STATE" || exit 1
-    for name in operator host-contact php-limits alerts outmail plans activity packages.json; do
+    for name in operator host-contact php-limits alerts outmail plans git-deploys activity packages.json; do
       tar -tf "$OLD/panel-state.tar" "$name" >/dev/null 2>&1 || continue
       [ ! -e "$name" ] || mv -- "$name" "$ASIDE/"
       runuser -u sifpanel -- tar -xpf - -C "$PANEL_STATE" "$name" < "$OLD/panel-state.tar"

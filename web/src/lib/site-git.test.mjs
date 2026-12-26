@@ -14,12 +14,16 @@ const g = await import(moduleURL(read("./site-git.ts").replace('"./format"', JSO
 const routes = JSON.parse(read("./customer-routes.json"));
 
 const id = "a".repeat(32);
+const question = "c".repeat(64);
+const manual = { available: true, on: false, minutes: 5, checked: "" };
+const automatic = (change = {}) => ({ available: true, on: true, minutes: 5, checked: "2026-12-26T12:00:00Z", ...change });
 const key = `ssh-ed25519 ${"A".repeat(68)} example.com`;
 const source = (change = {}) => ({ url: "git@github.com:owner/site.git", branch: "main", folder: "", into: "public_html", ...change });
 const last = (change = {}) => ({ commit: "abcdef0123456789abcdef0123456789abcdef01", subject: "First", author: "A Person", committed: "2026-12-26T10:00:00Z", deployed: "2026-12-26T10:01:00Z", files: 2, source: source(), ...change });
-const git = (change = {}) => ({ connected: true, source: source(), public_key: key, host_key: "", last: last(), ...change });
-const run = (change = {}) => ({ placed: true, added: 0, changed: 0, removed: 0, taken: 0, taken_names: [], edited: 0, edited_names: [], submodules: 0, lfs: false, ...change });
-const off = { connected: false, source: { url: "", branch: "", folder: "", into: "" }, public_key: "", host_key: "" };
+const git = (change = {}) => ({ connected: true, source: source(), public_key: key, host_key: "", automatic: manual, last: last(), ...change });
+const run = (change = {}) => ({ placed: true, added: 0, changed: 0, removed: 0, restored: 0, taken: 0, taken_names: [], edited: 0, edited_names: [], submodules: 0, lfs: false, question: "", ...change });
+const stopped = (change = {}) => run({ placed: false, taken: 1, taken_names: ["a"], question, ...change });
+const off = { connected: false, source: { url: "", branch: "", folder: "", into: "" }, public_key: "", host_key: "", automatic: manual };
 
 // The tables of internal/sitefiles/git_test.go, read from there: the form
 // must accept what the server accepts, and refuse what it refuses.
@@ -63,12 +67,13 @@ test("what is typed is cleaned before it is sent", () => {
 test("an answer outside the contract is refused", () => {
   assert.deepEqual(g.parseSiteGit(off), off);
   assert.deepEqual(g.parseSiteGit(git()), git());
-  for (const bad of [null, [], {}, git({ public_key: "" }), git({ source: source({ url: "x" }) }), git({ last: last({ commit: "abc" }) }), git({ last: last({ files: -1 }) }), git({ last: last({ deployed: "soon" }) }), git({ last: null })]) {
+  for (const bad of [null, [], {}, git({ public_key: "" }), git({ source: source({ url: "x" }) }), git({ last: last({ commit: "abc" }) }), git({ last: last({ files: -1 }) }), git({ last: last({ deployed: "soon" }) }), git({ last: null }), git({ automatic: undefined }), { ...off, automatic: automatic() }]) {
     assert.equal(g.parseSiteGit(bad), undefined, JSON.stringify(bad));
   }
   assert.ok(g.parseGitDeployed({ git: git(), run: run() }));
-  assert.ok(g.parseGitDeployed({ git: git({ last: undefined }), run: run({ placed: false, taken: 1, taken_names: ["a"] }) }));
-  for (const bad of [{ git: off, run: run() }, { git: git({ last: undefined }), run: run() }, { git: git(), run: run({ placed: false }) }, { git: git(), run: run({ placed: false, taken: 2, taken_names: ["a"] }) }, { git: git(), run: run({ added: 1.5 }) }, { git: git() }]) {
+  assert.ok(g.parseGitDeployed({ git: git({ last: undefined }), run: stopped() }));
+  assert.equal(g.parseGitDeployed({ git: git(), run: { ...run(), question: undefined } }).run.question, "", "the server leaves an empty question out");
+  for (const bad of [{ git: off, run: run() }, { git: git({ last: undefined }), run: run() }, { git: git(), run: run({ placed: false }) }, { git: git(), run: stopped({ question: "" }) }, { git: git(), run: stopped({ question: "yes" }) }, { git: git(), run: run({ question }) }, { git: git(), run: run({ restored: -1 }) }, { git: git(), run: stopped({ taken: 2 }) }, { git: git(), run: run({ added: 1.5 }) }, { git: git() }]) {
     assert.equal(g.parseGitDeployed(bad), undefined, JSON.stringify(bad));
   }
 });
@@ -77,6 +82,8 @@ test("the line after a deploy says what changed", () => {
   const line = (change, of = {}) => g.deploySummary({ git: git(of), run: run(change) });
   assert.equal(line({ added: 3, changed: 2, removed: 1 }), "Deployed commit abcdef0 to public_html: 3 files added, 2 changed and 1 removed.");
   assert.equal(line({ added: 1 }), "Deployed commit abcdef0 to public_html: 1 file added.");
+  assert.equal(line({ restored: 1 }), "Deployed commit abcdef0 to public_html: 1 missing file put back.");
+  assert.equal(line({ changed: 1, restored: 2 }), "Deployed commit abcdef0 to public_html: 1 changed and 2 missing files put back.");
   assert.equal(line({}), "Nothing to change: public_html already has commit abcdef0.");
   assert.equal(line({ added: 2, taken: 1, taken_names: ["a"], edited: 2, edited_names: ["b", "c"] }), "Deployed commit abcdef0 to public_html: 2 files added. It replaced 1 file that did not come from Git and replaced or removed 2 files that were changed on the website.");
   assert.equal(line({ edited: 1, edited_names: ["b"] }), "Deployed commit abcdef0 to public_html. It replaced or removed 1 file that was changed on the website.");
@@ -97,6 +104,30 @@ test("the files in the way are named, with how many more", () => {
   ]);
 });
 
+test("a changed file that left the repository is said to be removed", () => {
+  assert.doesNotMatch(g.replacingMeans(stopped()), /removed/);
+  assert.match(g.replacingMeans(stopped({ taken: 0, taken_names: [], edited: 1, edited_names: ["a"] })), /A changed file that the repository no longer has is removed\./);
+});
+
+test("automatic deploys: what the server says, and the words", () => {
+  const since = "2026-12-26T11:00:00Z";
+  const waiting = { commit: "b".repeat(40), taken: 1, edited: 0, since };
+  const problem = { detail: "The Git host did not answer.", technical: "", since };
+  const parse = (change) => g.parseSiteGit(git({ automatic: change }))?.automatic;
+  assert.deepEqual(parse(automatic()), automatic());
+  assert.deepEqual(parse(automatic({ waiting })), automatic({ waiting }));
+  assert.deepEqual(parse(automatic({ problem })), automatic({ problem }));
+  assert.deepEqual(parse({ available: false, on: false, minutes: 0, checked: "" }), { available: false, on: false, minutes: 0, checked: "" });
+  for (const bad of [null, {}, automatic({ on: "yes" }), automatic({ checked: "soon" }), automatic({ minutes: -5 }), automatic({ waiting: { ...waiting, taken: 0 } }), automatic({ waiting: { ...waiting, commit: "b" } }), automatic({ waiting: null }), automatic({ problem: { ...problem, detail: "" } }), automatic({ problem: { ...problem, since: "" } })]) {
+    assert.equal(parse(bad), undefined, JSON.stringify(bad));
+  }
+  assert.match(g.automaticHint(manual), /^The panel looks at the branch every 5 minutes and deploys a new commit by itself\. It never replaces a file that did not come from Git/);
+  assert.equal(g.automaticHint(automatic({ checked: "" })), "The panel looks at the branch in a moment.");
+  assert.match(g.automaticHint(automatic({ checked: new Date(Date.now() - 120_000).toISOString() })), /^Last looked at the branch 2 minutes ago\. It looks every 5 minutes\.$/);
+  assert.equal(g.automaticWaits(waiting), "Commit bbbbbbb was not deployed: 1 file is already there and did not come from Git. Press Deploy now to see them and choose.");
+  assert.equal(g.automaticWaits({ ...waiting, taken: 2, edited: 1 }), "Commit bbbbbbb was not deployed: 2 files are already there and did not come from Git, and 1 file was changed on the website. Press Deploy now to see them and choose.");
+});
+
 test("the key's way there is the Git host's own", () => {
   assert.equal(g.needsKey(source()), true);
   assert.equal(g.needsKey(source({ url: "https://github.com/a/b" })), false);
@@ -108,7 +139,7 @@ test("the key's way there is the Git host's own", () => {
 
 test("the routes are ones a customer's own website has", () => {
   const list = JSON.stringify(routes);
-  for (const action of ["connect", "deploy", "disconnect"]) assert.ok(list.includes(JSON.stringify(g.gitRoute(action))), action);
+  for (const action of ["connect", "deploy", "automatic", "disconnect"]) assert.ok(list.includes(JSON.stringify(g.gitRoute(action))), action);
 });
 
 // ---- The requests -------------------------------------------------------------------------
@@ -127,18 +158,29 @@ async function withFetch(answers, work) {
 const session = { body: { authenticated: true, csrf_token: "token" } };
 
 test("a change sends the session's token and only its own fields", async () => {
-  const { value, sent } = await withFetch([session, { body: { git: git(), run: run({ added: 1 }) } }], () => g.deployGit(id, false));
+  const { value, sent } = await withFetch([session, { body: { git: git(), run: run({ added: 1 }) } }], () => g.deployGit(id, ""));
   assert.equal(value.ok.run.added, 1);
-  assert.deepEqual(sent[1], { url: `/api/v1/websites/sites/${id}/git/deploy`, method: "POST", body: { overwrite: false }, csrf: "token" });
+  assert.deepEqual(sent[1], { url: `/api/v1/websites/sites/${id}/git/deploy`, method: "POST", body: { replace: "" }, csrf: "token" });
   const connect = await withFetch([session, { body: git({ last: undefined }) }], () => g.connectGit(id, source()));
   assert.deepEqual(connect.sent[1].body, source());
   const disconnect = await withFetch([session, { body: off }], () => g.disconnectGit(id));
   assert.deepEqual(disconnect.sent[1].body, {});
   assert.equal(disconnect.value.ok.connected, false);
+  const on = await withFetch([session, { body: git({ automatic: automatic() }) }], () => g.setGitAutomatic(id, true));
+  assert.deepEqual(on.sent[1], { url: `/api/v1/websites/sites/${id}/git/automatic`, method: "POST", body: { on: true }, csrf: "token" });
+  assert.equal(on.value.ok.automatic.on, true);
+  const not = await withFetch([session, { body: git() }], () => g.setGitAutomatic(id, true));
+  assert.match(not.value.error.technical, /did not match the Git contract/);
+});
+
+test("an answered question can come back as a new one", async () => {
+  const again = await withFetch([session, { body: { git: git(), run: stopped({ question: "d".repeat(64) }) } }], () => g.deployGit(id, question));
+  assert.deepEqual(again.sent[1].body, { replace: question });
+  assert.equal(again.value.ok.run.question, "d".repeat(64));
 });
 
 test("the server's words are shown, and what Git said goes under Technical details", async () => {
-  const { value } = await withFetch([session, { status: 422, body: { detail: "The Git host did not accept this website's key.", errors: [{ message: "account service: refused" }, { message: "git: Permission denied (publickey)." }] } }], () => g.deployGit(id, false));
+  const { value } = await withFetch([session, { status: 422, body: { detail: "The Git host did not accept this website's key.", errors: [{ message: "account service: refused" }, { message: "git: Permission denied (publickey)." }] } }], () => g.deployGit(id, ""));
   assert.equal(value.error.message, "The deploy did not finish.");
   assert.equal(value.error.why, "The Git host did not accept this website's key.");
   assert.equal(value.error.next, "");
@@ -146,12 +188,11 @@ test("the server's words are shown, and what Git said goes under Technical detai
 });
 
 test("a deploy without an answer may still be running, and the page says so", async () => {
-  const { value } = await withFetch([session], () => g.deployGit(id, false));
+  const { value } = await withFetch([session], () => g.deployGit(id, ""));
   assert.equal(value.error.status, 0);
   assert.equal(value.error.message, "The panel could not confirm the change.");
   assert.match(value.error.next, /^The deploy may still be running/);
-  // Told to replace, the server cannot answer that files are in the way.
-  const odd = await withFetch([session, { body: { git: git(), run: run({ placed: false, taken: 1, taken_names: ["a"] }) } }], () => g.deployGit(id, true));
+  const odd = await withFetch([session, { body: { git: git(), run: stopped({ question: "" }) } }], () => g.deployGit(id, ""));
   assert.match(odd.value.error.technical, /did not match the Git contract/);
 });
 

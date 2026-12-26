@@ -45,6 +45,8 @@ type filesBroker struct {
 	// gitInput is what the last one was asked.
 	gitRun   *sitefiles.GitRun
 	gitInput hostaccounts.GitDeployInput
+	// options are what the panel was made with, to make another like it.
+	options Options
 }
 
 func (b *filesBroker) home(id string) string {
@@ -237,7 +239,8 @@ func filesFixture(t *testing.T) (siteFixture, *filesBroker, Website) {
 	broker := &filesBroker{sitesBroker: &sitesBroker{}, t: t}
 	runner := wizard.New(broker.sitesBroker, wizardDatabaseSpy{}, store, nil)
 	t.Cleanup(runner.Wait)
-	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	broker.options = Options{Operator: f.manager, Accounts: broker, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	f.handler = New(broker.options)
 	job := makeSite(t, runner, "example.com", "8.3")
 	broker.mu.Lock()
 	account := broker.accounts[0]

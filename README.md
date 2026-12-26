@@ -105,7 +105,7 @@ Each of these runs on an AlmaLinux 9 server today. The scripts that prove them a
 - **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel or taken over from a cPanel, Cloudflare or BIND zone file.
 - **Email** (`--email`): mailboxes for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. No webmail yet.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
-- **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now.
+- **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit.
 - **Cron jobs, logs and usage** for each website.
 - **Limits:** per-account disk limits, enforced by XFS quota. Each account runs under its own Linux user, isolated from the others.
 - **Backups:** off-server, with restic, plus a restore drill that tests a backup. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.

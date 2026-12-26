@@ -19,6 +19,7 @@ import (
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
+	"sifruno/internal/gitauto"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
@@ -127,6 +128,9 @@ type Options struct {
 	// ResourceUse keeps each account's CPU and memory use (resource_use.go).
 	// Nil answers 503 on its route.
 	ResourceUse *siteuse.Monitor
+	// GitAuto deploys new commits by itself for the websites that ask for it
+	// (website_git.go). Nil: it cannot be turned on.
+	GitAuto *gitauto.Runner
 	// SignIns keeps who signed in, apart from Activity, for the same page.
 	SignIns *activitylog.Store
 }

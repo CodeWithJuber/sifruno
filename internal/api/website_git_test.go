@@ -5,10 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"sifruno/internal/activitylog"
+	"sifruno/internal/gitauto"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
 	"sifruno/internal/sitefiles"
@@ -77,6 +81,131 @@ func TestWebsiteGit(t *testing.T) {
 	}
 }
 
+// Automatic deploys: the switch, what the page is told of the last look, and
+// what a deploy by hand, new settings and a disconnect change.
+func TestWebsiteGitAutomatic(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	post := func(action string, body any) (*httptest.ResponseRecorder, WebsiteGitAuto) {
+		t.Helper()
+		w := websiteRequest(f.handler, "POST", sitePath(site, "git/"+action), body, cookie, csrf)
+		var out struct {
+			Automatic WebsiteGitAuto `json:"automatic"`
+			Git       WebsiteGit     `json:"git"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		if action == "deploy" {
+			return w, out.Git.Automatic
+		}
+		return w, out.Automatic
+	}
+	on := map[string]any{"on": true}
+	if w, auto := post("connect", gitForm()); w.Code != 200 || auto.Available || auto.On {
+		t.Fatalf("a panel without the list: %d %+v", w.Code, auto)
+	}
+	if w, _ := post("automatic", on); w.Code != 503 || problemDetail(t, w) != gitAutoOff {
+		t.Fatalf("a panel without the list: %d %s", w.Code, w.Body.String())
+	}
+
+	open := func() *gitauto.Runner {
+		t.Helper()
+		runner, err := gitauto.Open(gitauto.Config{Dir: filepath.Join(realTempDir(t), "git-deploys"), Files: broker})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runner
+	}
+	runner := open()
+	broker.options.GitAuto = runner
+	f.handler = New(broker.options)
+	if w, _ := post("disconnect", map[string]any{}); w.Code != 200 {
+		t.Fatalf("disconnect: %d", w.Code)
+	}
+	if w, _ := post("automatic", on); w.Code != 409 || !strings.Contains(problemDetail(t, w), "No repository is set") {
+		t.Fatalf("without settings: %d %s", w.Code, w.Body.String())
+	}
+	if w, auto := post("connect", gitForm()); w.Code != 200 || !auto.Available || auto.On || auto.Minutes != 5 {
+		t.Fatalf("connected: %d %+v", w.Code, auto)
+	}
+	if w, auto := post("automatic", on); w.Code != 200 || !auto.On || auto.Checked != "" || auto.Waiting != nil || auto.Problem != nil {
+		t.Fatalf("on: %d %s", w.Code, w.Body.String())
+	}
+	broker.gitRun = &sitefiles.GitRun{Commit: strings.Repeat("b", 40), Edited: 1, EditedNames: []string{"index.php"}, Question: strings.Repeat("c", 64)}
+	if w, auto := post("deploy", map[string]any{"replace": ""}); w.Code != 200 || auto.Waiting == nil || auto.Waiting.Commit != strings.Repeat("b", 40) || auto.Waiting.Edited != 1 || auto.Checked == "" {
+		t.Fatalf("a deploy by hand that stopped: %d %s", w.Code, w.Body.String())
+	}
+	broker.gitRun = &sitefiles.GitRun{Commit: strings.Repeat("a", 40), Placed: true, Edited: 1, EditedNames: []string{"index.php"}}
+	if w, auto := post("deploy", map[string]any{"replace": strings.Repeat("c", 64)}); w.Code != 200 || auto.Waiting != nil || !auto.On {
+		t.Fatalf("answered by hand: %d %s", w.Code, w.Body.String())
+	}
+	if got, _, _ := runner.Get(site.AccountID); got.Seen != strings.Repeat("a", 40) || got.Domain != "example.com" {
+		t.Fatalf("after a deploy by hand: %+v", got)
+	}
+	other := gitForm()
+	other["branch"] = "next"
+	if w, auto := post("connect", other); w.Code != 200 || !auto.On {
+		t.Fatalf("new settings: %d %+v", w.Code, auto)
+	}
+	if got, _, _ := runner.Get(site.AccountID); got.Seen != "" {
+		t.Fatalf("new settings: %+v", got)
+	}
+	if w, auto := post("automatic", map[string]any{"on": false}); w.Code != 200 || auto.On {
+		t.Fatalf("off: %d %+v", w.Code, auto)
+	}
+	if w, _ := post("automatic", on); w.Code != 200 {
+		t.Fatalf("on again: %d", w.Code)
+	}
+	if w, _ := post("disconnect", map[string]any{}); w.Code != 200 {
+		t.Fatalf("disconnect: %d", w.Code)
+	}
+	if _, _, still := runner.Get(site.AccountID); still {
+		t.Error("a disconnected website still deploys by itself")
+	}
+}
+
+// What the panel says of a look that failed is what a deploy by hand says.
+func TestWebsiteGitAutomaticProblem(t *testing.T) {
+	_, broker, site := filesFixture(t)
+	dir := filepath.Join(realTempDir(t), "git-deploys")
+	if _, err := gitauto.Open(gitauto.Config{Dir: dir, Files: broker}); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"version":1,"websites":{"` + site.AccountID + `":{"domain":"example.com","since":"2026-12-26T10:00:00Z","problem":{"code":"git_key_refused","detail":"Permission denied (publickey).","since":"2026-12-26T11:00:00Z"}}}}`
+	if err := os.WriteFile(filepath.Join(dir, "websites.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := gitauto.Open(gitauto.Config{Dir: dir, Files: broker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto := webGitAuto(Options{GitAuto: runner}, site.AccountID, true)
+	want := WebsiteGitProblem{Detail: gitErrorText[sitefiles.ErrGitKeyRefused].detail, Technical: "Permission denied (publickey).", Since: "2026-12-26T11:00:00Z"}
+	if !auto.On || auto.Problem == nil || *auto.Problem != want {
+		t.Fatalf("%+v", auto.Problem)
+	}
+}
+
+func TestRecordAutomaticDeploy(t *testing.T) {
+	store, err := activitylog.Open(filepath.Join(realTempDir(t), "activity"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := RecordAutomaticDeploy(store)
+	record(strings.Repeat("a", 32), "example.com", true)
+	record(strings.Repeat("a", 32), "example.com", false)
+	store.Sync()
+	page, err := store.List(activitylog.Query{Limit: 10})
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("%+v %v", page, err)
+	}
+	for i, variant := range []string{"stopped", ""} {
+		e := page.Items[i]
+		if e.Actor != "automatic" || e.Operation != "deploy-website-git" || e.Variant != variant || e.IDs["domain"] != "example.com" {
+			t.Errorf("%+v", e)
+		}
+	}
+}
+
 // The settings' own refusals do not speak of a deploy.
 func TestWebsiteGitSettingsRefusals(t *testing.T) {
 	f, broker, site := filesFixture(t)
@@ -124,7 +253,7 @@ func TestWebsiteGitForm(t *testing.T) {
 		{"connect", `{"url":"https://github.com/a/b","branch":"main","folder":"","into":"public_html","key":"x"}`},
 		{"connect", `{"url":["https://github.com/a/b"],"branch":"main","folder":"","into":"public_html"}`},
 		{"deploy", `{"overwrite":true}`}, {"deploy", `{"replace":true}`}, {"deploy", `{"replace":"yes"}`}, {"deploy", `{"replace":"","url":"https://github.com/a/b"}`},
-
+		{"automatic", `{"on":"true"}`}, {"automatic", `{"on":true,"minutes":1}`},
 		{"disconnect", `{"path":"x"}`}, {"deploy", `[]`},
 	} {
 		w := rawRequest(f.handler, "POST", sitePath(site, "git/"+bad.action), "application/json", strings.NewReader(bad.body), int64(len(bad.body)), cookie, csrf, "")
@@ -193,7 +322,7 @@ func TestWebsiteGitExplainsRefusals(t *testing.T) {
 		t.Errorf("the status of a suspended website: %d %s", w.Code, w.Body.String())
 	}
 	calls := len(broker.calls)
-	for action, body := range map[string]any{"connect": gitForm(), "deploy": map[string]any{"replace": strings.Repeat("c", 64)}, "disconnect": map[string]any{}} {
+	for action, body := range map[string]any{"connect": gitForm(), "deploy": map[string]any{"replace": strings.Repeat("c", 64)}, "automatic": map[string]any{"on": true}, "disconnect": map[string]any{}} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "git/"+action), body, cookie, csrf); w.Code != 409 || problemDetail(t, w) != gitSuspended {
 			t.Errorf("%s on a suspended website: %d %s", action, w.Code, w.Body.String())
 		}
@@ -239,7 +368,7 @@ func TestWebsiteGitAdmission(t *testing.T) {
 	for _, r := range []struct {
 		method, rest string
 		body         any
-	}{{"GET", "git", nil}, {"POST", "git/connect", gitForm()}, {"POST", "git/deploy", map[string]any{"replace": strings.Repeat("c", 64)}}, {"POST", "git/disconnect", map[string]any{}}} {
+	}{{"GET", "git", nil}, {"POST", "git/connect", gitForm()}, {"POST", "git/deploy", map[string]any{"replace": strings.Repeat("c", 64)}}, {"POST", "git/automatic", map[string]any{"on": true}}, {"POST", "git/disconnect", map[string]any{}}} {
 		if w := request(r.method, sitePath(missing, r.rest), r.body, cookie, csrf); w.Code != 404 {
 			t.Errorf("%s %s of a website that is not the customer's: %d", r.method, r.rest, w.Code)
 		}
@@ -252,7 +381,7 @@ func TestWebsiteGitAdmission(t *testing.T) {
 	if w := rawRequest(f.handler, "GET", sitePath(site, "git"), "", nil, 0, nil, "", created.Token); w.Code != 403 || problemError(t, w) != "token_not_allowed" {
 		t.Errorf("a token reads the settings: %d %s", w.Code, w.Body.String())
 	}
-	for _, action := range []string{"connect", "deploy", "disconnect"} {
+	for _, action := range []string{"connect", "deploy", "automatic", "disconnect"} {
 		if w := rawRequest(f.handler, "POST", sitePath(site, "git/"+action), "application/json", strings.NewReader("{}"), 2, nil, "", created.Token); w.Code != 403 || problemError(t, w) != "token_not_allowed" {
 			t.Errorf("a token's %s: %d %s", action, w.Code, w.Body.String())
 		}

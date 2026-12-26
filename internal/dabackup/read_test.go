@@ -351,3 +351,43 @@ func TestLinksLeavingPublicHTMLStillLead(t *testing.T) {
 func noted(a *cpmove.Archive, part, text string) bool {
 	return slices.ContainsFunc(a.Site.NotCarried, func(i sitemodel.Item) bool { return i.Part == part && strings.Contains(i.Text, text) })
 }
+
+// The archive inside has no budget of its own.
+func TestHomeArchiveSharesTheExpandedBound(t *testing.T) {
+	half := strings.Repeat("0", 600<<10)
+	data := backup(t,
+		file("backup/home.tar.gz", string(targz(t, file("./big", half+half[:300<<10])))),
+		file("domains/example.com/public_html/big", half))
+	limits := cpmove.DefaultLimits()
+	limits.MaxExpandedBytes = 1 << 20
+	if _, err := Read(context.Background(), bytes.NewReader(data), limits, mapSink{}); !errors.Is(err, cpmove.ErrLimit) {
+		t.Fatalf("1.5 MiB within a bound of 1 MiB: %v", err)
+	}
+	// The home archive first, the outer file's later files are counted too.
+	limits.MaxExpandedBytes = 1600 << 10
+	if _, err := Read(context.Background(), bytes.NewReader(data), limits, mapSink{}); err != nil {
+		t.Fatalf("within the bound: %v", err)
+	}
+}
+
+// "./" and the top folders are entries like any other.
+func TestRootEntriesAreCountedOnce(t *testing.T) {
+	limits := cpmove.DefaultLimits()
+	limits.MaxEntries = 60
+	for _, name := range []string{".", "backup", "domains"} {
+		data := backup(t)
+		again := []member{dir("backup"), file("backup/user.conf", "username=alice\ndomain=example.com\n")}
+		for range 100 {
+			again = append(again, dir(name))
+		}
+		data = targz(t, again...)
+		if _, err := Read(context.Background(), bytes.NewReader(data), limits, mapSink{}); !errors.Is(err, cpmove.ErrArchive) {
+			t.Errorf("%q again and again: %v", name, err)
+		}
+	}
+	rd := &reader{limits: cpmove.DefaultLimits(), seen: map[string]bool{}}
+	rd.nameCost = maxHomeCost - 1
+	if err := rd.keep("backup/x"); !errors.Is(err, cpmove.ErrLimit) {
+		t.Errorf("names past the work budget: %v", err)
+	}
+}

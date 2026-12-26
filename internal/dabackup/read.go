@@ -118,6 +118,10 @@ type reader struct {
 
 	seen                          map[string]bool
 	entries, skipped, skippedCost int
+	// nameCost is the work of the kept names; expanded is the bytes of the
+	// entries of both archives, which share one bound.
+	nameCost int
+	expanded int64
 
 	meta      map[string][]byte
 	metaBytes int
@@ -161,6 +165,23 @@ func Read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Si
 	return rd.archive()
 }
 
+// spend counts an entry's bytes, its header block and its padding.
+func (rd *reader) spend(size int64) error {
+	if rd.expanded += 512 + (size+511)&^511; rd.expanded > rd.limits.MaxExpandedBytes {
+		return cpmove.ErrLimit
+	}
+	return nil
+}
+
+// root takes the "." entry or a top folder, which make nothing and may
+// come once each.
+func (rd *reader) root(name string, h *tar.Header) error {
+	if h.Typeflag != tar.TypeDir {
+		return cpmove.ErrArchive
+	}
+	return rd.keep(name)
+}
+
 // skip counts a name of which nothing is made.
 func (rd *reader) skip(name string) error {
 	rd.skipped++
@@ -178,6 +199,9 @@ func (rd *reader) keep(name string) error {
 	if rd.seen[name] {
 		return cpmove.ErrArchive
 	}
+	if rd.nameCost += cpmove.NameCost(name); rd.nameCost > maxHomeCost {
+		return cpmove.ErrLimit
+	}
 	rd.seen[name] = true
 	return nil
 }
@@ -185,21 +209,18 @@ func (rd *reader) keep(name string) error {
 func isFile(h *tar.Header) bool { return h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeRegA }
 
 func (rd *reader) entry(name string, h *tar.Header, body io.Reader) error {
+	if err := rd.spend(h.Size); err != nil {
+		return err
+	}
 	if name == "." {
-		if h.Typeflag != tar.TypeDir {
-			return cpmove.ErrArchive
-		}
-		return nil
+		return rd.root(name, h)
 	}
 	top, rest, _ := strings.Cut(name, "/")
 	if top != "backup" && top != "domains" && top != "imap" && top != "non_readable_files" {
 		return &Refusal{"The file holds a top folder that a DirectAdmin user backup does not have (backup, domains, imap, non_readable_files). Upload the file as DirectAdmin made it."}
 	}
 	if rest == "" {
-		if h.Typeflag != tar.TypeDir {
-			return cpmove.ErrArchive
-		}
-		return nil
+		return rd.root(top, h)
 	}
 	switch top {
 	case "imap":
@@ -350,7 +371,8 @@ func (rd *reader) domainEntry(rest string, h *tar.Header, body io.Reader) error 
 }
 
 // home reads backup/home.tar.gz, a TAR of the old home inside the backup,
-// with the same guards; its bytes count against the same bounds.
+// with the same guards. It may unpack to what the outer archive has left,
+// and what it unpacks to counts against the outer one's bound.
 func (rd *reader) home(h *tar.Header, body io.Reader) error {
 	if rd.homeTar {
 		return cpmove.ErrArchive
@@ -358,12 +380,15 @@ func (rd *reader) home(h *tar.Header, body io.Reader) error {
 	rd.homeTar = true
 	limits := rd.limits
 	limits.MaxArchiveBytes = max(h.Size, 1)
+	if limits.MaxExpandedBytes -= rd.expanded; limits.MaxExpandedBytes <= 0 {
+		return cpmove.ErrLimit
+	}
 	return cpmove.Members(rd.ctx, body, limits, func(rel string, h *tar.Header, body io.Reader) error {
+		if err := rd.spend(h.Size); err != nil {
+			return err
+		}
 		if rel == "." {
-			if h.Typeflag != tar.TypeDir {
-				return cpmove.ErrArchive
-			}
-			return nil
+			return rd.root("home.tar:.", h)
 		}
 		first, _, below := strings.Cut(rel, "/")
 		if homeSkips[first] {

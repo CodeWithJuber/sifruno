@@ -31,6 +31,8 @@ const (
 	testSiteBase = "/api/v1/websites/sites/" + testSiteID
 )
 
+var testBackupID = strings.Repeat("a", 64)
+
 // panelStub answers the routes a websites command calls, with the API's own
 // types, behind the access key of a real state folder.
 type panelStub struct {
@@ -157,8 +159,10 @@ func jobBody(state string, stepStates ...string) stubAnswer {
 	return ok(map[string]any{"job": job})
 }
 
-func listBody() stubAnswer {
-	sites := []api.Website{{AccountID: testSiteID, Domain: "shop.example.com", Kind: "php", State: "active", PHPVersion: "8.3", HTTPS: api.WebsiteHTTPS{Temporary: true}, Aliases: []api.WebsiteDomain{{Name: "www.shop.example.com"}}}}
+func listBody() stubAnswer { return listIn("active") }
+
+func listIn(state string) stubAnswer {
+	sites := []api.Website{{AccountID: testSiteID, Domain: "shop.example.com", Kind: "php", State: state, Revision: 7, PHPVersion: "8.3", HTTPS: api.WebsiteHTTPS{Temporary: true}, Aliases: []api.WebsiteDomain{{Name: "www.shop.example.com"}}}}
 	return ok(map[string]any{"sites": sites})
 }
 
@@ -214,7 +218,14 @@ func TestWebsitesRefusedBeforeAnyRequest(t *testing.T) {
 		"small disk":                {append(php, "--disk", "5"), "1024"},
 		"bad job":                   {[]string{"job", "--id", "../x"}, "job requires"},
 		"no domain":                 {[]string{"backup"}, "--domain"},
-		"unknown subcommand":        {[]string{"delete", "--domain", "a.example"}, "usage"},
+		"unknown subcommand":        {[]string{"rename", "--domain", "a.example"}, "usage"},
+		"delete unconfirmed":        {[]string{"delete", "--domain", "a.example"}, "cannot be undone"},
+		"delete another":            {[]string{"delete", "--domain", "a.example", "--confirm", "b.example"}, "Nothing was done"},
+		"restore unconfirmed":       {[]string{"restore", "--domain", "a.example", "--backup", testBackupID, "--what", "files"}, "--confirm"},
+		"restore of what":           {[]string{"restore", "--domain", "a.example", "--backup", testBackupID, "--confirm", "a.example"}, "--what files"},
+		"restore of a short ID":     {[]string{"restore", "--domain", "a.example", "--backup", "aaaa", "--what", "files", "--confirm", "a.example"}, "--backup"},
+		"resume with a reason":      {[]string{"resume", "--domain", "a.example", "--reason", "x"}, "does not take"},
+		"suspend nothing":           {[]string{"suspend"}, "--domain"},
 		"empty password":            {append(wp, "--password-file", passwordFile(t, "\n", 0o600)), "one line"},
 		"two lines":                 {append(wp, "--password-file", passwordFile(t, testSecret+"\nmore\n", 0o600)), "one line"},
 		"both password and db file": {append(wp, "--password-file", secretFile, "--database-password-file", secretFile), "requires"},
@@ -392,6 +403,111 @@ func TestWebsitesBackup(t *testing.T) {
 	}
 	p.on("POST "+testSiteBase+"/backups", problem(409, "Backup storage is not set up, so nothing was started. Set it up under Backups first."))
 	if _, _, err = p.run("backup", "--domain", "shop.example.com"); err == nil || !strings.Contains(err.Error(), "Set it up under Backups") {
+		t.Fatal(err)
+	}
+}
+
+func TestWebsitesRestore(t *testing.T) {
+	p := newPanelStub(t)
+	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	backups := func(job *sitebackups.BackupJob, last *sitebackups.BackupResult) stubAnswer {
+		return ok(api.SiteBackups{Configured: true, Ready: true, Domain: "shop.example.com", Site: sitebackups.Site{Running: job, LastRestore: last}})
+	}
+	running := &sitebackups.BackupJob{Kind: "restore", StartedAt: at}
+	done := &sitebackups.BackupResult{Kind: "restore", Status: "succeeded", StartedAt: at, FinishedAt: at, Message: "The site's files were restored."}
+	post, get := "POST "+testSiteBase+"/backups/restore", "GET "+testSiteBase+"/backups"
+	args := []string{"restore", "--domain", "shop.example.com", "--backup", testBackupID, "--what", "files", "--confirm", "shop.example.com"}
+	p.on("GET /api/v1/websites/sites", listBody())
+	p.on(post, stubAnswer{status: 202, body: map[string]any{"running": running}})
+	p.on(get, backups(running, nil), backups(nil, done))
+	out, errs, err := p.run(append(args, "--wait")...)
+	if err != nil || !strings.Contains(out, "Restore of shop.example.com started") || !strings.Contains(out, "were restored") || p.called(get) != 2 {
+		t.Fatal(out, errs, err)
+	}
+	if b := p.bodies[post]; b["snapshot"] != testBackupID || b["what"] != "files" || b["confirm_domain"] != "shop.example.com" || b["expected_revision"] != float64(7) || b["backup_first"] != true {
+		t.Fatal(b)
+	}
+	if _, _, err = p.run(append(args, "--no-backup-first")...); err != nil || p.bodies[post]["backup_first"] != false {
+		t.Fatal(err, p.bodies[post])
+	}
+	failed := *done
+	failed.Status, failed.BeforeFailed, failed.Message, failed.Detail = "failed", true, "Nothing was restored, because the backup before it failed.", "ssh: connect refused"
+	p.on(get, backups(nil, &failed))
+	if _, _, err = p.run(append(args, "--wait")...); err == nil || !strings.Contains(err.Error(), "Nothing was restored") || !strings.Contains(err.Error(), "connect refused") {
+		t.Fatal(err)
+	}
+	// An older restore's result is not this one's.
+	older := *done
+	older.StartedAt = at.Add(-time.Hour)
+	p.on(get, backups(nil, &older))
+	if _, _, err = p.run(append(args, "--wait")...); err == nil || !strings.Contains(err.Error(), "no longer says this restore runs") {
+		t.Fatal(err)
+	}
+	p.on(post, stubAnswer{drop: true})
+	if _, _, err = p.run(args...); err == nil || !strings.Contains(err.Error(), "may or may not have started") {
+		t.Fatal(err)
+	}
+}
+
+func TestWebsitesSuspendAndResume(t *testing.T) {
+	p := newPanelStub(t)
+	route := "POST " + testSiteBase + "/state"
+	p.on("GET /api/v1/websites/sites", listBody())
+	p.on(route, ok(map[string]any{"state": "suspended"}))
+	out, _, err := p.run("suspend", "--domain", "shop.example.com")
+	b := p.bodies[route]
+	if _, sent := b["reason"]; err != nil || sent || b["state"] != "suspended" || b["expected_revision"] != float64(7) || !strings.Contains(out, "resume --domain shop.example.com") {
+		t.Fatal(out, err, b)
+	}
+	// An empty reason is one: it takes the old one away.
+	for _, reason := range []string{"Invoice 1042 is unpaid", ""} {
+		if _, _, err = p.run("suspend", "--domain", "shop.example.com", "--reason", reason); err != nil || p.bodies[route]["reason"] != reason {
+			t.Fatal(err, p.bodies[route])
+		}
+	}
+	p.on(route, ok(map[string]any{"state": "suspended", "suspension_warning": "Its mailboxes are not closed yet."}))
+	if _, errs, err := p.run("suspend", "--domain", "shop.example.com"); err != nil || !strings.Contains(errs, "not closed yet") {
+		t.Fatal(errs, err)
+	}
+	calls := p.called(route)
+	if out, _, err = p.run("resume", "--domain", "shop.example.com"); err != nil || !strings.Contains(out, "is not suspended") || p.called(route) != calls {
+		t.Fatal(out, err)
+	}
+	p.on("GET /api/v1/websites/sites", listIn("suspended"))
+	p.on(route, ok(map[string]any{"state": "active"}))
+	if out, _, err = p.run("resume", "--domain", "shop.example.com"); err != nil || !strings.Contains(out, "is active again") || p.bodies[route]["state"] != "active" {
+		t.Fatal(out, err)
+	}
+	p.on(route, problem(409, "The website changed meanwhile. Reload the page."))
+	if _, _, err = p.run("resume", "--domain", "shop.example.com"); err == nil || !strings.Contains(err.Error(), "changed meanwhile") {
+		t.Fatal(err)
+	}
+	p.on(route, stubAnswer{drop: true})
+	if _, _, err = p.run("resume", "--domain", "shop.example.com"); err == nil || !strings.Contains(err.Error(), "may or may not have changed") {
+		t.Fatal(err)
+	}
+}
+
+func TestWebsitesDelete(t *testing.T) {
+	p := newPanelStub(t)
+	route := "POST " + testSiteBase + "/delete"
+	args := []string{"delete", "--domain", "shop.example.com", "--confirm", "shop.example.com"}
+	p.on("GET /api/v1/websites/sites", listBody())
+	p.on(route, ok(api.WebsiteDeleted{Domain: "shop.example.com", Removed: []string{"the files", "the database shop_wp"}, Kept: []string{"shop_wp"}, SuspendedFirst: true}))
+	out, _, err := p.run(args...)
+	if err != nil || !strings.Contains(out, "is deleted. Removed: the files, the database shop_wp.") || !strings.Contains(out, "Left alone") || !strings.Contains(out, "suspended it first") {
+		t.Fatal(out, err)
+	}
+	if b := p.bodies[route]; b["confirm_domain"] != "shop.example.com" || b["expected_revision"] != float64(7) {
+		t.Fatal(b)
+	}
+	p.on(route, stubAnswer{drop: true})
+	if _, _, err = p.run(args...); err == nil || !strings.Contains(err.Error(), "may or may not be deleted") {
+		t.Fatal(err)
+	}
+	// Another domain of a website is never a way to delete it.
+	calls := p.called(route)
+	if _, _, err = p.run("delete", "--domain", "www.shop.example.com", "--confirm", "www.shop.example.com"); err == nil || !strings.Contains(err.Error(), "another domain of the website") || p.called(route) != calls {
 		t.Fatal(err)
 	}
 }

@@ -3,8 +3,9 @@
 #   panelctl-websites.guest.sh DIR
 # A panel with new state in DIR and the real broker. Whoever runs the server
 # then does with panelctl what the Websites page does: makes a PHP website and
-# waits for it, lists it, backs it up to the stand-in storage, and is refused
-# what the panel refuses. No password or key is printed or passed as an
+# waits for it, lists it, backs it up to the stand-in storage, restores it,
+# suspends it, lets it answer again, deletes it, and is refused what the panel
+# refuses. No password or key is printed or passed as an
 # argument.
 set -uo pipefail
 
@@ -162,12 +163,59 @@ check "it says the website was backed up" grep -q 'were backed up' "$WORK/backup
 ctl backups backups --domain "$DOMAIN"
 check "backups lists a backup with its id" grep -Eq ' [0-9a-f]{64}$' "$WORK/backups"
 
-echo "## Clean up"
-# panelctl deletes nothing: the page's own route does.
-read -r account revision <<< "$("${CTL[@]}" websites list --json | field "' '.join(str(x) for s in v['sites'] if s['domain']=='$DOMAIN' for x in (s['account_id'], s['revision']))")"
-removed="$(printf '{"confirm_domain":"%s","expected_revision":%s}' "$DOMAIN" "${revision:-0}" |
-  api POST "/api/v1/websites/sites/$account/delete" | field 'v.get("domain", "")')"
-check "the website this proof made is deleted" test "$removed" = "$DOMAIN"
+echo "## Restore it from that backup"
+user="$("${CTL[@]}" websites list --json | field "[s['username'] for s in v['sites'] if s['domain']=='$DOMAIN'][0]")"
+snapshot="$(sed -n 's/.* \([0-9a-f]\{64\}\)$/\1/p' "$WORK/backups" | head -1)"
+site() { curl -s --max-time 10 -o "$WORK/page" -w '%{http_code}' -H "Host: $DOMAIN" http://127.0.0.1/; }
+# shows WORDS: the website's page comes to hold them. PHP and the web server
+# take a change over a moment later.
+# shellcheck disable=SC2317
+shows() {
+  for _ in $(seq 1 30); do [ "$(site)" = 200 ] && grep -q -- "$1" "$WORK/page" && return 0; sleep 2; done
+  return 1
+}
+runuser -u "$user" -- sh -c "echo broken > /home/$user/public_html/index.php; echo later > /home/$user/public_html/later.txt"
+check "the website's page is spoiled" shows '^broken$'
+refused unconfirmed 'Give --confirm' restore --domain "$DOMAIN" --backup "$snapshot" --what files
+refused nobackup 'Nothing was done' restore --domain "$DOMAIN" --backup "$snapshot" --what files --confirm "www.$DOMAIN"
+check "neither changed the page" shows '^broken$'
+ctl restore restore --domain "$DOMAIN" --backup "$snapshot" --what both --confirm "$DOMAIN" --wait
+check "restore --wait exits 0" test $? = 0
+check "the page is the backup's again" shows 'This website is ready'
+check "a file made since the backup stays" test -f "/home/$user/public_html/later.txt"
+ctl backups2 backups --domain "$DOMAIN"
+check "the website as it was before the restore is a backup too" test "$(grep -Ec ' [0-9a-f]{64}$' "$WORK/backups2")" = 2
+check "backups says how the restore ended" grep -q '^Last restore succeeded' "$WORK/backups2"
+
+echo "## Suspend it, and let it answer again"
+ctl suspend suspend --domain "$DOMAIN" --reason 'Invoice 1042 is unpaid'
+check "suspend exits 0" test $? = 0
+ctl suspended list
+check "the list says suspended" grep -Eq "^$DOMAIN +php +suspended " "$WORK/suspended"
+check "the panel keeps the reason" test "$("${CTL[@]}" websites list --json | field "[s['suspension']['reason'] for s in v['sites'] if s['domain']=='$DOMAIN']")" = "['Invoice 1042 is unpaid']"
+served=1
+for _ in $(seq 1 30); do code="$(site)"; [ "$code" != 200 ] && { served=0; break; }; sleep 2; done
+echo "  a visitor gets HTTP $code"
+check "a visitor does not get the website" test "$served" = 0
+check "nor any of its words" test "$(grep -c 'This website is ready' "$WORK/page")" = 0
+ctl resume resume --domain "$DOMAIN"
+check "resume exits 0" test $? = 0
+check "the website answers again" shows 'This website is ready'
+ctl again2 resume --domain "$DOMAIN"
+check "a resume of an active website changes nothing and exits 0" grep -q 'is not suspended' "$WORK/again2"
+
+echo "## Delete it"
+refused undeleted 'cannot be undone' delete --domain "$DOMAIN"
+check "it is still there" test -d "/home/$user/public_html"
+ctl delete delete --domain "$DOMAIN" --confirm "$DOMAIN"
+check "delete exits 0" test $? = 0
+check "it says so" grep -qF "$DOMAIN is deleted. Removed: " "$WORK/delete"
+ctl list-after list
+check "the list says there are no websites" grep -q '^There are no websites' "$WORK/list-after"
+check "its files are gone" test ! -e "/home/$user"
+check "and its Linux user" test -z "$(getent passwd "$user")"
+check "its database is gone" test "$(mysql --defaults-extra-file=/var/lib/sifpanel/db-admin.cnf -N -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '${user}_wp'")" = 0
+refused gone 'No website has the domain' delete --domain "$DOMAIN" --confirm "$DOMAIN"
 
 echo "# failures: $fails"
 exit "$((fails > 0))"

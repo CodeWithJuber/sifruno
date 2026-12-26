@@ -679,11 +679,18 @@ $ctl websites create --domain blog.example.com --type wordpress --php 8.3 \
 $ctl websites create --domain app.example.com --type php --php 8.3 --wait
 $ctl websites backup --domain blog.example.com --wait
 $ctl websites backups --domain blog.example.com
+$ctl websites restore --domain blog.example.com --backup ID --what files \
+  --confirm blog.example.com --wait
+$ctl websites suspend --domain blog.example.com --reason "Invoice 1042 is unpaid"
+$ctl websites resume --domain blog.example.com
+$ctl websites delete --domain blog.example.com --confirm blog.example.com
 ```
 
 A password is never an option, because other users can read a command's arguments: it is the first and only line, 12 to 128 characters, of a file that belongs to whoever runs the command and that nobody else can read (`--password-file`, or `--database-password-file` to give a PHP website a database), or `-` with the password piped to standard input. The panel does not keep it and no command prints it, so keep it yourself. `--plan NAME` puts the website on one of your plans; `--disk MiB` sets its disk limit instead.
 
-Without `--wait`, `create` prints a job ID for `websites job --id ID --wait`. `--wait` prints each step as it starts and as it ends, and exits 1 when the job fails (`websites job` exits 1 for a failed job without `--wait` too); it gives up after 30 minutes for a website and 2 hours 10 minutes for a backup, and Ctrl+C stops the waiting only. `list`, `create`, `job` and `backups` take `--json`. Restoring, suspending and deleting are done in the panel.
+Without `--wait`, `create` prints a job ID for `websites job --id ID --wait`. `--wait` prints each step as it starts and as it ends, and exits 1 when the job fails (`websites job` exits 1 for a failed job without `--wait` too); it gives up after 30 minutes for a website, 2 hours 10 minutes for a backup and twice that for a restore, and Ctrl+C stops the waiting only. `list`, `create`, `job` and `backups` take `--json`.
+
+`restore` takes an ID that `backups` lists and `--what files`, `database` or `both`. It replaces what the website has now, so it asks for the domain again with `--confirm`. The website is backed up as it is first, and nothing is restored when that fails; `--no-backup-first` leaves that backup out. `suspend` takes a website off until `resume`: visitors get an error page, and `--reason` is what its customer reads. `delete` removes the website's files, database, certificate, scheduled jobs and hosting account and cannot be undone, so it needs `--confirm` too; its backups on the backup storage stay, and a website with email is refused until its email is turned off in the panel. One that stopped half way goes on when you run it again.
 
 ### Troubleshooting the local panel
 

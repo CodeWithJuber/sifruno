@@ -99,9 +99,11 @@ async function controlsOn(page, base, accountId) {
 
 const remoteHost = httpsOrigin ? new URL(httpsOrigin).hostname : "";
 const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), ...(remoteHost ? { args: [`--host-resolver-rules=MAP ${remoteHost} 127.0.0.1`] } : {}) });
+const open = [];
 async function context(viewport = { width: 1440, height: 900 }) {
   const ctx = await browser.newContext({ viewport, ignoreHTTPSErrors: Boolean(httpsOrigin) });
   const page = await ctx.newPage();
+  open.push(page);
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   // Refusals are what this proof checks; the browser logs each one.
   page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
@@ -652,6 +654,7 @@ try {
 
   check("no unexpected browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (error) {
+  for (const [i, page] of open.entries()) await page.screenshot({ path: join(outDir, `stopped-here-${i + 1}.png`) }).catch(() => {});
   check("the browser run finished", false, error instanceof Error ? error.message.split("\n")[0] : String(error));
 } finally {
   await browser.close();

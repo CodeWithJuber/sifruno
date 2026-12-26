@@ -75,11 +75,27 @@ async function hostRequest(ctx, method, url, headers = {}, body) {
     req.end();
   });
 }
+// Waits for a part of a page. The emulated VM can take longer than a page waits
+// for a busy server; the page then says so and offers "Try again", which this
+// presses as a person would.
+async function shows(page, ready) {
+  const part = page.getByTestId(ready).first();
+  const again = page.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let tries = 0; tries < 5; tries++) {
+    await part.or(again).first().waitFor({ timeout: 120_000 });
+    if (await part.isVisible()) return;
+    console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
+    await again.click();
+    await sleep(5000);
+  }
+  await part.waitFor({ timeout: 120_000 });
+}
+let shown;
 const browser = await chromium.launch({ headless: true, args: [`--host-resolver-rules=MAP ${host} 127.0.0.1`], ...(chrome ? { executablePath: chrome } : {}) });
 try {
   // The certificate is the panel's self-signed one.
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
-  const page = await ctx.newPage();
+  const page = shown = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   // The proof asks for refusals on purpose (the panel's 404 for
   // /api/v1/phpmyadmin/, the fourth sign-in's 429); the browser logs each.
@@ -162,7 +178,7 @@ try {
   console.log(`## Browser: Open phpMyAdmin on ${a.domain}'s Databases tab`);
   await page.goto(`${panelOrigin}/websites/sites/${a.id}/databases`);
   const button = page.getByTestId("open-phpmyadmin");
-  await button.waitFor({ timeout: 30000 });
+  await shows(page, "open-phpmyadmin");
   check("the Databases tab has an Open phpMyAdmin button", (await button.innerText()).includes("Open phpMyAdmin") && !(await button.isDisabled()));
   // The notes are folded under "About phpMyAdmin" since 1919cf9.
   await page.getByText("About phpMyAdmin", { exact: true }).click();
@@ -294,11 +310,12 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByTestId("open-phpmyadmin").waitFor({ timeout: 30000 });
+  await shows(page, "open-phpmyadmin");
   check("the Databases tab fits a phone screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.screenshot({ path: join(outDir, "390-databases-tab.png"), fullPage: true });
   check("no browser errors on the panel's pages", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
+  await shown?.screenshot({ path: join(outDir, "1440-stopped-here.png") }).catch(() => {});
   check("the browser run finished", false, String(e).slice(0, 300));
 } finally {
   await browser.close();

@@ -11,11 +11,17 @@ import (
 )
 
 // Moving an account's mailboxes from the cPanel server its website came
-// from. A look reads, over the root SSH of a migration (migrate.go), which
-// addresses of the account's own domain the old server has; bringing them
-// makes mailboxes here with the passwords people already have. Their mail is
+// from. A look reads, through a migration (migrate.go), which addresses of the
+// account's own domain the old server has; bringing them makes mailboxes here
+// with the passwords people already have. Their mail is
 // copied afterwards (mailcopy.go), and once new mail arrives here the move of
 // each is finished (mailfinish.go). The old server is only read.
+//
+// What cPanel says is asked over the migration's root SSH. For one that was
+// connected with the old server's WHM login the broker runs no cPanel tool
+// (D-0005): the panel asks WHM and hands on its answers (CPanelAnswers), for a
+// look and again for each request that brings mailboxes. The files, those with
+// the passwords and the mail, are read over SSH both ways.
 //
 // A password comes along as the hash the old server keeps, which is a
 // credential. It is in the broker's memory during one request, on its way
@@ -48,9 +54,15 @@ const (
 	// maxBring of them, each with a new password of maxMailboxPassword
 	// characters that JSON writes with six (<).
 	MaxMailMoveRequest = 32 << 10
+	// maxMailLookAnswers and maxMailBringAnswers are the sizes of the two
+	// requests with WHM's answers: seven and two, each as long as a command's
+	// output may be.
+	maxMailLookAnswers  = 7*cpsource.MaxOutput + MaxMailMoveRequest
+	maxMailBringAnswers = 2*cpsource.MaxOutput + MaxMailMoveRequest
 	// maxMailMoveAnswer is the client's bound on a look: cpsource.MaxMailboxes
-	// addresses.
-	maxMailMoveAnswer = 4 << 20
+	// addresses, and cpsource.MaxForwards forwarders to maxForwardTo long
+	// ones each.
+	maxMailMoveAnswer = 16 << 20
 )
 
 // The states of a mailbox a move made. making: the broker is at it, or was
@@ -141,7 +153,9 @@ type OldMailDomain struct {
 // MailMoveLook is what the old server has. PasswordsUnread: the file with the
 // password hashes could not be read, so that every mailbox needs a new
 // password. AccountBytes is what the old account's own mailbox holds, which
-// cPanel lists without an address and which does not come along.
+// cPanel lists without an address and which does not come along. Forwarding is
+// where the domain's other addresses lead there (mailforwards.go); a broker
+// older than it leaves it out.
 type MailMoveLook struct {
 	Domain          string          `json:"domain"`
 	SourceHost      string          `json:"source_host"`
@@ -150,21 +164,25 @@ type MailMoveLook struct {
 	Others          []OldMailDomain `json:"others"`
 	AccountBytes    uint64          `json:"account_bytes"`
 	PasswordsUnread bool            `json:"passwords_unread"`
+	Forwarding      *OldForwarding  `json:"forwarding,omitempty"`
 }
 
-// MailMoveLookInput asks for a look through the open migration Migration,
-// one over SSH.
+// MailMoveLookInput asks for a look through the open migration Migration, one
+// to a cPanel server. CPanel is what WHM says of the domain, for a migration
+// with the WHM login and for no other.
 type MailMoveLookInput struct {
-	Migration        string `json:"migration"`
-	ExpectedRevision uint64 `json:"expected_revision"`
+	Migration        string         `json:"migration"`
+	ExpectedRevision uint64         `json:"expected_revision"`
+	CPanel           *CPanelAnswers `json:"cpanel,omitempty"`
 }
 
 // MailMoveInput brings mailboxes, all of them or, when one is refused before
-// the first is made, none.
+// the first is made, none. CPanel is as in a look, asked again.
 type MailMoveInput struct {
 	Migration        string         `json:"migration"`
 	ExpectedRevision uint64         `json:"expected_revision"`
 	Mailboxes        []BringMailbox `json:"mailboxes"`
+	CPanel           *CPanelAnswers `json:"cpanel,omitempty"`
 }
 
 // BringMailbox is one address to make here. NewPassword goes with
@@ -274,7 +292,7 @@ func (l MailMoveLook) valid() bool {
 			return b.Name == "" || len(b.Name) > 256 || !utf8.ValidString(b.Name) || !slices.Contains(statuses, b.Status) || (b.Status != OldMailboxName) != validMailboxName(b.Name) ||
 				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both"
 		}) &&
-		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 })
+		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 }) && l.Forwarding.valid()
 }
 
 // movedSizeMB is the size proposed for a mailbox here: the old one, but room

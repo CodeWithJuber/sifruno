@@ -15,7 +15,8 @@ import (
 // Sessions holds each WHM-connected migration's client, with root's WHM
 // login, in this panel's memory only: from the connection until the move
 // ends, is stopped, or its 24 hours are over. Nothing is written to disk; a
-// panel restart forgets them, and such a migration must be connected again.
+// panel restart forgets them, and the admin signs in again for such a migration
+// (internal/api signInWHM) or connects anew.
 // A nil *Sessions holds none.
 type Sessions struct {
 	mu sync.Mutex
@@ -96,6 +97,16 @@ func (s *Sessions) Answers(ctx context.Context, id, user string) (*hostaccounts.
 		return nil, errNoLogin
 	}
 	return v.client.Answers(ctx, user)
+}
+
+// MailAnswers fetches, through WHM, what a look at the mailboxes of domain asks
+// of cPanel, or bringing them (Client.MailAnswers).
+func (s *Sessions) MailAnswers(ctx context.Context, id, domain string, look bool) (*hostaccounts.CPanelAnswers, error) {
+	v, ok := s.get(id)
+	if !ok {
+		return nil, errNoLogin
+	}
+	return v.client.MailAnswers(ctx, domain, look)
 }
 
 // Certificate fetches, through WHM, the certificate of domain's virtual

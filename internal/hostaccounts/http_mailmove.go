@@ -9,10 +9,11 @@ import (
 // The broker's routes for moving an account's mailboxes here (mailmove.go):
 //
 //	GET  /v1/accounts/{id}/mail-move            what was moved
-//	POST /v1/accounts/{id}/mail-move/look       migration, expected_revision
-//	POST /v1/accounts/{id}/mail-move/mailboxes  migration, expected_revision, mailboxes
+//	POST /v1/accounts/{id}/mail-move/look       migration, expected_revision, cpanel
+//	POST /v1/accounts/{id}/mail-move/mailboxes  migration, expected_revision, mailboxes, cpanel
 //
-// and for copying the old mail into them (mailcopy.go):
+// (cpanel only for a migration with the WHM login: CPanelAnswers), and for
+// copying the old mail into them (mailcopy.go):
 //
 //	POST /v1/accounts/{id}/mail-move/copy           migration, expected_revision, name
 //	POST /v1/accounts/{id}/mail-move/stop
@@ -36,7 +37,7 @@ func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 		answerMigration(w, result, err)
 	case r.Method == "POST" && op == "/look":
 		var in body[MailMoveLookInput]
-		if decodeBody(w, r, &in, []string{"migration", "expected_revision"}) != nil {
+		if decodeBodyWithin(w, r, &in, []string{"migration", "expected_revision", "cpanel"}, s.mailMoveBound(MaxRequestBytes, maxMailLookAnswers)) != nil {
 			writeError(w, ErrInvalid)
 			return
 		}
@@ -47,7 +48,7 @@ func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 		answerMigration(w, result, err)
 	case r.Method == "POST" && op == "/mailboxes":
 		var in body[MailMoveInput]
-		if decodeBodyWithin(w, r, &in, []string{"migration", "expected_revision", "mailboxes"}, MaxMailMoveRequest) != nil {
+		if decodeBodyWithin(w, r, &in, []string{"migration", "expected_revision", "mailboxes", "cpanel"}, s.mailMoveBound(MaxMailMoveRequest, maxMailBringAnswers)) != nil {
 			writeError(w, ErrInvalid)
 			return
 		}

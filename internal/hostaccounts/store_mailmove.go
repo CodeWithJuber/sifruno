@@ -25,10 +25,14 @@ import (
 var mailMoveBucket = []byte("hostbroker-mailmove-v1")
 
 type mailMoveRecord struct {
-	AccountID  string          `json:"account_id"`
-	Domain     string          `json:"domain"`
-	SourceHost string          `json:"source_host"`
-	SourceUser string          `json:"source_user"`
+	AccountID  string `json:"account_id"`
+	Domain     string `json:"domain"`
+	SourceHost string `json:"source_host"`
+	SourceUser string `json:"source_user"`
+	// SourceHome is the home of SourceUser. A copy over a migration with the
+	// WHM login goes by the two: it asks cPanel nothing, and so needs no login,
+	// which is gone when the panel was restarted.
+	SourceHome string          `json:"source_home,omitempty"`
 	StartedAt  time.Time       `json:"started_at"`
 	Actor      string          `json:"actor"`
 	Mailboxes  []mailMoveEntry `json:"mailboxes"`
@@ -70,6 +74,9 @@ func (r mailMoveRecord) valid() bool {
 			return false
 		}
 		seen[e.Name] = true
+	}
+	if _, err := cpsource.MailFormsCommand(r.SourceUser, r.SourceHome, r.Domain); r.SourceHome != "" && err != nil {
+		return false
 	}
 	return idPattern.MatchString(r.AccountID) && validDomain(r.Domain) && r.SourceHost != "" && cpsource.UserPattern.MatchString(r.SourceUser) && !r.StartedAt.IsZero() && validText(r.Actor, 120)
 }
@@ -123,27 +130,32 @@ func (r *mailMoveRecord) since(rows []EmailEvent) {
 	}
 }
 
+// mailMoveIn is the account's record as it was saved, and whether it has one.
+func mailMoveIn(tx *bolt.Tx, id string) (r mailMoveRecord, ok bool, err error) {
+	b := tx.Bucket(mailMoveBucket)
+	if b == nil {
+		return r, false, nil
+	}
+	v := b.Get([]byte(id))
+	if v == nil {
+		return r, false, nil
+	}
+	d := json.NewDecoder(bytes.NewReader(v))
+	d.DisallowUnknownFields()
+	if d.Decode(&r) != nil || !r.valid() || r.AccountID != id {
+		return mailMoveRecord{}, false, ErrUnavailable
+	}
+	return r, true, nil
+}
+
 // mailMoveOf reads the account's record, an empty one when nothing was moved
 // or the account has another domain since.
 func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
 	out := mailMoveRecord{AccountID: id, Domain: domain}
 	err := s.db.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket(mailMoveBucket)
-		if b == nil {
-			return nil
-		}
-		v := b.Get([]byte(id))
-		if v == nil {
-			return nil
-		}
-		var r mailMoveRecord
-		d := json.NewDecoder(bytes.NewReader(v))
-		d.DisallowUnknownFields()
-		if d.Decode(&r) != nil || !r.valid() || r.AccountID != id {
-			return ErrUnavailable
-		}
-		if r.Domain != domain {
-			return nil
+		r, ok, err := mailMoveIn(tx, id)
+		if err != nil || !ok || r.Domain != domain {
+			return err
 		}
 		rows, err := emailRows(tx, id)
 		if err != nil {
@@ -154,6 +166,31 @@ func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
 		return nil
 	})
 	return out, err
+}
+
+// mailMoveAccount keeps the account and the home that a look found for what
+// was moved from the same server before: either can have another name there
+// since. Nothing else of the record changes, and in the one step that reads it,
+// so that a move at the same time loses nothing. An account without a mailbox
+// of the domain has none of its mail.
+func (s *store) mailMoveAccount(id, domain string, old oldMail) error {
+	if len(old.boxes) == 0 {
+		return nil
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		r, ok, err := mailMoveIn(tx, id)
+		if err != nil || !ok || r.Domain != domain || r.SourceHost != old.host || r.SourceUser == old.user && r.SourceHome == old.home {
+			return err
+		}
+		if r.SourceUser, r.SourceHome = old.user, old.home; !r.valid() {
+			return ErrUnavailable
+		}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		return tx.Bucket(mailMoveBucket).Put([]byte(id), raw)
+	})
 }
 
 // putMailMove keeps the record; one without mailboxes goes.
@@ -209,15 +246,17 @@ func (s *store) mailMoveForget(id, domain, name string) {
 
 // ---- The old server ---------------------------------------------------------
 
-// oldMail is what the old server has for a domain. hashes are credentials.
+// oldMail is what the old server has for a domain, through the migration
+// from. hashes are credentials.
 type oldMail struct {
-	host, user     string
-	boxes          []cpsource.Mailbox
-	others         []OldMailDomain
-	account        int64
-	hashes         map[string]cpsource.PasswordHash
-	unread         bool
-	maildir, mdbox map[string]bool
+	from             migrationRecord
+	host, user, home string
+	boxes            []cpsource.Mailbox
+	others           []OldMailDomain
+	account          int64
+	hashes           map[string]cpsource.PasswordHash
+	unread           bool
+	maildir, mdbox   map[string]bool
 }
 
 // password is whether the mailbox's old password can come along: not one of
@@ -229,8 +268,9 @@ func (o oldMail) password(b cpsource.Mailbox) (cpsource.PasswordHash, bool) {
 
 // readOldMail reads the domain's mailboxes and password hashes on the old
 // server, and with forms how their mail is kept. The domain may be any of
-// the old account's; the account is the one that has it.
-func (s *store) readOldMail(ctx context.Context, migration, domain string, forms bool) (_ oldMail, err error) {
+// the old account's; the account is the one that has it. answers are WHM's,
+// for a migration with its login (cpanelAnswer).
+func (s *store) readOldMail(ctx context.Context, migration, domain string, answers *CPanelAnswers, forms bool) (_ oldMail, err error) {
 	m, err := s.lockedMigration(migration)
 	if errors.Is(err, ErrNotFound) {
 		return oldMail{}, ErrMailMoveEnded
@@ -238,8 +278,7 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	if err != nil {
 		return oldMail{}, err
 	}
-	// Only a migration over SSH runs cPanel's tools there (D-0005).
-	if m.Via != "" {
+	if !m.cPanelServer() {
 		return oldMail{}, ErrInvalid
 	}
 	defer func() {
@@ -250,20 +289,20 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	}()
 	ctx, cancel := context.WithTimeout(ctx, mailMoveSourceTimeout)
 	defer cancel()
-	user, home, err := s.oldOwner(ctx, m, domain)
+	user, home, err := s.oldOwner(ctx, m, domain, answers)
 	if errors.Is(err, cpsource.ErrNoDomain) {
 		return oldMail{}, &MigrationError{Step: "mail_domain", Detail: "The old server has no account with the domain " + domain + "."}
 	}
 	if err != nil {
 		return oldMail{}, err
 	}
-	out := oldMail{host: m.Host, user: user, others: []OldMailDomain{}}
+	out := oldMail{from: m, host: m.Host, user: user, home: home, others: []OldMailDomain{}}
 
 	command, err := cpsource.MailboxesCommand(user)
 	if err != nil {
 		return oldMail{}, ErrInvalid
 	}
-	raw, err := s.remote(ctx, m, command, nil, "cpanel_tool")
+	raw, err := s.cpanelAnswer(ctx, m, answers, func(a *CPanelAnswers) json.RawMessage { return a.Mailboxes }, command)
 	if err != nil {
 		return oldMail{}, err
 	}
@@ -275,14 +314,15 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	case errors.Is(err, cpsource.ErrTooManyMailboxes):
 		return oldMail{}, &MigrationError{Step: "mail_list", Detail: "The account " + user + " has more than 5,000 mailboxes on the old server."}
 	case err != nil:
-		return oldMail{}, &MigrationError{Step: "cpanel_output", Detail: "The old server's list of mailboxes could not be read (uapi Email list_pops_with_disk)."}
+		return oldMail{}, &MigrationError{Step: "cpanel_output", Detail: "The old server's list of mailboxes could not be read (UAPI Email::list_pops_with_disk)."}
 	}
 	out.account = account
 	others := map[string]int{}
 	for _, b := range all {
-		if b.Domain == domain {
+		switch {
+		case b.Domain == domain:
 			out.boxes = append(out.boxes, b)
-		} else {
+		case validDomain(b.Domain): // and no IP address, which no website has
 			others[b.Domain]++
 		}
 	}
@@ -320,20 +360,29 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	return out, nil
 }
 
+// cPanelServer is whether m leads to a cPanel server, over SSH or with its WHM
+// login: not a backup file, and not a server without cPanel.
+func (m migrationRecord) cPanelServer() bool { return m.Via == "" || m.Via == ViaWHM }
+
 // oldOwner is the old server's account that has the domain, and its home. The
 // error is cpsource.ErrNoDomain when none has.
-func (s *store) oldOwner(ctx context.Context, m migrationRecord, domain string) (user, home string, err error) {
+func (s *store) oldOwner(ctx context.Context, m migrationRecord, domain string, answers *CPanelAnswers) (user, home string, err error) {
 	command, err := cpsource.DomainUserDataCommand(domain)
 	if err != nil {
 		return "", "", ErrInvalid
 	}
-	raw, err := s.remote(ctx, m, command, nil, "cpanel_tool")
+	raw, err := s.cpanelAnswer(ctx, m, answers, func(a *CPanelAnswers) json.RawMessage { return a.Site }, command)
 	if err != nil {
 		return "", "", err
 	}
-	user, home, err = cpsource.ParseOwner(raw)
+	if m.Via == ViaWHM {
+		// Not the broker asked for this domain.
+		user, home, err = cpsource.ParseOwnerOf(raw, domain)
+	} else {
+		user, home, err = cpsource.ParseOwner(raw)
+	}
 	if err != nil && !errors.Is(err, cpsource.ErrNoDomain) {
-		err = &MigrationError{Step: "cpanel_output", Detail: "The old server's details of the domain could not be read (whmapi1 domainuserdata)."}
+		err = &MigrationError{Step: "cpanel_output", Detail: "The old server's details of the domain could not be read (WHM API 1 domainuserdata)."}
 	}
 	return user, home, err
 }
@@ -351,6 +400,28 @@ func (s *store) oldMailFile(ctx context.Context, m migrationRecord, command stri
 		return nil, false, sshFailure("connect", said)
 	}
 	return stdout.b, code == 0, nil
+}
+
+// oldForwardAnswer is what the old server says of one part of OldForwarding:
+// command's output, or for a migration with the WHM login what the panel got.
+func (s *store) oldForwardAnswer(ctx context.Context, m migrationRecord, answers *CPanelAnswers, part, command string) ([]byte, bool, error) {
+	if m.Via != ViaWHM {
+		return s.oldMailFile(ctx, m, command)
+	}
+	raw, err := s.cpanelAnswer(ctx, m, answers, func(a *CPanelAnswers) json.RawMessage {
+		return map[string]json.RawMessage{OldPartForwarders: a.Forwarders, OldPartDefault: a.DefaultAddress, OldPartDomain: a.DomainForwarder, OldPartAutoresponders: a.Autoresponders, OldPartLists: a.MailingLists}[part]
+	}, command)
+	return raw, err == nil, nil
+}
+
+// mailMoveBound is the size of a request to look or to bring mailboxes: large,
+// for WHM's answers, only while a migration with the WHM login is open.
+func (s *store) mailMoveBound(small, large int64) int64 {
+	items, err := s.migrationRecords()
+	if err == nil && slices.ContainsFunc(items, func(m migrationRecord) bool { return m.Via == ViaWHM && m.Pinned != "" && !m.expired(time.Now().UTC()) }) {
+		return large
+	}
+	return small
 }
 
 // ---- The operations ---------------------------------------------------------
@@ -414,7 +485,9 @@ func (s *store) mailMoveReady(ctx context.Context, id string, revision uint64) (
 }
 
 // lookMailMove says which addresses of the account's domain the old server
-// has and what bringing them would make here. It changes nothing.
+// has and what bringing them would make here. It changes nothing but the
+// account that the mail of those brought before is copied from, when that has
+// another name or home there since.
 func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInput, actor string) (MailMoveLook, error) {
 	if ctx == nil || !validMailMoveLook(in) || !validText(actor, 120) {
 		return MailMoveLook{}, ErrInvalid
@@ -426,7 +499,7 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 		return MailMoveLook{}, err
 	}
 	domain := r.Account.Domain
-	old, err := s.readOldMail(ctx, in.Migration, domain, true)
+	old, err := s.readOldMail(ctx, in.Migration, domain, in.CPanel, true)
 	if err != nil {
 		return MailMoveLook{}, err
 	}
@@ -435,7 +508,8 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 		return MailMoveLook{}, ErrUnavailable
 	}
 	moved.live(m.accounts)
-	out := MailMoveLook{Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread}
+	forwarding := oldForwarding(ctx, domain, old.boxes, s.readOldForwards(ctx, old.from, in.CPanel, old.user, domain), m)
+	out := MailMoveLook{Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread, Forwarding: forwarding}
 	for _, b := range old.boxes {
 		box := OldMailbox{Name: b.Name, Status: OldMailboxFree, UsedBytes: uint64(b.UsedBytes), QuotaBytes: uint64(b.QuotaBytes), SizeMB: movedSizeMB(uint64(b.QuotaBytes), uint64(b.UsedBytes)), Password: PasswordNew, Suspended: b.Suspended}
 		if _, ok := old.password(b); ok {
@@ -464,6 +538,9 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 		}
 		out.Mailboxes = append(out.Mailboxes, box)
 	}
+	if s.mailMoveAccount(id, domain, old) != nil {
+		return MailMoveLook{}, ErrUnavailable
+	}
 	return out, nil
 }
 
@@ -488,7 +565,7 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 		return MailMove{}, err
 	}
 	// The hashes are read again for each request: the broker keeps none.
-	old, err := s.readOldMail(ctx, in.Migration, r.Account.Domain, false)
+	old, err := s.readOldMail(ctx, in.Migration, r.Account.Domain, in.CPanel, false)
 	if err != nil {
 		return MailMove{}, err
 	}
@@ -559,7 +636,7 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 	if !ok || total > uint64(allowance) {
 		return MailMove{}, ErrEmailAllowance
 	}
-	move.SourceHost, move.SourceUser, move.Actor = old.host, old.user, actor
+	move.SourceHost, move.SourceUser, move.SourceHome, move.Actor = old.host, old.user, old.home, actor
 	if move.StartedAt.IsZero() {
 		move.StartedAt = time.Now().UTC()
 	}

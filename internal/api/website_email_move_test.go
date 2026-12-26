@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,8 @@ type emailMoveBroker struct {
 	move    hostaccounts.MailMove
 	look    hostaccounts.MailMoveLook
 	moveErr error
+	// answers are WHM's in the last request for a look or for mailboxes.
+	answers *hostaccounts.CPanelAnswers
 }
 
 func (b *emailMoveBroker) moved(call string) error {
@@ -39,10 +42,12 @@ func (b *emailMoveBroker) MailMove(_ context.Context, id string) (hostaccounts.M
 }
 
 func (b *emailMoveBroker) LookMailMove(_ context.Context, id string, in hostaccounts.MailMoveLookInput, actor string) (hostaccounts.MailMoveLook, error) {
+	b.answers = in.CPanel
 	return b.look, b.moved(fmt.Sprintf("look %s rev=%d from=%s actor=%s", id, in.ExpectedRevision, in.Migration, actor))
 }
 
 func (b *emailMoveBroker) BringMailboxes(_ context.Context, id string, in hostaccounts.MailMoveInput, actor string) (hostaccounts.MailMove, error) {
+	b.answers = in.CPanel
 	call := fmt.Sprintf("bring %s rev=%d from=%s actor=%s", id, in.ExpectedRevision, in.Migration, actor)
 	for _, m := range in.Mailboxes {
 		call += fmt.Sprintf(" %s:%d:%s:%d", m.Name, m.SizeMB, m.Password, len(m.NewPassword))
@@ -59,7 +64,9 @@ func emailMoveFixture(t *testing.T, activity *activitylog.Store) (siteFixture, *
 		move: hostaccounts.MailMove{Domain: "example.com", Mailboxes: []hostaccounts.MovedMailbox{}},
 		look: hostaccounts.MailMoveLook{Domain: "example.com", SourceHost: "old.example.net", SourceUser: "shop",
 			Mailboxes: []hostaccounts.OldMailbox{{Name: "info", Status: "free", UsedBytes: 5 << 20, SizeMB: 1024, Password: "old"}},
-			Others:    []hostaccounts.OldMailDomain{{Domain: "shop2.test", Mailboxes: 4}}}}
+			Others:    []hostaccounts.OldMailDomain{{Domain: "shop2.test", Mailboxes: 4}},
+			Forwarding: &hostaccounts.OldForwarding{Unread: []string{"lists"}, Forwarders: []hostaccounts.OldForwarder{{Name: "team", Status: "free", To: []string{"boss@example.org"}}, {Name: "ticket", Status: "stays", To: []string{}, Why: "program"}},
+				Default: &hostaccounts.OldDefault{Status: "needs_mailbox", Name: "info", To: []string{}}, Autoresponders: []string{}, Lists: []string{}}}}
 	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, Activity: activity, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	return f, b, site
 }
@@ -89,6 +96,17 @@ func TestWebsiteEmailMove(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &look) != nil || len(look.Mailboxes) != 1 || look.Mailboxes[0] != b.look.Mailboxes[0] || look.Others[0].Mailboxes != 4 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
+	// The forwarders as the broker tells of them, and nothing when it is older
+	// and says nothing.
+	if !reflect.DeepEqual(look.Forwarding, b.look.Forwarding) {
+		t.Fatalf("%s", w.Body.String())
+	}
+	forwarding := b.look.Forwarding
+	b.look.Forwarding = nil
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/move/look"), fmt.Sprintf(`{"expected_revision":%d,"migration":%q}`, site.Revision, testMove), cookie, csrf); w.Code != 200 || strings.Contains(w.Body.String(), "forwarding") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.look.Forwarding, b.asked = forwarding, b.asked[:len(b.asked)-1]
 	b.move = hostaccounts.MailMove{Domain: "example.com", SourceHost: "old.example.net", Mailboxes: []hostaccounts.MovedMailbox{{Name: "info", State: "ready", Password: "old"}, {Name: "sales", State: "needs_password", Password: "old", Problem: "interrupted", Again: true}}}
 	got = read(websiteRequest(f.handler, "POST", sitePath(site, "email/move/mailboxes"), bringBody(site, `[{"name":"info","size_mb":1024,"password":"old"},{"name":"sales","size_mb":50,"password":"new","new_password":"battery staple"}]`), cookie, csrf))
 	if !got.Offered || got.SourceHost != "old.example.net" || !slices.Equal(got.Mailboxes, b.move.Mailboxes) {
@@ -190,7 +208,7 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		{"look", step("unreachable", ""), 422, "", "Sifruno could not reach the old server", "press Try again"},
 		{"mailboxes", step("no_answer", ""), 422, "", "The old server did not answer in time.", "not overloaded"},
 		{"look", step("key_refused", ""), 422, "", "The old server did not accept the migration key", "press Try again"},
-		{"look", step("cpanel_tool", ""), 422, "", "cPanel's own tools on the old server did not answer properly.", "cPanel support can help"},
+		{"look", step("cpanel_tool", ""), 422, "", "cPanel's own tools on the old server did not answer properly.", "press Disconnect and connect with the WHM login."},
 		{"look", step("mail_domain", "The old server has no account with the domain example.com."), 422, "", "The mailboxes could not be listed. The old server has no account with the domain example.com.", "Press Disconnect"},
 		{"look", step("mail_list", "cPanel does not list the mailboxes of the account shop. It is suspended."), 422, "", "The mailboxes could not be listed. cPanel does not list the mailboxes of the account shop. It is suspended.", "unsuspended"},
 	} {
@@ -208,9 +226,6 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		// says nothing about all of them.
 		if strings.Contains(strings.ToLower(p.Detail), "no mailbox was made") {
 			t.Errorf("%v speaks of more than its own request: %q", c.err, p.Detail)
-		}
-		if strings.Contains(p.Next, "WHM login") {
-			t.Errorf("%v: the card has no WHM login: %q", c.err, p.Next)
 		}
 		if other := seen[p.Detail]; other != "" {
 			t.Errorf("%v says the same as %s", c.err, other)

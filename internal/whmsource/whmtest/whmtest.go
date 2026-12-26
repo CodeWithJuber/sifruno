@@ -1,7 +1,7 @@
 // Package whmtest is a fake WHM API 1 for tests: an HTTPS server with a
 // self-signed certificate that answers, in the shapes cPanel documents,
 // listaccts, domainuserdata, php_get_vhost_versions, uapi_cpanel (Mysql
-// list_databases and list_users), fetch_vhost_ssl_components (for every
+// list_databases and list_users, and what Mail has of Email), fetch_vhost_ssl_components (for every
 // virtual host, whatever filter it is sent, as a WHM that ignored it
 // would), export_zone_files, importsshkey, authorizesshkey, deletesshkey and listsshkeys, and
 // refuses a wrong login. Only tests import it.
@@ -44,6 +44,17 @@ type Server struct {
 	Broken string
 	// Failing names functions that answer metadata.result 0.
 	Failing map[string]string
+	// Mail is the data uapi_cpanel answers for each function of UAPI Email, as
+	// JSON. One that is "" is refused by UAPI itself: status 0.
+	Mail map[string]string
+	// MailCalls are the functions of UAPI Email called, each with its own
+	// parameters.
+	MailCalls []string
+	// Added is another domain of the account, which its web server serves under
+	// a name below the main one's.
+	Added string
+	// Drops is the function of UAPI Email at which the connection is cut.
+	Drops string
 	// Seen are the Authorization headers received, to check what was sent.
 	Seen []string
 	// queries are the last query of each function.
@@ -87,7 +98,7 @@ const (
 // New starts the fake with a token and a password for root.
 func New() *Server {
 	whmsource.AllowLoopbackForTesting()
-	s := &Server{Token: "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345", Password: "fixture root password", Keys: map[string]*Key{}, Failing: map[string]string{}}
+	s := &Server{Token: "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345", Password: "fixture root password", Keys: map[string]*Key{}, Failing: map[string]string{}, Mail: map[string]string{}}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -175,6 +186,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(w, function, 1, "OK", map[string]any{"acct": acct})
 	case "domainuserdata":
+		if s.Added != "" && q.Get("domain") == s.Added {
+			answer(w, function, 1, "OK", map[string]any{"userdata": map[string]any{"user": User, "homedir": "/home/" + User, "documentroot": "/home/" + User + "/" + s.Added, "servername": "added." + Domain, "serveralias": s.Added + " www." + s.Added + " www.added." + Domain}})
+			return
+		}
 		if q.Get("domain") != Domain {
 			answer(w, function, 0, "No userdata for that domain", nil)
 			return
@@ -186,6 +201,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			{"vhost": "other.example.test", "account": "other", "version": "ea-php74"},
 		}})
 	case "uapi_cpanel":
+		if q.Get("cpanel.user") == User && q.Get("cpanel.module") == "Email" {
+			s.email(w, q)
+			return
+		}
 		if q.Get("cpanel.user") != User || q.Get("cpanel.module") != "Mysql" {
 			answer(w, function, 0, "Unknown user or module", nil)
 			return
@@ -268,11 +287,48 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// email answers UAPI Email. As the reference has it, those about a domain need
+// that parameter, and an unknown function or a missing parameter is UAPI's own
+// refusal, with status 0 inside of an answer that succeeded.
+func (s *Server) email(w http.ResponseWriter, q url.Values) {
+	function := q.Get("cpanel.function")
+	own := url.Values{}
+	for name, values := range q {
+		if name != "api.version" && !strings.HasPrefix(name, "cpanel.") {
+			own[name] = values
+		}
+	}
+	s.MailCalls = append(s.MailCalls, strings.TrimSpace(function+" "+own.Encode()))
+	if function == s.Drops {
+		panic(http.ErrAbortHandler)
+	}
+	if reason, failing := s.Failing[function]; failing {
+		answer(w, "uapi_cpanel", 0, reason, nil)
+		return
+	}
+	data, known := s.Mail[function]
+	if !known || data == "" || function != "list_pops_with_disk" && own.Get("domain") == "" {
+		answer(w, "uapi_cpanel", 1, "OK", map[string]any{"uapi": map[string]any{"data": nil, "status": 0, "errors": []string{"The function failed."}, "messages": nil, "warnings": nil, "metadata": map[string]any{}}})
+		return
+	}
+	answer(w, "uapi_cpanel", 1, "OK", map[string]any{"uapi": map[string]any{"data": json.RawMessage(data), "status": 1, "errors": nil, "messages": nil, "warnings": nil, "metadata": map[string]any{}}})
+}
+
+// MailCallList copies MailCalls.
+func (s *Server) MailCallList() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.MailCalls...)
+}
+
 func answer(w http.ResponseWriter, function string, result int, reason string, data any) {
 	body := map[string]any{"metadata": map[string]any{"command": function, "version": 1, "result": result, "reason": reason}}
 	if data != nil {
 		body["data"] = data
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(body)
+	e := json.NewEncoder(w)
+	// As text: only Go writes < with six characters by itself.
+	e.SetEscapeHTML(false)
+	_ = e.Encode(body)
 }

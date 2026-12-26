@@ -228,6 +228,7 @@ func TestMoveAWebsiteHereRefusesAPITokens(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/api/v1/websites/migrations/sources"},
 		{"POST", "/api/v1/websites/migrations/whm"},
+		{"POST", "/api/v1/websites/migrations/sources/" + testSourceID + "/login"},
 		{"GET", "/api/v1/websites/migrations/sources/" + testSourceID},
 		{"GET", "/api/v1/websites/migrations/sources/" + testSourceID + "/accounts"},
 		{"POST", "/api/v1/websites/migrations"},

@@ -12,27 +12,30 @@ import { boxNotes, checkChoices, madeWords, othersWords, staysWords, ticked, toB
 import { readyBoxes, toBeCopied } from "@/lib/mail-copy";
 import { allFinished, lands, stepsOf } from "@/lib/mail-finish";
 import type { Choices, MailMoveLook, MovedMailbox, OldMailbox } from "@/lib/mail-move";
-import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
+import { checkSourceHost, checkSourcePort, preferredHostKey } from "@/lib/migration-api";
 import { problemBody } from "@/lib/move-page";
 import { address } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
-import { AddKeyLine, SSHAddressFields, StopConfirm, focusFirst } from "@/MoveParts";
+import { AddKeyLine, ConfirmHostKey, SSHAddressFields, StopConfirm, WHMLoginForm, focusFirst, useWHMForm } from "@/MoveParts";
 import { Outcome } from "@/WebsitesPage";
 import { BusyButton } from "@/websites/busy-button";
 import type { Announcer } from "@/websites/state";
 import { MailCopyPart } from "./MailCopyPart";
 import { MailFinishPart } from "./MailFinishPart";
 import { useMailArrival } from "./mail-finish-state";
+import { OldForwardersPart } from "./OldForwardersPart";
 import { MovedPasswordDialog, MovedSizeDialog } from "./mail-move-dialogs";
 import { useMailMove } from "./mail-move-state";
 import { panel, sizeOf } from "./parts";
 
 // "Bring mailboxes from the old server", for an admin, on the Email page of
-// a website that was moved here from cPanel: connect to the old server over
-// SSH, look which mailboxes it has, tick them, and they are made here with
-// their old passwords. Then their old mail can be copied (MailCopyPart.tsx),
-// and once it is here the steps follow that move the domain's new mail and
-// finish (MailFinishPart.tsx). For another website it is one line that opens
+// a website that was moved here from cPanel: connect to the old server with
+// its WHM login or over SSH as root, in the steps and words of the page that
+// moves a website, look which mailboxes it has, tick them, and they are made here with
+// their old passwords. The domain's forwarders and its default address can
+// come along too (OldForwardersPart.tsx). Then their old mail can be copied
+// (MailCopyPart.tsx), and once it is here the steps follow that move the
+// domain's new mail and finish (MailFinishPart.tsx). For another website it is one line that opens
 // the card, since the panel keeps no more than its newest moves and a
 // website may have come from cPanel in another way. While the website is
 // suspended or its email is off, only an open connection is left of it, which
@@ -148,23 +151,27 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   // known, until they change it.
   const [typed, setTyped] = useState<string>();
   const [port, setPort] = useState("22");
+  const [way, setWay] = useState<"whm" | "ssh">("whm");
   const [touched, setTouched] = useState(false);
   const [checked, setChecked] = useState(false);
   const [open, setOpen] = useState<{ kind: "size" | "password"; box: OldMailbox }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const steps = usable ? stepsOf(record.data) : undefined;
   const arriving = useMailArrival(email, steps !== undefined, announcer);
-  const host = typed ?? record.data?.source_host ?? "";
+  const known = source?.host ?? record.data?.source_host ?? "", host = typed ?? known;
+  const whm = useWHMForm(known && `${known}:2087`);
   const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
 
   // A new step takes focus to the card's heading, except the first one shown,
   // and except from another part of the page: a connection also ends by
   // itself, while a person is at something else.
-  const last = useRef(stage);
+  const last = useRef(stage), { empty, setTouched: setWHMTouched, setShown } = whm;
   useEffect(() => {
     if (last.current === stage) return;
     last.current = stage;
     setTouched(false); setChecked(false);
+    // A login that was typed goes with its form.
+    empty(); setWHMTouched(false); setShown(false);
     const at = document.activeElement;
     if (!at || at === document.body || heading.current?.closest("section")?.contains(at)) heading.current?.focus();
   }, [stage]);
@@ -196,7 +203,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   // The button that goes on from a failure, by what the server said. A form
   // with a problem has its own.
   const goOn = (): { onRetry?: () => void; retryLabel?: string } => {
-    if (!failure || failure.problem.code === "stopped" || !usable && failure.step !== "disconnect" && failure.step !== "open") return {};
+    if (!failure || failure.problem.code === "stopped" || failure.problem.code === "signed_out" || !usable && failure.step !== "disconnect" && failure.step !== "open") return {};
     if (failure.step === "open") return failure.problem.status === 404 ? {} : { onRetry: move.ask };
     if (!source) return {};
     if (failure.problem.code === "changed") return { onRetry: () => void move.lookAgain(), retryLabel: "Look again" };
@@ -212,6 +219,25 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   const problem = failure && failure.step !== "finish" && <ProblemAlert problem={{ ...failure.problem, why: problemBody(failure.problem.what, failure.problem.why) }} testId="mail-move-problem" {...goOn()} />;
   const disconnect = source && <StopConfirm label="Disconnect" title="Disconnect from the old server?" busy={Boolean(busy)} onStop={() => void move.disconnect()} testId="mail-move-disconnect"
     what={`Sifruno's key is deleted, here and on ${source.host}. The mailboxes and the mail that are here stay. ${move.copying.on ? "The copy that is on then waits until someone connects again." : "To bring or copy more later, connect again."}`} />;
+  // The same two ways as for a website.
+  const switchWay = () => { setWay(way === "whm" ? "ssh" : "whm"); setTouched(false); whm.setTouched(false); whm.empty(); move.switchWay(); };
+  const label = busy === "connect" ? "Connecting…" : failure?.step === "connect" ? "Try again" : "Connect", again = failure?.step === "sign_in";
+  const buttons = <>
+    <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={switchWay} data-testid={way === "whm" ? "move-use-ssh" : "move-use-whm"}>{way === "whm" ? "No WHM login? Use SSH" : "Use the WHM login instead"}</Button>
+    <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={move.dismiss} data-testid="mail-move-back">Cancel</Button>
+  </>;
+  const connectForm = way === "whm"
+    ? <WHMLoginForm form={whm} certificate={move.certificate} busy={Boolean(busy)} label={label} problem={problem} onConnect={(login) => void move.connectWHM(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{buttons}</WHMLoginForm>
+    : <form noValidate onSubmit={connect} className="flex flex-col gap-6" data-testid="mail-move-connect-form">
+      <SSHAddressFields id="mail-move" host={host} port={port} onHost={setTyped} onPort={setPort} touched={touched} />
+      {problem}
+      <div className="flex flex-wrap gap-2">
+        <BusyButton type="submit" busy={busy === "connect"} busyLabel="Connecting…" data-testid="move-connect">{label}</BusyButton>
+        {buttons}
+      </div>
+    </form>;
+  const ready = record.data !== undefined && readyBoxes(record.data).length > 0;
+  const hostKey = source && preferredHostKey(source.host_keys);
   const rows = look ? toBring(look) : [];
   // Old mail is still to come, and it waits for a connection.
   const job = record.data?.copy, toCopy = job !== undefined || record.data !== undefined && readyBoxes(record.data).some(toBeCopied);
@@ -244,18 +270,22 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     </>}
 
     {usable && stage === "connect" && (busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting> : <>
-      <p className="text-sm">Connect to the old cPanel server over SSH. Next you run one line there as root.</p>
-      <form noValidate onSubmit={connect} className="flex flex-col gap-6" data-testid="mail-move-connect-form">
-        <SSHAddressFields id="mail-move" host={host} port={port} onHost={setTyped} onPort={setPort} touched={touched} />
-        {problem}
-        <div className="flex flex-wrap gap-2">
-          <BusyButton type="submit" busy={busy === "connect"} busyLabel="Connecting…" data-testid="move-connect">{failure?.step === "connect" ? "Try again" : "Connect"}</BusyButton>
-          <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={move.dismiss} data-testid="mail-move-back">Cancel</Button>
-        </div>
-      </form>
+      <p className="text-sm" data-testid="mail-move-connect-lead">{way === "whm" ? "Connect to the old cPanel server with its WHM login. Sifruno puts its own key there, and deletes it when you disconnect." : "Connect to the old cPanel server over SSH. Next you run one line there as root."}</p>
+      {connectForm}
     </>)}
 
-    {usable && stage === "confirm" && source && <AddKeyLine source={source} fingerprint={move.fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} none="Press Disconnect." problem={problem} stop={disconnect} onConfirm={() => void move.confirm()} />}
+    {usable && stage === "sign_in" && source && <>
+      {!again && problem}
+      <p className="text-sm wrap-anywhere" data-testid="mail-move-signed-out">To look at the mailboxes on <bdi translate="no">{source.host}</bdi> or to bring more, sign in to WHM again.{ready && ` Mail can be copied without that until ${dateLabel(source.expires_at)}.`} If you have no WHM login any more, press Disconnect, then connect over SSH.</p>
+      <WHMLoginForm form={whm} server={source.host} certificate={move.certificate} busy={Boolean(busy)} label={busy === "sign_in" ? "Signing in…" : again ? "Try again" : "Sign in"} problem={again && problem} onConnect={(login) => void move.signIn(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{disconnect}</WHMLoginForm>
+    </>}
+
+    {usable && stage === "confirm" && source?.via === "whm" && hostKey && <>
+      <p className="text-sm wrap-anywhere" data-testid="mail-move-host-key">Confirm the SSH key of <bdi translate="no">{source.host}</bdi>, read just now from SSH port {source.port}. Every copy step checks it.</p>
+      <ConfirmHostKey hostKey={hostKey} expires={source.expires_at} busy={Boolean(busy)} disabled={!move.fingerprint} problem={problem} stop={disconnect} onConfirm={() => void move.confirm()} />
+    </>}
+
+    {usable && stage === "confirm" && source && source.via !== "whm" && <AddKeyLine source={source} fingerprint={move.fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} none="Press Disconnect." problem={problem} stop={disconnect} onConfirm={() => void move.confirm()} />}
 
     {usable && stage === "looking" && <Waiting>Looking at the old server's mailboxes. This can take a minute.</Waiting>}
 
@@ -267,7 +297,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
           onTick={(name, on) => move.choose(name, { ticked: on })} onTickAll={move.chooseAll} onSize={(box) => setOpen({ kind: "size", box })} onPassword={(box) => setOpen({ kind: "password", box })} />
         <p className="text-sm" data-testid="mail-move-from-now">From then on, mail that websites on this server send to these addresses arrives here. Mail from elsewhere arrives here once the domain's MX record names this server.</p>
       </>}
-      {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>The old server has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "Nothing is left to bring."} {toCopy || needed ? `The connection is still needed to copy mail.${steps ? " Finish can close it." : ""}` : "Press Disconnect to remove Sifruno's key from the old server."}</p>}
+      {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>The old server has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "No mailbox is left to bring."} {move.forwards.chosen.length > 0 && "What can come along besides is below. "}{toCopy || needed ? `The connection is still needed to copy mail.${steps ? " Finish can close it." : ""}` : move.forwards.chosen.length === 0 && "Press Disconnect to remove Sifruno's key from the old server."}</p>}
       <Stays look={look} />
       {check?.problem && (checked || check.allowance) && rows.length > 0 && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive" data-testid="mail-move-does-not-fit">{check.problem}
         {check.allowance && onAllowance && <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={onAllowance} data-testid="mail-move-allowance">Change allowance</Button>}</div>}
@@ -282,6 +312,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
         <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void move.lookAgain()} data-testid="mail-move-look">Look again</Button>
         {disconnect}
       </div>
+      <OldForwardersPart email={email} look={look} forwards={move.forwards} busy={Boolean(busy)} making={busy === "forward"} first={rows.length === 0} />
     </>}
 
     {open?.kind === "size" && choices[open.box.name] && <MovedSizeDialog box={open.box} domain={email.domain} choice={choices[open.box.name]} onClose={() => setOpen(undefined)}

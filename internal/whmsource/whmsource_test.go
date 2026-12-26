@@ -163,6 +163,21 @@ func TestKeyCalls(t *testing.T) {
 	if err := c.AuthorizeKey(ctx, "ssh-ed25519 AAAA someone-else", keyID); !errors.Is(err, hostaccounts.ErrInvalid) {
 		t.Fatalf("another key line: %v", err)
 	}
+	// Whether this is the server that has the key.
+	holds := func(want bool, failed string) {
+		t.Helper()
+		before := len(whm.CallList())
+		if got, err := c.HoldsKey(ctx, keyLine, keyID); got != want || step(err) != failed || len(whm.CallList()) != before+1 {
+			t.Errorf("holds the key: %v %v", got, err)
+		}
+		whm.Calls = whm.Calls[:before]
+	}
+	whm.Keys["other.pub"] = &whmtest.Key{Text: "ssh-ed25519 AAAAother sifruno-migration-" + keyID, Authorized: true}
+	holds(false, "")
+	delete(whm.Keys, "other.pub")
+	if ok, err := c.HoldsKey(ctx, "ssh-ed25519 AAAA someone-else", keyID); ok || !errors.Is(err, hostaccounts.ErrInvalid) {
+		t.Errorf("another key line: %v %v", ok, err)
+	}
 	if err := c.AuthorizeKey(ctx, keyLine, keyID); err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +188,10 @@ func TestKeyCalls(t *testing.T) {
 	if calls := whm.CallList(); strings.Join(calls, ",") != "importsshkey,authorizesshkey" {
 		t.Fatalf("calls: %q", calls)
 	}
+	holds(true, "")
+	whm.Failing["listsshkeys"] = "Permission denied"
+	holds(false, "whm_login")
+	delete(whm.Failing, "listsshkeys")
 	removed, err := c.RemoveKey(ctx, keyLine, keyID)
 	if err != nil || !removed {
 		t.Fatalf("remove: %v %v", removed, err)

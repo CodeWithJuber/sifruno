@@ -15,7 +15,7 @@
 
 import { formatBytes, formatDateTime, formatNumber } from "./format";
 import { list, moveRoute, object, parseMailMove, text, unexpected, whole } from "./mail-move";
-import type { CopyJob, MailCopy, MailMove, MovedMailbox } from "./mail-move";
+import type { CopyJob, LookFirst, MailCopy, MailMove, MovedMailbox } from "./mail-move";
 import { address } from "./website-email-api";
 import { csrfToken, request, WordPressApiError } from "./wordpress-api";
 
@@ -165,13 +165,15 @@ const accountLog = "The account service's log on this server says more (journalc
 // Why a copy stopped, or cannot go on now, and what to do about it. The words
 // are the account service's (internal/hostaccounts/mailcopy.go) and the
 // runner's (internal/mailmove/runner.go).
-export function copyCause(problem: string): { why: string; next: string } {
+export function copyCause(problem: string, first?: LookFirst): { why: string; next: string } {
   switch (problem) {
     case "": case "asked": return { why: "The copy was stopped.", next: "" };
     case "interrupted": return { why: "The account service on this server was restarted in the middle.", next: "" };
     case "connection_ended": return { why: "The connection to the old server ended in the middle.", next: "" };
     case "old_server": return { why: "The old server does not answer, or refused.", next: "Check that it is on, that SSH to it works, and that root there still has Sifruno's key." };
-    case "old_mailbox": return { why: "The old server has no mail folder for this mailbox any more.", next: "Check in cPanel there that the mailbox still exists." };
+    case "old_mailbox": return { why: "Sifruno found no mail folder for this mailbox on the old server.", next: first
+      ? `${first === "look" ? 'Press "Look again" first (next to Disconnect)' : "Sign in to WHM again first, further down"}: the hosting account can have another name there now. Check in cPanel there, too, that the mailbox still exists.`
+      : "Check in cPanel there that the mailbox still exists." };
     case "mail_server": return { why: "The mail server here does not answer.", next: mailServer };
     case "mail_refused": return { why: "The mail server here takes no message at all.", next: "Its log on this server says why (journalctl -u stalwart)." };
     case "certificate": return { why: "The mail server's certificate has run out, or is not the one Sifruno knows.", next: "Check the certificate of this server's mail name. Once it is renewed the copy can go on." };
@@ -205,7 +207,7 @@ export function countWords(copy: MailCopy | undefined): string {
 // One mailbox of the list. bar: how much of its mail is dealt with, when that
 // is known and not all. tone attention: a person has to do something.
 export interface CopyLine { state: "none" | "waits" | "runs" | "stopped" | "done"; words: string; next: string; attention: boolean; bar?: { value: number; max: number } }
-export function copyLine(m: MovedMailbox, job: CopyJob | undefined): CopyLine {
+export function copyLine(m: MovedMailbox, job: CopyJob | undefined, first?: LookFirst): CopyLine {
   const copy = m.copy, counts = countWords(copy);
   const bar = copy && copy.found > 0 && copy.state !== "done" ? { value: Math.min(copy.copied + copy.not_copied, copy.found), max: copy.found } : undefined;
   const line = (state: CopyLine["state"], words: string, next = "", attention = false): CopyLine => ({ state, words, next, attention, ...(bar && { bar }) });
@@ -219,7 +221,7 @@ export function copyLine(m: MovedMailbox, job: CopyJob | undefined): CopyLine {
   if (!copy) return line("none", "Not copied yet.");
   if (copy.state === "done") return line("done", doneWords(copy));
   if (copy.state === "paused") return line("stopped", sentence("The copy was stopped.", counts));
-  const { why, next } = copyCause(copy.problem);
+  const { why, next } = copyCause(copy.problem, first);
   const again = final.includes(copy.problem) ? "" : copy.problem === "mdbox" ? "Then copy it again." : `${next ? "Then copy" : "Copy"} it again: it goes on where it was.`;
   return line("stopped", sentence(why, counts), sentence(next, again), !["", "asked"].includes(copy.problem));
 }
@@ -279,26 +281,26 @@ export function jobWords(job: CopyJob): JobWords {
 // What a screen reader hears when the record changed from before to after:
 // that a copy started, waits, goes on or ended, or had to leave a mailbox,
 // and never a number that only grew, nor that something is only tried again.
-export function copyNews(before: MailMove, after: MailMove): string {
+export function copyNews(before: MailMove, after: MailMove, first?: LookFirst): string {
   const was = before.copy, is = after.copy;
-  if (was && !is) return endWords(after);
+  if (was && !is) return endWords(after, first);
   const left = notToTheEnd(after).filter((m) => copyLine(m, is).attention && !before.mailboxes.some((b) => b.name === m.name && b.copy?.state === "stopped" && b.copy.problem === m.copy?.problem));
-  const boxes = is ? left.map((m) => boxWords(m, after)) : [];
+  const boxes = is ? left.map((m) => boxWords(m, after, first)) : [];
   if (!is || was && was.waiting === is.waiting && was.problem === is.problem && was.stopping === is.stopping || was?.waiting === "retry" && is.waiting === "" && !is.stopping) return sentence(...boxes);
   const { words, next } = jobWords({ ...is, retry_at: "" });
   return sentence(...boxes, words, next);
 }
 
 const notToTheEnd = (move: MailMove) => copyable(move).filter((m) => m.copy && m.copy.state !== "done");
-const boxWords = (m: MovedMailbox, move: MailMove) => { const { words, next } = copyLine(m, move.copy); return `${address(m.name, move.domain)}: ${sentence(words, next)}`; };
+const boxWords = (m: MovedMailbox, move: MailMove, first?: LookFirst) => { const { words, next } = copyLine(m, move.copy, first); return `${address(m.name, move.domain)}: ${sentence(words, next)}`; };
 
 // How a copy ended. Each mailbox that is not copied to the end is said, up
 // to three of them.
-export function endWords(move: MailMove): string {
+export function endWords(move: MailMove, first?: LookFirst): string {
   const open = notToTheEnd(move), done = openBoxes(move).filter((m) => m.copy?.state === "done"), came = cameWords(move), kept = done.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0);
   const all = done.length === 0 ? "" : `${done.length === 1 ? "1 mailbox is" : `${formatNumber(done.length)} mailboxes are`} copied to the end${kept > 0 ? `, but for ${messages(kept)} that could not be copied` : ""}.`;
   return sentence(open.length > 0 || done.length === 0 ? "The copy has ended." : "The copy is finished.", came, all,
-    ...open.length > 3 ? [`${formatNumber(open.length)} mailboxes are not copied to the end. The list says why.`] : open.map((m) => boxWords(m, move)));
+    ...open.length > 3 ? [`${formatNumber(open.length)} mailboxes are not copied to the end. The list says why.`] : open.map((m) => boxWords(m, move, first)));
 }
 
 // ---- What was not copied ----------------------------------------------------------

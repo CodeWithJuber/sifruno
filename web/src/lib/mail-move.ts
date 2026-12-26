@@ -7,6 +7,8 @@
 // themselves never reach this page, scrambled or not; a new one that a
 // person types is sent once and is in no message this module makes.
 
+import { preferredHostKey } from "./migration-api";
+import type { MigrationSource } from "./migration-api";
 import { address, givenMb, maxMailboxes } from "./website-email-api";
 import type { WebsiteEmail } from "./website-email-api";
 import { csrfToken, request, WordPressApiError } from "./wordpress-api";
@@ -71,7 +73,25 @@ export interface MailMoveLook {
   others: { domain: string; mailboxes: number }[];
   account_bytes: number;
   passwords_unread: boolean;
+  // Missing when this server's Sifruno is older than it.
+  forwarding?: OldForwarding;
 }
+
+// Where the mail of the domain's other addresses goes on the old server
+// (old-forwards.ts has what is said of it). to: the addresses the mail reaches
+// in the end, at most ten. why: what it is that cannot come along, "" when
+// the same can be made here; to are only some of the addresses then.
+export const oldWhys = ["program", "file", "user", "fail", "blackhole", "defer", "include", "unknown", "name", "circle", "many", "address", "domain"] as const;
+export type OldWhy = "" | (typeof oldWhys)[number];
+export interface OldForwarder { name: string; to: string[]; why: OldWhy }
+// Mail to addresses that do not exist. name: the mailbox of the domain that
+// gets it. none: the old server refuses it.
+export interface OldDefault { none: boolean; name: string; to: string[]; why: OldWhy }
+export const oldParts = ["forwarders", "default", "domain", "autoresponders", "lists"] as const;
+// unread: the parts the old server did not show, so that nobody knows whether
+// there are any. domain_to: the domain that gets mail to addresses that do
+// not exist, instead of the default address.
+export interface OldForwarding { unread: (typeof oldParts)[number][]; forwarders: OldForwarder[]; default?: OldDefault; domain_to: string; autoresponders: string[]; lists: string[] }
 
 // ---- Reading the server's answer ----------------------------------------------
 
@@ -128,6 +148,26 @@ export function parseMailMove(v: unknown): MailMove | undefined {
   return text(host) && mailboxes ? { account_id: v.account_id, revision: v.revision, domain: v.domain, offered: v.offered, source_host: host, mailboxes, ...(copy && { copy }) } : undefined;
 }
 
+// What it cannot make out counts as not read, and leaves the mailboxes alone.
+// The server's own status of each is not used: the page's list is newer.
+function parseForwarding(v: unknown): OldForwarding {
+  const names = (of: unknown, max: number, limit: number): string[] | undefined => Array.isArray(of) && of.length <= max && of.every((name) => text(name, limit) && name !== "") ? of as string[] : undefined;
+  const kind = (why: unknown): OldWhy | undefined => why === undefined ? "" : one(why, oldWhys) ? why : reason(why) ? "unknown" : undefined;
+  const forwarding = object(v) ? ((): OldForwarding | undefined => {
+    const unread = Array.isArray(v.unread) && v.unread.every((part) => one(part, oldParts)) ? v.unread as OldForwarding["unread"] : undefined;
+    const forwarders = list(v.forwarders, 1000, (f): OldForwarder | undefined => {
+      const to = names(f.to, 10, 254), why = kind(f.why);
+      return text(f.name, 254) && f.name !== "" && to && why !== undefined && (to.length > 0 || why !== "") ? { name: f.name, to, why } : undefined;
+    });
+    const autoresponders = names(v.autoresponders, 1000, 254), lists = names(v.lists, 1000, 254), domain_to = v.domain_to ?? "";
+    if (!unread || !forwarders || !autoresponders || !lists || !text(domain_to) || object(v.default) === unread.includes("default")) return undefined;
+    if (!object(v.default)) return { unread, forwarders, domain_to, autoresponders, lists };
+    const d = v.default, name = d.name ?? "", to = names(d.to, 10, 254), why = kind(d.why), none = d.status === "none";
+    return text(name, 64) && to && why !== undefined && (none || name !== "" || why !== "") ? { unread, forwarders, default: { none, name, to, why }, domain_to, autoresponders, lists } : undefined;
+  })() : undefined;
+  return forwarding ?? { unread: [...oldParts], forwarders: [], domain_to: "", autoresponders: [], lists: [] };
+}
+
 export function parseMailMoveLook(v: unknown): MailMoveLook | undefined {
   if (!object(v) || !text(v.domain) || !text(v.source_host) || !text(v.source_user, 64) || !whole(v.account_bytes) || typeof v.passwords_unread !== "boolean") return undefined;
   const mailboxes = list(v.mailboxes, 5000, (m): OldMailbox | undefined => {
@@ -137,7 +177,7 @@ export function parseMailMoveLook(v: unknown): MailMoveLook | undefined {
       ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, problem, suspended, format } : undefined;
   });
   const others = list(v.others ?? [], 5000, (o) => text(o.domain) && o.domain !== "" && whole(o.mailboxes) ? { domain: o.domain, mailboxes: o.mailboxes } : undefined);
-  return mailboxes && others ? { domain: v.domain, source_host: v.source_host, source_user: v.source_user, mailboxes, others, account_bytes: v.account_bytes, passwords_unread: v.passwords_unread } : undefined;
+  return mailboxes && others ? { domain: v.domain, source_host: v.source_host, source_user: v.source_user, mailboxes, others, account_bytes: v.account_bytes, passwords_unread: v.passwords_unread, ...(v.forwarding !== undefined && { forwarding: parseForwarding(v.forwarding) }) } : undefined;
 }
 
 // ---- Asking the server --------------------------------------------------------
@@ -151,9 +191,11 @@ export const mailMoveFailed = {
 // A read that ends before the server's answer loses nothing.
 const readTimeoutMs = 30000;
 // The server reads the old one for up to two minutes, and gives a batch of
-// mailboxes seven in all (internal/hostaccounts/mailmove.go).
-const lookTimeoutMs = 3 * 60 * 1000;
-const bringTimeoutMs = 8 * 60 * 1000;
+// mailboxes seven in all (internal/hostaccounts/mailmove.go). Before that it
+// asks WHM, for a connection made with the WHM login: two minutes for a look,
+// one and a half to bring (internal/whmsource/mail.go).
+const lookTimeoutMs = 5 * 60 * 1000;
+const bringTimeoutMs = 10 * 60 * 1000;
 
 export const moveRoute = (accountId: string) => `/api/v1/websites/sites/${accountId}/email/move`;
 export const unexpected = (what: string, where: string, code = "") =>
@@ -203,15 +245,15 @@ export async function bringMailboxes(accountId: string, revision: number, migrat
 }
 
 // What went wrong, for the card to show. code is the server's word for the
-// refusals it acts on: ended (connect again), changed (look again), stopped
-// (some of it may be done: read the record again), copying (old mail is being
-// copied: stop that first). A connection the server no longer knows has ended
-// too.
-export type MailMoveCode = "" | "ended" | "changed" | "stopped" | "copying";
+// refusals it acts on: ended (connect again), signed_out (sign in to WHM again;
+// the connection still copies mail), changed (look again), stopped (some of it
+// may be done: read the record again), copying (old mail is being copied: stop
+// that first). A connection the server no longer knows has ended too.
+export type MailMoveCode = "" | "ended" | "signed_out" | "changed" | "stopped" | "copying";
 export interface MailMoveProblem { what: string; why: string; next: string; technical: string; status: number; code: MailMoveCode }
 export function mailMoveProblem(error: unknown, what: string): MailMoveProblem {
   if (!(error instanceof WordPressApiError)) return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0, code: "" };
-  const code = one(error.problem.code, ["ended", "changed", "stopped", "copying"] as const) ? error.problem.code : "";
+  const code = one(error.problem.code, ["ended", "signed_out", "changed", "stopped", "copying"] as const) ? error.problem.code : "";
   return { what, why: error.detail, next: error.status === 401 ? "Sign in again, then open this page again." : error.next, technical: error.technical, status: error.status, code };
 }
 
@@ -223,6 +265,34 @@ export function notMade(problem: MailMoveProblem, done: number, total: number): 
   const left = done === 0 ? "No mailbox was made." : `${done} of ${total} mailboxes ${done === 1 ? "is" : "are"} here, and the others were not made.`;
   return { ...problem, why: `${problem.why} ${left}` };
 }
+
+// ---- The connection to the old server ------------------------------------------
+
+// Where the card is. signedOut: the panel has the WHM login of this connection
+// no longer, until a look shows that it is back. The line to run on the old
+// server stays in sight until a look got through: that is what a first one most
+// often fails for.
+export type MailMoveStage = "closed" | "connect" | "sign_in" | "confirm" | "looking" | "choose";
+export function stageOf({ source, asked, signedOut, looked, looking }: { source: boolean; asked: boolean; signedOut: boolean; looked: boolean; looking: boolean }): MailMoveStage {
+  if (!source) return asked ? "connect" : "closed";
+  if (looking) return looked ? "choose" : "looking";
+  return signedOut ? "sign_in" : looked ? "choose" : "confirm";
+}
+
+// What to press before mail is copied again of a mailbox that was not found on
+// the old server. Over SSH every copy asks whose the domain is. With the WHM
+// login only a look does, and signing in again ends in one.
+export type LookFirst = "look" | "sign_in" | undefined;
+export const lookFirst = (via: MigrationSource["via"] | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }): LookFirst =>
+  via !== "whm" ? undefined : signedOut ? "sign_in" : looked ? "look" : undefined;
+
+// The connection that old mail can come over: one that a look got through.
+// Without the WHM login nobody can look, and mail comes over SSH all the same.
+export const copyOver = (source: string | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }) => looked || signedOut ? source : undefined;
+
+// The key that is confirmed already, or else the one to confirm with one
+// button: with the WHM login nobody has to look for it on the old server.
+export const keyToConfirm = (source: MigrationSource) => source.pinned_fingerprint || (source.via === "whm" ? preferredHostKey(source.host_keys)?.fingerprint ?? "" : "");
 
 // ---- What a person ticks --------------------------------------------------------
 

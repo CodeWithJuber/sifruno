@@ -46,6 +46,15 @@ type movePeer struct {
 	a         Account
 	migration string
 	root      string // of everything the broker keeps
+	// answers are WHM's for the migration, nil for one over SSH.
+	answers func() *CPanelAnswers
+}
+
+func (p *movePeer) cpanel() *CPanelAnswers {
+	if p.answers == nil {
+		return nil
+	}
+	return p.answers()
 }
 
 // moveFixture is an account with its email on, and an old server with four
@@ -69,18 +78,27 @@ func moveFixture(t *testing.T) *movePeer {
 	p.old.answers[oldList] = `{"result":{"status":1,"errors":null,"data":[` + strings.Join([]string{
 		box("Main Account", "0", "7000", "0"), box("sales@fixture.test", "0", "1048576", "0"), box("info@fixture.test", "262144000", "104857600", "0"),
 		box("desk@fixture.test", "104857600", "0", "1"), box("locked@fixture.test", "104857600", "0", "0"), box("a+b@fixture.test", "0", "0", "0"),
-		box("x@shop2.test", "0", "0", "0"), box("y@shop2.test", "0", "0", "0"), box("z@other.test", "0", "0", "0")}, ",") + `]}}`
+		box("x@shop2.test", "0", "0", "0"), box("y@shop2.test", "0", "0", "0"), box("z@other.test", "0", "0", "0"), box("x@192.0.2.7", "0", "0", "0")}, ",") + `]}}`
 	p.old.answers[oldShadow] = shadow.String()
+	for _, command := range oldForwardCalls {
+		p.old.answers[command] = `{"result":{"status":1,"data":[]}}`
+	}
+	p.fallback(":fail: No such person at this address")
 	p.old.answers[oldForms] = oldAt + "info/cur\x00" + oldAt + "sales/storage\x00" + oldAt + "locked/cur\x00" + oldAt + "locked/storage\x00"
 	enableEmailFixture(t, s, a, 5000)
 	p.migration = p.connect(t)
 	return p
 }
 
-func (p *movePeer) connect(t *testing.T) string {
+func (p *movePeer) connect(t *testing.T) string { return p.connectVia(t, "") }
+
+func (p *movePeer) connectVia(t *testing.T, via string) string {
 	t.Helper()
-	m := openFixtureMigration(t, p.s)
-	if _, err := p.s.pinMigrationHostKey(context.Background(), m.ID, MigrationPinInput{Fingerprint: m.HostKeys[0].Fingerprint, Reason: "Fingerprint checked"}, "test operator"); err != nil {
+	m, err := p.s.openMigration(context.Background(), MigrationOpenInput{Host: "source.example.test", Port: 22, Via: via, Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.s.pinMigrationHostKey(context.Background(), m.ID, MigrationPinInput{Fingerprint: m.HostKeys[0].Fingerprint, Reason: "Fingerprint checked"}, "test operator"); err != nil {
 		t.Fatal(err)
 	}
 	return m.ID
@@ -89,12 +107,12 @@ func (p *movePeer) connect(t *testing.T) string {
 func keep(name string) BringMailbox { return BringMailbox{Name: name, SizeMB: 200, Password: "old"} }
 
 func (p *movePeer) bring(picks ...BringMailbox) (MailMove, error) {
-	return p.s.bringMailboxes(context.Background(), p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks}, "test operator")
+	return p.s.bringMailboxes(context.Background(), p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks, p.cpanel()}, "test operator")
 }
 
 func (p *movePeer) look(t *testing.T) MailMoveLook {
 	t.Helper()
-	l, err := p.s.lookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+	l, err := p.s.lookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, p.cpanel()}, "test operator")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,22 +200,28 @@ func TestMailMoveHasATimeOfItsOwn(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	asked := 0
 	p.s.migrate = &slowOld{p.old, func(left time.Duration) error {
-		if asked++; left < mailMoveSourceTimeout-10*time.Second || left > mailMoveSourceTimeout {
+		most := mailMoveSourceTimeout
+		// After the four on the mailboxes a look asks for the forwarders.
+		if asked++; asked > 4 && asked <= 4+len(oldForwardCalls) {
+			most = mailForwardsTimeout
+		}
+		if left < most-10*time.Second || left > most {
 			t.Errorf("command %d has %v", asked, left)
 		}
 		cancel()
 		return nil
 	}}
 	c := p.routes()
-	if l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator"); err != nil || len(l.Mailboxes) != 5 {
+	if l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator"); err != nil || len(l.Mailboxes) != 5 {
 		t.Error(err)
 	}
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
-	if m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("info"), keep("sales")}}, "test operator"); err != nil || len(m.Mailboxes) != 2 {
+	if m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("info"), keep("sales")}, nil}, "test operator"); err != nil || len(m.Mailboxes) != 2 {
 		t.Error(err)
 	}
-	if asked != 7 {
+	// Bringing mailboxes reads no forwarders.
+	if asked != 7+len(oldForwardCalls) {
 		t.Error(asked)
 	}
 }
@@ -210,11 +234,11 @@ func TestMailMoveSaysWhatStoppedIt(t *testing.T) {
 	p := moveFixture(t)
 	c := p.routes()
 	bring := func(picks ...BringMailbox) error {
-		_, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks}, "test operator")
+		_, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks, nil}, "test operator")
 		return err
 	}
 	p.s.migrate = &slowOld{p.old, func(time.Duration) error { return ErrUnavailable }}
-	_, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+	_, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
 	for _, err := range []error{err, bring(keep("info"))} {
 		if failed := (*MigrationError)(nil); !errors.As(err, &failed) || failed.Step != "no_answer" {
 			t.Error(err)
@@ -270,7 +294,7 @@ func TestMailMoveTakesTheLongestRequest(t *testing.T) {
 	for i := range maxBring {
 		picks = append(picks, BringMailbox{strings.Repeat("n", 62) + strconv.Itoa(10+i), 50 << 10, "new", strings.Repeat("<", maxMailboxPassword)})
 	}
-	if _, err := p.routes().BringMailboxes(context.Background(), p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks}, strings.Repeat("<", 120)); !errors.Is(err, ErrMailMoveChanged) {
+	if _, err := p.routes().BringMailboxes(context.Background(), p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks, nil}, strings.Repeat("<", 120)); !errors.Is(err, ErrMailMoveChanged) {
 		t.Fatal(err)
 	}
 }
@@ -284,10 +308,10 @@ func TestMailMoveFromAnAccountNamedLikeASystemUser(t *testing.T) {
 		p.old.answers[strings.ReplaceAll(command, "fixtureacct", "backup")] = strings.ReplaceAll(p.old.answers[command], "fixtureacct", "backup")
 	}
 	c := p.routes()
-	if l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator"); err != nil || l.SourceUser != "backup" || len(l.Mailboxes) != 5 {
+	if l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator"); err != nil || l.SourceUser != "backup" || len(l.Mailboxes) != 5 {
 		t.Errorf("%+v %v", l, err)
 	}
-	if m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("info")}}, "test operator"); err != nil || len(m.Mailboxes) != 1 {
+	if m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("info")}, nil}, "test operator"); err != nil || len(m.Mailboxes) != 1 {
 		t.Errorf("%+v %v", m, err)
 	}
 }
@@ -310,7 +334,7 @@ func TestMailMoveThroughTheRoutes(t *testing.T) {
 	if m, err := c.MailMove(ctx, p.a.ID); err != nil || m.Domain != "fixture.test" || m.SourceHost != "" || len(m.Mailboxes) != 0 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+	l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +353,7 @@ func TestMailMoveThroughTheRoutes(t *testing.T) {
 		t.Fatal(p.moved(t))
 	}
 
-	m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{{"info", 250, "old", ""}, {"locked", 100, "new", testMailPassword}}}, "test operator")
+	m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{{"info", 250, "old", ""}, {"locked", 100, "new", testMailPassword}}, nil}, "test operator")
 	if err != nil || m.SourceHost != "source.example.test" || brought(m) != "[{info ready old  false} {locked ready new  false}]" {
 		t.Fatalf("%+v %v", m, err)
 	}
@@ -354,10 +378,10 @@ func TestMailMoveThroughTheRoutes(t *testing.T) {
 
 	// Refusals keep their name on the way to the panel.
 	var one *MailboxError
-	if _, err = c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("sales"), keep("info")}}, "test operator"); !errors.As(err, &one) || one.Name != "info" || !errors.Is(err, ErrMailboxTaken) || p.mail.named("sales") != nil {
+	if _, err = c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("sales"), keep("info")}, nil}, "test operator"); !errors.As(err, &one) || one.Name != "info" || !errors.Is(err, ErrMailboxTaken) || p.mail.named("sales") != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{{"desk", 100, "new", "password1234"}}}, "test operator"); !errors.As(err, &one) || one.Name != "desk" || !errors.Is(err, ErrMailboxPasswordWeak) || p.mail.named("desk") != nil {
+	if _, err = c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{{"desk", 100, "new", "password1234"}}, nil}, "test operator"); !errors.As(err, &one) || one.Name != "desk" || !errors.Is(err, ErrMailboxPasswordWeak) || p.mail.named("desk") != nil {
 		t.Fatal(err)
 	}
 	if got := p.moved(t); got != "info ready old, locked ready new" {
@@ -380,7 +404,7 @@ func TestMailMoveThroughTheRoutes(t *testing.T) {
 func TestMailMoveReadsTheOldServer(t *testing.T) {
 	ctx := context.Background()
 	step := func(p *movePeer) string {
-		_, err := p.s.lookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+		_, err := p.s.lookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
 		_, err2 := p.bring(keep("info"))
 		if err == nil || fmt.Sprint(err) != fmt.Sprint(err2) || len(p.mail.accounts) != 0 {
 			t.Fatalf("a look %v, a move %v", err, err2)
@@ -400,11 +424,11 @@ func TestMailMoveReadsTheOldServer(t *testing.T) {
 		}, "mail_domain: The old server has no account with the domain fixture.test."},
 		"odd owner": {func(p *movePeer) {
 			p.old.answers[oldOwner] = `{"data":{"userdata":{"user":"root;id","homedir":"/root"}}}`
-		}, "cpanel_output: The old server's details of the domain could not be read (whmapi1 domainuserdata)."},
+		}, "cpanel_output: The old server's details of the domain could not be read (WHM API 1 domainuserdata)."},
 		"uapi says no": {func(p *movePeer) {
 			p.old.answers[oldList] = `{"result":{"status":0,"errors":["The Receive Mail role is off."],"data":null}}`
 		}, "mail_list: cPanel does not list the mailboxes of the account fixtureacct. The Receive Mail role is off."},
-		"uapi says rot":   {func(p *movePeer) { p.old.answers[oldList] = `No such user` }, "cpanel_output: The old server's list of mailboxes could not be read (uapi Email list_pops_with_disk)."},
+		"uapi says rot":   {func(p *movePeer) { p.old.answers[oldList] = `No such user` }, "cpanel_output: The old server's list of mailboxes could not be read (UAPI Email::list_pops_with_disk)."},
 		"the key is gone": {func(p *movePeer) { p.old.removed = true }, "key_refused: "},
 		"ended":           {func(p *movePeer) { p.migration = strings.Repeat("0", 32) }, ErrMailMoveEnded.Error()},
 	} {
@@ -1128,7 +1152,7 @@ func TestMailMoveClientChecksAnswers(t *testing.T) {
 		if _, err := answer(200, body).MailMove(ctx, id); err != ErrUnavailable {
 			t.Errorf("%s: %v", body, err)
 		}
-		if _, err := answer(200, body).BringMailboxes(ctx, id, MailMoveInput{migration, 1, []BringMailbox{keep("info")}}, "o"); err != ErrUnavailable {
+		if _, err := answer(200, body).BringMailboxes(ctx, id, MailMoveInput{migration, 1, []BringMailbox{keep("info")}, nil}, "o"); err != ErrUnavailable {
 			t.Errorf("%s: %v", body, err)
 		}
 	}
@@ -1138,16 +1162,16 @@ func TestMailMoveClientChecksAnswers(t *testing.T) {
 		fmt.Sprintf(look, "a+b", "free", "new"): ErrUnavailable, fmt.Sprintf(look, "info", "name", "new"): ErrUnavailable,
 		fmt.Sprintf(look, "info", "free", "$6$"): ErrUnavailable, fmt.Sprintf(look, "info", "open", "old"): ErrUnavailable, `{}`: ErrUnavailable,
 	} {
-		if _, err := answer(200, body).LookMailMove(ctx, id, MailMoveLookInput{migration, 1}, "o"); err != want {
+		if _, err := answer(200, body).LookMailMove(ctx, id, MailMoveLookInput{migration, 1, nil}, "o"); err != want {
 			t.Errorf("%s: %v", body, err)
 		}
 	}
 	for body, want := range map[string]error{`{"error":"mail_move_ended"}`: ErrMailMoveEnded, `{"error":"mail_move_changed","mailbox":"../x"}`: ErrMailMoveChanged, `{"error":"mail_move_stopped"}`: ErrMailMoveStopped, `{"error":"not_found"}`: ErrNotFound} {
-		if _, err := answer(409, body).BringMailboxes(ctx, id, MailMoveInput{migration, 1, []BringMailbox{keep("info")}}, "o"); err != want {
+		if _, err := answer(409, body).BringMailboxes(ctx, id, MailMoveInput{migration, 1, []BringMailbox{keep("info")}, nil}, "o"); err != want {
 			t.Errorf("%s: %v", body, err)
 		}
 	}
-	if _, err := answer(200, "").LookMailMove(ctx, id, MailMoveLookInput{"../x", 1}, "o"); err != ErrInvalid {
+	if _, err := answer(200, "").LookMailMove(ctx, id, MailMoveLookInput{"../x", 1, nil}, "o"); err != ErrInvalid {
 		t.Error(err)
 	}
 }

@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Circle, CircleCheck, CircleMinus, CircleSlash, CircleX, Eye, EyeOff, FileArchive, KeyRound, LoaderCircle, Lock, Minus, RefreshCw, Server, ShieldAlert, ShieldCheck, Terminal, X } from "lucide-react";
+import { ArrowRight, Check, Circle, CircleCheck, CircleMinus, CircleSlash, CircleX, FileArchive, KeyRound, LoaderCircle, Lock, Minus, RefreshCw, Server, Terminal, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { dateLabel } from "@/lib/api";
-import { checkAcceptReason, checkOptionalSSHPort, checkSourceHost, checkSourcePort, checkWHMAddress, checkWHMSecret, preferredHostKey } from "@/lib/migration-api";
+import { checkAcceptReason, checkSourceHost, checkSourcePort, preferredHostKey } from "@/lib/migration-api";
 import type { MoveExtras, SourceAccount, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp } from "@/lib/migration-php";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
@@ -25,7 +24,7 @@ import { getWebsite } from "@/lib/websites-api";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
-import { AddKeyLine, CopyBlock, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
+import { AddKeyLine, ConfirmHostKey, CopyBlock, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, WHMLoginForm, focusFirst, movePanel, useWHMForm } from "@/MoveParts";
 import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { formatBytes } from "@/lib/format";
@@ -65,12 +64,6 @@ function StaleKeys() {
     </AlertDescription>
   </Alert>;
 }
-
-// ---- Connect, confirm, choose -------------------------------------------------
-
-// The WHM login's two kinds and an empty login, as on main.
-type Secret = "token" | "password";
-const emptyLogin: WHMLogin = { address: "", token: "", password: "", ssh_port: "", tls_fingerprint: "" };
 
 // ---- Where the website is now -------------------------------------------------
 
@@ -169,55 +162,32 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   const [place, setPlace] = useState<{ address: string; tls: string }>();
   const [host, setHost] = useState("");
   const [port, setPort] = useState("22");
-  // The WHM login lives only in this state until it is sent; it is cleared
-  // once the connection is made, and never stored.
-  const [login, setLogin] = useState<WHMLogin>(emptyLogin);
-  const [secret, setSecret] = useState<Secret>("token");
-  const [showSecret, setShowSecret] = useState(false);
+  const whm = useWHMForm();
   const [touched, setTouched] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [stage, way]);
   // After Stop the notice takes focus (it says what was removed) and the
   // empty form shows no errors until it is used again.
   const endedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (ended) { setTouched(false); endedRef.current?.focus(); } }, [ended]);
+  const { setTouched: setWHMTouched } = whm;
+  useEffect(() => { if (ended) { setTouched(false); setWHMTouched(false); endedRef.current?.focus(); } }, [ended, setWHMTouched]);
   // The summary replaces the table and its Move button, so focus moves to
   // the summary's heading.
   const reviewRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (review) reviewRef.current?.focus(); }, [review]);
-  // The certificate check replaces the Connect button that had focus, so
-  // focus moves to its title: read first, then Tab reaches Trust.
-  const certificateRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (certificate) certificateRef.current?.focus(); }, [certificate]);
 
   const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
-  const addressProblem = checkWHMAddress(login.address), secretProblem = checkWHMSecret(secret, secret === "token" ? login.token : login.password), sshPortProblem = checkOptionalSSHPort(login.ssh_port);
-  const setField = (name: keyof WHMLogin, value: string) => setLogin((l) => ({ ...l, [name]: value }));
-  const submitWHM = (event: FormEvent) => {
-    event.preventDefault();
-    setTouched(true);
-    if (addressProblem || secretProblem || sshPortProblem) { focusFirst(Boolean(addressProblem) && "move-whm-address", Boolean(secretProblem) && secretId, Boolean(sshPortProblem) && "move-whm-ssh-port"); return; }
-    connectWithWHM(login.tls_fingerprint);
-  };
   const submitSSH = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
     if (hostProblem || portProblem) { focusFirst(Boolean(hostProblem) && "move-host", Boolean(portProblem) && "move-port"); return; }
     move.connectSSH(host, Number(port));
   };
-  const confirm = (event: FormEvent) => { event.preventDefault(); move.confirm(); };
-  const switchWay = (next: "whm" | "ssh") => { setTouched(false); setLogin(emptyLogin); move.switchWay(next); };
-  const connectWithWHM = (pinned: string) => move.connectWHM({ ...login, tls_fingerprint: pinned }, secret, () => { setPlace({ address: login.address, tls: pinned }); setLogin(emptyLogin); setShowSecret(false); setSelected([]); setQuery(""); setPicking(false); });
-  // The confirmed certificate stays pinned for this address: Try again and
-  // Connect reuse it, and changing the address forgets it.
-  const trust = (fingerprint: string) => {
-    setLogin((l) => ({ ...l, tls_fingerprint: fingerprint }));
-    connectWithWHM(fingerprint);
-  };
+  const switchWay = (next: "whm" | "ssh") => { setTouched(false); whm.setTouched(false); whm.empty(); move.switchWay(next); };
+  const connectWithWHM = (login: WHMLogin) => move.connectWHM(login, whm.secret, () => { setPlace({ address: login.address, tls: login.tls_fingerprint }); whm.empty(); whm.setShown(false); setSelected([]); setQuery(""); setPicking(false); });
 
   const steps = moveSteps[source?.via === "whm" ? "whm" : way];
   const current = stage === "connect" ? 0 : stage === "confirm" ? 1 : 2;
-  const secretId = secret === "token" ? "move-whm-token" : "move-whm-password";
   const stop = <StopConfirm label="Stop and remove the key" title="Stop this move?" busy={Boolean(busy)} onStop={move.cancel} testId="move-stop"
     what={`The panel deletes the key it made for this move, here and on ${source?.host ?? "the old server"}. Nothing is copied. To move a website from that server later, start again.`} />;
   const preferred = source ? preferredHostKey(source.host_keys) : undefined;
@@ -225,7 +195,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   // what the form holds now, so after a failure it is the one "Try again"
   // the problem's next step names, not a second button beside Connect.
   const connectLabel = busy ? "Connecting…" : problem ? "Try again" : "Connect";
-  const emailStays = <p className="text-foreground">Email and DNS stay on the old server for now. The old website keeps running until you change DNS. If this server hosts email, the website's Email page brings its mailboxes, their old mail and then its new mail, once the move is done and email is on for the website. That takes root SSH access to the old server.</p>;
+  const emailStays = <p className="text-foreground">Email and DNS stay on the old server for now. The old website keeps running until you change DNS. If this server hosts email, the website's Email page brings its mailboxes, their old mail and then its new mail, once the move is done and email is on for the website. That takes the old server's WHM login for root, or root SSH access to it.</p>;
   const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={emailStays} {...props} />;
 
@@ -250,70 +220,10 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle ref={endedRef} tabIndex={-1} className="outline-none">{ended}</AlertTitle></Alert>}
 
     {stage === "connect" && way === "whm" && stage_({ title: "Connect to the old server's WHM", testId: "move-connect-whm", children: <>
-      <form noValidate onSubmit={submitWHM} className="flex flex-col gap-6" autoComplete="off">
-        {certificate && <Alert variant="warning" data-testid="move-certificate">
-          <ShieldAlert aria-hidden="true" />
-          <AlertTitle ref={certificateRef} tabIndex={-1} className="outline-none">Check WHM's certificate</AlertTitle>
-          <AlertDescription className="flex flex-col gap-3">
-            <div>This server does not trust it yet, so your login was not sent. cPanel's own certificate looks like this; so would another machine.</div>
-            <div className="flex flex-col gap-1">
-              <span className="font-medium">SHA-256 fingerprint</span>
-              <code className="rounded-lg border border-border bg-card p-2 font-mono text-xs break-all text-foreground" data-testid="move-certificate-fingerprint">{certificate.fingerprint}</code>
-              <span className="text-xs break-all">{certificate.subject}</span>
-            </div>
-            <div><span className="font-medium">Next step:</span> In WHM, open Service Configuration › Manage Service SSL Certificates. Trust it only if the fingerprint is the same.</div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" disabled={Boolean(busy)} onClick={() => trust(certificate.fingerprint)} data-testid="move-certificate-trust"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Trust this certificate</Button>
-              <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={move.dismissCertificate}>Cancel</Button>
-            </div>
-          </AlertDescription>
-        </Alert>}
-        <FieldGroup>
-          <Field data-invalid={touched && Boolean(addressProblem)}>
-            <FieldLabel htmlFor="move-whm-address">WHM address</FieldLabel>
-            <FieldDescription id="move-whm-address-help">Such as server1.example.com:2087</FieldDescription>
-            <Input id="move-whm-address" name="whm-address" value={login.address} onChange={(e) => setLogin((l) => ({ ...l, address: e.target.value, tls_fingerprint: "" }))} inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" required
-              aria-invalid={touched && Boolean(addressProblem)} aria-describedby={touched && addressProblem ? "move-whm-address-help move-whm-address-error" : "move-whm-address-help"} data-testid="move-whm-address" />
-            {touched && addressProblem && <FieldError id="move-whm-address-error">{addressProblem}</FieldError>}
-          </Field>
-          <FieldSet>
-            <FieldLegend variant="label">Sign in to WHM as root with</FieldLegend>
-            <RadioGroup value={secret} onValueChange={(value) => { setSecret(value === "password" ? "password" : "token"); setShowSecret(false); }} className="flex flex-col gap-2 sm:flex-row sm:gap-6">
-              <Field orientation="horizontal"><RadioGroupItem value="token" id="move-whm-kind-token" data-testid="move-whm-kind-token" /><FieldLabel htmlFor="move-whm-kind-token" className="font-normal">An API token (recommended)</FieldLabel></Field>
-              <Field orientation="horizontal"><RadioGroupItem value="password" id="move-whm-kind-password" data-testid="move-whm-kind-password" /><FieldLabel htmlFor="move-whm-kind-password" className="font-normal">Root's password</FieldLabel></Field>
-            </RadioGroup>
-          </FieldSet>
-          <Field data-invalid={touched && Boolean(secretProblem)}>
-            <FieldLabel htmlFor={secretId}>{secret === "token" ? "WHM API token" : "Root's password"}</FieldLabel>
-            <FieldDescription id="move-whm-secret-help">{secret === "token" ? "In WHM: Development, Manage API Tokens, Generate Token. " : ""}Sifruno uses it in memory for this move only. It is never stored, logged or shown again.</FieldDescription>
-            <div className="flex gap-2">
-              {/* autocomplete off: this is another server's login, not one for this panel to save. */}
-              <Input id={secretId} name={secretId} className={`min-w-0 flex-1`} type={showSecret ? "text" : "password"} value={secret === "token" ? login.token : login.password}
-                onChange={(e) => setField(secret, e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" required
-                aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-whm-secret-help move-whm-secret-error" : "move-whm-secret-help"} data-testid="move-whm-secret" />
-              <Button type="button" variant="outline" className="shrink-0" aria-pressed={showSecret} aria-controls={secretId} onClick={() => setShowSecret((v) => !v)}>
-                {showSecret ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
-              </Button>
-            </div>
-            {touched && secretProblem && <FieldError id="move-whm-secret-error">{secretProblem}</FieldError>}
-          </Field>
-          <details className="text-sm" open={Boolean(sshPortProblem && touched)}>
-            <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">SSH port, if it is not 22</summary>
-            <Field data-invalid={touched && Boolean(sshPortProblem)} className="mt-3 max-w-40">
-              <FieldLabel htmlFor="move-whm-ssh-port">SSH port</FieldLabel>
-              <Input id="move-whm-ssh-port" value={login.ssh_port} onChange={(e) => setField("ssh_port", e.target.value.trim())} inputMode="numeric" autoComplete="off"
-                aria-invalid={touched && Boolean(sshPortProblem)} aria-describedby={touched && sshPortProblem ? "move-whm-ssh-port-error" : undefined} />
-              {touched && sshPortProblem && <FieldError id="move-whm-ssh-port-error">{sshPortProblem}</FieldError>}
-            </Field>
-          </details>
-        </FieldGroup>
-        {problem && <ProblemBox problem={problem} />}
-        <div className="flex flex-wrap gap-2">
-          {!certificate && <Button type="submit" disabled={Boolean(busy)} data-testid="move-whm-connect">{connectLabel}</Button>}
-          <Button type="button" variant="outline" onClick={() => switchWay("ssh")} data-testid="move-use-ssh">No WHM login? Use SSH</Button>
-          <Button type="button" variant="ghost" onClick={onBack} data-testid="move-back">Back</Button>
-        </div>
-      </form>
+      <WHMLoginForm form={whm} certificate={certificate} busy={Boolean(busy)} label={connectLabel} problem={problem && <ProblemBox problem={problem} />} onConnect={connectWithWHM} onDismiss={move.dismissCertificate}>
+        <Button type="button" variant="outline" onClick={() => switchWay("ssh")} data-testid="move-use-ssh">No WHM login? Use SSH</Button>
+        <Button type="button" variant="ghost" onClick={onBack} data-testid="move-back">Back</Button>
+      </WHMLoginForm>
     </> })}
 
     {stage === "connect" && way === "ssh" && stage_({ title: "Connect to the old server over SSH", lead: "Next you run one line there as root.", testId: "move-connect-ssh", children: <>
@@ -329,21 +239,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
     </> })}
 
     {stage === "confirm" && source && source.via === "whm" && preferred && stage_({ title: <>Confirm the SSH key of <bdi translate="no">{source.host}</bdi></>, lead: `Read just now from SSH port ${source.port}. Every copy step checks it.`, testId: "move-confirm", children: <>
-      <form onSubmit={confirm} className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{preferred.type} fingerprint</span>
-          <code className="rounded-lg border border-border bg-muted p-3 font-mono text-xs break-all text-foreground" data-testid="move-fp">{preferred.fingerprint}</code>
-        </div>
-        <details className="text-sm">
-          <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Check it on the old server yourself</summary>
-          <p className="mt-2">As root there, run <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> (or the file of the type above). It prints the same fingerprint. If it does not, stop: something else answered at this address. The panel's key for this move expires {dateLabel(source.expires_at)}.</p>
-        </details>
-        {problem && <ProblemBox problem={problem} onRetry={retry} />}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!fingerprint || Boolean(busy)} data-testid="move-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />{busy ? "Checking…" : "Confirm and continue"}</Button>
-          {stop}
-        </div>
-      </form>
+      <ConfirmHostKey hostKey={preferred} expires={source.expires_at} busy={Boolean(busy)} disabled={!fingerprint} problem={problem && <ProblemBox problem={problem} onRetry={retry} />} stop={stop} onConfirm={() => move.confirm()} />
     </> })}
 
     {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "Run this line as root there, then confirm its SSH key.", testId: "move-confirm", children:

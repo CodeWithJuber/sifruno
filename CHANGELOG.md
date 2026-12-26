@@ -319,6 +319,26 @@
   `GET /api/v1/websites/sites/{id}/email/move/arrival` and
   `POST .../move/finish`, for admins only. (Needs human review: root broker,
   credentials, permissions.)
+- Looking at the old server's mailboxes also shows the domain's forwarders and
+  its default address there (#158), and "Make them here" makes the ticked
+  ones. What cannot come along is listed with why and what to do: a forwarder
+  that leads to a program, one with more than ten addresses, an address that
+  is a mailbox there too, automatic replies and mailing lists. Of a program
+  only that there is one is told, never its command. Nothing that is already
+  here is replaced. Before the domain's mail is switched, and before the move
+  is finished, the page names the forwarders that are not here and what else
+  changes for mail to the domain. (Needs human review: root broker.)
+- The old server's WHM login brings a moved website's mailboxes, old mail and
+  forwarders too (#158), not only root SSH. The panel asks WHM and has WHM
+  allow the move's own key, so nobody runs a command on the old server; its
+  SSH port still has to be reachable. The login is in the panel's memory
+  alone. After a restart, copying, Copy new mail and Finish go on, and the
+  page asks to sign in to WHM again before it lists or brings more. That
+  gives the open connection its login back: no second key is made, and a copy
+  that is on goes on. The login is kept only when WHM lists the connection's
+  own key for root. The new route is
+  `POST /api/v1/websites/migrations/sources/{id}/login`, for admins only.
+  (Needs human review: root broker, credentials.)
 
 ### Changed
 

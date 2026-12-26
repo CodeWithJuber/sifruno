@@ -546,6 +546,23 @@ test("the WHM login is sent once, only the chosen secret, and a certificate to c
   assert.equal(migrations.checkWHMSecret("password", "a: b"), undefined);
   assert.equal(migrations.checkOptionalSSHPort(""), undefined);
   assert.ok(migrations.checkOptionalSSHPort("70000"));
+  // Signing in again: for the open connection, whose server the page does not
+  // name. WHM's certificate is a question there too.
+  const sent = [], reply = async (answer, login, kind) => {
+    let got;
+    await withFetch(async (url, options) => { if (url === "/api/v1/session") return json(session); sent.push([url, JSON.parse(options.body)]); return json(answer); }, async () => { got = await migrations.signInWHM(sourceId, login, kind).catch((e) => e); });
+    return got;
+  };
+  assert.deepEqual(migrations.certificateToConfirm(await reply({ confirm_certificate: true, certificate }, login, "token")), certificate);
+  assert.equal((await reply({ confirm_certificate: false, source, certificate }, { ...login, ssh_port: "2222", whm_port: "2443", tls_fingerprint: fingerprint }, "password")).id, sourceId);
+  assert.deepEqual(sent, [
+    [`/api/v1/websites/migrations/sources/${sourceId}/login`, { token: "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345" }],
+    [`/api/v1/websites/migrations/sources/${sourceId}/login`, { password: "typed then switched", tls_fingerprint: fingerprint, port: 2443 }],
+  ]);
+  for (const odd of [{ confirm_certificate: true, source, certificate }, { source }, { certificate }, { source: { ...source, via: "" }, certificate },
+    { source: { ...source, id: "b".repeat(32), key_line: `restrict ssh-ed25519 AAAA sifruno-migration-${"b".repeat(32)}` }, certificate }]) assert.equal((await reply(odd, login, "token")).status, 0);
+  for (const good of ["2087", "443"]) assert.equal(migrations.checkWHMPort(good), undefined, good);
+  for (const bad of ["", "0", "70000", "20 87", "whm"]) assert.match(migrations.checkWHMPort(bad), /^Enter WHM's port/, bad);
 });
 
 test("another Linux server is opened, keyed with one secret, listed and moved by its site", async () => {

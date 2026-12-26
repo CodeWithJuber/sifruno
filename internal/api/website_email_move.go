@@ -13,19 +13,26 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
+	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
 )
 
 // The card "Bring mailboxes from the old server" on a website's Email page,
 // for a website that was moved here from cPanel (internal/hostaccounts/
 // mailmove.go). An admin connects to the old server as for a move
-// (migrations.go: the same routes, over SSH), looks which mailboxes it has,
-// and makes the ones they tick here, with their old passwords. Their mail is
+// (migrations.go: the same routes, over SSH or with its WHM login), looks which
+// mailboxes it has, and makes the ones they tick here, with their old
+// passwords. Their mail is
 // copied afterwards (website_email_move_copy.go), the domain's new mail is
 // looked for (website_email_move_arrival.go), and the move ends
 // (website_email_move_finish.go). All these routes are the admin's own
 // (customer_routes.go): they are about the old server, which is reached as
 // root.
+//
+// With the WHM login the panel asks WHM what the broker asks cPanel's tools over
+// SSH, and hands it on (oldMailAnswers). The login is in the panel's memory
+// alone. Without it, after a restart, nobody can look or bring until the admin
+// signs in to WHM again; a copy needs none and goes on.
 //
 // A password's hash never reaches the panel; the broker says only whether the
 // old password can come along. A new password comes in the body, goes to the
@@ -54,7 +61,7 @@ type WebsiteEmailMove struct {
 
 type WebsiteEmailLookBody struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
-	Migration        string `json:"migration" doc:"The open connection to the old server, over SSH and with its fingerprint confirmed."`
+	Migration        string `json:"migration" doc:"The open connection to the old cPanel server, over SSH as root or with its WHM login, its SSH fingerprint confirmed."`
 }
 
 type WebsiteEmailBringBody struct {
@@ -65,9 +72,10 @@ type WebsiteEmailBringBody struct {
 
 const (
 	// The codes of the refusals the card acts on.
-	emailMoveEnded   = "ended"   // connect again
-	emailMoveChanged = "changed" // look again
-	emailMoveStopped = "stopped" // read what is here, then bring the rest
+	emailMoveEnded     = "ended"      // connect again
+	emailMoveSignedOut = "signed_out" // sign in to WHM again; a copy goes on
+	emailMoveChanged   = "changed"    // look again
+	emailMoveStopped   = "stopped"    // read what is here, then bring the rest
 
 	emailMoveReload = "Reload the page, then try again."
 	emailMoveAgain  = "Press Look again to see the mailboxes as they are now."
@@ -111,10 +119,23 @@ func emailMoveError(err error, domain string, bring bool) error {
 	}
 	var failed *hostaccounts.MigrationError
 	if errors.As(err, &failed) {
-		e := wizard.ExplainMigration(failed, migrationAgain)
-		// The other explanation offers the WHM login, which this card has not.
-		if failed.Step == "cpanel_tool" || failed.Step == "cpanel_output" {
-			e.Next = "Check the old server's security and cPanel (cPanel support can help), then " + migrationAgain + "."
+		e, code := wizard.ExplainMigration(failed, migrationAgain), ""
+		// Here a connection is left with Disconnect, and then there are both
+		// ways to connect.
+		const check = "Check the old server's security and cPanel (cPanel support can help), then " + migrationAgain + ". "
+		switch failed.Step {
+		case "cpanel_tool", "cpanel_output":
+			e.Next = check + "Or press Disconnect and connect with the WHM login."
+		case "whm_output":
+			e.Next = check + "Or press Disconnect and connect over SSH as root."
+		case "whm_session":
+			code, e.Why, e.Next = emailMoveSignedOut, "This panel no longer has the WHM login for the old server: it keeps it in memory only, and the panel restarted.", "Sign in to WHM again. What was brought and copied stays, and a copy that is on goes on."
+		case "whm_login", "whm_tls":
+			// It was good when the connection was made.
+			code, e = emailMoveSignedOut, wizard.ExplainMigration(failed, "sign in to WHM again")
+		}
+		if code != "" {
+			return emailMoveProblem(http.StatusConflict, code, e.Why, e.Next, errors.New(e.Technical))
 		}
 		return newMigrationProblem(http.StatusUnprocessableEntity, e.Why, e.Next, e.Technical)
 	}
@@ -153,11 +174,41 @@ func emailMoveError(err error, domain string, bring bool) error {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return emailMoveProblem(http.StatusConflict, "", "The website changed after the page loaded it, or the server was busy with another change.", emailMoveReload, err)
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The server refused the request as it was sent. Mailboxes come over an SSH connection to a cPanel server only.", "Reload the page and connect again.", err)
+		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The server refused the request as it was sent. Mailboxes come over a confirmed connection to a cPanel server only.", "Reload the page and connect again.", err)
 	case bring:
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The server did not confirm the change, so the panel cannot tell which mailboxes were made.", "Look at the list of mailboxes, then bring the ones that are missing.", err)
 	}
 	return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service did not answer. Nothing was changed.", emailMoveAnswer, err)
+}
+
+// oldMailAnswers are what WHM says of the mailboxes of domain, for a connection
+// made with the old server's WHM login: for such a one the broker asks cPanel
+// nothing (D-0005). There are none for another connection, nor for one that the
+// broker refuses with its own words, since it has ended or was not confirmed.
+func oldMailAnswers(ctx context.Context, o Options, migration, domain string, look bool) (*hostaccounts.CPanelAnswers, error) {
+	if o.Migrations == nil {
+		return nil, nil
+	}
+	if m, err := o.Migrations.GetMigration(ctx, migration); err != nil || m.Via != hostaccounts.ViaWHM || m.Pinned == "" {
+		return nil, nil
+	}
+	return o.MigrationLogins.MailAnswers(ctx, migration, domain, look)
+}
+
+// fromWHM is the broker's refusal of answers that came from WHM and not from
+// cPanel's tools. WHM's own reason goes with it, which the broker does not read.
+func fromWHM(answers *hostaccounts.CPanelAnswers, err error) error {
+	var failed *hostaccounts.MigrationError
+	if answers == nil || !errors.As(err, &failed) {
+		return err
+	}
+	switch failed.Step {
+	case "cpanel_output":
+		return &hostaccounts.MigrationError{Step: "whm_output", Detail: failed.Detail}
+	case "mail_domain":
+		return &hostaccounts.MigrationError{Step: failed.Step, Detail: failed.Detail, Output: whmsource.DomainReason(answers.Site)}
+	}
+	return err
 }
 
 // registerWebsiteEmailMove takes emailSite, which finds a website at its
@@ -228,16 +279,20 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 		})
 
 	type lookOutput struct{ Body hostaccounts.MailMoveLook }
-	huma.Register(a, operation("look-website-email-move", http.MethodPost, "/look", "List the old server's mailboxes",
-		"Reads, over an open connection to the old cPanel server, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. 409 with code ended when the connection is over."),
+	huma.Register(a, operation("look-website-email-move", http.MethodPost, "/look", "List the old server's mailboxes and forwarders",
+		"Reads, over an open connection to the old cPanel server, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing, except that the mail of mailboxes which came from this server is copied from the account that has the domain there now. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. forwarding says of each forwarder of the domain and of its default address whether the same can be made here (status free), what stands in the way (status, why) and which parts the old server did not show (unread); it is missing when the account service is older than it. Make them with the routes for forwarders and the catch-all. 409 with code ended when the connection is over, and with code signed_out when it was made with the WHM login and the panel no longer has that, or WHM no longer takes it: what is here stays, and copies go on."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailLookBody]) (*lookOutput, error) {
 			account, service, err := find(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
 				return nil, err
 			}
-			look, err := service.LookMailMove(ctx, account.ID, hostaccounts.MailMoveLookInput{Migration: in.Body.Migration, ExpectedRevision: account.Revision}, siteActor(ctx))
+			answers, err := oldMailAnswers(ctx, o, in.Body.Migration, account.Domain, true)
 			if err != nil {
 				return nil, emailMoveError(err, account.Domain, false)
+			}
+			look, err := service.LookMailMove(ctx, account.ID, hostaccounts.MailMoveLookInput{Migration: in.Body.Migration, ExpectedRevision: account.Revision, CPanel: answers}, siteActor(ctx))
+			if err != nil {
+				return nil, emailMoveError(fromWHM(answers, err), account.Domain, false)
 			}
 			return &lookOutput{look}, nil
 		})
@@ -249,9 +304,14 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 			if err != nil {
 				return nil, err
 			}
-			m, err := service.BringMailboxes(ctx, account.ID, hostaccounts.MailMoveInput{Migration: in.Body.Migration, ExpectedRevision: account.Revision, Mailboxes: in.Body.Mailboxes}, siteActor(ctx))
+			// Asked again, and not taken from the look: the page had that since.
+			answers, err := oldMailAnswers(ctx, o, in.Body.Migration, account.Domain, false)
 			if err != nil {
-				return nil, emailMoveError(err, account.Domain, true)
+				return nil, emailMoveError(err, account.Domain, false)
+			}
+			m, err := service.BringMailboxes(ctx, account.ID, hostaccounts.MailMoveInput{Migration: in.Body.Migration, ExpectedRevision: account.Revision, Mailboxes: in.Body.Mailboxes, CPanel: answers}, siteActor(ctx))
+			if err != nil {
+				return nil, emailMoveError(fromWHM(answers, err), account.Domain, true)
 			}
 			return &output{shown(account, m)}, nil
 		})

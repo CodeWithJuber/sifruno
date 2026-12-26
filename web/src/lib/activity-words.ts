@@ -99,7 +99,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-website-forwarder": "Deleted an email forwarder",
   "set-website-catch-all": "Changed which mailbox gets mail for addresses that do not exist",
   "write-website-email-dns": "Wrote a website's email records into its DNS zone",
-  "look-website-email-move": "Listed a website's mailboxes on its old server",
+  "look-website-email-move": "Listed a website's mailboxes and forwarders on its old server",
   "bring-website-mailboxes": "Made mailboxes from a website's old server here",
   "copy-website-mail": "Started copying a website's old mail from its old server",
   "stop-website-mail-copy": "Stopped copying a website's old mail",
@@ -119,6 +119,7 @@ export const sentences: Readonly<Record<string, string>> = {
   // Moving a website here
   "open-migration-source": "Connected to another server to move a website",
   "connect-migration-whm": "Connected to a cPanel server to move a website",
+  "sign-in-migration-whm": "Signed in again to a cPanel server a move is connected to",
   "confirm-migration-host-key": "Confirmed another server's identity",
   "install-migration-key": "Installed a key on another server",
   "cancel-migration-source": "Cancelled a connection to another server",

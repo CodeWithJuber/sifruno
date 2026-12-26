@@ -502,11 +502,10 @@ func (s *store) copyOf(live *liveCopy, in MailCopyInput) (*copying, mailMoveReco
 	if err != nil {
 		return nil, none, err
 	}
-	// Only a migration over SSH can fetch the files (D-0005).
-	if old.Via != "" {
+	if !old.cPanelServer() {
 		return nil, none, ErrInvalid
 	}
-	return &copying{store: s, live: live, domain: r.Account.Domain, box: move.Mailboxes[i], migration: old}, move, nil
+	return &copying{store: s, live: live, domain: r.Account.Domain, box: move.Mailboxes[i], migration: old, user: move.SourceUser, home: move.SourceHome}, move, nil
 }
 
 // copyEnded gives the place free, and wakes the follower when it left
@@ -526,6 +525,8 @@ type copying struct {
 	box       mailMoveEntry
 	actor     string
 	migration migrationRecord
+	user      string // the old account and its home as the mailbox came along
+	home      string
 	old       oldMailbox
 	folder    *mailCopyFolder
 	pause     time.Time // when this request's time is over
@@ -802,18 +803,28 @@ func (c *copying) still() error {
 	return nil
 }
 
-// source finds the mailbox on the old server and the form it is kept in.
+// source finds the mailbox on the old server and the form it is kept in. Over
+// SSH cPanel is asked again whose the domain is. With the WHM login nobody is
+// asked: what WHM said when the mailbox was brought, or at the last look since,
+// has to do, and leads to this domain's mail or to none.
 func (c *copying) source() error {
 	ctx, cancel := c.until()
 	defer cancel()
 	ctx, stop := context.WithTimeout(ctx, mailMoveSourceTimeout)
 	defer stop()
-	user, home, err := c.store.oldOwner(ctx, c.migration, c.domain)
-	if errors.Is(err, cpsource.ErrNoDomain) {
+	user, home := c.user, c.home
+	if c.migration.Via != ViaWHM {
+		var err error
+		user, home, err = c.store.oldOwner(ctx, c.migration, c.domain, nil)
+		if errors.Is(err, cpsource.ErrNoDomain) {
+			return copyStop(CopyOldMailbox)
+		}
+		if err != nil {
+			return oldTrouble(err)
+		}
+	} else if home == "" {
+		// Brought before the home was kept: the next look finds it.
 		return copyStop(CopyOldMailbox)
-	}
-	if err != nil {
-		return oldTrouble(err)
 	}
 	command, err := cpsource.MailFormsCommand(user, home, c.domain)
 	if err != nil {

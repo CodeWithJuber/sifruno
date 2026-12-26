@@ -68,6 +68,35 @@ func ParseOwner(out []byte) (user, home string, err error) {
 	return u.User, u.HomeDir, nil
 }
 
+// ParseOwnerOf is ParseOwner for an answer that somebody else asked for: it
+// has to be about domain. The virtual host in it names the domain, as its
+// servername or among its serveralias ("The domain's aliases. A
+// space-separated list of domain aliases.",
+// https://api.docs.cpanel.net/openapi/whm/operation/domainuserdata/, read
+// 2026-12-26). ASSUMED: also for an account's other domains, of which the page
+// says nothing.
+func ParseOwnerOf(out []byte, domain string) (user, home string, err error) {
+	if user, home, err = ParseOwner(out); err != nil {
+		return "", "", err
+	}
+	var raw struct {
+		Data struct {
+			Userdata struct {
+				ServerName  string `json:"servername"`
+				ServerAlias string `json:"serveralias"`
+			} `json:"userdata"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(out, &raw) != nil {
+		return "", "", ErrOutput
+	}
+	u := raw.Data.Userdata
+	if u.ServerName != domain && !slices.Contains(strings.Fields(u.ServerAlias), domain) {
+		return "", "", ErrOutput
+	}
+	return user, home, nil
+}
+
 // accountHome is a plain path that ends in the account's name.
 func accountHome(home, user string) bool {
 	return homePattern.MatchString(home) && path.Base(home) == user && path.Clean(home) == home

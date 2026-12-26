@@ -2178,23 +2178,22 @@ next run of `install.sh` adds the right and keeps the key.
 
 ### Mailboxes from the old server
 
-A website that came from a cPanel server over SSH (Migration, below) can have
-its old mailboxes here with the passwords people already have
+A website that came from a cPanel server (Migration, below) can have its old mailboxes here with the passwords people already have
 (`mailmove.go`, `store_mailmove.go`), then their old mail (Old mail, below),
 and in the end the keys that this takes go (Finishing, below). The panel offers it to administrators only.
 
 | `/v1/accounts/{id}/mail-move` | Input | Answer |
 | --- | --- | --- |
 | `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends, until it is finished |
-| `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
-| `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
+| `POST /look` | `migration`, `expected_revision`, `cpanel` (WHM login only) | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have; `forwarding`, where the mail of the domain's other addresses goes there |
+| `POST /mailboxes` | `migration`, `expected_revision`, `cpanel` and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
 | `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, and `up_to` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
 | `POST /finish` | `expected_revision`, `names` (1 to 100) | ends the move of these mailboxes: their copy keys go; as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
 
 `/look` and `/mailboxes` need an active account whose email is on, and an open migration
-over SSH whose host key was confirmed. They run three or four fixed commands
+to a cPanel server whose host key was confirmed. They run three or four fixed commands
 on the old server and change nothing there: `whmapi1 domainuserdata` for the
 domain, which names the account that has it (the website's domain may be an
 added one there), `uapi Email list_pops_with_disk`, and as that account
@@ -2203,6 +2202,17 @@ folders that show whether the mail is kept as Maildir or mdbox. An address
 that is taken here, or that this server gives to no mailbox, is listed with
 that `status`. Each has seven minutes, two of them for the old server, and goes
 on when the caller gives up.
+
+For a migration with the old server's WHM login the broker runs none of
+cPanel's tools over SSH, only the commands on the account's files. What the
+tools would print the panel asks of WHM and sends along as `cpanel`
+(`CPanelAnswers`): `domainuserdata` and `list_pops_with_disk` for both requests,
+and for a look what the forwarders are read from (below). The same parsers read
+it, each answer up to 8 MiB as a command's output, and `domainuserdata` has to
+name the website's domain. A missing one of the first two is `whm_output`, of
+the others `unread`. Such a migration without `cpanel` is refused, and so is
+`cpanel` with any other. The two requests may be that large only while such a
+migration is open, 16 and 32 KiB otherwise.
 
 What is particular about it:
 
@@ -2261,6 +2271,51 @@ What is particular about it:
 Deleting a mailbox, turning email off and deleting the account remove what is
 kept.
 
+#### Its forwarders and default address
+
+A look reads them too (`mailforwards.go`, `cpsource/forwards.go`) and says of
+each what could be made of it here. It makes none: the panel makes them as any
+other, with `forwarder-set` and `catch-all`, and so there is no operation of
+the broker for it. `forwarding` is missing in the answer of an older broker.
+
+| In `forwarding` | What it is |
+| --- | --- |
+| `forwarders` | one row for each address: `name`, `status`, `to` (the addresses its mail reaches in the end, at most 10) and `why` |
+| `default` | the default address, `none` when mail to addresses that do not exist is refused there: `status`, `name` (the mailbox of the domain that gets it), or `to` and `why` |
+| `domain_to` | the domain that this mail goes to instead of the default address |
+| `autoresponders`, `lists` | addresses that answer by themselves, and mailing lists. This server has neither |
+| `unread` | the parts the old server did not show (`forwarders`, `default`, `domain`, `autoresponders`, `lists`): nobody knows whether there are any |
+
+`status` is `free` (the same can be made now), `here`, `other` (here it leads
+elsewhere), `mailbox` (the address is a mailbox there too, which comes along
+without its forwarding), `taken` (it is a mailbox here), `needs_mailbox` (it
+leads to an address of the domain that is no mailbox here) or `stays`. `why`
+says what cannot come along: a `program`, `file`, system `user`, `fail`,
+`blackhole`, `defer`, `include` or `unknown`; a `name` this server does not
+take; a `circle`; `many` (more than 10 addresses); for the default address
+also `address` (no mailbox of the domain) and `domain` (out of use because of
+`domain_to`).
+
+- They are five more fixed commands that change nothing: `uapi Email
+  list_forwarders`, `list_default_address`, `list_domain_forwarders`,
+  `list_auto_responders` and `list_lists`, as the account. Together they have 30
+  seconds, on top of the time for the mailboxes. A part that is refused, too
+  large (8 MiB) or not in the documented form is `unread`, and the mailboxes
+  are listed all the same. So are forwarders with more than 5,000 destinations
+  in all or 100 in one, and a default address that is blank or missing: the
+  documentation does not say that such mail is refused then.
+- The old server lists a forwarder with several addresses as several rows, one
+  for each. A forwarder that leads to another forwarder of the domain gets that
+  one's addresses, since none may lead to a forwarder here. Each name is
+  followed once, so a long chain costs no more than its destinations.
+- The documentation names what a forwarder can lead to and not how a list
+  writes it. It is read as Exim writes a redirection
+  (`cpsource/forwards.go` says which part is documented and which assumed), and
+  what does not fit is `unknown`.
+- Of a program, file or system user only the kind is told, and not the command
+  or path: a command can hold a secret. The addresses belong to other people:
+  they are in this answer, and in no error, log or journal.
+
 ### Old mail
 
 `POST /copy` copies the old mail of one such mailbox (`store_mailcopy.go`), in
@@ -2270,6 +2325,16 @@ that are not here yet is chosen, fetched and added, and so on. The copy is
 never the last: a message that somebody opens while rsync lists the folders
 moves, and can be missed. It is `paused` when its 20 minutes are over, or
 after five listings, and the next request goes on from there. One mailbox on this server is copied at a time.
+
+rsync needs the old account's name and home. Over SSH `whmapi1 domainuserdata`
+says them each time. With the WHM login nobody is asked: the move's record keeps
+both from when a mailbox was last brought (`source_user`, `source_home`), so
+that a copy goes on when the panel was restarted and has no login any more. The
+account can be renamed on the old server, or moved to another home, and a record
+from before that has no home: the copy then stops with `old_mailbox`. The next
+look that gets through writes the two into the record, when it found mailboxes
+of the domain on a server of the record's `source_host`. Nothing else in the
+record changes with a look.
 
 What a later copy brought is `added`: the messages that came since the copy was
 last `done`, over as many requests as that took. One that was only moved on the

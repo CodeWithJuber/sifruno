@@ -40,6 +40,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -449,10 +450,10 @@ func (c *Client) Answers(ctx context.Context, user string) (*hostaccounts.CPanel
 	if answers.PHP, err = onlyVhost(php, domain); err != nil {
 		return nil, err
 	}
-	if answers.Databases, err = c.uapi(ctx, user, "Mysql", "list_databases"); err != nil {
+	if answers.Databases, err = c.uapi(ctx, user, "Mysql", "list_databases", nil); err != nil {
 		return nil, err
 	}
-	if answers.DatabaseUsers, err = c.uapi(ctx, user, "Mysql", "list_users"); err != nil {
+	if answers.DatabaseUsers, err = c.uapi(ctx, user, "Mysql", "list_users", nil); err != nil {
 		return nil, err
 	}
 	return answers, nil
@@ -558,9 +559,17 @@ func onlyVhost(out []byte, domain string) ([]byte, error) {
 // shape uapi --output=json prints, {"result": {...}}, for the broker's
 // parser.
 // WHM API 1 uapi_cpanel: https://api.docs.cpanel.net/openapi/whm/operation/uapi_cpanel/
-// (the UAPI result is data.uapi, with its own status).
-func (c *Client) uapi(ctx context.Context, user, module, function string) ([]byte, error) {
-	out, err := c.call(ctx, "uapi_cpanel", url.Values{"cpanel.user": {user}, "cpanel.module": {module}, "cpanel.function": {function}})
+// (the UAPI result is data.uapi, with its own status). params are the
+// function's own: "You must include the UAPI function's required parameters.
+// You can also include its optional parameters.", which the page shows beside
+// the three of cpanel (display=bandwidthusage|diskusage; read 2026-12-26,
+// version 11.140).
+func (c *Client) uapi(ctx context.Context, user, module, function string, params url.Values) ([]byte, error) {
+	query := url.Values{"cpanel.user": {user}, "cpanel.module": {module}, "cpanel.function": {function}}
+	for name, values := range params {
+		query[name] = values
+	}
+	out, err := c.call(ctx, "uapi_cpanel", query)
 	if err != nil {
 		return nil, err
 	}
@@ -627,7 +636,6 @@ func (c *Client) AuthorizeKey(ctx context.Context, line, id string) error {
 // deletes its file, then reads WHM's list of root's keys to say whether it
 // is gone: true only when WHM lists no authorized key with its text.
 // WHM API 1 deletesshkey: https://api.docs.cpanel.net/openapi/whm/operation/deletesshkey/
-// WHM API 1 listsshkeys: https://api.docs.cpanel.net/openapi/whm/operation/listsshkeys/
 func (c *Client) RemoveKey(ctx context.Context, line, id string) (bool, error) {
 	text, ok := keyText(line, id)
 	if !ok {
@@ -636,29 +644,55 @@ func (c *Client) RemoveKey(ctx context.Context, line, id string) (bool, error) {
 	// Each step is tried; the list at the end decides.
 	_, deauthorize := c.call(ctx, "authorizesshkey", url.Values{"file": {keyName(id) + ".pub"}, "text": {text}, "authorize": {"0"}})
 	_, remove := c.call(ctx, "deletesshkey", url.Values{"file": {keyName(id) + ".pub"}, "leave_authorized": {"0"}})
-	out, err := c.call(ctx, "listsshkeys", url.Values{"public": {"1"}, "private": {"0"}, "private_texts": {"0"}, "public_texts": {"1"}})
+	keys, err := c.rootKeys(ctx)
 	if err != nil {
 		return false, errors.Join(err, deauthorize, remove)
 	}
-	var raw struct {
-		Data struct {
-			Keys []struct {
-				Authorized json.RawMessage `json:"authorized"`
-				File       string          `json:"file"`
-				Text       string          `json:"text"`
-			} `json:"keys"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(out, &raw) != nil {
-		return false, &hostaccounts.MigrationError{Step: "whm_output", Detail: "WHM's list of root's SSH keys is not the JSON cPanel documents."}
-	}
 	blob := strings.Fields(text)[1]
-	for _, k := range raw.Data.Keys {
+	for _, k := range keys {
 		if strings.Contains(k.Text, blob) && strings.Trim(string(k.Authorized), `"`) == "1" {
 			return false, errors.Join(&hostaccounts.MigrationError{Step: "whm_failed", Detail: "WHM still lists the move key as authorized for root."}, deauthorize, remove)
 		}
 	}
 	return true, nil
+}
+
+type rootKey struct {
+	Authorized json.RawMessage `json:"authorized"`
+	Text       string          `json:"text"`
+}
+
+// rootKeys is WHM's list of root's SSH keys.
+// WHM API 1 listsshkeys: https://api.docs.cpanel.net/openapi/whm/operation/listsshkeys/
+// ("Only the root account can use this function, and it only affects the root
+// keys", read 2026-12-26).
+func (c *Client) rootKeys(ctx context.Context) ([]rootKey, error) {
+	out, err := c.call(ctx, "listsshkeys", url.Values{"public": {"1"}, "private": {"0"}, "private_texts": {"0"}, "public_texts": {"1"}})
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Data struct {
+			Keys []rootKey `json:"keys"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(out, &raw) != nil {
+		return nil, &hostaccounts.MigrationError{Step: "whm_output", Detail: "WHM's list of root's SSH keys is not the JSON cPanel documents."}
+	}
+	return raw.Data.Keys, nil
+}
+
+// HoldsKey reports whether WHM lists the migration's key among root's: the key
+// of one connection is on the server it was made for and on no other. Whether
+// SSH still takes it, SSH itself says.
+func (c *Client) HoldsKey(ctx context.Context, line, id string) (bool, error) {
+	text, ok := keyText(line, id)
+	if !ok {
+		return false, hostaccounts.ErrInvalid
+	}
+	keys, err := c.rootKeys(ctx)
+	blob := strings.Fields(text)[1]
+	return slices.ContainsFunc(keys, func(k rootKey) bool { return strings.Contains(k.Text, blob) }), err
 }
 
 // String never shows the login.

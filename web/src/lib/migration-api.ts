@@ -32,7 +32,9 @@ export interface MigrationSource {
 // WHM's certificate as the server read it, for the admin to confirm when
 // this server does not trust it.
 export interface WHMCertificate { fingerprint: string; trusted: boolean; subject: string; issuer: string; not_after: string }
-export interface WHMLogin { address: string; token: string; password: string; ssh_port: string; tls_fingerprint: string }
+// whm_port is for signing in again, where the server is the connection's own;
+// 2087 when it is left out.
+export interface WHMLogin { address: string; token: string; password: string; ssh_port: string; tls_fingerprint: string; whm_port?: string }
 export interface SourceAccount {
   user: string;
   domain: string;
@@ -143,6 +145,9 @@ export function checkWHMSecret(kind: "token" | "password", value: string): strin
 }
 export function checkOptionalSSHPort(value: string): string | undefined {
   return value === "" ? undefined : checkSourcePort(value);
+}
+export function checkWHMPort(value: string): string | undefined {
+  return checkSourcePort(value) && "Enter WHM's port, a number from 1 to 65535 (usually 2087).";
 }
 
 export function checkSourcePort(value: string): string | undefined {
@@ -255,24 +260,44 @@ export function certificateToConfirm(error: unknown): WHMCertificate | undefined
   return error instanceof CertificateToConfirm ? error.certificate : undefined;
 }
 
+// The one login that was chosen; the other field's text stays here.
+const oneLogin = (login: WHMLogin, kind: "token" | "password"): Record<string, unknown> => ({
+  ...(kind === "token" ? { token: login.token.trim() } : { password: login.password }),
+  ...(login.tls_fingerprint ? { tls_fingerprint: login.tls_fingerprint } : {}),
+});
+
+// WHM's certificate in an answer, or the question about it.
+function certificateOf(value: unknown): WHMCertificate | undefined {
+  const certificate = object(value) ? parseCertificate(value.certificate) : undefined;
+  if (!object(value) || value.confirm_certificate !== true) return certificate;
+  if (!certificate || certificate.trusted || value.source !== undefined) return undefined;
+  throw new CertificateToConfirm(certificate);
+}
+
 export async function connectWHM(login: WHMLogin, kind: "token" | "password", options: { signal?: AbortSignal } = {}): Promise<WHMConnection> {
   const what = "Sifruno could not connect to the old server's WHM.";
   const csrf = await csrfToken(options.signal);
   const url = `${base}/whm`;
-  // Only the chosen login is sent; the other field's text stays here.
-  const body: Record<string, unknown> = { address: login.address.trim() };
-  if (kind === "token") body.token = login.token.trim(); else body.password = login.password;
+  const body: Record<string, unknown> = { address: login.address.trim(), ...oneLogin(login, kind) };
   if (login.ssh_port) body.ssh_port = Number(login.ssh_port);
-  if (login.tls_fingerprint) body.tls_fingerprint = login.tls_fingerprint;
   const value = await request("move", url, { method: "POST", body, csrf, timeoutMs: slowMs, signal: options.signal, what });
-  const certificate = object(value) ? parseCertificate(value.certificate) : undefined;
-  if (object(value) && value.confirm_certificate === true) {
-    if (!certificate || certificate.trusted || value.source !== undefined) throw unexpected(what, `POST ${url}`);
-    throw new CertificateToConfirm(certificate);
-  }
-  const source = parseSource(value), accounts = object(value) ? parseAccounts({ accounts: value.accounts }) : undefined;
+  const certificate = certificateOf(value), source = parseSource(value), accounts = object(value) ? parseAccounts({ accounts: value.accounts }) : undefined;
   if (!source || source.via !== "whm" || !accounts || !certificate) throw unexpected(what, `POST ${url}`);
   return { source, accounts, certificate };
+}
+
+// signInWHM gives an open connection its WHM login back, which the panel loses
+// when it restarts. The connection stays the one it is, and its server is the
+// one the panel knows, so the page names only WHM's port.
+export async function signInWHM(id: string, login: WHMLogin, kind: "token" | "password", options: { signal?: AbortSignal } = {}): Promise<MigrationSource> {
+  const what = "Sifruno could not sign in to WHM on the old server.";
+  const csrf = await csrfToken(options.signal);
+  const url = `${base}/sources/${id}/login`;
+  const body = { ...oneLogin(login, kind), ...(login.whm_port ? { port: Number(login.whm_port) } : {}) };
+  const value = await request("move", url, { method: "POST", body, csrf, timeoutMs: slowMs, signal: options.signal, what });
+  const certificate = certificateOf(value), source = parseSource(value);
+  if (!certificate || !source || source.id !== id || source.via !== "whm") throw unexpected(what, `POST ${url}`);
+  return source;
 }
 
 export async function getSource(id: string, options: { signal?: AbortSignal } = {}): Promise<MigrationSource> {

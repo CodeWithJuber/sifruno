@@ -21,8 +21,12 @@ func (c *client) LookMailMove(ctx context.Context, id string, in MailMoveLookInp
 	if !idPattern.MatchString(id) || !validMailMoveLook(in) || !validText(actor, 120) {
 		return MailMoveLook{}, ErrInvalid
 	}
+	limit := MaxRequestBytes
+	if in.CPanel != nil {
+		limit = maxMailLookAnswers
+	}
 	var out MailMoveLook
-	err := c.send(ctx, c.long, "POST", "/v1/accounts/"+id+"/mail-move/look", migrationBody[MailMoveLookInput]{in, actor}, &out, maxMailMoveAnswer)
+	err := c.exchange(ctx, c.long, "POST", "/v1/accounts/"+id+"/mail-move/look", migrationBody[MailMoveLookInput]{in, actor}, limit, &out, maxMailMoveAnswer)
 	if err != nil {
 		return MailMoveLook{}, err
 	}
@@ -38,8 +42,12 @@ func (c *client) BringMailboxes(ctx context.Context, id string, in MailMoveInput
 	if !idPattern.MatchString(id) || !validMailMove(in) || !validText(actor, 120) {
 		return MailMove{}, ErrInvalid
 	}
+	limit := MaxMailMoveRequest
+	if in.CPanel != nil {
+		limit = maxMailBringAnswers
+	}
 	var out MailMove
-	err := c.exchange(ctx, c.long, "POST", "/v1/accounts/"+id+"/mail-move/mailboxes", migrationBody[MailMoveInput]{in, actor}, MaxMailMoveRequest, &out, maxResponseBytes)
+	err := c.exchange(ctx, c.long, "POST", "/v1/accounts/"+id+"/mail-move/mailboxes", migrationBody[MailMoveInput]{in, actor}, limit, &out, maxResponseBytes)
 	return checkedMailMove(out, err)
 }
 

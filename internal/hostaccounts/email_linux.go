@@ -94,7 +94,7 @@ func (p *stalwartJMAP) credentials() (string, *tls.Config, error) {
 		return "", nil, ErrUnavailable
 	}
 	key := strings.TrimSuffix(string(raw), "\n")
-	if len(key) < 20 || len(key) > 256 || strings.ContainsFunc(key, func(c rune) bool { return c <= ' ' || c > '~' }) {
+	if !stalwartSecret(key) {
 		return "", nil, ErrUnavailable
 	}
 	ca, err1 := p.file("ca.pem")
@@ -109,6 +109,11 @@ func (p *stalwartJMAP) credentials() (string, *tls.Config, error) {
 		return "", nil, ErrUnavailable
 	}
 	return key, &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: stalwartServerName, Certificates: []tls.Certificate{pair}}, nil
+}
+
+// stalwartSecret is an API key or an app password as Stalwart writes one.
+func stalwartSecret(s string) bool {
+	return len(s) >= 20 && len(s) <= 256 && !strings.ContainsFunc(s, func(c rune) bool { return c <= ' ' || c > '~' })
 }
 
 type jmapCall struct {
@@ -133,6 +138,16 @@ func (p *stalwartJMAP) ask(ctx context.Context, calls ...jmapCall) ([]json.RawMe
 	if err != nil {
 		return nil, err
 	}
+	status, raw, err := p.post(ctx, tlsConfig, "Bearer "+key, calls)
+	if err != nil || status != 200 {
+		return nil, ErrUnavailable
+	}
+	return jmapAnswers(raw, calls)
+}
+
+// post sends the method calls with this Authorization, and returns the
+// status and the body, which is under its bound.
+func (p *stalwartJMAP) post(ctx context.Context, tlsConfig *tls.Config, authorization string, calls []jmapCall) (int, []byte, error) {
 	methods := make([][]any, len(calls))
 	for i, c := range calls {
 		methods[i] = []any{c.method, c.args, string(rune('0' + i))}
@@ -142,15 +157,15 @@ func (p *stalwartJMAP) ask(ctx context.Context, calls ...jmapCall) ([]json.RawMe
 		MethodCalls [][]any  `json:"methodCalls"`
 	}{[]string{"urn:ietf:params:jmap:core", "urn:stalwart:jmap"}, methods})
 	if err != nil {
-		return nil, ErrInvalid
+		return 0, nil, ErrUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, stalwartTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", stalwartURL, bytes.NewReader(payload))
 	if err != nil {
-		return nil, ErrInvalid
+		return 0, nil, ErrUnavailable
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Authorization", authorization)
 	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{
 		Transport: &http.Transport{
@@ -166,14 +181,22 @@ func (p *stalwartJMAP) ask(ctx context.Context, calls ...jmapCall) ([]json.RawMe
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, ErrUnavailable
+		return 0, nil, ErrUnavailable
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxStalwartResponse+1))
+	if err != nil || len(raw) > maxStalwartResponse {
+		return 0, nil, ErrUnavailable
+	}
+	return resp.StatusCode, raw, nil
+}
+
+// jmapAnswers takes the calls' answers from a body, as ask returns them.
+func jmapAnswers(raw []byte, calls []jmapCall) ([]json.RawMessage, error) {
 	var out struct {
 		MethodResponses [][]json.RawMessage `json:"methodResponses"`
 	}
-	if err != nil || resp.StatusCode != 200 || len(raw) > maxStalwartResponse || json.Unmarshal(raw, &out) != nil || len(out.MethodResponses) != len(calls) {
+	if json.Unmarshal(raw, &out) != nil || len(out.MethodResponses) != len(calls) {
 		return nil, ErrUnavailable
 	}
 	answers := make([]json.RawMessage, len(calls))

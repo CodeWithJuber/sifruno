@@ -96,6 +96,12 @@ type mailSystem interface {
 	DestroyLists(ctx context.Context, ids []string) error
 	// SetCatchAll names the domain's catch-all; "" turns it off.
 	SetCatchAll(ctx context.Context, domainID, address string) error
+	// SignsIn is whether the mailbox address opens with password. An error
+	// leaves that open.
+	SignsIn(ctx context.Context, address, password string) (bool, error)
+	// CreateCopyKey makes the key that adds old mail to the mailbox address,
+	// signed in to it with password, in place of an earlier one.
+	CreateCopyKey(ctx context.Context, address, password string) (copyKey, error)
 }
 
 // emailError keeps the errors a caller acts on and makes the rest

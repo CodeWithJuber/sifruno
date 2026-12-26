@@ -1,6 +1,7 @@
 package hostaccounts
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -73,6 +74,12 @@ type fakeMailObject struct {
 	password               string
 	suspended              bool
 	to                     []string // a mailing list's
+	appPasswords           []fakeAppPassword
+}
+
+type fakeAppPassword struct {
+	id, secret string
+	made       map[string]any
 }
 
 // fakeStalwart answers the JMAP calls the client makes, over TLS that
@@ -95,6 +102,82 @@ type fakeStalwart struct {
 	// down makes every request fail; redirect answers each with one.
 	down     bool
 	redirect string
+	// hashes are the password hashes it knows as such, with the password of
+	// each. Any other text is itself the password, as in Stalwart.
+	hashes map[string]string
+	// signIn answers a mailbox's own request with this status, unless 0.
+	signIn func(address, password string) int
+}
+
+// opens is whether password opens the mailbox.
+func (f *fakeStalwart) opens(a *fakeMailObject, password string) bool {
+	if slices.ContainsFunc(a.appPasswords, func(k fakeAppPassword) bool { return k.secret == password }) {
+		return true
+	}
+	if clear, hashed := f.hashes[a.password]; hashed {
+		return password == clear
+	}
+	return a.password == password
+}
+
+// asMailbox answers a request signed in as a mailbox: it may call nothing
+// but Core/echo and its own app passwords.
+func (f *fakeStalwart) asMailbox(w http.ResponseWriter, r *http.Request, address, password string) {
+	i := slices.IndexFunc(f.accounts, func(a *fakeMailObject) bool { return a.name+"@"+f.domains[a.domain] == address })
+	status := 200
+	switch {
+	case i < 0 || !f.opens(f.accounts[i], password):
+		status = 401
+	case f.accounts[i].suspended:
+		status = 403
+	}
+	if f.signIn != nil {
+		status = cmp.Or(f.signIn(address, password), status)
+	}
+	if status != 200 {
+		w.WriteHeader(status)
+		return
+	}
+	a := f.accounts[i]
+	var in struct {
+		MethodCalls [][]any `json:"methodCalls"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.MethodCalls) != 1 {
+		w.WriteHeader(400)
+		return
+	}
+	call := in.MethodCalls[0]
+	method, args := call[0].(string), call[1].(map[string]any)
+	f.calls = append(f.calls, address+" "+method)
+	var result any = map[string]any{}
+	name, handled := method, false
+	if f.hook != nil {
+		if n, r, h := f.hook(method, args); h {
+			name, result, handled = n, r, true
+		}
+	}
+	create, _ := args["create"].(map[string]any)
+	destroy, _ := args["destroy"].([]any)
+	switch {
+	case handled || method == "Core/echo":
+	case method == "x:AppPassword/get" && args["ids"] == nil:
+		list := []map[string]any{}
+		for _, k := range a.appPasswords {
+			list = append(list, map[string]any{"id": k.id, "description": k.made["description"]})
+		}
+		result = map[string]any{"list": list, "notFound": []string{"a"}}
+	case method == "x:AppPassword/set" && create != nil:
+		k := fakeAppPassword{id: f.id(), made: create["new"].(map[string]any)}
+		k.secret = "app_OnlyForTheseTests0123456789" + k.id
+		a.appPasswords = append(a.appPasswords, k)
+		result = map[string]any{"created": map[string]any{"new": map[string]any{"id": k.id, "secret": k.secret}}}
+	case method == "x:AppPassword/set" && destroy != nil:
+		a.appPasswords = slices.DeleteFunc(a.appPasswords, func(k fakeAppPassword) bool { return slices.Contains(destroy, any(k.id)) })
+		result = map[string]any{"destroyed": destroy}
+	default:
+		name, result = "error", map[string]any{"type": "forbidden"}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"methodResponses": [][]any{{name, result, call[2]}}, "sessionState": "1"})
 }
 
 func (f *fakeStalwart) id() string { f.next++; return "o" + strconv.Itoa(f.next) }
@@ -167,6 +250,10 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	if f.redirect != "" {
 		http.Redirect(w, r, f.redirect, http.StatusTemporaryRedirect)
+		return
+	}
+	if address, password, ok := r.BasicAuth(); ok && !f.down && r.Method == "POST" && r.URL.Path == "/jmap/" {
+		f.asMailbox(w, r, address, password)
 		return
 	}
 	if f.down || r.Method != "POST" || r.URL.Path != "/jmap/" || r.Header.Get("Authorization") != "Bearer "+testStalwartKey {

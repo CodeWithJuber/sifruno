@@ -58,7 +58,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Named plans | Done: [run](proofs/README.md#plans-for-websites-on-the-dev-vm) |
 | Several admins, and a record of sign-ins | Done: [run](proofs/README.md#several-admins-and-the-record-of-sign-ins-on-the-dev-vm) |
 | Several people for one customer | Done: [run](proofs/README.md#several-people-for-one-customer-on-the-dev-vm) |
-| Resellers: a customer with customers of its own | Built. `proof.sh customer-resellers`; no run is saved |
+| Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
 | Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | A reseller makes websites for its customers | Built. `proof.sh reseller-websites`; no run is saved |
 

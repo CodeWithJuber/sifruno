@@ -940,4 +940,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh website-use` on the same VM, light a
 
 Not run: a whole week of numbers (the run took a quarter of an hour), a server with swap, and many websites at once.
 
+## Resellers, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh customer-resellers` on the same VM, light and dark, both directions, at 1440 and 390 px, with each person in a browser of its own. An admin [made a customer a reseller](customer-resellers-vm/390-light-ltr-make-reseller.webp) with room for one customer. The reseller gave a login for one of its two websites and [was full then](customer-resellers-vm/1440-light-ltr-reseller-customers.webp). That customer reached its website and answered 404 for the reseller's other one and for another customer's. The server refused the reseller everything about a customer that is not its own, a website that is not its own, a higher limit for itself, and suspending a website. It reset its customer's sign-in and turned it off and on; the customer was signed out at once each time. When the admin turned the reseller off, its customer carried on. [Remove](customer-resellers-vm/390-dark-rtl-remove-reseller.webp) said that the reseller's customer goes first, and the server refused it too. 94 checks passed, none failed: [transcript](customer-resellers-vm/transcript.txt).
+
+Not run: a reseller who makes websites (that is `proof.sh reseller-websites`), and an update back to a release without resellers.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

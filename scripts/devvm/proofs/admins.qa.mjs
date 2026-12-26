@@ -396,6 +396,28 @@ try {
   else check("so is the refused removal", of("operator-remove-admin", refusal).includes(`${lost.name}>${won.name}`));
   check("the reset on the server is the access key's", of("operator-reset-admin-sign-in").includes(`access key>${won.name}`));
   check("Activity holds no link, password or token", !secretWords.some((word) => JSON.stringify(items).includes(word)));
+
+  step("10. Activity says who signed in, how and from where");
+  check("the changes have no sign-in among them", !items.some((i) => /login|setup-finish/.test(i.operation) || i.address));
+  await loser.page.getByTestId("activity-tab-sign-ins").click();
+  const list = loser.page.getByTestId("activity-sign-ins");
+  await list.getByTestId("activity-entry").first().waitFor();
+  await shoot(loser.page, "sign-ins");
+  const signIns = (await loser.page.evaluate(async () => (await fetch("/api/v1/activity?limit=200&sign_ins=true")).json())).items;
+  for (const i of [...signIns].reverse()) console.log(`      ${i.access_key ? "access key" : i.admin}: ${i.operation} from ${i.address}, ${i.count} time(s)`);
+  const signedIn = (name, operation) => signIns.some((i) => i.admin === name && i.operation === operation && i.status === 200);
+  check("the access key's sign-in names nobody", signIns.some((i) => i.access_key && i.admin === "" && i.operation === "operator-login"));
+  check("a password and a code name the admin", signedIn("asha", "operator-login"));
+  check("so does a setup link", signedIn(won.name, "operator-customer-setup-finish"));
+  check("each has the internet address it came from", signIns.length > 0 && signIns.every((i) => /^[0-9a-f.:]{3,45}$/.test(i.address)));
+  const lines = await list.getByTestId("activity-entry").allInnerTexts();
+  check("the page says it in words", lines.length === Math.min(signIns.length, 50) && lines.some((l) => /Signed in with a password and a code/.test(l) && /Admin asha/.test(l)) && lines.some((l) => /Signed in with the server's access key/.test(l)) && lines.every((l) => /from (the server itself|[0-9a-f.:]+)/.test(l)));
+  await list.getByTestId("activity-search").fill(`setting up ${won.name}`);
+  check("the search finds who and how", (await list.getByTestId("activity-entry").allInnerTexts()).every((l) => l.includes(won.name) && l.includes("setting up")) && await list.getByTestId("activity-entry").count() > 0);
+  const refused = await new Client().call("POST", "/api/v1/session/login", { access_key: "A".repeat(43) });
+  const later = (await loser.page.evaluate(async () => (await fetch("/api/v1/activity?limit=200&sign_ins=true")).json())).items;
+  check("a refused sign-in is not listed", refused.status === 401 && later.length === signIns.length && later[0].count === signIns[0].count);
+  check("the sign-ins hold no link, password or token", !secretWords.some((word) => JSON.stringify(later).includes(word)));
   check("no page error in either browser", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (error) {
   // A stack may quote the address of a page, so links are taken out.

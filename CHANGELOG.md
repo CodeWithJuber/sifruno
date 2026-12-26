@@ -469,6 +469,12 @@
   `people` and `of`, a person's session `person`. While a person exists, an
   older release does not start: `docs/installation.md` says what to do before
   going back. (Needs human review: sign-in, permissions.)
+- Activity has a second tab, "Sign-ins": who signed in to the panel, how (a
+  password and a code, a passkey, a setup link, a sign-in link or the
+  server's access key), when, and from which internet address. A sign-in
+  that was refused is not listed. The newest 5,000 to 10,000 are kept, apart
+  from the changes, so neither pushes the other out. They start with this
+  version; an older release after a rollback ignores them and adds none.
 
 ### Changed
 

@@ -23,6 +23,8 @@ test("the address of a page", () => {
   assert.equal(api.activityAddress("", true), "/api/v1/activity?limit=50&failed=true");
   assert.equal(api.activityAddress("251"), "/api/v1/activity?limit=50&cursor=251");
   assert.equal(api.activityAddress("251", true), "/api/v1/activity?limit=50&failed=true&cursor=251");
+  assert.equal(api.activityAddress("", false, true), "/api/v1/activity?limit=50&sign_ins=true");
+  assert.equal(api.activityAddress("251", false, true), "/api/v1/activity?limit=50&sign_ins=true&cursor=251");
   assert.equal(api.readRoute, "GET /api/v1/activity");
 });
 
@@ -51,6 +53,23 @@ test("a read sends a GET to the page's address, with no body", async () => {
     await api.getActivity({ cursor: "6" });
   });
   assert.deepEqual(sent, [{ url: "/api/v1/activity?limit=50&failed=true", method: "GET", body: undefined }, { url: "/api/v1/activity?limit=50&cursor=6", method: "GET", body: undefined }]);
+});
+
+test("the record of sign-ins: its address, its entries and its own words for a failure", async () => {
+  const signIn = item({ operation: "operator-login", address: "2001:db8::1" });
+  const sent = [];
+  await withFetch(async (url) => { sent.push(url); return json({ items: [signIn, item({ address: "" })], next_cursor: "" }); }, async () => {
+    const page = await api.getActivity({ signIns: true });
+    assert.equal(page.items[0].address, "2001:db8::1");
+    // The server sends an empty one for a change.
+    assert.equal("address" in page.items[1], false);
+  });
+  assert.deepEqual(sent, ["/api/v1/activity?limit=50&sign_ins=true"]);
+  for (const address of [1, "x".repeat(46)]) assert.equal(api.parseActivityPage({ items: [item({ address })], next_cursor: "" }), undefined);
+  await withFetch(async () => json({ detail: "no" }, 503), async () => {
+    await assert.rejects(api.getActivity({ signIns: true }), (e) => e.message === "The record of sign-ins could not be loaded");
+    await assert.rejects(api.getActivity({ signIns: true, cursor: "6" }), (e) => e.message === "Older sign-ins could not be loaded");
+  });
 });
 
 test("a failed read says what, why and what next", async () => {

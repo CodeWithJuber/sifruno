@@ -820,6 +820,8 @@ In the runs before this one the same day:
 - 281 checks passed and one failed, on this version: a question for the state took 2 seconds instead of under one. A second run without other tests on the computer failed the same check with 1.13 seconds and was stopped. Four websites of the migration proof were still on the VM. The broker's list of accounts takes about a quarter of a second for each website there, and other questions wait for it. This run is the same version without them.
 - 240 checks passed and 2 failed, on the version after an independent review: the script had begun to check that its searches work, and its search of the audit log did not, for a date in the wrong form; and a question for the state took 2 seconds instead of under one while a full test suite ran on the same computer.
 
+Run again on the same day, twice, on the version in which the mailboxes can also come out of a backup file (the move of a whole website out of its backup file was changed after that, not this). Both runs ended with 281 checks passed and one failed: [the transcript of the second](migrate-mail-vm/transcript-with-backup-files.txt). The one that failed is the same in both, and the same as in the runs above: a question for the state took 1.48 and 1.54 seconds instead of under one while the copy was being stopped. A little later in the second run the slowest took 1.00 second. Other tests ran on the same computer during both, which is probably why; it was not shown, since no run without them was made on this version. What it means for a person is that the page's numbers come half a second later.
+
 The review had found that the page said "Nothing new on the old server" after new mail had come to a mailbox that was empty at the first copy. That is why such a mailbox is part of this run.
 
 A run of the first part alone, the mailboxes without their mail, had ended with 70 passed and one failed: the page said for some seconds that three mailboxes were here while its list was still empty. The page now waits for the list.
@@ -828,17 +830,35 @@ Not run: a real cPanel server (it does not document how it keeps the password ha
 
 ## Mailboxes that come with the old server's WHM login, on the dev VM
 
-Run 2026-12-26 with `scripts/devvm/proof.sh migrate-mail whm`, on the same VM and against the same kind of stand-in, with one difference: its `whmapi1` and `uapi` refuse to run over SSH, and a stub of the WHM API (not cPanel) answers on port 2087 for one API token. 157 checks passed, none failed, after eight before the browser began: [transcript](migrate-mail-whm-vm/transcript.txt).
+Run 2026-12-26 with `scripts/devvm/proof.sh migrate-mail whm`, on the same VM and against the same kind of stand-in, with one difference: its `whmapi1` and `uapi` refuse to run over SSH, and a stub of the WHM API (not cPanel) answers on port 2087 for one API token. 167 checks passed, none failed, after eight before the browser began: [transcript](migrate-mail-whm-vm/transcript.txt).
 
 **Connecting.** Before the token was sent, the Email page [showed the fingerprint of WHM's certificate](migrate-mail-whm-vm/1280-confirm-certificate.webp) ([on a phone](migrate-mail-whm-vm/390-confirm-certificate.webp)). The pictures cover the token's field in pink. Then it showed the old server's SSH key, with one button and no line to run there. It listed the same mailboxes and forwarders as over SSH, and the old passwords came along.
 
-**A restart in the middle of the copy.** The panel, which has the login in memory alone, was ended and started again while 2,004 messages were copied. [The page asked to sign in to WHM again](migrate-mail-whm-vm/1280-signed-out.webp), and the copy went on. Signing in again came 31 seconds after the copy had begun: [the mailboxes were listed over the same connection](migrate-mail-whm-vm/1280-signed-in-again.webp) ([on a phone](migrate-mail-whm-vm/390-signed-in-again.webp)), the old server's root still had one key of Sifruno's, and the copy went on to its end, also after a reload.
+**A restart in the middle of the copy.** The panel, which has the login in memory alone, was ended and started again while 2,004 messages were copied. [The page asked to sign in to WHM again](migrate-mail-whm-vm/1280-signed-out.webp), and the copy went on. Signing in again came 26 seconds after the copy had begun: [the mailboxes were listed over the same connection](migrate-mail-whm-vm/1280-signed-in-again.webp) ([on a phone](migrate-mail-whm-vm/390-signed-in-again.webp)), the old server's root still had one key of Sifruno's, and the copy went on to its end, also after a reload.
+
+**The page that moves a website.** After another restart, "Move a website here" was opened for the same connection. [It asked for the login too](migrate-mail-whm-vm/1280-move-signed-out.webp) ([on a phone](migrate-mail-whm-vm/390-move-signed-out.webp)), showed the certificate before the token was sent, and then [listed the hosting accounts](migrate-mail-whm-vm/1280-move-signed-in-again.webp) over the connection that was open.
 
 **Without the login.** After one more restart, "Copy new mail" brought the two messages that had come meanwhile and not the one that was deleted here, and [Finish](migrate-mail-whm-vm/1280-finished.webp) ended the move. The mail server then refused each copy key, the old server had none of Sifruno's keys, and every message was here once.
 
 **What WHM was asked.** For the domain's owner, and through `uapi_cpanel` for lists alone. None of cPanel's tools ran over SSH. The token was in no state of the broker or the panel, no log, no temporary file, no process's arguments, and in none of the panel's answers until the mailboxes were made; the same search finds the hashes on the old server, where they belong.
 
 Not run: a real WHM server, root's password in place of a token, an account that got another name on the old server, and a login that is not root's (these have tests with a stand-in), and forwarders made from this list, which the run above makes over SSH.
+
+## Mailboxes out of a cPanel backup file, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh migrate-mail file`, on the same VM and against the same kind of stand-in. The website moved here over SSH without its mail; then the old server's SSH was ended, and everything else came out of a backup file. GNU tar made that file in the layout of cPanel's page "Backup Tarball Contents"; cPanel did not. 230 checks passed, none failed, after seven before the browser began: [transcript](migrate-mail-file-vm/transcript.txt).
+
+**A file that is cut off, and an upload that is stopped.** The Email page [asked for the file](migrate-mail-file-vm/1280-start.webp) ([on a phone](migrate-mail-file-vm/390-start.webp)). Half of it was [refused with the reason](migrate-mail-file-vm/1280-cut-off.webp), and another upload was stopped on its way. The broker kept nothing of either.
+
+**The whole file.** Its 39.3 MiB were [uploaded](migrate-mail-file-vm/1280-uploading.webp) and unpacked in 12.9 seconds on the emulated VM. The page [listed the mailboxes](migrate-mail-file-vm/1280-choose.webp) ([on a phone](migrate-mail-file-vm/390-choose.webp)), from when the newest message is, and what was left out. What the broker had unpacked was root's alone, and beside its state. Nothing of the second domain was in it but the number of its mailboxes. The password hashes were in one file, and a forwarder's command, which holds a token, in none.
+
+**The mail.** The old passwords signed in, and a mail program compared every message with the old server's: folder, text, flags and date. A message that is one file with two names on the old server came with both: in two folders of one mailbox, and in two mailboxes. Another one is a link to a message of the second domain, whose text was not unpacked. The page counted it, and [the report names it](migrate-mail-file-vm/1280-only-named.webp) with what brings it. Two more messages then came to the old server, and [a second file brought those two](migrate-mail-file-vm/1280-new-mail.webp) ([on a phone](migrate-mail-file-vm/390-new-mail.webp)), nothing twice, and not the one that had been deleted here.
+
+**Finish.** [The dialog](migrate-mail-file-vm/1280-finish.webp) ([on a phone](migrate-mail-file-vm/390-finish.webp)) said from when the newest message is, and that later mail is not here. [After it](migrate-mail-file-vm/1280-finished.webp) no message, no hash and no token was in the broker's or the panel's folders, the logs or a temporary file.
+
+Two things were found by the first run, in which 209 checks passed and 7 failed. The broker had kept the forwarders as cPanel writes them, with a program's command and the token in it; now it keeps names and addresses alone. And the check that nothing is left of a connection counted what earlier, stopped runs had left; it now counts what this run leaves.
+
+Not run: a file that cPanel made (how it writes the forwarders' two files is an assumption from Exim's documentation), a file near the limit of 32 GiB, a disk that is really full, a broker that is killed while a file arrives, and an older broker (those have tests, or are read in the code alone).
 
 ## Temporary https, and what a deleted website leaves, on the dev VM
 
@@ -865,6 +885,12 @@ Run 2026-12-25 with `scripts/devvm/proof.sh panel-screens` on the same VM: Chrom
 Earlier runs stopped on mistakes of the script's own, which were corrected. They also showed that Activity called a deleted website only "a deleted website"; the panel was changed to name it.
 
 The websites, the first customer login, the deletes and turning DNS hosting off went through the panel's API, not its forms. Not run: a browser other than Chromium, a right-to-left language, the first set-up of the backup storage with its password (an earlier proof had left storage set up), and a panel behind https.
+
+## A website's own backup file lies beside the broker's state, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh migrate-cpanel archive` on the same VM. The backup files come from the cPanel stand-in in Podman, in the layout of cPanel's public documentation; cPanel did not make them. While the 70 MB file of the WordPress website waited for its move, it was root's alone in a folder of its own under `/var/lib/sifruno-mailfile`, and no file as large was in the broker's state, which an update and a rollback copy whole. The website moved from it with its database and passwords, and its 10 pages matched the old ones. The second website moved with its password folder and closed folders; as in the run of 2026-11-27, two of its compared addresses differ and the panel kept its cutover locked. Both files were deleted when their moves ended. A file that is no backup, and one with a name that climbs out of its folder, were refused and left nothing. 83 checks passed, none failed: [transcript.txt](migrate-archive-vm/transcript.txt).
+
+Not run: a file that cPanel made, one near the limit of 32 GiB, and an update of a server on which an older broker's file still waits (that has a test).
 
 ## A moved website keeps its certificate from a slow server, on the dev VM
 

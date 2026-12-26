@@ -127,6 +127,8 @@ type Options struct {
 	// ResourceUse keeps each account's CPU and memory use (resource_use.go).
 	// Nil answers 503 on its route.
 	ResourceUse *siteuse.Monitor
+	// SignIns keeps who signed in, apart from Activity, for the same page.
+	SignIns *activitylog.Store
 }
 type statusOutput struct{ Body compat.Report }
 type trailBody struct {
@@ -334,6 +336,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	// recorder writes one entry to the record of changes for each change
 	// whose principal the gate learned (activity.go).
 	recorder := &activityRecorder{store: o.Activity, mux: mux, api: api}
+	signIns := &activityRecorder{store: o.SignIns, address: true, mux: mux, api: api}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -366,7 +369,14 @@ func build(o Options) (http.Handler, *routeMux) {
 		// A change is watched from here on: the gate notes its principal
 		// when it learns it (noteActivity), and the deferred call records
 		// one entry with the status answered. Without a principal, nothing.
-		if o.Activity != nil && activityChange(r) {
+		// A sign-in goes to a record of its own, and only when it worked.
+		if signsIn := isSessionPath(r.URL.Path) && !sessionActs(r.URL.Path); o.SignIns != nil && signsIn && activityChange(r) {
+			var done func()
+			w, r, done = signIns.watch(w, r)
+			defer done()
+			watched := r
+			r = r.WithContext(operator.WithSignedIn(r.Context(), func(p operator.Principal) { noteActivity(watched, p) }))
+		} else if o.Activity != nil && !signsIn && activityChange(r) {
 			var done func()
 			w, r, done = recorder.watch(w, r)
 			defer done()

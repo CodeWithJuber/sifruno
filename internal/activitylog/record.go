@@ -3,6 +3,7 @@ package activitylog
 import (
 	"encoding/base64"
 	"maps"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,10 @@ type Entry struct {
 	Variant string `json:"variant,omitempty"`
 	// Status is the HTTP status the panel answered.
 	Status int `json:"status"`
+	// Address is the internet address a sign-in came from; only the record of
+	// sign-ins has it. A release from before that record never reads its
+	// files, so this one can be a field of its own.
+	Address string `json:"address,omitempty"`
 	// Count is how many times the same change was made in a row (the
 	// store folds repeats into one line); 0 and 1 both mean once. At is the
 	// latest of them and Since the first. The store sets both.
@@ -77,7 +82,7 @@ func (e Entry) First() time.Time {
 func same(a, b Entry) bool {
 	if a.Actor != b.Actor || a.Token != b.Token || a.Admin != b.Admin || a.AccessKey != b.AccessKey ||
 		a.TokenID != b.TokenID || a.TokenName != b.TokenName || a.Operation != b.Operation || a.Method != b.Method || a.Route != b.Route ||
-		a.Variant != b.Variant || a.Status != b.Status || len(a.IDs) != len(b.IDs) {
+		a.Variant != b.Variant || a.Address != b.Address || a.Status != b.Status || len(a.IDs) != len(b.IDs) {
 		return false
 	}
 	for k, v := range a.IDs {
@@ -133,6 +138,16 @@ func cleanTokenName(v string) string {
 	return clip(v, maxTokenName)
 }
 
+// cleanAddress returns an IP address in its usual form, or "" for anything
+// else.
+func cleanAddress(v string) string {
+	a, err := netip.ParseAddr(v)
+	if err != nil {
+		return ""
+	}
+	return a.WithZone("").Unmap().String()
+}
+
 // CleanVariant returns the word as the record keeps it, or "" when it is
 // not kept: 1 to 32 lower-case letters, digits or '-'.
 func CleanVariant(v string) string {
@@ -186,7 +201,7 @@ func Clean(e Entry) Entry {
 	out := Entry{Seq: e.Seq, At: e.At.UTC().Truncate(time.Millisecond), Actor: clip(e.Actor, maxActor), Token: e.Token,
 		Admin: CleanID(e.Admin), AccessKey: e.AccessKey, TokenID: CleanID(e.TokenID), TokenName: cleanTokenName(e.TokenName),
 		Operation: clip(e.Operation, maxOperation), Method: clip(e.Method, maxMethod), Route: clip(e.Route, maxRoute),
-		Variant: CleanVariant(e.Variant), Status: e.Status}
+		Variant: CleanVariant(e.Variant), Address: cleanAddress(e.Address), Status: e.Status}
 	for name, value := range e.IDs {
 		if len(out.IDs) >= maxIDs {
 			break
@@ -289,7 +304,7 @@ func valid(e Entry) bool {
 	if e.Admin != CleanID(e.Admin) || e.TokenID != CleanID(e.TokenID) || e.TokenName != cleanTokenName(e.TokenName) {
 		return false
 	}
-	if e.Variant != CleanVariant(e.Variant) || e.Count < 0 || e.Count == 1 || e.Skipped < 0 || (!e.Since.IsZero() && (e.Count == 0 || e.Since.After(e.At))) {
+	if e.Variant != CleanVariant(e.Variant) || e.Address != cleanAddress(e.Address) || e.Count < 0 || e.Count == 1 || e.Skipped < 0 || (!e.Since.IsZero() && (e.Count == 0 || e.Since.After(e.At))) {
 		return false
 	}
 	for name, value := range e.IDs {

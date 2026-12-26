@@ -180,6 +180,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Who signed in, for the same page; inside the folder of the changes, so
+	// a copy of that folder holds both.
+	signIns, err := activitylog.Open(filepath.Join(dir, "activity", "sign-ins"))
+	if err != nil {
+		return err
+	}
 	// Password sign-ins are saved every 30 seconds and once more here, the
 	// last deferred step: after every listener has stopped, so a restart
 	// does not sign people out.
@@ -604,7 +610,7 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "CPU and memory record: the history cannot be kept, so only current use is shown:", err)
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -721,11 +727,11 @@ func run() error {
 	// entries of the requests just answered, but never hold a stop up for
 	// a disk that does not answer.
 	written := make(chan struct{})
-	go func() { activity.Sync(); close(written) }()
+	go func() { activity.Sync(); signIns.Sync(); close(written) }()
 	select {
 	case <-written:
 	case <-time.After(2 * time.Second):
-		fmt.Fprintln(os.Stderr, "activity record: the last changes may not have been written before the panel stopped")
+		fmt.Fprintln(os.Stderr, "activity record: the last changes or sign-ins may not have been written before the panel stopped")
 	}
 	return err
 }

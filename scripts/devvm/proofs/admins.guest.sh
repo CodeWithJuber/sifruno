@@ -89,6 +89,8 @@ case "${1:-}" in
     never="$dir/never-stored"
     chmod 0600 "$never"
     check "admins.json is the panel's and private (0600)" test "$(stat -c '%U %a' "$file" 2>/dev/null)" = "sifpanel 600"
+    signins="$dir/state/activity/sign-ins/activity.jsonl"
+    check "the record of sign-ins is the panel's and private (0600)" test "$(stat -c '%U %a' "$signins" 2>/dev/null)" = "sifpanel 600"
     check "it keeps password hashes" grep -q '"algorithm": "argon2id"' "$file"
     check "the browser run named what must not be stored" named
     check "no file of the state holds one of its passwords, setup links or its API token" absent "$dir/state"
@@ -97,10 +99,12 @@ case "${1:-}" in
     before="$(list_admins "$dir" "$3")"
     check "the panel lists several admins, and one who needs a new link" several "$before"
     check "the panel stops" stop_panel "$dir"
+    written="$(wc -c <"$signins")"
     check "it starts again" run_panel "$dir" "$3" "$4"
     after="$(list_admins "$dir" "$3")"
     printf '%s\n' "$after" | sed 's/^/      /'
     check "started again, it lists the same admins" same "$before" "$after"
+    check "the record of sign-ins is still there, and longer" test "$(wc -c <"$signins")" -gt "$written"
     check "SELinux denied the panel nothing" bash -c '! ausearch -m avc -ts recent 2>/dev/null | grep -q "comm=\"\(sifruno\|panelctl\)\""'
     exit "$fails"
     ;;

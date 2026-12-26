@@ -38,7 +38,26 @@ test("a file never replaces a folder, and the words say what is replaced", () =>
   assert.equal(lib.whyNotHere({ type: "file" }, { state: "unknown" }), "");
   assert.equal(lib.whyNotHere({ type: "file" }, entry("folder")), "The website has a folder under this name now, which a file cannot replace.");
   assert.equal(lib.whyNotHere({ type: "folder" }, entry("link")), "The website has a link under this name now, which a folder cannot replace.");
+  // The server puts a file in the place of a link, so the page offers it.
+  assert.equal(lib.whyNotHere({ type: "file" }, entry("link")), "");
+  assert.equal(lib.whyNotHere({ type: "file" }, entry("other")), "The website has something else under this name now, which a file cannot replace.");
+  assert.match(lib.hereEffect({ type: "file" }, entry("link")), /Then this file replaces the link there now\. What the link points to stays as it is\.$/);
   assert.match(lib.hereEffect({ type: "file" }, entry("file")), /backed up as it is now\. Then this file replaces/);
   assert.match(lib.hereEffect({ type: "folder" }, entry("folder")), /Files added since the backup stay/);
   assert.match(lib.hereEffect({ type: "file" }, { state: "free" }), /put back where it was/);
+});
+
+// The server refuses to restore the home folder or public_html by itself, so
+// the note there never says to.
+test("a folder shown in part says how to get the rest, in a way the server allows", () => {
+  assert.equal(lib.partialListNote("public_html", { truncated: false, skipped: 0 }), "");
+  for (const path of ["", "public_html"]) {
+    const both = lib.partialListNote(path, { truncated: true, skipped: 2 });
+    assert.doesNotMatch(both, /estore the folder/, path);
+    assert.match(both, /more names than can be shown here\. Open a folder shown here to restore something inside it\. To get the rest, use Restore beside the backup and choose Files/);
+    assert.match(both, /2 names are not shown, because the panel cannot use them\. To get them back, use Restore beside the backup/);
+  }
+  assert.equal(lib.partialListNote("public_html/uploads", { truncated: true, skipped: 0 }), "This folder holds more names than can be shown here. Go back and restore the folder as a copy to get the rest.");
+  assert.equal(lib.partialListNote("mail", { truncated: false, skipped: 1 }), "1 name is not shown, because the panel cannot use it. Go back and restore the folder to get it back.");
+  assert.match(lib.partialListNote("mail", { truncated: false, skipped: 1200 }, (n) => n.toLocaleString("en-US")), /^1,200 names are/);
 });

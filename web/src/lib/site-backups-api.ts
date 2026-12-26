@@ -515,7 +515,7 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // about whether another backup will run. A restore that only could not set the
 // database password (step config) is not to be repeated, and an old
 // website's backup is restored again from Server, Backups.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "old" | "before" | "before_failed">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "what" | "copy_as" | "old" | "before" | "before_failed">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
   if (result.kind === "restore" && result.step === "config") return {
     why: result.message, technical,
@@ -526,6 +526,25 @@ export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" |
   // what to do about it, which is the same for both readers.
   const place = result.step === "place" ? /^(.*?, so nothing was restored\.) (.+)$/s.exec(result.message) : null;
   if (place) return { why: place[1], adminNext: place[2], customerNext: place[2], technical };
+  // What the chosen backup does not have, in the server's words, with what
+  // to do about it when they say.
+  const lacks = result.kind === "restore" && result.step === "snapshot" ? /^(That .*?, so the website was not changed\.)(?: (.+))?$/s.exec(result.message) : null;
+  if (lacks) {
+    const next = lacks[2] ?? "Choose another backup, then restore again.";
+    return { why: lacks[1], adminNext: next, customerNext: next, technical };
+  }
+  // One file or folder that stopped on its way into the website: the
+  // server says what is there now, and whether it needs room or the right
+  // to write there.
+  if (result.kind === "restore" && result.what === "item" && result.step === "copy" && !result.before_failed) {
+    const before = !result.copy_as && result.before ? " To get back what was there, browse the backup made just before this restore." : "";
+    const rights = /access rights/.test(result.message);
+    return {
+      why: result.message, technical,
+      adminNext: `Open Technical details to see what stopped it. ${rights ? "Change the access rights under Files" : "Delete files the website does not need or raise its disk limit"}, then restore it again.${before}`,
+      customerNext: `${rights ? "Change the access rights under Files" : "Delete files the website does not need"}, then restore it again. If it fails again, ask ${host} for help.${before}`,
+    };
+  }
   const again = result.kind === "restore" ? result.old ? "restore the backup again from Server, Backups, Find old websites" : "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";
   return {
     why: result.message, technical,
@@ -637,7 +656,10 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 422:
       if (operation === "restoreOld" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
       return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
-    case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
+    case 429:
+      // Other listings had the server's places: they last seconds.
+      if (operation === "files") return { why: detail || "The server is busy reading other backups.", next: "Wait a few seconds, then try again." };
+      return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return {
       why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
       next: read ? "Reload the page in a minute." : "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", customerNext: read ? "Reload the page in a minute." : "Try again in a minute.",

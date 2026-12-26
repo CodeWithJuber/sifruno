@@ -377,8 +377,9 @@
   removed again. A file put back that stops part way is said to be
   incomplete, with the backup that has it. The server lists three folders of
   backups at once, one for each website, and says when it is busy. A file
-  never replaces a folder, or a folder a file, and `public_html` itself comes back
-  with a whole restore only. An API token may list a backup's files, as it
+  never replaces a folder, or a folder a file, and `public_html` itself comes
+  back with a whole restore only. The website's Recent activity names the
+  file or folder, and the copy. An API token may list a backup's files, as it
   may list a website's, and restores nothing. The new routes are
   `GET /api/v1/websites/sites/{id}/backups/files` and
   `POST /api/v1/websites/sites/{id}/backups/restore-file`; the broker's are

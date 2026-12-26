@@ -334,6 +334,9 @@ test("a backup's folder is read, and one file is asked for by its path", async (
     assert.equal(got.path, "public_html/a b&c");
     assert.deepEqual(got.entries.map((e) => [e.name, e.type, e.size]), [["index.php", "file", 12], ["wp-content", "folder", 0]]);
     await assert.rejects(api.getBackupFiles(accountId, "dddd", ""), (error) => /not sent/.test(error.technical));
+    await withFetch(server(() => problem(429, "The server is still reading the files of other backups.")).mock, async () => {
+      await assert.rejects(api.getBackupFiles(accountId, snapshotId, ""), (error) => error.status === 429 && error.why === "The server is still reading the files of other backups." && error.next === "Wait a few seconds, then try again.");
+    });
   });
   assert.deepEqual(list.calls.map((c) => c.url), [`/api/v1/websites/sites/${accountId}/backups/files?snapshot=${snapshotId}&path=public_html%2Fa+b%26c`]);
   // Another folder's answer, a name that is a path, and an unknown type are no list.
@@ -560,6 +563,26 @@ test("a customer's restore: the backup made before it, and a suspended website",
   for (const bad of [{ last_restore: { ...restore, before: "e" } }, { last_restore: { ...restore, before_failed: "yes" } }, { suspended: "no" }]) {
     assert.equal(api.parseSiteBackups(site(bad)), undefined);
   }
+});
+
+// One file or folder: the server's words say what is there now, and the next
+// step fits a full disk, and names the backup made before only when it is.
+test("one file or folder that was not brought back says what to do", () => {
+  const item = { kind: "restore", status: "failed", what: "item", path: "public_html/index.php", step: "copy", detail: "cp: No space left on device" };
+  const here = api.jobFailure({ ...item, message: "Putting index.php back stopped part way.", before: "e".repeat(64) }, "HostLelo (your host)");
+  assert.equal(here.why, "Putting index.php back stopped part way.");
+  assert.equal(here.customerNext, "Delete files the website does not need, then restore it again. If it fails again, ask HostLelo (your host) for help. To get back what was there, browse the backup made just before this restore.");
+  assert.match(here.adminNext, /raise its disk limit, then restore it again\. To get back what was there/);
+  assert.match(here.technical, /No space left on device/);
+  const copy = api.jobFailure({ ...item, message: "Restoring index.php as a copy stopped part way.", copy_as: "index-old.php" });
+  assert.equal(copy.customerNext, "Delete files the website does not need, then restore it again. If it fails again, ask your host for help.");
+  assert.match(api.jobFailure({ ...item, message: "It stopped. The access rights of a file or folder there do not let the website change it." }).customerNext, /^Change the access rights under Files, then restore it again\./);
+  // What the backup does not have: the server's reason, then its own step.
+  const lacks = api.jobFailure({ ...item, step: "snapshot", detail: "", message: "That file or folder is not in this backup, so the website was not changed. Open the backup's files again and choose it from the list." });
+  assert.equal(lacks.why, "That file or folder is not in this backup, so the website was not changed.");
+  assert.equal(lacks.customerNext, "Open the backup's files again and choose it from the list.");
+  assert.equal(lacks.adminNext, lacks.customerNext);
+  assert.equal(api.jobFailure({ kind: "restore", what: "both", step: "snapshot", message: "That backup is not one of this website's backups, so the website was not changed." }).customerNext, "Choose another backup, then restore again.");
 });
 
 test("a cPanel backup file that could not be made: the server's reason and its next step, the rest under Technical details", () => {

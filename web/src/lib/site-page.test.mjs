@@ -702,6 +702,15 @@ test("recent activity lists what the API records for this site, newest first", (
   assert.equal(items[0].detail, "Started by the nightly schedule. The storage server did not answer.");
   assert.equal(items[2].title, "Restored the database from a backup");
   assert.equal(items[2].detail, "Started by admin.");
+  // One file or folder: which one, and whether it came back as a copy.
+  const one = (status, change) => {
+    const item = page.recentActivity(site(), backups({ last_restore: job("restore", status, "2026-11-22T09:00:00Z", { what: "item", actor: "admin", ...change }) })).find((i) => i.id === "restore");
+    return [item.title, item.ok];
+  };
+  assert.deepEqual(one("succeeded", { path: "public_html/shop/index.php" }), ["Restored public_html/shop/index.php from a backup", true]);
+  assert.deepEqual(one("succeeded", { path: "public_html/shop", copy_as: "shop-old" }), ["Restored public_html/shop from a backup as a copy, shop-old", true]);
+  assert.deepEqual(one("failed", { path: "public_html/shop", copy_as: "shop-old" }), ["Restoring public_html/shop failed", false]);
+  assert.deepEqual(one("succeeded", {}), ["Restored one file or folder from a backup", true]);
   const other = page.recentActivity(site(), backups({ last_drill: { account_id: "f".repeat(32), domain: "other.example", passed: false, checked_at: "2026-11-23T03:00:00Z", files: 0, message: "x" } }));
   assert.deepEqual(other.map((i) => i.id), ["created"], "another site's drill is not this site's activity");
 });

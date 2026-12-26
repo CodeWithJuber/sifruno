@@ -2,7 +2,7 @@ import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteAccessNote, WebsiteDetail, WebsiteUsage } from "./websites-api";
 import { diskUse } from "./site-tools-api";
 import { actorLabel, formatWhen, recentBackupHours } from "./site-backups-api";
-import type { SiteBackups } from "./site-backups-api";
+import type { JobResult, SiteBackups } from "./site-backups-api";
 
 // One website's page: which tabs it shows in Simple and Advanced view, the
 // Overview's health checklist and its recent activity. Everything here is
@@ -444,7 +444,17 @@ export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage
 
 export interface ActivityItem { id: "created" | "backup" | "restore" | "drill" | "access" | "access-not-applied"; at: string; title: string; detail: string; ok: boolean }
 
-const restored: Record<string, string> = { files: "Restored the files from a backup", database: "Restored the database from a backup", both: "Restored the files and database from a backup" };
+const restored: Record<string, string> = { files: "Restored the files from a backup", database: "Restored the database from a backup", both: "Restored the files and database from a backup", item: "Restored one file or folder from a backup" };
+
+// A restore in one line. One file or folder is named by its place in the
+// website, as two folders often have a file of the same name, and a copy
+// says so and gives its own name.
+function restoreTitle(restore: Pick<JobResult, "status" | "what" | "path" | "copy_as">): string {
+  const one = restore.what === "item" ? restore.path : undefined;
+  if (restore.status !== "succeeded") return one ? `Restoring ${one} failed` : "Restore failed";
+  if (one) return `Restored ${one} from a backup${restore.copy_as ? ` as a copy, ${restore.copy_as}` : ""}`;
+  return restored[restore.what ?? "both"] ?? restored.both;
+}
 const actorName = actorLabel;
 
 // Why the access rules of some .htaccess files are not applied: the first
@@ -478,7 +488,7 @@ export function recentActivity(site: Pick<WebsiteDetail, "account_id" | "created
   const backup = backups?.last_backup;
   if (backup) items.push({ id: "backup", at: backup.finished_at, ok: backup.status === "succeeded", title: backup.status === "succeeded" ? "Backup made" : "Backup failed", detail: `Started by ${actorName(backup.actor)}.${backup.status === "failed" && backup.message ? ` ${backup.message}` : ""}` });
   const restore = backups?.last_restore;
-  if (restore) items.push({ id: "restore", at: restore.finished_at, ok: restore.status === "succeeded", title: restore.status === "succeeded" ? restored[restore.what ?? "both"] ?? restored.both : "Restore failed", detail: `Started by ${actorName(restore.actor)}.${restore.status === "failed" && restore.message ? ` ${restore.message}` : ""}` });
+  if (restore) items.push({ id: "restore", at: restore.finished_at, ok: restore.status === "succeeded", title: restoreTitle(restore), detail: `Started by ${actorName(restore.actor)}.${restore.status === "failed" && restore.message ? ` ${restore.message}` : ""}` });
   const drill = backups?.last_drill;
   if (drill && drill.account_id === site.account_id) items.push({ id: "drill", at: drill.checked_at, ok: drill.passed, title: drill.passed ? "Restore test passed" : "Restore test failed", detail: drill.message });
   return items.filter((item) => Number.isFinite(Date.parse(item.at))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

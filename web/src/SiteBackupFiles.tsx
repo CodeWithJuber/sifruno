@@ -12,7 +12,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { backupDay, copyEffect, copyNameFor, hereEffect, whyNotAlone, whyNotHere } from "@/lib/backup-file";
+import { backupDay, copyEffect, copyNameFor, hereEffect, partialListNote, whyNotAlone, whyNotHere } from "@/lib/backup-file";
 import type { Now } from "@/lib/backup-file";
 import { checkName, FilesApiError, folderLabel, joinPath, listFolder, parentPath, pathTrail, siteFolder, sortEntries } from "@/lib/files-api";
 import { filterEntries } from "@/lib/files-find";
@@ -86,6 +86,7 @@ function Browse({ accountId, data, snapshot, path, opened, onPath, onPick }: { a
   const found = useMemo(() => filterEntries(entries, query), [entries, query]);
   const shown = showAll ? found : found.slice(0, rowsAtOnce);
   const trail = pathTrail(path);
+  const note = folder ? partialListNote(path, folder, formatNumber) : "";
 
   return <div className="grid min-w-0 gap-4">
     <DialogHeader>
@@ -133,10 +134,7 @@ function Browse({ accountId, data, snapshot, path, opened, onPath, onPick }: { a
                 <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>Show all</Button>
               </li>}
             </ul>}
-          {(folder.truncated || folder.skipped > 0) && <p className="text-sm text-muted-foreground" data-testid="backup-files-note">
-            {folder.truncated && "This folder holds more names than can be shown here. Restore the folder as a copy to get the rest. "}
-            {folder.skipped > 0 && `${folder.skipped === 1 ? "1 name is" : `${formatNumber(folder.skipped)} names are`} not shown, because the panel cannot use ${folder.skipped === 1 ? "it" : "them"}. Restore the folder to get ${folder.skipped === 1 ? "it" : "them"} back.`}
-          </p>}
+          {note && <p className="text-sm text-muted-foreground" data-testid="backup-files-note">{note}</p>}
         </>}
     <DialogFooter>
       <DialogClose render={<Button type="button" variant="outline" />} data-testid="backup-files-close">Close</DialogClose>

@@ -99,6 +99,28 @@ test("a refusal shows the server's words; a lost answer says it is not known", a
   });
 });
 
+test("a server failure while a plan is put on a website is not called unchanged", async () => {
+  await withFetch(async () => json({ detail: "The disk limit is now 2048 MiB, as the plan Starter has it. The server did not answer after that." }, 503), async () => {
+    await assert.rejects(api.setWebsitePlan(id, "Starter", 3, "c"), (error) => error.message === "The change of the website's plan did not finish" && error.why.startsWith("The disk limit is now 2048 MiB"));
+  });
+});
+
+test("putting a website on a plan waits past the server's six minutes, a save does not", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const never = (url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  await withFetch(never, async () => {
+    let put, saved;
+    const waiting = [api.setWebsitePlan(id, "Starter", 3, "c").catch((error) => { put = error; }), api.savePlan(undefined, "Starter", limits, 2, "c").catch((error) => { saved = error; })];
+    t.mock.timers.tick(6 * 60 * 1000 + 1000);
+    await waiting[1];
+    assert.equal(saved.why, "The server did not answer in time.");
+    assert.equal(put, undefined);
+    t.mock.timers.tick(websites.actionTimeoutMs);
+    await waiting[0];
+    assert.equal(put.message, "It is not known whether the website's plan was changed");
+  });
+});
+
 test("a website's plan is read, and one the page cannot read is left out", () => {
   const site = (plan) => ({ account_id: id, username: "example", domain: "one.example", kind: "php", state: "active", https: { on: false, not_after: "" }, php_version: "8.3", wordpress_version: "", url: "http://one.example/", admin_url: "", created_at: "2026-11-23T10:00:00Z", revision: 3, site_folder_changed: false, plan });
   assert.deepEqual(websites.parseWebsite(site({ id, name: "Starter", standing: "own" })).plan, { id, name: "Starter", standing: "own" });

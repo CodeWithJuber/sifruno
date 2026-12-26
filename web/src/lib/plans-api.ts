@@ -5,7 +5,7 @@
 
 import { defaultLimits, limitBounds, readDraft, draftOf } from "./site-limits";
 import type { LimitField, LimitsDraft } from "./site-limits";
-import { diskSpeedSummary, limitsSummary, parseWebsiteDetail, validAccountId } from "./websites-api";
+import { actionTimeoutMs, diskSpeedSummary, limitsSummary, parseWebsiteDetail, validAccountId } from "./websites-api";
 import type { WebsiteDetail } from "./websites-api";
 
 export interface PlanLimits { disk_mib: number; processes: number; memory_mib: number; cpu_percent: number; io_mib_per_second: number; iops: number }
@@ -203,19 +203,22 @@ function explain(status: number, detail: string): { why: string; next: string } 
   return { why: `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
 }
 
-// Putting a website on a plan can change its disk limit and rewrite its web
-// server settings, which restarts its PHP.
+// Saving or deleting a plan writes one file. Putting a website on a plan can
+// change its disk limit and rewrite its web server settings, which restarts
+// its PHP: that waits as long as every other change of a website, past the
+// time the server allows it.
 export const planTimeoutMs = 150000;
 export const planReadTimeoutMs = 20000;
 
 async function request(operation: PlanOperation, url: string, options: { body?: unknown; csrf?: string; signal?: AbortSignal }): Promise<unknown> {
+  const wait = operation === "read" ? planReadTimeoutMs : operation === "put" ? actionTimeoutMs : planTimeoutMs;
   const method = options.body === undefined ? "GET" : "POST";
   const where = `${method} ${url}`;
   const unknown = (why: string, technical: string) => new PlanError(0, method === "POST" ? notKnown[operation] : planFailed[operation], why,
     method === "POST" ? "Reload the page to see what is saved." : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${technical}`);
   const controller = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, method === "POST" ? planTimeoutMs : planReadTimeoutMs);
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, wait);
   const cancel = () => controller.abort();
   if (options.signal?.aborted) controller.abort();
   options.signal?.addEventListener("abort", cancel, { once: true });
@@ -235,7 +238,9 @@ async function request(operation: PlanOperation, url: string, options: { body?: 
       const problem = object(value) ? value : {};
       const { why, next } = explain(response.status, serverText(problem.detail));
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? serverText(problem.errors[0].message) : "";
-      throw new PlanError(response.status, planFailed[operation], why, next, `${where} returned HTTP ${response.status}${first ? `; ${first}` : ""}`);
+      // A failure on the way can come after the disk limit changed.
+      const what = operation === "put" && response.status >= 500 ? "The change of the website's plan did not finish" : planFailed[operation];
+      throw new PlanError(response.status, what, why, next, `${where} returned HTTP ${response.status}${first ? `; ${first}` : ""}`);
     }
     if (value === undefined) throw unknown("The server's answer could not be read.", "the answer was not JSON");
     return value;

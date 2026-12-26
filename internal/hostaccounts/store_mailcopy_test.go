@@ -447,6 +447,9 @@ func TestMailCopyUntil(t *testing.T) {
 	if got := until(); got == nil || got.Format("2006-01-02T15:04:05Z") != key.made["expiresAt"] {
 		t.Error(got, key.made["expiresAt"])
 	}
+	if m, err := p.copy(); err != nil || m.Mailboxes[0].CopyUntil == nil || !m.Mailboxes[0].CopyUntil.Equal(*until()) {
+		t.Errorf("a copy's answer: %+v %v", m, err)
+	}
 	for name, raw := range map[string]string{"without its end": `{"id":"` + key.id + `","secret":"` + key.secret + `"}`, "that cannot be read": "{"} {
 		if err := os.WriteFile(p.keyFile("info"), []byte(raw), 0o600); err != nil {
 			t.Fatal(err)

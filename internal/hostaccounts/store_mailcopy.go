@@ -468,6 +468,7 @@ func (s *store) copyMail(ctx context.Context, id string, in MailCopyInput, actor
 	if n < 0 {
 		out.Mailboxes = append(out.Mailboxes, copied)
 	} else {
+		copied.CopyUntil, copied.Finish = out.Mailboxes[n].CopyUntil, out.Mailboxes[n].Finish
 		out.Mailboxes[n] = copied
 	}
 	return out, nil

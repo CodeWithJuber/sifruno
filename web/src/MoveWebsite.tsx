@@ -16,6 +16,7 @@ import { dateLabel } from "@/lib/api";
 import { checkAcceptReason, checkSourceHost, checkSourcePort, preferredHostKey } from "@/lib/migration-api";
 import type { MoveExtras, SourceAccount, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp } from "@/lib/migration-php";
+import { PlanChoice } from "@/websites/PlanChoice";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord, TableDifference } from "@/lib/migration-record";
 import { comparisonResult, failureTechnical, finishingNote, finishingStep, gateBadge, goneNotice, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, readsWebsite, rereadSoon, signInProblem, stepsEnded, stepsInView, undoing, websiteGone } from "@/lib/move-page";
@@ -145,7 +146,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   // connections are its own, so the single move does not resume one.
   const mq = useMoveQueue();
   const move = useCPanelMove(mq.queue ? undefined : resumeId);
-  const { way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry } = move;
+  const { way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, plan, ended, busy, problem, retry } = move;
   // The open Source goes into the address; a stopped or lost one leaves it.
   useEffect(() => {
     if (mq.queue) return;
@@ -281,6 +282,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
       </div>}
       {/* On a phone each hosting account is a stacked row with its Move
           button in reach; from the sm width up it is a table. */}
+      {accounts && accounts.length > 0 && !picking && selected.length === 0 && <PlanChoice id="move-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website you move gets the server’s usual limits and the disk its files need." />}
       {accounts && accounts.length > 0 && !review && !picking && <ul role="list" aria-label="Hosting accounts on the old server" className="flex flex-col gap-2 sm:hidden" data-testid="move-accounts-stacked">
         {shown.map((a) => <li key={a.user} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-user={a.user}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">

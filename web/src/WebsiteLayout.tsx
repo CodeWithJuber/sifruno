@@ -16,6 +16,7 @@ import { wordpressEmailNote } from "@/lib/website-email";
 import { formatWhen, getBackupStorage } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
 import { limitsAnchor } from "@/lib/site-limits";
+import { standingWords } from "@/lib/plans-api";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
@@ -440,6 +441,7 @@ function DetailsSection() {
     <h3 id={`${ids}-heading`}>Details</h3>
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="website-facts-details">
       <dt className={fact}>Type</dt><dd className={value} data-testid="website-type">{site.kind === "php" ? "PHP website" : <>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</dd>
+      {(site.plan || !viewer.restricted) && <><dt className={fact}>Plan</dt><dd className={`wrap-anywhere ${value}`} data-testid="website-plan">{site.plan ? <bdi>{site.plan.name}</bdi> : "Custom"}{site.plan?.standing && site.plan.standing !== "same" ? ` (${standingWords[site.plan.standing].toLowerCase()})` : ""}</dd></>}
       <dt className={fact}>Aliases</dt>
       <dd className={`wrap-anywhere ${value}`} data-testid="website-aliases">{site.aliases.length === 0 ? "None" : site.aliases.map((alias) => `${alias.name}${alias.https === "on" ? "" : " (http for now)"}`).join(", ")}</dd>
       <dt className={fact}>Redirects</dt>

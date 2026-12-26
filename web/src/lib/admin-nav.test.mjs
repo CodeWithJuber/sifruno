@@ -52,7 +52,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   // server again (ux-batch-q renamed it from "Server").
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
-    ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers"]]],
+    ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers", "› Plans"]]],
     ["Server", [["Backups"], ["Health"]]],
     ["This panel", [["Security", "› API tokens"], ["Settings"], ["Updates"]]],
   ]);

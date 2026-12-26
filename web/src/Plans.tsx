@@ -1,0 +1,248 @@
+import { useCallback, useId, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
+import { LoaderCircle, Plus } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { deletePlan, differenceSentence, differing, getPlans, newPlanLimits, planDraft, planFailed, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
+import type { Plan, PlanDraft, PlanField, PlanList, PlanWebsite } from "@/lib/plans-api";
+import { useShell } from "@/shell/context";
+import { problemFrom, useChange, useRead } from "@/websites/state";
+import type { Problem } from "@/websites/state";
+
+// Customers, Plans: the limits the host sells under one name. Changing a
+// plan changes no website; the page then says which websites differ and
+// applies the plan to them one request each, so closing it in the middle
+// leaves each website either changed or not, which the next read shows.
+
+const panel = "rounded-lg border border-border bg-card p-4 md:p-6";
+
+export function Plans() {
+  const { viewer } = useShell();
+  const load = useCallback((signal: AbortSignal) => getPlans({ signal }), []);
+  const { data, problem, loading, retry, replace } = useRead<PlanList>("plans", load, planFailed.read);
+  // The plan whose form is open: an id, "new", or none.
+  const [editing, setEditing] = useState<string>();
+  const [said, setSaid] = useState("");
+  const canChange = viewer.can(changePlansRoute);
+  const saved = (next: PlanList, message: string) => { replace(next); setEditing(undefined); setSaid(message); };
+
+  return <div className="flex w-full max-w-4xl flex-col gap-4" data-testid="plans">
+    {problem && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="plans-problem" />}
+    {!data && !problem && <div className="flex flex-col gap-3" role="status" aria-label="Loading the plans…"><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>}
+    <p role="status" className="text-sm text-muted-foreground empty:sr-only" data-testid="plans-status">{said}</p>
+    {data && <>
+      {!data.websites_known && <Alert variant="warning" role="status" data-testid="plans-websites-unknown">
+        <AlertTitle>Which websites are on each plan is not known</AlertTitle>
+        <AlertDescription>The account service did not answer. Reload in a minute; if it keeps happening, check the Sifruno service log.</AlertDescription>
+      </Alert>}
+      {canChange && (editing === "new"
+        ? <PlanForm list={data} onSaved={saved} onCancel={() => setEditing(undefined)} />
+        : <Button className="w-fit" onClick={() => { setEditing("new"); setSaid(""); }} data-testid="new-plan"><Plus aria-hidden="true" />New plan</Button>)}
+      {data.plans.length === 0 && editing !== "new" && <p className="text-sm text-muted-foreground" data-testid="plans-empty">No plans yet. A plan is the disk, processes, memory, CPU and disk speed a website may use, under a name such as Starter. You can choose it for a new website, or put a website on it on its Settings tab.</p>}
+      {data.plans.map((plan) => editing === plan.id
+        ? <PlanForm key={plan.id} list={data} plan={plan} onSaved={saved} onCancel={() => setEditing(undefined)} />
+        : <PlanCard key={plan.id} plan={plan} list={data} canChange={canChange} onEdit={() => { setEditing(plan.id); setSaid(""); }} onSaved={saved} onReload={retry} />)}
+    </>}
+  </div>;
+}
+
+function PlanCard({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: Plan; list: PlanList; canChange: boolean; onEdit: () => void; onSaved: (next: PlanList, message: string) => void; onReload: () => void }) {
+  const ids = useId();
+  const { viewer } = useShell();
+  const [asking, setAsking] = useState(false);
+  const [applying, setApplying] = useState<PlanWebsite[]>();
+  const change = useChange<"delete">();
+  const failure = change.failed("delete");
+  const { earlier, own } = differing(plan);
+  const different = [...earlier, ...own];
+  const remove = () => void change.run("delete", planFailed.delete, () => deletePlan(plan.id, list.revision, viewer.session?.csrf_token ?? ""), (next) => {
+    onSaved(next, `The plan ${plan.name} was deleted.`);
+    return "";
+  });
+
+  return <section className={`${panel} flex flex-col gap-3`} aria-labelledby={`${ids}-name`} data-testid="plan" data-plan={plan.name}>
+    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+      <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+        <h2 id={`${ids}-name`} className="wrap-anywhere"><bdi>{plan.name}</bdi></h2>
+        <div className="text-sm text-muted-foreground" data-testid="plan-limits">{planSummary(plan.limits)}</div>
+      </div>
+      {canChange && <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={onEdit} data-testid="edit-plan">Change<span className="sr-only"> {plan.name}</span></Button>
+        {!asking && <Button variant="outline" onClick={() => { change.reset(); setAsking(true); }} data-testid="delete-plan">Delete<span className="sr-only"> {plan.name}</span></Button>}
+      </div>}
+    </div>
+    {list.websites_known && (plan.websites.length === 0
+      ? <p className="text-sm text-muted-foreground" data-testid="plan-websites">No website is on this plan.</p>
+      : <details className="text-sm" data-testid="plan-websites">
+        <summary className="w-fit cursor-pointer underline-offset-4 hover:underline">{websitesCount(plan.websites.length)} on this plan</summary>
+        <ul role="list" className="mt-2 flex flex-col gap-1">
+          {plan.websites.map((w) => <li key={w.account_id} className="flex flex-wrap items-baseline gap-x-2">
+            <SiteLink website={w} />{w.standing !== "same" && <span className="text-muted-foreground">{standingWords[w.standing]}</span>}
+          </li>)}
+        </ul>
+      </details>)}
+    {plan.other_accounts.length > 0 && <p className="text-sm text-muted-foreground wrap-anywhere">Also named by hosting accounts that are not websites here: {plan.other_accounts.join(", ")}.</p>}
+    {different.length > 0 && !applying && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" data-testid="plan-difference">
+      <span>{differenceSentence(plan)}</span>
+      {canChange && <Button size="sm" onClick={() => setApplying(different)} data-testid="review-plan">{earlier.length ? `Apply to ${websitesCount(earlier.length)}…` : "Review…"}</Button>}
+    </div>}
+    {applying && <ApplyPanel plan={plan} revision={list.revision} websites={applying} onDone={onReload} onClose={() => { setApplying(undefined); onReload(); }} />}
+    {asking && <div className="flex flex-col gap-3 border-t border-border pt-3 text-sm" data-testid="delete-plan-confirm">
+      <p>Delete the plan <bdi className="font-medium">{plan.name}</bdi>? No website changes. A plan that websites are on is not deleted.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={Boolean(change.busy)} onClick={() => { change.reset(); setAsking(false); }}>Keep it</Button>
+        <Button variant="destructive" disabled={Boolean(change.busy)} focusableWhenDisabled onClick={remove} data-testid="confirm-delete-plan">
+          {change.busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{change.busy ? "Deleting…" : "Delete the plan"}
+        </Button>
+      </div>
+      {failure && <ProblemAlert problem={failure} testId="delete-plan-problem" retryLabel="Reload the plans" onRetry={() => { change.reset(); setAsking(false); onReload(); }} />}
+    </div>}
+  </section>;
+}
+
+function SiteLink({ website }: { website: PlanWebsite }) {
+  return <Link to="/websites/sites/$accountId/settings" params={{ accountId: website.account_id }} className="min-w-0 text-primary underline underline-offset-4 wrap-anywhere hover:decoration-2"><bdi translate="no">{website.domain}</bdi></Link>;
+}
+
+type Outcome = { state: "waiting" | "working" | "done" } | { state: "failed"; problem: Problem } | { state: "skipped" };
+
+// The websites that differ, each with a box: those with the old limits are
+// ticked, those changed by hand are not and are never changed unless ticked.
+function ApplyPanel({ plan, revision, websites, onDone, onClose }: { plan: Plan; revision: number; websites: PlanWebsite[]; onDone: () => void; onClose: () => void }) {
+  const ids = useId();
+  const { viewer } = useShell();
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(websites.filter((w) => w.standing === "earlier").map((w) => w.account_id)));
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const [running, setRunning] = useState(false);
+  const [finished, setFinished] = useState("");
+  const stop = useRef(false);
+  const set = (id: string, outcome: Outcome) => setOutcomes((all) => ({ ...all, [id]: outcome }));
+
+  const apply = async () => {
+    const chosen = websites.filter((w) => ticked.has(w.account_id));
+    stop.current = false;
+    setRunning(true); setFinished("");
+    setOutcomes(Object.fromEntries(chosen.map((w) => [w.account_id, { state: "waiting" }])));
+    let done = 0;
+    for (const w of chosen) {
+      if (stop.current) { set(w.account_id, { state: "skipped" }); continue; }
+      set(w.account_id, { state: "working" });
+      try {
+        await setWebsitePlan(w.account_id, plan.id, w.revision, viewer.session?.csrf_token ?? "", revision);
+        done += 1;
+        set(w.account_id, { state: "done" });
+      } catch (error) {
+        set(w.account_id, { state: "failed", problem: problemFrom(error, planFailed.put) });
+      }
+    }
+    setRunning(false);
+    setFinished(`${done} of ${websitesCount(chosen.length)} now ${done === 1 ? "has" : "have"} the limits of ${plan.name}.`);
+    onDone();
+  };
+
+  return <div className="flex flex-col gap-3 border-t border-border pt-3 text-sm" data-testid="apply-plan">
+    <h3 id={`${ids}-heading`}>Apply <bdi>{plan.name}</bdi> to websites</h3>
+    <p className="text-muted-foreground">Each website restarts its PHP as it gets the new limits. A disk limit is never set below what a website uses.</p>
+    <ul role="list" aria-labelledby={`${ids}-heading`} className="flex flex-col gap-2">
+      {websites.map((w) => {
+        const outcome = outcomes[w.account_id];
+        return <li key={w.account_id} className="flex flex-col gap-1 rounded-lg border border-border p-3" data-testid="apply-row" data-domain={w.domain} data-state={outcome?.state ?? "idle"}>
+          <div className="flex items-start gap-3">
+            <Checkbox id={`${ids}-${w.account_id}`} className="mt-0.5" checked={ticked.has(w.account_id)} disabled={running || Boolean(finished)}
+              onCheckedChange={(on) => setTicked((all) => { const next = new Set(all); if (on) next.add(w.account_id); else next.delete(w.account_id); return next; })} />
+            <label htmlFor={`${ids}-${w.account_id}`} className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-medium wrap-anywhere"><bdi translate="no">{w.domain}</bdi></span>
+              <span className="text-muted-foreground">{standingWords[w.standing]}: {planSummary(w.limits)}</span>
+            </label>
+          </div>
+          {outcome && <div className="ps-7" data-testid="apply-outcome">
+            {outcome.state === "waiting" && "Waiting"}
+            {outcome.state === "working" && "Changing…"}
+            {outcome.state === "done" && "Done."}
+            {outcome.state === "skipped" && "Not changed: you stopped."}
+            {outcome.state === "failed" && <ProblemAlert problem={outcome.problem} testId="apply-problem" />}
+          </div>}
+        </li>;
+      })}
+    </ul>
+    <p role="status" className="empty:sr-only" data-testid="apply-finished">{finished}</p>
+    <div className="flex flex-wrap gap-2">
+      {!finished && <Button onClick={() => void apply()} disabled={running || ticked.size === 0} focusableWhenDisabled={running} data-testid="apply-now">
+        {running && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{running ? "Applying…" : `Apply to ${websitesCount(ticked.size)}`}
+      </Button>}
+      {running
+        ? <Button variant="outline" onClick={() => { stop.current = true; }}>Stop after this one</Button>
+        : <Button variant="outline" onClick={onClose} data-testid="apply-close">{finished ? "Close" : "Cancel"}</Button>}
+    </div>
+  </div>;
+}
+
+const fields: { name: PlanField; label: string; hint?: string; mode: "text" | "numeric" | "decimal" }[] = [
+  { name: "name", label: "Name", hint: "Such as Starter.", mode: "text" },
+  { name: "disk", label: "Disk, in GB", hint: "At least 1.", mode: "decimal" },
+  { name: "processes", label: "Processes", mode: "numeric" },
+  { name: "memory", label: "Memory, in GB", mode: "decimal" },
+  { name: "cpu", label: "CPUs", hint: "1 is one CPU's full time.", mode: "decimal" },
+  { name: "speed", label: "Disk speed, in MB a second", mode: "numeric" },
+  { name: "operations", label: "Disk operations a second", mode: "numeric" },
+];
+
+function PlanForm({ list, plan, onSaved, onCancel }: { list: PlanList; plan?: Plan; onSaved: (next: PlanList, message: string) => void; onCancel: () => void }) {
+  const ids = useId();
+  const { viewer } = useShell();
+  const start = plan?.limits ?? newPlanLimits;
+  const [draft, setDraft] = useState<PlanDraft>(() => planDraft(plan?.name ?? "", start));
+  const [tried, setTried] = useState(false);
+  const change = useChange<"save">();
+  const inputs = useRef<Partial<Record<PlanField, HTMLInputElement | null>>>({});
+  const read = readPlanDraft(draft, start);
+  const busy = change.busy === "save";
+  const failure = change.failed("save");
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setTried(true);
+    const wrong = fields.find((f) => read.errors[f.name]);
+    if (wrong || !read.limits) { inputs.current[wrong?.name ?? "name"]?.focus(); return; }
+    const limits = read.limits;
+    await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, list.revision, viewer.session?.csrf_token ?? ""), (next) => {
+      const now = next.plans.find((p) => p.name === read.name);
+      const different = now ? differenceSentence(now) : "";
+      onSaved(next, `Saved the plan ${read.name}.${different ? ` No website was changed: ${different}` : ""}`);
+      return "";
+    });
+  };
+
+  return <form className={`${panel} flex flex-col gap-4`} onSubmit={(event) => void submit(event)} noValidate aria-label={plan ? `Change the plan ${plan.name}` : "New plan"} data-testid="plan-form">
+    <h2>{plan ? <>Change <bdi>{plan.name}</bdi></> : "New plan"}</h2>
+    {plan && <p className="text-sm text-muted-foreground">Saving changes the plan only. Its websites keep their limits until you apply it to them.</p>}
+    <FieldGroup className="grid gap-4 sm:grid-cols-2">
+      {fields.map((f) => {
+        const error = tried ? read.errors[f.name] : undefined;
+        const describedBy = [f.hint ? `${ids}-${f.name}-hint` : "", error ? `${ids}-${f.name}-error` : ""].filter(Boolean).join(" ") || undefined;
+        return <Field key={f.name} data-invalid={error ? "true" : undefined} className={f.name === "name" ? "sm:col-span-2" : undefined}>
+          <FieldLabel htmlFor={`${ids}-${f.name}`}>{f.label}</FieldLabel>
+          <Input id={`${ids}-${f.name}`} ref={(el) => { inputs.current[f.name] = el; }} type="text" inputMode={f.mode} autoComplete="off" spellCheck={false}
+            dir={f.name === "name" ? "auto" : "ltr"} autoFocus={f.name === "name"} value={draft[f.name] ?? ""} readOnly={busy}
+            aria-invalid={error ? true : undefined} aria-describedby={describedBy} data-testid={`plan-${f.name}`}
+            onChange={(event) => { const value = event.target.value; setDraft((d) => ({ ...d, [f.name]: value })); }} />
+          {f.hint && <FieldDescription id={`${ids}-${f.name}-hint`}>{f.hint}</FieldDescription>}
+          {error && <FieldError id={`${ids}-${f.name}-error`}>{error}</FieldError>}
+        </Field>;
+      })}
+    </FieldGroup>
+    <output className="text-sm font-medium" aria-live="off">{read.limits ? planSummary(read.limits) : "Fix the marked fields to see what a website on this plan may use."}</output>
+    {failure && <ProblemAlert problem={failure} testId="plan-save-problem" />}
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="save-plan">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{busy ? "Saving…" : "Save plan"}</Button>
+      <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
+    </div>
+  </form>;
+}

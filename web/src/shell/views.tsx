@@ -27,6 +27,7 @@ const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.Api
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
 const PanelPreview = lazy(() => import("@/PanelPreview"));
+const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
 const WebsiteJob = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.WebsiteJob })));
 const MoveWebsite = lazy(() => import("@/MoveWebsite").then((m) => ({ default: m.MoveWebsite })));
@@ -181,6 +182,10 @@ export function SecurityView() {
 
 export function CustomersView() {
   return <Customers />;
+}
+
+export function PlansView() {
+  return <Plans />;
 }
 
 // Email: a customer's view or an admin's, by who is signed in.

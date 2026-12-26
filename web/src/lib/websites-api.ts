@@ -31,6 +31,8 @@ export interface WebsiteLimits {
   io_mib_per_second?: number;
   iops?: number;
 }
+// A customer's answer has the name alone.
+export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own" }
 export interface Website {
   account_id: string;
   username: string;
@@ -66,6 +68,8 @@ export interface Website {
   certificates_set_up?: boolean;
   // Left out when the server reports none (a partly deleted site).
   limits?: WebsiteLimits;
+  // The plan the website is on; left out when it is on none ("Custom").
+  plan?: WebsitePlan;
   // In the list only, and only when the account service answered in time.
   usage?: WebsiteUsage;
   // The site's other domains, which serve the same site, and how many
@@ -203,6 +207,7 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1 || typeof v.site_folder_changed !== "boolean") return undefined;
   const limits = v.limits === undefined ? undefined : parseLimits(v.limits);
   if (v.limits !== undefined && !limits) return undefined;
+  const plan = parseWebsitePlan(v.plan);
   const usage = v.usage === undefined ? undefined : parseWebsiteUsage(v.usage);
   if (v.usage !== undefined && !usage) return undefined;
   const aliases = parseAliasSummaries(v.aliases);
@@ -224,6 +229,7 @@ export function parseWebsite(v: unknown): Website | undefined {
     revision: v.revision as number, site_folder_changed: v.site_folder_changed,
     ...(typeof v.certificates_set_up === "boolean" ? { certificates_set_up: v.certificates_set_up } : {}),
     ...(limits ? { limits } : {}),
+    ...(plan ? { plan } : {}),
     ...(usage ? { usage } : {}),
     aliases, redirect_count: redirectCount as number,
     ...(suspension ? { suspension } : {}),
@@ -279,6 +285,13 @@ function parseAliasSummaries(v: unknown): WebsiteAliasSummary[] | undefined {
     out.push({ name: item.name, https: item.https });
   }
   return out;
+}
+
+// A plan the page cannot read is left out, as if the website were on none.
+function parseWebsitePlan(v: unknown): WebsitePlan | undefined {
+  if (!object(v) || !shortText(v.name, 64) || !v.name) return undefined;
+  const standing = v.standing === "same" || v.standing === "earlier" || v.standing === "own" ? v.standing : undefined;
+  return { ...(text(v.id) && /^[0-9a-f]{32}$/.test(v.id) ? { id: v.id } : {}), name: v.name, ...(standing ? { standing } : {}) };
 }
 
 const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;

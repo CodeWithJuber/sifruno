@@ -1,0 +1,72 @@
+// Plans checks with synthetic plans and fetch responses; no server or state.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
+const source = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const linked = (name, urls) => moduleURL(Object.entries(urls).reduce((text, [path, url]) => text.replaceAll(`"${path}"`, JSON.stringify(url)), source(name)));
+const sitesURL = linked("./sites-api.ts", {});
+const websitesURL = linked("./websites-api.ts", { "./sites-api": sitesURL });
+const limitsURL = linked("./site-limits.ts", { "./sites-api": sitesURL, "./websites-api": websitesURL });
+const api = await import(linked("./plans-api.ts", { "./site-limits": limitsURL, "./websites-api": websitesURL }));
+const websites = await import(websitesURL);
+
+const id = "0123456789abcdef0123456789abcdef";
+const limits = { disk_mib: 5120, processes: 100, memory_mib: 1024, cpu_percent: 100, io_mib_per_second: 50, iops: 2000 };
+const website = (standing) => ({ account_id: id, domain: "one.example", state: "active", revision: 3, standing, limits });
+const list = (change = {}) => ({ revision: 2, websites_known: true, plans: [{ id, name: "Starter", limits, websites: [website("earlier")], other_accounts: [] }], ...change });
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+async function withFetch(mock, operation) {
+  const original = globalThis.fetch; globalThis.fetch = mock;
+  try { await operation(); } finally { globalThis.fetch = original; }
+}
+
+test("a plan reads in plain words", () => {
+  assert.equal(api.planSummary(limits), "5 GB of disk. Up to 100 processes, 1 GB of memory and 1 CPU at one time. Disk speed: up to 50 MB and 2000 operations a second, for reading and for writing each.");
+});
+
+test("websites with old limits are offered; those changed by hand are only named", () => {
+  const plan = { id, name: "Starter", limits, other_accounts: [], websites: [website("same"), website("earlier"), website("own"), website("own")] };
+  assert.equal(api.differing(plan).earlier.length, 1);
+  assert.equal(api.differing(plan).own.length, 2);
+  assert.equal(api.differenceSentence(plan), "1 website still has the old limits. 2 websites have limits changed on the website itself.");
+});
+
+test("the form keeps what was not changed and names what is wrong", () => {
+  const start = { ...limits, disk_mib: 1500, memory_mib: 1000 };
+  assert.deepEqual(api.readPlanDraft(api.planDraft("Starter", start), start).limits, start);
+  const bad = api.readPlanDraft({ ...api.planDraft("custom", start), disk: "0.5", cpu: "99" }, start);
+  assert.equal(bad.limits, undefined);
+  assert.deepEqual(Object.keys(bad.errors).sort(), ["cpu", "disk", "name"]);
+});
+
+test("the list is read strictly", () => {
+  assert.ok(api.parsePlanList(list()));
+  assert.equal(api.parsePlanList(list({ websites_known: undefined })), undefined);
+  assert.equal(api.parsePlanList(list({ plans: [{ ...list().plans[0], websites: [website("other")] }] })), undefined);
+});
+
+test("a save sends every value with the list's revision", async () => {
+  let sent;
+  await withFetch(async (url, init) => { sent = { url, body: JSON.parse(init.body), csrf: init.headers["X-CSRF-Token"] }; return json(list()); },
+    () => api.savePlan(undefined, "Starter", limits, 2, "c"));
+  assert.deepEqual(sent, { url: "/api/v1/websites/plans", body: { name: "Starter", ...limits, expected_revision: 2 }, csrf: "c" });
+});
+
+test("a refusal shows the server's words; a lost answer says it is not known", async () => {
+  await withFetch(async () => json({ detail: "The plan Starter is in use by one.example, so it was not deleted." }, 409), async () => {
+    await assert.rejects(api.deletePlan(id, 2, "c"), (error) => error.message === "The plan was not deleted" && error.why.includes("in use by one.example") && error.status === 409);
+  });
+  await withFetch(async () => { throw new TypeError("down"); }, async () => {
+    await assert.rejects(api.setWebsitePlan(id, "Starter", 3, "c"), (error) => error.message === "It is not known whether the website's plan was changed" && error.status === 0);
+  });
+});
+
+test("a website's plan is read, and one the page cannot read is left out", () => {
+  const site = (plan) => ({ account_id: id, username: "example", domain: "one.example", kind: "php", state: "active", https: { on: false, not_after: "" }, php_version: "8.3", wordpress_version: "", url: "http://one.example/", admin_url: "", created_at: "2026-11-23T10:00:00Z", revision: 3, site_folder_changed: false, plan });
+  assert.deepEqual(websites.parseWebsite(site({ id, name: "Starter", standing: "own" })).plan, { id, name: "Starter", standing: "own" });
+  assert.deepEqual(websites.parseWebsite(site({ name: "Starter" })).plan, { name: "Starter" });
+  assert.equal(websites.parseWebsite(site({ name: "" })).plan, undefined);
+});

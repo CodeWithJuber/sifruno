@@ -73,6 +73,14 @@ export function checkUsername(value: string): string | undefined {
   return validUsername(value) ? undefined : "Use 3 to 32 lowercase letters, digits, dots, dashes or underscores, starting with a letter.";
 }
 
+// Usernames that an admin may give a customer and a reseller may not
+// (internal/operator/customer_resellers.go resellersUsername).
+export function keptUsername(value: string): string | undefined {
+  if (value.includes(".")) return "A dot is for the people whom a customer adds. Choose a username without one, for example with a dash.";
+  if (value.startsWith("whmcs-")) return "Usernames that start with whmcs- are kept for your host's billing system. Choose another.";
+  return undefined;
+}
+
 export function checkWebsites(ids: readonly string[]): string | undefined {
   if (ids.length === 0) return "Choose at least one website for this login.";
   if (ids.length > maxWebsites) return `Choose at most ${maxWebsites} websites.`;

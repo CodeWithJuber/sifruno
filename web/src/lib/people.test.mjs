@@ -120,6 +120,20 @@ test("a login's websites are changed without the ones no list shows", () => {
   assert.deepEqual(people.changeableWebsites([id("a"), id("d")], undefined), [id("a"), id("d")]);
 });
 
+test("the ones no list shows are sent with the ticked ones, so the server can drop them", () => {
+  const listed = [{ account_id: id("a") }, { account_id: id("b") }, { account_id: id("c") }];
+  // A reseller after its server was lost: d and e are gone, a and b are new.
+  assert.deepEqual(people.websitesToSend([id("b"), id("a")], [id("d"), id("e")], listed, 64), [id("b"), id("a"), id("d"), id("e")]);
+  // An unticked one that the list shows is taken away.
+  assert.deepEqual(people.websitesToSend([id("b")], [id("a"), id("b"), id("d")], listed, 64), [id("b"), id("d")]);
+  assert.deepEqual(people.websitesToSend([id("a")], [id("a"), id("b")], listed, 64), [id("a")]);
+  // The list could not be read: what is ticked is every website it has.
+  assert.deepEqual(people.websitesToSend([id("a"), id("d")], [id("a"), id("d")], undefined, 64), [id("a"), id("d")]);
+  // No more than a login keeps, and never without a ticked one.
+  assert.deepEqual(people.websitesToSend([id("a"), id("b")], [id("d"), id("e")], listed, 3), [id("a"), id("b"), id("d")]);
+  assert.deepEqual(people.websitesToSend([id("a"), id("b")], [id("d")], listed, 1), [id("a"), id("b")]);
+});
+
 test("a count of websites is written out", () => {
   assert.equal(people.websitesCount(0), "0 websites");
   assert.equal(people.websitesCount(1), "1 website");

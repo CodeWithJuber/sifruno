@@ -58,17 +58,39 @@ test("the number is checked as the server checks it", () => {
 
 test("the dialogs say what happens to a reseller's customers", () => {
   const off = words.customersStay("off", "agency", ["bakery", "florist"]);
-  assert.match(off.title, /2 customers can still sign in/);
+  assert.equal(off.title, "Its 2 customers are not changed");
   assert.match(off.text, /not its customers: bakery and florist/);
+  assert.equal(words.customersStay("off", "agency", ["bakery"]).title, "bakery, its customer, is not changed");
   assert.match(words.customersStay("off", "agency", ["bakery"]).text, /not its customer\. /);
   assert.match(words.customersStay("link", "agency", ["bakery", "florist"]).text, /bakery and florist keep their logins/);
   assert.equal(words.customersStay("off", "cafe", []), undefined);
   const stays = words.resellerStays("agency", ["a1", "b2", "c3", "d4"]);
   assert.match(stays.title, /agency still has 4 customers/);
+  assert.match(stays.text, /Those customers would have nobody but you to look after their logins/);
   assert.match(stays.next, /Remove the logins of a1, b2 and 2 more first, then agency/);
   assert.match(words.endWords("agency", 2), /first remove the logins of its 2 customers/);
   assert.equal(words.withCustomer(siteA, "agency", all), "With its customers bakery and florist");
   assert.equal(words.withCustomer(siteB, "agency", all), "");
+});
+
+test("turning off a reseller's customer says who can turn it on again, and what stops it for certain", () => {
+  const said = words.offWords(bakery, all);
+  assert.equal(said.until, "you or its reseller, agency, turn sign-in on again");
+  assert.equal(said.certain, "To stop it for certain, turn off sign-in for agency too, or suspend bakery's website.");
+  assert.match(words.offWords({ ...bakery, websites: [siteA, siteB] }, all).certain, /suspend bakery's websites\.$/);
+  // Nobody else has the switch: a customer under nobody, one whose reseller
+  // is off, and, on the reseller's own page, its customer.
+  const alone = { until: "you turn sign-in on again", certain: "" };
+  assert.deepEqual(words.offWords(cafe, all), alone);
+  assert.deepEqual(words.offWords(agency, all), alone);
+  assert.deepEqual(words.offWords(bakery, [{ ...agency, disabled: true }, bakery]), alone);
+  assert.deepEqual(words.offWords(bakery, [bakery, florist]), alone);
+});
+
+test("the limit says what counts, and a customer without a website to get what comes first", () => {
+  assert.match(words.limitHint(undefined, 100, 500), /^From 1 to 100\. The people whom .* do not count here, but they and the customers all use this server's 500 logins\.$/);
+  assert.match(words.limitHint(3, 100, 500), /^From 1 to 100\. It has 3 now\. /);
+  assert.equal(words.resellerFirst("bakery", "agency"), "agency has no website on this server. Give agency a website first, then bakery.");
 });
 
 test("an answer names a reseller and its customers, and nobody is both", () => {

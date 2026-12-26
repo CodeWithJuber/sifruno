@@ -10,15 +10,15 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { maxResellerCustomers } from "@/lib/customers-api";
 import type { CustomerLogin } from "@/lib/customers-api";
-import { aboutResellers, checkCustomers, endWords, resellerStays } from "@/lib/resellers";
+import { aboutResellers, checkCustomers, endWords, limitHint, resellerStays } from "@/lib/resellers";
 
 // An admin's dialogs about resellers, inside the Customers page's own
 // (Customers.tsx). Their words are in lib/resellers.ts.
 
 // Make a customer a reseller, change how many customers it may have, or end
-// it. under: the customers it has now.
-export function ResellerForm({ login, under, save, onDone, onCancel }: {
-  login: CustomerLogin; under: readonly string[]; save: (login: CustomerLogin, customers: number) => Promise<Problem | undefined>;
+// it. under: the customers it has now. capacity: the logins this server keeps.
+export function ResellerForm({ login, under, capacity, save, onDone, onCancel }: {
+  login: CustomerLogin; under: readonly string[]; capacity: number; save: (login: CustomerLogin, customers: number) => Promise<Problem | undefined>;
   onDone: () => void; onCancel: () => void;
 }) {
   const limit = login.reseller?.customers;
@@ -49,7 +49,7 @@ export function ResellerForm({ login, under, save, onDone, onCancel }: {
     </DialogHeader>
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor="reseller-customers">How many customers it may have</FieldLabel>
-      <FieldDescription id="reseller-customers-hint" className="text-start">From 1 to {maxResellerCustomers}.{limit !== undefined && ` It has ${under.length} now.`} The people those customers add do not count.</FieldDescription>
+      <FieldDescription id="reseller-customers-hint" className="text-start">{limitHint(limit === undefined ? undefined : under.length, maxResellerCustomers, capacity)}</FieldDescription>
       <Input id="reseller-customers" ref={field} type="text" inputMode="numeric" autoComplete="off" maxLength={9} className="max-w-32 tabular-nums" value={value}
         aria-invalid={error ? true : undefined} aria-describedby={error ? "reseller-customers-hint reseller-customers-error" : "reseller-customers-hint"}
         onChange={(event) => { setValue(event.target.value); if (error) setError(check(event.target.value)); }} data-testid="reseller-customers" />

@@ -12,7 +12,8 @@ const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const formatURL = moduleURL(read("./format.ts"));
 const deleteURL = moduleURL(read("./delete-website.ts").replace('"./format"', JSON.stringify(formatURL)));
 const ownersURL = moduleURL(read("./website-customers.ts"));
-const c = await import(moduleURL(read("./close-customer.ts").replace('"./delete-website"', JSON.stringify(deleteURL)).replace('"./website-customers"', JSON.stringify(ownersURL))));
+const resellersURL = moduleURL(read("./resellers.ts"));
+const c = await import(moduleURL(read("./close-customer.ts").replace('"./delete-website"', JSON.stringify(deleteURL)).replace('"./website-customers"', JSON.stringify(ownersURL)).replace('"./resellers"', JSON.stringify(resellersURL))));
 const d = await import(deleteURL);
 const table = JSON.parse(read("./customer-routes.json"));
 
@@ -512,6 +513,37 @@ test("run: the check runs before the first backup and again before the first del
   only.check = async () => { throw new Error("must not check"); };
   await c.runClose(steps({}), [], only);
   assert.deepEqual(only.sent, ["login"]);
+});
+
+test("run: a reseller that got a customer since the page read it is not closed, and no website is deleted", async () => {
+  const now = [...logins, { username: "bakery", websites: [id("a")], under: "alice" }, { username: "cafe", websites: [id("b")], under: "bob" }];
+  assert.equal(c.staysFor("alice", logins), undefined);
+  assert.equal(c.staysFor("bakery", now), undefined);
+  const plan = steps({ alpha: "delete", charlie: "delete" }, [id("a")]);
+  const deps = fake();
+  deps.check = async () => c.staysFor("alice", now) ?? [];
+  const end = await c.runClose(plan, [], deps);
+  assert.deepEqual(deps.sent, []);
+  assert.equal(end.at, 0);
+  assert.equal(end.changes, undefined);
+  const stop = end.outcomes[0];
+  assert.equal(stop.problem.what, "alice still has 1 customer");
+  assert.match(c.kindLine(stop), /^Not sent: a reseller's login cannot be removed while it has customers\.$/);
+  assert.equal(c.stopNext(stop, plan[0]), "Remove the login of bakery first, then alice. Their websites stay on the server.");
+  assert.equal(c.reportOf("alice", plan, end, 2).summary, "alice is a reseller with customers, so nothing more was sent. No website was deleted. 2 websites still to delete. The login alice was not removed.");
+  // It came while the backup ran: the backup is there, and nothing is deleted.
+  const late = fake();
+  const answers = [[], c.staysFor("alice", now)];
+  late.check = async () => answers.shift();
+  const second = await c.runClose(plan, [], late);
+  assert.equal(second.at, 1);
+  assert.deepEqual(late.sent.filter((s) => !s.startsWith("read")), [`backup ${id("a")}`]);
+  // Its customer is gone: Try again goes on, and does not back up again.
+  const again = c.reconcile(plan, second.outcomes, { siteIds: new Set([id("a"), id("c")]), usernames: new Set(["alice"]) });
+  assert.equal(again[1], undefined);
+  late.check = async () => c.staysFor("alice", logins) ?? [];
+  assert.equal((await c.runClose(plan, again, late)).at, undefined);
+  assert.deepEqual(late.sent.filter((s) => !s.startsWith("read")), [`backup ${id("a")}`, `delete ${id("a")}`, `delete ${id("c")}`, "login"]);
 });
 
 test("Try again after a 409: the website's new revision is a change, so the delete is not sent again on it unseen", async () => {

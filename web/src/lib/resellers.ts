@@ -8,7 +8,7 @@
 interface LoginLike { username: string; reseller: { customers: number } | null; under: string }
 
 // The usernames of a reseller's customers, in name order.
-export function customersUnder(reseller: string, logins: readonly LoginLike[]): string[] {
+export function customersUnder(reseller: string, logins: readonly { username: string; under?: string }[]): string[] {
   return logins.filter((login) => login.under === reseller).map((login) => login.username).sort((a, b) => a.localeCompare(b));
 }
 
@@ -33,6 +33,13 @@ export const resellerMenuLabel = (login: Pick<LoginLike, "reseller">) => login.r
 // What a reseller is, in the dialog that makes one: two sentences.
 export const aboutResellers = "A reseller gives logins to its own customers, each for some of its own websites, and looks after those logins. It cannot make, suspend or delete websites, and it never sees your other customers.";
 
+// Under the number: what counts. The customers a reseller adds, and the people
+// those add, are logins of the server like any other, and there are logins of
+// those in all. has: the customers of one that is a reseller already.
+export function limitHint(has: number | undefined, max: number, logins: number): string {
+  return `From 1 to ${max}.${has === undefined ? "" : ` It has ${has} now.`} The people whom those customers add do not count here, but they and the customers all use this server's ${logins} logins.`;
+}
+
 // The number an admin types: a whole number from 1 to max, and not below the
 // customers the reseller has.
 export function checkCustomers(value: string, has: number, max: number): string | undefined {
@@ -52,13 +59,27 @@ export function endWords(username: string, has: number): string {
     : `To make ${username} an ordinary customer again, first remove the ${has === 1 ? "login of its customer" : `logins of its ${customers(has)}`}.`;
 }
 
+// Turning off the sign-in of a reseller's customer: the reseller has the same
+// switch, so an admin is told that it can turn it on again, and what it cannot
+// undo. until ends "cannot sign in until"; certain is "" for a login that no
+// reseller can turn on: one under nobody, one whose reseller is off, or, on a
+// reseller's own page, its customer.
+export function offWords(login: { username: string; under: string; websites: readonly string[] }, logins: readonly { username: string; disabled: boolean }[]): { until: string; certain: string } {
+  const reseller = logins.find((other) => other.username === login.under && !other.disabled)?.username;
+  if (!reseller) return { until: "you turn sign-in on again", certain: "" };
+  return {
+    until: `you or its reseller, ${reseller}, turn sign-in on again`,
+    certain: `To stop it for certain, turn off sign-in for ${reseller} too, or suspend ${login.username}'s ${login.websites.length === 1 ? "website" : "websites"}.`,
+  };
+}
+
 // Turning a reseller's sign-in off, or resetting it, leaves its customers as
 // they are. Said in the dialog, before it is done.
 export function customersStay(kind: "off" | "link", username: string, names: readonly string[]): { title: string; text: string } | undefined {
   if (names.length === 0) return undefined;
   const one = names.length === 1;
   return {
-    title: one ? `${names[0]}, its customer, can still sign in` : `Its ${customers(names.length)} can still sign in`,
+    title: one ? `${names[0]}, its customer, is not changed` : `Its ${customers(names.length)} are not changed`,
     text: kind === "off"
       ? `${username} is a reseller. Turning its sign-in off stops ${username} and the people it added, not ${one ? "its customer" : `its customers: ${nameList(names)}`}. To stop ${one ? "that customer" : "one of them"} too, turn off sign-in on ${one ? "its" : "that customer's"} own row.`
       : `${username} is a reseller. Only its own sign-in is reset: ${one ? "its customer keeps its login" : `${nameList(names)} keep their logins`}.`,
@@ -71,13 +92,17 @@ export function resellerStays(username: string, names: readonly string[]): { tit
   const one = names.length === 1;
   return {
     title: `${username} still has ${customers(names.length)}`,
-    text: `${username} is a reseller, and ${nameList(names)} ${one ? "is its customer" : "are its customers"}. ${one ? "That customer" : "Those customers"} would have nobody to look after ${one ? "its login" : "their logins"}, so ${username} stays until they are gone.`,
+    text: `${username} is a reseller, and ${nameList(names)} ${one ? "is its customer" : "are its customers"}. ${one ? "That customer" : "Those customers"} would have nobody but you to look after ${one ? "its login" : "their logins"}, so ${username} stays until they are gone.`,
     next: `Remove the ${one ? "login" : "logins"} of ${nameList(names)} first, then ${username}. Their websites stay on the server.`,
   };
 }
 
 // Change websites for a reseller's customer lists the reseller's websites only.
 export const onlyResellersWebsites = (username: string, reseller: string) => `${username} is a customer of the reseller ${reseller}, so only ${reseller}'s websites are listed.`;
+
+// In place of that list while the reseller has no website on this server, as
+// after the old server was lost.
+export const resellerFirst = (username: string, reseller: string) => `${reseller} has no website on this server. Give ${reseller} a website first, then ${username}.`;
 
 // Beside a reseller's website that one of its customers has: it stays until
 // that customer gives it up.

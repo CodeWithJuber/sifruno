@@ -15,7 +15,7 @@ import type { Problem } from "@/components/problem-alert";
 import {
   canCloseCustomer, changedNext, changedTitle, changesFor, checkLine, confirmFieldLabel, confirmHeading, confirmHint, confirmLabel, confirmProblem, defaultChoices, deleteRoute,
   dialogDescription, dialogTitle, domainsLine, firstOpen, isDone, keptState, keptWho, kindLine, leaveLine, loginGoesLine, loginsAfter, missingLine, noWebsites, noticeOf,
-  orderLine, outcomeWord, partlyLine, planClose, problemOf, readBackupsRoute, reconcile, reportOf, rowsFor, runClose, sharedNote, startBackupRoute, stepLabel, stopNext,
+  orderLine, outcomeWord, partlyLine, planClose, problemOf, readBackupsRoute, reconcile, reportOf, rowsFor, runClose, sharedNote, startBackupRoute, staysFor, stepLabel, stopNext,
   stoppedNext, typedReset, websitesCount,
 } from "@/lib/close-customer";
 import type { Change, Choice, CloseEnd, Deleted, Outcome, Row, Step, Stop } from "@/lib/close-customer";
@@ -167,6 +167,8 @@ function Job({ login, logins, siteOf, titleRef, onRunning, onClose, onFinished }
       check: async (outcomes) => {
         const now = await readBoth();
         lastRead.current = now;
+        const stays = staysFor(username, now.logins);
+        if (stays) return stays;
         const found = changesFor(username, rowsRef.current, steps, outcomes, now, (state) => stateFact(state).text);
         if (found.length === 0) for (const site of now.sites) if (fresh.current.has(site.account_id)) fresh.current.set(site.account_id, site);
         return found;
@@ -376,7 +378,7 @@ function StepIcon({ outcome, now }: { outcome: Outcome | undefined; now: boolean
   const icon = "size-4 shrink-0 translate-y-0.5";
   if (!outcome || now) return now ? <LoaderCircle className={`${icon} text-muted-foreground motion-safe:animate-spin`} aria-hidden="true" /> : <CircleDashed className={`${icon} text-muted-foreground`} aria-hidden="true" />;
   if (outcome.result === "done" || outcome.result === "gone") return <CircleCheck className={`${icon} text-success`} aria-hidden="true" />;
-  if (outcome.result === "unknown" || outcome.result === "blocked") return <TriangleAlert className={`${icon} text-warning`} aria-hidden="true" />;
+  if (outcome.result === "unknown" || outcome.result === "blocked" || outcome.result === "stays") return <TriangleAlert className={`${icon} text-warning`} aria-hidden="true" />;
   return <CircleAlert className={`${icon} text-destructive`} aria-hidden="true" />;
 }
 

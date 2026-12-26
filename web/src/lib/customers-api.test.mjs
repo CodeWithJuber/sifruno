@@ -33,6 +33,12 @@ function server(answer) {
 test("the checks mirror the server", () => {
   for (const ok of ["alice", "bob.smith", "c-d_e", "x".repeat(32)]) assert.equal(api.checkUsername(ok), undefined, ok);
   for (const bad of ["", "al", "Alice", "1alice", "x".repeat(33), "ali ce", "alice/"]) assert.equal(typeof api.checkUsername(bad), "string", bad);
+  // Two kinds that only an admin may give; the rest of the rule is the same.
+  for (const free of ["bakery", "whmcs", "c-d_e", "my-whmcs-1"]) assert.equal(api.keptUsername(free), undefined, free);
+  for (const [kept, says] of [["cafe.eve", /a dot is for .* without one/i], ["whmcs-7", /start with whmcs- .* Choose another/]]) {
+    assert.match(api.keptUsername(kept), says);
+    assert.equal(api.checkUsername(kept), undefined, kept);
+  }
   assert.match(api.checkWebsites([]), /at least one/);
   assert.match(api.checkWebsites(Array.from({ length: 65 }, () => siteA)), /at most 64/);
   assert.match(api.checkWebsites(["site-1"]), /from the list/);

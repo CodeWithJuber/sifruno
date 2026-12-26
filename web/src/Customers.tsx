@@ -16,21 +16,21 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { SetupLinkOnce } from "@/components/confirm-identity";
-import { EmailSetupLink } from "@/components/email-setup-link";
+import { EmailSetupLink, LinkOpensNothing } from "@/components/email-setup-link";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { peopleCount, peopleLine } from "@/lib/customer-people";
-import { allCustomers, checkEmail, checkName, checkUsername, checkWebsites, CustomersApiError, loginState, ownCustomers, profileFieldFor, profileOf, setReseller, setupLinkURL } from "@/lib/customers-api";
+import { allCustomers, checkEmail, checkName, checkUsername, checkWebsites, CustomersApiError, keptUsername, loginState, maxWebsites, ownCustomers, profileFieldFor, profileOf, setReseller, setupLinkURL } from "@/lib/customers-api";
 import { choiceNote, createFailure, deadEndWords, givenMeanwhile, madeByThisRequest, newCustomerFromAddress, noFreeWebsite, setupLinkWords, websiteChoices, withoutNewCustomer } from "@/lib/new-customer";
 import type { WebsiteChoice } from "@/lib/new-customer";
 import { copyOutcome, setupMessage } from "@/lib/setup-welcome";
 import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
-import { changeableWebsites, customerFieldFor, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary } from "@/lib/people";
+import { changeableWebsites, customerFieldFor, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary, websitesToSend } from "@/lib/people";
 import type { LoginWebsites } from "@/lib/people";
-import { customersStay, customersUnder, endedLine, onlyResellersWebsites, resellerLine, resellerMenuLabel, savedLine, withCustomer } from "@/lib/resellers";
+import { customersStay, customersUnder, endedLine, offWords, onlyResellersWebsites, resellerFirst, resellerLine, resellerMenuLabel, savedLine, withCustomer } from "@/lib/resellers";
 import { searchFromRows, stateFact } from "@/lib/website-view";
 import { listWebsites, WebsitesApiError } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
@@ -184,11 +184,12 @@ function useCustomers(mine: boolean) {
   const apply = async ({ kind, login }: Change, websites: string[]): Promise<Outcome<CustomerLogin | CustomerSetupLink>> => {
     try {
       let value: CustomerLogin | CustomerSetupLink;
-      if (kind === "websites") { value = await api.setWebsites(login.username, websites); setNotice(`${login.username} now has ${websites.length === 1 ? "1 website" : `${websites.length} websites`}.`); }
+      if (kind === "websites") { const saved = await api.setWebsites(login.username, websites); value = saved; setNotice(`${login.username} now has ${websitesCount(saved.websites.length)}.`); }
       else if (kind === "link") { value = await api.newLink(login.username); setNotice(""); }
       else if (kind === "off") {
         value = await api.setDisabled(login.username, true);
-        setNotice(`${login.username} is signed out and cannot sign in until you turn sign-in on again. ${login.websites.length === 1 ? "Their website is not changed and keeps" : "Their websites are not changed and keep"} running.`);
+        const { until, certain } = offWords(login, list?.items ?? []);
+        setNotice(`${login.username} is signed out and cannot sign in until ${until}. ${certain && `${certain} `}${login.websites.length === 1 ? "Their website is not changed and keeps" : "Their websites are not changed and keep"} running.`);
       } else {
         const unowned = unownedAfter(login).length;
         value = await api.remove(login.username);
@@ -228,10 +229,12 @@ const loginCount = (list: CustomerList) => list.items.reduce((sum, login) => sum
 // ---- Pieces -----------------------------------------------------------------
 
 // The websites a login may reach, as checkboxes. In the New customer job
-// each line also says who the website already opens for (noteOf).
-function WebsitePicker({ sites, selected, onChange, error, noteOf, legend = "Websites" }: { sites: readonly Website[]; selected: readonly string[]; onChange: (next: string[]) => void; error?: string; noteOf?: (id: string) => string; legend?: string }) {
+// each line also says who the website already opens for (noteOf). none: what
+// to say when there is no website to choose, for a reseller's customer.
+function WebsitePicker({ sites, selected, onChange, error, noteOf, legend = "Websites", none }: { sites: readonly Website[]; selected: readonly string[]; onChange: (next: string[]) => void; error?: string; noteOf?: (id: string) => string; legend?: string; none?: string }) {
   const id = useId();
   const mine = useMine();
+  if (sites.length === 0 && none) return <div className="text-sm wrap-anywhere text-foreground" data-testid="no-website-to-pick">{none}</div>;
   if (sites.length === 0 && mine) return <div className="text-sm text-foreground">You have no website to give them. Ask your host for one.</div>;
   if (sites.length === 0) return <div className="flex flex-col items-start gap-2 text-sm text-foreground">
     <span>Create the customer's website first, then give this login access to it.</span>
@@ -460,7 +463,7 @@ function NewLoginForm({ route, sites, sitesRead, logins, capacity, preset, creat
   const nothingFree = !mine && sitesRead && noFreeWebsite(choices) && !stop?.made;
   const full = capacity !== undefined && logins.length >= capacity;
   // The rule is in the hint above the field; an error says only what is wrong.
-  const checkUser = (value: string, taken = logins.map((login) => login.username)) => !value ? "Enter a username." : checkUsername(value) ? "This username does not fit the rule above." : taken.includes(value) ? "Another login has this username. Choose another." : undefined;
+  const checkUser = (value: string, taken = logins.map((login) => login.username)) => !value ? "Enter a username." : checkUsername(value) ? "This username does not fit the rule above." : mine && keptUsername(value) ? keptUsername(value) : taken.includes(value) ? "Another login has this username. Choose another." : undefined;
   const focusUser = () => userField.current?.focus();
   const focusSites = () => document.querySelector<HTMLElement>("[data-testid=pick-website]")?.focus();
   const makeWebsite = () => {
@@ -547,7 +550,7 @@ function NewLoginForm({ route, sites, sitesRead, logins, capacity, preset, creat
       <StepHeading n={1} title="Customer" id="step-customer">What they type to sign in, and for your records who they are.</StepHeading>
       <Field data-invalid={userError ? true : undefined}>
         <FieldLabel htmlFor="login-username">Username</FieldLabel>
-        <FieldDescription id="login-username-hint" className="text-start">Lowercase, 3–32 characters, starting with a letter.</FieldDescription>
+        <FieldDescription id="login-username-hint" className="text-start">Lowercase, 3–32 characters, starting with a letter{mine && ", without a dot"}.</FieldDescription>
         <Input id="login-username" name="username" ref={userField} value={username} required autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={32} translate="no"
           aria-invalid={userError ? true : undefined} aria-describedby={userError ? "login-username-hint login-username-error" : "login-username-hint"}
           onBlur={(event) => { if (username && !leftForSubmit(event)) setUserError(checkUser(username)); }}
@@ -586,15 +589,16 @@ function NewLoginForm({ route, sites, sitesRead, logins, capacity, preset, creat
 // What a change is called and what it does, said before it is done. A
 // login that finished setup gets "Reset sign-in": a new link then replaces
 // its password, authenticator app and passkeys. One that has not is only
-// sent a new link.
-function changeWords({ kind, login }: Change): { title: string; done: string; keep: string; description: string } {
+// sent a new link. logins: for the reseller of a login that is turned off.
+function changeWords({ kind, login }: Change, logins: readonly CustomerLogin[]): { title: string; done: string; keep: string; description: string } {
   const reset = login.setup === "done";
+  const { until, certain } = offWords(login, logins);
   switch (kind) {
     case "websites": return { title: "Websites for", done: "Save websites", keep: "Cancel", description: "The change applies to the customer's next click." };
     case "link": return reset
       ? { title: "Reset sign-in for", done: "Reset and make link", keep: "Cancel", description: "The customer's password, authenticator app and passkeys stop working and their sessions end. They choose new ones from a setup link, which you send them." }
       : { title: "New setup link for", done: "Make new link", keep: "Cancel", description: "The old link stops working." };
-    case "off": return { title: "Turn off sign-in for", done: "Turn off sign-in", keep: "Keep sign-in on", description: "The customer is signed out now and cannot sign in to the panel until you turn sign-in on again. Their websites are not changed." };
+    case "off": return { title: "Turn off sign-in for", done: "Turn off sign-in", keep: "Keep sign-in on", description: `The customer is signed out now and cannot sign in to the panel until ${until}. ${certain || "Their websites are not changed."}` };
     case "remove": return { title: "Remove the login of", done: "Remove login", keep: "Keep the login", description: "The customer is signed out and cannot sign in again." };
   }
 }
@@ -655,19 +659,19 @@ function ChangeForm({ change, logins, sites: listed, info, sitesRead, unowned, a
     if (busy) return;
     if (kind === "websites") { const error = checkWebsites(picked); setSitesError(error); if (error) return; }
     setBusy(true); setProblem(undefined);
-    const outcome = await apply(change, picked);
+    const outcome = await apply(change, kind === "websites" ? websitesToSend(picked, login.websites, sitesRead ? listed : undefined, maxWebsites) : picked);
     if (outcome.ok) { onDone(outcome.value); return; }
     setProblem(outcome.problem); setBusy(false);
   };
-  const words = changeWords(change);
+  const words = changeWords(change, logins);
   const destructive = kind === "remove" || kind === "off";
   return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid={`${kind}-form`}>
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">{words.title} <bdi translate="no">{login.username}</bdi>{kind === "websites" ? "" : "?"}</DialogTitle>
       <DialogDescription className="text-start">{words.description}</DialogDescription>
     </DialogHeader>
-    {kind === "websites" && reseller && <div className="text-sm wrap-anywhere text-muted-foreground" data-testid="only-resellers-websites">{onlyResellersWebsites(login.username, reseller.username)}</div>}
-    {kind === "websites" && <WebsitePicker sites={sites} selected={picked} noteOf={under.length > 0 ? (id) => withCustomer(id, login.username, logins) : undefined} onChange={(next) => { setPicked(next); if (sitesError) setSitesError(checkWebsites(next)); }} error={sitesError} />}
+    {kind === "websites" && reseller && sites.length > 0 && <div className="text-sm wrap-anywhere text-muted-foreground" data-testid="only-resellers-websites">{onlyResellersWebsites(login.username, reseller.username)}</div>}
+    {kind === "websites" && <WebsitePicker sites={sites} selected={picked} none={reseller && sitesRead ? resellerFirst(login.username, reseller.username) : undefined} noteOf={under.length > 0 ? (id) => withCustomer(id, login.username, logins) : undefined} onChange={(next) => { setPicked(next); if (sitesError) setSitesError(checkWebsites(next)); }} error={sitesError} />}
     {kind !== "websites" && login.people.length > 0 && <div className="text-sm wrap-anywhere text-foreground" data-testid="change-people">{peopleLine(kind, login.people)}</div>}
     {stay && <Alert variant="info" data-testid="customers-stay">
       <Store aria-hidden="true" />
@@ -678,7 +682,7 @@ function ChangeForm({ change, logins, sites: listed, info, sitesRead, unowned, a
     {problem && <ProblemAlert problem={problem} testId={`${kind}-problem`} />}
     <DialogFooter>
       <Button type="button" variant="outline" autoFocus={kind !== "websites"} disabled={busy} onClick={onCancel}>{words.keep}</Button>
-      <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={busy} data-testid={`confirm-${kind}`}>
+      <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={busy || (kind === "websites" && sites.length === 0)} data-testid={`confirm-${kind}`}>
         {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : kind === "remove" ? <Trash2 aria-hidden="true" data-icon="inline-start" /> : kind === "off" ? <Power aria-hidden="true" data-icon="inline-start" /> : kind === "link" ? <Link2 aria-hidden="true" data-icon="inline-start" /> : <Check aria-hidden="true" data-icon="inline-start" />}
         {busy ? "Saving…" : words.done}
       </Button>
@@ -1030,9 +1034,9 @@ export function Customers({ mine }: { mine: boolean }) {
           info={loginWebsites(dialog.change.login.websites, model.siteOf)} sitesRead={sitesRead} unowned={model.unownedAfter(dialog.change.login)}
           onDone={(result) => { if ("setup_link" in result) showLink(result); else close(); }} />}
         {dialog?.view === "profile" && <ProfileForm key={round} login={dialog.login} save={model.saveProfile} onDone={close} onCancel={close} />}
-        {dialog?.view === "reseller" && <ResellerForm key={round} login={dialog.login} under={underOf(dialog.login)} save={model.saveReseller} onDone={close} onCancel={close} />}
+        {dialog?.view === "reseller" && list && <ResellerForm key={round} login={dialog.login} under={underOf(dialog.login)} capacity={list.capacity} save={model.saveReseller} onDone={close} onCancel={close} />}
         {dialog?.view === "reseller-stays" && <ResellerStays username={dialog.login.username} under={underOf(dialog.login)} onShow={() => { setQuery(`under ${dialog.login.username}`); close(); }} onClose={close} />}
-        {dialog?.view === "link" && mine && <SetupLinkOnce key={round} id="customer" link={dialog.link} admin={false} onDone={close} />}
+        {dialog?.view === "link" && mine && <SetupLinkOnce key={round} id="customer" link={dialog.link} admin={false} send={dialog.link.disabled ? <LinkOpensNothing /> : undefined} onDone={close} />}
         {dialog?.view === "link" && !mine && <SetupLinkView key={round} link={dialog.link} job={dialog.job} onDone={close} emailing={emailing} onEmailing={setEmailing} />}
       </DialogContent>
     </Dialog>

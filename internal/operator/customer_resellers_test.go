@@ -504,6 +504,31 @@ func TestAGoneWebsiteLeavesTheResellerAndItsCustomers(t *testing.T) {
 	}
 }
 
+// After a server is lost, every website of a reseller and its customers is
+// gone. The page sends the gone ones along with the new one, so that they leave
+// both lists; without them the reseller could get no website while no page
+// shows what its customer still has.
+func TestALostServersResellerGetsWebsitesAgain(t *testing.T) {
+	f := resellerFixture(t)
+	f.m.CheckWebsitesWith(func(_ context.Context, ids []string) ([]string, error) {
+		return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == unknownSite }), nil
+	})
+	refusedWith(t, "without the gone ones", f.asAdmin("agency/websites", jsonBody(websitesBody(unknownSite))), 409, "website_with_customer")
+	refusedWith(t, "its customer first", f.asAdmin("bakery/websites", jsonBody(websitesBody(unknownSite, siteA))), 409, "not_resellers_website")
+	gives := func(username string, sent ...string) {
+		t.Helper()
+		w := f.asAdmin(username+"/websites", jsonBody(websitesBody(sent...)))
+		if w.Code != 200 || !slices.Equal(decodeBody[CustomerLogin](t, w.Body.Bytes()).Websites, []string{unknownSite}) {
+			t.Fatalf("%s: %d %s", username, w.Code, w.Body.String())
+		}
+	}
+	gives("agency", unknownSite, siteA, siteB)
+	if got := f.list(t, "/api/v1/session/customers", f.admin).named(t, "bakery").Websites; len(got) != 0 {
+		t.Fatalf("its customer still has %v", got)
+	}
+	gives("bakery", unknownSite)
+}
+
 // Turning a reseller's sign-in off, or resetting it, stops it and its people
 // and leaves its customers as they are.
 func TestAResellerTurnedOffLeavesItsCustomers(t *testing.T) {

@@ -1,5 +1,26 @@
 # Sifruno: account model, naming and cross-role flows (UX audit)
 
+## What became of it
+
+The audit below is of 2026-12-08 and is kept as written; "today" in it means that day. This table is of 2026-12-26 and was checked in the code. The numbers are those of section 2.
+
+| Finding | Now |
+| --- | --- |
+| D1 No name or contact, D3 no owner on screen | Built: name and email on the login; the customer on Websites and on the website's page |
+| D2 Website before login | Built: New customer can make the website first and come back to the login |
+| D4 One website on several logins | Still so. One owner for each website is not built |
+| D5 Hosting accounts that are not websites | Still so; the page is under More |
+| D6, D7, D8 Suspending | Built: suspend a customer with a reason, and corrected words |
+| D9 Limits and plans | Built: limits with their use, and named plans |
+| D12 WHMCS | Built: a client's login, sign-in, plans and use |
+| D13 A move brings no customer | Still so: the admin gives the moved website to a customer afterwards. Mailboxes and forwarders can come along |
+| Several logins for one customer | Built: People who can sign in, on Account |
+| Resellers | First part built: a customer gives logins to customers of its own. Making websites for them is being built |
+
+`internal/accesspolicy`, which section 6 meant for resellers, is not used by the panel. What is still open for both roles is in [ux-workflows.md](../ux-workflows.md#still-open).
+
+## Summary (15 lines)
+
 1. Read-only audit of commit 195ae50. Nothing was run on the dev VM or in a browser.
 2. Three records face people today, and none is a "customer" in the business sense. They are the Admin (admins.json); the Customer login (customers.json: a username, 1 to 64 website IDs, credentials, but no name, email or plan); and the Hosting account (kept by the broker, one per Website).
 3. A Website exists only when a New website or Move job made its hosting account. Accounts made on Hosting accounts, or through WHM createacct, never appear as Websites and cannot be given to a customer.

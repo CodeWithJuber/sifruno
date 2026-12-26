@@ -2,6 +2,8 @@
 
 Walked on 2026-11-27 as a new owner would, in Chrome at 390 px and 1440 px wide, on a new AlmaLinux 9 server made by `scripts/ci/nightly-fresh-install.sh` and installed from the branch head with `--panel-host panel.SERVER_IP.sslip.io` and `--acme-email`. The first run went through an SSH tunnel to the panel's loopback address, as `docs/installation.md` says. Screenshots are in [proofs/ux-guided/](proofs/ux-guided/), with every address written `SERVER_IP`; the transcript is [proofs/ux-guided/transcript.txt](proofs/ux-guided/transcript.txt).
 
+The findings are of that day. "Fixed in the follow-ups" means the next slices ([proofs/ux-followups/](proofs/ux-followups/)); a note "Since" was added on 2026-12-26, after a look at the code. What is open today is in [ux-workflows.md](ux-workflows.md#still-open).
+
 Effort: S is under an hour of UI work, M is a day or less, L needs a server change or a new dependency.
 
 ## 1. First sign-in
@@ -33,8 +35,7 @@ Steps: open `http://127.0.0.1:8080/` through the tunnel, find the setup, type th
 | Field hints in bytes: "Up to 200 bytes: a plain letter is 1, letters with accents… are 2 to 4", "12 to 128 bytes". | Bytes are a programmer's unit. | Say characters, and that accented letters count more. | S |
 | The finished screen's last action is "Go to Websites"; nothing leads to the new site's own page, where domains, SSL and backups are. | The owner's next jobs (certificate, backups, a customer login) start on the site's page. | "Manage this website" as the one primary action. | S |
 | "Turn on https: Skipped. The certificate authority could not be reached or did not issue a certificate… The panel tries again every few hours." On this run the real cause was that Let's Encrypt refused the contact address `admin@example.com`. | The message blames the network; the owner checks DNS and firewalls that are fine, then waits hours. | The ACME client should name the refusal (contact address, rate limit, DNS) and the installer should check the address. Fixed in the follow-ups. | L |
-
-| A PHP site's finished screen tells the admin "Ask whoever runs this server to add your public key". | The admin is whoever runs the server, and the panel has no screen for SFTP keys. | A key form, or the command for the server. Not in this slice. | M |
+| A PHP site's finished screen tells the admin "Ask whoever runs this server to add your public key". | The admin is whoever runs the server, and the panel has no screen for SFTP keys. | A key form, or the command for the server. Since: the finished screen leads to the Files tab, which has the form for keys and a guide for each SFTP app. | M |
 
 The wizard's progress screen is good: five named steps, a progress bar, "You can leave this page".
 
@@ -77,7 +78,7 @@ The wizard's progress screen is good: five named steps, a progress bar, "You can
 | --- | --- | --- | --- |
 | The setup link starts with the panel's name. While the panel's certificate is self-signed the customer's browser warns first. | The customer's first sight of the owner's service is a security warning. | Get started shows the certificate state first; a note beside the link is the next step. | M |
 | "Hosting accounts" sits under Customers: "Linux account identities", "Inventory web configuration preview", "Broker snapshot", "native identity drift", UID, GID, Revision, "Create Linux account", and its own "Sign out locally". | It has nothing to do with customer logins and looks like a second way to make a website. | Move it to an "Advanced" group at the bottom of the menu. | S |
-| "It signs in with its own password", for a person. | Odd wording. | Not changed. | S |
+| "It signs in with its own password", for a person. | Odd wording. | Since: gone. | S |
 
 ## 8. Security, sessions, API tokens and passkeys
 
@@ -95,7 +96,7 @@ Clear: the login, passkeys, password, authenticator app, each with what it needs
 
 | Problem | Why it confuses | Fix | Effort |
 | --- | --- | --- | --- |
-| Services: "Native systemd · read-only inventory" of 122 units. | For a sysadmin. | Not changed. | S |
+| Services: "Native systemd · read-only inventory" of 122 units. | For a sysadmin. | Since: the services a hosting server runs on come first, named by their job (Web server, Databases, Panel helper). | S |
 | Storage: "Volume 1", "Volume 2" without mount points. | The owner cannot tell which is `/home`. | Name the mount point. Server work. | M |
 
 ## 11. The old static-site screens and other leftovers
@@ -103,8 +104,8 @@ Clear: the login, passkeys, password, authenticator app, each with what it needs
 | Problem | Why it confuses | Fix | Effort |
 | --- | --- | --- | --- |
 | "Static sites (old)" and "Static site backups (old)" are in the Websites menu and on Home, with "Import native ZIP", "Create website" and "New website" side by side, "Sign out locally", "local HTTP preview. DNS, TLS, PHP, mail and databases are unavailable." | Two ways to make a website, and the old one cannot host a real site. | Move both to the Advanced group; one quiet link on Websites. | S |
-| Activity: "Experimental scoped file recovery… Create and apply a scoped checkpoint through the local CLI". | A main-menu page that only a command-line user can fill. | Move to the Advanced group. | S |
-| Settings: "AI spending", "USD ledger", "Operator approval required", "Provider billing reconciliation". | Nothing an owner can set. | Not changed in this slice. | S |
+| Activity: "Experimental scoped file recovery… Create and apply a scoped checkpoint through the local CLI". | A main-menu page that only a command-line user can fill. | Move to the Advanced group. Since: Activity is the record of who changed what, with the sign-ins beside it. | S |
+| Settings: "AI spending", "USD ledger", "Operator approval required", "Provider billing reconciliation". | Nothing an owner can set. | Since: AI spending is one short section of Settings, after your business, alerts, what customers may change and the panel's address. | S |
 
 ## Ranked top 15
 

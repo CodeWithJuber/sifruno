@@ -76,7 +76,7 @@ func TestBackupFileMoveIsTheSameJob(t *testing.T) {
 // The job says which panel's file it reads: the panel's history and move
 // page tell a file's move by these words.
 func TestSourceNameOfBackupFiles(t *testing.T) {
-	for panel, want := range map[string]string{"": "a cPanel backup file", hostaccounts.PanelDirectAdmin: "a DirectAdmin backup file"} {
+	for panel, want := range map[string]string{"": "a cPanel backup file", hostaccounts.PanelDirectAdmin: "a DirectAdmin backup file", hostaccounts.PanelCyberPanel: "a CyberPanel backup file"} {
 		if got := sourceName(hostaccounts.Migration{Via: hostaccounts.ViaArchive, Archive: &hostaccounts.MigrationArchive{Panel: panel}}); got != want {
 			t.Errorf("%q: %q", panel, got)
 		}

@@ -419,6 +419,9 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	if in.Database != nil {
 		j.secrets = append(j.secrets, in.Database.Password)
 	}
+	if source.Archive != nil {
+		j.migration.renamed = source.Archive.WordPress
+	}
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
@@ -444,6 +447,9 @@ type migrationRun struct {
 	plan     hostaccounts.MigrationPlan
 	// named is the plan the website is put on, or nil.
 	named *Plan
+	// renamed is the one database a backup file takes under a new name,
+	// nil for none.
+	renamed *hostaccounts.ArchiveWordPress
 	// php is the version the copy runs; installPHP is set when the php
 	// step installs it first, nearest when it is the nearest installed
 	// version instead of the old site's.
@@ -570,7 +576,7 @@ var migrationCases = map[string]migrationCase{
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
 	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
-	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz) or a DirectAdmin user backup (user.ADMIN.NAME.tar.gz), then upload it again", detail: true},
+	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), a DirectAdmin user backup (user.ADMIN.NAME.tar.gz) or a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz), then upload it again", detail: true},
 	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).
 	"mail_domain": {why: "The mailboxes could not be listed.", next: "Press Disconnect, then connect to the server that has this domain. If the domain was removed there, its mailboxes are gone too.", detail: true, whole: true},
 	"mail_list":   {why: "The mailboxes could not be listed.", next: "Fix what the message names on the old server. A suspended account has to be unsuspended there first", detail: true},
@@ -706,6 +712,11 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	}
 	if plan.Tier != "native" {
 		return "", tierRefusal(plan)
+	}
+	if mr.renamed != nil {
+		if failure := j.renamedTaken(ctx, mr.renamed, plan.Username); failure != nil {
+			return "", failure
+		}
 	}
 	// Each warning names its file and line and says what differs: a
 	// header or error text not carried, a lower memory_limit, a .user.ini
@@ -1051,6 +1062,9 @@ func (j *run) migrateDatabases(ctx context.Context) (string, *stepError) {
 	}
 	if m.Via == hostaccounts.ViaArchive {
 		// A backup file has no live database to count against.
+		if w := j.migration.renamed; w != nil {
+			return clip(fmt.Sprintf("Loaded %d database(s) from the backup file with the same passwords: %d tables, %d rows. %s is %s here, with its user %s, and wp-config.php names them.", len(plan.Databases), j.migration.dbTables, j.migration.dbRows, w.Source, w.Database, w.User)), nil
+		}
 		return fmt.Sprintf("Loaded %d database(s) from the backup file with the same names and users (same passwords): %d tables, %d rows.", len(plan.Databases), j.migration.dbTables, j.migration.dbRows), nil
 	}
 	if j.migration.dbDiffers > 0 {

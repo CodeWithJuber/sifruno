@@ -50,6 +50,7 @@ type fakeMigrationBroker struct {
 	// via is the source's way in; cpanel counts the steps that carried
 	// WHM's answers, cleared the stale lines taken off the list.
 	via     string
+	archive *hostaccounts.MigrationArchive
 	cpanel  []string
 	cleared int
 	// certificate is what MigrateCertificate answers (no certificate on
@@ -158,7 +159,7 @@ func (f *fakeMigrationBroker) GetMigration(_ context.Context, id string) (hostac
 	if id != sourceID {
 		return hostaccounts.Migration{}, hostaccounts.ErrNotFound
 	}
-	m := hostaccounts.Migration{ID: id, Host: "old.example.test", Port: 22, Via: f.via, PublicKey: "restrict ssh-ed25519 AAAA sifruno-migration-" + id}
+	m := hostaccounts.Migration{ID: id, Host: "old.example.test", Port: 22, Via: f.via, Archive: f.archive, PublicKey: "restrict ssh-ed25519 AAAA sifruno-migration-" + id}
 	if f.pinned {
 		m.Pinned = "SHA256:abc"
 	}

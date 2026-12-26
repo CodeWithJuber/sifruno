@@ -65,6 +65,8 @@ MODE="${3:-ssh}"
 BIN=/opt/sifruno-proof
 SOCKET=/run/sifruno-broker/control.sock
 STATE=/var/lib/sifruno-broker
+# Where an uploaded backup file lies, beside the state that updates copy.
+UPLOADED=/var/lib/sifruno-mailfile
 LSWS=/usr/local/lsws
 WPCLI=/usr/local/lib/sifruno/wp-cli.phar
 # docker.io/library/almalinux:9.6, linux/amd64, pushed 2025-11-17.
@@ -870,6 +872,19 @@ archive_proof() {
       -H 'Content-Type: application/octet-stream' --data-binary "@$1" "$API/api/v1/websites/migrations/archive")"
     SRC="$(json "$WORK/answer.json" "d['source']['id']")"
   }
+  # The folder goes beside the answer, which can take a moment.
+  # shellcheck disable=SC2317,SC2329 # called by check
+  uploaded_gone() {
+    [ -n "$SRC" ] && [ ! -e "$UPLOADED/$SRC" ] || return 1
+    for _ in $(seq 20); do [ -e "$UPLOADED/.forgotten-$SRC" ] || return 0; sleep 1; done
+    return 1
+  }
+  # kept_folders: how many folders of migrations there are, once what is being
+  # deleted is gone.
+  kept_folders() {
+    for _ in $(seq 20); do [ -n "$(find "$UPLOADED" -mindepth 1 -maxdepth 1 -name '.forgotten-*' 2>/dev/null)" ] || break; sleep 1; done
+    find "$STATE/migrate" "$UPLOADED" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l
+  }
   code="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -H "Origin: $API" -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/cpmove-$SHOP.tar.gz" "$API/api/v1/websites/migrations/archive")"
   check "an upload without the CSRF token is refused (403)" test "$code" = 403
 
@@ -884,9 +899,10 @@ archive_proof() {
   # cPanel's own folder. PHP here keeps sessions in its own folder, so that
   # line needs no word (CarryPHP in internal/htaccess).
   check "it says that mail does not move and what happens to the DNS zone, and nothing about cPanel's own session.save_path" test "$(json "$WORK/answer.json" "sorted(i['part'] for i in d['source']['archive']['not_carried'])")" = "['info', 'mail']"
-  check "the file is root's 0600 in the migration's own 0700 folder" test "$(stat -c '%U %a' "$STATE/migrate/$SRC/archive" "$STATE/migrate/$SRC" 2>/dev/null | paste -sd ' ')" = "root 600 root 700"
-  check "the file is the one uploaded (same sha256)" test "$(sha256sum < "$STATE/migrate/$SRC/archive" | cut -d' ' -f1)" = "$(sha256sum < "$WORK/cpmove-$SHOP.tar.gz" | cut -d' ' -f1)"
-  check "no migration key was made for a backup file" test ! -e "$STATE/migrate/$SRC/ssh_key"
+  check "the file is root's 0600 in the migration's own 0700 folder" test "$(stat -c '%U %a' "$UPLOADED/$SRC/archive" "$UPLOADED/$SRC" "$UPLOADED" 2>/dev/null | paste -sd ' ')" = "root 600 root 700 root 700"
+  check "no file as large is in the broker's state, which an update and a rollback copy whole" test -d "$STATE" -a ! -e "$STATE/migrate/$SRC" -a -z "$(find "$STATE" -type f -size "$(stat -c %s "$WORK/cpmove-$SHOP.tar.gz")c")"
+  check "the file is the one uploaded (same sha256)" test "$(sha256sum < "$UPLOADED/$SRC/archive" | cut -d' ' -f1)" = "$(sha256sum < "$WORK/cpmove-$SHOP.tar.gz" | cut -d' ' -f1)"
+  check "no migration key was made for a backup file" test ! -e "$UPLOADED/$SRC/ssh_key"
   call GET "/api/v1/websites/migrations/sources/$SRC/accounts"
   check "the source lists the file's one account" test "$code" = 200 -a "$(json "$WORK/answer.json" "[a['user'] for a in d['accounts']]")" = "['$SHOP']"
   sample_start
@@ -936,7 +952,7 @@ archive_proof() {
   call POST "/api/v1/websites/migrations/$JOB/ready" "$(body ready '{}')"
   cp "$WORK/answer.json" "$WORK/job.json"
   check "marked ready, the panel names A records for the domain at $VMIP" test "$(jm "['dns'][0]['value']")" = "$VMIP" -a "$(jm "['gate']")" = ready
-  check "the uploaded file is deleted from this server, its folder too" test ! -e "$STATE/migrate/$SRC"
+  check "the uploaded file is deleted from this server, its folder too" uploaded_gone
   check "the job says the file was deleted" test "$(jm "['key_removed']")" = True
   check "no password or hash was in any process's arguments during the upload and the move" bash -c "! grep -qF -e \"$(cat "$WORK/shop.pw")\" -e '$src_hash' $WORK/ps-samples.txt"
   check "the job record holds no password or hash" bash -c "! grep -qF -e \"$(cat "$WORK/shop.pw")\" -e '$src_hash' $DIR/state/wizard/jobs.json"
@@ -952,11 +968,11 @@ archive_proof() {
   check "the copy opens /private/ with the password from the backup's user file (200)" test "$(new "$STAFF_DOMAIN" /private/ -u "staff:$HT_PW")" = 200
   check "the copy denies /backups/backup.sql with 403" test "$(new "$STAFF_DOMAIN" /backups/backup.sql)" = 403
   check "the copy answers 401 for /pub/index.html, rewritten into /private/" test "$(new "$STAFF_DOMAIN" /pub/index.html)" = 401
-  check "the uploaded staff file is deleted" test ! -e "$STATE/migrate/$SRC"
+  check "the uploaded staff file is deleted" uploaded_gone
 
   echo
   echo "## 6. Hostile and wrong files are refused before anything is made"
-  before="$(find "$STATE/migrate" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+  before="$(kept_folders)"
   python3 - "$WORK/evil.tar.gz" "$RUNID" <<'PY'
 import io, sys, tarfile
 out, runid = sys.argv[1], sys.argv[2]
@@ -969,10 +985,10 @@ PY
   check "a file with a name that climbs out of its folder is refused (422)" test "$code" = 422
   echo "  why: $(json "$WORK/answer.json" "d['detail']")"
   check "and says it is damaged or in a form Sifruno does not read" grep -q "damaged or in a form Sifruno does not read" "$WORK/answer.json"
-  check "nothing was written outside, nor kept" test ! -e "/tmp/sifruno-evil-$RUNID" -a "$(find "$STATE/migrate" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)" = "$before"
+  check "nothing was written outside, nor kept" test ! -e "/tmp/sifruno-evil-$RUNID" -a "$(kept_folders)" = "$before"
   head -c 200000 /dev/urandom | gzip > "$WORK/random.tar.gz"
   upload "$WORK/random.tar.gz"
-  check "a file that is not a backup is refused (422) and nothing is kept" test "$code" = 422 -a "$(find "$STATE/migrate" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)" = "$before"
+  check "a file that is not a backup is refused (422) and nothing is kept" test "$code" = 422 -a "$(kept_folders)" = "$before"
 }
 if [ "$MODE" = archive ]; then
   archive_proof

@@ -386,6 +386,15 @@
 
 ### Fixed
 
+- A backup file that is uploaded to move a website is no longer in the copies
+  that an update and a rollback keep. It lay in the broker's state for up to 24
+  hours, and those copies take the state whole: up to 32 GiB, with the
+  website's databases, stayed until three newer copies had come. It now lies
+  in `/var/lib/sifruno-mailfile`, for root alone, and is deleted as before. A
+  move that is open during the update goes on. A copy made before this can
+  still hold such a file: as root, look with
+  `ls -l /var/lib/sifruno-rollback/*/sifruno-broker/migrate/*/archive`. (Needs
+  human review: root broker.)
 - "Move a website here" asks for the WHM login again after a panel restart.
   The panel keeps that login in memory only, so a restart loses it. The page
   then said "Press Stop and remove the key" on a form without that button.

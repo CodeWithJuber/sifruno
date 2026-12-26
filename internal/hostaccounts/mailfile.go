@@ -46,7 +46,8 @@ import (
 const ViaMailFile = "mail_file"
 
 // mailFileRoot holds the mail and the hashes that were unpacked, a folder for
-// each migration of this kind, root's and 0700. It is beside the broker's state
+// each migration of this kind, root's and 0700. The backup file of a website's
+// move (ViaArchive) lies there too, whole. It is beside the broker's state
 // and not in it: an update and a rollback copy the state whole and keep three
 // copies (sifruno-rollback), and what a person was told is gone after 24 hours
 // is not to lie in those.

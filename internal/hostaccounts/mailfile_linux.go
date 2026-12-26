@@ -418,8 +418,9 @@ func (m *migrator) newFolder(root string, prepare func() error, id string) (*os.
 // migration has such a name, so nothing in it is found any more.
 const mailForgotten = ".forgotten-"
 
-// forgetMail deletes what was unpacked for a migration. The hashes of the
-// passwords and the forwarders are gone when it returns. Half a million messages
+// forgetMail deletes what was unpacked for a migration, or the backup file of a
+// website's. That file, or the hashes of the passwords and the forwarders, are
+// gone when it returns. Half a million messages
 // take a minute and more, for which its callers would hold migrateMu, so the
 // rest gets another name and is deleted beside them. A try that failed can be
 // made again.
@@ -440,7 +441,7 @@ func (m *migrator) forgetMail(id string) error {
 }
 
 func forgetSecrets(folder string) error {
-	return errors.Join(os.RemoveAll(filepath.Join(folder, mailPartShadow)), os.RemoveAll(filepath.Join(folder, mailPartForwards)))
+	return errors.Join(os.RemoveAll(filepath.Join(folder, archiveName)), os.RemoveAll(filepath.Join(folder, mailPartShadow)), os.RemoveAll(filepath.Join(folder, mailPartForwards)))
 }
 
 func (m *migrator) Clear() { go m.clearMail() }

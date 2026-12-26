@@ -43,8 +43,9 @@ type migrator struct {
 	// a test that is not root can run the engine on scratch folders.
 	prepareDir func() error
 	tools      func() error
-	// mail is mailFileRoot, root 0700: one folder for each backup file whose
-	// mail was unpacked (mailfile_linux.go). prepareMail makes it. inodes
+	// mail is mailFileRoot, root 0700: one folder for each backup file, with the
+	// mail that was unpacked of it (mailfile_linux.go), or with the file itself
+	// for a website's move (migrate_archive_linux.go). prepareMail makes it. inodes
 	// reads how many files and folders the filesystem that holds a folder
 	// still takes, and how many it can hold: 0 where that is not fixed.
 	mail        string

@@ -773,12 +773,21 @@ func (s *store) mailMoveFollow(ctx context.Context, id string) error {
 	return s.putMailMove(move)
 }
 
-// mailMoveSettled notes that a person gave the mailbox a password. It is done
+// mailMoveSettled notes that a person gave the mailbox a password, and makes
+// the copy key that its making may not have come to: with no password known
+// here there is none later, and no way to bring its old mail. It is done
 // after the password is set, so that the record never says "ready" too soon;
 // until then, and when it fails, the journal's row says enough (since).
-func (s *store) mailMoveSettled(id, domain string, box stalwartAccount) {
+func (s *store) mailMoveSettled(ctx context.Context, id, domain string, box stalwartAccount, password string) {
 	move, err := s.mailMoveOf(id, domain)
 	if i := move.index(box.Name); err == nil && i >= 0 && move.Mailboxes[i].State != MovedReady {
+		key, failed := s.mail.CreateCopyKey(ctx, box.Name+"@"+domain, password)
+		if failed == nil {
+			failed = s.moveFiles.SaveKey(id, box.Name, key)
+		}
+		if failed != nil {
+			logFailure("email", id, "make the key for the old mail of a mailbox that was moved here", ErrUnavailable)
+		}
 		move.Mailboxes[i] = mailMoveEntry{Name: box.Name, MailID: box.ID, State: MovedReady, Password: PasswordNew}
 		err = s.putMailMove(move)
 	}

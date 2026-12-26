@@ -851,7 +851,7 @@ func (s *store) setMailboxPassword(ctx context.Context, id string, in MailboxPas
 	if err = s.emailJournaled(event, func() error { return s.mail.SetPassword(work, box.ID, in.Password) }); err != nil {
 		return EmailDomain{}, err
 	}
-	s.mailMoveSettled(id, r.Account.Domain, box)
+	s.mailMoveSettled(work, id, r.Account.Domain, box, in.Password)
 	return s.readEmail(work, r)
 }
 

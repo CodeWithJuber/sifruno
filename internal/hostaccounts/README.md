@@ -2229,7 +2229,8 @@ What is particular about it:
   `making` is a mailbox that was cut off. `emailFollower` gives it a random
   password, at the broker's start or when Stalwart answers again, and it is
   `needs_password` from then on. It may be brought again, or given a password
-  as any mailbox; when Stalwart did not take the old one (`hash_refused`), it
+  as any mailbox, with which the broker makes the copy key it may lack; when
+  Stalwart did not take the old one (`hash_refused`), it
   is brought again with a new password only. One that was cut off before its id was known is left as it is.
 - Whether a person has set a password is read from the email journal: the
   record keeps the number of the newest row it knows, and a later

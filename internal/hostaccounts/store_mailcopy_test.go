@@ -670,6 +670,36 @@ func TestMailCopyCutOffAnywhere(t *testing.T) {
 	}
 }
 
+// The making of a mailbox stopped before it had a copy key, and a person gave
+// it a password instead of bringing it again. Its old mail comes all the same.
+func TestMailCopyAfterAPersonFinishedTheMailbox(t *testing.T) {
+	for _, down := range []bool{false, true} {
+		p := copyFixture(t)
+		p.edit(t, func(r *mailMoveRecord) {
+			r.Mailboxes[0].State, r.Mailboxes[0].Problem = MovedNeedsPassword, MovedInterrupted
+		})
+		p.mail.named("info").appPasswords = nil
+		if err := os.RemoveAll(filepath.Dir(p.keyFile("info"))); err != nil {
+			t.Fatal(err)
+		}
+		p.mail.hook = func(method string, _ map[string]any) (string, any, bool) {
+			return "error", map[string]any{"type": "serverFail"}, down && strings.HasPrefix(method, "x:AppPassword/")
+		}
+		const theirs = "A-password-somebody-chose-1"
+		if _, err := p.s.setMailboxPassword(context.Background(), p.a.ID, MailboxPasswordInput{p.a.Revision, "info", theirs}, "test operator"); err != nil || p.moved(t) != "info ready new" || !p.opens("info", theirs) {
+			t.Fatal(down, err, p.moved(t))
+		}
+		want := map[bool]string{false: "done found 7 copied 7 not 0", true: "stopped no_key found 0 copied 0 not 0"}[down]
+		if got := p.copied(t); brief(&got) != want {
+			t.Error(down, brief(&got))
+		}
+		// The password is in no file and no log.
+		if raw, _ := os.ReadFile(p.keyFile("info")); strings.Contains(string(raw), theirs) || strings.Contains(p.log.String(), theirs) || down != strings.Contains(p.log.String(), "make the key for the old mail") {
+			t.Error(down, p.log)
+		}
+	}
+}
+
 // Every reason the program can give has a Problem that the page knows. The
 // reasons are read from the program's own source, so that a new one cannot
 // become "failed" without someone deciding that.

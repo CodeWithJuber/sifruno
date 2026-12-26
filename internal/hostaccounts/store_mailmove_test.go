@@ -809,6 +809,47 @@ func TestMailMoveWhileAPersonSetsAPassword(t *testing.T) {
 	}
 }
 
+// A mailbox that is gone is not "here, with its old password", though the
+// record still has it.
+func TestMailMoveSaysWhatIsStillHere(t *testing.T) {
+	ctx := context.Background()
+	p := moveFixture(t)
+	if _, err := p.bring(keep("info"), keep("sales")); err != nil {
+		t.Fatal(err)
+	}
+	// It is deleted, and the answer is lost.
+	version := seen(t, p.s, p.a)
+	p.mail.hook = func(method string, args map[string]any) (string, any, bool) {
+		if method != "x:Account/set" || args["destroy"] == nil {
+			return "", nil, false
+		}
+		p.mail.set("x:Account", args)
+		return "error", map[string]any{"type": "serverFail"}, true
+	}
+	if _, err := p.s.deleteMailbox(ctx, p.a.ID, DeleteMailboxInput{p.a.Revision, version, "info"}, "test operator"); !errors.Is(err, ErrUnavailable) || p.mail.named("info") != nil {
+		t.Fatal(err)
+	}
+	p.mail.hook = nil
+	if got := p.moved(t); got != "sales ready old" {
+		t.Error(got)
+	}
+	// A mail server that does not answer says nothing about it.
+	p.mail.down = true
+	if got := p.moved(t); got != "info ready old, sales ready old" {
+		t.Error(got)
+	}
+	p.mail.down = false
+	if _, err := p.bring(keep("info")); err != nil || p.moved(t) != "sales ready old, info ready old" {
+		t.Error(err, p.moved(t))
+	}
+	// Email turned off by hand takes them all.
+	p.mail.accounts = nil
+	delete(p.mail.domains, p.mail.domainID("fixture.test"))
+	if got := p.moved(t); got != "" {
+		t.Error(got)
+	}
+}
+
 func TestMailMoveOfADeletedAccount(t *testing.T) {
 	ctx := context.Background()
 	p := moveFixture(t)

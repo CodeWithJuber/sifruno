@@ -328,7 +328,10 @@ func (s *store) oldMailFile(ctx context.Context, m migrationRecord, command stri
 
 // ---- The operations ---------------------------------------------------------
 
-// mailMove reads what was moved.
+// mailMove reads what was moved and is still here. A mailbox that is gone is
+// not, though the record may say so: when it was deleted by hand, or the
+// answer to that was lost. While the mail server does not answer, or not soon,
+// the record has to do.
 func (s *store) mailMove(ctx context.Context, id string) (MailMove, error) {
 	if ctx == nil {
 		return MailMove{}, ErrInvalid
@@ -340,6 +343,20 @@ func (s *store) mailMove(ctx context.Context, id string) (MailMove, error) {
 	r, err := s.mailMoveOf(id, account.Account.Domain)
 	if err != nil {
 		return MailMove{}, ErrUnavailable
+	}
+	if len(r.Mailboxes) == 0 || s.mail == nil {
+		return r.view(), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, mailMoveCheckTimeout)
+	defer cancel()
+	select {
+	case s.emailReads <- struct{}{}:
+		defer func() { <-s.emailReads }()
+	case <-ctx.Done():
+		return r.view(), nil
+	}
+	if _, accounts, err := s.hostedEmail(ctx, r.Domain); err == nil || errors.Is(err, ErrEmailNotHosted) {
+		r.live(accounts)
 	}
 	return r.view(), nil
 }

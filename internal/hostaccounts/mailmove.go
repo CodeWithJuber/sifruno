@@ -38,6 +38,9 @@ const (
 	// It is their own: the 45 seconds of a broker's request (http.go) are too
 	// short for a slow old server.
 	mailMoveTimeout = mailMoveSourceTimeout + 5*time.Minute
+	// mailMoveCheckTimeout is how long reading the record waits for the mail
+	// server's word on which of its mailboxes are there.
+	mailMoveCheckTimeout = 5 * time.Second
 	// maxMailMoveAnswer is the client's bound on a look: cpsource.MaxMailboxes
 	// addresses.
 	maxMailMoveAnswer = 4 << 20

@@ -17,6 +17,9 @@ import (
 // link, so a crash leaves one or the other. A link that expires unused locks
 // nobody out: the access key still signs in, and another reset makes another
 // link.
+//
+// The setup links of other admins who are still waiting end in the same write,
+// as when an admin resets another (admin_manage.go).
 
 type adminReset struct {
 	Username  string    `json:"username"`
@@ -85,6 +88,7 @@ func (m *Manager) saveAdminReset(w http.ResponseWriter, username string, link se
 		return false
 	}
 	next := m.admins.clone()
+	next.endSetupLinks(m.now())
 	next.Admins[i] = adminRecord{Username: username, CreatedAt: next.Admins[i].CreatedAt, Setup: &link}
 	if err := saveAdmins(m.dir, next); err != nil {
 		WriteError(w, 503, "operator_unavailable", "The reset could not be saved on the server, so nothing changed. Check the panel's disk, then try again.")
@@ -97,10 +101,17 @@ func (m *Manager) saveAdminReset(w http.ResponseWriter, username string, link se
 
 // endAdminLocked ends everything a reset or removed admin has open: a setup
 // half done from an earlier link, whose authenticator secret is for that link
-// only, its sessions, and what it began in them. Called with adminMu held,
-// after the admins without that login are saved.
+// only, its sessions, and what it began in them. A setup half done from any
+// other admin's link that has ended goes too. Called with adminMu held, after
+// the admins without that login are saved.
 func (m *Manager) endAdminLocked(username string) {
 	m.dropPendingLocked(username)
+	now := m.now()
+	for _, a := range m.admins.Admins {
+		if a.Setup != nil && !now.Before(a.Setup.ExpiresAt) {
+			m.dropPendingLocked(a.Username)
+		}
+	}
 	m.mu.Lock()
 	for id, s := range m.active {
 		if !s.customer && s.username == username {

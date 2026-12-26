@@ -58,7 +58,7 @@ func runAdmin(args []string, state, base string, out, errs io.Writer) error {
 		port := host[strings.LastIndex(host, ":")+1:]
 		local = fmt.Sprintf("\nThis address answers on the server only. From your own computer, forward the port first and open the same link there:\n  ssh -L %s:%s root@SERVER\n", port, host)
 	}
-	_, err = fmt.Fprintf(out, "The sign-in of admin %s was reset. Its old password, authenticator app and passkeys no longer work, and it is signed out everywhere.\n\nOpen this link to choose a new password and connect an authenticator app:\n  %s\n%s\nThe link works once, until %s. It is shown only here. If it is lost or too old, run this command again.\n",
+	_, err = fmt.Fprintf(out, "The sign-in of admin %s was reset. Its old password, authenticator app and passkeys no longer work, and it is signed out everywhere. If other admins were still waiting to set up, their setup links stopped working too: make new ones in the panel, under Security › Admins.\n\nOpen this link to choose a new password and connect an authenticator app:\n  %s\n%s\nThe link works once, until %s. It is shown only here. If it is lost or too old, run this command again.\n",
 		name, link, local, reset.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
 	return err
 }

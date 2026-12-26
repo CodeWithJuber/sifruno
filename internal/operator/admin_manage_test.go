@@ -446,6 +446,117 @@ func TestAnAdminRemovesAnother(t *testing.T) {
 	createLogin(t, f.h, f.admin.cookie, f.admin.csrf, "second", siteA)
 }
 
+// An admin who is removed or reset, by another admin or on the server, does not
+// come back through a setup link it made for somebody else and kept. The
+// others who wait are told that their link expired and get a new one; a
+// customer's link has nothing to do with it.
+func TestALostAdminsKeptLinkEnds(t *testing.T) {
+	byAdmin := func(action string) func(t *testing.T, f *adminsRig) string {
+		return func(t *testing.T, f *adminsRig) string {
+			w := f.act(t, f.admin, "second", action)
+			if w.Code != 200 {
+				t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
+			}
+			if action == "remove" {
+				return ""
+			}
+			return linkToken(t, decodeBody[AdminSetupLink](t, w.Body.Bytes()).SetupLink)
+		}
+	}
+	for name, lose := range map[string]func(t *testing.T, f *adminsRig) string{
+		"removed": byAdmin("remove"),
+		"reset":   byAdmin("reset-sign-in"),
+		"reset on the server": func(t *testing.T, f *adminsRig) string {
+			byKey, csrf := adminAgain(t, f.m, f.h)
+			w := opRequest(f.h, "POST", adminPath("second", "reset"), `{}`, byKey, csrf)
+			if w.Code != 200 {
+				t.Fatalf("reset: %d %s", w.Code, w.Body.String())
+			}
+			return linkToken(t, decodeBody[adminReset](t, w.Body.Bytes()).SetupLink)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := adminsFixture(t)
+			second := f.add(t, "second")
+			kept := f.link(t, second, "temp", "add")
+			half := f.link(t, second, "half", "add")
+			begin := func(token string) *httptest.ResponseRecorder {
+				return opRequest(f.h, "POST", resetBegin, jsonBody(map[string]string{"token": token}), nil, "")
+			}
+			w := begin(half)
+			secret := decodeBody[customerSetupSecret](t, w.Body.Bytes()).Secret
+			byKey, csrf := adminAgain(t, f.m, f.h)
+			customer := linkToken(t, createLogin(t, f.h, byKey, csrf, "bakery", siteA).SetupLink)
+			if w := begin(customer); w.Code != 200 {
+				t.Fatalf("a customer's link: %d", w.Code)
+			}
+			f.m.adminMu.Lock()
+			halfHash := f.m.admins.Admins[3].Setup.Hash
+			f.m.adminMu.Unlock()
+
+			own := lose(t, f)
+
+			refusedWith(t, "the kept link", begin(kept), 404, "setup_link_invalid")
+			finish := func(token string) *httptest.ResponseRecorder {
+				return opRequest(f.h, "POST", resetFinish, jsonBody(map[string]string{"token": token, "password": newAdminWords, "totp_code": codeAt(t, secret, f.clock.now)}), nil, "")
+			}
+			refusedWith(t, "the setup half done", finish(half), 404, "setup_link_invalid")
+			// Only the customer's setup is still under way.
+			f.m.adminMu.Lock()
+			left := len(f.m.customerPending)
+			f.m.adminMu.Unlock()
+			if left != 1 {
+				t.Fatalf("%d half-done setups are kept, wanted the customer's only", left)
+			}
+			// One whose password was being hashed meanwhile is decided again.
+			late := httptest.NewRecorder()
+			if f.m.finishAdminReset(late, "half", halfHash, passwordHash{}, adminTOTP{}) {
+				t.Fatal("a setup finished on a link that had ended")
+			}
+			refusedWith(t, "a setup finishing at that moment", late, 404, "setup_link_invalid")
+
+			list := f.list(t, f.admin)
+			if list["temp"] != "expired" || list["half"] != "expired" || list["admin"] != "done" {
+				t.Fatalf("the list says %v", list)
+			}
+			// It is saved, not only remembered.
+			f.m, f.h = restart(t, f.m)
+			refusedWith(t, "the kept link after a restart", begin(kept), 404, "setup_link_invalid")
+			if list := f.list(t, f.admin); list["temp"] != "expired" {
+				t.Fatalf("after a restart the list says %v", list)
+			}
+
+			// A new link works, for them and for the admin who was reset.
+			f.finish(t, "temp", f.link(t, f.admin, "temp", "setup-link"))
+			if own != "" {
+				f.finish(t, "second", own)
+			}
+			setUpCustomer(t, f.h, customer, f.clock.now)
+		})
+	}
+}
+
+// Adding an admin, making one a new link, and a removal or reset that is
+// refused leave the links of the others who wait alone, also half way through
+// a setup.
+func TestOtherChangesKeepWaitingLinks(t *testing.T) {
+	f := adminsFixture(t)
+	waiting := f.link(t, f.admin, "waiting", "add")
+	w := opRequest(f.h, "POST", resetBegin, jsonBody(map[string]string{"token": waiting}), nil, "")
+	secret := decodeBody[customerSetupSecret](t, w.Body.Bytes()).Secret
+	f.link(t, f.admin, "another", "add")
+	f.link(t, f.admin, "another", "setup-link")
+	f.add(t, "second")
+	for _, action := range []string{"remove", "reset-sign-in"} {
+		w := f.post(f.admin, adminPath("second", action), confirmBody("not the right password", f.code(t, f.admin)))
+		refusedWith(t, action+" with a wrong password", w, 422, "invalid_credentials")
+	}
+	w = opRequest(f.h, "POST", resetFinish, jsonBody(map[string]string{"token": waiting, "password": newAdminWords, "totp_code": codeAt(t, secret, f.clock.now)}), nil, "")
+	if w.Code != 200 {
+		t.Fatalf("finish: %d %s", w.Code, w.Body.String())
+	}
+}
+
 // Two admins remove each other at the same moment: one is refused, and one
 // admin is always left who can sign in.
 func TestTwoAdminsRemoveEachOther(t *testing.T) {
@@ -621,8 +732,8 @@ func TestAnAdminChangeThatCannotBeSaved(t *testing.T) {
 	}
 }
 
-// The recovery on the server resets one of several admins, one of them
-// waiting, and leaves the others alone.
+// The recovery on the server resets one of several admins. One who can sign in
+// is left alone; one who waits needs a new link.
 func TestServerResetWithSeveralAdmins(t *testing.T) {
 	f := adminsFixture(t)
 	second := f.add(t, "second")
@@ -637,10 +748,11 @@ func TestServerResetWithSeveralAdmins(t *testing.T) {
 		t.Fatal("the reset must end the named admin's sessions only")
 	}
 	// The other admin sees it, and can act meanwhile.
-	if l := f.list(t, second); l["admin"] != "pending" || l["second"] != "done" || l["third"] != "pending" {
+	if l := f.list(t, second); l["admin"] != "pending" || l["second"] != "done" || l["third"] != "expired" {
 		t.Fatalf("list: %v", l)
 	}
-	f.finish(t, "third", waiting)
+	refusedWith(t, "the waiting admin's link", opRequest(f.h, "POST", resetBegin, jsonBody(map[string]string{"token": waiting}), nil, ""), 404, "setup_link_invalid")
+	f.finish(t, "third", f.link(t, second, "third", "setup-link"))
 	f.finish(t, "admin", link)
 }
 

@@ -20,6 +20,10 @@ import (
 //     a working login (password, authenticator, passkeys, sessions).
 //   - POST /api/v1/session/admins/{username}/remove
 //
+// A removal or a reset also ends every setup link that waits for another admin
+// (endSetupLinks): whoever lost the login may have made or seen one, and a
+// link is a way in as an admin.
+//
 // A stolen session cookie alone changes nothing here. Each change carries the
 // acting admin's own password and a current code, or a passkey, checked as
 // credentials.go checks them: one try from the sign-in bucket, one answer for
@@ -260,6 +264,7 @@ func (m *Manager) resetOtherAdmin(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, 409, "admin_waiting", "This admin is waiting to set up already, so there is nothing to reset. Reload the page. If they need another link, make a new one.")
 			return false
 		}
+		next.endSetupLinks(m.now())
 		next.Admins[i] = adminRecord{Username: next.Admins[i].Username, CreatedAt: next.Admins[i].CreatedAt, Setup: link}
 		return true
 	})
@@ -276,9 +281,21 @@ func (m *Manager) removeAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		removed = next.Admins[i].public(m.now())
 		next.Admins = slices.Delete(next.Admins, i, i+1)
+		next.endSetupLinks(m.now())
 		return true
 	}); ok {
 		writeJSON(w, removed)
+	}
+}
+
+// endSetupLinks ends every setup link that still works. Its admin stays on the
+// list, as one whose link expired, and needs a new link. A record is given a
+// new setupLink, because a clone shares the old one with the admins it is of.
+func (f *adminFile) endSetupLinks(now time.Time) {
+	for i, a := range f.Admins {
+		if a.Setup != nil && now.Before(a.Setup.ExpiresAt) {
+			f.Admins[i].Setup = &setupLink{Hash: a.Setup.Hash, ExpiresAt: now.UTC().Truncate(time.Second)}
+		}
 	}
 }
 

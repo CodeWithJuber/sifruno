@@ -863,12 +863,32 @@ archive_tools() {
       [ "$state" != running ] && break
       sleep 2
     done
+    archive_compared
+    echo "  job $JOB: $state"
+    python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:400].rstrip())) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+    # A slow emulated server can miss the comparison's 20 s for a page that
+    # starts PHP for the first time. The panel then says to press Compare
+    # again, so this does, but only when no page and no closed URL differed in
+    # any other way.
+    local again
+    for again in 1 2; do
+      archive_only_slow || break
+      echo "  the comparison: $(jm "['verify']['verdict']"); gate $(jm "['gate']")"
+      python3 -c "import json,sys; [print('    ' + l) for l in json.load(open(sys.argv[1]))['job']['migration']['verify']['lines'] if l.startswith('FAIL')]" "$WORK/job.json"
+      call POST "/api/v1/websites/migrations/$JOB/verify" "$(body verify '{}')"
+      echo "  Compare again ($again): $code"
+      sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+      archive_compared
+    done
+  }
+  archive_compared() { # waits until the comparison has ended; $WORK/job.json
     for _ in $(seq 1 150); do
       [ "$(json "$WORK/job.json" "(d['job']['migration'].get('verify') or {}).get('running')")" = False ] && break
       sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
     done
-    echo "  job $JOB: $state"
-    python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:400].rstrip())) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+  }
+  archive_only_slow() { # every difference is a page that took too long, and there is one
+    test "$(json "$WORK/job.json" "(lambda f: bool(f) and all(l.endswith('context deadline exceeded') for l in f))([l for l in d['job']['migration']['verify']['lines'] if l.startswith('FAIL')])")" = True
   }
   python3 -c "import json,sys; print(json.dumps({'access_key': open(sys.argv[1]).read().strip()}))" "$DIR/state/operator/access.key" > "$WORK/login.json"
   CSRF=""

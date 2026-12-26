@@ -74,6 +74,7 @@ A password is never an option. Put it on the first line of a file only you can r
 included. --database-password-file makes a PHP website a database.
 --wait prints each step once and exits 1 when the job fails. It gives up after 30 minutes
 for a website and 2 hours 10 minutes for a backup; Ctrl+C stops the waiting only.
+A password is 12 to 128 characters, in a file that belongs to the user running panelctl.
 Accounts require the local panel, its access.key and a separately installed Linux broker.
 Set all three plan limits together or omit them to keep the current limits:
 32-4096 tasks, 256-65536 MiB of memory, 10-6400 percent CPU (100 = one CPU).

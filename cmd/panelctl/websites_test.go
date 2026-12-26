@@ -396,3 +396,23 @@ func TestWebsitesDomainIsExact(t *testing.T) {
 		}
 	}
 }
+
+func TestWebsitesPasswordFileRules(t *testing.T) {
+	p := newPanelStub(t)
+	args := []string{"create", "--domain", "a.example.com", "--type", "php", "--php", "8.3", "--database-password-file"}
+	_, _, err := p.run(append(args, passwordFile(t, "password\n", 0o600))...)
+	if err == nil || !strings.Contains(err.Error(), "shorter than 12") || len(p.calls) != 0 {
+		t.Fatal(err, p.calls)
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("only root can make another user's file")
+	}
+	other := passwordFile(t, testSecret+"\n", 0o600)
+	if err = os.Chown(other, 65534, 65534); err != nil {
+		t.Skip(err)
+	}
+	_, _, err = p.run(append(args, other)...)
+	if err == nil || !strings.Contains(err.Error(), "another user") || len(p.calls) != 0 {
+		t.Fatal(err, p.calls)
+	}
+}

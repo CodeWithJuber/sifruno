@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 	"unicode"
@@ -265,6 +266,10 @@ func readPassword(path string) (string, error) {
 		if info, err = file.Stat(); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
 			return "", errors.New("The password file can be read or written by others than its owner, so it was not used. Nothing was started. Run chmod 600 on it, and change the password if others may have read it.")
 		}
+		// Another user's file is that user's choice of password, not ours.
+		if owner, ok := info.Sys().(*syscall.Stat_t); !ok || int(owner.Uid) != os.Geteuid() {
+			return "", errors.New("The password file belongs to another user than the one running panelctl, so it was not used. Nothing was started. Give the file to that user with chown, or give - and pipe the password to standard input.")
+		}
 		in = file
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, 1025))
@@ -274,6 +279,11 @@ func readPassword(path string) (string, error) {
 	password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
 	if password == "" || strings.ContainsAny(password, "\r\n") {
 		return "", errors.New("The password must be one line that is not empty. Nothing was started.")
+	}
+	// The panel's own minimum. Sent shorter, its refusal could repeat the
+	// password inside a word, and hiding it there would show where.
+	if len(password) < 12 {
+		return "", errors.New("The password is shorter than 12 bytes, and the panel takes 12 to 128 characters. Nothing was started. Use a longer one.")
 	}
 	return password, nil
 }

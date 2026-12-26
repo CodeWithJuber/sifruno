@@ -481,6 +481,24 @@ func TestMailCopyUnfetched(t *testing.T) {
 	}
 }
 
+// Stop does not wait for a mail server that does not answer.
+func TestMailCopyStopEndsIt(t *testing.T) {
+	p := copyFixture(t)
+	silent, asked := make(chan struct{}), time.Now()
+	p.imap.append = func(int, string, []oldLetter) (int, string) {
+		asked = time.Now()
+		go p.routes().StopMailCopy(context.Background(), p.a.ID, "test operator")
+		<-silent
+		return 0, "cut"
+	}
+	got := p.copied(t)
+	took := time.Since(asked)
+	close(silent)
+	if brief(&got) != "stopped asked found 7 copied 0 not 0" || took > mailCopyGrace+2*time.Second {
+		t.Error(brief(&got), took)
+	}
+}
+
 // A mailbox that gets new mail all the time pauses.
 func TestMailCopyDoesNotGoOnForEver(t *testing.T) {
 	p := copyFixture(t)
@@ -511,8 +529,8 @@ func TestMailCopyCutOffAnywhere(t *testing.T) {
 		if err := p.s.mailCopiesAtStart(context.Background()); err != nil {
 			t.Fatal(label, err)
 		}
-		if _, err := os.Stat(p.folder("stage")); !errors.Is(err, os.ErrNotExist) {
-			t.Error(label, ": the stage is still there")
+		if _, err := os.Stat(p.folder("stage")); !errors.Is(err, os.ErrNotExist) || p.run.stops != 1 {
+			t.Error(label, ": the stage is still there, or the program was not stopped")
 		}
 		kept, _ := os.ReadFile(p.folder("copied"))
 		n := len(kept) / keptRecord
@@ -740,6 +758,17 @@ func TestMailCopyRefused(t *testing.T) {
 		if err := ask(one.in); !errors.Is(err, one.want) {
 			t.Errorf("%s: %v", one.name, err)
 		}
+	}
+	// The old server's WHM login brings no files (D-0005).
+	whm, err := p.s.openMigration(ctx, MigrationOpenInput{Host: "source.example.test", Port: 22, Via: ViaWHM, Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.s.pinMigrationHostKey(ctx, whm.ID, MigrationPinInput{Fingerprint: whm.HostKeys[0].Fingerprint, Reason: "Fingerprint checked"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err = ask(func(in *MailCopyInput) { in.Migration = whm.ID }); !errors.Is(err, ErrInvalid) {
+		t.Error("a WHM login: ", err)
 	}
 	p.edit(t, func(r *mailMoveRecord) {
 		r.Mailboxes[0].State, r.Mailboxes[0].Problem = MovedNeedsPassword, MovedInterrupted
@@ -972,6 +1001,14 @@ func TestMailCopyPauses(t *testing.T) {
 	}
 	p.old.fetched = nil
 	if got := p.copied(t); brief(&got) != "done found 7 copied 7 not 0" || !slices.Equal(p.imap.has(), oldLetters) {
+		t.Error(brief(&got))
+	}
+	// An old server that had little time left is not at fault.
+	p = copyFixture(t)
+	p.s.copies.time = 4400 * time.Millisecond
+	p.old.list = func() error { time.Sleep(3 * time.Second); return nil }
+	p.old.fetched = func() error { return errMailTime }
+	if got := p.copied(t); brief(&got) != "paused found 7 copied 0 not 0" {
 		t.Error(brief(&got))
 	}
 }

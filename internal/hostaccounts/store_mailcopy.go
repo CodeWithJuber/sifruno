@@ -236,12 +236,10 @@ func (s *store) mailCopyBooksOf(id string, e mailMoveEntry) (*mailCopyBooks, err
 
 // interrupted puts right a state that a broker which stopped left: no copy
 // runs, whatever the disk says.
-func (b *mailCopyBooks) interrupted() bool {
-	if b.Copy.State != CopyRunning {
-		return false
+func (b *mailCopyBooks) interrupted() {
+	if b.Copy.State == CopyRunning {
+		b.Copy.State, b.Copy.Problem = CopyStopped, CopyInterrupted
 	}
-	b.Copy.State, b.Copy.Problem = CopyStopped, CopyInterrupted
-	return true
 }
 
 // mailMoveView is the record as MailMove answers it, with the copies.
@@ -326,11 +324,7 @@ func (s *store) mailCopiesAtStart(ctx context.Context) error {
 			err = errors.Join(err, e)
 			continue
 		}
-		b, ok, e := folder.books()
-		if ok && b.interrupted() {
-			e = folder.save(copyBooks, b)
-		}
-		err = errors.Join(err, e, folder.clear(), folder.dir.Close())
+		err = errors.Join(err, folder.clear(), folder.dir.Close())
 	}
 	return err
 }

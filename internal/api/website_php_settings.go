@@ -26,8 +26,8 @@ import (
 // checks them first, to say what is wrong with each, and joins them with the
 // settings a move carried. Both routes sit under /api/v1/websites/, so the
 // wizard's admission applies: a session, and for the POST also Origin, CSRF
-// and the strict body check below. A customer reads its own website's
-// settings; changing them is the admin's (customer_routes.go).
+// and the strict body check below. A customer changes its own website's
+// settings as far as an admin allows (php_limits.go), and none until then.
 
 // WebsitePHPSettings is what a website runs with, and what its page can
 // change.
@@ -35,7 +35,8 @@ type WebsitePHPSettings struct {
 	AccountID      string              `json:"account_id" doc:"The website's hosting account."`
 	Revision       uint64              `json:"revision" doc:"The hosting account's revision. A change sends it back as expected_revision."`
 	MemoryLimitMax string              `json:"memory_limit_max" doc:"The highest memory_limit this website can have: its memory, in M."`
-	Editable       []string            `json:"editable" doc:"The settings the website's page can change, in the order it lists them."`
+	Editable       []string            `json:"editable" doc:"The settings this session can change, in the order the page lists them: all six for an admin; for a customer those an admin allows (php-limits) and the old server did not lock."`
+	Limits         []WebsitePHPLimit   `json:"limits" doc:"For a customer, the highest value of each setting in editable. Empty for an admin, whom only each setting's own range limits."`
 	Settings       []WebsitePHPSetting `json:"settings" doc:"What the website runs with, one per name, sorted by name: every setting a move carried and every one set on this page. A name not listed has PHP's default."`
 }
 
@@ -47,10 +48,16 @@ type WebsitePHPSetting struct {
 	Locked bool   `json:"locked" doc:"The old server locked it (php_admin_value), so the website's own code cannot change it with ini_set or a .user.ini. A value set on the page keeps the lock."`
 }
 
+// WebsitePHPLimit is the highest value a customer may set for one setting.
+type WebsitePHPLimit struct {
+	Name  string `json:"name"`
+	Value string `json:"value" doc:"For memory_limit never more than memory_limit_max."`
+}
+
 // WebsitePHPSettingsBody replaces the page's whole set. The middleware has
 // already checked its shape.
 type WebsitePHPSettingsBody struct {
-	Settings         []WebsitePHPSettingInput `json:"settings" maxItems:"6" doc:"The whole set. A setting left out goes back to what the move set, or to PHP's default; an empty list clears them all."`
+	Settings         []WebsitePHPSettingInput `json:"settings" maxItems:"6" doc:"The whole set. A setting left out goes back to what the move set, or to PHP's default; an empty list clears them all. For a customer: every setting in editable; the others stay as they are, and naming one is refused (422)."`
 	ExpectedRevision uint64                   `json:"expected_revision" minimum:"1" doc:"The revision the website's entry had."`
 }
 
@@ -201,7 +208,7 @@ func phpSettingsShape(raw json.RawMessage) bool {
 
 // websitePHPSettings is the answer for a view the account service gave.
 func websitePHPSettings(v hostaccounts.PHPSettingsView) WebsitePHPSettings {
-	out := WebsitePHPSettings{AccountID: v.AccountID, Revision: v.Revision, MemoryLimitMax: hostaccounts.MemoryLimitMax(v.MemoryMiB), Editable: append([]string{}, hostaccounts.PHPSettingNames...), Settings: []WebsitePHPSetting{}}
+	out := WebsitePHPSettings{AccountID: v.AccountID, Revision: v.Revision, MemoryLimitMax: hostaccounts.MemoryLimitMax(v.MemoryMiB), Editable: append([]string{}, hostaccounts.PHPSettingNames...), Limits: []WebsitePHPLimit{}, Settings: []WebsitePHPSetting{}}
 	for _, s := range v.InEffect() {
 		out.Settings = append(out.Settings, WebsitePHPSetting{Name: s.Name, Value: s.Value, Source: s.Source, Locked: s.Locked})
 	}
@@ -238,6 +245,14 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		}
 		return service, account, nil
 	}
+	// answer is a view as this session gets it.
+	answer := func(ctx context.Context, view hostaccounts.PHPSettingsView) WebsitePHPSettings {
+		out := websitePHPSettings(view)
+		if !mayNameOthers(ctx) {
+			out = out.forCustomer(customerPHP(o.PHPLimits))
+		}
+		return out
+	}
 	huma.Register(a, huma.Operation{OperationID: "get-website-php-settings", Method: http.MethodGet, Path: phpSettingsRoute, SkipValidateParams: true}, func(ctx context.Context, in *websiteInput) (*websitePHPSettingsOutput, error) {
 		service, account, err := target(ctx, in.AccountID)
 		if err != nil {
@@ -247,7 +262,7 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		if err != nil {
 			return nil, phpSettingsReadError(err, phpSettingsUnreadable)
 		}
-		return &websitePHPSettingsOutput{Body: websitePHPSettings(view)}, nil
+		return &websitePHPSettingsOutput{Body: answer(ctx, view)}, nil
 	})
 	huma.Register(a, huma.Operation{OperationID: "set-website-php-settings", Method: http.MethodPost, Path: phpSettingsRoute, MaxBodyBytes: phpSettingsBodyLimit, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}, func(ctx context.Context, in *websitePHPSettingsInput) (*websitePHPSettingsOutput, error) {
 		service, account, err := target(ctx, in.AccountID)
@@ -280,7 +295,22 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		for i, s := range in.Body.Settings {
 			settings[i] = hostaccounts.PHPSettingInput{Name: s.Name, Value: s.Value}
 		}
-		if problems := hostaccounts.CheckPHPSettingsInput(settings, view.MemoryMiB); len(problems) > 0 {
+		// The values first: a limit is compared only with one that is right.
+		rejected, problems := phpSettingsRejected, hostaccounts.CheckPHPSettingsInput(settings, view.MemoryMiB)
+		if !mayNameOthers(ctx) {
+			rejected = phpSettingsCustomerNo
+			mine := answer(ctx, view)
+			if len(mine.Editable) == 0 {
+				return nil, huma.Error403Forbidden(phpSettingsHostOnly)
+			}
+			if len(problems) == 0 {
+				settings, problems = customerPHPSet(settings, mine)
+			}
+			if len(problems) == 0 {
+				problems = keptPHPProblems(settings, len(in.Body.Settings), view.MemoryMiB)
+			}
+		}
+		if len(problems) > 0 {
 			details := make([]error, len(problems))
 			for i, p := range problems {
 				details[i] = &huma.ErrorDetail{Location: fmt.Sprintf("body.settings[%d].%s", p.Index, p.Field), Message: p.Message, Value: p.Value}
@@ -291,7 +321,7 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		defer cancel()
 		changed, err := service.SetPHPSettings(changeCtx, account.ID, hostaccounts.PHPSettingsInput{Settings: settings, ExpectedRevision: account.Revision, Reason: websitePHPSettingsSet}, siteActor(ctx))
 		if err != nil {
-			return nil, websiteChangeError(err, phpSettingsRejected)
+			return nil, websiteChangeError(err, rejected)
 		}
 		// The answer is the settings as the account service now has them;
 		// if it does not answer the read, they are the ones just sent, in
@@ -305,6 +335,6 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 				after.Panel = append(after.Panel, olsweb.PHPSetting{Name: s.Name, Value: strings.ToUpper(s.Value)})
 			}
 		}
-		return &websitePHPSettingsOutput{Body: websitePHPSettings(after)}, nil
+		return &websitePHPSettingsOutput{Body: answer(ctx, after)}, nil
 	})
 }

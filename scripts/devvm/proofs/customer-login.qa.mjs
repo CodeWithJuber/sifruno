@@ -10,7 +10,8 @@
 // as from its own computer; its host name is mapped to 127.0.0.1. With
 // guest-command (panel-screens.guest.sh in the VM) the customer also
 // restores its website: "storage KEY" lets the broker's KEY into the
-// stand-in backup storage there and prints its host key.
+// stand-in backup storage there and prints its host key; "page DOMAIN PATH"
+// prints what a visitor of the website gets.
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
@@ -324,6 +325,83 @@ try {
     await small.page.screenshot({ path: join(outDir, "390-customer-backups.png"), fullPage: true });
     await small.ctx.close();
   }
+
+  console.log("## Customer: changes the PHP settings the admin allows");
+  const phpURL = (id) => `/api/v1/websites/sites/${id}/php-settings`;
+  const php = async (page) => JSON.parse((await call(page, "GET", phpURL(siteA.account_id))).text);
+  const setPhp = async (page, settings) => call(page, "POST", phpURL(siteA.account_id), { settings, expected_revision: (await php(page)).revision });
+  const phpPage = customerOrigin + `/websites/sites/${siteA.account_id}/settings`;
+  await cust.goto(phpPage);
+  const section = cust.getByTestId("php-settings");
+  await cust.getByTestId("php-settings-list").waitFor({ timeout: 120_000 });
+  check("until the admin allows something the customer only reads them", (await section.getAttribute("data-mode")) === "read" && (await cust.getByTestId("change-php-settings").count()) === 0 && (await cust.getByTestId("php-settings-host").innerText()).startsWith("Only your host can change these"));
+  const early = await setPhp(cust, [{ name: "max_input_vars", value: "3000" }]);
+  check("and the server refuses a change", early.status === 403, `HTTP ${early.status} ${early.text.slice(0, 200)}`);
+
+  await admin.goto(origin + "/settings#customers-php");
+  await admin.getByTestId("customers-php-not-set").waitFor({ timeout: 120_000 });
+  await admin.getByTestId("customers-php-suggest").click();
+  check("the suggested limits are filled in, not saved", (await admin.getByTestId("customers-php-max_input_vars").inputValue()) === "10000" && (await admin.getByTestId("customers-php-status").innerText()) === "Not saved yet.");
+  for (const [name, value] of [["memory_limit", ""], ["upload_max_filesize", "64m"], ["post_max_size", "32M"], ["max_execution_time", ""], ["max_input_time", ""], ["max_input_vars", "5000"]]) await admin.getByTestId(`customers-php-${name}`).fill(value);
+  await admin.getByTestId("customers-php-save").click();
+  const formError = await admin.getByTestId("customers-php-post_max_size-error").innerText();
+  check("a largest form post below the largest upload is not sent", formError.includes("at least the largest upload (64M)"), formError);
+  await admin.getByTestId("customers-php-post_max_size").fill("64M");
+  await admin.getByTestId("customers-php-save").click();
+  await admin.getByTestId("customers-php-status").filter({ hasText: "Saved." }).waitFor({ timeout: 60_000 });
+  check("the admin saves how far customers may go", (await admin.getByTestId("customers-php-status").innerText()) === "Saved. Customers can change 3 of the six settings, up to these limits.");
+  await admin.getByTestId("customers-php").screenshot({ path: join(outDir, "1440-admin-customers-php.png") });
+  const adminsView = await php(admin);
+  check("the admin's own page of the website stays without limits", adminsView.editable.length === 6 && adminsView.limits.length === 0, JSON.stringify(adminsView));
+  const other6 = await setPhp(admin, [{ name: "max_execution_time", value: "90" }]);
+  check("the admin sets one the customer has no say in", other6.status === 200, `HTTP ${other6.status} ${other6.text.slice(0, 200)}`);
+
+  await cust.reload();
+  await cust.getByTestId("change-php-settings").waitFor({ timeout: 120_000 });
+  check("the customer's page says how far it may go", (await section.getAttribute("data-mode")) === "customer" && (await cust.getByTestId("php-settings-host").innerText()).startsWith("You can change these up to the limits"));
+  await cust.getByTestId("change-php-settings").click();
+  await cust.getByTestId("php-settings-form").waitFor();
+  const fields = await cust.getByTestId("php-setting-field").evaluateAll((all) => all.map((f) => f.dataset.name));
+  check("the form has the allowed settings only", fields.join(",") === "upload_max_filesize,post_max_size,max_input_vars", fields.join(","));
+  await cust.getByTestId("php-setting-input-upload_max_filesize").fill("65M");
+  await cust.getByTestId("php-setting-input-post_max_size").fill("64M");
+  await cust.getByTestId("php-setting-input-max_input_vars").fill("5000");
+  await cust.getByTestId("save-php-settings").click();
+  const tooMuch = await cust.getByTestId("php-setting-error-upload_max_filesize").innerText();
+  check("a value above the limit is named by its field", tooMuch.includes("1M to 64M") && tooMuch.includes("Your host can allow more"), tooMuch);
+  await cust.screenshot({ path: join(outDir, "1440-customer-php-form.png"), fullPage: true });
+  await cust.getByTestId("php-setting-input-upload_max_filesize").fill("64M");
+  await cust.getByTestId("save-php-settings").click();
+  await cust.getByTestId("php-settings-outcome").waitFor({ timeout: 300_000 });
+  const saidPhp = await cust.getByTestId("php-settings-outcome").innerText();
+  check("the customer saves its PHP settings", saidPhp.includes("largest upload 64M") && saidPhp.includes("most form fields 5000"), saidPhp);
+  await cust.screenshot({ path: join(outDir, "1440-customer-php-saved.png"), fullPage: true });
+  const afterPhp = await php(cust);
+  check("the admin's own setting is as it was", afterPhp.settings.some((s) => s.name === "max_execution_time" && s.value === "90"), JSON.stringify(afterPhp.settings));
+  for (const [what, settings] of [["a value above the limit", [{ name: "max_input_vars", value: "5001" }]], ["a setting that is not open to it", [{ name: "memory_limit", value: "64M" }]]]) {
+    const no = await setPhp(cust, settings);
+    check(`sent past the page, ${what} is refused`, no.status === 422, `HTTP ${no.status} ${no.text.slice(0, 200)}`);
+  }
+  const limitsTry = await call(cust, "POST", "/api/v1/websites/php-limits", { memory_limit: "65536M", upload_max_filesize: "", post_max_size: "", max_execution_time: "", max_input_time: "", max_input_vars: "", expected_revision: 1 });
+  check("the customer cannot move its own limits", limitsTry.status === 403, `HTTP ${limitsTry.status}`);
+  const siteBPhp = await call(cust, "POST", phpURL(siteB.account_id), { settings: [], expected_revision: siteB.revision });
+  check("the other website's PHP settings are refused like one that does not exist", siteBPhp.status === 404, `HTTP ${siteBPhp.status}`);
+  if (guestCommand) {
+    const wrote = await call(cust, "POST", `/api/v1/websites/sites/${siteA.account_id}/files/save`, { path: "public_html/limits.php", content: "<?php echo ini_get('upload_max_filesize'), ' ', ini_get('max_input_vars'), ' ', ini_get('max_execution_time');\n", expected_version: "" });
+    let served = "";
+    for (let i = 0; i < 24 && served !== "64M 5000 90"; i++) {
+      served = execFileSync(guestCommand, ["page", siteA.domain, "limits.php"], { encoding: "utf8", timeout: 120_000 }).trim();
+      if (served !== "64M 5000 90") await sleep(5000);
+    }
+    check("PHP runs the website with the customer's values and the admin's", wrote.status === 200 && served === "64M 5000 90", `HTTP ${wrote.status}, page: ${served.slice(0, 200)}`);
+  }
+  const smallPhp = await context({ width: 390, height: 844 });
+  await smallPhp.ctx.addCookies(await cust.context().cookies());
+  await smallPhp.page.goto(phpPage, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await smallPhp.page.getByTestId("change-php-settings").waitFor({ timeout: 120_000 });
+  check("the customer's PHP settings have no horizontal overflow at 390", await noOverflow(smallPhp.page));
+  await smallPhp.page.screenshot({ path: join(outDir, "390-customer-php.png"), fullPage: true });
+  await smallPhp.ctx.close();
 
   console.log("## Customer: another website is refused");
   await cust.goto(customerOrigin + `/websites/sites/${siteB.account_id}`);

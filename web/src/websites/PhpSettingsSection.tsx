@@ -10,12 +10,12 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  draftOf, getPhpSettings, lockNote, otherSettings, panelSet, PhpSettingsApiError, phpSettingRules, phpSettingsChange, phpSettingsRoutes, rangeText,
+  draftOf, editableSet, getPhpSettings, limitOf, lockNote, otherSettings, PhpSettingsApiError, phpSettingRules, phpSettingsChange, phpSettingsRoutes, rangeText,
   readPhpDraft, rowsOf, sameSet, savedSentence, savePhpSettings, sourceText, valueText, whatFailed,
 } from "@/lib/php-settings-api";
 import type { PhpDraft, PhpSetting, PhpSettingKind, PhpSettingName, PhpSettingRow, PhpSettings } from "@/lib/php-settings-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
-import { onlyYourHostCan } from "@/lib/your-host";
+import { hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import type { Announcer } from "./state";
 import { useChange, useHostName, useRead } from "./state";
@@ -24,8 +24,9 @@ import { useChange, useHostName, useRead } from "./state";
 // website (memory, upload, form post, run time, input time, form fields),
 // each with its value, where it came from and what is allowed, then any
 // other setting a server move brought. An admin changes the six with the
-// form; a customer, and an admin viewing as one, read the same list with
-// who to ask. What the form checks, sends and says is in
+// form; a customer, and an admin viewing as one, change those the admin
+// allows on Settings, up to its limits, and read the rest with who to ask.
+// What the form checks, sends and says is in
 // lib/php-settings-api.ts; this file is the layout.
 export interface PhpSettingsSectionProps {
   site: WebsiteDetail;
@@ -45,10 +46,12 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
   const ids = useId();
   const { viewer } = useShell();
   const hostName = useHostName();
-  // A customer's login, and an admin viewing as one, only read.
-  const canSave = !viewer.restricted && viewer.can(phpSettingsRoutes.save);
   const read = useRead<PhpSettings>(undefined, (signal) => getPhpSettings(site.account_id, { signal }), whatFailed.read);
   const view = read.data;
+  // A customer's login, and an admin viewing as one, may change what the
+  // server says is open to it; nothing until an admin allows something.
+  const customer = viewer.restricted;
+  const canSave = viewer.can(phpSettingsRoutes.save) && (!customer || Boolean(view?.editable.length));
   const c = useChange<"save">(announcer);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<PhpDraft>({});
@@ -99,9 +102,10 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
   }, [focusName]);
 
   const busy = c.busy === "save";
-  const change = phpSettingsChange(site.state);
+  const change = phpSettingsChange(site.state, customer);
   const checked = view ? readPhpDraft(draft, view) : { settings: [], errors: {} as PhpDraft };
-  const shown = (name: PhpSettingName) => refused[name] ?? ((touched[name] || tried) ? checked.errors[name] : undefined);
+  const serverSaid = (name: PhpSettingName) => { const said = refused[name]; return said && customer ? serverWordsForCustomer(said, hostName) : said; };
+  const shown = (name: PhpSettingName) => serverSaid(name) ?? ((touched[name] || tried) ? checked.errors[name] : undefined);
 
   const begin = () => {
     if (!view) return;
@@ -130,7 +134,7 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
     setTried(true); setRefused({}); setUnchanged(false);
     const wrong = phpSettingRules.find((r) => checked.errors[r.name]);
     if (wrong) { setFocusName(wrong.name); return; }
-    if (sameSet(checked.settings, panelSet(view))) { setUnchanged(true); return; }
+    if (sameSet(checked.settings, editableSet(view))) { setUnchanged(true); return; }
     const settings = checked.settings;
     let next: PhpSettings | undefined;
     lastError.current = undefined;
@@ -169,16 +173,18 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
   const others = view ? otherSettings(view) : [];
   const editableRows = rows.filter((row) => row.editable);
   const fixedRows = rows.filter((row) => !row.editable);
+  // In a customer's list, a setting that is not open to it says whose it is.
+  const whose = (row: PhpSettingRow) => customer && canSave && !row.editable ? onlyYourHostCan("change this", hostName) : undefined;
 
   return <section ref={sectionRef} id={phpSettingsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="php-settings"
-    data-mode={canSave ? "admin" : "read"} data-open={String(open)} data-busy={busy ? "save" : ""} data-revision={view?.revision ?? ""}>
+    data-mode={!canSave ? "read" : customer ? "customer" : "admin"} data-open={String(open)} data-busy={busy ? "save" : ""} data-revision={view?.revision ?? ""}>
     <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="sr-only scroll-mt-24 outline-none">PHP settings</h2>
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 grow basis-64 flex-col gap-1">
         <h3>PHP settings</h3>
         <div className="text-sm text-muted-foreground">The limits PHP applies to each request to this website.</div>
         {canSave && view && change.kind === "blocked" && <div className="text-sm text-muted-foreground" data-testid="php-settings-blocked">{change.why}</div>}
-        {!canSave && <div className="text-sm text-foreground wrap-anywhere" data-testid="php-settings-host">{onlyYourHostCan("change these", hostName)}</div>}
+        {customer && view && <div className="text-sm text-foreground wrap-anywhere" data-testid="php-settings-host">{canSave ? `You can change these up to the limits ${hostName ? hostLabelStart(hostName) : "your host"} set.` : onlyYourHostCan("change these", hostName)}</div>}
       </div>
       {canSave && view && change.kind === "ready" && !open && <Button ref={openRef} variant="outline" onClick={begin} data-testid="change-php-settings">Change PHP settings</Button>}
     </div>
@@ -202,7 +208,7 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
     {read.problem && <ProblemAlert problem={view ? { ...read.problem, next: `${read.problem.next} The list is from the last successful read.` } : read.problem} testId="php-settings-read-problem" onRetry={retry} />}
 
     {view && !open && <dl className="m-0 flex flex-col divide-y divide-border" data-testid="php-settings-list">
-      {rows.map((row) => <SettingLine key={row.rule.name} row={row} memoryLimitMax={view.memory_limit_max} />)}
+      {rows.map((row) => <SettingLine key={row.rule.name} row={row} memoryLimitMax={view.memory_limit_max} limit={limitOf(view, row.rule.name)} whose={whose(row)} />)}
     </dl>}
 
     {view && open && <form className="flex flex-col gap-6 border-t border-border pt-4" onSubmit={save} noValidate
@@ -230,14 +236,14 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
             </Button>}
           </div>
           <FieldDescription id={`${ids}-${rule.name}-hint`}>
-            {rule.about} Allowed: <bdi>{rangeText(rule, view.memory_limit_max)}</bdi>. {nowText(rule.kind, setting, value)}
+            {rule.about} Allowed: <bdi>{rangeText(rule, view.memory_limit_max, limitOf(view, rule.name))}</bdi>. {nowText(rule.kind, setting, value)}
           </FieldDescription>
           {note && <div id={`${ids}-${rule.name}-lock`} className="flex items-start gap-2 text-sm text-muted-foreground"><Lock className="size-4 shrink-0 translate-y-0.5" aria-hidden="true" />{note}</div>}
           {error && <FieldError id={`${ids}-${rule.name}-error`} className="wrap-anywhere" data-testid={`php-setting-error-${rule.name}`}>{error}</FieldError>}
         </Field>;
       })}
       {fixedRows.length > 0 && <dl className="m-0 flex flex-col divide-y divide-border">
-        {fixedRows.map((row) => <SettingLine key={row.rule.name} row={row} memoryLimitMax={view.memory_limit_max} />)}
+        {fixedRows.map((row) => <SettingLine key={row.rule.name} row={row} memoryLimitMax={view.memory_limit_max} whose={whose(row)} />)}
       </dl>}
 
       {unchanged && <div role="status" className="text-sm text-foreground" data-testid="php-settings-unchanged">These are the settings in force already. Change a value, or cancel.</div>}
@@ -269,8 +275,9 @@ function nowText(kind: PhpSettingKind, setting: PhpSetting | undefined, draft: s
 }
 
 // One of the six as the list shows it: what it is, its value and where it
-// came from, what is allowed, and whether the website's code can change it.
-function SettingLine({ row, memoryLimitMax }: { row: PhpSettingRow; memoryLimitMax: string }) {
+// came from, what is allowed (or, in a customer's list, that it is the
+// host's), and whether the website's code can change it.
+function SettingLine({ row, memoryLimitMax, limit, whose }: { row: PhpSettingRow; memoryLimitMax: string; limit?: string; whose?: string }) {
   const { rule, setting } = row;
   const note = setting ? lockNote(setting) : undefined;
   return <div className="grid gap-x-6 gap-y-1 py-3 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]" data-testid="php-setting-row"
@@ -287,7 +294,9 @@ function SettingLine({ row, memoryLimitMax }: { row: PhpSettingRow; memoryLimitM
         {setting && <bdi className="font-mono text-foreground tabular-nums" data-testid="php-setting-value">{valueText(rule.kind, setting.value)}</bdi>}
         <Badge variant={setting?.source === "panel" ? "secondary" : "outline"} data-testid="php-setting-source">{sourceText(setting)}</Badge>
       </span>
-      <span className="text-muted-foreground" data-testid="php-setting-range">Allowed: <bdi>{rangeText(rule, memoryLimitMax)}</bdi></span>
+      {whose
+        ? <span className="wrap-anywhere text-muted-foreground" data-testid="php-setting-whose">{whose}</span>
+        : <span className="text-muted-foreground" data-testid="php-setting-range">Allowed: <bdi>{rangeText(rule, memoryLimitMax, limit)}</bdi></span>}
       {note && <span className="flex items-start gap-2 text-muted-foreground" data-testid="php-setting-lock"><Lock className="size-4 shrink-0 translate-y-0.5" aria-hidden="true" />{note}</span>}
     </dd>
   </div>;

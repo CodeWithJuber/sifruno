@@ -120,18 +120,20 @@ var customerRoutes = map[string]customerAccess{
 	// own domain and its www, limited per website (dns_check.go). Only an
 	// admin makes a sign-in link for a website's customer, or that customer's
 	// login (the WHMCS client area), never a customer.
-	"GET /api/v1/websites/sites":                                               ownWebsites,
-	"GET /api/v1/websites/sites/{account_id}":                                  ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/domain-add":                      ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/domain-remove":                   ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/redirect-add":                    ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/redirect-remove":                 ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/always-https":                    ownWebsite,
-	"GET /api/v1/websites/sites/{account_id}/dns-check":                        ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/php":                             adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/disk":                            adminOnly,
-	"GET /api/v1/websites/sites/{account_id}/php-settings":                     ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/php-settings":                    adminOnly,
+	"GET /api/v1/websites/sites":                               ownWebsites,
+	"GET /api/v1/websites/sites/{account_id}":                  ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/domain-add":      ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/domain-remove":   ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/redirect-add":    ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/redirect-remove": ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/always-https":    ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/dns-check":        ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/php-settings":     ownWebsite,
+	// A customer changes only the PHP settings an admin allows, up to the
+	// admin's limit for each (php_limits.go); until then none.
+	"POST /api/v1/websites/sites/{account_id}/php-settings":                    ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/state":                           adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/folder":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/delete":                          adminOnly,
@@ -227,6 +229,8 @@ var customerRoutes = map[string]customerAccess{
 	// list of versions is read by New website, which customers cannot use.
 	"GET /api/v1/websites/php-versions":  adminOnly,
 	"POST /api/v1/websites/php-versions": adminOnly,
+	"GET /api/v1/websites/php-limits":    adminOnly,
+	"POST /api/v1/websites/php-limits":   adminOnly,
 	"GET /api/v1/websites/jobs":          adminOnly,
 	"GET /api/v1/websites/jobs/{id}":     adminOnly,
 

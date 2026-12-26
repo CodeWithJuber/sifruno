@@ -104,7 +104,7 @@ test("what people type for the panel's own pages still opens them first", () => 
     ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"],
     ["password", "/account"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
     ["new website", "/websites/new"], ["website", "/websites/new"], ["wordpress", "/websites/new"], ["move", "/websites/move"], ["cpanel", "/websites/move"],
-    ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"],
+    ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"], ["customers may change", "/settings#customers-php"],
     ["bakery", tab(bakery, "")], ["bakery files", tab(bakery, "files")], ["bakery backups", tab(bakery, "backups")],
   ]) {
     assert.equal(place(first(query)), to, query);
@@ -213,7 +213,8 @@ const customerFirst = (query, list) => shown(customerGroups(query, list), query)
 test("a customer finds its website's PHP settings, read only, on the website's Settings tab", () => {
   // The Settings tab and the PHP settings it reads are open to a customer's session.
   for (const route of [...sitePage.siteTab("settings").needs, "GET /api/v1/websites/sites/{account_id}/php-settings"]) assert.ok(customerRoutes.has(route), route);
-  assert.ok(!customerRoutes.has("POST /api/v1/websites/sites/{account_id}/php-settings"), "changing them stays an admin's");
+  assert.ok(customerRoutes.has("POST /api/v1/websites/sites/{account_id}/php-settings"), "a customer changes what an admin allows");
+  assert.ok(!customerRoutes.has("GET /api/v1/websites/php-limits") && !customerRoutes.has("POST /api/v1/websites/php-limits"), "what is allowed stays an admin's");
   for (const query of ["php settings", "PHP settings", "upload size", "memory_limit", "upload_max_filesize", "php.ini", "php"]) {
     const found = customerFirst(query, [shop]);
     assert.deepEqual([found?.group, found?.label, place(found)], ["Tools", "PHP settings", tab(shop, "settings", "php-settings")], query);

@@ -23,6 +23,7 @@ import (
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
 	"sifruno/internal/operator"
+	"sifruno/internal/phplimits"
 	"sifruno/internal/platform"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
@@ -102,6 +103,10 @@ type Options struct {
 	// HostContact keeps the host's name and support contact, which
 	// customers see (host_contact.go). Nil answers 503 on its routes.
 	HostContact *hostcontact.Store
+	// PHPLimits keeps how far customers may change their websites' PHP
+	// settings (php_limits.go). Nil: they change none, and its own routes
+	// answer 503.
+	PHPLimits *phplimits.Store
 	// Alerts runs the checks and keeps the alert settings and findings
 	// (alerts.go). Nil answers 503 on its routes.
 	Alerts *alerts.Evaluator
@@ -155,6 +160,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
+	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteDNS(api, o)
 	registerWebsiteEmail(mux, api, o)
@@ -368,13 +374,13 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path)) {
+		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedPHPLimits(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path)) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
@@ -449,6 +455,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				}
 				if allowedPHPSettingsMutation(r) {
 					prepare = preparePHPSettingsJSON
+				}
+				if allowedPHPLimitsMutation(r) {
+					prepare = preparePHPLimitsJSON
 				}
 				if allowedWordPressUpdateMutation(r) {
 					prepare = prepareWordPressUpdateJSON

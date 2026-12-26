@@ -4,7 +4,7 @@
 #   panel-screens.guest.sh storage KEY         let the broker's KEY sign in to the
 #                                              stand-in storage; prints its host key
 #   panel-screens.guest.sh dig NAME TYPE       ask this server's PowerDNS
-#   panel-screens.guest.sh page DOMAIN         the website's home page over http
+#   panel-screens.guest.sh page DOMAIN [PATH]  the website's home page, or PATH, over http
 #   panel-screens.guest.sh mail-host           the mail server's name, "" without one
 #   panel-screens.guest.sh mail ADDRESS [TO]   as another server and as a mail program:
 #                                              deliver a message, to the forwarder TO
@@ -97,7 +97,7 @@ case "${1:-}" in
     ssh-keyscan -t ed25519 -p 22 127.0.0.1 2>/dev/null
     ;;
   dig) dig +short +time=5 @127.0.0.1 "$2" "$3" ;;
-  page) curl -s --max-time 20 -H "Host: $2" http://127.0.0.1/ ;;
+  page) curl -s --max-time 20 -H "Host: $2" "http://127.0.0.1/${3:-}" ;;
   mail-host) mail_host ;;
   mail)
     secret="$(mktemp)"
@@ -127,7 +127,7 @@ case "${1:-}" in
     stop_panel
     mkdir -m 0700 "$ASIDE"
     cd "$PANEL_STATE" || exit 1
-    for name in operator host-contact alerts activity packages.json; do
+    for name in operator host-contact php-limits alerts activity packages.json; do
       tar -tf "$OLD/panel-state.tar" "$name" >/dev/null 2>&1 || continue
       [ ! -e "$name" ] || mv -- "$name" "$ASIDE/"
       runuser -u sifpanel -- tar -xpf - -C "$PANEL_STATE" "$name" < "$OLD/panel-state.tar"

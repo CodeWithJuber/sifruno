@@ -31,6 +31,13 @@ import (
 // the page lists them.
 var PHPSettingNames = []string{"memory_limit", "upload_max_filesize", "post_max_size", "max_execution_time", "max_input_time", "max_input_vars"}
 
+// IsPHPSettingName reports whether name is one of PHPSettingNames.
+func IsPHPSettingName(name string) bool { return slices.Contains(PHPSettingNames, name) }
+
+// MaxMemoryMiB is the most memory an account can have, and so the highest
+// memory_limit a website can.
+const MaxMemoryMiB = maxLimitMemoryMiB
+
 // PHPSettingInput is one setting to set: a name from PHPSettingNames and its
 // value as PHP reads it. A size is 1 to 5 digits, the first not 0, then K, M
 // or G in either case (stored upper case); a time or a count is plain
@@ -145,6 +152,27 @@ func sizeWords(b int64) string {
 // MemoryLimitMax is the highest memory_limit an account whose memory is
 // memoryMiB can have, written as the vhost writes a capped one.
 func MemoryLimitMax(memoryMiB int) string { return strconv.Itoa(memoryMiB) + "M" }
+
+// PHPSettingOver reports whether value is higher than limit, both in the
+// form CheckPHPSettingsInput takes for name. A value or a limit in another
+// form is over: what cannot be compared is not allowed.
+func PHPSettingOver(name, value, limit string) bool {
+	rule, known := phpSettingRules[name]
+	if !known {
+		return true
+	}
+	if rule.kind == "size" {
+		v, okValue := panelPHPBytes(value)
+		l, okLimit := panelPHPBytes(limit)
+		return !okValue || !okLimit || v > l
+	}
+	if !panelPHPNumber.MatchString(value) || !panelPHPNumber.MatchString(limit) {
+		return true
+	}
+	v, _ := strconv.ParseInt(value, 10, 64)
+	l, _ := strconv.ParseInt(limit, 10, 64)
+	return v > l
+}
 
 // CheckPHPSettingsInput checks a set for an account whose memory is
 // memoryMiB, as the broker does before it records one: each name once and

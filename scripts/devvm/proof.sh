@@ -234,7 +234,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 now, which the admin is; it spoils a page of its website and
                 restores it from a backup (a backup of the website as it is
                 is made first, and restoring that one undoes it), but not
-                while the website is suspended; on Account a wrong current
+                while the website is suspended; it changes its PHP
+                settings as far as the admin allows on Settings, and no
+                further; on Account a wrong current
                 code is refused, the password change works and the old
                 password stops working; the admin views the
                 panel as the customer (banner, customer's menu) and goes

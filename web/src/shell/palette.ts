@@ -227,8 +227,7 @@ function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) =
 // A tool this login may not open, or one with no place for the website
 // (WordPress admin on a PHP website), is left out. Password and security
 // is the login's own and needs no website. After the Home's tools come the
-// parts of the website's Settings tab a customer has: its PHP settings,
-// read only.
+// parts of the website's Settings tab a customer has: its PHP settings.
 export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess): PaletteCommand[] {
   const usable = websites.filter((site) => site.state !== "partly_deleted").sort(byDomain);
   const first = usable[0];

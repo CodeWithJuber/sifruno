@@ -71,8 +71,8 @@ export const customerTools: readonly Tool[] = [
 // websites/PhpSettingsSection.tsx phpSettingsAnchor, Limits is
 // lib/site-limits.ts limitsAnchor (palette.test.mjs holds them equal). PHP
 // version is the tab's first part, so it opens the tab's top. A customer's
-// Settings tab shows its PHP settings, read only; the PHP version and the
-// limits are an admin's to change.
+// Settings tab shows its PHP settings, which it may change as far as an
+// admin allows; the PHP version and the limits are an admin's to change.
 export const phpSettingsSection = "php-settings";
 export const limitsSection = "limits";
 
@@ -247,7 +247,7 @@ export function shownCards<T extends { id: string }>(sites: readonly T[], picked
 // are lib/settings-sections.ts. `id` is the section element's id and the
 // address's hash (/settings#alerts), `heading` its heading's id.
 
-export type SettingsSectionId = "your-business" | "alerts" | "panel-address" | "ai-spending" | "other-settings";
+export type SettingsSectionId = "your-business" | "alerts" | "customers-php" | "panel-address" | "ai-spending" | "other-settings";
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -265,6 +265,7 @@ export interface SettingsSection {
 export const settingsSections: readonly SettingsSection[] = [
   { id: "your-business", label: "Your business", heading: "your-business-heading", keywords: "host name support email phone contact page help what customers see" },
   { id: "alerts", label: "Alerts", heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks", needs: "GET /api/v1/alerts" },
+  { id: "customers-php", label: "What customers may change", heading: "customers-php-heading", keywords: "customers' php settings allow highest", needs: "GET /api/v1/websites/php-limits" },
   { id: "panel-address", label: "Panel address", heading: "panel-address-heading", keywords: "panel address host name domain https lets encrypt port 8443 url", needs: "GET /api/v1/settings/panel-address" },
   { id: "ai-spending", label: "AI spending", heading: "ai-spending-heading", keywords: "ai budget monthly limit cost paid" },
   { id: "other-settings", label: "Other settings", heading: "other-settings-heading", keywords: "more settings elsewhere" },

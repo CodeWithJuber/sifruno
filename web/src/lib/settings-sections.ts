@@ -4,7 +4,7 @@
 // search words) are listed in shell/tools.ts, where Ctrl+K's search
 // (shell/palette.ts) reads them too. Each section is a part of the page
 // with its own component (Your business in HostContact.tsx, Alerts in
-// Alerts.tsx, AI spending and Other settings in views.tsx); its heading
+// Alerts.tsx, What customers may change in CustomersPhp.tsx, AI spending and Other settings in views.tsx); its heading
 // takes focus when the page lands there. Pure, so the rules are tested
 // without a browser (settings-sections.test.mjs).
 

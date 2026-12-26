@@ -31,7 +31,7 @@ const sources = [
   "lib/site-tools-api.ts", "lib/sites-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
   "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx", "shell/home-model.ts",
   "SiteDomains.tsx", "components/dns-help.tsx", "lib/dns-help.ts", "lib/dns-check-api.ts", "lib/dnssec.ts", "lib/setup-welcome.ts",
-  "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "websites/LimitsSection.tsx",
+  "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "shell/CustomersPhp.tsx", "lib/php-limits-api.ts", "websites/LimitsSection.tsx",
   "lib/website-email.ts", "websites/ChangeCustomersDialog.tsx",
 ];
 

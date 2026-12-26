@@ -49,6 +49,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-website-php": "Changed a website's PHP version",
   "set-website-disk": "Increased a website's disk quota",
   "set-website-php-settings": "Changed the PHP settings of a website",
+  "save-php-limits": "Changed how far customers may change PHP settings",
   "use-website-folder": "Repaired a website's folder",
   "add-website-domain": "Added a domain to a website",
   "remove-website-domain": "Removed a domain from a website",

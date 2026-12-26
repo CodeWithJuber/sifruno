@@ -12,6 +12,7 @@ import type { Resource } from "@/lib/api";
 import { AlertsSettings } from "@/shell/Alerts";
 import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
+import { CustomersPhp } from "@/shell/CustomersPhp";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { pageById, serverTabs } from "@/shell/pages";
@@ -139,7 +140,8 @@ export function ActivityView() {
   </div>;
 }
 
-// Settings: Your business, Alerts, AI spending and Other settings, with the
+// Settings: Your business, Alerts, What customers may change, Panel address,
+// AI spending and Other settings, with the
 // list of them at the top (SettingsNav). Each section has the id its
 // address names (/settings#alerts) and a heading that can take focus.
 export function SettingsView() {
@@ -152,6 +154,7 @@ export function SettingsView() {
     <div className="flex min-w-0 flex-col gap-8">
       <YourBusiness />
       <AlertsSettings />
+      <CustomersPhp />
       <PanelAddress />
       <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">
         <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>

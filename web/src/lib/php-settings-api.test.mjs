@@ -18,7 +18,7 @@ const six = ["memory_limit", "upload_max_filesize", "post_max_size", "max_execut
 // The contract's example answer, with a moved setting outside the six.
 const answer = (change = {}) => ({
   $schema: "http://127.0.0.1/schemas/PhpSettings.json",
-  account_id: accountId, revision: 8, memory_limit_max: "512M", editable: [...six],
+  account_id: accountId, revision: 8, memory_limit_max: "512M", editable: [...six], limits: [],
   settings: [
     { name: "display_errors", value: "off", source: "move", locked: false },
     { name: "max_execution_time", value: "120", source: "move", locked: true },
@@ -49,7 +49,7 @@ function saving(answerSave) {
 test("the contract's answer is read as it is", () => {
   const view = api.parsePhpSettings(answer());
   assert.deepEqual(view, {
-    account_id: accountId, revision: 8, memory_limit_max: "512M", editable: six,
+    account_id: accountId, revision: 8, memory_limit_max: "512M", editable: six, limits: [],
     settings: [
       { name: "display_errors", value: "off", source: "move", locked: false },
       { name: "max_execution_time", value: "120", source: "move", locked: true },
@@ -136,6 +136,32 @@ test("the form's values become the set to send, in the table's order, with the p
   assert.deepEqual(api.panelSet(view), [{ name: "memory_limit", value: "256M" }]);
   assert.equal(api.sameSet(api.panelSet(view), [{ name: "memory_limit", value: "256m" }]), true);
   assert.equal(api.sameSet(api.panelSet(view), []), false);
+});
+
+test("a customer's form: what an admin allows, up to its limit, and what is in force already", () => {
+  const settings = [{ name: "memory_limit", value: "512M", source: "panel", locked: false }, { name: "post_max_size", value: "32M", source: "panel", locked: false }, { name: "max_input_vars", value: "20000", source: "panel", locked: false }];
+  const editable = ["memory_limit", "upload_max_filesize", "max_input_vars"];
+  const limits = [{ name: "memory_limit", value: "512M" }, { name: "upload_max_filesize", value: "64M" }, { name: "max_input_vars", value: "5000" }];
+  const view = api.parsePhpSettings(answer({ editable, limits, settings }));
+  assert.deepEqual([view.editable, view.limits], [editable, limits]);
+  assert.equal(api.limitOf(view, "max_input_vars"), "5000");
+  assert.equal(api.limitOf(view, "post_max_size"), undefined);
+  assert.deepEqual(editable.map((name) => api.rangeText(api.ruleOf(name), "512M", api.limitOf(view, name))), ["32M to 512M (this website's memory)", "1M to 64M", "100 to 5000"]);
+  assert.equal(api.rangeText(api.ruleOf("max_input_time"), "512M", "300"), "1 to 300 seconds");
+  // The form is compared with, and sends, only its own part.
+  assert.deepEqual(api.editableSet(view), [{ name: "memory_limit", value: "512M" }, { name: "max_input_vars", value: "20000" }]);
+  // The value in force may stay above the limit; another one may not.
+  assert.deepEqual(api.readPhpDraft(api.draftOf(view), view), { settings: api.editableSet(view), errors: {} });
+  assert.equal(api.readPhpDraft({ max_input_vars: "20001" }, view).errors.max_input_vars, "Most form fields must be from 100 to 5000. Your host can allow more.");
+  // The largest form post is the host's: a larger upload is refused on the upload.
+  assert.match(api.readPhpDraft({ upload_max_filesize: "64M" }, view).errors.upload_max_filesize, /^Largest upload must be at most the largest form post \(32M\).*Your host can raise that\.$/);
+  assert.deepEqual(api.readPhpDraft({ upload_max_filesize: "16M" }, view), { settings: [{ name: "upload_max_filesize", value: "16M" }], errors: {} });
+  // Sizes compare as sizes, in any unit.
+  assert.deepEqual(["65536K", "64m", "65M", "1G"].map((v) => api.overLimit(api.ruleOf("upload_max_filesize"), v, "64M")), [false, false, true, true]);
+  // An answer whose limits do not go with what may be changed is not used.
+  for (const wrong of [undefined, limits.slice(1), [...limits.slice(1), limits[1]], [{ name: "post_max_size", value: "64M" }, ...limits.slice(1)], [{ name: "memory_limit", value: "lots" }, ...limits.slice(1)]]) assert.equal(api.parsePhpSettings(answer({ editable, limits: wrong, settings })), undefined);
+  // A customer cannot resume its website, so it is not told to.
+  assert.doesNotMatch(api.phpSettingsChange("suspended", true).why, /Resume/);
 });
 
 test("what the list shows: where each value came from, the range, the lock, the rest of the move", () => {
@@ -290,13 +316,10 @@ test("a stale page, a busy server and a lost connection, in the panel's words", 
   await withFetch(async () => json(answer()), async () => assert.equal((await api.getPhpSettings(accountId)).revision, 8));
 });
 
-test("the routes the section is gated on are the server's, a customer reads and only an admin changes", (t) => {
+test("the routes the section is gated on are the server's, and a customer may use both", () => {
   const table = JSON.parse(read("./customer-routes.json"));
   assert.deepEqual(api.phpSettingsRoutes, { read: "GET /api/v1/websites/sites/{account_id}/php-settings", save: "POST /api/v1/websites/sites/{account_id}/php-settings" });
-  // The server unit adds both routes to the table (regenerated from
-  // internal/api/customer_routes.go); until its commit is in this tree the
-  // check cannot run, and says so.
-  if (!(api.phpSettingsRoutes.read in table)) { t.skip("customer-routes.json does not list the PHP settings routes yet (they come with the server unit)"); return; }
   assert.equal(table[api.phpSettingsRoutes.read], "ownWebsite");
-  assert.equal(table[api.phpSettingsRoutes.save], "adminOnly");
+  // How far a customer may change them is in the answer's editable and limits.
+  assert.equal(table[api.phpSettingsRoutes.save], "ownWebsite");
 });

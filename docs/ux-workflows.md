@@ -134,7 +134,7 @@ These are new features, not fixes to what Phase 1 already promises. Per `AGENTS.
 3. The panel address and certificates in Settings, in place of running the installer again.
 4. A second Admin, and Admin recovery without moving files on the server.
 5. WHMCS: create the Customer with the website, map a product to limits, single sign-on.
-6. Customer self-restore of a file, a folder or a database; extract and compress in Files; PHP settings per website. (Built since: a customer restores its website's files, databases or both; extract and compress; PHP settings, for the admin.)
+6. Customer self-restore of a file, a folder or a database; extract and compress in Files; PHP settings per website. (Built since: a customer restores its website's files, databases or both; extract and compress; PHP settings, for the admin and, up to the limits the admin sets, the customer.)
 7. Named Plans, several logins per Customer, Resellers (the operator's README places plans and resellers in Phase 2).
 8. Whether a Customer may change its PHP version or add a website itself. A recorded decision says the PHP version is admin-only.
 

@@ -1218,7 +1218,9 @@ Limits for now:
 - The page sets the site's settings only. PHP settings a move carried for a
   folder (`.htaccess` or `.user.ini` below the site's root) still apply in
   that folder.
-- The panel lets an admin change them; a customer reads them (D-0001).
+- The panel lets an admin change them, and a customer as far as an admin
+  allows (`internal/phplimits`): the panel holds a customer's change to
+  that before it calls this operation, which checks only the ranges above.
 
 ## Certificates
 

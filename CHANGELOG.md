@@ -363,6 +363,19 @@
   stay the admin's, and an admin's own restore is as before. The website's
   backups gain `suspended`, and a restore's result `before` and
   `before_failed`. (Needs human review: permissions.)
+- A customer changes the PHP settings of its own website, as far as an
+  admin allows (decision D-0001). On Settings, under "What customers may
+  change", the admin gives each of the six settings the highest value a
+  customer may set, or leaves it empty and stays the only one who changes
+  it; until one is saved nothing changes for customers. The website's page
+  shows a customer its limits, and `memory_limit` never goes above the
+  website's memory. A setting the old server locked stays the admin's, and
+  a higher value a website has already stays until its customer changes that
+  setting. What the admin set apart from that is kept. New routes, for an
+  admin's own session only: GET and POST `/api/v1/websites/php-limits`; the
+  answer of `.../php-settings` gains `limits`. The panel keeps the record
+  as `php-limits/limits.json` in its state. (Needs human review:
+  permissions.)
 
 ### Changed
 

@@ -711,7 +711,8 @@ export function SiteActions(props: SiteActionsProps) {
     php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
     // Installing a PHP version changes the server: admins only.
     install: viewer.can("POST /api/v1/websites/php-versions"),
-    // The website's PHP settings: the admin changes them, others read them.
+    // The website's PHP settings: the admin changes them, a customer
+    // those the admin allows.
     phpSettings: viewer.can(phpSettingsRoutes.read),
     // Limits are part of the hosting account's plan: admins only.
     limits: viewer.can("POST /api/v1/accounts/{id}/plan"),

@@ -17,6 +17,7 @@ import (
 	"sifruno/internal/activitylog"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
+	"sifruno/internal/phplimits"
 )
 
 // phpSettingsBroker adds the PHP settings operation to the domains fake:
@@ -90,12 +91,19 @@ func (b *phpSettingsBroker) SetPHPSettings(_ context.Context, id string, in host
 // settings, one of them locked, and 512 MiB of memory.
 func phpSettingsFixture(t *testing.T, activity *activitylog.Store) (siteFixture, *phpSettingsBroker, Website, Website) {
 	t.Helper()
+	return phpSettingsFixtureWith(t, activity, nil)
+}
+
+// phpSettingsFixtureWith also gives the panel a record of how far customers
+// may change PHP settings.
+func phpSettingsFixtureWith(t *testing.T, activity *activitylog.Store, limits *phplimits.Store) (siteFixture, *phpSettingsBroker, Website, Website) {
+	t.Helper()
 	f, runner, broker, _, site := actionsFixture(t)
 	other := makeSite(t, runner, "other.example", "8.3")
 	p := &phpSettingsBroker{domainsBroker: &domainsBroker{sitesBroker: broker}, memory: 512, panel: map[string][]olsweb.PHPSetting{}, moved: map[string][]olsweb.PHPSetting{
 		site.AccountID: {{Name: "display_errors", Value: "off", Flag: true}, {Name: "max_execution_time", Value: "90", Admin: true}, {Name: "memory_limit", Value: "2G", Admin: true}},
 	}}
-	o := Options{Operator: f.manager, Accounts: p, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	o := Options{Operator: f.manager, Accounts: p, Wizard: runner, PHPLimits: limits, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
 	if activity != nil {
 		o.Activity = activity
 	}
@@ -309,8 +317,9 @@ func TestWebsitePHPSettingsNotSetUp(t *testing.T) {
 }
 
 // TestWebsitePHPSettingsForACustomer: a customer reads its own website's
-// settings; changing them is refused (403), and another customer's website
-// answers as a missing one does.
+// settings; without limits an admin saved (php_limits_test.go), changing
+// them is refused (403); another customer's website answers as a missing one
+// does.
 func TestWebsitePHPSettingsForACustomer(t *testing.T) {
 	f, broker, site, other := phpSettingsFixture(t, nil)
 	adminCookie, adminCSRF := websiteSignIn(t, f)
@@ -319,7 +328,7 @@ func TestWebsitePHPSettingsForACustomer(t *testing.T) {
 		t.Fatalf("own read %+v", got)
 	}
 	w := websiteRequest(f.handler, "POST", sitePath(site, "php-settings"), map[string]any{"settings": []map[string]string{{"name": "max_input_vars", "value": "3000"}}, "expected_revision": site.Revision}, cookie, csrf)
-	if w.Code != 403 || problem(w) != "customer_not_allowed" || len(broker.sets) != 0 {
+	if w.Code != 403 || problemOf(t, w).Detail != phpSettingsHostOnly || len(broker.sets) != 0 {
 		t.Fatalf("a customer's change: %d %s", w.Code, w.Body.String())
 	}
 	theirs := websiteRequest(f.handler, "GET", sitePath(other, "php-settings"), nil, cookie, "")
@@ -392,17 +401,24 @@ func TestPHPSettingsSentencesUsePlainWords(t *testing.T) {
 		"phpSettingsNotSetUp": phpSettingsNotSetUp, "phpSettingsNotActive": phpSettingsNotActive, "phpSettingsUnreadable": phpSettingsUnreadable,
 		"phpSettingsUnchecked": phpSettingsUnchecked, "phpSettingsRecovery": phpSettingsRecovery, "phpSettingsRejected": phpSettingsRejected,
 		"phpSettingsWrong 1": phpSettingsWrong(1), "phpSettingsWrong 2": phpSettingsWrong(2),
+		"phpSettingsHostOnly": phpSettingsHostOnly, "phpSettingsCustomerNo": phpSettingsCustomerNo,
 		"phpSettingsBodyShape": phpSettingsBodyShape, "phpSettingsBodyNeeds": phpSettingsBodyNeeds, "phpSettingsBodyUnknown": phpSettingsBodyUnknown,
 	}
 	for _, p := range hostaccounts.CheckPHPSettingsInput([]hostaccounts.PHPSettingInput{{Name: "x", Value: "1"}, {Name: "memory_limit", Value: "0"}, {Name: "upload_max_filesize", Value: "64M"}, {Name: "post_max_size", Value: "1M"}, {Name: "max_input_time", Value: "0"}, {Name: "max_input_vars", Value: "0"}, {Name: "max_input_vars", Value: "1"}}, 512) {
 		sentences[fmt.Sprintf("problem %d", p.Index)] = p.Message
+	}
+	view := WebsitePHPSettings{Limits: []WebsitePHPLimit{{Name: "upload_max_filesize", Value: "64M"}}, Settings: []WebsitePHPSetting{{Name: "post_max_size", Value: "32M", Source: "panel"}}}
+	_, problems := customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "upload_max_filesize", Value: "65M"}, {Name: "max_input_vars", Value: "3000"}}, view)
+	set, _ := customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "upload_max_filesize", Value: "64M"}}, view)
+	for i, p := range append(problems, keptPHPProblems(set, 1, 512)...) {
+		sentences[fmt.Sprintf("customer problem %d", i)] = p.Message
 	}
 	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b|\bmariadb\b|\bregistry\b`)
 	adminStep := regexp.MustCompile(`(?i)check its log|update and restart|restart the|resume the website|resume it|delete the website|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that [a-z ]+ is running|settings tab|under backups|set it up|run the installer|free up disk space|check the storage server`)
 	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?|\bexports?\b|\brepositor(y|ies)\b|\bsnapshots?\b|\bdrills?\b`)
 	host := regexp.MustCompile(`(?i)whoever runs this server`)
 	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
-	if len(sentences) != 17 {
+	if len(sentences) != 22 {
 		t.Fatalf("%d sentences", len(sentences))
 	}
 	for name, text := range sentences {

@@ -146,6 +146,12 @@ export function toGoOn(move: MailMove | undefined): string[] {
 
 export const messages = (n: number) => `${formatNumber(n)} message${n === 1 ? "" : "s"}`;
 export const sentence = (...parts: string[]) => parts.filter(Boolean).join(" ");
+export const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+// Their addresses, at most four things to read.
+export function named(boxes: readonly MovedMailbox[], domain: string): string {
+  const names = boxes.map((m) => address(m.name, domain));
+  return and(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
+}
 
 // Said before a person starts, and once more when all is here.
 export const trashWords = {
@@ -226,19 +232,27 @@ export function doneWords(copy: MailCopy): string {
 }
 export const staysThere = (copy: MailCopy): string => copy.not_copied === 0 ? "" : `${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
 
-// Whether added is what a later copy brought: it counts all of a first one's,
-// and a record from before there was up_to has none.
-export const copiedAgain = (copy: MailCopy) => copy.state === "done" && copy.up_to !== "" && copy.added < copy.copied;
+// Whether added is what is new since an earlier copy. The numbers do not tell:
+// everything can be new, in a mailbox that was empty the first time.
+export const copiedAgain = (copy: MailCopy) => copy.state === "done" && copy.up_to !== "" && copy.later;
+const copiedOnce = (copy: MailCopy) => copy.state === "done" && copy.up_to !== "" && !copy.later;
+
+// The mailboxes whose last copy was a later one that got to the end.
+export const boxesCopiedAgain = (move: MailMove) => openBoxes(move).filter((m) => m.copy && copiedAgain(m.copy));
 
 // What the last "Copy new mail" brought to the mailboxes together, "" when
-// there was none that got to the end. That the old server has nothing new is
-// said only when every mailbox was copied to the end: people finish the move
-// on that word.
-export function cameWords(move: MailMove): string {
-  const open = openBoxes(move), done = open.filter((m) => m.copy?.state === "done"), again = done.flatMap((m) => m.copy && copiedAgain(m.copy) ? [m.copy] : []), added = again.reduce((sum, copy) => sum + copy.added, 0);
+// there was none that got to the end. when: how old that answer is. People
+// finish the move on the word that the old server has nothing new, so it is
+// said only when this is so for every mailbox whose move is not finished. Those
+// copied for the first time are named: nobody looked yet what is new for them.
+export function cameWords(move: MailMove, when = ""): string {
+  const again = boxesCopiedAgain(move), added = again.reduce((sum, m) => sum + (m.copy?.added ?? 0), 0);
   if (again.length === 0) return "";
-  if (added > 0) return `The last copy brought ${formatNumber(added)} new ${added === 1 ? "message" : "messages"}`;
-  return done.length === open.length ? "Nothing new on the old server" : `Nothing new for ${done.length === 1 ? "the mailbox that was" : `the ${done.length} mailboxes that were`} copied to the end`;
+  const every = move.mailboxes.every((m) => m.finish === "done" || again.includes(m));
+  const found = added > 0 ? `The last copy brought ${formatNumber(added)} new ${added === 1 ? "message" : "messages"}` : every ? "Nothing new on the old server" : `Nothing new for ${named(again, move.domain)}`;
+  const once = openBoxes(move).filter((m) => m.copy && copiedOnce(m.copy)), count = (boxes: MovedMailbox[]) => messages(boxes.reduce((sum, m) => sum + (m.copy?.copied ?? 0), 0));
+  return sentence(`${found}${when && ` (looked at ${when})`}.`,
+    once.length === 0 ? "" : `Copied for the first time: ${once.length > 3 ? `${once.length} mailboxes (${count(once)})` : and(once.map((m) => `${address(m.name, move.domain)} (${count([m])})`))}.`);
 }
 
 export const doubledWords = (copy: MailCopy | undefined): string => !copy?.doubled ? ""
@@ -283,7 +297,7 @@ const boxWords = (m: MovedMailbox, move: MailMove) => { const { words, next } = 
 export function endWords(move: MailMove): string {
   const open = notToTheEnd(move), done = openBoxes(move).filter((m) => m.copy?.state === "done"), came = cameWords(move), kept = done.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0);
   const all = done.length === 0 ? "" : `${done.length === 1 ? "1 mailbox is" : `${formatNumber(done.length)} mailboxes are`} copied to the end${kept > 0 ? `, but for ${messages(kept)} that could not be copied` : ""}.`;
-  return sentence(open.length > 0 || done.length === 0 ? "The copy has ended." : "The copy is finished.", came && `${came}.`, all,
+  return sentence(open.length > 0 || done.length === 0 ? "The copy has ended." : "The copy is finished.", came, all,
     ...open.length > 3 ? [`${formatNumber(open.length)} mailboxes are not copied to the end. The list says why.`] : open.map((m) => boxWords(m, move)));
 }
 

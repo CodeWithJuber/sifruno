@@ -25,9 +25,10 @@ export interface MovedMailbox { name: string; state: "making" | "ready" | "needs
 // doubled: at most so many may be here twice. problem goes with stopped.
 // up_to: all mail that had arrived on the old server before it is here or was
 // counted in not_copied; "" until a copy got to the end. added: how many
-// messages came since the copy before the last one that did; it says nothing
-// while up_to is "".
-export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; up_to: string; changed_at: string }
+// messages the last copy brought; it says nothing while up_to is "". later: a
+// copy got to the end before that one, so these are new since then. Without it
+// they are the first copy's, or an older account service did not say.
+export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; later: boolean; up_to: string; changed_at: string }
 // The copy that is on, or waits: the mailboxes still to copy, the next one
 // first. waiting "": it is at the first one, or about to be. With stopping,
 // problem says that the account service has not confirmed the stop.
@@ -97,9 +98,9 @@ const reason = (v: unknown): v is string => v === "" || text(v, 40) && /^[a-z][a
 // card and its Stop away. What is left is never shown below 0 (mail-copy.ts).
 function parseMailCopy(v: unknown): MailCopy | undefined {
   if (!object(v)) return undefined;
-  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, up_to = v.up_to ?? "";
-  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && text(up_to, 40) && text(changed_at, 40)
-    ? { state, problem, found, copied, not_copied, doubled, added, up_to, changed_at } : undefined;
+  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, later = v.later ?? false, up_to = v.up_to ?? "";
+  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && typeof later === "boolean" && text(up_to, 40) && text(changed_at, 40)
+    ? { state, problem, found, copied, not_copied, doubled, added, later, up_to, changed_at } : undefined;
 }
 
 // A Stop for a copy that the panel does not know of names no mailbox.

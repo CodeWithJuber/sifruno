@@ -44,7 +44,7 @@ const wire = (state, records = [], change = {}) => ({ checked_at: at, mail_host:
 const arrival = (...of) => { const got = f.parseMailArrival(wire(...of)); assert.ok(got, JSON.stringify(of)); return got; };
 const says = (...of) => f.arrivalWords(arrival(...of), domain);
 
-const copy = (state, change = {}) => ({ state, problem: "", found: 10, copied: 10, not_copied: 0, doubled: 0, added: 10, up_to: state === "done" ? at : "", changed_at: at, ...change });
+const copy = (state, change = {}) => ({ state, problem: "", found: 10, copied: 10, not_copied: 0, doubled: 0, added: 10, later: false, up_to: state === "done" ? at : "", changed_at: at, ...change });
 const box = (name, of, change = {}) => ({ name, state: "ready", password: "old", problem: "", again: false, copy_until: "", finish: "", ...(of && { copy: of }), ...change });
 const move = (mailboxes, on) => ({ account_id: id, revision: 7, domain, offered: true, source_host: "old.example.net", mailboxes, ...(on && { copy: on }) });
 
@@ -237,17 +237,41 @@ test("no step has a tick for what this server cannot see", () => {
 });
 
 test("what the last copy found is said for all only when it was for all", () => {
-  const again = (added, change = {}) => copy("done", { added, copied: 40, found: 40, ...change }), came = (...boxes) => [f.cameAt(move(boxes)), f.notAllNew(move(boxes))];
+  const again = (added, change = {}) => copy("done", { added, later: true, copied: 40, found: 40, ...change }), came = (...boxes) => [f.cameAt(move(boxes)), f.notAllNew(move(boxes))];
   assert.deepEqual(came(box("a", copy("done")), box("b", copy("done"))), ["", ""], "the first copy is not new mail");
   assert.deepEqual(came(box("a", again(3, { up_to: later })), box("b", again(1))), ["The last copy brought 4 new messages (looked at Dec 20, 2026, 10:05 AM).", ""]);
   assert.deepEqual(came(box("a", again(1))), ["The last copy brought 1 new message (looked at Dec 20, 2026, 10:05 AM).", ""]);
   assert.deepEqual(came(box("a", again(0)), box("b", again(0))), ["Nothing new on the old server (looked at Dec 20, 2026, 10:05 AM).", ""]);
   // A person finishes the move on that word, so one that broke off is named.
   assert.deepEqual(came(box("a", again(0)), box("b", copy("stopped", { up_to: at, added: 0, problem: "interrupted" }))),
-    ["Nothing new for the mailbox that was copied to the end (looked at Dec 20, 2026, 10:05 AM).", "The last copy did not get to the end for b@shop.test. The list above says why."]);
-  assert.deepEqual(came(box("a", again(0)), box("b", again(0)), box("c"), box("d", copy("stopped", { problem: "both_forms" }))), ["Nothing new for the 2 mailboxes that were copied to the end (looked at Dec 20, 2026, 10:05 AM).", ""]);
+    ["Nothing new for a@shop.test (looked at Dec 20, 2026, 10:05 AM).", "The last copy did not get to the end for b@shop.test. The list above says why."]);
+  assert.deepEqual(came(box("a", again(0)), box("b", again(0)), box("c"), box("d", copy("stopped", { problem: "both_forms" }))), ["Nothing new for a@shop.test and b@shop.test (looked at Dec 20, 2026, 10:05 AM).", ""]);
   assert.deepEqual(came(box("a", copy("stopped", { up_to: at, problem: "no_key" }))), ["", "The last copy did not get to the end for a@shop.test. The list above says why."]);
   assert.deepEqual(came(box("a", again(5), { finish: "done" }), box("b", again(0))), ["Nothing new on the old server (looked at Dec 20, 2026, 10:05 AM).", ""], "a finished one is not asked for any more");
+  assert.match(came(box("a", again(5), { finish: "begun" }), box("b", again(0)))[0], /^Nothing new for b@shop\.test \(/, "one whose finish broke off is not finished");
+});
+
+test("mail that is new is never taken for none, whatever the numbers of the mailbox are", () => {
+  // found, copied, added, and whether an earlier copy got to the end.
+  const of = (name, found, copied, added, later) => box(name, copy("done", { found, copied, not_copied: 0, added, later }));
+  const info = of("info", 40, 40, 0, true), at_ = " (looked at Dec 20, 2026, 10:05 AM)", came = (...boxes) => f.cameAt(move(boxes));
+  // The mailbox was empty the first time, or was emptied since.
+  for (const [n, words] of [[1, "1 new message"], [3, "3 new messages"], [2, "2 new messages"], [5, "5 new messages"]]) {
+    assert.equal(came(of("a", n, n, n, true)), `The last copy brought ${words}${at_}.`);
+    assert.equal(came(of("a", n, n, n, true), info), `The last copy brought ${words}${at_}.`);
+  }
+  // Copied for the first time beside it, also with a message that was there twice.
+  assert.equal(came(info, of("sales", 3, 3, 3, false)), `Nothing new for info@shop.test${at_}. Copied for the first time: sales@shop.test (3 messages).`);
+  assert.equal(came(info, of("sales", 8, 8, 7, false)), `Nothing new for info@shop.test${at_}. Copied for the first time: sales@shop.test (8 messages).`);
+  assert.equal(came(info, of("sales", 0, 0, 0, false)), `Nothing new for info@shop.test${at_}. Copied for the first time: sales@shop.test (0 messages).`);
+  assert.equal(came(info, of("a", 1, 1, 1, false), of("b", 2, 2, 2, false)), `Nothing new for info@shop.test${at_}. Copied for the first time: a@shop.test (1 message) and b@shop.test (2 messages).`);
+  assert.match(came(of("info", 41, 41, 1, true), ...["a", "b", "c", "d"].map((name) => of(name, 2, 2, 2, false))), /^The last copy brought 1 new message .*\. Copied for the first time: 4 mailboxes \(8 messages\)\.$/);
+  assert.equal(came(of("sales", 8, 8, 7, false)), "", "a first copy alone brought nothing new");
+  // The time is that of the mailboxes it speaks of.
+  assert.equal(came(box("info", copy("done", { added: 0, later: true, up_to: later })), of("sales", 3, 3, 3, false)), "Nothing new for info@shop.test (looked at Dec 20, 2026, 2:30 PM). Copied for the first time: sales@shop.test (3 messages).");
+  // An account service from before there was the field never says "nothing new".
+  const older = m.parseMailMove({ ...move([]), mailboxes: [{ name: "info", state: "ready", password: "old", copy: { state: "done", found: 40, copied: 40, not_copied: 0, added: 0, up_to: at, changed_at: at } }] });
+  assert.equal(f.cameAt(older), "");
 });
 
 test("that the key ends is said a week before, and once it has", () => {

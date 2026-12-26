@@ -10,7 +10,7 @@
 // such as Email Routing on the old server, never gets a tick.
 
 import { formatDateTime } from "./format";
-import { cameWords, cannotGoOn, change, messages, openBoxes, readyBoxes, sentence, staysThere } from "./mail-copy";
+import { and, boxesCopiedAgain, cameWords, cannotGoOn, change, messages, named, openBoxes, readyBoxes, sentence, staysThere } from "./mail-copy";
 import { list, moveRoute, object, text, unexpected, whole } from "./mail-move";
 import type { MailMove, MovedMailbox } from "./mail-move";
 import { address, recordHost } from "./website-email-api";
@@ -121,7 +121,6 @@ export function lands(arrival: MailArrival): Lands {
   return each.some((to) => to === "here" || to === "partly" || to === "unsure") ? "partly" : "elsewhere";
 }
 
-const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 // Mail goes to any of a name's addresses, and the AAAA record is easily forgotten.
 const takeOut = (name: string) => `Take the other address out of the A and AAAA records of ${name}, where the domain's DNS is hosted.`;
 const unique = (names: readonly string[]) => [...new Set(names)];
@@ -220,17 +219,12 @@ export function stepsOf(move: MailMove | undefined): Boxes | undefined {
 // Every mailbox that was brought is finished.
 export const allFinished = (move: MailMove): boolean => { const ready = readyBoxes(move); return ready.length > 0 && ready.every((m) => m.finish === "done"); };
 
-function named(boxes: readonly MovedMailbox[], domain: string): string {
-  const names = boxes.map((m) => address(m.name, domain));
-  return and(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
-}
-
 // Up to when all of them have their old mail, "" when one does not say.
 const upTo = (boxes: readonly MovedMailbox[]): string => {
   const times = boxes.map((m) => m.copy?.up_to ?? "");
   return times.length === 0 || times.includes("") ? "" : times.reduce((first, time) => Date.parse(time) < Date.parse(first) ? time : first);
 };
-const when = (time: string) => formatDateTime(time, "auto");
+const when = (time: string) => time && formatDateTime(time, "auto");
 
 // The first step: whether the old mail is here, and up to when.
 export function hereWords(boxes: Boxes, domain: string): { done: boolean; words: string } {
@@ -242,10 +236,7 @@ export function hereWords(boxes: Boxes, domain: string): { done: boolean; words:
 }
 
 // What the last copy of new mail found, with its time.
-export function cameAt(move: MailMove): string {
-  const came = cameWords(move), time = upTo(openBoxes(move).filter((m) => m.copy?.state === "done"));
-  return came && `${came}${time && ` (looked at ${when(time)})`}.`;
-}
+export const cameAt = (move: MailMove): string => cameWords(move, when(upTo(boxesCopiedAgain(move))));
 // Those whose old mail is here and whose last copy did not get to the end:
 // the old server may have more for them.
 export function notAllNew(move: MailMove): string {

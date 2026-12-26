@@ -42,7 +42,9 @@ Admin
 - Ownership stays panel-side, in the operator's data. The broker's record does not change.
 - Existing installs: each login becomes a Customer with the same username and websites. A website on two logins keeps its access and is flagged for the Admin to choose an owner. Nobody is signed out.
 
-Later, and each needs the maintainer's decision first: named Plans, several logins for one Customer, Resellers.
+Built in Phase 2: several logins for one Customer (Account, People who can sign in; an Admin does it from Customers). Each person has a login of their own and reaches the Customer's websites.
+
+Later, and each needs the maintainer's decision first: named Plans, Resellers.
 
 ## The Admin's menu and jobs
 
@@ -135,7 +137,7 @@ These are new features, not fixes to what Phase 1 already promises. Per `AGENTS.
 4. A second Admin, and Admin recovery without moving files on the server. Built: Security › Admins, and `panelctl admin reset`.
 5. WHMCS: create the Customer with the website, map a product to limits, single sign-on.
 6. Customer self-restore of a file, a folder or a database; extract and compress in Files; PHP settings per website.
-7. Named Plans, several logins per Customer, Resellers (the operator's README places plans and resellers in Phase 2).
+7. Named Plans, several logins per Customer, Resellers (the operator's README places plans and resellers in Phase 2). (Built since: several logins per Customer.)
 8. Whether a Customer may change its PHP version or add a website itself. A recorded decision says the PHP version is admin-only.
 
 ## Confirmed so far

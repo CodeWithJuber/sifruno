@@ -2180,19 +2180,19 @@ next run of `install.sh` adds the right and keeps the key.
 
 A website that came from a cPanel server over SSH (Migration, below) can have
 its old mailboxes here with the passwords people already have
-(`mailmove.go`, `store_mailmove.go`). Their mail is not copied yet. The panel
-offers it to administrators only.
+(`mailmove.go`, `store_mailmove.go`), and then their old mail (Old mail,
+below). The panel offers it to administrators only.
 
 | `/v1/accounts/{id}/mail-move` | Input | Answer |
 | --- | --- | --- |
 | `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds) |
 | `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
 | `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
-| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, and the counts `found`, `copied`, `not_copied` and `doubled` (types in `mailcopy.go`; not built yet) |
+| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, and the counts `found`, `copied`, `not_copied` and `doubled` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
 
-Both `POST`s need an active account whose email is on, and an open migration
+`/look` and `/mailboxes` need an active account whose email is on, and an open migration
 over SSH whose host key was confirmed. They run three or four fixed commands
 on the old server and change nothing there: `whmapi1 domainuserdata` for the
 domain, which names the account that has it (the website's domain may be an
@@ -2257,6 +2257,53 @@ What is particular about it:
 
 Deleting a mailbox, turning email off and deleting the account remove what is
 kept.
+
+### Old mail
+
+`POST /copy` copies the old mail of one such mailbox (`store_mailcopy.go`), in
+passes: rsync lists the old mailbox, a round of up to 5,000 messages or 1 GiB
+that are not here yet is chosen, fetched and added, and so on. The copy is
+`done` when a listing made after the last round brings nothing more. It
+is `paused` when its 20 minutes are over, or after five listings, and the next
+request goes on from there. One mailbox on this server is copied at a time.
+
+- **The old server is only read**, by `rsync` as the old account's user over
+  the migration's SSH connection. Links, devices and pipes are not
+  followed or fetched, nor another file system. The list may have 128 MiB and
+  500,000 messages, and rsync 512 MiB of memory here.
+- **The broker opens no message.** What the old server sends goes into a stage,
+  which the program `sifruno-mailcopy` (`internal/mailcopy`) reads, in a unit of
+  its own (`mailcopy_unit_linux.go`): a user that exists only for that run, no
+  capability, the stage read-only at `/run/sifruno-mail`, no address but
+  127.0.0.1, 512 MiB, 32 tasks, no core dump, and a time after which systemd
+  ends it. It gets the copy key on its standard input and adds the messages
+  over IMAP. What it says is checked against what the broker knows
+  (`internal/mailcopy/broker.go`).
+- **Nothing twice, nothing lost.** Before a batch goes out, the broker writes
+  down which messages it has and what the folder held (`intent`), and once it
+  arrived adds them to the list of what is here (`copied`). A copy that was cut
+  off compares the folder with `intent` first. When other mail arrived in the
+  same moment and nobody can say what is here, the batch is sent again and
+  counted as `doubled`. `TestMailCopyCutOffAnywhere` cuts a copy off before
+  each write.
+- **It ends with its mailbox.** Suspending or deleting the account, deleting
+  the mailbox, turning email off and stopping the broker end the copy
+  before they answer, or after ten seconds. The mailbox is known by Stalwart's
+  id, before and after each round, so one that was made anew under the same
+  name gets nothing. A broker that was killed leaves a program without its
+  standard input, which ends; the next broker stops the unit, empties the stage
+  and shows the copy as `interrupted`.
+- **The spam filter does not learn from it.** Stalwart takes each message added
+  to Junk as a sample for the filter of all mailboxes. The broker notes which
+  samples the mailbox has before (`samples`) and removes the new ones after;
+  `emailFollower` does what is left when Stalwart did not answer.
+- Messages over 50 MiB, and those the mail server refuses, stay on the old
+  server and are in the report, with neither sender nor subject. Those the old
+  server lists and does not hand over are its `unfetched`.
+
+What is kept is beside the key: `copy`, `copied`, `intent` and `samples`, root's
+alone. An older broker leaves these files as they are. Each `problem` is
+explained in `mailcopy.go`; the log has more on `failed` and `unsaved`.
 
 ## Migration
 

@@ -67,6 +67,26 @@ export function keptPlan(value: string, plans: readonly Plan[] | undefined, fail
   return (plans ? plans.some((p) => p.id === value) : !failed) ? value : "";
 }
 
+// Puts the websites on a plan one after another; closed in the middle, each
+// is either changed or not. stopped is asked before each: from then on none
+// is sent. It resolves to how many were changed.
+export type Applied = { state: "working" | "done" | "skipped" } | { state: "failed"; error: unknown };
+export async function applyPlan(websites: readonly PlanWebsite[], put: (website: PlanWebsite) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void): Promise<number> {
+  let done = 0;
+  for (const website of websites) {
+    if (stopped()) { set(website.account_id, { state: "skipped" }); continue; }
+    set(website.account_id, { state: "working" });
+    try {
+      await put(website);
+      done += 1;
+      set(website.account_id, { state: "done" });
+    } catch (error) {
+      set(website.account_id, { state: "failed", error });
+    }
+  }
+  return done;
+}
+
 // ---- The form ---------------------------------------------------------------
 
 export type PlanField = "name" | "disk" | LimitField;

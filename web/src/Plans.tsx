@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { LoaderCircle, Plus } from "lucide-react";
@@ -9,7 +9,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deletePlan, differenceSentence, differing, getPlans, planDraft, planFailed, planFormStart, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
+import { useLeaveGuard } from "@/lib/leave-guard";
+import { applyPlan, deletePlan, differenceSentence, differing, getPlans, planDraft, planFailed, planFormStart, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanDraft, PlanField, PlanList, PlanWebsite } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
 import { problemFrom, useChange, useRead } from "@/websites/state";
@@ -57,6 +58,8 @@ function PlanCard({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: 
   const { viewer } = useShell();
   const [asking, setAsking] = useState(false);
   const [applying, setApplying] = useState<PlanWebsite[]>();
+  // Change and Delete would take the running list and its Stop away.
+  const [running, setRunning] = useState(false);
   const change = useChange<"delete">();
   const failure = change.failed("delete");
   const { earlier, own } = differing(plan);
@@ -73,8 +76,8 @@ function PlanCard({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: 
         <div className="text-sm text-muted-foreground" data-testid="plan-limits">{planSummary(plan.limits)}</div>
       </div>
       {canChange && <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={onEdit} data-testid="edit-plan">Change<span className="sr-only"> {plan.name}</span></Button>
-        {!asking && <Button variant="outline" onClick={() => { change.reset(); setAsking(true); }} data-testid="delete-plan">Delete<span className="sr-only"> {plan.name}</span></Button>}
+        <Button variant="outline" disabled={running} onClick={onEdit} data-testid="edit-plan">Change<span className="sr-only"> {plan.name}</span></Button>
+        {!asking && <Button variant="outline" disabled={running} onClick={() => { change.reset(); setAsking(true); }} data-testid="delete-plan">Delete<span className="sr-only"> {plan.name}</span></Button>}
       </div>}
     </div>
     {list.websites_known && (plan.websites.length === 0
@@ -92,12 +95,12 @@ function PlanCard({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: 
       <span>{differenceSentence(plan)}</span>
       {canChange && <Button size="sm" onClick={() => setApplying(different)} data-testid="review-plan">{earlier.length ? `Apply to ${websitesCount(earlier.length)}…` : "Review…"}</Button>}
     </div>}
-    {applying && <ApplyPanel plan={plan} revision={list.revision} websites={applying} onDone={onReload} onClose={() => { setApplying(undefined); onReload(); }} />}
+    {applying && <ApplyPanel plan={plan} revision={list.revision} websites={applying} onRunning={setRunning} onDone={onReload} onClose={() => { setApplying(undefined); onReload(); }} />}
     {asking && <div className="flex flex-col gap-3 border-t border-border pt-3 text-sm" data-testid="delete-plan-confirm">
       <p>Delete the plan <bdi className="font-medium">{plan.name}</bdi>? No website changes. A plan that websites are on is not deleted.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={Boolean(change.busy)} onClick={() => { change.reset(); setAsking(false); }}>Keep it</Button>
-        <Button variant="destructive" disabled={Boolean(change.busy)} focusableWhenDisabled onClick={remove} data-testid="confirm-delete-plan">
+        <Button variant="destructive" disabled={Boolean(change.busy) || running} focusableWhenDisabled onClick={remove} data-testid="confirm-delete-plan">
           {change.busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{change.busy ? "Deleting…" : "Delete the plan"}
         </Button>
       </div>
@@ -110,11 +113,13 @@ function SiteLink({ website }: { website: PlanWebsite }) {
   return <Link to="/websites/sites/$accountId/settings" params={{ accountId: website.account_id }} className="min-w-0 text-primary underline underline-offset-4 wrap-anywhere hover:decoration-2"><bdi translate="no">{website.domain}</bdi></Link>;
 }
 
-type Outcome = { state: "waiting" | "working" | "done" } | { state: "failed"; problem: Problem } | { state: "skipped" };
+type Outcome = { state: "waiting" | "working" | "done" | "skipped" } | { state: "failed"; problem: Problem };
 
 // The websites that differ, each with a box: those with the old limits are
 // ticked, those changed by hand are not and are never changed unless ticked.
-function ApplyPanel({ plan, revision, websites, onDone, onClose }: { plan: Plan; revision: number; websites: PlanWebsite[]; onDone: () => void; onClose: () => void }) {
+// While it runs, the card keeps it open (onRunning) and leaving the page
+// asks first: leaving sends no more, and the results are on this page only.
+function ApplyPanel({ plan, revision, websites, onRunning, onDone, onClose }: { plan: Plan; revision: number; websites: PlanWebsite[]; onRunning: (running: boolean) => void; onDone: () => void; onClose: () => void }) {
   const ids = useId();
   const { viewer } = useShell();
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(websites.filter((w) => w.standing === "earlier").map((w) => w.account_id)));
@@ -122,26 +127,17 @@ function ApplyPanel({ plan, revision, websites, onDone, onClose }: { plan: Plan;
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState("");
   const stop = useRef(false);
-  const set = (id: string, outcome: Outcome) => setOutcomes((all) => ({ ...all, [id]: outcome }));
+  useEffect(() => { stop.current = false; return () => { stop.current = true; }; }, []);
+  useLeaveGuard(running, "Leave this page? The website being changed now still gets the plan. The ones after it are not changed.");
 
   const apply = async () => {
     const chosen = websites.filter((w) => ticked.has(w.account_id));
     stop.current = false;
-    setRunning(true); setFinished("");
+    setRunning(true); onRunning(true); setFinished("");
     setOutcomes(Object.fromEntries(chosen.map((w) => [w.account_id, { state: "waiting" }])));
-    let done = 0;
-    for (const w of chosen) {
-      if (stop.current) { set(w.account_id, { state: "skipped" }); continue; }
-      set(w.account_id, { state: "working" });
-      try {
-        await setWebsitePlan(w.account_id, plan.id, w.revision, viewer.session?.csrf_token ?? "", revision);
-        done += 1;
-        set(w.account_id, { state: "done" });
-      } catch (error) {
-        set(w.account_id, { state: "failed", problem: problemFrom(error, planFailed.put) });
-      }
-    }
-    setRunning(false);
+    const done = await applyPlan(chosen, (w) => setWebsitePlan(w.account_id, plan.id, w.revision, viewer.session?.csrf_token ?? "", revision), () => stop.current,
+      (id, outcome) => setOutcomes((all) => ({ ...all, [id]: outcome.state === "failed" ? { state: "failed", problem: problemFrom(outcome.error, planFailed.put) } : outcome })));
+    setRunning(false); onRunning(false);
     setFinished(`${done} of ${websitesCount(chosen.length)} now ${done === 1 ? "has" : "have"} the limits of ${plan.name}.`);
     onDone();
   };

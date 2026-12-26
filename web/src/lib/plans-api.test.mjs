@@ -55,6 +55,19 @@ test("a form keeps a chosen plan only while it can be shown", () => {
   assert.equal(api.keptPlan("", plans, false), "");
 });
 
+test("a plan is put on the websites one by one, and nothing is sent once stopped", async () => {
+  const sites = ["a", "b", "c", "d"].map((letter) => ({ ...website("earlier"), account_id: letter.repeat(32) }));
+  const sent = [], said = [];
+  let stopped = false;
+  const done = await api.applyPlan(sites, async (site) => {
+    sent.push(site.account_id[0]);
+    if (site.account_id[0] === "b") { stopped = true; throw new Error("busy"); }
+  }, () => stopped, (account, outcome) => said.push(`${account[0]} ${outcome.state}`));
+  assert.equal(done, 1);
+  assert.deepEqual(sent, ["a", "b"]);
+  assert.deepEqual(said, ["a working", "a done", "b working", "b failed", "c skipped", "d skipped"]);
+});
+
 test("the list is read strictly", () => {
   assert.ok(api.parsePlanList(list()));
   assert.equal(api.parsePlanList(list({ websites_known: undefined })), undefined);

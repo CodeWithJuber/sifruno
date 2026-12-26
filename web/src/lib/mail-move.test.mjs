@@ -216,12 +216,12 @@ test("every address says why it stays, or what to know before it comes", () => {
   assert.match(m.disconnectedWords({ removed_from_source: false, detail: "Remove the line yourself." }), /deleted its key\. Remove the line yourself\.$/);
 });
 
-test("the card offers nothing for the old mail, and says so", () => {
+test("the card says what is not here, and keeps the MX record where it is until a last copy can be made", () => {
   const card = read("../email/MailMoveCard.tsx");
-  assert.match(card, /\{one \? "Its" : "Their"\} old mail is not here yet/);
-  assert.match(card, /new mail still arrives on the old server/);
-  assert.match(card, /leave the MX record as it is/);
-  assert.doesNotMatch(card, /Copy the mail|Copy new mail|Switch the domain/i);
+  assert.match(card, /\{ready\.every\(\(m\) => !m\.copy\) && <div><strong>\{ready\.length === 1 \? "Its" : "Their"\} old mail is not here yet\./);
+  assert.match(card, /New mail still arrives on the old server for as long as the domain's MX record points there/);
+  assert.match(card, /Leave the MX record as it is[^\n]*needs one last copy, and Sifruno cannot do that yet\./);
+  assert.doesNotMatch(card, /Copy new mail|Switch the domain/i);
 });
 
 test("whoever connected can disconnect and hears when it failed, with email off and on a suspended website", () => {

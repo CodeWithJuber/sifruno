@@ -7,8 +7,10 @@ import type { MigrationSource } from "@/lib/migration-api";
 import { getWebsiteEmail } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
 import { WordPressApiError } from "@/lib/wordpress-api";
+import { inOrder } from "@/lib/mail-copy";
 import { useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
+import { useMailCopy } from "./mail-copy-state";
 
 // The behaviour of the card "Bring mailboxes from the old server"
 // (MailMoveCard.tsx): what it loads and sends, one step at a time, and the
@@ -64,13 +66,19 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   useEffect(() => { if (shown.current !== email) { shown.current = email; readRecord(); } }, [email, readRecord]);
   // Both as they are now, together, so that the page's list and this card do
   // not say two things meanwhile. A read that fails shows its problem in its
-  // own place. known is the record as a change answered it.
-  const refresh = async (known?: MailMove) => {
+  // own place, unless whoever asked shows it (quiet). known is the record as
+  // a change answered it.
+  const [order] = useState(inOrder);
+  const refresh = async (known?: MailMove, quiet = false): Promise<MailMove | undefined> => {
+    const turn = order.begin();
     const [list, next] = await Promise.allSettled([getWebsiteEmail(id), getMailMove(id)]);
-    if (!mounted.current) return;
-    if (list.status === "fulfilled") { shown.current = list.value; replace(list.value); } else reload();
-    if (next.status === "fulfilled") replaceRecord(next.value);
-    else { if (known) replaceRecord(known); readRecord(); }
+    if (!mounted.current) return undefined;
+    if (list.status === "fulfilled") { shown.current = list.value; replace(list.value); } else if (!quiet) reload();
+    if (!order.take(turn)) return undefined;
+    if (next.status === "fulfilled") { replaceRecord(next.value); return next.value; }
+    if (known) replaceRecord(known);
+    if (!quiet) readRecord();
+    return undefined;
   };
 
   const made = email.hosted ? record.data?.mailboxes ?? [] : [];
@@ -131,8 +139,16 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offered, sourceId, source]);
 
+  const copying = useMailCopy({
+    email, record: email.hosted ? record.data : undefined, order, replaceRecord, refresh: (known) => refresh(known, true), announcer, mounted,
+    // The mail comes over a connection that a look got through.
+    connection: usable && look ? source?.id : undefined,
+    held: busy !== undefined,
+    ended: () => { leave(); setAsked(true); },
+  });
+
   return {
-    record, made, usable, source, look, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
+    copying, record, made, usable, source, look, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
     // The line to run on the old server stays in sight until a look got
     // through: that is what a first one most often fails for.
     stage: !source ? (asked ? "connect" : "closed") : look ? "choose" : busy === "look" ? "looking" : "confirm",

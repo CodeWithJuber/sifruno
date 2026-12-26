@@ -15,7 +15,16 @@ import { csrfToken, request, WordPressApiError } from "./wordpress-api";
 // new one. needs_password: it was not finished, and the server cannot tell
 // which password it has; again says that it may be brought once more. making:
 // the server is at it.
-export interface MovedMailbox { name: string; state: "making" | "ready" | "needs_password"; password: "old" | "new"; problem: "" | "interrupted" | "hash_refused"; again: boolean }
+// copy: how far its old mail is, when that was ever copied (mail-copy.ts).
+export interface MovedMailbox { name: string; state: "making" | "ready" | "needs_password"; password: "old" | "new"; problem: "" | "interrupted" | "hash_refused"; again: boolean; copy?: MailCopy }
+// found messages the old server listed last: copied are here, not_copied
+// cannot be, the rest is still to come. All are 0 until its list was read.
+// doubled: at most so many may be here twice. problem goes with stopped.
+export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; changed_at: string }
+// The copy that is on, or waits: the mailboxes still to copy, the next one
+// first. waiting "": it is at the first one, or about to be. With stopping,
+// problem says that the account service has not confirmed the stop.
+export interface CopyJob { mailboxes: string[]; waiting: "" | "turn" | "connection" | "suspended" | "retry"; problem: string; retry_at: string; stopping: boolean }
 export interface MailMove {
   account_id: string;
   revision: number;
@@ -24,6 +33,7 @@ export interface MailMove {
   offered: boolean;
   source_host: string;
   mailboxes: MovedMailbox[];
+  copy?: CopyJob;
 }
 
 // An address of the old server. free, and unfinished (it is here, but was not
@@ -58,12 +68,12 @@ export interface MailMoveLook {
 // ---- Reading the server's answer ----------------------------------------------
 
 type ObjectValue = Record<string, unknown>;
-const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown, max = 253): v is string => typeof v === "string" && v.length <= max;
-const whole = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+export const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
+export const text = (v: unknown, max = 253): v is string => typeof v === "string" && v.length <= max;
+export const whole = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const one = <T extends string>(v: unknown, of: readonly T[]): v is T => (of as readonly unknown[]).includes(v);
 
-function list<T>(v: unknown, max: number, read: (item: ObjectValue) => T | undefined): T[] | undefined {
+export function list<T>(v: unknown, max: number, read: (item: ObjectValue) => T | undefined): T[] | undefined {
   if (!Array.isArray(v) || v.length > max) return undefined;
   const out: T[] = [];
   for (const item of v) {
@@ -74,15 +84,34 @@ function list<T>(v: unknown, max: number, read: (item: ObjectValue) => T | undef
   return out;
 }
 
+const reason = (v: unknown): v is string => v === "" || text(v, 40) && /^[a-z][a-z_]*$/.test(v);
+
+function parseMailCopy(v: unknown): MailCopy | undefined {
+  if (!object(v)) return undefined;
+  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0;
+  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && copied + not_copied <= found && whole(doubled) && text(changed_at, 40)
+    ? { state, problem, found, copied, not_copied, doubled, changed_at } : undefined;
+}
+
+function parseCopyJob(v: unknown): CopyJob | undefined {
+  if (!object(v) || !Array.isArray(v.mailboxes) || v.mailboxes.length === 0 || v.mailboxes.length > 1000 || !v.mailboxes.every((name) => text(name, 64) && name !== "")) return undefined;
+  const waiting = v.waiting ?? "", problem = v.problem ?? "", retry_at = v.retry_at ?? "", stopping = v.stopping ?? false;
+  return one(waiting, ["", "turn", "connection", "suspended", "retry"]) && reason(problem) && text(retry_at, 40) && typeof stopping === "boolean"
+    ? { mailboxes: v.mailboxes as string[], waiting, problem, retry_at, stopping } : undefined;
+}
+
 export function parseMailMove(v: unknown): MailMove | undefined {
   if (!object(v) || !text(v.account_id, 32) || !/^[a-f0-9]{32}$/.test(v.account_id) || !whole(v.revision) || !text(v.domain) || typeof v.offered !== "boolean") return undefined;
   const host = v.source_host ?? "";
   const mailboxes = list(v.mailboxes, 1000, (m): MovedMailbox | undefined => {
-    const problem = m.problem ?? "", again = m.again ?? false;
+    const problem = m.problem ?? "", again = m.again ?? false, copy = parseMailCopy(m.copy);
+    if (m.copy !== undefined && !copy) return undefined;
     return text(m.name, 64) && m.name !== "" && one(m.state, ["making", "ready", "needs_password"]) && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof again === "boolean"
-      ? { name: m.name, state: m.state, password: m.password, problem, again } : undefined;
+      ? { name: m.name, state: m.state, password: m.password, problem, again, ...(copy && { copy }) } : undefined;
   });
-  return text(host) && mailboxes ? { account_id: v.account_id, revision: v.revision, domain: v.domain, offered: v.offered, source_host: host, mailboxes } : undefined;
+  const copy = parseCopyJob(v.copy);
+  if (v.copy !== undefined && !copy) return undefined;
+  return text(host) && mailboxes ? { account_id: v.account_id, revision: v.revision, domain: v.domain, offered: v.offered, source_host: host, mailboxes, ...(copy && { copy }) } : undefined;
 }
 
 export function parseMailMoveLook(v: unknown): MailMoveLook | undefined {
@@ -105,20 +134,21 @@ export const mailMoveFailed = {
   bring: "Not every mailbox was made.",
 } as const;
 
+// A read that ends before the server's answer loses nothing.
 const readTimeoutMs = 30000;
 // The server reads the old one for up to two minutes, and gives a batch of
 // mailboxes seven in all (internal/hostaccounts/mailmove.go).
 const lookTimeoutMs = 3 * 60 * 1000;
 const bringTimeoutMs = 8 * 60 * 1000;
 
-const route = (accountId: string) => `/api/v1/websites/sites/${accountId}/email/move`;
-const unexpected = (what: string, where: string, code = "") =>
+export const moveRoute = (accountId: string) => `/api/v1/websites/sites/${accountId}/email/move`;
+export const unexpected = (what: string, where: string, code = "") =>
   new WordPressApiError(0, what, "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the email move contract`, code ? { code } : {});
 
 // Its error carries the whole problem, as the page's reads want it
 // (websites/state.ts, useRead).
 export async function getMailMove(accountId: string, options: { signal?: AbortSignal } = {}): Promise<MailMove> {
-  const url = route(accountId);
+  const url = moveRoute(accountId);
   try {
     const move = parseMailMove(await request("move", url, { timeoutMs: readTimeoutMs, signal: options.signal, what: mailMoveFailed.read }));
     if (!move || move.account_id !== accountId) throw unexpected(mailMoveFailed.read, `GET ${url}`);
@@ -132,7 +162,7 @@ export async function getMailMove(accountId: string, options: { signal?: AbortSi
 // MigrationSource.id).
 export async function lookMailMove(accountId: string, revision: number, migration: string): Promise<MailMoveLook> {
   const csrf = await csrfToken();
-  const url = `${route(accountId)}/look`;
+  const url = `${moveRoute(accountId)}/look`;
   const look = parseMailMoveLook(await request("move", url, { method: "POST", body: { expected_revision: revision, migration }, csrf, timeoutMs: lookTimeoutMs, what: mailMoveFailed.look }));
   if (!look) throw unexpected(mailMoveFailed.look, `POST ${url}`);
   return look;
@@ -143,7 +173,7 @@ export interface BringMailbox { name: string; size_mb: number; password: "old" |
 
 export async function bringMailboxes(accountId: string, revision: number, migration: string, mailboxes: BringMailbox[]): Promise<MailMove> {
   const csrf = await csrfToken();
-  const url = `${route(accountId)}/mailboxes`;
+  const url = `${moveRoute(accountId)}/mailboxes`;
   let value: unknown;
   try {
     value = await request("move", url, { method: "POST", body: { expected_revision: revision, migration, mailboxes }, csrf, timeoutMs: bringTimeoutMs, what: mailMoveFailed.bring });

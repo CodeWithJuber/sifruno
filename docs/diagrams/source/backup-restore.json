@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Backups off the server, and the ways back",
+    "locale": "en",
+    "output": "backup-restore.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "backend": { "label": "The panel" },
+        "security": { "label": "Runs as root" },
+        "database": { "label": "What is kept" },
+        "external": { "label": "Not on this server" },
+        "messagebus": { "label": "Waits for a person" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 4, "gapX": 92, "gapY": 60, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "panel", "type": "backend", "label": "Panel", "sublabel": "every night, 02:30", "row": 0, "col": 1, "size": [152, 60] },
+    { "id": "sites", "type": "database", "label": "Each website", "sublabel": "files and databases", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "settings", "type": "database", "label": "Panel settings", "sublabel": "admins, customers", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "broker", "type": "security", "label": "Root broker", "sublabel": "copies and encrypts", "row": 1, "col": 1, "size": [152, 60] },
+    { "id": "storage", "type": "external", "label": "Storage server", "sublabel": "reached over SFTP", "row": 1, "col": 2, "size": [152, 60] },
+    { "id": "drill", "type": "security", "label": "Restore test", "sublabel": "one website a week", "row": 0, "col": 2, "size": [152, 60] },
+    { "id": "alert", "type": "messagebus", "label": "Alert", "sublabel": "on Home, by email", "row": 0, "col": 3, "size": [152, 60] },
+    { "id": "whole", "type": "database", "label": "Whole website", "sublabel": "back as it was", "row": 1, "col": 3, "size": [152, 60] },
+    { "id": "one", "type": "database", "label": "One file", "sublabel": "or one folder", "row": 2, "col": 3, "size": [152, 60] },
+    { "id": "rebuild", "type": "external", "label": "New server", "sublabel": "if this one is lost", "row": 2, "col": 2, "size": [152, 60] }
+  ],
+  "boundaries": [],
+  "connections": [
+    { "id": "e1", "from": "panel", "to": "broker", "label": "asks", "variant": "emphasis" },
+    { "id": "e2", "from": "sites", "to": "broker", "label": "read", "variant": "emphasis" },
+    { "id": "e3", "from": "settings", "to": "broker", "label": "read", "variant": "emphasis" },
+    { "id": "e4", "from": "broker", "to": "storage", "label": "sends", "variant": "emphasis" },
+    { "id": "e5", "from": "storage", "to": "whole", "label": "brings back" },
+    { "id": "e6", "from": "storage", "to": "one", "label": "brings back" },
+    { "id": "e7", "from": "storage", "to": "rebuild", "label": "opens with password" },
+    { "id": "e8", "from": "storage", "to": "drill", "label": "restored, compared" },
+    { "id": "e9", "from": "drill", "to": "alert", "label": "if it fails", "variant": "security" }
+  ]
+}

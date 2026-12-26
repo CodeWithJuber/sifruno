@@ -23,10 +23,13 @@ Status: `scripts/devvm/fresh-install-test.sh` installs on a new server and saves
 
 Do this before you run the installer. Sign in as root, not as a user whose home is in `/home`.
 
-1. Move any other user's home out of `/home`, or remove the user:
+1. Move any other user's home out of `/home`, or remove the user. The `semanage` line, run once, gives homes in `/var/home` the SELinux labels that homes in `/home` have. Without them sshd may not be able to read the user's keys:
 
    ```bash
-   mkdir -p /var/home && usermod -m -d /var/home/NAME NAME
+   dnf -y install policycoreutils-python-utils
+   mkdir -p /var/home && semanage fcontext -a -e /home /var/home
+   usermod -m -d /var/home/NAME NAME
+   restorecon -RF /var/home
    ```
 
 2. Find the empty disk or partition for `/home`. `mkfs.xfs` erases it, so check the name twice:
@@ -51,6 +54,15 @@ Do this before you run the installer. Sign in as root, not as a user whose home 
    findmnt -no FSTYPE,OPTIONS /home
    xfs_quota -x -c 'state -u' /home
    ```
+
+**Keep `/home` for the websites after the install too.** The account broker looks at it before every operation and refuses them all while it holds anything but the homes of its own accounts: changes, backups and the file manager stop for every website. A plain `useradd jane` is enough, since it makes `/home/jane`. Give a Linux user of your own a home elsewhere, with `/var/home` labelled as in step 1:
+
+```bash
+useradd -m -d /var/home/jane jane
+restorecon -RF /var/home
+```
+
+Someone who should sign in to the server over SSH must also be in `wheel` (`usermod -aG wheel jane`): every other user is SFTP-only. If it has happened already, see [If every website change is refused](#if-every-website-change-is-refused).
 
 ### Install with one command
 
@@ -148,7 +160,11 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
    ./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS
    ```
 
-   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is. `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)).
+   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is.
+
+   `--public-ip ADDR` is the public IPv4 address that DNS records should point at. Without it the installer takes the address of the server's default route when that one is public. Behind NAT it is not, so give it yourself: until the panel knows the address, a moved website cannot be marked ready for its DNS change and no DNS zone can be hosted here.
+
+   `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)).
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -162,25 +178,28 @@ The installer ends by printing the first-run steps and the rollback steps for th
    ssh -L 8080:127.0.0.1:8080 root@SERVER
    ```
 
-2. Open **Websites**. The panel asks for the access key, then a username, a password of at least 12 characters and an authenticator app. The key is in `/var/lib/sifpanel/state/operator/access.key`, which only root and `sifpanel` can read. Open it on the server. Do not print it in a shared terminal, paste it into chat, or include it in screenshots.
+2. The panel asks for the access key first, then for a username, a password of at least 12 characters and an authenticator app. The key is in `/var/lib/sifpanel/state/operator/access.key`, which only root and `sifpanel` can read. Open it on the server. Do not print it in a shared terminal, paste it into chat, or include it in screenshots.
 3. If you gave `--panel-host`, sign in from anywhere at `https://NAME:8443/` after that. Only the admin sign-in works there; the access key and first-run setup stay on the server. With `--acme-email` and a NAME in public DNS that points at this server, with TCP 80 open, the panel gets a Let's Encrypt certificate for it a few minutes after it starts and renews it by itself; `journalctl -u sifruno | grep 'Panel certificate:'` says how it went and, on a failure, what to do. Until then, and for an IP address, the certificate is self-signed, so compare the fingerprint your browser shows with the one the panel logged: `journalctl -u sifruno | grep SHA-256`.
 
 ### What the installer changes
 
 | Area | Change |
 | --- | --- |
-| Repositories | Adds LiteSpeed, EPEL and Remi, and enables CRB. |
-| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, Git (for a website's Deploy from Git), and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB and OpenLiteSpeed are enabled and started. |
-| Users | Creates the system user `sifpanel`, which the panel runs as. |
+| Repositories | Adds LiteSpeed, EPEL and Remi, and enables CRB. With `--dns` also PowerDNS's for Authoritative 5.1. |
+| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, Git and the SSH client (for a website's Deploy from Git), cron, and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB, OpenLiteSpeed and crond are enabled and started. |
+| Users | Creates the system users `sifpanel`, which the panel runs as, and `sifpma`, which phpMyAdmin runs as. |
+| Process limit | Writes `/etc/security/limits.d/90-sifruno-accounts.conf`: a website's user has at most 4096 processes in its SFTP sessions and cron jobs. Its plan's own limits, which the broker sets, come on top. |
 | `/etc/nsswitch.conf` | Sets `passwd`, `group` and `shadow` to `files`. Users from SSSD or LDAP no longer resolve. If authselect manages the file, do not apply an authselect profile afterwards. A backup is kept beside the file. |
 | sshd | Writes `/etc/ssh/sshd_config.d/40-sifruno.conf`: password sign-in off, and every user except root and members of `wheel` is SFTP-only with keys the broker manages in `/etc/sifruno/ssh/authorized_keys`. Checked with `sshd -t`, then sshd is reloaded. |
-| OpenLiteSpeed | Adds one `include` line and turns on namespace isolation in `/usr/local/lsws/conf/httpd_config.conf`, and removes the package's sample site from it (`virtualHost Example` and its listener on port 8088). Moves the WebAdmin console to `127.0.0.1:7080` in `/usr/local/lsws/admin/conf/admin_config.conf`; Sifruno writes OpenLiteSpeed's config itself. When a listener moves, OpenLiteSpeed is stopped and started once, so websites are down for a few seconds. A backup is kept beside each file. |
+| OpenLiteSpeed | In `/usr/local/lsws/conf/httpd_config.conf`, adds Sifruno's `include` line, one more for phpMyAdmin, and the page cache module, turns on namespace isolation, has each website's PHP run within that website's limits (`cgroups 1`), and removes the package's sample site from it (`virtualHost Example` and its listener on port 8088). Moves the WebAdmin console to `127.0.0.1:7080` in `/usr/local/lsws/admin/conf/admin_config.conf`; Sifruno writes OpenLiteSpeed's config itself. When a listener moves, OpenLiteSpeed is stopped and started once, so websites are down for a few seconds. A backup is kept beside each file. |
 | MariaDB | Writes `/etc/my.cnf.d/sifruno.cnf` with `bind-address=127.0.0.1`: MariaDB answers on loopback only (websites connect to 127.0.0.1, the panel and phpMyAdmin through its socket). A running MariaDB that still listens elsewhere restarts once. Creates the admin user `sifpanel_dbadmin`; its password is only in `/var/lib/sifpanel/db-admin.cnf` (0600, `sifpanel`). |
+| phpMyAdmin | phpMyAdmin 5.2.3 (pinned checksum) in `/usr/local/lib/sifruno/phpmyadmin`, its settings in `/etc/sifruno/phpmyadmin` and its data in `/var/lib/sifruno-phpmyadmin`. OpenLiteSpeed serves it on `127.0.0.1:8090`; with `--panel-host` the panel opens it to people on port 8444. |
 | Files | Programs in `/usr/local/lib/sifruno/bin` (with the updater `sifruno-update` and this release's `get.sh`), this run's options in `/etc/sifruno/install-options` (root's, 0600; [Update Sifruno](#update-sifruno)), the panel UI in `/usr/local/lib/sifruno/ui`, WP-CLI (pinned checksum) in `/usr/local/lib/sifruno/wp-cli.phar`, restic 0.20.0 for backups (pinned checksum) in `/usr/local/lib/sifruno/restic`. |
-| Folders | `/var/lib/sifpanel` and the panel's state in it, `/var/lib/sifruno-broker`, `/var/lib/sifruno-acme`, `/var/lib/sifruno-lscache` (root's, 0711: each website's page cache), `/var/lib/sifruno-update` (root's, 0700: the last update's state and log), `/etc/sifruno`, `/run/sifruno-broker`. On an upgrade, page caches that earlier releases kept in `/usr/local/lsws/cachedata` are removed, as OpenLiteSpeed's user, once no website uses them. |
+| Folders | `/var/lib/sifpanel` and the panel's state in it, `/var/lib/sifruno-broker`, `/var/lib/sifruno-acme`, `/var/lib/sifruno-lscache` (root's, 0711: each website's page cache), `/var/lib/sifruno-update` (root's, 0700: the last update's state and log), `/var/lib/sifruno-rollback` (root's, 0700: [earlier releases](#go-back-to-the-previous-release)), `/etc/sifruno`, `/run/sifruno-broker` and `/run/sifruno-panel`. On an upgrade, page caches that earlier releases kept in `/usr/local/lsws/cachedata` are removed, as OpenLiteSpeed's user, once no website uses them. |
 | Services | `sifruno-broker.service` (root; the only part that changes the host) and `sifruno.service` (the panel, as `sifpanel`), enabled and started. |
+| DNS | Only with `--dns`: PowerDNS with its LMDB backend, its zones in `/var/lib/pdns`, its API key in `/etc/sifruno/pdns-api.key` ([DNS hosting](#dns-hosting)). |
 | Email | Only with `--email`: the mail server Stalwart, its user, folders and two units ([Email hosting](#email-hosting)). |
-| firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). |
+| firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, `dns` with `--dns`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). |
 
 It never changes the SELinux mode, and it never installs, enables or starts a firewall. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
 
@@ -361,9 +380,29 @@ If an interrupted update left the UI folder missing, rollback still saves the su
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
 
+### What is backed up, and where
+
+Set up a storage server under **Server > Backups** once: any machine you can reach over SFTP, best one at another provider. The panel makes an SSH key for it and shows the backup password once. Keep that password somewhere else. Everything in the storage is encrypted with it.
+
+![Every night the panel sends its own settings and each website to a storage server and tests one website's backup a week. A whole website, one file or the panel's settings on a new server come back from there. A test that fails raises an alert.](diagrams/backup-restore.svg)
+
+| What | Where its copy is | How often |
+| --- | --- | --- |
+| Each website: its files and databases | The storage server | Every night from 02:30, server time, and when an admin presses **Back up now** |
+| The panel's own settings: admins, customers, plans, alerts | The storage server | Every night, before the websites, and with **Copy now** |
+| Email, with `--email` | `/var/lib/stalwart-backups` on this server only ([Email hosting](#email-hosting)) | Every night at 03:00 |
+| The programs and the panel's records before an update | `/var/lib/sifruno-rollback` on this server only | At each install or update; the last three stay |
+| DNS zones, with `--dns` | Nowhere. Losing `/var/lib/pdns` loses them | |
+
+Once a week the panel restores one website's newest backup into a private folder, compares it with the list of what was backed up, and throws it away: the **restore test**. A website keeps running meanwhile. Its result is on **Server > Backups**, and a test that fails is among the alerts.
+
+From a website's **Backups** tab, an admin or the website's customer brings back the whole website or one file or folder. What was added after a backup stays: a restore replaces files and tables and removes none. Before a customer's restore, and before one file goes back to its place, the panel backs the website up as it is, so that step can be undone. An admin who restores a whole website presses **Back up now** first: that restore makes no backup of its own.
+
+A website's code can also come from a Git repository ([Deploy from Git](../internal/hostaccounts/README.md#deploy-from-git)). That is a way to put files here, not a backup: uploads and the database are not in Git.
+
 ### Rebuild on a new server
 
-Do this when the old server is lost. It needs backup storage that the old server was set up with (**Server > Backups**) and three things you keep somewhere else: the storage's address and folder, a way to add an SSH key there, and **the backup password**. Without the password nothing in the storage can be read, by you or by anyone else. The panel shows it once, when storage is set up, and asks you to save it; it is in no copy.
+Do this when the old server is lost. On the dev VM one server played both parts, and a website and the panel's records came back this way ([the run](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm)); a second machine has not been tried. It needs backup storage that the old server was set up with (**Server > Backups**) and three things you keep somewhere else: the storage's address and folder, a way to add an SSH key there, and **the backup password**. Without the password nothing in the storage can be read, by you or by anyone else. The panel shows it once, when storage is set up, and asks you to save it; it is in no copy.
 
 Each night, before the websites, the panel copies the server's own settings to the same storage. **Server > Backups > This server's own settings** shows the last copy, its size and why one failed, and **Copy now** makes one. A failed copy is also among the alerts. Old copies are removed by the same rule as website backups: every copy from the last 7 days is kept, and 4 weekly ones, for each server by itself.
 
@@ -432,7 +471,7 @@ Run the commands as root, on the new server:
 
 ### Roll back
 
-The installer prints these steps with the real backup names at the end of every run. Keep one SSH session open while you do this.
+The installer prints these steps, in this order and with the real backup names, at the end of every run. Keep one SSH session open while you do this.
 
 1. Stop and remove Sifruno's units:
 
@@ -455,47 +494,103 @@ The installer prints these steps with the real backup names at the end of every 
    cp -a /etc/nsswitch.conf.bak-YYYYMMDD-HHMM /etc/nsswitch.conf
    ```
 
-4. Put OpenLiteSpeed's config and its WebAdmin console's config back from their backups. A moved listener needs OpenLiteSpeed stopped and started, not restarted:
+4. Put OpenLiteSpeed's config back from its backup:
 
    ```bash
-   cp -a /usr/local/lsws/conf/httpd_config.conf.bak-YYYYMMDD-HHMM /usr/local/lsws/conf/httpd_config.conf
-   cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-YYYYMMDD-HHMM /usr/local/lsws/admin/conf/admin_config.conf
-   systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+   cp -a /usr/local/lsws/conf/httpd_config.conf.bak-YYYYMMDD-HHMM /usr/local/lsws/conf/httpd_config.conf && systemctl restart lsws
    ```
 
-5. Let MariaDB listen on every address again:
+5. Remove the process limit for the websites' users, and the limits the broker wrote for each of them:
+
+   ```bash
+   rm /etc/security/limits.d/90-sifruno-accounts.conf
+   rm -f /etc/systemd/system/user-*.slice.d/50-sifruno-limits.conf
+   systemctl daemon-reload
+   ```
+
+6. Remove phpMyAdmin. First take the line `include /usr/local/lsws/conf/sifruno-phpmyadmin.conf` out of `/usr/local/lsws/conf/httpd_config.conf` if it is still there:
+
+   ```bash
+   rm -f /usr/local/lsws/conf/sifruno-phpmyadmin.conf
+   rm -rf /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin /usr/local/lib/sifruno/phpmyadmin /etc/sifruno/phpmyadmin
+   systemctl reload lsws
+   ```
+
+7. Let MariaDB listen on every address again:
 
    ```bash
    rm /etc/my.cnf.d/sifruno.cnf && systemctl restart mariadb
    ```
 
-6. Close the ports the installer opened in firewalld, in the zone its rollback list names. Leave out any you had open before Sifruno; without `--panel-host`, leave out `--remove-port=8443/tcp`. Websites and the panel then stop answering from other machines:
+8. Put the config of OpenLiteSpeed's WebAdmin console back. A moved listener needs OpenLiteSpeed stopped and started, not restarted:
+
+   ```bash
+   cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-YYYYMMDD-HHMM /usr/local/lsws/admin/conf/admin_config.conf
+   systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+   ```
+
+9. Close the ports the installer opened in firewalld, in the zone its rollback list names. Leave out any you had open before Sifruno; without `--panel-host`, leave out `--remove-port=8443/tcp`. With `--dns` or `--email` the list names their ports too. Websites and the panel then stop answering from other machines:
 
    ```bash
    firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
    firewall-cmd --reload
    ```
 
-7. With `--email`: stop the mail server and remove its units, programs and settings. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`:
+10. With `--dns`: stop PowerDNS and remove its key and repository. The zones stay in `/var/lib/pdns`; the `semanage` line is for a server with SELinux on:
 
-   ```bash
-   systemctl disable --now stalwart.service sifruno-mail-backups.timer
-   rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
-   systemctl daemon-reload
-   rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups
-   rm -rf /etc/stalwart
-   rm -f /etc/sifruno/mail/api.key
-   ```
+    ```bash
+    systemctl disable --now pdns
+    rm /etc/sifruno/pdns-api.key /etc/sifruno/pdns-api.hash /etc/yum.repos.d/powerdns-auth-51.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
+    semanage port -d -p tcp 18053
+    ```
 
-   Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
+11. With `--email`: stop the mail server and remove its units, programs and settings. The mail stays in `/var/lib/stalwart` and its copies in `/var/lib/stalwart-backups`; the `semanage` line is for a server with SELinux on:
 
-Packages, the `sifpanel` user, websites and databases stay. Remove them by hand if you want them gone.
+    ```bash
+    systemctl disable --now stalwart.service sifruno-mail-backups.timer
+    rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+    systemctl daemon-reload
+    rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups
+    rm -rf /etc/stalwart
+    rm -f /etc/sifruno/mail/api.key
+    semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"
+    ```
+
+    Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
+
+Packages, the `sifpanel` and `sifpma` users, websites and databases stay. Remove them by hand if you want them gone.
 
 ### If the installer stops
 
 - **"REFUSED"** lines come from the checks at the start. Each says what is wrong, why it matters and what to do. Nothing was changed.
 - **A unit did not start:** the installer prints the unit's last log lines. `journalctl -u sifruno-broker` and `journalctl -u sifruno` show more.
 - **Run it again** after you fix the cause. Steps that are already done are skipped.
+
+### If every website change is refused
+
+**Websites** says "The hosting accounts wait for a check after an unfinished change, or a change made outside Sifruno, so the panel cannot show the websites." The websites themselves keep answering visitors. The broker logs why:
+
+```bash
+journalctl -u sifruno-broker | grep recovery:
+```
+
+If the line reads as follows, `/home` holds something that is not a website's home, most often the home of a Linux user made with a plain `useradd`:
+
+```text
+sifruno broker: recovery: operation=read account=- user=- step="homes folder holds only the accounts' homes" error="differs from what the broker recorded"
+```
+
+1. Find it. These two commands list what is in `/home` and which homes there are websites'. A name that is only in the first list is the one to look at. `.sifruno-trash` is the broker's own: leave it alone.
+
+   ```bash
+   ls -A /home
+   getent passwd | grep sifruno-managed- | cut -d: -f1,6
+   ```
+
+2. Move the user's home elsewhere (`usermod -m -d /var/home/NAME NAME`, labelled as in step 1 of [Set up /home](#set-up-home)), or remove a user you do not need. Move any other file or folder out of `/home`.
+3. Reload **Websites**. The broker looks again at each request, so nothing needs a restart and no website needs a repair. Only if the broker was restarted in the meantime did it not start: run `systemctl reset-failed sifruno-broker && systemctl start sifruno-broker`.
+
+Any other `recovery:` line names the account, the operation and the step that stopped. [The broker's own guide](../internal/hostaccounts/README.md) says how it recovers from an interrupted operation.
 
 ## Run from source on your own machine
 
@@ -538,16 +633,16 @@ These steps build the source and run a private loopback panel for development. T
 
    Keep this terminal open. Visit **http://127.0.0.1:8080**. The second listener is for app-owned static-site previews; it is not Apache/PHP hosting. Do not expose either listener publicly.
 
-6. Create the admin account. Open **Websites**: a new panel asks for first-run setup.
+6. Create the admin account. A new panel asks for first-run setup on its first page.
    - Open the generated access key privately on this machine using a local editor and enter it. The file is `operator/access.key` inside the chosen state directory. Do not print it to the terminal, paste it into chat, commit it, include it in screenshots, or serve the state directory.
    - Choose a username and a password of at least 12 characters.
    - Add the key the panel shows to an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), then enter the 6-digit code it shows.
 
-   From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost; to replace a lost password or authenticator app, see **Lost the admin password or authenticator app** under [Troubleshooting](#troubleshooting-the-local-panel). Sessions last 15 minutes.
+   From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost; to replace a lost password or authenticator app, see **Lost the admin password or authenticator app** under [Troubleshooting](#troubleshooting-the-local-panel). A session ends after 30 minutes without use, and after 12 hours in any case; **Keep me signed in on this device** makes that 24 hours and 7 days.
 
 7. Optional: reach the panel from another machine. Add `--https-listen 0.0.0.0:2083 --panel-host panel.example.com` (your server's name or IP; several names are comma-separated). Without `--tls-cert` and `--tls-key` the panel makes a self-signed certificate and prints its SHA-256 fingerprint; your browser warns until you use a real certificate, so compare the fingerprint before you continue. With `--acme-email` and `--accounts-socket` as well, the panel asks Let's Encrypt for a certificate for its public `--panel-host` names over HTTP-01 on port 80 (the broker started with the same `--panel-host` serves the challenge), keeps it in its state folder, renews it 30 days before it ends and serves it without a restart; an IP address keeps the self-signed one. A line in its log that starts `Panel certificate:` says what happened and, on a failure, what to do. Over HTTPS only the admin sign-in works: the access key and first-run setup stay on the server. Open the port in your firewall yourself; this guide does not change firewall rules.
 
-8. To try static hosting, create a website in **Websites**, open its **File Manager**, and choose **Upload file**. Select a static asset, review its relative path and confirm. Open the website preview to check the file, then use **Backups** to create a native ZIP.
+8. To try static hosting without the broker, open **More > Static sites (old)**, create a website and open its files. Choose **Upload file**, select a static asset, review its relative path and confirm. Open the website preview to check the file, then use **More > Static site backups (old)** to create a native ZIP.
 
 9. Verify the panel and CLI using the commands below, from a second terminal in the repository root. Stop the panel with **Ctrl+C** in its original terminal. Preserve its state directory to retain sites, recovery history and operator state; deleting it is not an upgrade procedure.
 
@@ -569,15 +664,13 @@ While the panel is running, in a second PowerShell terminal set the same state p
 
 ```powershell
 $panelState = Join-Path $env:LOCALAPPDATA 'Sifruno/local-panel'
-Invoke-RestMethod http://127.0.0.1:8080/api/v1/server
-Invoke-RestMethod http://127.0.0.1:8080/api/v1/status
-Invoke-RestMethod http://127.0.0.1:8080/openapi.json
+Invoke-RestMethod http://127.0.0.1:8080/api/v1/session
 ./bin/panelctl.exe --state "$panelState" --panel-url http://127.0.0.1:8080 sites list
 ```
 
-The server response is telemetry; status is compatibility data, not a production-readiness or health certificate. `sites list` exercises authenticated HTTP using the local key without displaying it. `panelctl status` checks local compatibility; `status --require-ready` is expected to fail while compatibility obligations remain unqualified. There is no documented `/health` route.
+The first answers `authenticated: false`: the panel runs and nobody is signed in. Every other API route, and `/openapi.json`, asks for a sign-in or an API token, on this machine too. `sites list` signs in with the local key without displaying it. `panelctl status` checks local compatibility; `status --require-ready` is expected to fail while compatibility obligations remain unqualified. There is no documented `/health` route.
 
-On Linux/macOS, use `curl --fail http://127.0.0.1:8080/api/v1/server` and `./bin/panelctl --state "$panel_state" --panel-url http://127.0.0.1:8080 sites list` from a second terminal, with the same state value. Keep authentication material private.
+On Linux/macOS, use `curl --fail http://127.0.0.1:8080/api/v1/session` and `./bin/panelctl --state "$panel_state" --panel-url http://127.0.0.1:8080 sites list` from a second terminal, with the same state value. Keep authentication material private.
 
 ### Linux and macOS
 

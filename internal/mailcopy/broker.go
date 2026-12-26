@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -159,6 +160,18 @@ func (n NotCopied) checked() (NotCopied, bool) {
 		n.Date >= 0 && n.Date <= time.Now().Add(24*time.Hour).Unix()
 }
 
+// eachOnce says whether these are IDs, at most most, and none is there twice.
+func eachOnce(ids []string, most int) bool {
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if !validID(id) || seen[id] || len(seen) == most {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
 func (f FolderNote) checked() (FolderNote, bool) {
 	f.Folder, f.Here = shown(f.Folder), shown(f.Here)
 	return f, folderReasons[f.Reason] && f.Folder != "" && f.Here != ""
@@ -171,7 +184,13 @@ type ChooseRun struct {
 	ListBytes int64
 	KeptBytes int64
 	After     Place
+	// Earlier are the IDs (NotCopied, Added.Missed) of at most MaxEarlier
+	// messages, each once, that another source could not deliver.
+	Earlier []string
 }
+
+// MaxEarlier is how many messages of other sources a run is asked about.
+const MaxEarlier = 4 * maxNoted
 
 // Choose has the program pick the next round. It writes the names to round,
 // each with a NUL after it, for rsync's --files-from and for Add; note gets
@@ -179,7 +198,7 @@ type ChooseRun struct {
 // program's own reason; after any error round is not to be used.
 func Choose(in io.WriteCloser, out io.Reader, run ChooseRun, round io.Writer, note func(NotCopied) error) (Chosen, error) {
 	defer in.Close()
-	s := start{Do: "choose", ListBytes: run.ListBytes, KeptBytes: run.KeptBytes, After: &run.After}
+	s := start{Do: "choose", ListBytes: run.ListBytes, KeptBytes: run.KeptBytes, After: &run.After, Earlier: run.Earlier}
 	d, err := open(in, out, s)
 	if err != nil {
 		return Chosen{}, err
@@ -215,7 +234,8 @@ func Choose(in io.WriteCloser, out io.Reader, run ChooseRun, round io.Writer, no
 			}
 		case "chosen":
 			c := *s.Chosen
-			if !c.valid(run.After) || c.Messages != messages || len(seen)-messages > MaxKeywordFiles {
+			if !c.valid(run.After) || c.Messages != messages || len(seen)-messages > MaxKeywordFiles || !eachOnce(c.Apart, len(run.Earlier)) ||
+				slices.ContainsFunc(c.Apart, func(id string) bool { return !slices.Contains(run.Earlier, id) }) {
 				return Chosen{}, ErrDialog
 			}
 			return c, d.end()
@@ -239,12 +259,13 @@ type AddRun struct {
 // Added is what a run of "add" did, by the broker's own count. It holds as
 // far as the run came, with an error too.
 type Added struct {
-	Copied    int   // are in the kept list now, those of Pending included
-	Bytes     int64 // of these, as they were sent
-	Moved     int   // were here already, and moved on the old server
-	Doubtful  int   // sent again though they may have arrived: perhaps here twice
-	Same      int   // are here already under this very name: the old server has it twice
-	Missing   int   // were not in the stage: they come with the next listing
+	Copied    int      // are in the kept list now, those of Pending included
+	Bytes     int64    // of these, as they were sent
+	Moved     int      // were here already, and moved on the old server
+	Doubtful  int      // sent again though they may have arrived: perhaps here twice
+	Same      int      // are here already under this very name: the old server has it twice
+	Missing   int      // were not in the stage: they come with the next listing
+	Missed    []string // the IDs of the first of these, at most 100
 	NotCopied map[string]int
 	// Junk says that mail went, or may have gone, into the folder that
 	// trains the spam filter.
@@ -327,10 +348,10 @@ func (a *adding) step() (done bool, err error) {
 		return true, a.stopped(*s.Ended)
 	case "done":
 		e := *s.Ended
-		if e.Missing < 0 || e.Same < 0 || e.Missing > a.messages || e.Same > a.messages || e.Reason != "" || e.Detail != "" {
+		if e.Missing < 0 || e.Same < 0 || e.Missing > a.messages || e.Same > a.messages || e.Reason != "" || e.Detail != "" || !eachOnce(e.Missed, min(e.Missing, maxNoted)) {
 			return false, ErrDialog
 		}
-		a.sum.Missing, a.sum.Same = e.Missing, e.Same
+		a.sum.Missing, a.sum.Missed, a.sum.Same = e.Missing, e.Missed, e.Same
 		// Every message of the round ended somewhere. A program that lost
 		// one on its way is wrong, and is not to be believed that the
 		// round is done.

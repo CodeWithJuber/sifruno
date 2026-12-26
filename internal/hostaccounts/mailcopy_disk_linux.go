@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"golang.org/x/sys/unix"
 	"sifruno/internal/mailcopy"
@@ -60,9 +61,85 @@ type mailCopyBooks struct {
 	// KeptBytes is how much of the kept list Copy counts. What a cut left
 	// behind it is counted at the next look.
 	KeptBytes int64             `json:"kept_bytes"`
-	NotCopied []MailNotCopied   `json:"not_copied"`
+	NotCopied []mailCopyNote    `json:"not_copied"`
 	Folders   []MailFolderMoved `json:"folders"`
 	Unfetched int               `json:"unfetched"`
+	Missed    []string          `json:"missed,omitempty"` // the IDs of the first of Unfetched
+	// Source is the migration whose list NotCopied, Unfetched and Missed go by,
+	// absent in books from before there was this field.
+	Source string `json:"source,omitempty"`
+	// Earlier is what the sources before it could not deliver, while Source is a
+	// backup file that does not have it: that proves nothing about a message.
+	// Copy counts these too, in Found and in NotCopied. The list of a server
+	// says all that there is, so it leaves none.
+	Earlier mailCopyEarlier `json:"earlier,omitzero"`
+}
+
+// mailCopyNote is a message that was not copied, with mailcopy's ID for it,
+// which is absent in books from before there was this field.
+type mailCopyNote struct {
+	ID string `json:"id,omitempty"`
+	MailNotCopied
+}
+
+// mailCopyEarlier is as the fields of mailCopyBooks with these names. More is
+// how many messages were not copied and are in neither.
+type mailCopyEarlier struct {
+	NotCopied []mailCopyNote `json:"not_copied,omitempty"`
+	More      int            `json:"more,omitempty"`
+	Unfetched int            `json:"unfetched,omitempty"`
+	Missed    []string       `json:"missed,omitempty"`
+}
+
+func (e mailCopyEarlier) count() int { return len(e.NotCopied) + e.More + e.Unfetched }
+
+// before is what the sources before the one that is source could not deliver,
+// as far as the books know.
+func (b *mailCopyBooks) before(source string) mailCopyEarlier {
+	e := b.Earlier
+	if b.Source != source {
+		e.More += max(0, b.Copy.NotCopied-e.count()-len(b.NotCopied)-b.Unfetched)
+		e.Unfetched += b.Unfetched
+		e.NotCopied, e.Missed = slices.Concat(e.NotCopied, b.NotCopied), slices.Concat(e.Missed, b.Missed)
+	}
+	return e
+}
+
+// ids are those of the messages that have one, for the program to look for.
+func (e mailCopyEarlier) ids() []string {
+	ids := slices.Clone(e.Missed)
+	for _, n := range e.NotCopied {
+		if n.ID != "" {
+			ids = append(ids, n.ID)
+		}
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	return ids[:min(len(ids), mailcopy.MaxEarlier)]
+}
+
+// left is what of e a backup file does not have and is not here either: apart
+// are the IDs of that. notes are what cannot be copied of the file itself, by
+// which one without an ID is known again.
+func (e mailCopyEarlier) left(apart []string, notes []mailCopyNote) mailCopyEarlier {
+	e.NotCopied = slices.DeleteFunc(slices.Clone(e.NotCopied), func(n mailCopyNote) bool {
+		if n.ID == "" {
+			return slices.ContainsFunc(notes, n.looksLike)
+		}
+		return !slices.Contains(apart, n.ID)
+	})
+	missed := len(e.Missed)
+	e.Missed = slices.DeleteFunc(slices.Clone(e.Missed), func(id string) bool { return !slices.Contains(apart, id) })
+	e.Unfetched = max(0, e.Unfetched-missed+len(e.Missed))
+	if more := len(e.NotCopied) - maxCopyNotes; more > 0 {
+		e.NotCopied, e.More = e.NotCopied[:maxCopyNotes], e.More+more
+	}
+	e.Missed = e.Missed[:min(len(e.Missed), maxCopyNotes)]
+	return e
+}
+
+func (n mailCopyNote) looksLike(o mailCopyNote) bool {
+	return n.Folder == o.Folder && n.Bytes == o.Bytes && n.Reason == o.Reason && (n.Date == nil) == (o.Date == nil) && (n.Date == nil || n.Date.Equal(*o.Date))
 }
 
 // mailCopyIntent is mailcopy's intent, with the length the kept list had

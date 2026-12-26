@@ -80,7 +80,10 @@ type MailCopy struct {
 	Problem string `json:"problem,omitempty"` // with CopyStopped alone
 	// Found is how many messages the old server listed last, Copied how many
 	// of them are here, NotCopied how many cannot be. The rest is still to
-	// come. All are 0 until the old server's first list was read.
+	// come. All are 0 until the old server's first list was read. The list of a
+	// backup file proves nothing about a message that it lacks: one that an
+	// earlier source could not deliver stays in Found and NotCopied then, until
+	// it is here or a server is asked again.
 	Found     int `json:"found"`
 	Copied    int `json:"copied"`
 	NotCopied int `json:"not_copied"`

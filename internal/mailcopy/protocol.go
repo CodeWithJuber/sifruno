@@ -388,6 +388,9 @@ type Chosen struct {
 	Bytes    int64          `json:"bytes"`
 	Left     int            `json:"left"`
 	Next     Place          `json:"next"`
+	// Apart are those of ChooseRun.Earlier that are neither in the listing nor
+	// in the kept list. Total does not count them.
+	Apart []string `json:"apart,omitempty"`
 }
 
 func (c Chosen) valid(before Place) bool {
@@ -426,6 +429,9 @@ type start struct {
 	After     *Place  `json:"after,omitempty"`   // choose
 	Server    *Server `json:"server,omitempty"`  // add
 	Pending   *Intent `json:"pending,omitempty"` // add
+	// Earlier are the IDs of messages that another source could not deliver
+	// (choose). Chosen says which of them this listing does not have either.
+	Earlier []string `json:"earlier,omitempty"`
 }
 
 // told is every later line of the broker.
@@ -452,6 +458,8 @@ type ended struct {
 	// Missing were not in the stage, or changed while they were read: they
 	// come with the next listing.
 	Missing int `json:"missing,omitempty"`
+	// Missed are the IDs of the first of them, at most maxNoted.
+	Missed []string `json:"missed,omitempty"`
 	// Same are here already under this name: the listing has it once more, and
 	// only the bytes could say that it is no other message. They are fetched
 	// again with every listing.

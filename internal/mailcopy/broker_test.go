@@ -282,6 +282,9 @@ func TestTheBrokerRefusesAProgramThatBreaksTheDialog(t *testing.T) {
 		"words after the end":                {batch, added, done, done},
 		"done, and a message is unaccounted": {done},
 		"done with too many":                 {said{Say: "done", Ended: &ended{Missing: 3}}},
+		"more names than are missing":        {said{Say: "done", Ended: &ended{Missing: 1, Same: 1, Missed: []string{idA, idB}}}},
+		"one that is missing, twice":         {said{Say: "done", Ended: &ended{Missing: 2, Missed: []string{idA, idA}}}},
+		"a missing one that is a path":       {said{Say: "done", Ended: &ended{Missing: 2, Missed: []string{"../../etc/passwd"}}}},
 		"done with less than none":           {said{Say: "done", Ended: &ended{Missing: 3, Same: -1}}},
 		"an unknown word":                    {`{"say":"open","name":"L2V0Yy9wYXNzd2Q="}`},
 		"an unknown field":                   {`{"say":"added","path":"/etc/passwd"}`},
@@ -352,18 +355,25 @@ func TestJunkIsSaid(t *testing.T) {
 	}
 }
 
+// Two messages' IDs.
+var idA, idB = strings.Repeat("ab", 16), strings.Repeat("cd", 16)
+
 func TestChooseTakesOnlyNamesOfMessages(t *testing.T) {
 	name := func(n string) said { return said{Say: "name", Name: []byte(n)} }
 	chosen := func(c Chosen) said { return said{Say: "chosen", Chosen: &c} }
 	good := Chosen{Total: 5, Here: 1, Unfit: map[string]int{Empty: 1}, Before: 1, Messages: 1, Bytes: 10, Left: 1, Next: Place{Time: 5, Offset: 6}}
 	run := func(say ...any) (Chosen, string, error) {
 		var round bytes.Buffer
-		c, err := Choose(&sink{}, strings.NewReader(lines(t, say...)), ChooseRun{After: Place{Time: 5, Offset: 5}}, &round, (&records{t: t}).NotCopied)
+		c, err := Choose(&sink{}, strings.NewReader(lines(t, say...)), ChooseRun{After: Place{Time: 5, Offset: 5}, Earlier: []string{idA, idB}}, &round, (&records{t: t}).NotCopied)
 		return c, round.String(), err
 	}
 	c, round, err := run(name(".Work/cur/a\nb:2,S"), name(".Work/dovecot-keywords"), chosen(good))
 	if err != nil || c.Left != 1 || round != ".Work/cur/a\nb:2,S\x00.Work/dovecot-keywords\x00" {
 		t.Errorf("chosen = %+v, %q, %v", c, round, err)
+	}
+	good.Apart = []string{idB}
+	if c, _, err = run(name("cur/a"), chosen(good)); err != nil || !slices.Equal(c.Apart, good.Apart) {
+		t.Errorf("chosen = %+v, %v", c, err)
 	}
 	for _, n := range []string{"", "/etc/passwd", "../cur/a", "../../x/cur/a", "../dovecot-keywords", "cur/../a", "cur/..", "cur/", "cur/a/b", "cur", "a", "tmp/a",
 		"x/cur/a", "./cur/a", "../new/a", ".A/.B/cur/a", ".A//cur/a", "cur/a\x00b", "cur/.hidden", "cur/" + strings.Repeat("a", MaxPathBytes), "-e/cur/a", "dovecot.index"} {
@@ -382,8 +392,10 @@ func TestChooseTakesOnlyNamesOfMessages(t *testing.T) {
 		"nothing chosen, but left": {change(func(c *Chosen) {
 			c.Messages, c.Bytes, c.Left = 0, 0, 2
 		})},
-		"words after the end": {name("cur/a"), chosen(good), chosen(good)},
-		"a batch":             {batch},
+		"apart, and nobody asked": {name("cur/a"), change(func(c *Chosen) { c.Apart = []string{strings.Repeat("ef", 16)} })},
+		"apart, and there twice":  {name("cur/a"), change(func(c *Chosen) { c.Apart = []string{idA, idA} })},
+		"words after the end":     {name("cur/a"), chosen(good), chosen(good)},
+		"a batch":                 {batch},
 	} {
 		if _, _, err := run(say...); !errors.Is(err, ErrDialog) {
 			t.Errorf("%s: %v", what, err)

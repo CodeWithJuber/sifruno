@@ -335,6 +335,12 @@ func TestAStageThatIsNotWhatWasListed(t *testing.T) {
 	if a.Copied != 0 || a.Missing != 4 || a.NotCopied[Unreadable] != 4 || a.Doubtful != 0 {
 		t.Errorf("sum = %+v", a)
 	}
+	// Those that are to come with the next listing are named, for one that
+	// is of another source.
+	want := []string{item{file: "1.a"}.id(), item{file: "5.a"}.id(), item{file: "6.a"}.id(), item{file: "7.a"}.id()}
+	if slices.Sort(a.Missed); !slices.Equal(a.Missed, slices.Sorted(slices.Values(want))) {
+		t.Errorf("missed %q", a.Missed)
+	}
 	if s.count() != 0 {
 		t.Errorf("here: %q", s.all())
 	}
@@ -463,6 +469,32 @@ func TestLongNamesAreNamed(t *testing.T) {
 	c, names := b.chooseFrom([]byte(listLine('-', 1, 1, fits)+listLine('-', 1, 1, long)), Place{})
 	if c.Messages != 1 || names[0] != fits || c.Unfit[NameTooLong] != 1 || len(b.refused) != 1 {
 		t.Errorf("chosen %+v, named %+v", c, b.refused)
+	}
+}
+
+// What another source could not deliver stays so while this one does not have it
+// either. One that is listed, with whatever flags and in whatever form, is this
+// listing's to decide; one that is here has come some other way.
+func TestWhatAnotherSourceCouldNotDeliver(t *testing.T) {
+	s, o := newServer(t), newOldBox(t)
+	b := newBroker(t, s.server)
+	o.put("new/here.a", body(1))
+	b.mustCopy(o)
+	id := func(path string) string {
+		what, folder, file := parsePath(path)
+		return listing{path: path}.id(what, folder, file)
+	}
+	long := func(c string) string { return "cur/" + strings.Repeat(c, MaxPathBytes) }
+	list := listLine('-', 9, 1, "cur/fits.a:2,S") + listLine('-', MaxMessageBytes+1, 1, ".Sent/cur/large.a:2,") + listLine('-', 9, 1, "Odd/cur/odd.a") + listLine('-', 9, 1, long("n"))
+	b.earlier = []string{id("cur/here.a:2,S"), id("new/fits.a"), id(".Sent/new/large.a"), id("Odd/cur/odd.a"), id(long("n"))}
+	if c, _ := b.chooseFrom([]byte(list), Place{}); c.Total != 4 || len(c.Apart) != 0 {
+		t.Errorf("chosen %+v", c)
+	}
+	want := []string{id(".Sent/cur/here.a"), id("cur/large.a"), id("Odd2/cur/odd.a"), id(long("m"))}
+	slices.Sort(want)
+	b.earlier = append(b.earlier, want...)
+	if c, _ := b.chooseFrom([]byte(list), Place{}); c.Total != 4 || !slices.Equal(c.Apart, want) {
+		t.Errorf("chosen %+v", c)
 	}
 }
 

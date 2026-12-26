@@ -1436,3 +1436,184 @@ func TestMailFileKeepsNoHalfMessage(t *testing.T) {
 		t.Error("left behind: ", left)
 	}
 }
+
+// notCopied is what the report of the mailbox info names, and how many it does
+// not.
+func (p *copyPeer) notCopied(t *testing.T) string {
+	t.Helper()
+	r, err := p.routes().MailCopyReport(context.Background(), p.a.ID, "info")
+	if err != nil || !r.valid() {
+		t.Fatalf("%+v %v", r, err)
+	}
+	var out []string
+	for _, m := range r.NotCopied {
+		out = append(out, m.Folder+" "+m.Reason)
+	}
+	slices.Sort(out)
+	return fmt.Sprintf("%s, unfetched %d", strings.Join(out, ", "), r.Unfetched)
+}
+
+// A backup file that does not have a message proves nothing about it: what a
+// server or a newer file could not deliver stays counted and named, until it is
+// here, a file has it, or a server is asked again.
+func TestMailFileKeepsWhatAnotherSourceCouldNotDeliver(t *testing.T) {
+	p := copyFixture(t)
+	disk, _, _ := testMigrator(t)
+	p.movePeer.old.disk = disk
+	want := func(what, counts, report string) {
+		t.Helper()
+		c := p.copied(t)
+		if got := p.notCopied(t); brief(&c) != counts || got != report {
+			t.Errorf("%s: %s; %s", what, brief(&c), got)
+		}
+		// So it is said by a broker that has only the disk.
+		p.restart()
+		if again := p.now(t); brief(again) != counts || p.notCopied(t) != report {
+			t.Errorf("%s, after a restart: %s", what, brief(again))
+		}
+	}
+	large := func(name string) {
+		p.old.put(t, name, "x")
+		if err := os.Truncate(filepath.Join(p.old.dir, name), mailcopy.MaxMessageBytes+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func(names ...string) {
+		for _, name := range names {
+			if err := os.Remove(filepath.Join(p.old.dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	server := p.migration
+
+	// Over SSH first: one that is too large, one without a text, and one that
+	// the old server lists and does not hand over.
+	large("cur/1700000010.M1P1.old:2,S")
+	p.old.put(t, ".Sent/cur/1700000011.M1P1.old:2,S", "")
+	p.old.hold = "1700000002*"
+	want("the server", "done found 9 copied 6 not 3", "INBOX too_large, Sent empty, unfetched 1")
+	// An older file has the third, and has not heard of the others.
+	gone("cur/1700000010.M1P1.old:2,S", ".Sent/cur/1700000011.M1P1.old:2,S")
+	older := p.backup(t)
+	p.connectFile(t, older)
+	want("then an older file", "done found 9 copied 7 not 2", "INBOX too_large, Sent empty, unfetched 0")
+	want("the same file again", "done found 9 copied 7 not 2", "INBOX too_large, Sent empty, unfetched 0")
+
+	// A newer file has one of them in the same form, and one of its own.
+	large("new/1700000010.M1P1.old")
+	large("cur/1700000012.M1P1.old:2,S")
+	p.connectFile(t, p.backup(t))
+	want("a newer file", "done found 10 copied 7 not 3", "INBOX too_large, INBOX too_large, Sent empty, unfetched 0")
+	p.connectFile(t, older)
+	want("and the older one after it", "done found 10 copied 7 not 3", "INBOX too_large, INBOX too_large, Sent empty, unfetched 0")
+
+	// It comes from a file that has it whole.
+	gone("new/1700000010.M1P1.old", "cur/1700000012.M1P1.old:2,S")
+	p.old.put(t, ".Sent/cur/1700000011.M1P1.old:2,S", letter("eleven"))
+	p.connectFile(t, p.backup(t))
+	want("one that has it", "done found 10 copied 8 not 2", "INBOX too_large, INBOX too_large, unfetched 0")
+	p.connectFile(t, older)
+	want("which is here for the older one too", "done found 9 copied 7 not 2", "INBOX too_large, INBOX too_large, unfetched 0")
+
+	// What the server says now is all that there is.
+	p.migration, p.old.hold = server, ""
+	want("the server again", "done found 8 copied 8 not 0", ", unfetched 0")
+}
+
+// More than are named: they are not said twice of a file that has them too, and
+// not forgotten for one that has none.
+func TestMailFileKeepsHowManyWereNotCopied(t *testing.T) {
+	p := copyFixture(t)
+	disk, _, _ := testMigrator(t)
+	p.movePeer.old.disk = disk
+	older := p.backup(t)
+	for n := range 130 {
+		p.old.put(t, fmt.Sprintf("cur/17000002%03d.M1P1.old:2,S", n), "")
+	}
+	for _, one := range []struct {
+		what, want string
+		file       []byte
+	}{{"the server", "done found 137 copied 7 not 130", nil}, {"a file with the same", "done found 137 copied 7 not 130", p.backup(t)}, {"an older one", "done found 137 copied 7 not 130", older}} {
+		if one.file != nil {
+			p.connectFile(t, one.file)
+		}
+		for range 2 {
+			c := p.copied(t)
+			if r, err := p.routes().MailCopyReport(context.Background(), p.a.ID, "info"); brief(&c) != one.want || err != nil || !r.valid() || len(r.NotCopied) != maxCopyNotes {
+				t.Errorf("%s: %s, %d named, %v", one.what, brief(&c), len(r.NotCopied), err)
+			}
+		}
+	}
+}
+
+// However many sources there were, the books name no more than the report does,
+// and lose none in the count.
+func TestMailCopyEarlierIsBounded(t *testing.T) {
+	var e mailCopyEarlier
+	var apart []string
+	for source := range 3 {
+		b := mailCopyBooks{Source: "x", Earlier: e, Unfetched: 90, Copy: MailCopy{NotCopied: e.count() + 100 + 90 + 7}}
+		for n := range 100 {
+			b.NotCopied = append(b.NotCopied, mailCopyNote{ID: fmt.Sprintf("%016x%016x", source, n)})
+			b.Missed = append(b.Missed, fmt.Sprintf("%016x%016x", source+9, n))
+		}
+		b.Missed = b.Missed[:90]
+		e = b.before("y")
+		if ids := e.ids(); len(ids) > mailcopy.MaxEarlier || !slices.IsSorted(ids) {
+			t.Errorf("source %d: %d IDs", source, len(ids))
+		} else {
+			apart = ids
+		}
+		if e = e.left(apart, nil); e.count() != 197*(source+1) || len(e.NotCopied) != maxCopyNotes || len(e.Missed) > maxCopyNotes {
+			t.Errorf("source %d: %d, of which %d are named and %d known", source, e.count(), len(e.NotCopied), len(e.Missed))
+		}
+	}
+}
+
+// Books from before the messages had IDs there: they load, and what they name
+// stays until a server is asked, but is not said twice of the same message.
+func TestMailFileAfterBooksWithoutIDs(t *testing.T) {
+	p := copyFixture(t)
+	disk, _, _ := testMigrator(t)
+	p.movePeer.old.disk = disk
+	older := p.backup(t)
+	p.old.put(t, "cur/1700000010.M1P1.old:2,S", "")
+	p.old.put(t, ".Sent/cur/1700000011.M1P1.old:2,S", "")
+	p.old.hold = "1700000002*"
+	if c := p.copied(t); brief(&c) != "done found 9 copied 6 not 3" {
+		t.Fatal(brief(&c))
+	}
+	server := p.migration
+	raw, err := os.ReadFile(p.folder("copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"id":"[0-9a-f]{32}",`, `,"missed":\["[0-9a-f]{32}"\]`, `,"source":"[0-9a-f]{32}"`} {
+		if found := regexp.MustCompile(field); found.Match(raw) {
+			raw = found.ReplaceAll(raw, nil)
+		} else {
+			t.Fatalf("no %s in %s", field, raw)
+		}
+	}
+	if err := os.WriteFile(p.folder("copy"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.restart()
+	if c := p.now(t); brief(c) != "done found 9 copied 6 not 3" || p.notCopied(t) != "INBOX empty, Sent empty, unfetched 1" {
+		t.Errorf("%s; %s", brief(c), p.notCopied(t))
+	}
+	newer := p.backup(t)
+	p.connectFile(t, older)
+	if c := p.copied(t); brief(&c) != "done found 10 copied 7 not 3" || p.notCopied(t) != "INBOX empty, Sent empty, unfetched 1" {
+		t.Errorf("an older file: %s; %s", brief(&c), p.notCopied(t))
+	}
+	p.connectFile(t, newer)
+	if c := p.copied(t); brief(&c) != "done found 10 copied 7 not 3" || p.notCopied(t) != "INBOX empty, Sent empty, unfetched 1" {
+		t.Errorf("one that has them: %s; %s", brief(&c), p.notCopied(t))
+	}
+	p.migration, p.old.hold = server, ""
+	if c := p.copied(t); brief(&c) != "done found 9 copied 7 not 2" || p.notCopied(t) != "INBOX empty, Sent empty, unfetched 0" {
+		t.Errorf("the server: %s; %s", brief(&c), p.notCopied(t))
+	}
+}

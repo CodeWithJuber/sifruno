@@ -2357,6 +2357,16 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
   change only when a copy is `done`, and in the first one: a later copy over a
   connection that fails takes the sentence about mail after the backup away from
   nobody. `last_from_file` is of the copy that is on, or was the last.
+- A file that does not have a message proves nothing about it. What an earlier
+  source could not deliver therefore stays in `not_copied` and in the report, and
+  in `found`, when the next copy is from a file: until the message is here, or a
+  file has it, whose list then says what becomes of it. The books of the copy
+  keep mailcopy's ID of each message in the report for that, and of each one that
+  was `unfetched`, and the program says which of them the file lacks. Of those
+  beyond the first 100 only the number is kept. A list of a server is all that
+  there is, and replaces everything. Books from before there were IDs are read as
+  they are; a message that they name stays until a server is asked again, unless
+  the file has one that looks the same and cannot be copied either.
 - An older broker refuses what it does not know: while such a migration is open,
   every migration, and of a website whose mailboxes came from a file alone the
   mailboxes' move. End these migrations before going back to one; email itself

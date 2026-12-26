@@ -178,13 +178,24 @@ type MigrationArchiveInput struct {
 // for the site's virtual host alone, with its private key: the panel
 // fetches it only for the certificate copy (MigrateCertificate) and sends
 // it with no other request.
+//
+// Those from Mailboxes on are UAPI's of module Email, in the same form, for a
+// move of mailboxes (mailmove.go), which gets them and Site alone: list_pops_with_disk,
+// and what each part of OldForwarding is read from.
 type CPanelAnswers struct {
-	Accounts      json.RawMessage `json:"listaccts"`
+	Accounts      json.RawMessage `json:"listaccts,omitempty"`
 	Site          json.RawMessage `json:"domainuserdata,omitempty"`
 	PHP           json.RawMessage `json:"php_get_vhost_versions,omitempty"`
 	Databases     json.RawMessage `json:"list_databases,omitempty"`
 	DatabaseUsers json.RawMessage `json:"list_users,omitempty"`
 	SSL           json.RawMessage `json:"fetch_vhost_ssl_components,omitempty"`
+
+	Mailboxes       json.RawMessage `json:"list_pops_with_disk,omitempty"`
+	Forwarders      json.RawMessage `json:"list_forwarders,omitempty"`
+	DefaultAddress  json.RawMessage `json:"list_default_address,omitempty"`
+	DomainForwarder json.RawMessage `json:"list_domain_forwarders,omitempty"`
+	Autoresponders  json.RawMessage `json:"list_auto_responders,omitempty"`
+	MailingLists    json.RawMessage `json:"list_lists,omitempty"`
 }
 
 // maxCPanelRequest bounds a request that carries CPanelAnswers.

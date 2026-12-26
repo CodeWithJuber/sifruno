@@ -808,7 +808,7 @@ func (c *copying) source() error {
 	defer cancel()
 	ctx, stop := context.WithTimeout(ctx, mailMoveSourceTimeout)
 	defer stop()
-	user, home, err := c.store.oldOwner(ctx, c.migration, c.domain)
+	user, home, err := c.store.oldOwner(ctx, c.migration, c.domain, nil)
 	if errors.Is(err, cpsource.ErrNoDomain) {
 		return copyStop(CopyOldMailbox)
 	}

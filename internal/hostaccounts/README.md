@@ -2178,23 +2178,22 @@ next run of `install.sh` adds the right and keeps the key.
 
 ### Mailboxes from the old server
 
-A website that came from a cPanel server over SSH (Migration, below) can have
-its old mailboxes here with the passwords people already have
+A website that came from a cPanel server (Migration, below) can have its old mailboxes here with the passwords people already have
 (`mailmove.go`, `store_mailmove.go`), then their old mail (Old mail, below),
 and in the end the keys that this takes go (Finishing, below). The panel offers it to administrators only.
 
 | `/v1/accounts/{id}/mail-move` | Input | Answer |
 | --- | --- | --- |
 | `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends, until it is finished |
-| `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have; `forwarding`, where the mail of the domain's other addresses goes there |
-| `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
+| `POST /look` | `migration`, `expected_revision`, `cpanel` (WHM login only) | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have; `forwarding`, where the mail of the domain's other addresses goes there |
+| `POST /mailboxes` | `migration`, `expected_revision`, `cpanel` and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
 | `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, and `up_to` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
 | `POST /finish` | `expected_revision`, `names` (1 to 100) | ends the move of these mailboxes: their copy keys go; as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
 
 `/look` and `/mailboxes` need an active account whose email is on, and an open migration
-over SSH whose host key was confirmed. They run three or four fixed commands
+to a cPanel server whose host key was confirmed. They run three or four fixed commands
 on the old server and change nothing there: `whmapi1 domainuserdata` for the
 domain, which names the account that has it (the website's domain may be an
 added one there), `uapi Email list_pops_with_disk`, and as that account
@@ -2203,6 +2202,17 @@ folders that show whether the mail is kept as Maildir or mdbox. An address
 that is taken here, or that this server gives to no mailbox, is listed with
 that `status`. Each has seven minutes, two of them for the old server, and goes
 on when the caller gives up.
+
+For a migration with the old server's WHM login the broker runs none of
+cPanel's tools over SSH, only the commands on the account's files. What the
+tools would print the panel asks of WHM and sends along as `cpanel`
+(`CPanelAnswers`): `domainuserdata` and `list_pops_with_disk` for both requests,
+and for a look what the forwarders are read from (below). The same parsers read
+it, each answer up to 8 MiB as a command's output, and `domainuserdata` has to
+name the website's domain. A missing one of the first two is `whm_output`, of
+the others `unread`. Such a migration without `cpanel` is refused, and so is
+`cpanel` with any other. The two requests may be that large only while such a
+migration is open, 16 and 32 KiB otherwise.
 
 What is particular about it:
 

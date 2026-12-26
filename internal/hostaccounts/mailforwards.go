@@ -198,14 +198,14 @@ type oldForwards struct {
 // readOldForwards asks the old server, with one command for each part. A part
 // that cannot be read is unread and no error: the look at the mailboxes stands
 // without it. Once the server cannot be reached it is not asked again.
-func (s *store) readOldForwards(ctx context.Context, m migrationRecord, user, domain string) oldForwards {
+func (s *store) readOldForwards(ctx context.Context, m migrationRecord, answers *CPanelAnswers, user, domain string) oldForwards {
 	ctx, cancel := context.WithTimeout(ctx, mailForwardsTimeout)
 	defer cancel()
 	out, reached := oldForwards{unread: []string{}}, true
 	read := func(part string, command func(user, domain string) (string, error), parse func(raw []byte) error) {
 		line, err := command(user, domain)
 		if err == nil && reached {
-			raw, ok, err := s.oldMailFile(ctx, m, line)
+			raw, ok, err := s.oldForwardAnswer(ctx, m, answers, part, line)
 			if ok && parse(raw) == nil {
 				return
 			}

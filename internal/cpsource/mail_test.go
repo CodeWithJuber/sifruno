@@ -225,3 +225,24 @@ func TestMailForms(t *testing.T) {
 		t.Fatal(maildir, mdbox)
 	}
 }
+
+// An answer that the panel hands on has to be about the domain in question:
+// its virtual host has it as its name or among its aliases.
+func TestOwnerOfADomainSomebodyElseAskedFor(t *testing.T) {
+	answer := func(name, aliases string) []byte {
+		return []byte(`{"metadata":{"result":1},"data":{"userdata":{"user":"fixtureacct","homedir":"/home/fixtureacct","servername":"` + name + `","serveralias":"` + aliases + `"}}}`)
+	}
+	for _, out := range [][]byte{answer("fixture.test", "www.fixture.test"), answer("fixture.main.test", "www.fixture.main.test fixture.test www.fixture.test")} {
+		if user, home, err := ParseOwnerOf(out, "fixture.test"); err != nil || user != "fixtureacct" || home != "/home/fixtureacct" {
+			t.Error(user, home, err)
+		}
+	}
+	for name, out := range map[string][]byte{"another": answer("other.test", "www.other.test"), "one that ends like it": answer("my-fixture.test", "a.fixture.test"), "none": answer("", "")} {
+		if user, _, err := ParseOwnerOf(out, "fixture.test"); err != ErrOutput || user != "" {
+			t.Errorf("%s: %s %v", name, user, err)
+		}
+	}
+	if _, _, err := ParseOwnerOf([]byte(`{"metadata":{"result":0},"data":{}}`), "fixture.test"); err != ErrNoDomain {
+		t.Error(err)
+	}
+}

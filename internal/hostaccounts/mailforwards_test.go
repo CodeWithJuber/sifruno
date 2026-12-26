@@ -317,7 +317,7 @@ func TestOldForwardersUnread(t *testing.T) {
 			p := moveFixture(t)
 			set(p)
 			spoil(p)
-			l, err := p.routes().LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+			l, err := p.routes().LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
 			if err != nil || statusOf(l) != names || !slices.Equal(l.Forwarding.Unread, []string{part}) || (l.Forwarding.Default == nil) != (part == OldPartDefault) || (len(l.Forwarding.Forwarders) == 0) != (part == OldPartForwarders) {
 				t.Errorf("%s, %s: %+v %v", part, name, l.Forwarding, err)
 			}
@@ -391,7 +391,7 @@ func TestOldForwardersAreNotKept(t *testing.T) {
 	c := p.routes()
 	var said strings.Builder
 	look := func() {
-		l, err := c.LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+		l, err := c.LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
 		if raw, _ := json.Marshal(l); bytes.Contains(raw, []byte("s3cret")) {
 			t.Error("the answer has a command")
 		}
@@ -442,7 +442,7 @@ func TestOldForwardersAtTheirMost(t *testing.T) {
 		t.Helper()
 		p.forwards(pairs...)
 		began := time.Now()
-		l, err := p.routes().LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+		l, err := p.routes().LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
 		if took := time.Since(began); err != nil || took > time.Second {
 			t.Fatal(err, took)
 		}

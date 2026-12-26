@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 	"unicode/utf8"
+
+	"sifruno/internal/cpsource"
 )
 
 // Moving an account's mailboxes from the cPanel server its website came
@@ -41,6 +43,10 @@ const (
 	// mailMoveCheckTimeout is how long reading the record waits for the mail
 	// server's word on which of its mailboxes are there.
 	mailMoveCheckTimeout = 5 * time.Second
+	// MaxMailMoveRequest is the size of a request that brings mailboxes:
+	// maxBring of them, each with a new password of maxMailboxPassword
+	// characters that JSON writes with six (<).
+	MaxMailMoveRequest = 32 << 10
 	// maxMailMoveAnswer is the client's bound on a look: cpsource.MaxMailboxes
 	// addresses.
 	maxMailMoveAnswer = 4 << 20
@@ -170,6 +176,15 @@ var ErrMailMoveEnded = fmt.Errorf("%w: the connection to the old server has ende
 // password cannot come along, or no longer.
 var ErrMailMoveChanged = fmt.Errorf("%w: the old server's mailboxes changed since the look", ErrConflict)
 
+// ErrMailMoveNotStarted: the mail server or the broker's own state did not
+// answer before the first mailbox was made. Nothing was changed.
+var ErrMailMoveNotStarted = fmt.Errorf("%w: no mailbox was begun", ErrUnavailable)
+
+// ErrMailMoveUnsaved: this server could not write what the move keeps, most
+// often because its disk is full, while a mailbox was being made. Those before
+// it are here.
+var ErrMailMoveUnsaved = fmt.Errorf("%w: what a mailbox move keeps could not be saved", ErrUnavailable)
+
 // ErrMailMoveStopped: the mail server stopped answering while a mailbox was
 // being made. Those before it are here.
 var ErrMailMoveStopped = fmt.Errorf("%w: a mailbox was not finished", ErrUnavailable)
@@ -241,7 +256,7 @@ func (m MailMove) valid() bool {
 
 func (l MailMoveLook) valid() bool {
 	statuses := []string{OldMailboxFree, OldMailboxUnfinished, OldMailboxMoved, OldMailboxTaken, OldMailboxForwarder, OldMailboxName}
-	return validDomain(l.Domain) && l.SourceHost != "" && validUsername(l.SourceUser) && l.Mailboxes != nil && l.Others != nil &&
+	return validDomain(l.Domain) && l.SourceHost != "" && cpsource.UserPattern.MatchString(l.SourceUser) && l.Mailboxes != nil && l.Others != nil &&
 		!slices.ContainsFunc(l.Mailboxes, func(b OldMailbox) bool {
 			return b.Name == "" || len(b.Name) > 256 || !utf8.ValidString(b.Name) || !slices.Contains(statuses, b.Status) || (b.Status != OldMailboxName) != validMailboxName(b.Name) ||
 				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both"

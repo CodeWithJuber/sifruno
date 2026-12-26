@@ -70,7 +70,7 @@ func (r mailMoveRecord) valid() bool {
 		}
 		seen[e.Name] = true
 	}
-	return idPattern.MatchString(r.AccountID) && validDomain(r.Domain) && r.SourceHost != "" && validUsername(r.SourceUser) && !r.StartedAt.IsZero() && validText(r.Actor, 120)
+	return idPattern.MatchString(r.AccountID) && validDomain(r.Domain) && r.SourceHost != "" && cpsource.UserPattern.MatchString(r.SourceUser) && !r.StartedAt.IsZero() && validText(r.Actor, 120)
 }
 
 func (r mailMoveRecord) view() MailMove {
@@ -227,7 +227,7 @@ func (o oldMail) password(b cpsource.Mailbox) (cpsource.PasswordHash, bool) {
 // readOldMail reads the domain's mailboxes and password hashes on the old
 // server, and with forms how their mail is kept. The domain may be any of
 // the old account's; the account is the one that has it.
-func (s *store) readOldMail(ctx context.Context, migration, domain string, forms bool) (oldMail, error) {
+func (s *store) readOldMail(ctx context.Context, migration, domain string, forms bool) (_ oldMail, err error) {
 	m, err := s.lockedMigration(migration)
 	if errors.Is(err, ErrNotFound) {
 		return oldMail{}, ErrMailMoveEnded
@@ -239,6 +239,12 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	if m.Via != "" {
 		return oldMail{}, ErrInvalid
 	}
+	defer func() {
+		// The commands below did not end in time.
+		if err == ErrUnavailable {
+			err = &MigrationError{Step: "no_answer"}
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, mailMoveSourceTimeout)
 	defer cancel()
 	command, err := cpsource.DomainUserDataCommand(domain)
@@ -446,7 +452,13 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 // ones the administrator typed. All that can be refused is refused before
 // the first is made. When the mail server stops in the middle, those made
 // stay and the error names the one that was not finished.
-func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput, actor string) (MailMove, error) {
+func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput, actor string) (_ MailMove, err error) {
+	defer func() {
+		// What goes wrong with a mailbox names it. This came before the first.
+		if err == ErrUnavailable {
+			err = ErrMailMoveNotStarted
+		}
+	}()
 	if ctx == nil || !validMailMove(in) || !validText(actor, 120) {
 		return MailMove{}, ErrInvalid
 	}
@@ -590,9 +602,10 @@ func (s *store) bringMailbox(ctx context.Context, m mailState, move *mailMoveRec
 	e := &move.Mailboxes[i]
 	e.State, e.Password, e.Problem = MovedMaking, pick.Password, ""
 	if s.putMailMove(*move) != nil {
-		return ErrUnavailable
+		return ErrMailMoveUnsaved
 	}
 
+	var kept error
 	err = s.emailJournaled(event, func() (err error) {
 		if e.MailID == "" {
 			err = s.createMoved(work, m.domain.ID, move, e, first, size)
@@ -609,7 +622,7 @@ func (s *store) bringMailbox(ctx context.Context, m mailState, move *mailMoveRec
 		if err != nil {
 			return err
 		}
-		if s.moveFiles.SaveKey(move.AccountID, pick.Name, key) != nil {
+		if kept = s.moveFiles.SaveKey(move.AccountID, pick.Name, key); kept != nil {
 			return ErrUnavailable
 		}
 		if pick.Password == PasswordNew {
@@ -650,6 +663,9 @@ func (s *store) bringMailbox(ctx context.Context, m mailState, move *mailMoveRec
 		// The follower closes one that is still being made.
 		if s.emailWake != nil {
 			s.emailWake()
+		}
+		if kept != nil || saved != nil {
+			return ErrMailMoveUnsaved
 		}
 		return ErrMailMoveStopped
 	}

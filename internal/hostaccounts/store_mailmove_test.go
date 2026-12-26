@@ -202,6 +202,96 @@ func TestMailMoveHasATimeOfItsOwn(t *testing.T) {
 	}
 }
 
+// Each thing that can stop a move says which it was: an old server that does
+// not answer, a mail server that stopped before the first mailbox, or a disk
+// that takes no more.
+func TestMailMoveSaysWhatStoppedIt(t *testing.T) {
+	ctx := context.Background()
+	p := moveFixture(t)
+	c := p.routes()
+	bring := func(picks ...BringMailbox) error {
+		_, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks}, "test operator")
+		return err
+	}
+	p.s.migrate = &slowOld{p.old, func(time.Duration) error { return ErrUnavailable }}
+	_, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+	for _, err := range []error{err, bring(keep("info"))} {
+		if failed := (*MigrationError)(nil); !errors.As(err, &failed) || failed.Step != "no_answer" {
+			t.Error(err)
+		}
+	}
+	p.s.migrate = p.old
+	p.mail.down = true
+	if err := bring(keep("info")); err != ErrMailMoveNotStarted {
+		t.Error(err)
+	}
+	p.mail.down = false
+	if got := p.moved(t); got != "" || len(p.mail.accounts) != 0 {
+		t.Error(got)
+	}
+
+	// The keys' folder takes no second one.
+	files := p.s.moveFiles
+	p.s.moveFiles = fullDisk{files, "sales"}
+	var one *MailboxError
+	if err := bring(keep("info"), keep("sales"), keep("locked")); !errors.Is(err, ErrMailMoveChanged) || len(p.mail.accounts) != 0 {
+		t.Error(err)
+	}
+	if err := bring(keep("info"), keep("sales")); !errors.Is(err, ErrMailMoveUnsaved) || !errors.As(err, &one) || one.Name != "sales" {
+		t.Error(err)
+	}
+	if got := p.moved(t); got != "info ready old, sales needs_password old interrupted again" || p.opens("sales", oldPasswordOf("sales")) {
+		t.Error(got)
+	}
+	p.s.moveFiles = files
+	if err := bring(keep("sales")); err != nil || p.moved(t) != "info ready old, sales ready old" {
+		t.Error(err, p.moved(t))
+	}
+}
+
+// fullDisk has no room for the key of one mailbox.
+type fullDisk struct {
+	mailMoveFiles
+	name string
+}
+
+func (f fullDisk) SaveKey(accountID, name string, key copyKey) error {
+	if name == f.name {
+		return ErrUnavailable
+	}
+	return f.mailMoveFiles.SaveKey(accountID, name, key)
+}
+
+// As many mailboxes as one request may have, with the longest passwords in
+// the longest form, reach the broker.
+func TestMailMoveTakesTheLongestRequest(t *testing.T) {
+	p := moveFixture(t)
+	var picks []BringMailbox
+	for i := range maxBring {
+		picks = append(picks, BringMailbox{strings.Repeat("n", 62) + strconv.Itoa(10+i), 50 << 10, "new", strings.Repeat("<", maxMailboxPassword)})
+	}
+	if _, err := p.routes().BringMailboxes(context.Background(), p.a.ID, MailMoveInput{p.migration, p.a.Revision, picks}, strings.Repeat("<", 120)); !errors.Is(err, ErrMailMoveChanged) {
+		t.Fatal(err)
+	}
+}
+
+// An account of the old server may have a name that this one gives to none.
+func TestMailMoveFromAnAccountNamedLikeASystemUser(t *testing.T) {
+	ctx := context.Background()
+	p := moveFixture(t)
+	p.old.answers[oldOwner] = strings.ReplaceAll(p.old.answers[oldOwner], "fixtureacct", "backup")
+	for _, command := range []string{oldList, oldShadow, oldForms} {
+		p.old.answers[strings.ReplaceAll(command, "fixtureacct", "backup")] = strings.ReplaceAll(p.old.answers[command], "fixtureacct", "backup")
+	}
+	c := p.routes()
+	if l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator"); err != nil || l.SourceUser != "backup" || len(l.Mailboxes) != 5 {
+		t.Errorf("%+v %v", l, err)
+	}
+	if m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("info")}}, "test operator"); err != nil || len(m.Mailboxes) != 1 {
+		t.Errorf("%+v %v", m, err)
+	}
+}
+
 // The panel's client looks and brings, against the broker's routes.
 func TestMailMoveThroughTheRoutes(t *testing.T) {
 	ctx := context.Background()

@@ -784,6 +784,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrMailMoveEnded
 		case "mail_move_changed":
 			return mailboxError(ErrMailMoveChanged, failure.Mailbox)
+		case "mail_move_not_started":
+			return ErrMailMoveNotStarted
+		case "mail_move_unsaved":
+			return mailboxError(ErrMailMoveUnsaved, failure.Mailbox)
 		case "mail_move_stopped":
 			return mailboxError(ErrMailMoveStopped, failure.Mailbox)
 		case "email_hosted":

@@ -39,7 +39,7 @@ func (c *client) BringMailboxes(ctx context.Context, id string, in MailMoveInput
 		return MailMove{}, ErrInvalid
 	}
 	var out MailMove
-	err := c.send(ctx, c.long, "POST", "/v1/accounts/"+id+"/mail-move/mailboxes", migrationBody[MailMoveInput]{in, actor}, &out, maxResponseBytes)
+	err := c.exchange(ctx, c.long, "POST", "/v1/accounts/"+id+"/mail-move/mailboxes", migrationBody[MailMoveInput]{in, actor}, MaxMailMoveRequest, &out, maxResponseBytes)
 	return checkedMailMove(out, err)
 }
 

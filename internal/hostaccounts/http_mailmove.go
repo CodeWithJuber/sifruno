@@ -37,7 +37,7 @@ func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 		answerMigration(w, result, err)
 	case r.Method == "POST" && op == "/mailboxes":
 		var in body[MailMoveInput]
-		if decodeBody(w, r, &in, []string{"migration", "expected_revision", "mailboxes"}) != nil {
+		if decodeBodyWithin(w, r, &in, []string{"migration", "expected_revision", "mailboxes"}, MaxMailMoveRequest) != nil {
 			writeError(w, ErrInvalid)
 			return
 		}

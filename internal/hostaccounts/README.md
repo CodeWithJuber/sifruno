@@ -2244,7 +2244,10 @@ What is particular about it:
   left alone, and has to be given a password or be deleted.
 - Everything that can be refused is, before the first mailbox is made. When
   Stalwart stops in the middle, the answer is 503 `mail_move_stopped` with the
-  `mailbox`, and those before it are here.
+  `mailbox`, and those before it are here; `mail_move_unsaved` is the same with
+  this server's disk as the cause. 503 `mail_move_not_started` came before the
+  first mailbox. An old server that does not end a command in time is a
+  migration's failure, with the step `no_answer`.
 - The email journal has the ordinary rows (`mailbox_created`,
   `mailbox_password`, `mailbox_quota`), since an older broker refuses a row it
   does not know.

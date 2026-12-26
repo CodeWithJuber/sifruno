@@ -1130,6 +1130,10 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "mail_move_ended", 409
 	case errors.Is(err, ErrMailMoveChanged):
 		code, status = "mail_move_changed", 409
+	case errors.Is(err, ErrMailMoveNotStarted):
+		code, status = "mail_move_not_started", 503
+	case errors.Is(err, ErrMailMoveUnsaved):
+		code, status = "mail_move_unsaved", 503
 	case errors.Is(err, ErrMailMoveStopped):
 		code, status = "mail_move_stopped", 503
 	case errors.Is(err, ErrEmailOff):

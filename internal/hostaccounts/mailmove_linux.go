@@ -7,9 +7,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
+	"sifruno/internal/mailcopy"
 )
 
 // ---- The mailbox's own calls to Stalwart ----------------------------------
@@ -22,13 +24,12 @@ const (
 )
 
 // copyKeyPermissions is all a copy key may do, and only from this server:
-// sign in over IMAP, make folders and add messages to them, take back what
-// such a message taught the spam filter, and remove itself. It cannot read
-// or delete a message, send one, or change the mailbox.
-var copyKeyPermissions = []string{
-	"authenticate", "imapAuthenticate", "imapAppend", "imapCreate", "imapList", "imapSelect", "imapStatus", "imapSubscribe",
-	"sysAppPasswordDestroy", "sysSpamTrainingSampleQuery", "sysSpamTrainingSampleGet", "sysSpamTrainingSampleDestroy",
-}
+// what the program that adds the messages needs, and what the broker itself
+// does with the key, which is to take back what a message in Junk taught the
+// spam filter and to remove the key. It cannot open a folder, read or delete
+// a message, send one, or change the mailbox.
+var copyKeyPermissions = append(slices.Clone(mailcopy.CopyRights),
+	"sysSpamTrainingSampleQuery", "sysSpamTrainingSampleGet", "sysSpamTrainingSampleDestroy", "sysAppPasswordDestroy")
 
 // postAs sends the calls signed in as the mailbox address, not with the
 // broker's API key.

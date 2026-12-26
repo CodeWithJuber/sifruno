@@ -198,8 +198,8 @@ type Server struct {
 	Address string `json:"address"`
 	// Host is the name its certificate must have.
 	Host string `json:"host"`
-	// User is the mailbox's address, Key its copy key: an app password with
-	// the rights CopyRights and no other.
+	// User is the mailbox's address, Key its copy key: an app password that
+	// can do no more in the mailbox than CopyRights.
 	User string `json:"user"`
 	Key  string `json:"key"`
 	// Certificate is the one certificate to accept, in PEM (Certificate).
@@ -209,8 +209,8 @@ type Server struct {
 // Format keeps the key out of every way to print a Server.
 func (s Server) Format(f fmt.State, _ rune) { io.WriteString(f, "mail server "+s.Host) }
 
-// CopyRights is what the copy key may do, in Stalwart's names. It cannot
-// read or delete a message. Stalwart hangs up without a word on a command
+// CopyRights is what this program needs of the copy key, in Stalwart's names.
+// It cannot read or delete a message with them. Stalwart hangs up without a word on a command
 // whose right is missing.
 var CopyRights = []string{"authenticate", "imapAuthenticate", "imapList", "imapStatus", "imapCreate", "imapSubscribe", "imapAppend"}
 

@@ -42,7 +42,7 @@ func TestCopyKeyIsForAddingMailAlone(t *testing.T) {
 	}
 	rights := made["permissions"].(map[string]any)
 	may := rights["permissions"].(map[string]any)
-	want := []string{"authenticate", "imapAppend", "imapAuthenticate", "imapCreate", "imapList", "imapSelect", "imapStatus", "imapSubscribe",
+	want := []string{"authenticate", "imapAppend", "imapAuthenticate", "imapCreate", "imapList", "imapStatus", "imapSubscribe",
 		"sysAppPasswordDestroy", "sysSpamTrainingSampleDestroy", "sysSpamTrainingSampleGet", "sysSpamTrainingSampleQuery"}
 	if rights["@type"] != "Replace" || len(rights) != 2 || !slices.Equal(slices.Sorted(maps.Keys(may)), want) {
 		t.Fatal(rights)

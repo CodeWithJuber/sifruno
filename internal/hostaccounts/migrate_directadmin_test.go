@@ -67,7 +67,7 @@ func TestDirectAdminArchiveMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Archive == nil || m.Archive.Panel != panelDirectAdmin || m.Archive.User != "fixtureacct" || m.Archive.Domain != "fixture.test" || m.Archive.Home != "/home/fixtureacct" || !slices.Equal(m.Archive.Databases, []string{"fixtureacct_wp"}) {
+	if m.Archive == nil || m.Archive.Panel != PanelDirectAdmin || m.Archive.User != "fixtureacct" || m.Archive.Domain != "fixture.test" || m.Archive.Home != "/home/fixtureacct" || !slices.Equal(m.Archive.Databases, []string{"fixtureacct_wp"}) {
 		t.Fatalf("migration = %+v", m.Archive)
 	}
 	plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator")

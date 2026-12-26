@@ -931,7 +931,7 @@ func (s *store) planTier(ctx context.Context, m migrationRecord, home string, sr
 		plan.NotCarried = append(plan.NotCarried, serverPHPSettings(&conv, site, src.site)...)
 	} else if conv.Native {
 		why := cpanelFolderPHP
-		if m.Archive != nil && m.Archive.Panel == panelDirectAdmin {
+		if m.Archive != nil && m.Archive.Panel == PanelDirectAdmin {
 			why = directAdminFolderPHP
 		}
 		plan.NotCarried = append(plan.NotCarried, folderPHPNotes(conv.FolderLines, why)...)

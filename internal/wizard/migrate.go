@@ -570,7 +570,7 @@ var migrationCases = map[string]migrationCase{
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
 	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
-	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file cPanel's backup made for one account (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), then upload it again", detail: true},
+	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz) or a DirectAdmin user backup (user.ADMIN.NAME.tar.gz). Then upload it again", detail: true},
 	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).
 	"mail_domain": {why: "The mailboxes could not be listed.", next: "Press Disconnect, then connect to the server that has this domain. If the domain was removed there, its mailboxes are gone too.", detail: true, whole: true},
 	"mail_list":   {why: "The mailboxes could not be listed.", next: "Fix what the message names on the old server. A suspended account has to be unsuspended there first", detail: true},
@@ -669,6 +669,10 @@ func tierRefusal(plan hostaccounts.MigrationPlan) *stepError {
 		technical: technical}
 }
 
+// oldPHPPath is DirectAdmin's /usr/local/phpXY, where a job finds a PHP of
+// its own version.
+var oldPHPPath = regexp.MustCompile(`/usr/local/php[0-9]{2}/`)
+
 func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	m, mr := j.job.Migration, j.migration
 	if m.Via == hostaccounts.ViaWHM {
@@ -711,11 +715,12 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	}
 	for _, u := range plan.Users {
 		if u.Hash == "" {
-			return "", &stepError{why: u.Problem, next: "Give the database user " + u.Name + " a new password on the old server with the mysql_native_password method (cPanel's MySQL Databases page does), update the site's configuration there, then move the website again.", technical: "user " + u.Name + " has no mysql_native_password hash"}
+			return "", &stepError{why: u.Problem, next: "Give the database user " + u.Name + " a new password on the old server with the mysql_native_password method (the MySQL page of the old server's control panel does), update the site's configuration there, then move the website again.", technical: "user " + u.Name + " has no mysql_native_password hash"}
 		}
 	}
 	php, exact := cpsource.PHPVersion(plan.PHPSource)
-	if !exact {
+	// A DirectAdmin backup names no version at all, which its plan says.
+	if !exact && !(m.Via == hostaccounts.ViaArchive && plan.PHPSource == "") {
 		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(plan.PHPSource), php))
 	}
 	if failure := j.decidePHP(ctx, php); failure != nil {
@@ -734,8 +739,8 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 			j.note("A scheduled job was not copied because this server's job rules refuse it (for example a % in the command). Add it again on the website's Jobs tab.")
 			continue
 		}
-		if strings.Contains(line.Command, "/opt/cpanel/") || strings.Contains(line.Command, "/usr/local/cpanel/") || strings.Contains(line.Command, "/usr/local/bin/php") {
-			j.note("A scheduled job calls a program path from cPanel (such as /usr/local/bin/php or /opt/cpanel). It was copied as it is; change the path on the website's Jobs tab.")
+		if strings.Contains(line.Command, "/opt/cpanel/") || strings.Contains(line.Command, "/usr/local/cpanel/") || strings.Contains(line.Command, "/usr/local/bin/php") || oldPHPPath.MatchString(line.Command) {
+			j.note("A scheduled job calls a program path of the old server (such as /usr/local/bin/php, /usr/local/php82 or /opt/cpanel). It was copied as it is; change the path on the website's Jobs tab.")
 		}
 		mr.cronJobs = append(mr.cronJobs, job)
 	}

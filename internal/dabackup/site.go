@@ -127,7 +127,7 @@ func (rd *reader) domainNotes(s *sitemodel.Site) {
 	}
 	slices.Sort(others)
 	for _, d := range others {
-		s.Skip("domain", "The domain "+d+" is not set up as a website: a move brings the account's default domain, "+s.Domain+". Its files come along to domains/"+d+"; its databases come with the account's. Add it as a website of its own.", "")
+		s.Skip("domain", "The domain "+d+" is not set up as a website: a move brings the account's default domain, "+s.Domain+". Its files come along to domains/"+d+". Add it as a website of its own.", "")
 	}
 	for line := range strings.SplitSeq(string(rd.meta[s.Domain+"/subdomain.list"]), "\n") {
 		if sub := strings.TrimSpace(line); sub != "" {

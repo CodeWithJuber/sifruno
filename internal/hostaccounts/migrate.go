@@ -160,7 +160,7 @@ type MigrationArchive struct {
 	// WWW says the site answered for www.<Domain> too (userdata's
 	// serveralias, or a Sifruno site's www. alias), so the summary says so.
 	WWW bool `json:"www"`
-	// Panel is panelDirectAdmin for a DirectAdmin user backup, as its
+	// Panel is PanelDirectAdmin for a DirectAdmin user backup, as its
 	// contents say; "" for a cPanel one.
 	Panel string `json:"panel,omitempty"`
 }

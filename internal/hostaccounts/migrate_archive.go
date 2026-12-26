@@ -37,15 +37,15 @@ const (
 	maxArchiveBytes = 32 << 30
 	// archiveUploadTimeout bounds the upload and its first read.
 	archiveUploadTimeout = 2 * time.Hour
-	// panelDirectAdmin is MigrationArchive.Panel for a DirectAdmin backup.
-	panelDirectAdmin = "directadmin"
+	// PanelDirectAdmin is MigrationArchive.Panel for a DirectAdmin backup.
+	PanelDirectAdmin = "directadmin"
 )
 
 // validArchive checks what a record says a backup file holds.
 func validArchive(a *MigrationArchive) bool {
 	if a == nil || !cpsource.UserPattern.MatchString(a.User) || !cpsource.ValidDomain(a.Domain) || a.Bytes <= 0 || a.Bytes > maxArchiveBytes || a.HomeBytes < 0 ||
 		len(a.Databases) > cpsource.MaxDatabases || len(a.NotCarried) > sitemodel.MaxNotCarried || !validArchiveHome(a.Home, a.User) ||
-		(a.PHPSource != "" && !validText(a.PHPSource, 64)) || (a.Panel != "" && a.Panel != panelDirectAdmin) {
+		(a.PHPSource != "" && !validText(a.PHPSource, 64)) || (a.Panel != "" && a.Panel != PanelDirectAdmin) {
 		return false
 	}
 	for _, d := range a.Databases {
@@ -112,7 +112,7 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 	archive := &MigrationArchive{User: a.Site.Account, Domain: a.Site.Domain, Databases: []string{}, Bytes: in.Size, HomeBytes: a.HomeBytes, Home: home, NotCarried: slices.Clone(a.Site.NotCarried),
 		WWW: a.Site.WWW}
 	if a.Site.Source == sitemodel.SourceDirectAdmin {
-		archive.Panel = panelDirectAdmin
+		archive.Panel = PanelDirectAdmin
 	}
 	// The site's PHP package as userdata names it (ea-php74), for the
 	// summary; one that is not plain text is left out.

@@ -64,8 +64,17 @@ func siteSource(via string) string {
 	return sitemodel.SourceCPanel
 }
 
+// directAdminFile says the move reads a DirectAdmin backup file, as the
+// broker found it.
+func directAdminFile(m hostaccounts.Migration) bool {
+	return m.Via == hostaccounts.ViaArchive && m.Archive != nil && m.Archive.Panel == hostaccounts.PanelDirectAdmin
+}
+
 // sourceName names the old server, or the backup file, in the job's words.
 func sourceName(m hostaccounts.Migration) string {
+	if directAdminFile(m) {
+		return "a DirectAdmin backup file"
+	}
 	if m.Via == hostaccounts.ViaArchive {
 		return "a cPanel backup file"
 	}

@@ -5,14 +5,14 @@ PASS  the stand-in has its account, website, mailboxes and sshd
   info: 2000 messages; sales: 3 messages
 PASS  with 2,000 old messages for info, and 4 for sales
 PASS  the old website answers
-  (took 189 s)
+  (took 213 s)
 # The broker and the panel
 PASS  the broker runs
 PASS  the panel answers, with the mail host mail.proof.test
-  (took 7 s)
+  (took 9 s)
 ## The admin signs in
 PASS  the admin is signed in
-## mm75421.proof.test moves here from the stand-in, without its mail
+## mm85646.proof.test moves here from the stand-in, without its mail
 PASS  the website is here
 ## Its Email page
 PASS  while email is off, the page says that the old mailboxes can come
@@ -26,6 +26,10 @@ PASS  confirm fits at 1280 px
 PASS  the card lists the domain's three mailboxes
 PASS  info and sales are ticked, former is not: it needs a new password
 PASS  the second domain's mailbox and the account's own stay, and it says so
+PASS  its forwarders and its default address wait for the mailboxes they lead to
+PASS  the one that runs a program is named as that, and stays
+PASS  the page says which list the old server did not show, and where it is there
+PASS  neither the page nor the panel's answer has the program's command
 PASS  choose fits at 390 px
 PASS  choose fits at 1280 px
 PASS  with a password, former is ticked too
@@ -34,28 +38,30 @@ PASS  the card says who has which password, and that the old mail is not here
 PASS  and what comes after that
 PASS  the page's list has the three
 PASS  the page no longer says to make a mailbox next
+PASS  the forwarders can be made now, and are ticked
+PASS  with the default address ticked, its row and gone's say that this mailbox then gets what the old server refuses
 PASS  made fits at 390 px
 PASS  made fits at 1280 px
 ## Who can sign in, and where nothing may be
-PASS  a mail program signs in as info@mm75421.proof.test with the old password
+PASS  a mail program signs in as info@mm85646.proof.test with the old password
 PASS  the text of its hash is refused
 PASS  and a wrong password
-PASS  a mail program signs in as sales@mm75421.proof.test with the old password
+PASS  a mail program signs in as sales@mm85646.proof.test with the old password
 PASS  the text of its hash is refused
 PASS  and a wrong password
 PASS  the old mail is not here yet
 PASS  and is still on the old server
-PASS  former@mm75421.proof.test, suspended there, refuses its old password
+PASS  former@mm85646.proof.test, suspended there, refuses its old password
 PASS  and the text the old server keeps for it
 PASS  and the hash in that text
 PASS  it opens with the password given on the page
 PASS  info writes to sales with its old password
 PASS  and sales reads it with its own
-  the old server was asked, among 66806 lines of processes and control groups:
-    /usr/local/cpanel/bin/uapi --output=json --user=mm75421 Email list_pops_with_disk
-    /usr/sbin/runuser -u mm75421 -- /usr/bin/find /home/mm75421/mail/mm75421.proof.test -mindepth 2 -maxdepth 2 -type d '(' -name cur -o -name storage ')' -print0
-    /usr/sbin/runuser -u mm75421 -- /usr/bin/find /home/mm75421/mail/mm75421.proof.test -mindepth 2 -maxdepth 2 -type d ( -name cur -o -name storage ) -print0
-    /usr/sbin/runuser -u mm75421 -- /usr/bin/head -c 1048577 /home/mm75421/etc/mm75421.proof.test/shadow
+  the old server was asked, among 79479 lines of processes and control groups:
+    /usr/local/cpanel/bin/uapi --output=json --user=mm85646 Email list_auto_responders domain=mm85646.proof.test
+    /usr/local/cpanel/bin/uapi --output=json --user=mm85646 Email list_default_address user=mm85646 domain=mm85646.proof.test
+    /usr/local/cpanel/bin/uapi --output=json --user=mm85646 Email list_domain_forwarders domain=mm85646.proof.test
+    /usr/local/cpanel/bin/uapi --output=json --user=mm85646 Email list_forwarders domain=mm85646.proof.test
 PASS  no password and no hash was in a process's arguments or in systemd-cgls
 PASS  the search finds the hashes where they are, on the old server
 PASS  no password and no hash is in the broker's state
@@ -87,7 +93,7 @@ PASS  it can be started again
 PASS  copying fits at 390 px
 PASS  copying fits at 1280 px
 PASS  with its page closed the copy goes on to the end
-  the mail that was left took 90.4 s
+  the mail that was left took 102.2 s
 PASS  the page then says that it is done
 PASS  info: all 2000 messages are copied or counted as not copied
 PASS  info: the page says so
@@ -118,34 +124,35 @@ PASS  the old mailbox has a link to /etc/shadow, one to /etc and a pipe
   Work/2024: 200 there, 200 here
 PASS  info: each message is here once, whole, in its folder, with its flags and date
 PASS  the report names two: one over 50 MB, one that the mail server does not take
-  (took 34 s)
+  (took 35 s)
 # What came of sales, with mail in Junk, and of former, which had none
   INBOX: 1 there, 1 here and 1 from elsewhere
   Junk Mail: 3 there, 3 here
 PASS  sales: each message is here once, whole, in its folder, with its flags and date
 PASS  former: each message is here once, whole, in its folder, with its flags and date
-  (took 11 s)
+  (took 12 s)
 # Stop, while 1,500 more messages are copied
 PASS  no copy runs
+  websites on this server: 1
 1500 messages
-  {"met": true, "copied": 2197, "found": 3500, "slowest_get": 0.77, "programs": 1}
-  {"answered": 1.7, "gone": 1.8, "stopped": {"state": "stopped", "problem": "asked", "found": 3500, "copied": 2297, "not_copied": 2, "added": 299, "later": true, "up_to": "2026-12-26T09:05:57.242835429Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:08:47.041288117Z"}, "later": true}
+  {"met": true, "copied": 2197, "found": 3500, "slowest_get": 0.87, "programs": 1}
+  {"answered": 2.3, "gone": 2.4, "stopped": {"state": "stopped", "problem": "asked", "found": 3500, "copied": 2297, "not_copied": 2, "added": 299, "later": true, "up_to": "2026-12-26T11:57:36.885630464Z", "started_at": "2026-12-26T11:55:28.969019398Z", "changed_at": "2026-12-26T12:00:20.714363831Z"}, "later": true}
 PASS  it was met in the middle
 PASS  a question for the state took under a second meanwhile
 PASS  after Stop the program was gone within 10 s
 PASS  and its unit
 PASS  the copy says that it was asked to
 PASS  and nothing was added after it
-  (took 98 s)
+  (took 81 s)
 # Copying again, and the broker is killed meanwhile
-  {"met": true, "copied": 2696, "found": 3500, "slowest_get": 0.71, "programs": 1}
+  {"met": true, "copied": 2696, "found": 3500, "slowest_get": 0.78, "programs": 1}
 PASS  it was met in the middle, with its program
 PASS  the program and its unit do not outlive the broker
 PASS  the broker is back
-  {"state": "stopped", "problem": "interrupted", "found": 3500, "copied": 2696, "not_copied": 2, "added": 698, "later": true, "up_to": "2026-12-26T09:05:57.242835429Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:09:40.001037287Z"}
+  {"state": "stopped", "problem": "interrupted", "found": 3500, "copied": 2696, "not_copied": 2, "added": 698, "later": true, "up_to": "2026-12-26T11:57:36.885630464Z", "started_at": "2026-12-26T11:55:28.969019398Z", "changed_at": "2026-12-26T12:01:13.176242572Z"}
 PASS  the copy says that it was interrupted
 PASS  and its stage is empty
-  {"state": "done", "found": 3500, "copied": 3498, "not_copied": 2, "added": 1500, "later": true, "up_to": "2026-12-26T09:10:05.271779813Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:10:40.829459652Z"}
+  {"state": "done", "found": 3500, "copied": 3498, "not_copied": 2, "added": 1500, "later": true, "up_to": "2026-12-26T12:01:34.369176229Z", "started_at": "2026-12-26T11:55:28.969019398Z", "changed_at": "2026-12-26T12:02:37.270892392Z"}
 PASS  copied again it is done, but for the two
   Caf&AOk-: 299 there, 299 here
   Drafts: 100 there, 100 here
@@ -153,13 +160,13 @@ PASS  copied again it is done, but for the two
   Sent Items: 1235 there, 1235 here
   Work/2024: 200 there, 200 here
 PASS  info: each message is here once, whole, in its folder, with its flags and date
-  (took 159 s)
+  (took 188 s)
 # Who read the old mail, and who could not
 PASS  sifruno-mailcopy ran as a user of its own, in a unit of its own, with no more than it needs
-  9 runs, the last as user 62976 in sifruno-mailcopy-e8eee37369f80292.service, SELinux system_u:system_r:unconfined_service_t:s0, with files kept list round in its folder (ro,relatime)
-  its unit: DynamicUser=yes IPAddressAllow=127.0.0.1/32 IPAddressDeny=0.0.0.0/0 LimitCORE=0 MemoryMax=536870912 RestrictAddressFamilies=AF_INET RuntimeMaxUSec=21min TasksMax=32
+  9 runs, the last as user 61577 in sifruno-mailcopy-32271fb62fef6839.service, SELinux system_u:system_r:unconfined_service_t:s0, with files kept list round in its folder (ro,relatime)
+  its unit: DynamicUser=yes IPAddressAllow=127.0.0.1/32 IPAddressDeny=0.0.0.0/0 LimitCORE=0 MemoryMax=536870912 RestrictAddressFamilies=AF_INET RuntimeMaxUSec=20min TasksMax=32
   a PHP script of the website, while the program ran:
-    59 looked and saw: nothing
+    73 looked and saw: nothing
 PASS  the script ran as the website's user
 PASS  and saw neither the stage nor the unit's folder nor into the program
 PASS  on this server the unit's folder holds nothing
@@ -171,7 +178,7 @@ PASS  nor in the journal and the logs, the mail server's too
 PASS  nor in a temporary file
 PASS  nor in what the old server logged
 PASS  SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy
-  (took 13 s)
+  (took 19 s)
 ## New mail comes to the old server, and a copied message is deleted here
 # A message comes to info and one to former on the old server, and one that was copied is deleted here
 PASS  a mail program deleted one message that was copied
@@ -182,7 +189,7 @@ PASS  and is still on the old server
 PASS  the copy key of info still opens the mailbox
 PASS  the copy key of sales still opens the mailbox
 PASS  the copy key of former still opens the mailbox
-  (took 72 s)
+  (took 74 s)
 PASS  two messages are new: the copy began and ended
 PASS  two messages are new: the page says so
 PASS  two messages are new: all mail up to then is here
@@ -193,9 +200,9 @@ PASS  new-mail fits at 1280 px
 PASS  info: it is done, and says that it added 1 since a copy before, up to a time after the new mail came
 PASS  former: it is done, and says that it added 1 since a copy before, up to a time after the new mail came
 PASS  sales: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
-  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 1, "later": true, "up_to": "2026-12-26T09:13:27.258835145Z", "started_at": "2026-12-26T09:03:43.588996792Z", "changed_at": "2026-12-26T09:13:37.597088611Z"}
-  info: {"state": "done", "found": 3501, "copied": 3499, "not_copied": 2, "added": 1, "later": true, "up_to": "2026-12-26T09:13:42.067770383Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:14:05.578137291Z"}
-  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T09:14:10.905863026Z", "started_at": "2026-12-26T09:05:09.158371365Z", "changed_at": "2026-12-26T09:14:16.192190679Z"}
+  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 1, "later": true, "up_to": "2026-12-26T12:05:49.490896426Z", "started_at": "2026-12-26T11:55:01.087468133Z", "changed_at": "2026-12-26T12:06:01.354733139Z"}
+  info: {"state": "done", "found": 3501, "copied": 3499, "not_copied": 2, "added": 1, "later": true, "up_to": "2026-12-26T12:06:06.97895545Z", "started_at": "2026-12-26T11:55:28.969019398Z", "changed_at": "2026-12-26T12:06:37.907505076Z"}
+  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T12:06:45.983160705Z", "started_at": "2026-12-26T11:56:36.596509229Z", "changed_at": "2026-12-26T12:06:53.728097577Z"}
   Caf&AOk-: 299 there, 299 here
   Drafts: 100 there, 100 here
   INBOX: 1664 there, 1664 here and 2 from elsewhere
@@ -205,7 +212,7 @@ PASS  info: each message is here once, whole, in its folder, with its flags and 
   INBOX: 1 there, 1 here
 PASS  former: each message is here once, whole, in its folder, with its flags and date
 PASS  the message that was deleted here did not come back
-  (took 54 s)
+  (took 67 s)
 PASS  nothing is new: the copy began and ended
 PASS  nothing is new: the page says so
 PASS  nothing is new: all mail up to then is here
@@ -213,9 +220,9 @@ PASS  nothing is new: all mail up to then is here
 PASS  info: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
 PASS  former: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
 PASS  sales: it is done, and says that it added 0 since a copy before, up to a time after the new mail came
-  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T09:15:26.733663178Z", "started_at": "2026-12-26T09:03:43.588996792Z", "changed_at": "2026-12-26T09:15:32.115686726Z"}
-  info: {"state": "done", "found": 3501, "copied": 3499, "not_copied": 2, "added": 0, "later": true, "up_to": "2026-12-26T09:15:36.988793192Z", "started_at": "2026-12-26T09:04:09.036405264Z", "changed_at": "2026-12-26T09:15:56.582725833Z"}
-  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T09:16:01.002843742Z", "started_at": "2026-12-26T09:05:09.158371365Z", "changed_at": "2026-12-26T09:16:06.816282632Z"}
+  former: {"state": "done", "found": 1, "copied": 1, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T12:08:17.774405414Z", "started_at": "2026-12-26T11:55:01.087468133Z", "changed_at": "2026-12-26T12:08:25.326401537Z"}
+  info: {"state": "done", "found": 3501, "copied": 3499, "not_copied": 2, "added": 0, "later": true, "up_to": "2026-12-26T12:08:31.046701143Z", "started_at": "2026-12-26T11:55:28.969019398Z", "changed_at": "2026-12-26T12:08:59.827808501Z"}
+  sales: {"state": "done", "found": 4, "copied": 4, "not_copied": 0, "added": 0, "later": true, "up_to": "2026-12-26T12:09:05.567556692Z", "started_at": "2026-12-26T11:56:36.596509229Z", "changed_at": "2026-12-26T12:09:16.751146188Z"}
   Caf&AOk-: 299 there, 299 here
   Drafts: 100 there, 100 here
   INBOX: 1664 there, 1664 here and 2 from elsewhere
@@ -225,24 +232,34 @@ PASS  info: each message is here once, whole, in its folder, with its flags and 
   INBOX: 1 there, 1 here
 PASS  former: each message is here once, whole, in its folder, with its flags and date
 PASS  the message that was deleted here did not come back
-  (took 53 s)
+  (took 84 s)
 ## The domain's new mail moves here
 # The domain's zone is on this server, and its mail goes to the old one
 PASS  the broker makes the zone
 PASS  with the old server's mail server in it
 PASS  which gets the domain's mail
-  (took 6 s)
-the panel's resolver says: mm75421.proof.test MX 10 mail.mm75421.proof.test.; mail.mm75421.proof.test A 10.88.0.12
-PASS  for the panel's resolver mail.mm75421.proof.test is the domain's only mail server
+  (took 10 s)
+the panel's resolver says: mm85646.proof.test MX 10 mail.mm85646.proof.test.; mail.mm85646.proof.test A 10.88.0.19
+PASS  for the panel's resolver mail.mm85646.proof.test is the domain's only mail server
 PASS  which is the old server
 PASS  the page says that new mail arrives at the old server
 PASS  that a day before the MX record should live 5 minutes, and which button changes it
 PASS  and before that, that this server will refuse mail to addresses it does not have
+PASS  it names the old server's forwarders that are not here, the mailbox whose forwarding stops, the default address, and the list that nobody saw
 PASS  mail-elsewhere fits at 390 px
 PASS  mail-elsewhere fits at 1280 px
 PASS  Finish says that new mail still goes to the old server and stays there
+PASS  and which forwarders are not here
 PASS  and nothing is finished by looking at it
-the panel's resolver says: mm75421.proof.test MX 10 mail.proof.test.; mail.mm75421.proof.test A 10.88.0.12
+## The old server's forwarders and default address are made here
+PASS  the page says what was made
+PASS  the rows say that they are here, and there is no more to make
+PASS  each leads to where its mail came to in the end, all by way of team, and partner out of this server
+PASS  the page's own list has them too
+PASS  what is missing now is the one that runs a program, whose mail the catch-all will get, as it does what the old server refuses
+PASS  forwarders fits at 390 px
+PASS  forwarders fits at 1280 px
+the panel's resolver says: mm85646.proof.test MX 10 mail.proof.test.; mail.mm85646.proof.test A 10.88.0.19
 PASS  for the panel's resolver mail.proof.test is the domain's only mail server
 PASS  after Write these records the page says that new mail arrives here (the mail host's address comes from this proof's hosts file)
 PASS  and still that a day has to pass before the move is finished
@@ -254,6 +271,7 @@ PASS  the last copy: the page says so
 PASS  the last copy: all mail up to then is here
 ## Finish
 PASS  the dialog says before what ends
+PASS  and what became of the forwarder that is not here, and of the rest
 PASS  former: up to when its mail is here, and how much of it stays there
 PASS  info: up to when its mail is here, and how much of it stays there
 PASS  sales: up to when its mail is here, and how much of it stays there
@@ -300,7 +318,7 @@ PASS  nor in the journal and the logs, the mail server's too
 PASS  nor in a temporary file
 PASS  nor in what the old server logged
 PASS  SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy
-  (took 79 s)
+  (took 103 s)
 ## Another mailbox comes after that
 6 messages
 PASS  the old server is filled in
@@ -335,7 +353,34 @@ PASS  nor in the panel's state and log
 PASS  nor in the journal and the logs, the mail server's too
 PASS  nor in a temporary file
 PASS  nor in what the old server logged
-  (took 72 s)
+  (took 81 s)
+# Mail to the forwarders and the default address that came along
+PASS  no message has left for the second domain, which is not here
+PASS  a message from outside to team@mm85646.proof.test is taken in
+PASS  a message from outside to all@mm85646.proof.test is taken in
+PASS  a message from outside to sales@mm85646.proof.test is taken in
+PASS  a message from outside to robot@mm85646.proof.test is taken in
+PASS  a message from outside to gone@mm85646.proof.test is taken in
+PASS  a message from outside to partner@mm85646.proof.test is taken in
+PASS  a message from outside to nobody-has-this@mm85646.proof.test is taken in
+PASS  team reaches info and sales, as on the old server
+PASS  all reaches info and sales, as on the old server
+PASS  an address that does not exist reaches info, the old server's default address
+PASS  and info alone
+PASS  so does the one that ran a program there, as the page said
+PASS  and gone, which the old server refuses, as the page said
+PASS  partner passes its mail on, out of this server
+PASS  sales, a mailbox that passed its mail on there, keeps it to itself here
+  the old server's uapi was asked for: Email list_auto_responders,Email list_default_address,Email list_domain_forwarders,Email list_forwarders,Email list_lists,Email list_pops_with_disk,Mysql list_databases,Mysql list_users
+PASS  the old server's uapi was asked for lists alone, the forwarders among them
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+PASS  SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy
+  (took 51 s)
 ## Disconnected
 PASS  the copied mail stays, and copying new mail needs a connection
 PASS  disconnected fits at 390 px
@@ -356,4 +401,4 @@ PASS  nor in the journal and the logs, the mail server's too
 PASS  nor in a temporary file
 PASS  nor in what the old server logged
 PASS  no unexpected browser errors
-242 passed, 0 failed
+282 passed, 0 failed

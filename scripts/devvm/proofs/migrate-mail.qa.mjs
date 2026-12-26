@@ -1,10 +1,11 @@
 // Browser part of `proof.sh migrate-mail`: a website moves here from the
 // cPanel stand-in, and the card on its Email page makes its old mailboxes
-// here with their old passwords, copies their old mail, leads through the
-// switch of the domain's new mail and finishes, on the real panel, broker and
-// mail server in the dev VM. migrate-mail.guest.sh asks the mail server who can
-// sign in and what is there, and the panel's resolver where mail goes; what the
-// page says of the copy is checked here, against a count made on the old server.
+// here with their old passwords, copies their old mail, makes its forwarders
+// and default address here too, leads through the switch of the domain's new
+// mail and finishes, on the real panel, broker and mail server in the dev VM.
+// migrate-mail.guest.sh asks the mail server who can sign in and what is
+// there, and the panel's resolver where mail goes; what the page says of the
+// copy is checked here, against a count made on the old server.
 // It takes screenshots at 1280 and 390 px. The admin's password and
 // authenticator key and the locked mailbox's new password exist only in this
 // process; the VM reads that password from stdin.
@@ -47,6 +48,9 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 const page = await context.newPage();
 page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+// What the panel said of the old server, whole.
+const looks = [];
+page.on("response", (r) => { if (r.url().endsWith("/email/move/look") && r.ok()) void r.text().then((text) => looks.push(text), () => {}); });
 page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429)\b/.test(m.text())) errors.push(`console: ${m.text()} ${m.location().url}`); });
 const by = (id) => page.getByTestId(id);
 const words = async (id) => (await by(id).first().innerText()).replace(/\s+/g, " ").trim();
@@ -147,6 +151,13 @@ try {
   check("the card lists the domain's three mailboxes", (await by("mail-move-box").count()) === 3);
   check("info and sales are ticked, former is not: it needs a new password", await ticked("info") && await ticked("sales") && !await ticked("former") && (await row("former").innerText()).includes("Needs a new password"));
   check("the second domain's mailbox and the account's own stay, and it says so", (await words("mail-move-stays")).includes(`second-${domain}`) && (await words("mail-move-main-account")).includes("Main Account"));
+  // The old server's forwarders, and its default address ("").
+  const forwards = async () => Object.fromEntries(await by("old-forward").evaluateAll((rows) => rows.map((r) => [r.dataset.name, r.dataset.status + (r.dataset.state === "selected" ? ", ticked" : "")])));
+  const forwardsAre = async (wanted) => { const now = await forwards(); return Object.keys(now).length === Object.keys(wanted).length && Object.entries(wanted).every(([name, status]) => now[name] === status); };
+  const forward = async (name) => (await page.locator(`[data-testid="old-forward"][data-name="${name}"]`).innerText()).replace(/\s+/g, " ");
+  check("its forwarders and its default address wait for the mailboxes they lead to", await forwardsAre({ all: "needs", robot: "stays", sales: "mailbox", team: "needs", "": "needs" }) && (await forward("team")).includes(`Bring the mailboxes info@${domain} and sales@${domain} first.`), JSON.stringify(await forwards()));
+  check("the one that runs a program is named as that, and stays", (await forward("robot")).includes("a program on the old server"), await forward("robot"));
+  check("neither the page nor the panel's answer has the program's command", looks.length > 0 && !/tickets\.php|--token/.test(looks.join("\n") + await page.content()));
   await shoot("choose");
   await row("former").getByTestId("mail-move-password").click();
   await by("generate-password").click();
@@ -165,6 +176,7 @@ try {
   await by("mailbox").nth(2).waitFor({ timeout: 60_000 }).catch(() => {});
   check("the page's list has the three", (await by("mailbox").count()) === 3);
   check("the page no longer says to make a mailbox next", (await by("email-notice").count()) === 0);
+  check("the forwarders can be made now, and are ticked", await until("the forwarders' ticks", 60, () => forwardsAre({ all: "free, ticked", robot: "stays", sales: "mailbox", team: "free, ticked", "": "free, ticked" })), JSON.stringify(await forwards()));
   await shoot("made");
 
   console.log("## Who can sign in, and where nothing may be");
@@ -302,6 +314,17 @@ try {
   await by("mail-finish-dialog").getByRole("button", { name: "Not yet", exact: true }).click();
   await by("mail-finish-dialog").waitFor({ state: "detached" });
   check("and nothing is finished by looking at it", (await kept()).mailboxes.every((m) => !m.finish));
+
+  console.log("## The old server's forwarders and default address are made here");
+  await by("old-forwards-make").click();
+  await by("old-forwards-said").waitFor({ timeout: 300_000 });
+  check("the page says what was made", (await words("old-forwards-said")) === `Made 2 forwarders. Mail to addresses of ${domain} that do not exist now goes to info@${domain}.`, await words("old-forwards-said"));
+  check("the rows say that they are here, and there is no more to make", await forwardsAre({ all: "here", robot: "stays", sales: "mailbox", team: "here", "": "here" }) && !await there("old-forwards-make"), JSON.stringify(await forwards()));
+  const email = await wanted("reading the website's email", await call("GET", `/api/v1/websites/sites/${id}/email`));
+  check("each leads to the mailboxes that its mail came to in the end, all by way of team", JSON.stringify(email.forwarders.map((f) => [f.name, [...f.to].sort()]).sort()) === JSON.stringify(["all", "team"].map((name) => [name, [`info@${domain}`, `sales@${domain}`]])) && email.catch_all === `info@${domain}`, JSON.stringify([email.forwarders, email.catch_all]));
+  check("the page's own list has them too", (await by("forwarder").count()) === 2 && (await words("catch-all-now")).includes(`info@${domain}`), await words("catch-all-now"));
+  await shoot("forwarders");
+
   await by("mail-to-records").click();
   await by("open-write-dns").click();
   await by("confirm-write-dns").click();
@@ -352,6 +375,8 @@ try {
   check("and the steps are there for it", await until("the steps", 60, () => there("mail-switch")) && await step("old"));
   await shoot("another");
   guestChecks("", "another-copied", id, second);
+  // After this the mailboxes hold mail that is not from the old server.
+  guestChecks("", "forwarded", id);
 
   console.log("## Disconnected");
   await by("mail-move-disconnect").click();

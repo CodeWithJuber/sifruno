@@ -35,6 +35,9 @@
 #   migrate-mail.guest.sh another-copied ID CONNECTION
 #                                          it was brought and copied after the others were
 #                                          finished
+#   migrate-mail.guest.sh forwarded ID     mail to the forwarders and the catch-all that the
+#                                          page made after those of the old server, and what
+#                                          the old server was asked for in all this time
 #   migrate-mail.guest.sh disconnected ID  what is left of the connection ID to the old
 #                                          server once the panel has disconnected
 #   migrate-mail.guest.sh deleted ID       what is left once the website is deleted
@@ -58,7 +61,14 @@
 #            mail until new-mail puts one message in
 #   old      of a second domain of the account, which stays
 #   desk     made only when another asks for it, with six messages
-# and the account's own mailbox, which cPanel calls Main Account.
+# and the account's own mailbox, which cPanel calls Main Account. Besides them
+# it has these forwarders, in the form that forwards.go in internal/cpsource
+# assumes where cPanel's documentation says nothing:
+#   team     to info and to sales, a line for each
+#   all      to team
+#   robot    to a program, with a token in its command
+#   sales    the mailbox of that name also passes its mail on to info
+# and mail to addresses that do not exist goes to info.
 set -uo pipefail
 
 BIN=/opt/sifruno-proof
@@ -148,6 +158,21 @@ standin() {
   head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/former"
   { printf '!!'; openssl passwd -6 -stdin < "$dir/former"; } > "$dir/former.hash"
   { for name in info sales former; do printf '%s:%s:20812::::::\n' "$name" "$(cat "$dir/$name.hash")"; done; } > "$dir/shadow"
+  head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/token"
+  python3 - "$dir" "$user" "$domain" <<'PY'
+import html, json, sys, urllib.parse
+dir, user, domain = sys.argv[1:]
+rows = [("team", f"info@{domain}"), ("team", f"sales@{domain}"), ("all", f"team@{domain}"), ("sales", f"info@{domain}"),
+        ("robot", f"|/usr/bin/php -q /home/{user}/tickets.php --token {open(f'{dir}/token').read()}")]
+def answer(call, data):
+    with open(f"{dir}/{call}.json", "w") as f:
+        json.dump({"apiversion": 3, "func": call, "module": "Email", "result": {"data": data, "errors": None, "messages": None, "metadata": {"transformed": 1}, "status": 1, "warnings": None}}, f)
+answer("list_forwarders", [{f"{form}{part}": write(text) for part, text in (("dest", f"{name}@{domain}"), ("forward", to))
+                            for form, write in (("", str), ("html_", html.escape), ("uri_", urllib.parse.quote_plus))} for name, to in rows])
+answer("list_default_address", [{"domain": domain, "defaultaddress": f"info@{domain}"}])
+for call in ("list_domain_forwarders", "list_auto_responders", "list_lists"):
+    answer(call, [])
+PY
   printf '%s %s\n' "$user" "$domain" > "$dir/accounts"
   cat > "$dir/pops.json" <<JSON
 {"apiversion":3,"func":"list_pops_with_disk","module":"Email","result":{"data":[
@@ -179,11 +204,19 @@ STUB
   cat > "$dir/uapi" <<'STUB'
 #!/bin/bash
 # STAND-IN for cPanel's uapi in the mailbox proof: not cPanel. It prints
-# the JSON shapes cPanel's public API documentation gives: no database, and
-# the mailboxes in /etc/standin/pops.json.
+# the JSON shapes cPanel's public API documentation gives: no database, the
+# mailboxes in /etc/standin/pops.json, and the forwarders and the default
+# address of the account's domain. It notes what it was asked for.
+read -r u d < /etc/standin/accounts
+echo "$2 ${*:3}" >> /var/log/uapi-proof.log
 case "$3 $4" in
 "Mysql list_databases" | "Mysql list_users") printf '{"apiversion":3,"func":"%s","module":"Mysql","result":{"data":[],"errors":null,"messages":null,"metadata":{"transformed":1},"status":1,"warnings":null}}\n' "$4" ;;
 "Email list_pops_with_disk") cat /etc/standin/pops.json ;;
+"Email list_forwarders" | "Email list_default_address" | "Email list_domain_forwarders" | "Email list_auto_responders" | "Email list_lists")
+  needs="domain=$d"
+  [ "$4" != list_default_address ] || needs="user=$u $needs"
+  [ "${*:5}" = "$needs" ] || { echo "stand-in uapi: $4 was not asked for this domain" >&2; exit 1; }
+  cat "/etc/standin/$4.json" ;;
 *) echo "stand-in uapi: $3 $4 is not part of the proof" >&2; exit 1 ;;
 esac
 STUB
@@ -594,6 +627,30 @@ keep_key() {
   python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["secret"])' "$STATE/mailmove/$1/$2/key" > "$WORK/key-$2"
   { cat "$WORK/key-$2"; echo; } >> "$WORK/keys"
 }
+# got BOX SUBJECT [SECONDS]: prints yes once such a message is among the
+# newest of the mailbox, in its inbox or in Junk, and no when it is not there
+# after that time.
+# shellcheck disable=SC2329 # called by the parts below
+got() {
+  imap_as "$1@$(kept domain)" "$(password_of "$1")" "$2" "${3:-60}" <<'PY'
+import time
+until = time.monotonic() + float(sys.argv[5])
+def here():
+    for folder in ("INBOX", "Junk Mail"):
+        ok, count = box.select(f'"{folder}"', readonly=True)
+        if ok == "OK" and int(count[0]) > 0:
+            newest = box.fetch(f"{max(1, int(count[0]) - 19)}:{int(count[0])}", "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])")[1]
+            if any(isinstance(part, tuple) and part[1].decode().split() == ["Subject:", *sys.argv[4].split()] for part in newest):
+                return True
+    return False
+found = here()
+while not found and time.monotonic() < until:
+    time.sleep(2)
+    found = here()
+print("yes" if found else "no")
+box.logout()
+PY
+}
 # cut_loose CONNECTION: the way to the old server is gone, on both ends.
 cut_loose() {
   check "the old server's root has none of Sifruno's keys" in_ctr "test \"\$(grep -c sifruno-migration /root/.ssh/authorized_keys)\" = 0"
@@ -700,6 +757,8 @@ case "${1:-}" in
     # is a common word, which other files may hold.
     cat "$WORK/old/info.hash" "$WORK/old/sales.hash" "$WORK/old/info" > "$WORK/secrets"
     { echo; tr -d '!' < "$WORK/old/former.hash"; } >> "$WORK/secrets"
+    # And the token in the command of the forwarder to a program.
+    { cat "$WORK/old/token"; echo; } >> "$WORK/secrets"
     : > "$WORK/deleted"
 
     podman rm -f "$CTR" >/dev/null 2>&1
@@ -710,7 +769,7 @@ case "${1:-}" in
     tar -C /etc/pki/ca-trust/source/anchors --exclude 'sifruno-proof-*' -cf - . |
       podman exec -i "$CTR" tar -xf - -C /etc/pki/ca-trust/source/anchors && in_ctr "update-ca-trust extract"
     in_ctr "dnf -y -q install openssh-server rsync httpd cronie procps-ng findutils python3 >/dev/null 2>&1; install -d -m 0755 /etc/standin"
-    for file in accounts pops.json shadow whmapi1 uapi setup.sh; do podman cp "$WORK/old/$file" "$CTR:/etc/standin/$file"; done
+    for file in accounts pops.json list_{forwarders,default_address,domain_forwarders,auto_responders,lists}.json shadow whmapi1 uapi setup.sh; do podman cp "$WORK/old/$file" "$CTR:/etc/standin/$file"; done
     check "the stand-in has its account, website, mailboxes and sshd" in_ctr "bash /etc/standin/setup.sh"
     echo "  info: $(old_mail info first); sales: $(old_mail sales first)"
     have="$(in_ctr "cd /home/$(kept user)/mail/$(kept domain) && for box in info sales; do find \$box -type f \\( -path '*/cur/*' -o -path '*/new/*' \\) | wc -l; done" | paste -sd ' ')"
@@ -1005,6 +1064,26 @@ PY
     nowhere
     step
     ;;
+  forwarded)
+    domain="$(kept domain)"
+    step "Mail to the forwarders and the default address that came along"
+    for name in team all sales robot nobody-has-this; do
+      check "a message from outside to $name@$domain is taken in" client deliver someone@outside.example.org "$name@$domain" --subject "proof for $name"
+    done
+    for name in team all; do
+      check "$name reaches info and sales, as on the old server" test "$(got info "proof for $name") $(got sales "proof for $name")" = "yes yes"
+    done
+    check "an address that does not exist reaches info, the old server's default address" test "$(got info "proof for nobody-has-this")" = yes
+    check "and info alone" test "$(got sales "proof for nobody-has-this" 5)" = no
+    check "so does the one that ran a program there, as the page said" test "$(got info "proof for robot")" = yes
+    check "sales, a mailbox that passed its mail on there, keeps it to itself here" test "$(got sales "proof for sales") $(got info "proof for sales" 5)" = "yes no"
+    asked="$(in_ctr "cut -d ' ' -f 2,3 /var/log/uapi-proof.log" | sort -u | paste -sd , -)"
+    echo "  the old server's uapi was asked for: $asked"
+    check "the old server's uapi was asked for lists alone, the forwarders among them" bash -c "[[ ',$asked,' == *',Email list_forwarders,'* ]] && test \"\$(tr , '\n' <<<'$asked' | grep -cv ' list_')\" = 0"
+    nowhere
+    no_denials
+    step
+    ;;
   disconnected)
     domain="$(kept domain)"
     cut_loose "$2"
@@ -1026,7 +1105,7 @@ PY
     rm -rf -- "$WORK"
     ;;
   *)
-    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | disconnected ID | deleted ID | finish" >&2
+    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | forwarded ID | disconnected ID | deleted ID | finish" >&2
     exit 2
     ;;
 esac

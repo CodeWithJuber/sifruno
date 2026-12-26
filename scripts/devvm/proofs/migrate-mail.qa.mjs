@@ -9,15 +9,19 @@
 // It takes screenshots at 1280 and 390 px. The admin's password and
 // authenticator key and the locked mailbox's new password exist only in this
 // process; the VM reads that password from stdin.
-//   node migrate-mail.qa.mjs <origin> <key-file> <out-dir> <guest-command> [chrome]
+//   node migrate-mail.qa.mjs <origin> <key-file> <out-dir> <guest-command> [chrome] [whm]
 // guest-command runs migrate-mail.guest.sh in the VM with the words after it.
+// With whm the website and its mailboxes come with the WHM login instead of
+// root SSH, and the run is shorter: the panel is started again while the mail
+// is copied and before Finish, and goes on without the login, which it had in
+// memory only. The stand-in's token exists here and on the stand-in.
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [origin, keyFile, outDir, guestCommand, chrome] = process.argv.slice(2);
+const [origin, keyFile, outDir, guestCommand, chrome, mode] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const adminPassword = `qa admin ${randomBytes(12).toString("hex")}`;
 const checks = [], errors = [];
@@ -87,9 +91,32 @@ async function shoot(name) {
     await sleep(600);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(`${name} fits at ${width} px`, wide <= 1, `${wide} px too wide`);
-    await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("mailbox-password"), by("password-value")] });
+    await page.screenshot({ path: join(outDir, `${width}-${name}.png`), fullPage: true, mask: [by("mailbox-password"), by("password-value"), by("move-whm-secret")] });
   }
 }
+
+// zoned: this server has the domain's zone too.
+const tidyUp = async (id, domain, zoned) => {
+  console.log("## Tidy up");
+  const revision = async () => (await call("GET", `/api/v1/websites/sites/${id}`)).json.revision;
+  const off = await call("POST", `/api/v1/websites/sites/${id}/email/disable`, { expected_revision: await revision(), domain });
+  check("email is turned off", off.status === 200, `HTTP ${off.status} ${off.text.slice(0, 200)}`);
+  if (zoned) {
+    const zone = (await call("GET", `/api/v1/websites/sites/${id}/dns`)).json;
+    const unhosted = await call("POST", `/api/v1/websites/sites/${id}/dns/disable`, { expected_revision: await revision(), expected_serial: zone.serial });
+    check("its DNS zone is no longer hosted here", unhosted.status === 200, `HTTP ${unhosted.status} ${unhosted.text.slice(0, 200)}`);
+  }
+  const removed = await call("POST", `/api/v1/websites/sites/${id}/delete`, { expected_revision: await revision(), confirm_domain: domain });
+  check("the website is deleted", removed.status < 300, `HTTP ${removed.status} ${removed.text.slice(0, 200)}`);
+  guestChecks("", "deleted", id);
+  check("no unexpected browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+};
+const leave = async () => {
+  await browser.close();
+  const failed = checks.filter((ok) => !ok).length;
+  console.log(`${checks.length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+};
 
 try {
   console.log("## The admin signs in");
@@ -112,8 +139,11 @@ try {
   const [user, domain, address, fingerprint] = ["user", "domain", "address", "fingerprint"].map((name) => guest("", "fact", name));
   console.log(`## ${domain} moves here from the stand-in, without its mail`);
   const sources = "/api/v1/websites/migrations/sources";
-  const { source } = await wanted("connecting for the move", await call("POST", sources, { host: address, port: 22 }));
-  guest(source.install_command, "old-root");
+  const whm = mode === "whm" ? { token: guest("", "fact", "token"), certificate: guest("", "fact", "certificate") } : undefined;
+  const { source } = await wanted("connecting for the move", whm
+    ? await call("POST", "/api/v1/websites/migrations/whm", { address: `https://${address}:2087`, token: whm.token, tls_fingerprint: whm.certificate })
+    : await call("POST", sources, { host: address, port: 22 }));
+  if (!whm) guest(source.install_command, "old-root");
   await wanted("confirming the old server's key", await call("POST", `${sources}/${source.id}/host-key`, { fingerprint }));
   const { job } = await wanted("starting the move", await call("POST", "/api/v1/websites/migrations", { source: source.id, username: user }), 202);
   let moved;
@@ -131,8 +161,26 @@ try {
   check("the card says that the old mail comes after the mailboxes", (await words("mail-move-lead")).includes("Their old mail can be copied after that"), await words("mail-move-lead"));
   await shoot("start");
   // Connects to the old server on the card, and says which connection it is.
+  const atStage = (stage) => page.locator(`[data-testid="mail-move"][data-stage="${stage}"]`).waitFor({ timeout: 300_000 });
   const connect = async (name) => {
-    await by("mail-move-open").click();
+    if (!whm || await there("mail-move-open")) await by("mail-move-open").click();
+    if (whm) {
+      check("the old server's WHM is filled in, and no token", (await by("move-whm-address").inputValue()) === `${address}:2087` && (await by("move-whm-secret").inputValue()) === "", await by("move-whm-address").inputValue());
+      await by("move-whm-secret").fill(whm.token);
+      await by("move-whm-connect").click();
+      await by("move-certificate").waitFor();
+      check("before the login is sent the page shows the certificate of the old server's WHM", (await words("move-certificate-fingerprint")) === whm.certificate, await words("move-certificate"));
+      await shoot(`${name}-certificate`);
+      await by("move-certificate-trust").click();
+      await by("move-fp").waitFor();
+      check("the SSH key it shows is the old server's, and there is no line to run", (await words("move-fp")) === fingerprint && (await page.locator("#move-install").count()) === 0, await words("mail-move"));
+      check("the login is not on the page any more", !(await page.content()).includes(whm.token) && !(await page.locator("input").evaluateAll((all) => all.map((one) => one.value))).includes(whm.token));
+      await shoot(name);
+      await by("move-confirm-fp").click();
+      await atStage("choose");
+      return new URL(page.url()).searchParams.get("source");
+    }
+    await by("move-use-ssh").click();
     check("the old server is filled in", (await by("move-host").inputValue()) === address, await by("move-host").inputValue());
     await by("move-connect").click();
     await by("move-fp-ssh-ed25519").waitFor();
@@ -185,6 +233,7 @@ try {
   guestChecks(given, "mail", id);
   const answers = (await Promise.all([`/email/move`, `/email`, ``].map((path) => call("GET", `/api/v1/websites/sites/${id}${path}`)))).map((a) => a.text).join("\n") + (await call("GET", "/api/v1/activity")).text;
   check("no answer of the panel holds a hash or the new password", !/\$(1|5|6|2[aby])\$/.test(answers) && !answers.includes(given));
+  if (whm) check("nor the WHM login", !answers.includes(whm.token) && !looks.join("\n").includes(whm.token));
   check("Activity names the look and the mailboxes made", answers.includes("look-website-email-move") && answers.includes("bring-website-mailboxes"));
 
   console.log("## Their old mail is copied");
@@ -205,6 +254,81 @@ try {
   const counts = async () => JSON.stringify((await kept()).mailboxes.map(({ name, copy }) => [name, copy?.found, copy?.copied, copy?.not_copied, copy?.doubled ?? 0]));
   check("nothing is copied before someone asks", (await copyRows()).every((text) => text.includes("Not copied yet.")), (await copyRows()).join(" | "));
   check("the page says before the copy what becomes of mail in Trash and Junk", (await words("mail-copy-trash")).includes("deletes mail that has been in those two folders for 30 days"));
+  // Copies what is new and waits for what the page then says of it.
+  const copyNew = async (what, says) => {
+    const began = Date.now();
+    // It may be over in a moment, so the server's answer says that it began.
+    const [begun] = await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/email/move/copy"), { timeout: 200_000 }), by("mail-copy-new").click()]);
+    check(`${what}: the copy began and ended`, begun.status() === 200 && await until("the copy of new mail", 600, async () => (await kept()).copy === undefined), `HTTP ${begun.status()}`);
+    check(`${what}: the page says so`, await until("what the page says of it", 60, async () => !await there("mail-copy-stop") && await there("mail-came") && says.test(await words("mail-came"))), await words("mail-switch"));
+    // The time is this server's, so a clock that is a little off is no fault.
+    check(`${what}: all mail up to then is here`, (await kept()).mailboxes.every((m) => m.finish || Date.parse(m.copy?.up_to) >= began - 60_000), JSON.stringify((await kept()).mailboxes));
+  };
+  const nothing = /^Nothing new on the old server \(looked at .*\)\.$/;
+  // What the panel and the page say of each mailbox once the copy is at its end.
+  const allCopied = async () => {
+    const done = (await kept()).mailboxes, rows = await copyRows();
+    for (const [i, name] of names.entries()) {
+      const { all, large: tooLarge } = old[name], copy = done.find((m) => m.name === name)?.copy;
+      check(`${name}: all ${all} messages are copied or counted as not copied`, copy?.state === "done" && copy.found === all && copy.copied + copy.not_copied === all && copy.not_copied >= tooLarge, JSON.stringify(copy));
+      const said = all === 0 ? "The old server had no mail of it." : all === 1 && copy?.copied === 1 ? "Its one message was copied" : copy?.not_copied ? `${copy.not_copied} message${copy.not_copied === 1 ? "" : "s"} could not be copied` : `All ${all.toLocaleString("en-US")} messages were copied`;
+      check(`${name}: the page says so`, rows[i].includes(said), rows[i]);
+    }
+    return done;
+  };
+
+  if (whm) {
+    // The panel is started again, and its page opened after that: the login
+    // was in the panel's memory only.
+    const restart = async (what) => {
+      const at = page.url();
+      await page.goto("about:blank");
+      guestChecks("", "restart");
+      await page.goto(at);
+      await atStage("sign_in");
+      const says = await words("mail-move-problem");
+      check(`${what}: the page says that the panel has no WHM login any more, and asks for it`, says.includes("This panel no longer has the WHM login for the old server") && says.includes("Sign in to WHM again") && await there("move-whm-secret"), says);
+    };
+    await by("mail-copy-start").click();
+    await by("mail-copy-stop").waitFor({ timeout: 180_000 });
+    await restart("while the mail is copied");
+    check("the copy goes on after that", (await kept()).copy !== undefined && await there("mail-copy-stop"), JSON.stringify(await kept()));
+    await shoot("signed-out");
+    check("to its end", await until("the copy", 900, async () => (await kept()).copy === undefined));
+    check("which the page says", await until("the finished state", 60, () => there("mail-copy-finished")), (await copyRows()).join(" | "));
+    await allCopied();
+    guestChecks("", "copied", id, connection);
+
+    console.log("## New mail comes to the old server, and the panel still has no login");
+    guestChecks("", "new-mail", id);
+    await page.reload();
+    await by("mail-copy-new").waitFor();
+    await atStage("sign_in");
+    await copyNew("two messages are new", /^The last copy brought 2 new messages \(looked at .*\)\.$/);
+    guestChecks("", "brought", id, "1");
+    await shoot("new-mail");
+
+    console.log("## Signing in to WHM again");
+    const second = await connect("sign-in-again");
+    check("the card looks at the old server again, over a connection of its own", second !== connection && looks.length > 1);
+    check("the connection before it is closed", await until("the earlier connection to close", 120, async () => (await call("GET", `${sources}/${connection}`)).status === 404));
+    guestChecks("", "replaced", connection, second);
+
+    console.log("## Finish, without the login");
+    await restart("before Finish");
+    await by("mail-finish").click();
+    await by("mail-finish-arrival").waitFor({ timeout: 90_000 });
+    check("closing the connection is offered, and ticked", (await by("mail-finish-disconnect").getAttribute("aria-checked")) === "true");
+    await shoot("finish");
+    await by("mail-finish-dialog-confirm").click();
+    check("the move is finished", await until("the end of the move", 540, () => there("mail-copy-ended")) && (await kept()).mailboxes.every((m) => m.finish === "done"), await words("mail-move"));
+    check("the page says that the keys are gone, the old server's too", await until("the connection to close", 120, async () => /is finished\. .* are gone\. .*Disconnected\. The old server no longer accepts Sifruno's key/.test(await words("mail-move-notice"))), await words("mail-move").catch(() => ""));
+    await shoot("finished");
+    guestChecks("", "finished", id, second);
+    guestChecks("", "asked");
+    await tidyUp(id, domain, false);
+    await leave();
+  }
 
   await by("mail-copy-start").click();
   // At once, before all is here.
@@ -228,13 +352,7 @@ try {
   await page.goto(emailPage);
   await by("mail-copy").waitFor();
   check("the page then says that it is done", await until("the finished state", 60, () => there("mail-copy-finished")), (await copyRows()).join(" | "));
-  const done = (await kept()).mailboxes, rows = await copyRows();
-  for (const [i, name] of names.entries()) {
-    const { all, large: tooLarge } = old[name], copy = done.find((m) => m.name === name)?.copy;
-    check(`${name}: all ${all} messages are copied or counted as not copied`, copy?.state === "done" && copy.found === all && copy.copied + copy.not_copied === all && copy.not_copied >= tooLarge, JSON.stringify(copy));
-    const said = all === 0 ? "The old server had no mail of it." : all === 1 && copy?.copied === 1 ? "Its one message was copied" : copy?.not_copied ? `${copy.not_copied} message${copy.not_copied === 1 ? "" : "s"} could not be copied` : `All ${all.toLocaleString("en-US")} messages were copied`;
-    check(`${name}: the page says so`, rows[i].includes(said), rows[i]);
-  }
+  const done = await allCopied();
   check("it says once more what becomes of mail in Trash and Junk", (await words("mail-copy-trash")).includes("30 days"));
   // The steps that move the domain's new mail.
   const step = async (name) => (await by(`mail-step-${name}`).getAttribute("data-done")) === "true";
@@ -253,17 +371,6 @@ try {
     await page.getByRole("button", { name: "Close", exact: true }).click();
   }
   const before = await counts();
-  // Copies what is new and waits for what the page then says of it.
-  const copyNew = async (what, says) => {
-    const began = Date.now();
-    // It may be over in a moment, so the server's answer says that it began.
-    const [begun] = await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/email/move/copy"), { timeout: 200_000 }), by("mail-copy-new").click()]);
-    check(`${what}: the copy began and ended`, begun.status() === 200 && await until("the copy of new mail", 600, async () => (await kept()).copy === undefined), `HTTP ${begun.status()}`);
-    check(`${what}: the page says so`, await until("what the page says of it", 60, async () => !await there("mail-copy-stop") && await there("mail-came") && says.test(await words("mail-came"))), await words("mail-switch"));
-    // The time is this server's, so a clock that is a little off is no fault.
-    check(`${what}: all mail up to then is here`, (await kept()).mailboxes.every((m) => m.finish || Date.parse(m.copy?.up_to) >= began - 60_000), JSON.stringify((await kept()).mailboxes));
-  };
-  const nothing = /^Nothing new on the old server \(looked at .*\)\.$/;
   await copyNew("copied again", nothing);
   check("which adds nothing that is here", (await counts()) === before, `${before} and then ${await counts()}`);
   const activity = (await call("GET", "/api/v1/activity")).text;
@@ -398,23 +505,9 @@ try {
   await shoot("disconnected");
   guestChecks("", "disconnected", second);
 
-  console.log("## Tidy up");
-  const revision = async () => (await call("GET", `/api/v1/websites/sites/${id}`)).json.revision;
-  const off = await call("POST", `/api/v1/websites/sites/${id}/email/disable`, { expected_revision: await revision(), domain });
-  check("email is turned off", off.status === 200, `HTTP ${off.status} ${off.text.slice(0, 200)}`);
-  const zone = (await call("GET", `/api/v1/websites/sites/${id}/dns`)).json;
-  const unhosted = await call("POST", `/api/v1/websites/sites/${id}/dns/disable`, { expected_revision: await revision(), expected_serial: zone.serial });
-  check("its DNS zone is no longer hosted here", unhosted.status === 200, `HTTP ${unhosted.status} ${unhosted.text.slice(0, 200)}`);
-  const removed = await call("POST", `/api/v1/websites/sites/${id}/delete`, { expected_revision: await revision(), confirm_domain: domain });
-  check("the website is deleted", removed.status < 300, `HTTP ${removed.status} ${removed.text.slice(0, 200)}`);
-  guestChecks("", "deleted", id);
-  check("no unexpected browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await tidyUp(id, domain, true);
 } catch (error) {
-  await page.screenshot({ path: join(outDir, "stopped-here.png"), fullPage: true, mask: [by("setup-secret"), by("mailbox-password"), by("password-value")] }).catch(() => {});
+  await page.screenshot({ path: join(outDir, "stopped-here.png"), fullPage: true, mask: [by("setup-secret"), by("mailbox-password"), by("password-value"), by("move-whm-secret")] }).catch(() => {});
   check("the browser run finished", false, error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error));
-} finally {
-  await browser.close();
 }
-const failed = checks.filter((ok) => !ok).length;
-console.log(`${checks.length - failed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+await leave();

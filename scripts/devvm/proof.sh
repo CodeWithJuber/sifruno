@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -75,8 +75,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 the old server to this one, and Finish removes the keys and
                 leaves the mail. Another mailbox comes after that; Disconnect
                 removes the key from the old server; and deleting the website
-                removes what was kept. Needs Node and Playwright's Chromium
-                (or SIFRUNO_PROOF_CHROME).
+                removes what was kept. With whm, a shorter run with the WHM
+                login instead: the stand-in's cPanel tools refuse over SSH, a
+                WHM API stub answers on port 2087, the page asks about its
+                certificate, and the mailboxes come and their mail is copied.
+                The panel is started again meanwhile, so that it has no login
+                any more: the copy, Copy new mail and Finish go on without
+                it, and the page asks to sign in to WHM again for a look.
+                Needs Node and Playwright's Chromium (or
+                SIFRUNO_PROOF_CHROME).
   broker-web    The broker's web operation: OpenLiteSpeed may read the home,
                 a quota is set, the vhost is rendered, tested and reloaded,
                 a rejected config changes nothing, a symlinked public_html is
@@ -716,6 +723,8 @@ case "${1:-}" in
     exit "$status"
     ;;
   migrate-mail)
+    mode="${2:-}"
+    case "$mode" in ''|whm) ;; *) usage >&2; exit 2 ;; esac
     stage="$(mktemp -d)"
     tunnel=""
     trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/migrate-mail.guest.sh finish" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
@@ -739,7 +748,9 @@ case "${1:-}" in
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done
     "$HERE/vm.sh" put "$HERE/proofs/migrate-mail.guest.sh" /opt/sifruno-proof/migrate-mail.guest.sh
-    "$HERE/vm.sh" put "$HERE/proofs/email.client.py" /opt/sifruno-proof/email.client.py
+    for file in email.client.py whm-standin.py; do
+      "$HERE/vm.sh" put "$HERE/proofs/$file" "/opt/sifruno-proof/$file"
+    done
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/migrate-mail.guest.sh; restorecon -R /opt/sifruno-proof'
     # The words the browser script gives become one quoted command in the VM.
     cat > "$stage/guest" <<GUEST
@@ -748,13 +759,13 @@ exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/migrate-mail.guest.sh\$(printf ' %q' 
 GUEST
     chmod 0755 "$stage/guest"
     mkdir -p "$OUT"
-    run="$OUT/migrate-mail-$stamp"
+    run="$OUT/migrate-mail-${mode:+$mode-}$stamp"
     "$HERE/vm.sh" forward "$port" &
     tunnel=$!
     {
-      if "$HERE/vm.sh" ssh "/opt/sifruno-proof/migrate-mail.guest.sh start $guest $port"; then
+      if "$HERE/vm.sh" ssh "/opt/sifruno-proof/migrate-mail.guest.sh start $guest $port $mode"; then
         for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
-        (cd "$REPO" && node scripts/devvm/proofs/migrate-mail.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+        (cd "$REPO" && node scripts/devvm/proofs/migrate-mail.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}" "$mode") || touch "$stage/failed"
       else
         touch "$stage/failed"
       fi

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Runs inside the dev VM as root (proof.sh migrate-mail copies it in).
-#   migrate-mail.guest.sh start DIR PORT   start the broker, the panel and the stand-in
-#   migrate-mail.guest.sh fact NAME        user, domain, address or fingerprint of the stand-in
+#   migrate-mail.guest.sh start DIR PORT [whm]
+#                                          start the broker, the panel and the stand-in, with
+#                                          whm its WHM API too (whm-standin.py): whmapi1 and
+#                                          uapi there then refuse to run over SSH
+#   migrate-mail.guest.sh fact NAME        user, domain, address or fingerprint of the
+#                                          stand-in, or its WHM's certificate or token
 #   migrate-mail.guest.sh old-root         run the line on stdin as root on the stand-in
 #   migrate-mail.guest.sh mail ID          the mailboxes brought for the website ID: who can
 #                                          sign in and who cannot, and where no password or
@@ -41,6 +45,11 @@
 #   migrate-mail.guest.sh disconnected ID  what is left of the connection ID to the old
 #                                          server once the panel has disconnected
 #   migrate-mail.guest.sh deleted ID       what is left once the website is deleted
+#   migrate-mail.guest.sh restart          ends the panel and starts it again
+#   migrate-mail.guest.sh replaced OLD NEW
+#                                          the connection NEW took the place of OLD
+#   migrate-mail.guest.sh asked            what the old server's WHM was asked for, and that
+#                                          none of cPanel's tools was run over SSH
 #   migrate-mail.guest.sh finish           stop all of it and remove the stand-in
 #
 # THE OLD SERVER HERE IS A STAND-IN, NOT cPANEL, as in
@@ -193,6 +202,7 @@ JSON
 # STAND-IN for cPanel's whmapi1 in the mailbox proof: not cPanel. It prints
 # the JSON shapes cPanel's public API documentation gives, for the account
 # in /etc/standin/accounts (user domain).
+. /etc/standin/no-ssh "$2"
 fn="$2"; arg="${3#*=}"
 read -r u d < /etc/standin/accounts
 ok() { printf '{"data":%s,"metadata":{"command":"%s","reason":"OK","result":1,"version":1}}\n' "$1" "$fn"; }
@@ -213,6 +223,7 @@ STUB
 # mailboxes in /etc/standin/pops.json, and the forwarders and the default
 # address of the account's domain, each for that account alone. It notes what
 # it was asked for.
+. /etc/standin/no-ssh "$3 $4"
 read -r u d < /etc/standin/accounts
 echo "$2 ${*:3}" >> /var/log/uapi-proof.log
 [ "$1 $2" = "--output=json --user=$u" ] || { echo "stand-in uapi: not asked for its account" >&2; exit 1; }
@@ -221,11 +232,20 @@ case "$3 $4" in
 "Email list_pops_with_disk") cat /etc/standin/pops.json ;;
 "Email list_forwarders" | "Email list_default_address" | "Email list_domain_forwarders" | "Email list_auto_responders" | "Email list_lists")
   needs="domain=$d"
-  [ "$4" != list_default_address ] || needs="user=$u $needs"
-  [ "${*:5}" = "$needs" ] || { echo "stand-in uapi: $4 was not asked for this domain" >&2; exit 1; }
+  [ "$4" != list_default_address ] || needs="$needs user=$u"
+  [ "$(printf '%s\n' "${@:5}" | sort | paste -sd ' ')" = "$needs" ] || { echo "stand-in uapi: $4 was not asked for this domain" >&2; exit 1; }
   cat "/etc/standin/$4.json" ;;
 *) echo "stand-in uapi: $3 $4 is not part of the proof" >&2; exit 1 ;;
 esac
+STUB
+  # With WHM's API here (whm_standin), cPanel's tools refuse over SSH, as they
+  # did on a server whose preload protection was on.
+  cat > "$dir/no-ssh" <<'STUB'
+if [ -n "${SSH_CONNECTION:-}" ] && [ -e /etc/standin-whm ]; then
+  echo "$1" >> /var/log/over-ssh.log
+  echo "LD_Preload detected, refusing to run" >&2
+  exit 3
+fi
 STUB
   cat > "$dir/setup.sh" <<SETUP
 set -e
@@ -249,6 +269,38 @@ sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/ssh
 /usr/sbin/sshd -E /var/log/sshd-proof.log
 httpd -k start
 SETUP
+}
+
+# whm_standin: starts WHM's API on the stand-in, for the login of a token alone.
+whm_standin() {
+  local guard its
+  head -c 200 /dev/urandom | base64 | tr -dc 'A-Z0-9' | head -c 32 > "$WORK/token"
+  { cat "$WORK/token"; echo; } >> "$WORK/secrets"
+  in_ctr "install -d -m 0700 /etc/standin-whm; dnf -y -q install openssl >/dev/null 2>&1"
+  podman cp "$BIN/whm-standin.py" "$CTR:/usr/local/cpanel/whm-standin.py"
+  podman exec -i "$CTR" sh -c 'umask 077; cat > /etc/standin-whm/token' < "$WORK/token"
+  in_ctr "openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=cpanel-standin -addext subjectAltName=DNS:cpanel-standin -keyout /etc/standin-whm/key.pem -out /etc/standin-whm/cert.pem >/dev/null 2>&1"
+  in_ctr "openssl x509 -noout -fingerprint -sha256 -in /etc/standin-whm/cert.pem" | sed 's/.*=//' | tr -d '\n' > "$WORK/certificate"
+  podman exec -d "$CTR" python3 /usr/local/cpanel/whm-standin.py
+  in_ctr "cat /etc/standin-whm/cert.pem" > "$WORK/whm.pem"
+  its=(--max-time 20 --cacert "$WORK/whm.pem" --resolve "cpanel-standin:2087:$(kept address)" -o /dev/null)
+  for _ in $(seq 20); do curl -s "${its[@]}" https://cpanel-standin:2087/ && break; sleep 1; done
+  check "its WHM answers over HTTPS, and refuses who has no login" test "$(curl -s "${its[@]}" -w '%{http_code}' 'https://cpanel-standin:2087/json-api/listaccts?api.version=1')" = 403
+  guard="$(podman exec -e SSH_CONNECTION='192.0.2.1 1 192.0.2.2 22' "$CTR" /usr/local/cpanel/bin/whmapi1 --output=json listaccts 2>&1)"
+  check "cPanel's tools there refuse to run over SSH" test "$? $guard" = "3 LD_Preload detected, refusing to run"
+  in_ctr "rm -f /var/log/over-ssh.log; : > /var/log/whm-standin.log"
+}
+
+# start_panel: the panel of this checkout, with the state it had before.
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+start_panel() {
+  local dir port
+  dir="$(kept dir)"
+  port="$(kept port)"
+  unshare --mount sh -c "mount --bind '$WORK/resolv.conf' /etc/resolv.conf && mount --bind '$WORK/hosts' /etc/hosts && exec runuser -u sifpanel -- sh -c \"cd $dir || exit 1; nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
+    --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf --dns-ns1 $NS1 --dns-ns2 $NS2 --dns-ip $ADDRESS --mail-host $(mail_host) >> panel.log 2>&1 &\""
+  for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 2; done
+  curl -fs -o /dev/null "http://127.0.0.1:$port/"
 }
 
 # step WHAT: a part of the proof begins; says how long the one before took.
@@ -768,6 +820,7 @@ case "${1:-}" in
     run="$(date +%s)"
     run="${run: -5}"
     printf '%s' "$dir" > "$WORK/dir"
+    printf '%s' "$port" > "$WORK/port"
     printf 'mm%s' "$run" > "$WORK/user"
     printf 'mm%s.proof.test' "$run" > "$WORK/domain"
     standin "$WORK/old" "$(kept user)" "$(kept domain)" "second-$(kept domain)"
@@ -787,12 +840,13 @@ case "${1:-}" in
     tar -C /etc/pki/ca-trust/source/anchors --exclude 'sifruno-proof-*' -cf - . |
       podman exec -i "$CTR" tar -xf - -C /etc/pki/ca-trust/source/anchors && in_ctr "update-ca-trust extract"
     in_ctr "dnf -y -q install openssh-server rsync httpd cronie procps-ng findutils python3 >/dev/null 2>&1; install -d -m 0755 /etc/standin"
-    for file in accounts pops.json list_{forwarders,default_address,domain_forwarders,auto_responders,lists}.json shadow whmapi1 uapi setup.sh; do podman cp "$WORK/old/$file" "$CTR:/etc/standin/$file"; done
+    for file in accounts pops.json list_{forwarders,default_address,domain_forwarders,auto_responders,lists}.json shadow whmapi1 uapi no-ssh setup.sh; do podman cp "$WORK/old/$file" "$CTR:/etc/standin/$file"; done
     check "the stand-in has its account, website, mailboxes and sshd" in_ctr "bash /etc/standin/setup.sh"
     echo "  info: $(old_mail info first); sales: $(old_mail sales first)"
     have="$(in_ctr "cd /home/$(kept user)/mail/$(kept domain) && for box in info sales; do find \$box -type f \\( -path '*/cur/*' -o -path '*/new/*' \\) | wc -l; done" | paste -sd ' ')"
     check "with 2,000 old messages for info, and 4 for sales" test "$have" = "2000 4"
     podman inspect -f '{{.NetworkSettings.IPAddress}}' "$CTR" | tr -d '\n' > "$WORK/address"
+    [ "${4:-}" != whm ] || whm_standin
     in_ctr "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" | awk '{printf "%s", $2}' > "$WORK/fingerprint"
     # The old site is reached by its domain, as DNS would reach it.
     echo "$(kept address) $(kept domain) www.$(kept domain) # sifruno-mail-proof" >> /etc/hosts
@@ -816,10 +870,7 @@ case "${1:-}" in
     # as DNS would. Nothing connects to it: the mail programs of this proof
     # and the broker are not in this mount namespace.
     { grep -vwF "$(mail_host)" /etc/hosts; echo "$ADDRESS $(mail_host)"; } > "$WORK/hosts"
-    unshare --mount sh -c "mount --bind '$WORK/resolv.conf' /etc/resolv.conf && mount --bind '$WORK/hosts' /etc/hosts && exec runuser -u sifpanel -- sh -c \"cd $dir || exit 1; nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
-      --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf --dns-ns1 $NS1 --dns-ns2 $NS2 --dns-ip $ADDRESS --mail-host $(mail_host) >> panel.log 2>&1 &\""
-    for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 2; done
-    check "the panel answers, with the mail host $(mail_host)" curl -fs -o /dev/null "http://127.0.0.1:$port/"
+    check "the panel answers, with the mail host $(mail_host)" start_panel
     # Every process and control group of this server, the stand-in's too,
     # five times a second until the mailboxes are made.
     setsid nohup bash -c 'while :; do ps -eo args; systemd-cgls --no-pager -l; sleep 0.2; done' > "$WORK/samples" 2>/dev/null < /dev/null &
@@ -827,7 +878,7 @@ case "${1:-}" in
     step
     ;;
   fact)
-    case "${2:-}" in user | domain | address | fingerprint) kept "$2" ;; *) exit 2 ;; esac
+    case "${2:-}" in user | domain | address | fingerprint | certificate | token) kept "$2" ;; *) exit 2 ;; esac
     ;;
   old-root) podman exec -i "$CTR" bash -s ;;
   mail)
@@ -1105,6 +1156,26 @@ PY
     no_denials
     step
     ;;
+  restart)
+    step "The panel is ended and started again"
+    pkill -x sifruno
+    for _ in $(seq 60); do pgrep -x sifruno >/dev/null || break; sleep 0.5; done
+    check "it ended" bash -c '! pgrep -x sifruno'
+    check "and answers again" start_panel
+    step
+    ;;
+  replaced)
+    check "the old server's root has one key of Sifruno's, that of the new connection" test "$(in_ctr "grep -o 'sifruno-migration-.*' /root/.ssh/authorized_keys")" = "sifruno-migration-$3"
+    check "and this server keeps nothing of the connection before it" test ! -e "$STATE/migrate/$2" -a -e "$STATE/migrate/$3"
+    ;;
+  asked)
+    step "What the old server's WHM was asked for"
+    in_ctr "sort /var/log/whm-standin.log | uniq -c; cut -d ' ' -f 2,3 /var/log/uapi-proof.log | sort | uniq -c" | sed 's/^/  /'
+    check "for the domain's owner, and for the mailboxes and the forwarders by way of uapi_cpanel" in_ctr "grep -qx domainuserdata /var/log/whm-standin.log && grep -qx uapi_cpanel /var/log/whm-standin.log && grep -q 'Email list_pops_with_disk' /var/log/uapi-proof.log && grep -q 'Email list_forwarders' /var/log/uapi-proof.log"
+    check "uapi for lists alone" in_ctr "! cut -d ' ' -f 3 /var/log/uapi-proof.log | grep -qv '^list_'"
+    check "none of cPanel's tools was run over SSH" in_ctr "test ! -e /var/log/over-ssh.log"
+    step
+    ;;
   disconnected)
     domain="$(kept domain)"
     cut_loose "$2"
@@ -1126,7 +1197,7 @@ PY
     rm -rf -- "$WORK"
     ;;
   *)
-    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | forwarded ID | disconnected ID | deleted ID | finish" >&2
+    echo "usage: migrate-mail.guest.sh start DIR PORT [whm] | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | forwarded ID | disconnected ID | deleted ID | restart | replaced OLD NEW | asked | finish" >&2
     exit 2
     ;;
 esac

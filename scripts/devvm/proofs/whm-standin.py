@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-# STAND-IN for WHM API 1 over HTTPS in the migration proof: not cPanel. It
+# STAND-IN for WHM API 1 over HTTPS in the proofs of the migration and of the
+# mailbox move: not cPanel. It
 # answers in the shapes cPanel's public API documentation gives
 # (https://api.docs.cpanel.net), from the stand-in whmapi1 and uapi scripts
 # and root's /root/.ssh, for root's API token only ("Authorization: whm
@@ -82,9 +83,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if q.get('searchtype') != 'user' or q.get('searchmethod') != 'exact':
                     return self.answer(function, 0, 'The proof stand-in searches by exact user only.')
                 body['data']['acct'] = [a for a in body['data']['acct'] if a['user'] == q['search']]
-            return self.answer(function, 1, 'OK', body.get('data'))
+            meta = body['metadata']
+            return self.answer(function, meta['result'], meta['reason'], body.get('data'))
         if function == 'uapi_cpanel':
-            out = tool(['/usr/local/cpanel/bin/uapi', '--output=json', '--user=' + q.get('cpanel.user', ''), q.get('cpanel.module', ''), q.get('cpanel.function', '')])
+            out = tool(['/usr/local/cpanel/bin/uapi', '--output=json', '--user=' + q.get('cpanel.user', ''), q.get('cpanel.module', ''), q.get('cpanel.function', '')]
+                       + ['%s=%s' % (k, v) for k, v in sorted(q.items()) if not k.startswith(('api.', 'cpanel.'))])
             if out.returncode != 0:
                 return self.answer(function, 0, 'The function failed.')
             return self.answer(function, 1, 'OK', {'uapi': json.loads(out.stdout)['result']})

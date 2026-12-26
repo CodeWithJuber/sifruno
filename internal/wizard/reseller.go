@@ -1,13 +1,20 @@
 package wizard
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"sifruno/internal/acme"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/securestate"
 )
 
 // Websites made for a reseller (internal/operator/reseller_websites.go). The
@@ -41,6 +48,99 @@ const (
 
 // same reports whether both name one login.
 func (f For) same(other For) bool { return f.Login == other.Login && f.Since == other.Since }
+
+// forFile is beside the job file and says whom its jobs are for, by job ID.
+// It is apart because a release from before this one sets a job file with a
+// field it does not know aside and starts without jobs, and the succeeded
+// jobs are how the panel knows its websites: after going back to such a
+// release, Websites would be empty and the nightly backup would copy nothing.
+// That release leaves this file alone.
+const forFile = "reseller-jobs.json"
+
+type forData struct {
+	Version int            `json:"version"`
+	Jobs    map[string]For `json:"jobs"`
+}
+
+// readFor gives the jobs just read whom they are for. A file that cannot be
+// used is set aside like a job file: the panel starts, and those jobs are the
+// admin's alone.
+func (s *Store) readFor() error {
+	path := filepath.Join(s.dir, forFile)
+	if err := securestate.CheckPath(path); err != nil {
+		return err
+	}
+	raw, err := readForFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var data forData
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if e := dec.Decode(&data); e != nil || dec.More() || data.Version != storeVersion {
+			err = errors.New("it is not a record this release can read")
+		}
+	}
+	if err != nil {
+		aside, aerr := setAside(path)
+		if aerr != nil {
+			return fmt.Errorf("%v, and moving it aside failed: %w", err, aerr)
+		}
+		fmt.Fprintf(logOutput, "website jobs: %s could not be used (%v); moved it to %s, so the websites being made for resellers stay with the admin\n", path, err, aside)
+		return nil
+	}
+	s.forRaw = raw
+	for i := range s.jobs {
+		if f, ok := data.Jobs[s.jobs[i].ID]; ok && f.Login != "" {
+			s.jobs[i].For = &f
+		}
+	}
+	return nil
+}
+
+func readForFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxStoreBytes+1))
+	if err == nil && len(raw) > maxStoreBytes {
+		err = errors.New("it is too large")
+	}
+	return raw, err
+}
+
+// writeForLocked saves whom the jobs are for, when that changed. There is no
+// file until a reseller makes a website.
+func (s *Store) writeForLocked() error {
+	data := forData{Version: storeVersion, Jobs: map[string]For{}}
+	for _, j := range s.jobs {
+		if j.For != nil {
+			data.Jobs[j.ID] = *j.For
+		}
+	}
+	if len(data.Jobs) == 0 && s.forRaw == nil {
+		return nil
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	if raw = append(raw, '\n'); bytes.Equal(raw, s.forRaw) {
+		return nil
+	}
+	path := filepath.Join(s.dir, forFile)
+	if err = securestate.CheckPath(path); err != nil {
+		return err
+	}
+	if err = replaceFile(path, raw); err != nil {
+		return err
+	}
+	s.forRaw = raw
+	return nil
+}
 
 // maxStartsPerHour bounds how many websites one reseller starts in an hour.
 // The server makes one at a time for everyone, and one that fails takes no

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -284,6 +286,107 @@ func TestARestartFinishesTheHandOver(t *testing.T) {
 		if j, _ := r.Get(job.ID); j.For.Given != GivenReseller || !slices.Equal(d.given, []string{j.Result.AccountID}) {
 			t.Fatalf("after a restart: %+v, given %v", j.For, d.given)
 		}
+	}
+}
+
+// The release before this one reads the job file: it sets one with a field it
+// does not know aside, and would then list and back up no website.
+func TestAnOlderReleaseReadsTheJobs(t *testing.T) {
+	f, d := newFixture(t), &desk{most: 2}
+	f.runner.GiveWith(d.give)
+	path, beside := filepath.Join(f.dir, storeFile), filepath.Join(f.dir, forFile)
+	if _, err := f.runner.Start(context.Background(), input("first.example.com"), "local-operator"); err != nil {
+		t.Fatal(err)
+	}
+	f.runner.Wait()
+	if _, err := os.Lstat(beside); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a file for resellers without any: %v", err)
+	}
+	job, err := f.startFor(d, agency, "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runner.Wait()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct{ Jobs []map[string]json.RawMessage }
+	if err = json.Unmarshal(raw, &file); err != nil || len(file.Jobs) != 2 {
+		t.Fatalf("%d jobs, %v", len(file.Jobs), err)
+	}
+	for _, j := range file.Jobs {
+		if _, ok := j["for"]; ok {
+			t.Fatalf("the job file says whom a job is for: %s", raw)
+		}
+	}
+	if info, err := os.Lstat(beside); err != nil || info.Mode().Perm() != storeFileMode {
+		t.Fatalf("%v %v", info, err)
+	}
+
+	// Back on this release, after that one rewrote its own file.
+	if err = os.WriteFile(path, append(raw, '\n'), storeFileMode); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := store.Get(job.ID); j.For == nil || !j.For.same(agency) || j.For.Given != GivenReseller {
+		t.Fatalf("after coming back: %+v", j.For)
+	}
+}
+
+// A record of whom the jobs are for that cannot be read costs the websites
+// nothing: the panel starts, keeps it for a person, and they stay with the
+// admin.
+func TestADamagedResellerFileKeepsTheWebsites(t *testing.T) {
+	for name, damaged := range map[string]string{
+		"cut short":       `{"version":1,"jobs":{`,
+		"another version": `{"version":2,"jobs":{}}`,
+		"unknown field":   `{"version":1,"jobs":{},"more":1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, d := newFixture(t), &desk{most: 2}
+			var log strings.Builder
+			old := logOutput
+			logOutput = &log
+			defer func() { logOutput = old }()
+			job, err := f.startFor(d, agency, "example.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.runner.Wait()
+			beside := filepath.Join(f.dir, forFile)
+			if err = os.WriteFile(beside, []byte(damaged), storeFileMode); err != nil {
+				t.Fatal(err)
+			}
+			store, err := OpenStore(f.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := New(f.acc, f.dbs, store, nil)
+			r.GiveWith(d.give)
+			if j, ok := r.Get(job.ID); !ok || j.For != nil || len(r.Succeeded()) != 1 || len(d.given) != 0 {
+				t.Fatalf("%+v, %d websites, given %v", j.For, len(r.Succeeded()), d.given)
+			}
+			if aside, _ := filepath.Glob(beside + ".corrupt-*"); len(aside) != 1 || !strings.Contains(log.String(), aside[0]) {
+				t.Fatalf("set aside %v, said %q", aside, log.String())
+			}
+		})
+	}
+}
+
+// Nothing starts for a reseller unless the panel can write down whom it is
+// for: the finished website would be nobody's and count against nobody.
+func TestNothingStartsWithoutTheResellerRecord(t *testing.T) {
+	f, d := newFixture(t), &desk{most: 2}
+	if err := os.Mkdir(filepath.Join(f.dir, forFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.startFor(d, agency, "example.com")
+	if !errors.Is(err, ErrUnavailable) || len(f.acc.accounts) != 0 || f.runner.Making(agency) != 0 {
+		t.Fatalf("%v, %d accounts, %d being made", err, len(f.acc.accounts), f.runner.Making(agency))
 	}
 }
 

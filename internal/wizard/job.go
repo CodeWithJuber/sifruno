@@ -51,7 +51,7 @@ type Job struct {
 	// other kinds.
 	Migration *Migration `json:"migration,omitempty"`
 	// For is the reseller the website is made for (reseller.go), nil for an
-	// admin's.
+	// admin's. The store keeps it in a file of its own (forFile).
 	For *For `json:"for,omitempty"`
 }
 
@@ -232,6 +232,8 @@ type Store struct {
 	dir  string
 	mu   sync.Mutex
 	jobs []Job // oldest first
+	// forRaw is forFile as it was last read or written, nil without one.
+	forRaw []byte
 }
 
 type storeData struct {
@@ -291,6 +293,9 @@ func OpenStore(dir string) (*Store, error) {
 		return s, nil
 	}
 	s.jobs = jobs
+	if err = s.readFor(); err != nil {
+		return nil, err
+	}
 	changed := false
 	now := timestamp(time.Now())
 	for i := range s.jobs {
@@ -604,11 +609,16 @@ func (s *Store) List(limit int) []Job {
 	return out
 }
 
-// writeLocked saves the jobs.
+// writeLocked saves the jobs, and first whom they are for: a job file that
+// names a job for a reseller is never without that record.
 func (s *Store) writeLocked() error {
-	jobs := s.jobs
-	if jobs == nil {
-		jobs = []Job{}
+	if err := s.writeForLocked(); err != nil {
+		return err
+	}
+	jobs := make([]Job, len(s.jobs))
+	for i, j := range s.jobs {
+		j.For = nil
+		jobs[i] = j
 	}
 	raw, err := json.Marshal(storeData{Version: storeVersion, Jobs: jobs})
 	if err != nil {

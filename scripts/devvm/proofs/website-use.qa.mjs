@@ -1,0 +1,264 @@
+// CPU and memory use of a website, run by `proof.sh website-use` against a
+// panel in the dev VM that runs as sifpanel with the real broker: two PHP
+// websites, pages that burn CPU and hold memory, and what the panel says
+// about them to an admin and to the website's customer. It prints no key,
+// link, password, code or token.
+//   node website-use.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> [chrome-executable] [https-origin] <guest>
+import { execFileSync } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const [origin, keyFile, outDir, makeSite, chrome, httpsOrigin, guest] = process.argv.slice(2);
+mkdirSync(outDir, { recursive: true });
+const base = httpsOrigin || origin;
+const customer = `bakery${Date.now().toString(36).slice(-4)}`;
+let failed = 0;
+const check = (name, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`); };
+const step = (title) => console.log(`\n## ${title}`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const errors = [];
+const secretWords = [];
+const inGuest = (...args) => execFileSync(guest, args, { encoding: "utf8" });
+
+// ---- An authenticator app (RFC 6238, the panel's parameters) ------------------
+
+function hotp(secret, counter) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const c of secret) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const h = createHmac("sha1", key).update(msg).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+// A code works once; the panel takes the next 30 seconds' code too.
+const lastStep = new Map();
+async function code(secret) {
+  const now = () => Math.floor(Date.now() / 30000);
+  const next = Math.max(now(), (lastStep.get(secret) ?? 0) + 1);
+  while (next > now() + 1) await sleep(500);
+  lastStep.set(secret, next);
+  return hotp(secret, next);
+}
+// Sign-ins and confirmations share one limit per login: five tries, then one
+// a minute. A person is slower than this script.
+const tries = new Map();
+async function turn(name) {
+  const now = Date.now();
+  const last = tries.get(name) ?? { left: 5, at: now };
+  let left = Math.min(5, last.left + (now - last.at) / 60000);
+  if (left < 1) { await sleep((1 - left) * 60000 + 1000); left = 1; }
+  tries.set(name, { left: left - 1, at: Date.now() });
+}
+const newPassword = () => { const p = `proof ${randomBytes(12).toString("hex")}`; secretWords.push(p); return p; };
+
+// ---- The panel without a browser ---------------------------------------------
+
+class Client {
+  constructor() { this.cookie = ""; this.csrf = ""; }
+  async call(method, path, body) {
+    const response = await fetch(origin + path, { method, headers: { Origin: origin, "Content-Type": "application/json", ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) },
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
+    const cookie = response.headers.get("set-cookie");
+    if (cookie) this.cookie = cookie.split(";")[0];
+    const value = await response.json().catch(() => ({}));
+    if (value?.csrf_token) this.csrf = value.csrf_token;
+    return { status: response.status, value };
+  }
+}
+
+// ---- Browsers -------------------------------------------------------------------
+
+const host = httpsOrigin ? new URL(httpsOrigin).hostname : "";
+const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), args: ["--no-proxy-server", ...(host ? [`--host-resolver-rules=MAP ${host} 127.0.0.1`] : [])] });
+async function open(name, viewport = { width: 1440, height: 900 }) {
+  const context = await browser.newContext({ viewport, ignoreHTTPSErrors: Boolean(httpsOrigin) });
+  const page = await context.newPage();
+  page.setDefaultTimeout(180_000);
+  page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429|503)\b/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  return { name, context, page };
+}
+async function signIn({ page }, login, path = "/account") {
+  await page.goto(base + path);
+  await page.getByLabel("Username", { exact: true }).fill(login.name);
+  await page.getByLabel("Password", { exact: true }).fill(login.password);
+  await turn(login.name);
+  await page.getByLabel("6-digit code", { exact: true }).fill(await code(login.secret));
+  const answer = page.waitForResponse((r) => r.url().endsWith("/api/v1/session/login"));
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  return (await answer).status();
+}
+async function setUp({ page }, link, name) {
+  await page.goto("about:blank");
+  await page.goto(`${base}/setup#${link.split("#")[1]}`);
+  const secret = (await page.getByTestId("customer-setup-secret").textContent()).replace(/\s+/g, "");
+  secretWords.push(secret);
+  const login = { name, password: newPassword(), secret };
+  await page.getByLabel("Password", { exact: true }).fill(login.password);
+  await page.getByTestId("customer-setup-code").fill(await code(secret));
+  await page.getByTestId("customer-setup-submit").click();
+  await page.getByTestId("customer-setup-welcome").waitFor();
+  return login;
+}
+// Light and dark, left to right and right to left, at a desktop's and a
+// phone's width: nothing runs out at the side.
+async function shoot(page, name, { masks = [], part } = {}) {
+  const wide = [];
+  for (const [width, height] of [[1440, 900], [390, 844]]) for (const theme of ["light", "dark"]) for (const dir of ["ltr", "rtl"]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(([dark, dir]) => { document.documentElement.classList.toggle("dark", dark); document.documentElement.dir = dir; }, [theme === "dark", dir]);
+    if (part) await part.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
+    const label = `${width}-${theme}-${dir}-${name}`;
+    if (await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('[role="dialog"]')].some((e) => e.scrollWidth > e.clientWidth + 1))) wide.push(label);
+    if ((theme === "light") === (dir === "ltr")) await page.screenshot({ path: join(outDir, `${label}.png`), mask: masks });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { document.documentElement.classList.remove("dark"); document.documentElement.dir = "ltr"; });
+  check(`${name}: nothing runs out at the side at 1440 and 390 px, light and dark, both directions`, wide.length === 0, wide.join(", "));
+}
+
+const get = (page, path) => page.evaluate(async (path) => { const r = await fetch(path); return { status: r.status, value: await r.json().catch(() => ({})) }; }, path);
+// Pages the websites serve. Each ends by itself.
+const pages = {
+  "burn.php": "<?php set_time_limit(290); $end = microtime(true) + 265; while (microtime(true) < $end) { md5(random_bytes(64)); } echo 'done';",
+  "hold.php": "<?php ini_set('memory_limit', '512M'); $held = str_repeat('a', 150 << 20); sleep(200); echo strlen($held);",
+  "fill.php": "<?php ini_set('memory_limit', '2G'); $held = []; for ($i = 0; $i < 64; $i++) { $held[] = str_repeat('a', 16 << 20); } echo 'kept';",
+};
+const MiB = 1 << 20;
+
+try {
+  step("1. Two websites, one with a customer");
+  const admin = new Client();
+  check("the access key signs in on the server", (await admin.call("POST", "/api/v1/session/login", { access_key: readFileSync(keyFile, "utf8").trim() })).status === 200);
+  const root = { name: "admin", password: newPassword(), secret: (await admin.call("POST", "/api/v1/session/setup/totp", { username: "admin" })).value.secret };
+  check("the admin is set up", (await admin.call("POST", "/api/v1/session/setup/admin", { username: "admin", password: root.password, totp_code: await code(root.secret) })).status < 300);
+  const makeWebsite = async (domain) => {
+    const started = await admin.call("POST", "/api/v1/websites/php", { domain, php_version: "8.3", database: "none" });
+    let job = started.value.job;
+    for (const since = Date.now(); job && !["succeeded", "failed"].includes(job.state) && Date.now() - since < 15 * 60_000;) { await sleep(3000); job = (await admin.call("GET", `/api/v1/websites/jobs/${job.id}`)).value.job; }
+    check(`the website ${domain} is made`, job?.state === "succeeded", JSON.stringify(started.value).slice(0, 200));
+    return (await admin.call("GET", "/api/v1/websites/sites")).value.sites.find((s) => s.domain === domain);
+  };
+  const domain = makeSite.replace(/^make:/, "");
+  const site = await makeWebsite(domain);
+  const other = await makeWebsite(`other-${domain}`);
+  const account = async () => (await admin.call("GET", "/api/v1/accounts")).value.items.find((a) => a.id === site.account_id);
+  const before = await account();
+  const limited = await admin.call("POST", `/api/v1/accounts/${site.account_id}/plan`, { plan: before.plan, limits: { ...before.limits, cpu_percent: 25, memory_mib: 256 }, expected_revision: before.revision, reason: "website-use proof" });
+  check("the website is limited to a quarter of a CPU and 256 MB", limited.status === 200, `${limited.status} ${JSON.stringify(limited.value).slice(0, 200)}`);
+  const { uid } = await account();
+  for (const [name, content] of Object.entries(pages)) {
+    const saved = await admin.call("POST", `/api/v1/websites/sites/${site.account_id}/files/save`, { path: `public_html/${name}`, content, expected_version: "" });
+    check(`${name} is saved in the website`, saved.status === 200, `${saved.status} ${JSON.stringify(saved.value).slice(0, 200)}`);
+  }
+  const made = await admin.call("POST", "/api/v1/session/customers", { username: customer, websites: [site.account_id] });
+  check("the admin makes a login for the customer", made.status === 200 && /\/setup#/.test(made.value.setup_link), `${made.status} ${made.value.error ?? ""}`);
+  const c = await open("the customer's browser");
+  await setUp(c, made.value.setup_link, customer);
+  const a = await open("the admin's browser");
+  const adminLogin = await signIn(a, root, "/");
+  check("the admin signs in in a browser", adminLogin === 200, String(adminLogin));
+
+  const use = async (id) => (await admin.call("GET", `/api/v1/websites/sites/${id}/resource-use`)).value;
+  // Reads both websites until ok says so, or the time is up.
+  const until = async (seconds, ok) => {
+    let mine, theirs;
+    for (const since = Date.now(); Date.now() - since < seconds * 1000; await sleep(10_000)) {
+      [mine, theirs] = [await use(site.account_id), await use(other.account_id)];
+      if (ok(mine, theirs)) return { ok: true, mine, theirs };
+    }
+    return { ok: false, mine, theirs };
+  };
+  const said = (r) => JSON.stringify({ now: r.mine?.now, other: r.theirs?.now }).slice(0, 300);
+  const quiet = (u) => u?.now && typeof u.now.cpu_percent === "number" && u.now.cpu_percent < 5;
+
+  step("2. Before anything runs");
+  const idle = await until(180, (m, t) => m.available && quiet(m) && quiet(t));
+  check("both websites are read and use next to no CPU", idle.ok, said(idle));
+  check("the limits are beside the numbers", idle.mine?.cpu_limit_percent === 25 && idle.mine?.memory_limit_bytes === 256 * MiB, JSON.stringify(idle.mine).slice(0, 200));
+
+  step("3. A page burns CPU");
+  inGuest("hit", domain, "burn.php");
+  const busy = await until(150, (m, t) => m.now?.cpu_percent >= 15 && m.now.held_back && quiet(t));
+  check("CPU use rises to the limit, the panel says it is held back, and the other website stays near zero", busy.ok, said(busy));
+  check("it does not go far over the limit", busy.mine?.now?.cpu_percent <= 35, said(busy));
+  // An SSH login makes systemd look at user.slice again. OpenLiteSpeed's
+  // scope is not a unit systemd knows of, so it might stop the website's
+  // slice, or turn its CPU controller off.
+  const login = inGuest("login", String(uid));
+  console.log(login.trimEnd());
+  check("an admin logs in over SSH while PHP is busy", /^ssh_status 0$/m.test(login));
+  check("the website's slice keeps its CPU limit across the login", ["before", "during", "after"].every((when) => new RegExp(`^${when}: ActiveState=\\S+ subtree_control=.*\\bcpu\\b.* cpu\\.max=25000 100000$`, "m").test(login)));
+  // Two readings further on, so the second covers a whole minute after it.
+  const first = (await use(site.account_id)).now?.at;
+  const next = await until(90, (m) => m.now && m.now.at !== first);
+  const whole = await until(90, (m) => m.now && m.now.at !== next.mine?.now?.at && m.day.held_back_seconds >= 60);
+  check("the CPU limit still holds after the login", whole.ok && whole.mine.now.held_back && whole.mine.now.cpu_percent >= 15 && whole.mine.now.cpu_percent <= 35, said(whole));
+  const slice = inGuest("slice", String(uid));
+  console.log(slice.trimEnd());
+  check("sifpanel reads every file the panel needs", (slice.match(/^readable /gm) ?? []).length === 5 && !/^unreadable/m.test(slice));
+  check("the kernel has the website's limit", /^cpu\.max 25000 100000$/m.test(slice));
+  check("the page's PHP runs in the website's slice", new RegExp(`^process .*php.* in /user\\.slice/user-${uid}\\.slice/`, "m").test(slice));
+  await a.page.goto(`${origin}/websites/sites/${site.account_id}`);
+  const section = a.page.getByTestId("site-resources");
+  await section.getByTestId("resources-event-cpu").waitFor();
+  check("the admin's page says the CPU limit was reached, and what to do", /Held back by its CPU limit/.test(await section.innerText()) && /Raise the CPU limit/.test(await section.innerText()) && await section.getByRole("link", { name: "Change limits" }).isVisible());
+  await shoot(a.page, "admin-held-back", { part: section });
+  await a.page.goto(`${origin}/websites`);
+  const rows = a.page.getByTestId("website-at-cpu-limit");
+  await rows.first().waitFor();
+  check("the list of websites marks that website and no other", await rows.count() === 1);
+  await shoot(a.page, "websites-list");
+  await c.page.goto(`${base}/websites/sites/${site.account_id}`);
+  const mine = c.page.getByTestId("site-resources");
+  await mine.getByTestId("resources-next").waitFor();
+  check("the customer's page says to ask the host", /Ask .+ for a larger plan/.test(await mine.innerText()) && await mine.getByRole("link", { name: "Change limits" }).count() === 0);
+  await shoot(c.page, "customer-held-back", { part: mine });
+  await mine.getByTestId("resources-week").click();
+  await mine.getByTestId("resources-numbers-week").click();
+  check("the week has its numbers in a table", await mine.getByTestId("resources-table-week").locator("tbody tr").count() >= 1);
+  await shoot(c.page, "customer-week", { part: mine });
+  const own = await get(c.page, `/api/v1/websites/sites/${site.account_id}/resource-use`);
+  check("the customer reads its own website's use", own.status === 200 && own.value.day.points.length > 0, String(own.status));
+  const theirs = await get(c.page, `/api/v1/websites/sites/${other.account_id}/resource-use`);
+  const unknown = await get(c.page, `/api/v1/websites/sites/${"f".repeat(32)}/resource-use`);
+  check("another website's use is not found, as one that does not exist", theirs.status === 404 && unknown.status === 404 && theirs.value.detail === unknown.value.detail, `${theirs.status} ${unknown.status}`);
+  const fallen = await until(300, (m) => quiet(m));
+  check("CPU use falls after the page ends", fallen.ok, said(fallen));
+
+  step("4. A page holds memory");
+  const low = fallen.mine?.now?.memory_bytes ?? 0;
+  inGuest("hit", domain, "hold.php");
+  const held = await until(150, (m, t) => m.now?.memory_bytes >= low + 130 * MiB && t.now && t.now.memory_bytes < 100 * MiB);
+  check("memory in use rises by what the page holds, and the other website's does not", held.ok, said(held));
+  const freed = await until(330, (m) => m.now && m.now.memory_bytes < low + 60 * MiB);
+  check("memory in use falls after the page ends", freed.ok, said(freed));
+
+  step("5. A page asks for more memory than the website may have");
+  const swap = Number(/^swap_kib (\d+)$/m.exec(slice)?.[1]);
+  if (swap === 0) {
+    inGuest("hit", domain, "fill.php");
+    const killed = await until(150, (m) => m.day.oom_kills > 0 && m.day.server_oom_kills === 0);
+    check("the panel counts the process the kernel stopped", killed.ok, said(killed));
+    await a.page.goto(`${origin}/websites/sites/${site.account_id}`);
+    await section.getByTestId("resources-event-memory").waitFor();
+    check("the page says why and what to do", /out of memory/.test(await section.innerText()) && /Raise the .*memory limit/.test(await section.innerText()));
+    await shoot(a.page, "admin-out-of-memory", { part: section });
+  } else {
+    console.log(`SKIP  running out of memory: the server has ${swap} KiB of swap, so the page would swap instead. Not proven by this run.`);
+  }
+
+  check("no page reports a script error", errors.length === 0, errors.join(" | "));
+} catch (error) {
+  check("the run finished", false, String(error?.stack ?? error).slice(0, 600));
+} finally {
+  await browser.close();
+}
+console.log(failed ? `\n${failed} check(s) FAILED` : "\nall checks passed");
+process.exit(failed ? 1 : 0);

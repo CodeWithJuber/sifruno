@@ -31,6 +31,7 @@ import { LoadingState } from "@/shell/views";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { DiskSection } from "@/websites/LimitsSection";
+import { ResourceUseSection } from "@/websites/ResourceUseSection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
@@ -419,6 +420,7 @@ export function WebsiteOverviewTab() {
         {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}
       </section>
     </div>
+    {!partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use") && <ResourceUseSection key={site.account_id} accountId={site.account_id} />}
     {canCheckUpdates && <WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} />}
     <DetailsSection />
   </TabBody>;

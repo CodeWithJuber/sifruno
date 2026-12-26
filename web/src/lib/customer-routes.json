@@ -71,6 +71,7 @@
   "GET /api/v1/websites/sites/{account_id}/files/download": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/logs/{kind}": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/php-settings": "ownWebsite",
+  "GET /api/v1/websites/sites/{account_id}/resource-use": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/sftp-keys": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/usage": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/wordpress-updates": "adminOnly",

@@ -46,6 +46,7 @@ import (
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/siteuse"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/tlshost"
 	"sifruno/internal/trail"
@@ -600,7 +601,19 @@ func run() error {
 		return err
 	}
 	alertEvaluator.UseEmail(alertMail, mailer)
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	// CPU and memory use of each account, read from its cgroup by the panel
+	// itself. Its history is not worth stopping the panel for.
+	var resourceUse *siteuse.Monitor
+	if *accountsSocket != "" {
+		// An error of its own: this one must not become the panel's on the way
+		// out.
+		var recordErr error
+		resourceUse, recordErr = siteuse.New(siteuse.Config{Dir: filepath.Join(dir, "resource-use"), Accounts: hostaccounts.NewClient(*accountsSocket), Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
+		if recordErr != nil {
+			fmt.Fprintln(os.Stderr, "CPU and memory record: the history cannot be kept, so only current use is shown:", recordErr)
+		}
+	}
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -668,6 +681,20 @@ func run() error {
 			capDatabaseUsers(ctx, dbSvc.CapExistingUsers, databaseLimitRetry, os.Stderr)
 		}()
 		defer func() { stop(); <-limitsDone }()
+	}
+	if resourceUse != nil {
+		useDone := make(chan struct{})
+		go func() { defer close(useDone); resourceUse.Run(ctx) }()
+		// The history is written once more as it stops, but a disk that does
+		// not answer never holds the stop up.
+		defer func() {
+			stop()
+			select {
+			case <-useDone:
+			case <-time.After(2 * time.Second):
+				fmt.Fprintln(os.Stderr, "CPU and memory record: the last readings may not have been written before the panel stopped")
+			}
+		}()
 	}
 	alertsDone := make(chan struct{})
 	go func() { defer close(alertsDone); alertEvaluator.Run(ctx) }()

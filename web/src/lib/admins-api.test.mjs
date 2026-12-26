@@ -108,6 +108,15 @@ test("every refusal of the server's admin routes has its step here", () => {
   }
 });
 
+test("the other admins whose setup links end are named, and only those", () => {
+  const admins = [ready("root"), waiting("ravi"), waiting("meera"), waiting("old", { setup: "expired" })];
+  assert.deepEqual(api.waitingAdmins(admins, "root"), ["ravi", "meera"]);
+  // The one the dialog is about has its own sentence.
+  assert.deepEqual(api.waitingAdmins(admins, "ravi"), ["meera"]);
+  assert.deepEqual(api.waitingAdmins([ready("root"), ready("ravi")], "ravi"), []);
+  assert.match(api.linksEndToo, /stop working too\. Make a new one/);
+});
+
 test("the tokens that stay are named, and what is not recorded is said", () => {
   assert.match(api.tokensStay(["WHMCS"]), /does not record who made one\. This one keeps working until you revoke it:$/);
   assert.match(api.tokensStay(["WHMCS", "Backup"]), /These 2 keep working/);

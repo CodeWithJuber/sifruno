@@ -120,6 +120,12 @@ export function adminState(a: AdminLogin): { label: string; tone: "ready" | "wai
   return a.setup === "pending" ? { label: "Waiting for setup", tone: "waiting" } : { label: "Setup link expired", tone: "attention" };
 }
 
+// The other admins whose setup link still works. Removing or resetting one
+// admin ends those too: the server cannot know who has seen a link.
+export const waitingAdmins = (admins: readonly AdminLogin[], except: string): string[] =>
+  admins.filter((a) => a.setup === "pending" && a.username !== except).map((a) => a.username);
+export const linksEndToo = "Other admins are waiting to set up, and their setup links stop working too. Make a new one for each you still want:";
+
 // What the remove dialog says about API tokens. They belong to the panel,
 // and it keeps no record of who made one, so it names those there are.
 // names: undefined when the list could not be read.

@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { addAdmin, adminProblem, adminState, checkAdminName, listAdmins, listProblem, newAdminLink, notDone, removeAdmin, resetAdmin, tokensStay } from "@/lib/admins-api";
+import { addAdmin, adminProblem, adminState, checkAdminName, linksEndToo, listAdmins, listProblem, newAdminLink, notDone, removeAdmin, resetAdmin, tokensStay, waitingAdmins } from "@/lib/admins-api";
 import type { AdminList, AdminLogin, AdminSetupLink, Confirmation } from "@/lib/admins-api";
 import { AuthError, beginPasskeyLogin, listPasskeys } from "@/lib/auth-api";
 import { setupLinkURL } from "@/lib/customers-api";
@@ -201,7 +201,7 @@ function LinkForm({ admin, onLink, ...rest }: FormProps & { admin: AdminLogin; o
     description={admin.setup === "expired" ? "The link you sent before has run out. The new one works once, for 24 hours." : "The link you sent before stops working. The new one works once, for 24 hours."} />;
 }
 
-function ResetForm({ admin, onLink, keepRef, ...rest }: FormProps & { admin: AdminLogin; onLink: (link: AdminSetupLink) => void; keepRef: RefObject<HTMLButtonElement | null> }) {
+function ResetForm({ admin, waiting, onLink, keepRef, ...rest }: FormProps & { admin: AdminLogin; waiting: readonly string[]; onLink: (link: AdminSetupLink) => void; keepRef: RefObject<HTMLButtonElement | null> }) {
   const u = admin.username;
   return <ConfirmForm confirm={{ ...rest, action: "reset-sign-in", username: u, send: async (c) => onLink(await resetAdmin(rest.csrf, u, c)) }} onCancel={rest.onCancel}
     title={<>Reset the sign-in of <Name>{u}</Name>?</>} label="Reset sign-in" busyLabel="Resetting…" danger keepRef={keepRef} icon={<RotateCcw aria-hidden="true" data-icon="inline-start" />}
@@ -210,11 +210,12 @@ function ResetForm({ admin, onLink, keepRef, ...rest }: FormProps & { admin: Adm
       <li>They are signed out everywhere now.</li>
       <li>Their password, authenticator app and passkeys stop working.</li>
       <li>You get a setup link to send them. They cannot sign in until they have used it.</li>
+      {waiting.length > 0 && <li data-testid="admin-links-end">{linksEndToo} <Name>{waiting.join(", ")}</Name></li>}
     </ul>
   </ConfirmForm>;
 }
 
-function RemoveForm({ admin, onRemoved, keepRef, ...rest }: FormProps & { admin: AdminLogin; onRemoved: (removed: AdminLogin) => void; keepRef: RefObject<HTMLButtonElement | null> }) {
+function RemoveForm({ admin, waiting, onRemoved, keepRef, ...rest }: FormProps & { admin: AdminLogin; waiting: readonly string[]; onRemoved: (removed: AdminLogin) => void; keepRef: RefObject<HTMLButtonElement | null> }) {
   const u = admin.username;
   // undefined while they are read, or when they cannot be.
   const [tokens, setTokens] = useState<string[]>();
@@ -229,6 +230,7 @@ function RemoveForm({ admin, onRemoved, keepRef, ...rest }: FormProps & { admin:
     description={admin.setup === "done" ? "They are signed out everywhere now and cannot sign in again." : "Their setup link stops working, so they cannot sign in."}>
     <div className="flex flex-col gap-2 text-sm text-muted-foreground" data-testid="admin-remove-stays">
       <div>Websites, customers and backups stay as they are. So do setup links they sent to customers, until those run out.</div>
+      {waiting.length > 0 && <div data-testid="admin-links-end">{linksEndToo} <Name>{waiting.join(", ")}</Name></div>}
       <div data-testid="admin-remove-tokens">{tokensStay(tokens)}{tokens && tokens.length > 0 && <> <span className="text-foreground" translate="no">{tokens.map((name, i) => <span key={name}>{i > 0 && ", "}<bdi className="wrap-anywhere">{name}</bdi></span>)}</span></>}</div>
       <Link to="/security/api-tokens" className="w-fit font-medium text-primary underline underline-offset-4">Open API tokens</Link>
     </div>
@@ -384,8 +386,8 @@ export function Admins() {
         initialFocus={dialog?.view === "remove" || dialog?.view === "reset-sign-in" ? keep : true} finalFocus={() => afterClose.current ?? true}>
         {form && dialog?.view === "add" && <AddForm key={round} {...form} admins={list?.items.map((admin) => admin.username) ?? []} onLink={(link) => shown(`${link.username} was added. They can sign in once they have used the setup link.`)(link)} />}
         {form && dialog?.view === "setup-link" && <LinkForm key={round} {...form} admin={dialog.admin} onLink={shown(`${dialog.admin.username} has a new setup link. The one before does not work any more.`)} />}
-        {form && dialog?.view === "reset-sign-in" && <ResetForm key={round} {...form} admin={dialog.admin} keepRef={keep} onLink={shown(`The sign-in of ${dialog.admin.username} was reset. They can sign in once they have used the setup link.`)} />}
-        {form && dialog?.view === "remove" && <RemoveForm key={round} {...form} admin={dialog.admin} keepRef={keep} onRemoved={(removed) => { done(`${removed.username} was removed and signed out.`); setOpen(false); }} />}
+        {form && dialog?.view === "reset-sign-in" && <ResetForm key={round} {...form} admin={dialog.admin} waiting={waitingAdmins(list?.items ?? [], dialog.admin.username)} keepRef={keep} onLink={shown(`The sign-in of ${dialog.admin.username} was reset. They can sign in once they have used the setup link.`)} />}
+        {form && dialog?.view === "remove" && <RemoveForm key={round} {...form} admin={dialog.admin} waiting={waitingAdmins(list?.items ?? [], dialog.admin.username)} keepRef={keep} onRemoved={(removed) => { done(`${removed.username} was removed and signed out.`); setOpen(false); }} />}
         {dialog?.view === "shown" && <LinkView key={round} link={dialog.link} onDone={close} />}
       </DialogContent>
     </Dialog>

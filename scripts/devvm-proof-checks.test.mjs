@@ -1,6 +1,3 @@
-// SPDX-FileCopyrightText: 2026 Sifruno contributors
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
 // A dev VM proof's check must not be able to pass on nothing.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

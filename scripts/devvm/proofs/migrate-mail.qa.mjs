@@ -1,7 +1,9 @@
 // Browser part of `proof.sh migrate-mail`: a website moves here from the
 // cPanel stand-in, and the card on its Email page makes its old mailboxes
-// here with their old passwords, on the real panel, broker and mail server
-// in the dev VM. migrate-mail.guest.sh asks the mail server who can sign in.
+// here with their old passwords, and then copies their old mail, on the real
+// panel, broker and mail server in the dev VM. migrate-mail.guest.sh asks the
+// mail server who can sign in and what is there; what the page says of the
+// copy is checked here, against a count made on the old server.
 // It takes screenshots at 1280 and 390 px. The admin's password and
 // authenticator key and the locked mailbox's new password exist only in this
 // process; the VM reads that password from stdin.
@@ -47,6 +49,7 @@ page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()} ${m.location().url}`); });
 const by = (id) => page.getByTestId(id);
 const words = async (id) => (await by(id).first().innerText()).replace(/\s+/g, " ").trim();
+const there = async (id) => (await by(id).count()) > 0;
 
 const call = (method, url, body) => page.evaluate(async ({ method, url, body }) => {
   const headers = { Accept: "application/json" };
@@ -120,7 +123,7 @@ try {
   await by("open-enable-email").click();
   await by("allowance-dialog-confirm").click();
   await by("mail-move-open").waitFor();
-  check("the card says that the old mail does not come yet", (await words("mail-move-lead")).includes("Sifruno cannot copy the old mail yet"), await words("mail-move-lead"));
+  check("the card says that the old mail comes after the mailboxes", (await words("mail-move-lead")).includes("Their old mail can be copied after that"), await words("mail-move-lead"));
   await shoot("start");
   await by("mail-move-open").click();
   check("the old server is filled in", (await by("move-host").inputValue()) === address, await by("move-host").inputValue());
@@ -163,11 +166,81 @@ try {
   check("no answer of the panel holds a hash or the new password", !/\$(1|5|6|2[aby])\$/.test(answers) && !answers.includes(given));
   check("Activity names the look and the mailboxes made", answers.includes("look-website-email-move") && answers.includes("bring-website-mailboxes"));
 
+  console.log("## Their old mail is copied");
+  const names = ["info", "sales", "former"];
+  // Counted on the old server with find, not by the program that copies: the
+  // messages of each mailbox, and those larger than the 50 MiB that the mail
+  // server here takes.
+  const old = Object.fromEntries(guest(`for box in ${names.join(" ")}; do
+    all() { find "/home/${user}/mail/${domain}/$box" -type f \\( -path '*/cur/*' -o -path '*/new/*' \\) "$@" | wc -l; }
+    echo "$box $(all) $(all -size +52428800c)"
+  done`, "old-root").split("\n").map((line) => { const [name, all, large] = line.split(" "); return [name, { all: Number(all), large: Number(large) }]; }));
+  const large = names.find((name) => old[name].large > 0);
+  check("the old server has enough mail for this, and a message over 50 MiB", names.some((name) => old[name].all >= 1000) && large !== undefined, JSON.stringify(old));
+  const copyBox = (name) => page.locator(`[data-testid="mail-copy-box"][data-name="${name}"]`);
+  const copyRows = async () => (await Promise.all(names.map((name) => copyBox(name).innerText()))).map((text) => text.replace(/\s+/g, " ").trim());
+  // What the panel keeps of it, also while no page is on it.
+  const kept = async () => wanted("reading the copy", await call("GET", `/api/v1/websites/sites/${id}/email/move`));
+  const counts = async () => JSON.stringify((await kept()).mailboxes.map(({ name, copy }) => [name, copy?.found, copy?.copied, copy?.not_copied, copy?.doubled ?? 0]));
+  check("nothing is copied before someone asks", (await copyRows()).every((text) => text.includes("Not copied yet.")), (await copyRows()).join(" | "));
+  check("the page says before the copy what becomes of mail in Trash and Junk", (await words("mail-copy-trash")).includes("deletes mail that has been in those two folders for 30 days"));
+
+  await by("mail-copy-start").click();
+  // At once, before all is here.
+  await by("mail-copy-stop").waitFor({ timeout: 180_000 });
+  check("the copy begins, and the page says that it can be closed", (await words("mail-copy-status")).includes("You can close this page"));
+  await by("mail-copy-stop").click();
+  check("Stop ends it", await until("the copy to stop", 200, async () => !await there("mail-copy-stop")) && !await there("mail-copy-problem"));
+  const stopped = await counts();
+  check("before all was here", (await copyRows()).some((text) => /The copy was stopped|Not copied yet/.test(text)), (await copyRows()).join(" | "));
+  await sleep(10_000);
+  check("and nothing more is copied after it", (await counts()) === stopped, `${stopped} and then ${await counts()}`);
+  await shoot("copy-stopped");
+
+  const again = Date.now(), emailPage = page.url();
+  await by("mail-copy-start").click();
+  check("it can be started again", await by("mail-copy-stop").waitFor({ timeout: 180_000 }).then(() => true, () => false));
+  await shoot("copying");
+  await page.goto(`${origin}/websites`);
+  check("with its page closed the copy goes on to the end", await until("the copy", 900, async () => (await kept()).copy === undefined));
+  console.log(`  the mail that was left took ${((Date.now() - again) / 1000).toFixed(1)} s`);
+  await page.goto(emailPage);
+  await by("mail-copy").waitFor();
+  check("the page then says that it is done", await until("the finished state", 60, () => there("mail-copy-finished")), (await copyRows()).join(" | "));
+  const done = (await kept()).mailboxes, rows = await copyRows();
+  for (const [i, name] of names.entries()) {
+    const { all, large: tooLarge } = old[name], copy = done.find((m) => m.name === name)?.copy;
+    check(`${name}: all ${all} messages are copied or counted as not copied`, copy?.state === "done" && copy.found === all && copy.copied + copy.not_copied === all && copy.not_copied >= tooLarge, JSON.stringify(copy));
+    const said = all === 0 ? "The old server had no mail of it." : all === 1 && copy?.copied === 1 ? "Its one message was copied" : copy?.not_copied ? `${copy.not_copied} message${copy.not_copied === 1 ? "" : "s"} could not be copied` : `All ${all.toLocaleString("en-US")} messages were copied`;
+    check(`${name}: the page says so`, rows[i].includes(said), rows[i]);
+  }
+  check("it says once more what becomes of mail in Trash and Junk, and that MX stays", (await words("mail-copy-trash")).includes("30 days") && (await words("mail-move-not-yet")).startsWith("Leave the MX record as it is"));
+  await shoot("copied");
+  if (large) {
+    await copyBox(large).getByTestId("mail-copy-details").click();
+    await by("mail-copy-reason").first().waitFor();
+    const report = await words("mail-copy-report");
+    check("what was not copied is named: too large, its folder, date and size", report.includes("stay on the old server") && report.includes("Larger than 50 MiB") && /\d{4}, \d+ MiB/.test(report), report);
+    const listed = await wanted("the list", await call("GET", `/api/v1/websites/sites/${id}/email/move/report/${large}`));
+    check("the panel gives no sender and no subject of it", listed.not_copied.length > 0 && listed.not_copied.every((m) => Object.keys(m).every((key) => ["folder", "date", "bytes", "reason"].includes(key))), JSON.stringify(listed.not_copied[0]));
+    await shoot("not-copied");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+  }
+  const before = await counts();
+  // It may be over in a moment, so the server's answer says that it began.
+  const [begun] = await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/email/move/copy"), { timeout: 200_000 }), by("mail-copy-start").click()]);
+  check("copied again", begun.status() === 200 && await until("the second copy", 600, async () => (await kept()).copy === undefined), `HTTP ${begun.status()}`);
+  check("the page says again that it is done", await until("the finished state", 60, async () => !await there("mail-copy-stop") && await there("mail-copy-finished")));
+  check("which adds nothing that is here", (await counts()) === before, `${before} and then ${await counts()}`);
+  const activity = (await call("GET", "/api/v1/activity")).text;
+  check("Activity names the start and the stop", activity.includes("copy-website-mail") && activity.includes("stop-website-mail-copy"));
+
   console.log("## Disconnected");
   const connection = new URL(page.url()).searchParams.get("source");
   await by("mail-move-disconnect").click();
   await by("mail-move-disconnect-yes").click();
   await by("mail-move-notice").waitFor();
+  check("the copied mail stays, and copying again needs a connection", await there("mail-copy-finished") && (await words("mail-copy-connect")).includes("connect to the old server first"));
   await shoot("disconnected");
   guestChecks("", "disconnected", connection);
 

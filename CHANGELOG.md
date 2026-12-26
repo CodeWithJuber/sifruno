@@ -299,15 +299,26 @@
   kept, and nothing changes on the old server. The copy goes on with the page
   closed and after a restart, can be stopped, goes on where it stopped, and
   lists each message that could not be copied and why. A copy that was cut
-  off can leave a message twice, and the page says how many at most. **The
-  last step, moving new mail over, is not there yet**: leave the MX record as
-  it is and keep the account on the old server. The messages are read by a
-  new program without privileges, `sifruno-mailcopy`, which can reach only
-  this server's mail server, with a key that can add mail and not read it.
+  off can leave a message twice, and the page says how many at most. The
+  messages are read by a new program without privileges, `sifruno-mailcopy`,
+  which can reach only this server's mail server, with a key that can add
+  mail and not read it.
   The routes are `POST /api/v1/websites/sites/{id}/email/move/copy`,
   `POST .../move/stop` and `GET .../move/report/{name}`, for admins only.
   (Needs human review: root broker, root installer, credentials,
   permissions.)
+- The same card leads through moving the domain's new mail from the cPanel
+  server to this one (#158): it looks up where new mail arrives now, says
+  what to do about the MX record and Email Routing, and "Copy new mail"
+  brings what came since, with the number of new messages and up to when the
+  old mail is here. "Finish" then ends the move: each mailbox's key for
+  adding old mail is removed at the mail server and what was kept for the
+  copy is deleted. The mailboxes, their mail and passwords stay, and so does
+  the list of what was not copied. The dialog says before what stays on the
+  old server. The routes are
+  `GET /api/v1/websites/sites/{id}/email/move/arrival` and
+  `POST .../move/finish`, for admins only. (Needs human review: root broker,
+  credentials, permissions.)
 
 ### Changed
 

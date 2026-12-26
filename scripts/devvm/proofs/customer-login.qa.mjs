@@ -278,6 +278,7 @@ try {
       check("the dialog says the website is backed up as it is first", words.includes("First, the website is backed up as it is now"), words);
       await target.screenshot({ path: join(outDir, `${name}.png`) });
       await target.getByTestId("confirm-restore").click();
+      await target.locator("#restore-confirm-error").waitFor({ timeout: 30_000 }).catch(() => {});
       check("without the domain typed nothing starts", (await target.locator("#restore-confirm-error").count()) === 1);
       await target.getByTestId("restore-confirm").fill(siteA.domain);
       await target.getByTestId("confirm-restore").click();

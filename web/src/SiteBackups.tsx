@@ -60,7 +60,7 @@ function RestoreDialog({ data, snapshot, first, onClose, busy, problem, onRestor
   };
   return <Dialog open={snapshot !== undefined} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="restore-dialog">
-      {snapshot && <form method="post" onSubmit={submit} className="grid gap-4" data-testid="restore-form">
+      {snapshot && <form method="post" noValidate onSubmit={submit} className="grid gap-4" data-testid="restore-form">
         <DialogHeader>
           <DialogTitle className="leading-snug">Restore <bdi translate="no">{data.domain}</bdi></DialogTitle>
           <DialogDescription>From the backup of <span className="tabular-nums">{formatWhen(snapshot.time, data.timezone)}</span>.</DialogDescription>

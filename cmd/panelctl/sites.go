@@ -125,7 +125,11 @@ func (c *siteClient) send(ctx context.Context, method, path string, body any) (i
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, siteResponseLimit+1))
-	if err != nil || len(raw) > siteResponseLimit {
+	if err != nil {
+		// Cut off half way, as by a panel that stops: no answer.
+		return resp.StatusCode, nil, errPanelNoAnswer
+	}
+	if len(raw) > siteResponseLimit {
 		return resp.StatusCode, nil, errPanelTooLarge
 	}
 	return resp.StatusCode, raw, nil

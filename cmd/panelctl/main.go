@@ -72,7 +72,8 @@ with --state naming the panel's state folder.
 A password is never an option. Put it on the first line of a file only you can read
 (chmod 600), or give - and pipe it to standard input. It is never printed, --json
 included. --database-password-file makes a PHP website a database.
---wait prints each step once and exits 1 when the job fails. It gives up after 30 minutes
+--wait prints each step as it starts and as it ends, and exits 1 when the job fails;
+websites job exits 1 for a failed job without --wait too. --wait gives up after 30 minutes
 for a website and 2 hours 10 minutes for a backup; Ctrl+C stops the waiting only.
 A password is 12 to 128 characters, in a file that belongs to the user running panelctl.
 Accounts require the local panel, its access.key and a separately installed Linux broker.

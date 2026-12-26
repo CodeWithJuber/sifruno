@@ -56,6 +56,10 @@ refused() {
 api() {
   curl -s --max-time 200 -b "$WORK/jar" -X "$1" -H "Origin: $PANEL" -H "@$WORK/csrf" -H 'Content-Type: application/json' --data-binary @- "$PANEL$2"
 }
+# absent PATTERNS FILE...: no line of the files holds one. A file that cannot
+# be read fails it, as grep's exit 2 does. It is run through check.
+# shellcheck disable=SC2317
+absent() { [ -s "$1" ] || return 1; grep -qF -f "$@"; [ $? = 1 ]; }
 field() { python3 -I -c "import json,sys; v=json.load(sys.stdin); print($1)"; }
 # shellcheck disable=SC2317 # called by the EXIT trap below
 finish() {
@@ -103,9 +107,9 @@ for step in 'Create the hosting account' 'Put the site live with PHP' 'Create th
   check "the step \"$step\" is said done, once" test "$(grep -c "^$step: done" "$WORK/create")" = 1
 done
 check "the sample saw the command's arguments" grep -q "websites create --domain $DOMAIN" "$WORK/cmdlines"
-check "no process had the password in its arguments" bash -c "! grep -qF -f '$WORK/dbpass' '$WORK/cmdlines'"
+check "no process had the password in its arguments" absent "$WORK/dbpass" "$WORK/cmdlines"
 check "the panel keeps the job" grep -qF "$DOMAIN" "$dir/state/wizard/jobs.json"
-check "the password is in no output, job record or panel log" bash -c "! grep -qF -f '$WORK/dbpass' '$WORK/create' '$dir/state/wizard/jobs.json' '$dir/panel.log'"
+check "the password is in no output, job record or panel log" absent "$WORK/dbpass" "$WORK/create" "$dir/state/wizard/jobs.json" "$dir/panel.log"
 job="$(sed -n 's/.*Job ID: \([0-9a-f]\{32\}\)$/\1/p' "$WORK/create")"
 ctl job job --id "$job"
 check "job --id says it succeeded" grep -qxF "$DOMAIN: succeeded" "$WORK/job"

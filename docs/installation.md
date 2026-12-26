@@ -715,7 +715,7 @@ $ctl websites backups --domain blog.example.com
 
 A password is never an option, because other users can read a command's arguments: it is the first and only line, 12 to 128 characters, of a file that belongs to whoever runs the command and that nobody else can read (`--password-file`, or `--database-password-file` to give a PHP website a database), or `-` with the password piped to standard input. The panel does not keep it and no command prints it, so keep it yourself. `--plan NAME` puts the website on one of your plans; `--disk MiB` sets its disk limit instead.
 
-Without `--wait`, `create` prints a job ID for `websites job --id ID --wait`. `--wait` prints each step once and exits 1 when the job fails; it gives up after 30 minutes for a website and 2 hours 10 minutes for a backup, and Ctrl+C stops the waiting only. `list`, `create`, `job` and `backups` take `--json`. Restoring, suspending and deleting are done in the panel.
+Without `--wait`, `create` prints a job ID for `websites job --id ID --wait`. `--wait` prints each step as it starts and as it ends, and exits 1 when the job fails (`websites job` exits 1 for a failed job without `--wait` too); it gives up after 30 minutes for a website and 2 hours 10 minutes for a backup, and Ctrl+C stops the waiting only. `list`, `create`, `job` and `backups` take `--json`. Restoring, suspending and deleting are done in the panel.
 
 ### Troubleshooting the local panel
 

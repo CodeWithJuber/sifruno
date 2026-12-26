@@ -38,6 +38,7 @@ var (
 		return signal.NotifyContext(context.Background(), os.Interrupt)
 	}
 	passwordInput = os.Stdin
+	logoutWait    = 5 * time.Second
 )
 
 const (
@@ -223,7 +224,13 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 	if err = c.signIn(context.Background()); err != nil {
 		return err
 	}
-	defer func() { _, _ = c.request(http.MethodPost, "/api/v1/session/logout", map[string]any{}) }()
+	// Bounded by itself: after a long wait was stopped, a stuck panel must
+	// not hold the command for as long as a read may take.
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), logoutWait)
+		defer cancel()
+		_, _, _ = c.send(ctx, http.MethodPost, "/api/v1/session/logout", map[string]any{})
+	}()
 	switch sub {
 	case "list":
 		return c.list(asJSON, out)
@@ -349,8 +356,17 @@ func (c *websitesClient) signIn(ctx context.Context) error {
 	if errors.Is(err, errPanelNoAnswer) {
 		return fmt.Errorf("The panel did not answer at %s. Check that it is running and that --panel-url is its address: %w", c.base, err)
 	}
+	var refusal *panelRefusal
+	if errors.As(err, &refusal) {
+		switch refusal.status {
+		case http.StatusUnauthorized:
+			return fmt.Errorf("The panel did not take the access key of --state. Check that it is the running panel's state folder: %w", err)
+		case http.StatusTooManyRequests:
+			return fmt.Errorf("The panel has had too many sign-ins in a short time, so nothing was done. Wait 3 seconds and run the command again; in a script that runs many, leave 3 seconds between them. The panel said: %w", err)
+		}
+	}
 	if err != nil {
-		return fmt.Errorf("The panel did not take the access key of --state. Check that it is the running panel's state folder: %w", err)
+		return fmt.Errorf("The panel did not sign this command in, so nothing was done: %w", err)
 	}
 	if !session.Authenticated || session.CSRF == "" {
 		return errors.New("panel operator session unavailable")
@@ -364,6 +380,10 @@ func (c *websitesClient) signIn(ctx context.Context) error {
 func unreachable(err error) bool {
 	var refusal *panelRefusal
 	if errors.As(err, &refusal) {
+		// A panel without the service answers 503 for as long as it runs.
+		if strings.Contains(refusal.detail, "not set up on this server") {
+			return false
+		}
 		return refusal.status == 429 || refusal.status >= 500
 	}
 	return errors.Is(err, errPanelNoAnswer)
@@ -509,11 +529,13 @@ func (c *websitesClient) readJob(ctx context.Context, wait time.Duration, method
 
 func (c *websitesClient) create(endpoint string, body map[string]any, wait, asJSON bool, out, errs io.Writer) error {
 	answer, err := c.readJob(context.Background(), websiteStartWait, http.MethodPost, endpoint, body)
-	if errors.Is(err, errPanelNoAnswer) {
-		return errors.New("The panel did not answer, so the website may or may not be being made. Look at Websites in the panel, or run panelctl websites list in a few minutes, before you create it again.")
-	}
 	if err != nil {
-		return err
+		var refusal *panelRefusal
+		if errors.As(err, &refusal) {
+			return err
+		}
+		// No answer, or one that cannot be read: the job may have started.
+		return fmt.Errorf("The website may or may not be being made. Look at Websites in the panel, or run panelctl websites list in a few minutes, before you create it again. What went wrong: %w", err)
 	}
 	progress := out
 	if asJSON {
@@ -539,15 +561,19 @@ func (c *websitesClient) job(id string, wait, asJSON bool, out, errs io.Writer) 
 		return err
 	}
 	if asJSON {
-		return printJSON(out, answer.raw)
+		if err = printJSON(out, answer.raw); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintf(out, "%s: %s\n", c.plain(answer.Job.Domain), c.plain(answer.Job.State))
+		c.steps(out, answer.Job, map[string]string{})
+		if answer.Job.State == wizard.StateSucceeded {
+			c.result(out, answer.Job)
+		}
 	}
-	fmt.Fprintf(out, "%s: %s\n", c.plain(answer.Job.Domain), c.plain(answer.Job.State))
-	c.steps(out, answer.Job, map[string]string{})
-	switch answer.Job.State {
-	case wizard.StateSucceeded:
-		c.result(out, answer.Job)
-	case wizard.StateFailed:
-		fmt.Fprintln(out, c.failure(answer.Job))
+	// So that "job --id X && next" stops at a website that was not made.
+	if answer.Job.State == wizard.StateFailed {
+		return errors.New(c.failure(answer.Job))
 	}
 	return nil
 }
@@ -574,6 +600,11 @@ func (c *websitesClient) steps(out io.Writer, job wizard.Job, seen map[string]st
 func (c *websitesClient) result(out io.Writer, job wizard.Job) {
 	r := job.Result
 	if r == nil {
+		return
+	}
+	// A move succeeds once the copy is made, before it is compared.
+	if job.Kind == wizard.KindMigration {
+		fmt.Fprintf(out, "The copy from the old server is made: %s\nThe move is not finished: compare the copy with the old website before the domain points here. Open the move in the panel, under Websites, Move a website here.\n", c.plain(r.URL))
 		return
 	}
 	fmt.Fprintf(out, "The website is ready: %s\n", c.plain(r.URL))
@@ -702,11 +733,12 @@ func (c *websitesClient) backup(site websiteRow, wait bool, out, errs io.Writer)
 	}
 	look := "panelctl websites backups --domain " + c.plain(site.Domain)
 	err := c.call(context.Background(), websiteStartWait, http.MethodPost, "/api/v1/websites/sites/"+site.AccountID+"/backups", map[string]any{}, &answer)
-	if errors.Is(err, errPanelNoAnswer) {
-		return fmt.Errorf("The panel did not answer, so the backup may or may not have started. Look before you ask again: %s", look)
-	}
 	if err != nil {
-		return err
+		var refusal *panelRefusal
+		if errors.As(err, &refusal) {
+			return err
+		}
+		return fmt.Errorf("The backup may or may not have started. Look before you ask again, with %s. What went wrong: %w", look, err)
 	}
 	started := answer.Running.StartedAt
 	if started.IsZero() {

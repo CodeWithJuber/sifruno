@@ -48,6 +48,8 @@ type stubAnswer struct {
 	status int
 	body   any
 	drop   bool // close the connection, as a restarting panel does
+	cut    bool // stop half way through the body, as a panel killed then does
+	hang   bool // never answer
 }
 
 func newPanelStub(t *testing.T) *panelStub {
@@ -79,6 +81,13 @@ func newPanelStub(t *testing.T) *panelStub {
 		p.mu.Unlock()
 		switch {
 		case answer.drop:
+			panic(http.ErrAbortHandler)
+		case answer.hang:
+			<-r.Context().Done()
+		case answer.cut:
+			w.Header().Set("Content-Length", "400")
+			_, _ = w.Write([]byte(`{"job":{`))
+			w.(http.Flusher).Flush()
 			panic(http.ErrAbortHandler)
 		case answer.status != 0:
 			w.WriteHeader(answer.status)
@@ -310,9 +319,13 @@ func TestWebsitesJobThatFailed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Without --wait the command only reports.
+	// Without --wait it exits 1 as well, so a script stops here.
 	out, _, err := p.run("job", "--id", testJobID)
-	if err != nil || !strings.Contains(out, "shop.example.com: failed") || !strings.Contains(out, "What to do next") {
+	if err == nil || !strings.Contains(err.Error(), "What to do next") || !strings.Contains(out, "shop.example.com: failed") {
+		t.Fatal(out, err)
+	}
+	out, _, err = p.run("job", "--id", testJobID, "--json")
+	if err == nil || !json.Valid([]byte(out)) {
 		t.Fatal(out, err)
 	}
 	p.on("GET /api/v1/websites/jobs/"+testJobID, problem(404, "That website job was not found. The panel keeps the newest 50 jobs."))
@@ -397,6 +410,57 @@ func TestWebsitesDomainIsExact(t *testing.T) {
 	}
 }
 
+func TestWebsitesAnswerCutOff(t *testing.T) {
+	p := newPanelStub(t)
+	route := "GET /api/v1/websites/jobs/" + testJobID
+	p.on(route, stubAnswer{cut: true}, jobBody(wizard.StateSucceeded, wizard.StepDone, wizard.StepDone))
+	if _, _, err := p.run("job", "--id", testJobID, "--wait"); err != nil || p.called(route) != 2 {
+		t.Fatal("a cut answer ended the wait:", err, p.called(route))
+	}
+	for name, answer := range map[string]stubAnswer{"cut": {cut: true}, "unreadable": ok("not a job")} {
+		p = newPanelStub(t)
+		p.on("POST /api/v1/websites/php", answer)
+		_, _, err := p.run("create", "--domain", "a.example.com", "--type", "php", "--php", "8.3", "--wait")
+		if err == nil || !strings.Contains(err.Error(), "may or may not be being made") {
+			t.Fatal(name, err)
+		}
+	}
+}
+
+func TestWebsitesSignInRefused(t *testing.T) {
+	p := newPanelStub(t)
+	p.on("POST /api/v1/session/login", problem(429, "Login attempt limit reached"))
+	_, _, err := p.run("list")
+	if err == nil || !strings.Contains(err.Error(), "Wait 3 seconds") || strings.Contains(err.Error(), "access key") {
+		t.Fatal(err)
+	}
+	p.on("POST /api/v1/session/login", problem(401, "Access key rejected"))
+	if _, _, err = p.run("list"); err == nil || !strings.Contains(err.Error(), "access key of --state") {
+		t.Fatal(err)
+	}
+}
+
+func TestWebsitesNotSetUpIsNotWaitedOn(t *testing.T) {
+	p := newPanelStub(t)
+	route := "GET /api/v1/websites/jobs/" + testJobID
+	p.on(route, problem(503, "Website creation is not set up on this server"))
+	websiteWaitLimit = 500 * time.Millisecond
+	_, _, err := p.run("job", "--id", testJobID, "--wait")
+	if err == nil || !strings.Contains(err.Error(), "not set up") || p.called(route) != 1 {
+		t.Fatal(err, p.called(route))
+	}
+}
+
+func TestWebsitesMoveJobIsNotReady(t *testing.T) {
+	p := newPanelStub(t)
+	p.on("GET /api/v1/websites/jobs/"+testJobID, ok(map[string]any{"job": wizard.Job{ID: testJobID, Kind: wizard.KindMigration,
+		Domain: "shop.example.com", State: wizard.StateSucceeded, Result: &wizard.Result{URL: "http://shop.example.com/"}}}))
+	out, _, err := p.run("job", "--id", testJobID, "--wait")
+	if err != nil || strings.Contains(out, "is ready") || !strings.Contains(out, "The move is not finished") {
+		t.Fatal(out, err)
+	}
+}
+
 func TestWebsitesPasswordFileRules(t *testing.T) {
 	p := newPanelStub(t)
 	args := []string{"create", "--domain", "a.example.com", "--type", "php", "--php", "8.3", "--database-password-file"}
@@ -414,5 +478,23 @@ func TestWebsitesPasswordFileRules(t *testing.T) {
 	_, _, err = p.run(append(args, other)...)
 	if err == nil || !strings.Contains(err.Error(), "another user") || len(p.calls) != 0 {
 		t.Fatal(err, p.calls)
+	}
+}
+
+func TestWebsitesStuckSignOutDoesNotHold(t *testing.T) {
+	p := newPanelStub(t)
+	logoutWait = 50 * time.Millisecond
+	t.Cleanup(func() { logoutWait = 5 * time.Second })
+	p.on("GET /api/v1/websites/sites", listBody())
+	p.on("POST /api/v1/session/logout", stubAnswer{hang: true})
+	start := time.Now()
+	if _, _, err := p.run("list"); err != nil || time.Since(start) > 10*time.Second {
+		t.Fatal(err, time.Since(start))
+	}
+}
+
+func TestUsageNamesAccountsDelete(t *testing.T) {
+	if !strings.Contains(usage, "accounts delete --id ID --revision N --reason TEXT") || strings.Contains(usage, "prints each step once") {
+		t.Fatal(usage)
 	}
 }

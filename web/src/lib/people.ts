@@ -20,6 +20,13 @@ export function sessionNames(items: readonly { id: string; created_at: string; c
   return names;
 }
 
+// The other admins whose sessions are in the list, in name order: signing
+// out everywhere else signs these people out too.
+export function otherAdmins(items: readonly { username?: string; current: boolean }[]): string[] {
+  const me = items.find((item) => item.current)?.username;
+  return [...new Set(items.flatMap((item) => item.username && item.username !== me ? [item.username] : []))].sort();
+}
+
 // A login's websites in one line: the first two names, then how many more.
 // Ids without a name (a website removed since) are counted as removed.
 export function websitesLine(ids: readonly string[], domainOf: (id: string) => string | undefined): { names: string[]; more: number; removed: number } {

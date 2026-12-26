@@ -33,6 +33,15 @@ test("sessions whose times read the same are numbered, so their names differ", (
   assert.equal(new Set(names.values()).size, items.length);
 });
 
+test("the other admins a sign-out reaches are named once each", () => {
+  const items = [{ username: "root", current: true }, { username: "root", current: false }, { username: "ravi", current: false }, { username: "asha", current: false }, { username: "ravi", current: false }, { current: false }];
+  assert.deepEqual(people.otherAdmins(items), ["asha", "ravi"]);
+  assert.deepEqual(people.otherAdmins(items.slice(0, 2)), []);
+  // Signed in with the access key: every named admin is another person.
+  assert.deepEqual(people.otherAdmins([{ current: true }, { username: "root", current: false }]), ["root"]);
+  assert.deepEqual(people.otherAdmins([]), []);
+});
+
 test("a login's websites show two names, then a count", () => {
   const domains = { [id("a")]: "one.example.com", [id("b")]: "two.example.com", [id("c")]: "three.example.com" };
   const domainOf = (value) => domains[value];

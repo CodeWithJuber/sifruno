@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -641,6 +642,38 @@ func TestServerResetWithSeveralAdmins(t *testing.T) {
 	}
 	f.finish(t, "third", waiting)
 	f.finish(t, "admin", link)
+}
+
+// With several admins, the list says whose session each one is. A customer's
+// own list does not hold a name, and no list shows a customer's session to
+// an admin.
+func TestTheSessionListNamesTheAdmin(t *testing.T) {
+	f := adminsFixture(t)
+	second := f.add(t, "second")
+	byKey, csrf := adminAgain(t, f.m, f.h)
+	login := createLogin(t, f.h, byKey, csrf, "bakery", siteA)
+	_, customer, _ := setUpCustomer(t, f.h, linkToken(t, login.SetupLink), f.clock.now)
+	for name, tc := range map[string]struct {
+		cookie *http.Cookie
+		want   []string
+	}{"admin": {f.admin.cookie, []string{"", "admin", "second"}}, "second": {second.cookie, []string{"", "admin", "second"}}, "customer": {customer, []string{""}}} {
+		w := opRequest(f.h, "GET", "/api/v1/session/sessions", "", tc.cookie, "")
+		if w.Code != 200 {
+			t.Fatalf("%s: %d", name, w.Code)
+		}
+		var names []string
+		for _, item := range decodeBody[Inventory](t, w.Body.Bytes()).Items {
+			names = append(names, item.Username)
+			if item.Current && item.Username != map[string]string{"admin": "admin", "second": "second"}[name] {
+				t.Fatalf("%s: this browser is named %q", name, item.Username)
+			}
+		}
+		slices.Sort(names)
+		names = slices.Compact(names)
+		if !slices.Equal(names, tc.want) {
+			t.Fatalf("%s: %q, wanted %q", name, names, tc.want)
+		}
+	}
 }
 
 // ---- With a passkey -----------------------------------------------------------

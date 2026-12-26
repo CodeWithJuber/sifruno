@@ -68,6 +68,7 @@ func documentOperator(a huma.API) {
 	managementID := &huma.Schema{Type: "string", MinLength: &idLength, MaxLength: &idLength, Pattern: `^[0-9a-f]{32}$`, Description: "Public session-management handle. This is not a cookie ID, access key or CSRF credential."}
 	schemas["OperatorManagedSession"] = &huma.Schema{Type: "object", AdditionalProperties: false, Required: []string{"id", "created_at", "expires_at", "current", "kept_signed_in"}, Properties: map[string]*huma.Schema{
 		"id": managementID, "created_at": {Type: "string", Format: "date-time"}, "expires_at": {Type: "string", Format: "date-time", Description: "The hard limit; the session ends sooner after the idle time without a request."}, "current": {Type: "boolean"}, "kept_signed_in": {Type: "boolean"},
+		"username": {Type: "string", Description: "In an admin's list: the admin whose session it is. Absent for a session begun with the access key, and in a customer's own list."},
 	}}
 	schemas["OperatorSessionInventory"] = &huma.Schema{Type: "object", AdditionalProperties: false, Required: []string{"items", "capacity", "idle_seconds", "kept_idle_seconds"}, Properties: map[string]*huma.Schema{
 		"items":    {Type: "array", MinItems: &inventoryMin, MaxItems: &inventoryMax, Items: &huma.Schema{Ref: "#/components/schemas/OperatorManagedSession"}, Description: "Unexpired sessions, newest creation first, public handle ascending on ties. Exactly one is current."},

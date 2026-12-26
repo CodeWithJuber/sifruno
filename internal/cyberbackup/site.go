@@ -256,9 +256,24 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site, listed []datab
 	// hashes are each user's hash at localhost and at 127.0.0.1.
 	hashes := map[string]string{}
 	inMeta := map[string]bool{}
+	carry, why := rd.wordPress(s.Account, listed)
+	if why != "" {
+		s.Skip("database", why+" See what is said of each database below, or write the names plainly on the old server and make the backup again.", "public_html/wp-config.php")
+	}
+	// It comes first, so no limit below leaves it out.
+	if carry != nil {
+		s.Databases = append(s.Databases, sitemodel.Database{Name: carry.name, SourceName: carry.source, Dump: "mysql/" + carry.source + ".sql"})
+		users[carry.user] = &cpsource.DatabaseUser{Name: carry.user, Grants: []cpsource.Grant{{Database: carry.name, Privileges: []string{"ALL PRIVILEGES"}}}}
+		order = append(order, carry.user)
+		hashes[carry.user+"@localhost"] = carry.hash
+		s.Skip("info", "The database "+carry.source+" becomes "+carry.name+" and its user "+carry.sourceUser+" becomes "+carry.user+", with the password wp-config.php gives: names here start with the account's name. wp-config.php is changed to the new names.", "public_html/wp-config.php")
+	}
 	for _, d := range listed {
 		inMeta[d.name] = true
 		empty, dumped := rd.dumps[d.name]
+		if carry != nil && d.name == carry.source {
+			continue
+		}
 		if !owned(s.Account, d.name) {
 			why := "is not named after the account (" + s.Account + "_ and a suffix)"
 			if !cpsource.DatabasePattern.MatchString(d.name) {
@@ -268,7 +283,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site, listed []datab
 			if !dumped || empty {
 				advice = "the backup holds no dump of it either. If the website uses it, make the backup again and check that CyberPanel's main log names no failed dump."
 			}
-			s.Skip("database", "The database "+clip(d.name)+" "+why+", so neither it nor its users were carried. CyberPanel's one-click installers make such names: "+advice, "meta.xml")
+			s.Skip("database", "The database "+clip(d.name)+" "+why+", so neither it nor its users were carried. CyberPanel's one-click installers make such names, and only the one a plain wp-config.php names is renamed: "+advice, "meta.xml")
 			continue
 		}
 		if !dumped || empty {

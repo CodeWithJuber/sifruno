@@ -86,6 +86,12 @@
 // names made on the create-domain page are child domains whose folder is the
 // website's own public_html [child]; they are carried as aliases.
 //
+// Every database in the website's own meta.xml belongs to that website. The
+// installers' names have no account prefix [install]. One of them moves: the
+// one a plain public_html/wp-config.php names, under a name with the
+// account's prefix, which the move writes into wp-config.php. The others are
+// named as not carried.
+//
 // Password protection and access rules are lines of vhost.conf or
 // apache.conf [vhost], which are not carried: a backup that has them for a
 // folder the website serves is refused, so no such website arrives open.

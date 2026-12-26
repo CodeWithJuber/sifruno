@@ -5,11 +5,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"sifruno/internal/cpmove"
+	"sifruno/internal/cpsource"
+	"sifruno/internal/sitemodel"
+	"sifruno/internal/sitesource"
 )
 
 // wpProtected is vhost.conf after CyberPanel's "password protection" of a
@@ -170,5 +174,56 @@ func TestBigHtaccessIsNamed(t *testing.T) {
 	a, _, err := read(t, backup(t, file("public_html/public_html/.htaccess", strings.Repeat("# x\n", 1<<19))))
 	if err != nil || !strings.Contains(notes(a), "PHP settings were not read") {
 		t.Fatal(err, notes(a))
+	}
+}
+
+// wpConfig is a WordPress site's wp-config.php naming a database a
+// one-click installer made.
+func wpConfig(name, user, host string) string {
+	return "<?php\ndefine( 'DB_NAME', '" + name + "' );\ndefine( 'DB_USER', '" + user + "' );\ndefine( 'DB_PASSWORD', '" + secret + "' );\ndefine( 'DB_HOST', '" + host + "' );\n$table_prefix = 'wp_';\n"
+}
+
+func TestWordPressDatabaseIsRenamed(t *testing.T) {
+	const random = "x7Kd92LmQpRt4a"
+	a, sink, err := read(t, backup(t, file("public_html/public_html/wp-config.php", wpConfig(random, random, "localhost"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sitemodel.Database{Name: "exam_" + random, SourceName: random, Dump: "mysql/" + random + ".sql"}
+	if len(a.Site.Databases) != 2 || a.Site.Databases[0] != want || sink[want.Dump] == "" {
+		t.Fatalf("%+v", a.Site.Databases)
+	}
+	i := slices.IndexFunc(a.Users, func(u cpsource.DatabaseUser) bool { return u.Name == "exam_"+random })
+	if i < 0 || a.Users[i].Hash != (sitesource.WPConfig{Password: secret}).NativeHash() || len(a.Users[i].Grants) != 1 || a.Users[i].Grants[0].Database != want.Name {
+		t.Fatalf("%+v", a.Users)
+	}
+	all := notes(a)
+	if !strings.Contains(all, "becomes exam_"+random) || strings.Contains(all, random+" is not named") || strings.Contains(fmt.Sprintf("%+v %+v", a.Site, a.Users), secret) {
+		t.Fatal(all)
+	}
+}
+
+func TestWordPressDatabaseThatStays(t *testing.T) {
+	const random = "x7Kd92LmQpRt4a"
+	for name, c := range map[string]struct{ config, note string }{
+		"not plain":  {"<?php define('DB_NAME', getenv('DB'));", "not name the database in plain text"},
+		"other host": {wpConfig(random, random, "db.example.net"), "on another server"},
+		"long user":  {wpConfig(random, strings.Repeat("u", 45), "localhost"), "too long"},
+		"taken user": {wpConfig(random, "exam_wp", "localhost"), ""},
+		// wp-config.php is the tenant's: a database meta.xml does not list
+		// is never taken on its word.
+		"another site's": {wpConfig("other_secretdb", random, "localhost"), ""},
+	} {
+		a, _, err := read(t, backup(t, file("public_html/public_html/wp-config.php", c.config)))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		// "exam_wp" keeps its own name as a user, so it is in the backup already.
+		if name == "taken user" {
+			c.note = "in the backup already"
+		}
+		if len(a.Site.Databases) != 1 || a.Site.Databases[0].Name != "exam_wp" || !strings.Contains(notes(a), c.note) || !strings.Contains(notes(a), random+" is not named") {
+			t.Error(name, a.Site.Databases, notes(a))
+		}
 	}
 }

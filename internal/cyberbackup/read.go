@@ -137,6 +137,7 @@ type reader struct {
 	homeMade  bool
 	public    bool
 	htaccess  []byte
+	wpConfig  []byte
 	homeBytes int64
 
 	mail, vhost, odd bool
@@ -351,14 +352,23 @@ func (rd *reader) homeEntry(rel string, h *tar.Header, body io.Reader) error {
 			return err
 		}
 		rd.homeBytes += h.Size
-		if rel == "public_html/.htaccess" && h.Size > htaccess.MaxFileBytes {
+		var keep *[]byte
+		switch {
+		case rel == "public_html/.htaccess" && h.Size > htaccess.MaxFileBytes:
 			rd.bigHtaccess = true
-		} else if rel == "public_html/.htaccess" {
+		case rel == "public_html/.htaccess":
+			keep = &rd.htaccess
+		case rel == "public_html/wp-config.php" && h.Size <= maxWPConfig:
+			keep = &rd.wpConfig
+		}
+		if keep != nil {
 			data, err := io.ReadAll(io.LimitReader(body, h.Size))
 			if err != nil {
 				return cpmove.Sanitize(err)
 			}
-			rd.htaccess = data
+			*keep = data
+			// wp-config.php holds the password: it is cleared once read
+			// (wordPress).
 			body = bytes.NewReader(data)
 		}
 		if err := cpmove.Hand(rd.ctx, rd.sink, name, mode, h.Size, body); err != nil {

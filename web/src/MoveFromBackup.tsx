@@ -83,7 +83,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
         <dt className="text-muted-foreground">Backup file</dt><dd data-testid="move-backup-panel">From {archivePanels[a.panel]}</dd>
         <dt className="text-muted-foreground">Hosting account</dt><dd><code translate="no">{a.user}</code>, {formatBytes(a.home_bytes)} of files</dd>
         <dt className="text-muted-foreground">Databases</dt><dd className="break-all">{a.databases.length ? a.databases.join(", ") : "None"}</dd>
-        {source.php_plan && <><dt className="text-muted-foreground">PHP</dt><dd data-testid="move-backup-php">PHP {source.php_plan.php}{a.php_source ? ` (${a.php_source} in the file)` : " (the file names no version)"}{!source.php_plan.php_installed && ", not on this server yet"}</dd></>}
+        {source.php_plan && <><dt className="text-muted-foreground">PHP</dt><dd data-testid="move-backup-php">PHP {source.php_plan.php}{a.php_source ? a.php_source !== `PHP ${source.php_plan.php}` && ` (${a.php_source} in the file)` : " (the file names no version)"}{!source.php_plan.php_installed && ", not on this server yet"}</dd></>}
         <dt className="text-muted-foreground">File kept until</dt><dd>{dateLabel(source.expires_at)}</dd>
       </dl>
       <PlanChoice id="move-backup-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website gets the server’s usual limits and the disk its files need." />

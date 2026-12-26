@@ -155,3 +155,25 @@ func TestZoneStoreBounds(t *testing.T) {
 		t.Error("a link was written over")
 	}
 }
+
+// The Email page offers to bring mailboxes for a website that came from
+// cPanel, with the old server's name when it is known.
+func TestCPanelSource(t *testing.T) {
+	f := newMigrationFixture(t)
+	job := f.migrate(t)
+	account := job.Result.AccountID
+	for via, want := range map[string]string{"": job.Migration.SourceHost, hostaccounts.ViaWHM: job.Migration.SourceHost, hostaccounts.ViaArchive: "", hostaccounts.ViaServer: "-"} {
+		f.runner.store.mu.Lock()
+		f.runner.store.jobs[len(f.runner.store.jobs)-1].Migration.Via = via
+		f.runner.store.mu.Unlock()
+		if host, moved := f.runner.CPanelSource(account, job.Domain); moved != (want != "-") || moved && host != want {
+			t.Errorf("%q: %q %v", via, host, moved)
+		}
+	}
+	// Under another domain it has none of the old server's addresses.
+	for _, c := range [][2]string{{"other", job.Domain}, {account, "other.example.test"}} {
+		if host, moved := f.runner.CPanelSource(c[0], c[1]); moved || host != "" {
+			t.Errorf("%v: %q", c, host)
+		}
+	}
+}

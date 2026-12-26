@@ -99,6 +99,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-website-forwarder": "Deleted an email forwarder",
   "set-website-catch-all": "Changed which mailbox gets mail for addresses that do not exist",
   "write-website-email-dns": "Wrote a website's email records into its DNS zone",
+  "look-website-email-move": "Listed a website's mailboxes on its old server",
+  "bring-website-mailboxes": "Made mailboxes from a website's old server here",
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",

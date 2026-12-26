@@ -27,7 +27,7 @@ import (
 // on the DNS routes. customer_routes.go says which are a customer's too:
 // turning email on and off and the allowance are the admin's; the mailboxes,
 // the forwarders, the catch-all and the DNS records are also the website's
-// customer's.
+// customer's. Bringing mailboxes from an old server is website_email_move.go.
 //
 // A mailbox's password comes in a request body of at most 4 KiB, goes to the
 // broker and is kept nowhere: no answer, error, log line or activity entry
@@ -273,7 +273,7 @@ const (
 
 var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the account service (sifruno-broker)")
 
-var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns)$`)
+var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/mailboxes)$`)
 
 // allowedEmailMutation is one of the email POSTs.
 func allowedEmailMutation(r *http.Request) bool {
@@ -318,6 +318,10 @@ func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields = append(fields, text("expected_version"), text("name"))
 	case "dns":
 		fields = append(fields, whole("expected_serial"))
+	case "move/look":
+		fields = append(fields, text("migration"))
+	case "move/mailboxes":
+		return prepareEmailMoveJSON(w, r)
 	}
 	if !prepareStrictJSON(w, r, fields) {
 		return false
@@ -725,6 +729,7 @@ func registerWebsiteEmail(a huma.API, o Options) {
 		}
 		return account, service, nil
 	}
+	registerWebsiteEmailMove(a, o, emailSite)
 	// zone is the website's DNS zone for the records: hosted here or not, or
 	// not read, which never fails the page.
 	zone := func(ctx context.Context, id string) (WebsiteEmailDNS, []hostaccounts.DNSRecordSet) {

@@ -73,6 +73,22 @@ func (r *Runner) zoneJob(accountID, domain string) (Job, bool) {
 	return Job{}, false
 }
 
+// CPanelSource says whether the website was moved here from cPanel, and from
+// which server: "" when that is not known, as with a backup file.
+func (r *Runner) CPanelSource(accountID, domain string) (host string, moved bool) {
+	j, ok := r.zoneJob(accountID, domain)
+	if !ok || j.Migration == nil {
+		return "", false
+	}
+	switch j.Migration.Via {
+	case "", hostaccounts.ViaWHM:
+		return j.Migration.SourceHost, true
+	case hostaccounts.ViaArchive:
+		return "", true
+	}
+	return "", false
+}
+
 // OldZoneAt is when the move that made this website read its domain's DNS
 // zone on the old server, RFC 3339, or "" when none is kept.
 func (r *Runner) OldZoneAt(accountID, domain string) string {

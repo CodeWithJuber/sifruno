@@ -67,6 +67,7 @@ type wizardField struct {
 	flag          bool // true or false, as a switch is
 	rows          bool // a list of objects that hold text only
 	texts         bool // a list of texts
+	objects       bool // a list, whose objects the caller checks
 	optionalLimit bool // a positive integer with a default only when omitted
 }
 
@@ -333,6 +334,13 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 				operator.WriteError(w, 422, "invalid_request", key+" must be a positive whole number.")
 				return false
 			}
+		}
+		if field.objects {
+			if v[0] != '[' {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a list.")
+				return false
+			}
+			continue
 		}
 		if field.texts {
 			var list []json.RawMessage

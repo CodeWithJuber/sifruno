@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, HardDrive, LoaderCircle, Mail, MessageSquare, Phone, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, FolderOpen, HardDrive, LoaderCircle, Mail, MessageSquare, Phone, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,6 +20,7 @@ import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFail
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
+import { BackupFilesDialog } from "@/SiteBackupFiles";
 import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
 import { useSiteBackups, useSiteExport } from "@/websites/use-site-backups";
@@ -231,9 +232,11 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   };
   const exp = useSiteExport(accountId);
   const [restoreFrom, setRestoreFrom] = useState<Snapshot>();
+  const [browse, setBrowse] = useState<Snapshot>();
   // Who cannot restore asks its host to: the customer of a suspended
   // website, or an admin viewing as one.
   const mayRestore = can.restore && !(viewer.restricted && b.data?.suspended);
+  const mayBrowse = mayRestore && viewer.can("GET /api/v1/websites/sites/{account_id}/backups/files") && viewer.can("POST /api/v1/websites/sites/{account_id}/backups/restore-file");
   const ask = viewer.restricted && !mayRestore;
   const [askFor, setAskFor] = useState<Snapshot>();
   const login = viewer.session?.view_as ?? viewer.session?.username;
@@ -335,7 +338,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           </div>
           {/* A customer restores any of these unless the website is suspended, and runs no backup by itself: say what is open to it and who can do the rest. */}
           {viewer.restricted && !can.backUp && <div className="text-sm text-foreground wrap-anywhere" data-testid="backups-host-only">
-            {mayRestore ? `You can restore any of these. ${onlyYourHostCan("run a backup now", hostName)}` : `This website is suspended. ${onlyYourHostCan("restore a backup or run one now", hostName)}`}
+            {mayRestore ? `You can restore any of these: all of it, or one file or folder. ${onlyYourHostCan("run a backup now", hostName)}` : `This website is suspended. ${onlyYourHostCan("restore a backup or run one now", hostName)}`}
           </div>}
           {data.snapshots_error
             ? <ProblemAlert problem={{ what: "The backups could not be listed", why: viewer.restricted ? serverWordsForCustomer(listed.why, hostName) : listed.why, next: nextStepFor(viewer.restricted, listed.adminNext, `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: listed.technical, status: 0 }} onRetry={b.reload} testId="snapshots-error" />
@@ -363,11 +366,14 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                       </TableCell>
                       <TableCell className="hidden text-end tabular-nums sm:table-cell">{formatBytes(snapshot.bytes)}</TableCell>
                       <TableCell className="hidden whitespace-normal md:table-cell">{databases}</TableCell>
-                      {mayRestore && <TableCell className="text-end">
+                      {mayRestore && <TableCell className="text-end"><div className="flex flex-wrap justify-end gap-2">
+                        {mayBrowse && <Button variant="outline" size="sm" onClick={() => { b.reset(); setBrowse(snapshot); }} data-testid="browse-snapshot">
+                          <FolderOpen aria-hidden="true" />Browse files<span className="sr-only"> in the backup of {when}</span>
+                        </Button>}
                         <Button variant="outline" size="sm" disabled={b.running} focusableWhenDisabled onClick={() => { b.reset(); setRestoreFrom(snapshot); }} data-testid="restore-snapshot">
                           <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> from the backup of {when}</span>
                         </Button>
-                      </TableCell>}
+                      </div></TableCell>}
                       {ask && <TableCell className="text-end whitespace-normal">
                         <Button variant="outline" size="sm" className="relative h-auto min-h-8 max-w-56 whitespace-normal text-start wrap-anywhere sm:max-w-72" onClick={() => setAskFor(snapshot)} data-testid="ask-restore">
                           <MessageSquare aria-hidden="true" /><span>Ask {hostName ? <bdi translate="no">{hostName}</bdi> : "your host"} to restore this<span className="sr-only"> (the backup of {when})</span></span>
@@ -382,6 +388,8 @@ export function SiteBackups({ accountId }: { accountId: string }) {
 
     <RestoreDialog data={data} snapshot={restoreFrom} first={viewer.restricted} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
       onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed, viewer.restricted).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
+    {mayBrowse && <BackupFilesDialog accountId={accountId} data={data} snapshot={browse} onClose={() => setBrowse(undefined)} busy={b.busy === "restoreFile"} problem={b.failed("restoreFile")}
+      onRestore={(snapshot, path, copyAs) => void b.restoreFile(snapshot, path, copyAs).then((ok) => { if (ok) { setBrowse(undefined); focusStatus(true); } })} />}
     {ask && <AskRestoreDialog data={data} snapshot={askFor} login={login} onClose={() => setAskFor(undefined)} />}
     {canShowExportDialog && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
     <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>

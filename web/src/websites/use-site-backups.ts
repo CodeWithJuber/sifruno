@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { exportPollIntervalMs, getSiteBackups, getSiteExport, pollIntervalMs, shouldPoll, startBackup, startDrill, startExport, startRestore } from "@/lib/site-backups-api";
+import { exportPollIntervalMs, getSiteBackups, getSiteExport, pollIntervalMs, shouldPoll, startBackup, startDrill, startExport, startRestore, startRestoreFile } from "@/lib/site-backups-api";
 import type { RestoreWhat, SiteBackups, SiteExport, Snapshot } from "@/lib/site-backups-api";
 import { useAnnouncer, useChange, useRead } from "./state";
 
 // A website's Backups: back up now, test a restore, restore from one backup
-// after the domain is typed. A job runs on the server; the page reads again
+// after the domain is typed, or bring back one file or folder of it. A job runs on the server; the page reads again
 // every few seconds while one runs and says when it has ended.
 
-export type BackupChange = "backup" | "drill" | "restore";
+export type BackupChange = "backup" | "drill" | "restore" | "restoreFile";
 
 export function useSiteBackups(accountId: string) {
   const read = useRead<SiteBackups>("site-backups", (signal) => getSiteBackups(accountId, { signal }), "The backups could not be loaded.");
@@ -36,6 +36,7 @@ export function useSiteBackups(accountId: string) {
     backUpNow: () => begin("backup"),
     testRestore: () => begin("drill"),
     restore: (snapshot: Snapshot, what: RestoreWhat, typed: string, backupFirst: boolean) => data ? change.run("restore", "The restore did not start.", () => startRestore(accountId, data, snapshot, what, typed, { backupFirst }), () => { read.retry(); return "The restore has started."; }) : Promise.resolve(false),
+    restoreFile: (snapshot: Snapshot, path: string, copyAs: string) => data ? change.run("restoreFile", "The restore did not start.", () => startRestoreFile(accountId, data, snapshot.id, path, copyAs), () => { read.retry(); return "The restore has started."; }) : Promise.resolve(false),
   };
 }
 

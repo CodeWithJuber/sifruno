@@ -325,6 +325,41 @@ test("the site's jobs post to their own addresses", async () => {
   });
 });
 
+test("a backup's folder is read, and one file is asked for by its path", async () => {
+  const at = "2026-11-23T10:00:00Z";
+  const answer = (path, extra = {}) => ({ $schema: "x", path, entries: [{ name: "index.php", type: "file", size: 12, modified: at }, { name: "wp-content", type: "folder", size: 0, modified: at }], skipped: 0, truncated: false, ...extra });
+  const list = server((url) => json(answer(new URL(url, "http://x").searchParams.get("path"))));
+  await withFetch(list.mock, async () => {
+    const got = await api.getBackupFiles(accountId, snapshotId, "public_html/a b&c");
+    assert.equal(got.path, "public_html/a b&c");
+    assert.deepEqual(got.entries.map((e) => [e.name, e.type, e.size]), [["index.php", "file", 12], ["wp-content", "folder", 0]]);
+    await assert.rejects(api.getBackupFiles(accountId, "dddd", ""), (error) => /not sent/.test(error.technical));
+  });
+  assert.deepEqual(list.calls.map((c) => c.url), [`/api/v1/websites/sites/${accountId}/backups/files?snapshot=${snapshotId}&path=public_html%2Fa+b%26c`]);
+  // Another folder's answer, a name that is a path, and an unknown type are no list.
+  assert.equal(api.parseBackupFiles(answer("other"), "public_html"), undefined);
+  for (const bad of [{ name: "a/b" }, { name: ".." }, { type: "disk" }, { size: -1 }]) assert.equal(api.parseBackupFiles(answer("x", { entries: [{ name: "a", type: "file", size: 1, modified: at, ...bad }] }), "x"), undefined, JSON.stringify(bad));
+  assert.deepEqual(api.parseBackupFiles(answer("x", { entries: null }), "x").entries, []);
+
+  const running = { kind: "restore", started_at: "2026-11-24T08:00:00Z", actor: "customer:bakery" };
+  const { calls, mock } = server(() => json({ running }, 202));
+  await withFetch(mock, () => api.startRestoreFile(accountId, { revision: 7 }, snapshotId, "public_html/index.php", ""));
+  assert.deepEqual(calls.map((c) => [c.url, c.body]), [[`/api/v1/websites/sites/${accountId}/backups/restore-file`, { snapshot: snapshotId, path: "public_html/index.php", copy_as: "", expected_revision: 7 }]]);
+});
+
+test("one file's restore reads on the tab, and what was in the way says what to do", () => {
+  const result = { kind: "restore", status: "succeeded", started_at: "2026-11-24T08:00:00Z", finished_at: "2026-11-24T08:01:00Z", actor: "customer:bakery", snapshot: snapshotId, what: "item", path: "public_html/index.php", copy_as: "index-old.php", message: "Done." };
+  const got = api.parseSiteBackups(site({ last_restore: result })).last_restore;
+  assert.deepEqual([got.what, got.path, got.copy_as], ["item", "public_html/index.php", "index-old.php"]);
+  assert.equal(api.whatLabel[got.what], "One file or folder");
+  // It is not something the whole restore can be asked for.
+  assert.ok(api.restoreBody({ domain: "example.test", revision: 7 }, snapshot(), "item", "example.test").problem);
+  const failed = api.jobFailure({ kind: "restore", step: "place", message: "The website has something else under that name now, which a file cannot replace, so nothing was restored. Restore it as a copy, or rename what is there under Files, then try again." });
+  assert.equal(failed.why, "The website has something else under that name now, which a file cannot replace, so nothing was restored.");
+  assert.equal(failed.customerNext, "Restore it as a copy, or rename what is there under Files, then try again.");
+  assert.equal(failed.adminNext, failed.customerNext);
+});
+
 test("a busy site answers 409 with the server's words", async () => {
   const { mock } = server(() => problem(409, "This site already has a backup, restore or drill running. Wait for it to finish, then try again."));
   await withFetch(mock, async () => {

@@ -52,15 +52,15 @@ const (
 	AnswerTimeout = 2 * time.Minute
 	quitTimeout   = 5 * time.Second
 	maxFromServer = 256 << 10
-	maxTo         = 20
 	maxSubject    = 200
 	maxText       = 1 << 20
 	maxTechnical  = 300
 )
 
-// Message is one plain-text email.
+// Message is one plain-text email to one address, so that what a send came
+// to is true of everyone it was for.
 type Message struct {
-	To      []string
+	To      string
 	Subject string
 	Text    string
 }
@@ -96,9 +96,11 @@ type Result struct {
 	// Technical is the step and the server's reply or the error, shortened,
 	// without credentials.
 	Technical string
-	// Refused are the recipients the server would not take while it took
-	// others: the message is delivered to the rest.
-	Refused []string
+	// ForNow: the server refused with a 4xx reply, so a later try may work.
+	ForNow bool
+	// Account: it failed before the address was named. The account or the
+	// server is at fault, and a message to anyone else would fail the same.
+	Account bool
 }
 
 // Mailer sends through the saved account. Use NewMailer.
@@ -134,10 +136,10 @@ func (m *Mailer) Account() (uint64, bool, error) {
 func (m *Mailer) Send(ctx context.Context, msg Message) Result {
 	s, err := m.store.Read()
 	if err != nil {
-		return Result{Kind: KindUnreadable, Reason: "Not sent: the file that keeps the email account is damaged or cannot be read."}
+		return Result{Account: true, Kind: KindUnreadable, Reason: "Not sent: the file that keeps the email account is damaged or cannot be read."}
 	}
 	if !s.Set() {
-		return Result{Kind: KindNotSet, Reason: "Not sent: no email account is saved. Enter one under Outgoing email."}
+		return Result{Account: true, Kind: KindNotSet, Reason: "Not sent: no email account is saved. Enter one under Outgoing email."}
 	}
 	return send(ctx, s, msg, m.options)
 }
@@ -175,13 +177,16 @@ func send(caller context.Context, s Settings, msg Message, o options) Result {
 	// ctx limits everything up to handing the message over.
 	ctx, cancel := context.WithTimeout(caller, o.timeout)
 	defer cancel()
+	named := false
 	f := func(step, kind string, err error) Result {
 		// The caller's limit closes the connection, so the error at hand may
 		// only say that it is closed.
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			err = fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
 		}
-		return failure(s, o.timeout, step, kind, err)
+		r := failure(s, o.timeout, step, kind, err)
+		r.Account = !named
+		return r
 	}
 
 	dialer := &net.Dialer{Control: netguard.Control(o.allowLoopback)}
@@ -216,7 +221,7 @@ func send(caller context.Context, s Settings, msg Message, o options) Result {
 	}
 	if s.Security == SecurityStartTLS {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return Result{Kind: KindNoStartTLS, Reason: "Not sent: the server offers no STARTTLS, and the panel never sends a password or a message without encryption. Check the port: servers that start with TLS usually listen on 465.", Technical: "EHLO: no STARTTLS offered"}
+			return Result{Account: true, Kind: KindNoStartTLS, Reason: "Not sent: the server offers no STARTTLS, and the panel never sends a password or a message without encryption. Check the port: servers that start with TLS usually listen on 465.", Technical: "EHLO: no STARTTLS offered"}
 		}
 		if err := c.StartTLS(config); err != nil {
 			return f("STARTTLS", KindTLS, err)
@@ -225,7 +230,7 @@ func send(caller context.Context, s Settings, msg Message, o options) Result {
 	ok, offered := c.Extension("AUTH")
 	auth := signIn(s, config.ServerName, strings.Fields(strings.ToUpper(offered)))
 	if !ok || auth == nil {
-		return Result{Kind: KindNoSignIn, Reason: "Not sent: the server offers no way to sign in that the panel knows (PLAIN or LOGIN). Check that the server and port are the ones for sending mail with a password.", Technical: clean(s, "EHLO: AUTH "+offered)}
+		return Result{Account: true, Kind: KindNoSignIn, Reason: "Not sent: the server offers no way to sign in that the panel knows (PLAIN or LOGIN). Check that the server and port are the ones for sending mail with a password.", Technical: clean(s, "EHLO: AUTH "+offered)}
 	}
 	if err := c.Auth(auth); err != nil {
 		return f("sign-in", KindSignIn, err)
@@ -233,22 +238,9 @@ func send(caller context.Context, s Settings, msg Message, o options) Result {
 	if err := c.Mail(s.FromAddress); err != nil {
 		return f("MAIL FROM", KindSender, err)
 	}
-	var refused []string
-	var refusal error
-	accepted := 0
-	for _, to := range msg.To {
-		if err := c.Rcpt(to); err != nil {
-			var reply *textproto.Error
-			if !errors.As(err, &reply) {
-				return f("RCPT TO", KindConversation, err)
-			}
-			refused, refusal = append(refused, to), err
-			continue
-		}
-		accepted++
-	}
-	if accepted == 0 {
-		return f("RCPT TO", KindRecipient, refusal)
+	named = true
+	if err := c.Rcpt(msg.To); err != nil {
+		return f("RCPT TO", KindRecipient, err)
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -273,13 +265,7 @@ func send(caller context.Context, s Settings, msg Message, o options) Result {
 	}
 	_ = tcp.SetDeadline(time.Now().Add(quitTimeout))
 	_ = c.Quit()
-	res := Result{Delivered: true, Kind: Sent, Reason: "Sent: the server accepted the message. Whether it arrives is up to the receiving mail service; look in the spam folder if it does not show."}
-	if len(refused) > 0 {
-		res.Refused = refused
-		res.Reason = "Sent, but the server refused " + strings.Join(refused, ", ") + ". The others were accepted."
-		res.Technical = clean(s, "RCPT TO: "+refusal.Error())
-	}
-	return res
+	return Result{Delivered: true, Kind: Sent, Reason: "Sent: the server accepted the message. Whether it arrives is up to the receiving mail service; look in the spam folder if it does not show."}
 }
 
 // failure words what went wrong at a step. kind is what a refusal of that
@@ -315,7 +301,7 @@ func failure(s Settings, timeout time.Duration, step, kind string, err error) Re
 	case kind == KindSender:
 		res.Reason = "Not sent: the server refused the sender. Use a From address this account is allowed to send as."
 	case kind == KindRecipient:
-		res.Reason = "Not sent: the server refused every recipient. Check the addresses, and that this account may send to them."
+		res.Reason = "Not sent: the server refused the address it was for. Check the address, and that this account may send to it."
 	case kind == KindMessage:
 		res.Reason = "Not sent: the server refused the message itself. Its reply is under Technical details."
 	case kind == KindTLS:
@@ -324,6 +310,7 @@ func failure(s Settings, timeout time.Duration, step, kind string, err error) Re
 		res.Reason = "Not sent: the server refused the conversation. Its reply is under Technical details."
 	}
 	if reply != nil && reply.Code/100 == 4 {
+		res.ForNow = true
 		res.Reason += " The server says this is for now; a later try may succeed."
 	}
 	return res
@@ -413,15 +400,8 @@ func helloName() string {
 // compose builds the message: every header value is checked or encoded, so
 // nothing given can add a header.
 func compose(s Settings, msg Message, now time.Time) ([]byte, error) {
-	if len(msg.To) == 0 || len(msg.To) > maxTo {
-		return nil, fmt.Errorf("the message needs from 1 to %d recipients.", maxTo)
-	}
-	to := make([]string, len(msg.To))
-	for i, address := range msg.To {
-		if !ValidAddress(address) {
-			return nil, errors.New("a recipient is not one email address.")
-		}
-		to[i] = (&mail.Address{Address: address}).String()
+	if !ValidAddress(msg.To) {
+		return nil, errors.New("the recipient is not one email address.")
 	}
 	if msg.Subject == "" || len(msg.Subject) > maxSubject || !oneLine(msg.Subject) {
 		return nil, errors.New("the subject is not one line of at most 200 bytes.")
@@ -448,7 +428,7 @@ func compose(s Settings, msg Message, now time.Time) ([]byte, error) {
 	for _, h := range [][2]string{
 		{"Date", now.Format(time.RFC1123Z)},
 		{"From", from},
-		{"To", strings.Join(to, ",\r\n ")},
+		{"To", (&mail.Address{Address: msg.To}).String()},
 		{"Subject", subject},
 		{"Message-ID", "<" + hex.EncodeToString(id) + "@" + domain + ">"},
 		{"Auto-Submitted", "auto-generated"},

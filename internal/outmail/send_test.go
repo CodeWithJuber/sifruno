@@ -188,10 +188,6 @@ func (f *fake) serve(c net.Conn) {
 		case "MAIL":
 			answer("MAIL", "250 ok")
 		case "RCPT":
-			if reply, ok := f.replies["RCPT "+line[strings.Index(line, "<")+1:strings.Index(line, ">")]]; ok {
-				say(reply)
-				continue
-			}
 			answer("RCPT", "250 ok")
 		case "DATA":
 			say("354 go on")
@@ -229,7 +225,7 @@ func (f *fake) lines() string {
 	return strings.Join(f.got, "\n")
 }
 
-var note = Message{To: []string{"admin@example.test"}, Subject: "Hello", Text: "A line.\n"}
+var note = Message{To: "admin@example.test", Subject: "Hello", Text: "A line.\n"}
 
 func noSecret(t *testing.T, r Result) {
 	t.Helper()
@@ -282,7 +278,7 @@ func TestRefusalsAreWorded(t *testing.T) {
 		{"sign-in LOGIN", &fake{auth: "LOGIN", replies: map[string]string{"AUTH": "535 bad " + testPassword}}, KindSignIn, "refused the sign-in"},
 		{"no sign-in", &fake{auth: "XOAUTH2"}, KindNoSignIn, "no way to sign in"},
 		{"sender", &fake{auth: "PLAIN", replies: map[string]string{"MAIL": "553 not yours"}}, KindSender, "refused the sender"},
-		{"recipient", &fake{auth: "PLAIN", replies: map[string]string{"RCPT": "550 nobody"}}, KindRecipient, "refused every recipient"},
+		{"recipient", &fake{auth: "PLAIN", replies: map[string]string{"RCPT": "550 nobody"}}, KindRecipient, "refused the address"},
 		{"later", &fake{auth: "PLAIN", replies: map[string]string{"RCPT": "451 try later"}}, KindRecipient, "for now"},
 		{"message", &fake{auth: "PLAIN", replies: map[string]string{"end": "554 spam"}}, KindMessage, "refused the message"},
 		{"lost verdict", &fake{auth: "PLAIN", hang: "end"}, KindUnknown, "may or may not have arrived"},
@@ -302,12 +298,33 @@ func TestRefusalsAreWorded(t *testing.T) {
 	}
 }
 
-func TestSomeRecipientsRefused(t *testing.T) {
-	f := &fake{auth: "PLAIN", replies: map[string]string{"RCPT b@example.test": "550 nobody"}}
-	s, o := f.start(t)
-	r := send(t.Context(), s, Message{To: []string{"a@example.test", "b@example.test"}, Subject: "s", Text: "t"}, o)
-	if !r.Delivered || len(r.Refused) != 1 || r.Refused[0] != "b@example.test" || !strings.Contains(r.Reason, "b@example.test") {
-		t.Fatalf("%+v", r)
+// Who is at fault, and for how long: the alerts try an address again, give
+// it up, or stop trying the others, by these two.
+func TestRefusalsSayWhatTheyAreAbout(t *testing.T) {
+	for _, c := range []struct {
+		step, reply     string
+		kind            string
+		account, forNow bool
+	}{
+		{"AUTH", "535 no", KindSignIn, true, false},
+		{"AUTH", "454 later", KindSignIn, true, true},
+		{"MAIL", "451 too many today", KindSender, true, true},
+		{"RCPT", "550 nobody", KindRecipient, false, false},
+		{"RCPT", "450 greylisted", KindRecipient, false, true},
+		{"end", "554 spam", KindMessage, false, false},
+	} {
+		f := &fake{auth: "PLAIN", replies: map[string]string{c.step: c.reply}}
+		s, o := f.start(t)
+		if r := send(t.Context(), s, note, o); r.Delivered || r.Kind != c.kind || r.Account != c.account || r.ForNow != c.forNow {
+			t.Errorf("%s %s: %+v", c.step, c.reply, r)
+		}
+	}
+	st, err := Open(filepath.Join(t.TempDir(), "outmail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := NewMailer(st).Send(t.Context(), note); r.Kind != KindNotSet || !r.Account {
+		t.Errorf("no account: %+v", r)
 	}
 }
 
@@ -435,7 +452,7 @@ func TestMessageIsEncodedAndCannotAddHeaders(t *testing.T) {
 	s, o := f.start(t)
 	s.FromName = strings.Repeat("Ünïcode ", 12)
 	subject := "Sifruno — " + strings.Repeat("ü", 80)
-	r := send(t.Context(), s, Message{To: []string{"a@example.test", "b@example.test"}, Subject: subject, Text: "naïve\n.\n.leading dot\n"}, o)
+	r := send(t.Context(), s, Message{To: "a@example.test", Subject: subject, Text: "naïve\n.\n.leading dot\n"}, o)
 	if !r.Delivered {
 		t.Fatalf("%+v", r)
 	}
@@ -459,10 +476,11 @@ func TestMessageIsEncodedAndCannotAddHeaders(t *testing.T) {
 		t.Fatalf("body %q", body)
 	}
 	for _, bad := range []Message{
-		{To: []string{"a@example.test"}, Subject: "x\r\nBcc: c@example.test", Text: "t"},
-		{To: []string{"a@example.test\r\nRCPT TO:<c@example.test>"}, Subject: "x", Text: "t"},
-		{To: []string{"A <a@example.test>"}, Subject: "x", Text: "t"},
-		{To: nil, Subject: "x", Text: "t"},
+		{To: "a@example.test", Subject: "x\r\nBcc: c@example.test", Text: "t"},
+		{To: "a@example.test\r\nRCPT TO:<c@example.test>", Subject: "x", Text: "t"},
+		{To: "A <a@example.test>", Subject: "x", Text: "t"},
+		{To: "a@example.test, b@example.test", Subject: "x", Text: "t"},
+		{Subject: "x", Text: "t"},
 	} {
 		if r := send(t.Context(), s, bad, o); r.Kind != KindInput {
 			t.Fatalf("%q accepted: %+v", bad, r)

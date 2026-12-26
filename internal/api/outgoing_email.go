@@ -59,13 +59,20 @@ type OutgoingEmailTest struct {
 	Technical string    `json:"technical" doc:"The step and the mail server's reply, shortened and without credentials; empty when it was sent."`
 }
 
-// AlertEmail is who is emailed alerts, and how the last one went.
+// AlertEmail is who is emailed alerts, and how the last one to each went.
 type AlertEmail struct {
-	Enabled      bool                  `json:"enabled"`
-	Recipients   []string              `json:"recipients"`
-	LastDelivery *alerts.EmailDelivery `json:"last_delivery" doc:"The last alert emailed and what happened; null when none was."`
-	AccountSet   bool                  `json:"account_set" doc:"Whether an email account is saved to send through."`
-	Revision     uint64                `json:"revision"`
+	Enabled    bool                 `json:"enabled"`
+	Recipients []string             `json:"recipients"`
+	Deliveries []AlertEmailDelivery `json:"deliveries" doc:"The last alert emailed to each recipient that was sent one, in the same order."`
+	AccountSet bool                 `json:"account_set" doc:"Whether an email account is saved to send through."`
+	Revision   uint64               `json:"revision"`
+}
+
+// AlertEmailDelivery is how the last alert to one address went.
+type AlertEmailDelivery struct {
+	Address string `json:"address"`
+	alerts.EmailDelivery
+	Next string `json:"next" doc:"again: the address is still to be told and the panel tries again; refused: the mail server refused the address for good, so what needs attention now is not sent to it again; empty: nothing is left to send."`
 }
 
 type AlertRecipient struct {
@@ -197,7 +204,7 @@ func registerOutgoingEmail(a huma.API, o Options) {
 			// no more than the rest of the limit.
 			ctx, cancel := context.WithTimeout(ctx, outmail.SendTimeout)
 			defer cancel()
-			r := o.Outmail.Send(ctx, outmail.Message{To: []string{in.Body.To}, Subject: "Test email from Sifruno",
+			r := o.Outmail.Send(ctx, outmail.Message{To: in.Body.To, Subject: "Test email from Sifruno",
 				Text: "Test email from Sifruno on " + host + ". It shows that the panel can send through the saved account. Nothing needs attention because of this message.\n"})
 			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Unknown: r.Kind == outmail.KindUnknown, Reason: r.Reason, Technical: r.Technical}}, nil
 		})
@@ -208,9 +215,12 @@ func registerOutgoingEmail(a huma.API, o Options) {
 		if err != nil {
 			return nil, outmailUnreadable(store.Path(), "record of alerts by email")
 		}
-		out := AlertEmail{Enabled: r.Enabled, Recipients: r.Recipients, LastDelivery: r.LastDelivery, Revision: r.Revision}
-		if out.Recipients == nil {
-			out.Recipients = []string{}
+		out := AlertEmail{Enabled: r.Enabled, Recipients: r.Addresses(), Deliveries: []AlertEmailDelivery{}, Revision: r.Revision}
+		next := o.Alerts.EmailNext(r)
+		for i, reader := range r.Readers {
+			if reader.Last != nil {
+				out.Deliveries = append(out.Deliveries, AlertEmailDelivery{Address: reader.Address, EmailDelivery: *reader.Last, Next: next[i]})
+			}
 		}
 		if o.Outmail != nil {
 			_, out.AccountSet, _ = o.Outmail.Account()

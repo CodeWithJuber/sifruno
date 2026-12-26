@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -113,6 +115,58 @@ func TestOutgoingEmailSettings(t *testing.T) {
 
 	if v := read(do("POST", outgoingEmailPath, map[string]any{"remove": true, "expected_revision": 1}, 200)); v.Set || v.PasswordSaved || v.Revision != 2 {
 		t.Fatalf("%+v", v)
+	}
+}
+
+// The page is told how the last alert to each address went and what the panel
+// does next, with no more of the record than that.
+func TestAlertEmailDeliveries(t *testing.T) {
+	f, ms := outmailFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	if w := websiteRequest(f.handler, "POST", outgoingEmailPath, accountBody(0), cookie, csrf); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	dir := filepath.Join(filepath.Dir(filepath.Dir(ms.Path())), "alerts")
+	finding := `{"key":"disk:a","kind":"disk","title":"A disk is full","detail":"","since":"2026-01-01T00:00:00Z"}`
+	last := func(delivered, unknown bool) string {
+		return fmt.Sprintf(`{"at":"2026-01-01T00:00:00Z","delivered":%t,"unknown":%t,"reason":"r","technical":"t"}`, delivered, unknown)
+	}
+	for name, text := range map[string]string{
+		"alerts.json": `{"version":1,"current":[` + finding + `]}`,
+		"email.json": `{"version":2,"enabled":true,"revision":1,"readers":[` +
+			`{"address":"a@example.test","reported":[` + finding + `],"last":` + last(true, false) + `,"account":1},` +
+			`{"address":"b@example.test","last":` + last(false, true) + `,"account":1,"failures":1},` +
+			`{"address":"c@example.test","last":` + last(false, false) + `,"account":1,"refused":[` + finding + `]},` +
+			`{"address":"d@example.test"}]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() (v map[string]json.RawMessage) {
+		t.Helper()
+		w := websiteRequest(f.handler, "GET", alertEmailPath, nil, cookie, csrf)
+		if err := json.Unmarshal(w.Body.Bytes(), &v); w.Code != 200 || err != nil {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		return v
+	}
+	row := func(address string, delivered, unknown bool, next string) string {
+		return `{"address":"` + address + `@example.test",` + strings.TrimSuffix(last(delivered, unknown)[1:], "}") + `,"next":"` + next + `"}`
+	}
+	v := read()
+	if got, want := string(v["deliveries"]), "["+row("a", true, false, "")+","+row("b", false, true, "again")+","+row("c", false, false, "refused")+"]"; got != want {
+		t.Fatalf("%s\nnot %s", got, want)
+	}
+	if got := string(v["recipients"]); got != `["a@example.test","b@example.test","c@example.test","d@example.test"]` || v["reported"] != nil || v["readers"] != nil {
+		t.Fatalf("%s %v", got, v)
+	}
+	// Nothing is promised while no alert can be emailed.
+	if w := websiteRequest(f.handler, "POST", outgoingEmailPath, map[string]any{"remove": true, "expected_revision": 1}, cookie, csrf); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	if got := string(read()["deliveries"]); strings.Contains(got, "again") || strings.Contains(got, "refused") {
+		t.Fatal(got)
 	}
 }
 

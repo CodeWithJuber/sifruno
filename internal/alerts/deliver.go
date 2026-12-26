@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"syscall"
 	"time"
+
+	"sifruno/internal/netguard"
 )
 
 // The rules every request out follows (each has a test in deliver_test.go):
@@ -24,7 +26,8 @@ import (
 //   - the connection goes to the resolved IP only when it is not loopback,
 //     link-local (which covers the cloud metadata address 169.254.169.254),
 //     a cloud metadata address that is not link-local (metadataAddresses),
-//     unspecified, "this network" (0.0.0.0/8), broadcast or multicast. It
+//     unspecified, "this network" (0.0.0.0/8), broadcast or multicast
+//     (internal/netguard). It
 //     is checked at connect time on the IP the dialer uses, so a name that
 //     resolves, or re-resolves, to such an address is refused. Other
 //     private network addresses are allowed: a host may run its own chat
@@ -42,9 +45,6 @@ type Result struct {
 	Status    int // the receiver's HTTP status; 0 when none came
 	Reason    string
 }
-
-// errBlockedAddress is the dial check's refusal.
-var errBlockedAddress = errors.New("alerts: the address is one the panel does not send to")
 
 // Sender posts messages. The zero value is not usable; use NewSender.
 type Sender struct {
@@ -66,16 +66,7 @@ func newSender(o senderOptions) *Sender {
 	if o.timeout == 0 {
 		o.timeout = DeliveryTimeout
 	}
-	dialer := &net.Dialer{Timeout: o.timeout, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return errBlockedAddress
-		}
-		if !allowedIP(net.ParseIP(host), o.allowLoopback) {
-			return errBlockedAddress
-		}
-		return nil
-	}}
+	dialer := &net.Dialer{Timeout: o.timeout, Control: netguard.Control(o.allowLoopback)}
 	transport := &http.Transport{
 		Proxy:                  nil,
 		DialContext:            dialer.DialContext,
@@ -92,34 +83,8 @@ func newSender(o senderOptions) *Sender {
 	}}
 }
 
-// metadataAddresses are the cloud metadata services that do not sit at a
-// link-local address, from each provider's own documentation: Amazon EC2
-// over IPv6, Google Compute Engine over IPv6, and Alibaba Cloud ECS. They
-// lie in private or shared ranges that are otherwise allowed, and nobody's
-// chat server lives at them.
-var metadataAddresses = []net.IP{net.ParseIP("fd00:ec2::254"), net.ParseIP("fd20:ce::254"), net.ParseIP("100.100.100.200")}
-
 // allowedIP is the dial check: the IP the connection is about to use.
-func allowedIP(ip net.IP, allowLoopback bool) bool {
-	if ip == nil {
-		return false
-	}
-	for _, metadata := range metadataAddresses {
-		if ip.Equal(metadata) {
-			return false
-		}
-	}
-	if ip.IsLoopback() {
-		return allowLoopback
-	}
-	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return false
-	}
-	if v4 := ip.To4(); v4 != nil && (v4[0] == 0 || v4.Equal(net.IPv4bcast)) {
-		return false
-	}
-	return true
-}
+func allowedIP(ip net.IP, allowLoopback bool) bool { return netguard.Allowed(ip, allowLoopback) }
 
 // Send posts m to address as JSON and answers what happened. It never
 // returns the address or the receiver's words.
@@ -163,7 +128,7 @@ func failure(err error) string {
 	var unknown x509.UnknownAuthorityError
 	var hostname x509.HostnameError
 	switch {
-	case errors.Is(err, errBlockedAddress):
+	case errors.Is(err, netguard.ErrBlocked):
 		return "Not sent: the address leads to this server itself or to a reserved network address (loopback, link-local, a cloud metadata service, or multicast), which the panel does not send to."
 	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
 		return fmt.Sprintf("Not delivered: the receiver did not answer within %d seconds.", int(DeliveryTimeout/time.Second))

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -200,9 +201,9 @@ type mailMoveDir struct {
 
 const mailMoveFolder = "mailmove"
 
-// open opens a mailbox's folder and makes it when it is not there. No link
-// is followed on the way.
-func (d mailMoveDir) open(accountID, name string) (*os.File, error) {
+// open opens a mailbox's folder, and with make makes it when it is not there;
+// without, the error is fs.ErrNotExist. No link is followed on the way.
+func (d mailMoveDir) open(accountID, name string, make bool) (*os.File, error) {
 	if !idPattern.MatchString(accountID) || !validMailboxName(name) {
 		return nil, ErrInvalid
 	}
@@ -211,12 +212,18 @@ func (d mailMoveDir) open(accountID, name string) (*os.File, error) {
 		return nil, ErrUnavailable
 	}
 	for _, part := range []string{mailMoveFolder, accountID, name} {
-		made := unix.Mkdirat(int(dir.Fd()), part, 0o700)
-		if made == nil {
-			made = dir.Sync()
+		made := error(nil)
+		if make {
+			if made = unix.Mkdirat(int(dir.Fd()), part, 0o700); made == nil {
+				made = dir.Sync()
+			}
 		}
+		missing := unix.Faccessat(int(dir.Fd()), part, unix.F_OK, unix.AT_SYMLINK_NOFOLLOW)
 		next, err := openDirectoryAt(int(dir.Fd()), part)
 		dir.Close()
+		if err != nil && errors.Is(missing, unix.ENOENT) {
+			return nil, fs.ErrNotExist
+		}
 		if err != nil || made != nil && !errors.Is(made, unix.EEXIST) {
 			if err == nil {
 				next.Close()
@@ -235,7 +242,7 @@ func (d mailMoveDir) open(accountID, name string) (*os.File, error) {
 // SaveKey keeps a mailbox's copy key, in place of an earlier one. It is on
 // the disk when SaveKey returns.
 func (d mailMoveDir) SaveKey(accountID, name string, key copyKey) error {
-	dir, err := d.open(accountID, name)
+	dir, err := d.open(accountID, name, true)
 	if err != nil {
 		return err
 	}
@@ -244,23 +251,32 @@ func (d mailMoveDir) SaveKey(accountID, name string, key copyKey) error {
 	if err != nil {
 		return ErrUnavailable
 	}
-	const tmp = "key.sifruno-new"
-	_ = unix.Unlinkat(int(dir.Fd()), tmp, 0)
-	fd, err := unix.Openat(int(dir.Fd()), tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
-	if err != nil {
-		return ErrUnavailable
-	}
-	f := os.NewFile(uintptr(fd), tmp)
-	_, err = f.Write(append(raw, '\n'))
-	err = errors.Join(err, f.Sync(), f.Close())
-	if err == nil {
-		err = errors.Join(unix.Renameat(int(dir.Fd()), tmp, int(dir.Fd()), "key"), dir.Sync())
-	}
-	if err != nil {
-		_ = unix.Unlinkat(int(dir.Fd()), tmp, 0)
+	if saveIn(dir, "key", append(raw, '\n')) != nil {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// saveIn puts a file of the broker's own into dir in place of an earlier one,
+// never through a link. It and its folder are on the disk when saveIn
+// returns.
+func saveIn(dir *os.File, name string, data []byte) error {
+	tmp := name + ".sifruno-new"
+	_ = unix.Unlinkat(int(dir.Fd()), tmp, 0)
+	fd, err := unix.Openat(int(dir.Fd()), tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), tmp)
+	_, err = f.Write(data)
+	err = errors.Join(err, f.Sync(), f.Close())
+	if err == nil {
+		err = errors.Join(unix.Renameat(int(dir.Fd()), tmp, int(dir.Fd()), name), dir.Sync())
+	}
+	if err != nil {
+		_ = unix.Unlinkat(int(dir.Fd()), tmp, 0)
+	}
+	return err
 }
 
 // Forget removes what the move of one mailbox keeps, or with name "" what

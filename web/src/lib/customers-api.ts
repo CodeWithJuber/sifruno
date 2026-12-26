@@ -21,7 +21,8 @@ export interface CustomerLogin {
   username: string;
   // The admin's record of who the login is for: a person or a business,
   // and an address to reach them. "" when not set. The customer never sees
-  // them, and the panel sends no email.
+  // them, and the panel writes to that address only when an admin emails a
+  // setup link.
   name: string;
   email: string;
   websites: string[];

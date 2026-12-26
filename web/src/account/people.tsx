@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { CircleCheck, Link2, LoaderCircle, Plus, Power, RotateCcw, Trash2, UserRound, Users } from "lucide-react";
+import { EmailSetupLink } from "@/components/email-setup-link";
 import { ConfirmForm, Name, SetupLinkOnce, useOwnPasskey } from "@/components/confirm-identity";
 import type { Confirm, Proof } from "@/components/confirm-identity";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -265,7 +266,7 @@ export function CustomerPeopleDialog({ customer, csrf, open, onOpenChange, onCha
   </div>;
   return <Dialog open={open} disablePointerDismissal={Boolean(view)} onOpenChange={(next) => { if (next || waiting.current || link) return; if (view) back(); else onOpenChange(false); }} onOpenChangeComplete={(next) => { if (!next) reset(); }}>
     <DialogContent showCloseButton={false} className="sm:max-w-xl" data-testid="person-dialog" initialFocus={safe(view) ? keep : true} finalFocus={() => returnFocus() ?? true}>
-      {link ? <SetupLinkOnce key={`link-${round}`} id="person" admin link={link} onDone={back} />
+      {link ? <SetupLinkOnce key={`link-${round}`} id="person" admin link={link} onDone={back} send={<EmailSetupLink username={link.username} link={link.setup_link} />} />
         : view ? <ChangeView key={round} view={view} people={people} form={{ who, waiting: (value) => { waiting.current = value; }, onCancel: back }} keep={keep} onLink={(made, text) => { setNotice(text); setLink(made); }} onDone={(text) => { setNotice(text); back(); }} />
           : list}
     </DialogContent>

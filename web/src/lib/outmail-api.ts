@@ -1,4 +1,5 @@
-// Outgoing email (GET and POST /api/v1/outgoing-email, and its test) and
+// Outgoing email (GET and POST /api/v1/outgoing-email, its test, and the
+// email that brings a customer its setup link) and
 // alerts by email (GET and POST /api/v1/alerts/email). An admin's own
 // session only. The password is sent once and never read back: the server
 // answers only whether one is saved, and nothing here keeps it. The server
@@ -20,6 +21,7 @@ export interface AlertEmail { enabled: boolean; recipients: string[]; deliveries
 
 export const accountURL = "/api/v1/outgoing-email";
 export const testURL = "/api/v1/outgoing-email/test";
+export const setupLinkEmailURL = "/api/v1/outgoing-email/setup-link";
 export const alertEmailURL = "/api/v1/alerts/email";
 export const readAccountRoute = "GET /api/v1/outgoing-email";
 
@@ -101,6 +103,22 @@ export function testHeadline(r: Pick<TestResult, "delivered" | "unknown">): stri
   return r.unknown ? "It is not known whether the test email was sent. Look in the inbox before sending another." : "The test email was not sent.";
 }
 
+// What sending a setup link came to: the line, and what to do when it is not
+// sure to have gone. The link stays on the page, so it can be copied instead.
+export function linkOutcome(r: TestResult, to: string): { headline: string; next: string } {
+  if (r.delivered) return { headline: `Sent to ${to}.`, next: "" };
+  if (r.unknown) return { headline: `It is not known whether the email to ${to} was sent.`, next: "Ask them whether it arrived before you send it again." };
+  return { headline: `The email to ${to} was not sent.`, next: "You can still copy the link above and send it yourself." };
+}
+
+// The secret of a setup link, which shows the server that this page holds
+// it; undefined for a link without the panel's own address, which would open
+// nothing on another computer.
+export function linkToken(link: string): string | undefined {
+  const [address, token] = link.split("#");
+  return address?.startsWith("https://") && token ? token : undefined;
+}
+
 // The last alerts as the page lists them: addresses it went the same for
 // share an entry. when words the time (lib/alerts-api.ts). The reason is
 // left out when it was sent: the headline says it.
@@ -177,6 +195,7 @@ export const whatFailed = {
   save: "The email account was not saved",
   remove: "The email account was not removed",
   test: "The test email was not sent",
+  link: "The setup link was not emailed",
   recipients: "Who gets alerts was not saved",
 } as const;
 export type Operation = keyof typeof whatFailed;
@@ -186,6 +205,7 @@ const unconfirmed: Record<Operation, string> = {
   save: "The panel could not confirm that the email account was saved",
   remove: "The panel could not confirm that the email account was removed",
   test: "It is not known whether the test email was sent",
+  link: "It is not known whether the setup link was emailed",
   recipients: "The panel could not confirm that the addresses were saved",
 };
 
@@ -218,6 +238,7 @@ export function explain(status: number, code: string, detail: string): { why: st
     case 403: return code === "customer_not_allowed" || code === "token_not_allowed"
       ? { why: "Only an admin of this server can see and change outgoing email.", next: "Sign in as an admin." }
       : { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
+    case 404: return { why: detail || "The link does not work any more.", next: "Close this, then make a new link from their row." };
     case 409: return { why: "Someone saved these settings after this page loaded them, so nothing was changed.", next: "Load what is saved now, check it, then make your change again." };
     case 413: case 422: return { why: detail || "The server did not accept the request.", next: "Correct it, then try again." };
     case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
@@ -226,7 +247,7 @@ export function explain(status: number, code: string, detail: string): { why: st
   }
 }
 
-// A test waits up to 30 seconds for the mail server.
+// A test and a setup link wait up to 30 seconds for the mail server.
 export const timeoutMs = 45000;
 
 async function request<T>(operation: Operation, parse: (v: unknown) => T | undefined, options: { url: string; body?: unknown; csrf?: string; signal?: AbortSignal }): Promise<T> {
@@ -241,7 +262,7 @@ async function request<T>(operation: Operation, parse: (v: unknown) => T | undef
   options.signal?.addEventListener("abort", cancel, { once: true });
   const lost = (why: string, technical: string) => new OutmailError(0, method === "POST" ? unconfirmed[operation] : whatFailed[operation], why,
     method === "GET" ? "Check that Sifruno is running and this computer is online, then try again."
-      : operation === "test" ? "Look in the inbox before sending another." : "Reload the page to see what is saved.", `${where}: ${technical}`);
+      : operation === "test" ? "Look in the inbox before sending another." : operation === "link" ? "Ask them whether it arrived before you send it again." : "Reload the page to see what is saved.", `${where}: ${technical}`);
   try {
     let response: Response;
     try {
@@ -279,5 +300,6 @@ export const getAlertEmail = (options: { signal?: AbortSignal } = {}) => request
 export const saveAccount = (values: AccountValues, revision: number, csrf: string) => request("save", parseAccount, { url: accountURL, body: accountBody(values, revision), csrf });
 export const removeAccount = (revision: number, csrf: string) => request("remove", parseAccount, { url: accountURL, body: { remove: true, expected_revision: revision }, csrf });
 export const sendTest = (to: string, csrf: string) => request("test", parseTest, { url: testURL, body: { to: to.trim() }, csrf });
+export const emailSetupLink = (username: string, token: string, to: string, csrf: string) => request("link", parseTest, { url: setupLinkEmailURL, body: { username, token, to: to.trim() }, csrf });
 export const saveAlertEmail = (enabled: boolean, recipients: readonly string[], revision: number, csrf: string) =>
   request("recipients", parseAlertEmail, { url: alertEmailURL, body: { enabled, recipients: recipients.map((address) => ({ address })), expected_revision: revision }, csrf });

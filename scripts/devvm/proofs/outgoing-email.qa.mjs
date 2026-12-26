@@ -1,21 +1,23 @@
 // Browser checks for outgoing email and alerts by email, run by
 // `proof.sh outgoing-email` against a panel in the dev VM and a mail server
 // there. A wrong password is refused and said so, for the test and for an
-// alert; the right one sends both. The page at 1440, 1280 and 390 px, dark
+// alert; the right one sends both, and then a customer's setup link, which
+// must arrive as the page shows it and open. The page at 1440, 1280 and 390 px, dark
 // and right-to-left. The admin's password and authenticator key exist only in
 // this process; the mail password is read from a file and never printed.
 //   node outgoing-email.qa.mjs <origin> <key-file> <out-dir> <mail-server> <port> <starttls|tls>
-//       <username> <password-file> <recipient> <restart-command> [chrome-executable]
+//       <username> <password-file> <recipient> <restart-command> <link-command> [chrome-executable]
 // The restart command restarts the panel, whose checks run 30 seconds after
 // it starts, so the proof does not wait 5 minutes for an alert. Something
-// must need attention on the server, or no alert is sent.
+// must need attention on the server, or no alert is sent. The link command
+// prints the setup link that arrived; it is compared here, never printed.
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [origin, keyFile, outDir, server, port, security, username, passwordFile, recipient, restart, chrome] = process.argv.slice(2);
+const [origin, keyFile, outDir, server, port, security, username, passwordFile, recipient, restart, readLink, chrome] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const key = readFileSync(keyFile, "utf8").trim();
 const password = readFileSync(passwordFile, "utf8").trim();
@@ -48,7 +50,14 @@ const page = await context.newPage();
 const errors = [];
 const answers = [];
 page.on("pageerror", (e) => errors.push(e.message));
-page.on("response", (r) => { if (r.url().includes("/api/")) answers.push(r.text().catch(() => "")); });
+// The text of an answer the page left behind never comes; those are counted.
+const unread = [];
+page.on("response", (r) => {
+  if (!r.url().includes("/api/")) return;
+  let read = false;
+  const text = r.text().catch(() => "").then((t) => { read = true; return t; });
+  answers.push(Promise.race([text, sleep(20_000).then(() => { if (!read) unread.push(new URL(r.url()).pathname); return ""; })]));
+});
 
 let adminSecret = "";
 let usedStep = 0;
@@ -152,7 +161,44 @@ async function savedMeanwhile() {
   await page.getByTestId("alerts-load-saved").click();
   await webhook.waitFor({ state: "detached" });
 }
-async function shot(name, width, { dark = false, rtl = false } = {}) {
+// An admin makes a customer login and has the panel email the setup link.
+async function emailedLink() {
+  await page.goto(`${origin}/customers`);
+  await page.getByTestId("new-login").click();
+  await page.getByTestId("login-username").fill("mailed");
+  await page.getByTestId("customer-email").fill(recipient);
+  await page.getByTestId("pick-website").first().check();
+  await page.getByTestId("create-login-submit").click();
+  await page.getByTestId("setup-link-panel").waitFor();
+  const link = await page.getByTestId("setup-link-value").inputValue();
+  const to = page.getByTestId("setup-link-email-to");
+  await to.waitFor();
+  check("beside the setup link the customer's address is filled in", (await to.inputValue()) === recipient);
+  await to.fill("not an address");
+  await page.getByTestId("setup-link-email-send").click();
+  check("an address that is none is refused before it is sent", /Enter one email address/.test(await page.getByTestId("setup-link-email-wrong").innerText()));
+  await to.fill(recipient);
+  await page.getByTestId("setup-link-email-send").click();
+  const result = page.getByTestId("setup-link-email-result");
+  await result.waitFor({ timeout: 60_000 });
+  check("the setup link is emailed", (await result.getAttribute("data-delivered")) === "true", await result.innerText());
+  const mask = [page.getByTestId("setup-link-value")];
+  await shot("1440-setup-link", 1440, { mask });
+  await shot("390-setup-link", 390, { mask });
+  await shot("390-setup-link-dark-rtl", 390, { dark: true, rtl: true, mask });
+  let arrived = "";
+  try { arrived = execFileSync("bash", ["-c", readLink], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch {}
+  check("the link that arrived is the one the page shows", arrived === link && /^https:\/\/[^/]+\/setup#[A-Za-z0-9_-]{43}$/.test(link));
+  const opened = await context.request.post(`${origin}/api/v1/session/customer-setup/begin`, { headers: { Origin: origin }, data: { token: arrived.split("#")[1] ?? "" } });
+  check("and it opens the login's setup", opened.status() === 200 && (await opened.json()).username === "mailed", `answer ${opened.status()}`);
+  await page.getByTestId("hide-setup-link").click();
+  await page.goto(`${origin}/activity`);
+  await page.getByText("Emailed a setup link").first().waitFor();
+  const activity = await page.locator("main").innerText();
+  check("Activity says so, without the link or the address", !activity.includes(link.split("#")[1]) && !activity.includes(recipient));
+  return link.split("#")[1];
+}
+async function shot(name, width, { dark = false, rtl = false, mask = [] } = {}) {
   await page.setViewportSize({ width, height: 900 });
   await page.evaluate(({ dark, rtl }) => {
     document.documentElement.classList.toggle("dark", dark);
@@ -161,7 +207,7 @@ async function shot(name, width, { dark = false, rtl = false } = {}) {
   await sleep(600);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   check(`${name}: nothing runs off a ${width} px screen`, overflow <= 1, `${overflow} px`);
-  await page.screenshot({ path: join(outDir, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(outDir, `${name}.png`), fullPage: true, mask });
 }
 
 try {
@@ -205,7 +251,9 @@ try {
   await shot("390-dark", 390, { dark: true });
   await shot("1280-dark-rtl", 1280, { dark: true, rtl: true });
   await shot("390-rtl", 390, { rtl: true });
+  await emailedLink();
   const all = (await Promise.all(answers)).join("\n") + (await page.content());
+  if (unread.length) console.log(`  not read, the page had moved on: ${[...new Set(unread)].join(", ")}`);
   check("no answer and no page holds a mail password", !all.includes(password) && !all.includes(wrong));
   check("the page raised no error", errors.length === 0, errors.join("; "));
 } catch (error) {

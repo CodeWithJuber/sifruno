@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/alerts"
+	"sifruno/internal/operator"
 	"sifruno/internal/outmail"
 )
 
@@ -21,6 +23,7 @@ import (
 const (
 	outgoingEmailPath     = "/api/v1/outgoing-email"
 	outgoingEmailTestPath = "/api/v1/outgoing-email/test"
+	setupLinkEmailPath    = "/api/v1/outgoing-email/setup-link"
 	alertEmailPath        = "/api/v1/alerts/email"
 )
 
@@ -50,7 +53,8 @@ type OutgoingEmailBody struct {
 	ExpectedRevision *uint64 `json:"expected_revision"`
 }
 
-// OutgoingEmailTest is what a test message came to.
+// OutgoingEmailTest is what a message sent now came to: a test, or a setup
+// link.
 type OutgoingEmailTest struct {
 	At        time.Time `json:"at"`
 	Delivered bool      `json:"delivered"`
@@ -93,6 +97,13 @@ type outgoingEmailTestInput struct {
 	}
 }
 type outgoingEmailTestOutput struct{ Body OutgoingEmailTest }
+type setupLinkEmailInput struct {
+	Body struct {
+		Username string `json:"username" doc:"The customer's login, or a person's."`
+		Token    string `json:"token" doc:"The secret of its setup link: what follows # in the link. It shows that the caller holds the link."`
+		To       string `json:"to"`
+	}
+}
 type alertEmailInput struct{ Body AlertEmailBody }
 type alertEmailOutput struct{ Body AlertEmail }
 
@@ -103,6 +114,7 @@ var (
 	outgoingEmailFields = []wizardField{{name: "server"}, {name: "port", whole: true, optionalLimit: true}, {name: "security"}, {name: "username"}, {name: "password"},
 		{name: "from_name"}, {name: "from_address"}, {name: "remove", flag: true}, {name: "expected_revision", whole: true}}
 	outgoingEmailTestFields = []wizardField{{name: "to"}}
+	setupLinkEmailFields    = []wizardField{{name: "username"}, {name: "token"}, {name: "to"}}
 	alertEmailFields        = []wizardField{{name: "enabled", flag: true}, {name: "recipients", rows: true}, {name: "expected_revision", whole: true}}
 )
 
@@ -116,6 +128,24 @@ const (
 var outmailLabels = map[string]string{
 	"server": "The server name", "port": "The port", "security": "The kind of encryption", "username": "The user name",
 	"password": "The password", "from_name": "The From name", "from_address": "The From address",
+}
+
+// setupLinkText is the message that brings a customer its setup link. It says
+// what the message an admin copies says (setupMessage in
+// web/src/lib/setup-welcome.ts); testdata/setup-email.txt holds both to it.
+func setupLinkText(l operator.WaitingLink) string {
+	greeting := strings.TrimSpace(l.Name)
+	if greeting == "" {
+		greeting = l.Username
+	}
+	address, _, _ := strings.Cut(l.URL, "/setup#")
+	return "Hello " + greeting + ",\n\n" +
+		"Your login to your website panel is ready to set up. Open this link to choose a password and connect an authenticator app:\n" +
+		l.URL + "\n\n" +
+		"The link works once, and only for 24 hours. Before you open it, have an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.\n\n" +
+		"Your username is " + l.Username + ".\n\n" +
+		"After setup, sign in here: " + address + "\n\n" +
+		"Keep this message to yourself: whoever opens the link first gets the login.\n"
 }
 
 func outmailUnreadable(path, what string) error {
@@ -206,6 +236,35 @@ func registerOutgoingEmail(a huma.API, o Options) {
 			defer cancel()
 			r := o.Outmail.Send(ctx, outmail.Message{To: in.Body.To, Subject: "Test email from Sifruno",
 				Text: "Test email from Sifruno on " + host + ". It shows that the panel can send through the saved account. Nothing needs attention because of this message.\n"})
+			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Unknown: r.Kind == outmail.KindUnknown, Reason: r.Reason, Technical: r.Technical}}, nil
+		})
+
+	huma.Register(a, huma.Operation{OperationID: "email-setup-link", Method: http.MethodPost, Path: setupLinkEmailPath, MaxBodyBytes: 1024, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
+		Summary:     "Email a customer its setup link",
+		Description: "An admin's own session only, with Origin and the CSRF header; the body is username, token (what follows # in the setup link) and to, one address. Sends a message with fixed words through the saved account now, waiting at most 30 seconds for the mail server, and answers what happened. The panel keeps only a link's hash, so the caller must hold the link: one that no longer works, belongs to another login or is an admin's gets 404. No account saved, not one address, or a panel without an address of its own (a link would open nothing elsewhere): 422. The address and the link are neither kept nor written to Activity."},
+		func(ctx context.Context, in *setupLinkEmailInput) (*outgoingEmailTestOutput, error) {
+			if err := ready(ctx, o.Outmail != nil && o.Operator != nil); err != nil {
+				return nil, err
+			}
+			if !outmail.ValidAddress(in.Body.To) {
+				return nil, huma.Error422UnprocessableEntity("The link was not sent: enter one email address to send it to, such as customer@example.com.", &huma.ErrorDetail{Location: "body.to", Message: "outmail: not one address"})
+			}
+			link, waiting := o.Operator.CustomerLink(in.Body.Username, in.Body.Token)
+			if !waiting {
+				return nil, huma.Error404NotFound("The link was not sent, because it does not work any more: it was used, it ran out, or a newer one replaced it.")
+			}
+			noteActivityID(ctx, "username", link.Username)
+			if link.URL == "" {
+				return nil, huma.Error422UnprocessableEntity("The link was not sent: the panel has no address of its own, so it would open nothing on another computer. Give the panel its own address first (Settings, Panel address), then make a new link.")
+			}
+			if _, set, err := o.Outmail.Account(); err != nil {
+				return nil, outmailUnreadable(o.Outmail.Store().Path(), "email account")
+			} else if !set {
+				return nil, huma.Error422UnprocessableEntity("The link was not sent: no email account is saved. An admin saves one on Settings, under Alerts.")
+			}
+			ctx, cancel := context.WithTimeout(ctx, outmail.SendTimeout)
+			defer cancel()
+			r := o.Outmail.Send(ctx, outmail.Message{To: in.Body.To, Subject: "Set up your website panel login", Text: setupLinkText(link)})
 			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Unknown: r.Kind == outmail.KindUnknown, Reason: r.Reason, Technical: r.Technical}}, nil
 		})
 

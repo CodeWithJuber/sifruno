@@ -2,6 +2,7 @@
 # Runs inside the dev VM as root (proof.sh outgoing-email copies it in).
 #   outgoing-email.guest.sh start DIR PORT    make the website and mailboxes, start the panel
 #   outgoing-email.guest.sh restart DIR PORT  restart the panel
+#   outgoing-email.guest.sh link DIR          print the setup link that arrived
 #   outgoing-email.guest.sh check DIR         check what arrived and what was kept
 #   outgoing-email.guest.sh finish DIR        put the server back, remove DIR
 # Run proof.sh email first: it installs Stalwart for mail.proof.test. The
@@ -51,13 +52,13 @@ start_panel() { # start_panel DIR PORT
   stop_panel || return 1
   cd "$dir" || exit 1
   runuser -u sifpanel -- sh -c "SSL_CERT_FILE=$dir/ca.pem nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
-    --accounts-socket $SOCKET >> panel.log 2>&1 &"
+    --accounts-socket $SOCKET --https-listen 127.0.0.1:18443 --panel-host panel.proof.test >> panel.log 2>&1 &"
   for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && return 0; sleep 2; done
   return 1
 }
 
 dir="${2:-}"
-[ -n "$dir" ] || { echo "usage: outgoing-email.guest.sh start|restart DIR PORT | check|finish DIR" >&2; exit 2; }
+[ -n "$dir" ] || { echo "usage: outgoing-email.guest.sh start|restart DIR PORT | link|check|finish DIR" >&2; exit 2; }
 case "${1:-}" in
   start)
     port="$3"
@@ -122,6 +123,15 @@ case "${1:-}" in
   restart)
     start_panel "$dir" "$3"
     ;;
+  link) # the setup link that reached the admin's mailbox; never into a transcript
+    read -r _ _ domain <"$dir/website"
+    for _ in $(seq 20); do
+      found="$(client link "admin@$domain" "$dir/recipient.password" 2>/dev/null)"
+      case "$found" in https://*) printf '%s\n' "$found"; exit 0 ;; esac
+      sleep 3
+    done
+    exit 1
+    ;;
   check)
     read -r _ _ domain <"$dir/website"
     # "1 thing needs attention", "2 things need attention": a stopped broker
@@ -139,7 +149,9 @@ case "${1:-}" in
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done
     check "the mail password is in no log of the panel" bash -c "! grep -qFf '$dir/mail.password' '$dir/panel.log'"
-    check "nor in the journal" bash -c "! journalctl -b --no-pager -o cat | grep -qFf '$dir/mail.password'"
+    check "nor is a setup link" bash -c "! grep -q '/setup#' '$dir/panel.log'"
+    check "no file of the panel holds a setup link" bash -c "! grep -rq '/setup#' '$dir/state'"
+    check "the mail password is not in the journal" bash -c "! journalctl -b --no-pager -o cat | grep -qFf '$dir/mail.password'"
     check "nor in the arguments of a process" bash -c "! ps -eo args= | grep -v grep | grep -qFf '$dir/mail.password'"
     check "of the panel's files only the account's holds it" test "$(grep -rlFf "$dir/mail.password" "$dir/state")" = "$dir/state/outmail/settings.json"
     exit "$fails"
@@ -172,7 +184,7 @@ case "${1:-}" in
     exit "$fails"
     ;;
   *)
-    echo "usage: outgoing-email.guest.sh start|restart DIR PORT | check|finish DIR" >&2
+    echo "usage: outgoing-email.guest.sh start|restart DIR PORT | link|check|finish DIR" >&2
     exit 2
     ;;
 esac

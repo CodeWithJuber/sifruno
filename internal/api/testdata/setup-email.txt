@@ -1,0 +1,12 @@
+Hello Alice Baker,
+
+Your login to your website panel is ready to set up. Open this link to choose a password and connect an authenticator app:
+https://panel.example.test:2083/setup#LINK
+
+The link works once, and only for 24 hours. Before you open it, have an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.
+
+Your username is alice.
+
+After setup, sign in here: https://panel.example.test:2083
+
+Keep this message to yourself: whoever opens the link first gets the login.

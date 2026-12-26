@@ -64,7 +64,8 @@ func (l setupLink) valid() bool {
 // Name and Email are the admin's record of who the customer is: a person or
 // a business, and an address to reach them. Both are optional and decide
 // nothing: sign-in, setup and access never read them, the customer's own
-// session is never given them, and the panel sends no email. They are left
+// session is never given them, and the panel sends nothing there by itself:
+// an admin can have it email a setup link. They are left
 // out of the file while empty, so a file with no name or email set is the
 // one an earlier panel wrote and reads.
 type customerRecord struct {

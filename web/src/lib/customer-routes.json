@@ -88,6 +88,7 @@
   "POST /api/v1/alerts/test": "adminOnly",
   "POST /api/v1/host-contact": "adminOnly",
   "POST /api/v1/outgoing-email": "adminOnly",
+  "POST /api/v1/outgoing-email/setup-link": "adminOnly",
   "POST /api/v1/outgoing-email/test": "adminOnly",
   "POST /api/v1/session/admins/{username}/add": "adminOnly",
   "POST /api/v1/session/admins/{username}/remove": "adminOnly",

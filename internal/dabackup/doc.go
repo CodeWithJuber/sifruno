@@ -1,0 +1,54 @@
+// Package dabackup reads a DirectAdmin user backup file,
+// user.ADMIN.NAME.tar.gz, into the same website model and the same Sink as a
+// cPanel backup file (internal/cpmove, docs/migration-design.md). No backup
+// from a real DirectAdmin server has been read yet: the layout below comes
+// from public pages alone, all read 2026-12-26. DirectAdmin's programs were
+// neither fetched nor analysed, and no code of another importer is used here.
+//
+// Where the facts come from:
+//
+//	[backups] https://docs.directadmin.com/directadmin/backup-restore-migration/backups.html
+//	[1.30.1]  https://docs.directadmin.com/changelog/version-1.30.1.html
+//	[1.45.0]  https://docs.directadmin.com/changelog/version-1.45.0.html
+//	[1.55.0]  https://docs.directadmin.com/changelog/version-1.55.0.html
+//	[userconf] https://docs.directadmin.com/developer/config_files/user_conf.html
+//	[php]     https://docs.directadmin.com/webservices/php/multiple-php.html
+//	[home]    https://forum.directadmin.com/threads/exclude-folder-when-creating-user-backup.42082/
+//	[ssl]     https://forum.directadmin.com/threads/move-ssl-certificates.48995/
+//	[virtualmin] https://github.com/virtualmin/virtualmin-gpl/blob/master/migration-directadmin.pl (GPL)
+//	[skamasle] https://github.com/Skamasle/sk_da_importer (GPL-3.0)
+//
+// The facts:
+//
+//   - The file is user.ADMIN.NAME.tar.gz, or .tar.zst with zstd turned on
+//     [backups]. Go has no zstd reader and no approved module has one, so
+//     .tar.zst is refused (ErrZstd).
+//   - It holds the folders backup, non_readable_files, domains and imap,
+//     with no folder around them [1.30.1]; domains holds each domain's
+//     folder with its public_html [skamasle, virtualmin, home].
+//   - backup/user.conf has KEY=value lines: username, domain (the default
+//     domain) and quota in MiB or "unlimited" [userconf; skamasle,
+//     virtualmin read it there].
+//   - backup/DOMAIN/domain.conf is a domain's settings [virtualmin,
+//     skamasle]; its php1_select picks one of the old server's PHP versions
+//     by number, not by version [php].
+//   - backup/DOMAIN/subdomain.list names the subdomains, one a line
+//     [virtualmin, skamasle]; domain.cert, domain.key and domain.cacert
+//     there are the certificate [virtualmin, ssl].
+//   - backup/DATABASE.sql is a database's dump and backup/DATABASE.conf its
+//     users, one line each: the user's name, "=", and URL-encoded pairs
+//     among which passwd is its password hash [virtualmin, skamasle].
+//   - backup/crontab.conf holds lines "N=" and a crontab line, beside
+//     MAILTO= and PATH= lines [1.55.0; virtualmin and skamasle find the file
+//     in backup/].
+//   - backup/home.tar.gz holds the rest of the home, without domains and
+//     the backup folders [home, 1.45.0].
+//   - non_readable_files holds copies of files of the domains that the user
+//     could not read [1.30.1 names the folder]. How they lie in it is not
+//     confirmed, so a backup with files there is refused.
+//
+// What is not confirmed is not read: DNS zones, mail, FTP accounts, domain
+// pointers and DirectAdmin's own redirects are only named as not carried,
+// and the privileges of a database user are not read (each gets all of them
+// on its database, which the plan says).
+package dabackup

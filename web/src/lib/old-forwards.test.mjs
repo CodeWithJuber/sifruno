@@ -52,7 +52,7 @@ test("forwarders are read strictly, and never spoil the mailboxes", () => {
   assert.deepEqual(there(full).forwarding, { unread: [], forwarders: [{ name: "team", to: ["a@b.test"], why: "" }, { name: "ticket", to: [], why: "program" }], default: { none: false, name: "info", to: [], why: "" }, domain_to: "new.test", autoresponders: ["away"], lists: ["news"] });
   // An older broker says nothing, and so does the page.
   assert.equal("forwarding" in there(undefined), false);
-  assert.deepEqual([o.oldRows(there(undefined), here()), o.extraWords(there(undefined)), o.nothingThere(there(undefined)), o.notHereWords(there(undefined), here())], [[], [], false, ""]);
+  assert.deepEqual([o.oldRows(there(undefined), here()), o.extraWords(there(undefined)), o.nothingThere(there(undefined))], [[], [], false]);
   // A newer broker's kind is one the page does not know, and stays.
   assert.equal(there(forwarding([f("x", [], "carrier_pigeon")])).forwarding.forwarders[0].why, "unknown");
   for (const wrong of [null, "x", [], {}, { ...full, unread: null }, { ...full, unread: ["mail"] }, { ...full, forwarders: null }, { ...full, forwarders: [f("", ["a@b.test"])] }, { ...full, forwarders: [f("x", [])] },
@@ -289,6 +289,7 @@ test("a mailbox whose mail a forwarder refuses there takes it in here", () => {
   assert.doesNotMatch(note(taking, "boss"), /leave the mailbox there/);
   // What also leads somewhere is passed on there.
   assert.match(note({}, "both"), /also passes its mail on to a@b\.test\./);
+  assert.equal(o.notHereWords(look, here({ mailboxes: named("boss", "desk", "new", "both") })), "Once new mail arrives here, mail to both@shop.test is no longer passed on as on the old server, and mail to boss@shop.test, desk@shop.test and new@shop.test, which the old server refuses or throws away, is accepted.");
 });
 
 test("mail to a name with a + arrives at the address before it", () => {
@@ -301,11 +302,17 @@ test("mail to a name with a + arrives at the address before it", () => {
   // Before the address is here, the row says what will be.
   for (const name of ["info+shop", "team+x"]) assert.equal(note({}, name), `Once ${name.split("+")[0]}@shop.test is here, mail to this address arrives there too, because what follows a + does not count.`);
   assert.match(note(both, "other+x"), /^Its name is one this server does not take/);
+  // Nothing of it is said to be refused, and what changes nothing is not named.
+  assert.equal(o.notHereWords(look, here(both)), "1 forwarder of the old server is not here: other+x@shop.test. Mail to it will be refused once new mail arrives here. Then mail to info+shop@shop.test and info+no@shop.test arrives at the address before the +.");
+  assert.match(o.notHereWords(look, here()), /^5 forwarders of the old server are not here: .* Mail to them will be refused/);
+  // Nor does a catch-all get it.
+  assert.doesNotMatch(o.notHereWords(look, here({ ...both, catch_all: "info@shop.test" })), /info\+no@shop\.test, which/);
   // A mailbox of such a name cannot come along.
   const odd = there(forwarding([f("a+b", ["a@b.test"], "name"), f("info+c", ["a@b.test"], "name")]), ["info"]);
   odd.mailboxes.push({ ...box("a+b"), status: "name" }, { ...box("info+c"), status: "name" });
   assert.match(row(o.oldRows(odd, here()), "a+b").note, /one or the other\. This server does not take its name, so the mailbox cannot come along\. Tell whoever/);
   assert.match(row(o.oldRows(odd, here(info)), "info+c").note, /one or the other\. Mail to it arrives at info@shop\.test here, because .*, and is not passed on\. Tell whoever/);
+  assert.equal(o.notHereWords(odd, here(info)), "Once new mail arrives here, mail to a+b@shop.test is no longer passed on as on the old server, and mail to info+c@shop.test arrives at the address before the +.");
 });
 
 test("a default address that a domain forwarder may override has no tick beforehand", () => {
@@ -313,22 +320,42 @@ test("a default address that a domain forwarder may override has no tick beforeh
   assert.deepEqual(o.tickedRows(rows, {}, here(info)).map((one) => one.name), ["a"]);
   assert.deepEqual(o.tickedRows(rows, { "": true }, here(info)).map((one) => one.name), ["a", ""]);
   assert.equal(row(rows, "").note, "That mailbox then also gets the spam sent to guessed addresses. The old server did not show whether a domain forwarder sends this mail elsewhere instead, so it has no tick yet. Look in cPanel there, under Email, Forwarders.");
+  // One sentence says both, and none says that it was not shown where it goes.
+  assert.equal(o.notHereWords(look, here({ ...info, forwarders: [{ name: "a", to: ["x@b.test"] }] })), "Mail to addresses that do not exist will be refused here. On the old server it goes to info@shop.test, unless a domain forwarder sends it elsewhere: the old server did not show that, so look in cPanel there, under Email, Forwarders.");
 });
 
 test("before the switch: which forwarders are not here, and what becomes of their mail", () => {
-  const look = there(forwarding([f("a", ["x@b.test"]), f("b", ["info@shop.test"]), f("c", [], "program"), f("d", [], "blackhole"), f("e", [], "fail"), f("boss", ["x@b.test"])], { default: { status: "needs_mailbox", name: "info", to: [] } }), ["info", "boss"]);
+  const look = there(forwarding([f("a", ["x@b.test"]), f("b", ["info@shop.test"]), f("c", [], "program"), f("d", [], "blackhole"), f("e", [], "fail")], { default: { status: "needs_mailbox", name: "info", to: [] } }), ["info"]);
   assert.equal(o.notHereWords(look, here()), "3 forwarders of the old server are not here: a@shop.test, b@shop.test and c@shop.test. Mail to them will be refused once new mail arrives here. Mail to addresses that do not exist goes to info@shop.test on the old server, and will be refused here.");
-  assert.equal(o.notHereWords(look, here({ mailboxes: named("info", "c"), forwarders: [{ name: "a", to: ["x@b.test"] }], catch_all: "info@shop.test" })), "1 forwarder of the old server is not here: b@shop.test. Mail to it will go to the catch-all info@shop.test once new mail arrives here.");
-  assert.match(o.notHereWords(look, here({ mailboxes: named("info", "c"), catch_all: "info@shop.test" }), true), /Mail to them goes to the catch-all info@shop\.test\.$/);
+  // With a catch-all none is refused, and what the old server refuses goes there too.
+  assert.equal(o.notHereWords(look, here({ mailboxes: named("info", "c"), forwarders: [{ name: "a", to: ["x@b.test"] }], catch_all: "info@shop.test" })), "1 forwarder of the old server is not here: b@shop.test. Mail to it will go to the catch-all info@shop.test once new mail arrives here. Then mail to c@shop.test is no longer passed on as on the old server, and mail to d@shop.test and e@shop.test, which the old server throws away or refuses, goes to the catch-all info@shop.test.");
+  assert.match(o.notHereWords(look, here({ mailboxes: named("info", "c"), catch_all: "info@shop.test" }), true), /Mail to them goes to the catch-all info@shop\.test\. Here, mail to c@shop\.test is no longer passed on/);
   assert.match(o.notHereWords(look, here(), true), /Mail to them is refused\. .* and is refused here\.$/);
-  assert.equal(o.notHereWords(there(forwarding([f("a", ["x@b.test"])])), here({ forwarders: [{ name: "a", to: ["else@b.test"] }] })), "");
   // One that refuses and also leads somewhere reaches somebody today.
   assert.match(o.notHereWords(there(forwarding([f("a", ["x@b.test"], "fail"), f("b", [], "fail")])), here()), /^1 forwarder of the old server is not here: a@shop\.test\./);
-  // Not known is not none.
-  assert.match(o.notHereWords(there(forwarding([], { unread: ["forwarders"] })), here()), /did not show its forwarders, so nobody can tell from here whether some are missing/);
-  assert.match(o.notHereWords(undefined, here()), /was not looked up since this page was opened\. .*cPanel there has them under Forwarders\.$/);
+  assert.match(o.notHereWords(undefined, here()), /was not looked up since this page was opened\. .*cPanel there has them under Email, Forwarders\.$/);
   const many = o.notHereWords(there(forwarding([...Array(14)].map((_, i) => f(`n${i}`, ["a@b.test"])))), here());
-  assert.match(many, /^14 forwarders of the old server are not here: n0@shop\.test, .*n9@shop\.test and 4 more\./);
+  assert.match(many, /^14 forwarders of the old server are not here: n0@shop\.test, n1@shop\.test, n2@shop\.test, n3@shop\.test and 10 more\./);
+});
+
+test("before the switch: what stops though the address is here", () => {
+  const look = there(forwarding([f("boss", ["x@b.test"]), f("new", ["x@b.test"]), f("hand", ["x@b.test"]), f("same", ["x@b.test"])], { autoresponders: ["away"], lists: ["news"] }), ["boss"]);
+  const now = here({ mailboxes: named("boss", "new"), forwarders: [{ name: "hand", to: ["else@b.test"] }, { name: "same", to: ["x@b.test"] }] });
+  assert.equal(o.notHereWords(look, now), "Once new mail arrives here, mail to boss@shop.test, new@shop.test and hand@shop.test is no longer passed on as on the old server; the mailing list news@shop.test does not go on; and away@shop.test no longer answers by itself.");
+  assert.match(o.notHereWords(look, now, true), /^Here, mail to boss@shop\.test, /);
+  // It follows what is not here, and comes before where to look.
+  const all = there(forwarding([f("boss", ["x@b.test"]), f("free", ["x@b.test"])], { ...toInfo, unread: ["domain"] }), ["boss"]);
+  assert.match(o.notHereWords(all, here()), /^1 forwarder of the old server is not here: free@shop\.test\. .* once new mail arrives here\. Then mail to boss@shop\.test is no longer passed on as on the old server\. Mail to addresses that do not exist will be refused here\./);
+  // Each kind alone, several of it, and at most four names.
+  const only = (change, forwarders = []) => o.notHereWords(there(forwarding(forwarders, change)), here());
+  assert.equal(only({ autoresponders: ["a", "b"] }), "Once new mail arrives here, a@shop.test and b@shop.test no longer answer by themselves.");
+  assert.equal(only({ lists: ["a", "b", "c", "d", "e", "g"] }), "Once new mail arrives here, the mailing lists a@shop.test, b@shop.test, c@shop.test, d@shop.test and 2 more do not go on.");
+  // A catch-all here that is another than the one there.
+  const another = { ...info, catch_all: "x@shop.test" };
+  assert.equal(o.notHereWords(there(forwarding([], toInfo)), here(another)), "Once new mail arrives here, mail to addresses that do not exist goes to x@shop.test, not to info@shop.test as on the old server.");
+  // Nothing changes for anybody.
+  assert.equal(o.notHereWords(there(forwarding([f("same", ["x@b.test"])], toInfo)), here({ ...taking, forwarders: [{ name: "same", to: ["x@b.test"] }] })), "");
+  assert.equal(o.notHereWords(there(forwarding(refusedThere)), here(info)), "");
 });
 
 test("before the switch: where mail to addresses that do not exist goes there, unless something takes it in here", () => {
@@ -340,14 +367,19 @@ test("before the switch: where mail to addresses that do not exist goes there, u
   assert.equal(goes(stays("program")), "a program");
   assert.equal(goes(none, { domain_to: "new.test" }), "the same names at new.test");
   assert.equal(goes(stays("fail", "a@b.test")), "a@b.test", "it reaches somebody there");
-  for (const nobody of [none, stays("blackhole"), stays("defer")]) assert.equal(o.notHereWords(there(forwarding([], { default: nobody })), here()), "");
+  for (const nobody of [none, stays("blackhole"), stays("defer")]) for (const now of [{}, taking]) assert.equal(o.notHereWords(there(forwarding([], { default: nobody })), here(now)), "");
   assert.equal(goes(stays("user"), {}, { catch_all: "info@shop.test" }), undefined);
-  // Not known is not none, here too.
-  for (const part of ["default", "domain"]) {
-    const look = there(forwarding([], { unread: [part], ...(part === "default" && { default: undefined }) }));
-    assert.equal(o.notHereWords(look, here()), "The old server did not show where mail to addresses that do not exist goes. Look in cPanel there, under Default Address.", part);
-    assert.equal(o.notHereWords(look, here({ catch_all: "info@shop.test" })), "", part);
-  }
+});
+
+test("before the switch: what nobody has looked up or shown is said, and where cPanel has it", () => {
+  const unread = (...parts) => o.notHereWords(there(forwarding([], { unread: parts, ...(parts.includes("default") && { default: undefined }) })), here());
+  assert.equal(unread("forwarders"), "The old server did not show its forwarders, so nobody can tell from here what else changes. Look in cPanel there, under Email, Forwarders.");
+  assert.equal(unread("domain"), "The old server did not show its domain forwarders, so nobody can tell from here what else changes. Look in cPanel there, under Email, Forwarders.");
+  assert.equal(unread("forwarders", "default", "domain", "lists"), "The old server did not show its forwarders, its default address, its domain forwarders and its mailing lists, so nobody can tell from here what else changes. Look in cPanel there, under Email: Forwarders, Default Address and Mailing Lists.");
+  // Also with a catch-all: somebody else may get that mail there.
+  assert.match(o.notHereWords(there(forwarding([], { unread: ["default"], default: undefined })), here(taking)), /did not show its default address/);
+  // An account service that knows nothing of it has not looked.
+  assert.equal(o.notHereWords(there(undefined), here()), "The old server's forwarders and default address were not looked up, because the account service on this server is older than this panel. cPanel there has them under Email: Forwarders and Default Address.");
 });
 
 test("what nobody has read is named as a kind, and nothing else is", () => {

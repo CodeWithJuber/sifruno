@@ -315,35 +315,55 @@ export const notRead = (there: There | undefined): string[] => {
   return [unread.includes("forwarders") ? "forwarders" : "", unread.includes("default") || unread.includes("domain") ? "the default address" : ""].filter(Boolean);
 };
 
-// The kinds whose mail reaches nobody there either.
-const silent: readonly OldWhy[] = ["fail", "blackhole", "defer"];
-
-// Where mail to addresses that do not exist goes there, when nothing takes it
-// in here. "" when it reaches nobody there.
-function fallbackThere(there: There, here: Here): string {
+// Where mail to addresses that do not exist goes there. "" when it reaches
+// nobody there, or the old server did not show it.
+function fallbackThere(there: There): string {
   const f = there.forwarding, d = f?.default;
-  if (here.catch_all !== "") return "";
   if (f?.domain_to) return `the same names at ${f.domain_to}`;
-  if (!d || d.none || d.to.length === 0 && silent.includes(d.why)) return "";
-  return d.name ? address(d.name, there.domain) : d.to.length > 0 ? some(d.to) : kindWords(there, "").toLowerCase();
+  if (!d || d.none || dead(d)) return "";
+  return d.name ? address(d.name, there.domain) : d.to.length > 0 ? some(d.to, 4) : kindWords(there, "").toLowerCase();
+}
+
+// What else changes for somebody with the switch, though the address is here
+// or has nobody behind it there. Each is half a sentence.
+function changes(there: There, here: Here): string[] {
+  const f = there.forwarding, full = (names: readonly string[]) => few(names.map((name) => address(name, here.domain)));
+  if (!f) return [];
+  const at = (one: OldForwarder) => arrivesAt(one.name, here), own = (one: OldForwarder) => hasMailbox(here, one.name) || hasForwarder(here, one.name);
+  const elsewhere = f.forwarders.filter((one) => at(one) !== "" && !sameThere(one, at(one), here)).map((one) => one.name);
+  const status = new Map(oldRows(there, here).map((row) => [row.name, row.status]));
+  const stops = f.forwarders.filter((one) => !dead(one) && at(one) === "" && ["mailbox", "taken", "other"].includes(status.get(one.name) ?? "")).map((one) => one.name);
+  const caught = here.catch_all ? loose(there, here) : [], accepted = f.forwarders.filter((one) => dead(one) && own(one)), fallback = here.catch_all ? fallbackThere(there) : "";
+  const names = (of: OldForwarder[]) => `mail to ${full(of.map((one) => one.name))}, which the old server ${refusing(of)},`;
+  return [
+    stops.length > 0 ? `mail to ${full(stops)} is no longer passed on as on the old server` : "",
+    elsewhere.length > 0 ? `mail to ${full(elsewhere)} arrives at the address before the +` : "",
+    accepted.length > 0 ? `${names(accepted)} is accepted` : "",
+    caught.length > 0 ? `${names(caught)} goes to the catch-all ${here.catch_all}` : "",
+    fallback && fallback !== here.catch_all ? `mail to addresses that do not exist goes to ${here.catch_all}, not to ${fallback} as on the old server` : "",
+    f.lists.length > 0 ? `the mailing list${f.lists.length === 1 ? "" : "s"} ${full(f.lists)} ${f.lists.length === 1 ? "does" : "do"} not go on` : "",
+    f.autoresponders.length > 0 ? `${full(f.autoresponders)} no longer ${f.autoresponders.length === 1 ? "answers by itself" : "answer by themselves"}` : "",
+  ].filter(Boolean);
 }
 
 // What a person should know of the old server's forwarders before new mail
-// arrives here, or once it does (arrives), "" when all is here. there is the
-// last look of this visit. Without one nobody here knows, and a server whose
-// Sifruno is older than all this says nothing.
+// arrives here, or once it does (arrives), "" when nothing changes for
+// anybody. there is the last look of this visit. Without one, or with an
+// account service here that is older than all this, nobody has looked.
 export function notHereWords(there: There | undefined, here: Here, arrives = false): string {
-  if (!there) return "Whether the old server has forwarders that are not here was not looked up since this page was opened. The card shows them once it is connected, and cPanel there has them under Forwarders.";
-  if (!there.forwarding) return "";
-  const { unread, forwarders } = there.forwarding, fallback = fallbackThere(there, here);
-  const dead = new Set(forwarders.filter((f) => f.to.length === 0 && silent.includes(f.why)).map((f) => f.name));
-  const left = oldRows(there, here).filter((row) => row.name !== "" && ["free", "needs", "stays"].includes(row.status) && !dead.has(row.name)).map((row) => address(row.name, here.domain));
-  const one = left.length === 1, once = arrives ? "" : " once new mail arrives here";
-  const fate = here.catch_all ? `${arrives ? "goes" : "will go"} to the catch-all ${here.catch_all}` : arrives ? "is refused" : "will be refused";
+  if (!there) return `Whether the old server has forwarders that are not here was not looked up since this page was opened. The card shows them once it is connected, and cPanel there has them under ${inCpanel("forwarders")}.`;
+  if (!there.forwarding) return `The old server's forwarders and default address were not looked up, because the account service on this server is older than this panel. cPanel there has them under ${inCpanel("forwarders", "default")}.`;
+  const { unread, forwarders } = there.forwarding, fallback = here.catch_all ? "" : fallbackThere(there), unsure = fallback !== "" && unread.includes("domain");
+  const gone = new Set(forwarders.filter((f) => dead(f) || arrivesAt(f.name, here) !== "").map((f) => f.name));
+  const left = oldRows(there, here).filter((row) => row.name !== "" && ["free", "needs", "stays"].includes(row.status) && !gone.has(row.name)).map((row) => address(row.name, here.domain));
+  const one = left.length === 1, once = arrives ? "" : " once new mail arrives here", is = arrives ? "is" : "will be";
+  const fate = here.catch_all ? `${arrives ? "goes" : "will go"} to the catch-all ${here.catch_all}` : `${is} refused`;
+  const others = changes(there, here), unknown = unread.filter((part) => !(unsure && part === "domain"));
   return say(
-    unread.includes("forwarders") ? "The old server did not show its forwarders, so nobody can tell from here whether some are missing. Look in cPanel there, under Forwarders." : "",
-    left.length > 0 ? `${forwardersWord(left.length)} of the old server ${one ? "is" : "are"} not here: ${some(left)}. Mail to ${one ? "it" : "them"} ${fate}${once}.` : "",
-    fallback ? `Mail to addresses that do not exist goes to ${fallback} on the old server, and ${arrives ? "is" : "will be"} refused here.` : "",
-    here.catch_all === "" && (unread.includes("default") || unread.includes("domain")) ? "The old server did not show where mail to addresses that do not exist goes. Look in cPanel there, under Default Address." : "",
+    left.length > 0 ? `${forwardersWord(left.length)} of the old server ${one ? "is" : "are"} not here: ${few(left)}. Mail to ${one ? "it" : "them"} ${fate}${once}.` : "",
+    others.length > 0 ? `${arrives ? "Here," : left.length > 0 ? "Then" : "Once new mail arrives here,"} ${others.length < 3 ? others.join(", and ") : `${others.slice(0, -1).join("; ")}; and ${others[others.length - 1]}`}.` : "",
+    !fallback ? "" : unsure ? `Mail to addresses that do not exist ${is} refused here. On the old server it goes to ${fallback}, unless a domain forwarder sends it elsewhere: the old server did not show that, so look in cPanel there, under ${inCpanel("domain")}.`
+      : `Mail to addresses that do not exist goes to ${fallback} on the old server, and ${is} refused here.`,
+    unknown.length > 0 ? `The old server did not show ${and(unknown.map((part) => partWords[part]))}, so nobody can tell from here what else changes. Look in cPanel there, under ${inCpanel(...unknown)}.` : "",
   );
 }

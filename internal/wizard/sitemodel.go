@@ -64,6 +64,10 @@ func siteSource(via string) string {
 	return sitemodel.SourceCPanel
 }
 
+// directAdminSource is what a move's record names as its source when it
+// reads a DirectAdmin backup file.
+const directAdminSource = "a DirectAdmin backup file"
+
 // directAdminFile says the move reads a DirectAdmin backup file, as the
 // broker found it.
 func directAdminFile(m hostaccounts.Migration) bool {
@@ -73,7 +77,7 @@ func directAdminFile(m hostaccounts.Migration) bool {
 // sourceName names the old server, or the backup file, in the job's words.
 func sourceName(m hostaccounts.Migration) string {
 	if directAdminFile(m) {
-		return "a DirectAdmin backup file"
+		return directAdminSource
 	}
 	if m.Via == hostaccounts.ViaArchive {
 		return "a cPanel backup file"

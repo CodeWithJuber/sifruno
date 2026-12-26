@@ -840,6 +840,22 @@ Run 2026-12-26 with `scripts/devvm/proof.sh migrate-mail whm`, on the same VM an
 
 Not run: a real WHM server, root's password in place of a token, an account that got another name on the old server, and a login that is not root's (these have tests with a stand-in), and forwarders made from this list, which the run above makes over SSH.
 
+## Mailboxes out of a cPanel backup file, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh migrate-mail file`, on the same VM and against the same kind of stand-in. The website moved here over SSH without its mail; then the old server's SSH was ended, and everything else came out of a backup file. GNU tar made that file in the layout of cPanel's page "Backup Tarball Contents"; cPanel did not. 230 checks passed, none failed, after seven before the browser began: [transcript](migrate-mail-file-vm/transcript.txt).
+
+**A file that is cut off, and an upload that is stopped.** The Email page [asked for the file](migrate-mail-file-vm/1280-start.webp) ([on a phone](migrate-mail-file-vm/390-start.webp)). Half of it was [refused with the reason](migrate-mail-file-vm/1280-cut-off.webp), and another upload was stopped on its way. The broker kept nothing of either.
+
+**The whole file.** Its 39.3 MiB were [uploaded](migrate-mail-file-vm/1280-uploading.webp) and unpacked in 12.9 seconds on the emulated VM. The page [listed the mailboxes](migrate-mail-file-vm/1280-choose.webp) ([on a phone](migrate-mail-file-vm/390-choose.webp)), from when the newest message is, and what was left out. What the broker had unpacked was root's alone, and beside its state. Nothing of the second domain was in it but the number of its mailboxes. The password hashes were in one file, and a forwarder's command, which holds a token, in none.
+
+**The mail.** The old passwords signed in, and a mail program compared every message with the old server's: folder, text, flags and date. A message that is one file with two names on the old server came with both: in two folders of one mailbox, and in two mailboxes. Another one is a link to a message of the second domain, whose text was not unpacked. The page counted it, and [the report names it](migrate-mail-file-vm/1280-only-named.webp) with what brings it. Two more messages then came to the old server, and [a second file brought those two](migrate-mail-file-vm/1280-new-mail.webp) ([on a phone](migrate-mail-file-vm/390-new-mail.webp)), nothing twice, and not the one that had been deleted here.
+
+**Finish.** [The dialog](migrate-mail-file-vm/1280-finish.webp) ([on a phone](migrate-mail-file-vm/390-finish.webp)) said from when the newest message is, and that later mail is not here. [After it](migrate-mail-file-vm/1280-finished.webp) no message, no hash and no token was in the broker's or the panel's folders, the logs or a temporary file.
+
+Two things were found by the first run, in which 209 checks passed and 7 failed. The broker had kept the forwarders as cPanel writes them, with a program's command and the token in it; now it keeps names and addresses alone. And the check that nothing is left of a connection counted what earlier, stopped runs had left; it now counts what this run leaves.
+
+Not run: a file that cPanel made (how it writes the forwarders' two files is an assumption from Exim's documentation), a file near the limit of 32 GiB, a disk that is really full, a broker that is killed while a file arrives, and an older broker (those have tests, or are read in the code alone).
+
 ## Temporary https, and what a deleted website leaves, on the dev VM
 
 Run 2026-12-25 with `scripts/devvm/proof.sh temporary-https` on the same VM (OpenLiteSpeed 1.9.6, SELinux enforcing). A website without a certificate did not answer on https; after the broker's temporary-https operation it did, with its own page and the listener's self-signed certificate, which a client that checks certificates refused. Plain http went on answering, a second website stayed without https, and suspend, resume and an added domain followed. A certificate of its own then took over and http began to redirect. Deleting the website removed its vhost folder, logs and cache and left the other website's alone; with a file of the operator's in the log folder, the folder stayed with that file and the broker's log named it. 30 checks passed, none failed: [transcript.txt](temporary-https-vm/transcript.txt). Two runs before it failed one check each because the script read the certificate's state under a wrong name; the script was corrected, the broker was not changed.

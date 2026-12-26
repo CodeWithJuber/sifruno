@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { getPlans, keptPlan, planFailed, planSummary, readPlansRoute } from "@/lib/plans-api";
-import type { PlanList } from "@/lib/plans-api";
+import type { Plan, PlanList } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
 import { useRead } from "@/websites/state";
 
@@ -41,5 +42,20 @@ export function PlanChoice({ id, value, onChange, none, disabled }: { id: string
       <NativeSelectOption value="">{data ? "No plan" : "Loading the plans…"}</NativeSelectOption>
       {data?.plans.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}
     </NativeSelect>
+  </Field>;
+}
+
+// The plan of a website a reseller makes: always one of its own. control is
+// the form's binding of the field: its id, its error link and its check.
+export function OwnPlanChoice({ control, plans, value, onChange, children }: { control: ComponentProps<typeof NativeSelect> & { id: string }; plans: readonly Plan[]; value: string; onChange: (plan: string) => void; children?: ReactNode }) {
+  const picked = plans.find((p) => p.id === value);
+  return <Field data-invalid={control["aria-invalid"] === "true" ? true : undefined}>
+    <FieldLabel htmlFor={control.id}>Plan</FieldLabel>
+    <FieldDescription className="text-start" id={`${control.id}-hint`}>{picked ? planSummary(picked.limits) : "The website gets the limits of the plan you choose."}</FieldDescription>
+    <NativeSelect {...control} className="max-w-full" required value={picked ? value : ""} onChange={(event) => onChange(event.target.value)} data-testid="own-plan-choice">
+      {(plans.length !== 1 || !picked) && <NativeSelectOption value="">Choose a plan</NativeSelectOption>}
+      {plans.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}
+    </NativeSelect>
+    {children}
   </Field>;
 }

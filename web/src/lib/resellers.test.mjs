@@ -19,7 +19,11 @@ const siteB = "b".repeat(32);
 const secret = "S".repeat(43);
 const csrf = "c".repeat(43);
 const login = (username, extra = {}) => ({ username, name: "", email: "", websites: [siteA], disabled: false, setup: "done", setup_expires_at: null, created_at: "2026-12-26T10:00:00Z", people: [], of: "", reseller: null, under: "", ...extra });
-const agency = login("agency", { websites: [siteA, siteB], reseller: { customers: 10 } });
+const planA = "1".repeat(32);
+const planB = "2".repeat(32);
+// What an admin lets a reseller have, as the client hands it on.
+const grant = (customers, websites = 0, plans = websites > 0 ? [planA] : []) => ({ customers, websites, plans });
+const agency = login("agency", { websites: [siteA, siteB], reseller: grant(10) });
 const bakery = login("bakery", { under: "agency" });
 const florist = login("florist", { under: "agency" });
 const cafe = login("cafe", { websites: [siteB] });
@@ -39,7 +43,10 @@ async function withFetch(answer, operation) {
 
 test("a row says who is a reseller, how full it is, and who is under one", () => {
   assert.equal(words.resellerLine(agency, all), "Reseller, 2 of 10 customers");
-  assert.equal(words.resellerLine(login("solo", { reseller: { customers: 1 } }), all), "Reseller, 0 of 1 customer");
+  assert.equal(words.resellerLine(login("solo", { reseller: grant(1) }), all), "Reseller, 0 of 1 customer");
+  // Its websites are named only when it makes some.
+  assert.equal(words.resellerLine(login("agency", { websites: [siteA, siteB], reseller: grant(10, 20) }), all), "Reseller, 2 of 10 customers, 2 of 20 websites");
+  assert.equal(words.resellerLine(login("solo", { websites: [], reseller: grant(1, 1) }), all), "Reseller, 0 of 1 customer, 0 of 1 website");
   assert.equal(words.resellerLine(bakery, all), "Under agency");
   assert.equal(words.resellerLine(cafe, all), "");
   assert.deepEqual(words.customersUnder("agency", all), ["bakery", "florist"]);
@@ -54,6 +61,20 @@ test("the number is checked as the server checks it", () => {
   for (const bad of ["", "0", "101", "-1", "1.5", "ten", "1e2", "9999999999"]) assert.match(words.checkCustomers(bad, 0, 100), /from 1 to 100/, bad);
   assert.match(words.checkCustomers("2", 3, 100), /has 3 customers already\. Enter at least 3/);
   assert.equal(words.checkCustomers("3", 3, 100), undefined);
+});
+
+test("the number of websites is checked as the server checks it, and what it means is said", () => {
+  for (const ok of ["0", "1", " 10 ", "64"]) assert.equal(words.checkWebsitesNumber(ok, 64), undefined, ok);
+  for (const bad of ["", "65", "-1", "1.5", "ten", "1e1"]) assert.match(words.checkWebsitesNumber(bad, 64), /from 0 to 64/, bad);
+  assert.match(words.websitesHint(4, 64), /given or made; it has 4 now\. With 0 it makes none/);
+  assert.deepEqual(["", "0", " 3 ", "x", "65"].map(words.websitesTyped), [0, 0, 3, 0, 65]);
+  // Lower than what it has is allowed, and said.
+  assert.equal(words.atItsNumber(0, 4), "");
+  assert.equal(words.atItsNumber(5, 4), "");
+  assert.match(words.atItsNumber(4, 4), /It has 4 websites already, so it cannot make one now/);
+  assert.match(words.atItsNumber(1, 1), /It has 1 website already/);
+  assert.equal(words.savedLine("agency", grant(1)), "agency is a reseller and can have up to 1 customer.");
+  assert.match(words.savedLine("agency", grant(3, 20)), /up to 3 customers, and make websites until it has 20\.$/);
 });
 
 test("the dialogs say what happens to a reseller's customers", () => {
@@ -94,9 +115,13 @@ test("the limit says what counts, and a customer without a website to get what c
 });
 
 test("an answer names a reseller and its customers, and nobody is both", () => {
-  assert.deepEqual(api.parseCustomer(agency).reseller, { customers: 10 });
+  // As the server answers it: websites and plans are left out for a reseller
+  // that makes none.
+  assert.deepEqual(api.parseCustomer(login("agency", { reseller: { customers: 10 } })).reseller, grant(10));
+  assert.deepEqual(api.parseCustomer(login("agency", { reseller: { customers: 10, websites: 20, plans: [planB, planA] } })).reseller, grant(10, 20, [planB, planA]));
   assert.equal(api.parseCustomer(bakery).under, "agency");
-  for (const bad of [{ reseller: { customers: 0 } }, { reseller: { customers: 101 } }, { reseller: { customers: 1.5 } }, { reseller: { customers: 3, plans: 1 } }, { reseller: {} }, { reseller: { customers: 3 }, under: "agency" }, { under: "Agency!" }, { under: null }]) {
+  for (const bad of [{ reseller: { customers: 0 } }, { reseller: { customers: 101 } }, { reseller: { customers: 1.5 } }, { reseller: { customers: 3, plans: 1 } }, { reseller: { customers: 3, websites: 2 } }, { reseller: { customers: 3, plans: [planA] } }, { reseller: { customers: 3, websites: 0, plans: [planA] } },
+    { reseller: { customers: 3, websites: 65, plans: [planA] } }, { reseller: { customers: 3, websites: 2, plans: [] } }, { reseller: { customers: 3, websites: 2, plans: [planA, planA] } }, { reseller: { customers: 3, websites: 2, plans: ["Starter"] } }, { reseller: {} }, { reseller: { customers: 3 }, under: "agency" }, { under: "Agency!" }, { under: null }]) {
     assert.equal(api.parseCustomer(login("bakery", bad)), undefined, JSON.stringify(bad));
   }
 });
@@ -112,10 +137,11 @@ test("a reseller's client uses its own routes, and an admin's the admin's", asyn
     await api.ownCustomers.setDisabled("bakery", true);
     await api.ownCustomers.newLink("bakery");
     await api.ownCustomers.remove("bakery");
-    await api.setReseller("agency", 0);
+    await api.setReseller("agency");
     await api.removeCustomer("bakery");
-    assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [`GET ${own}`, `POST ${own}`, ...["websites", "profile", "state", "setup-link", "delete"].map((a) => `POST ${own}/bakery/${a}`), "POST /api/v1/session/customers/agency/reseller", "POST /api/v1/session/customers/bakery/delete"]);
-    assert.deepEqual(calls[7].body, { customers: 0 });
+    await api.setReseller("agency", grant(3, 20));
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [`GET ${own}`, `POST ${own}`, ...["websites", "profile", "state", "setup-link", "delete"].map((a) => `POST ${own}/bakery/${a}`), "POST /api/v1/session/customers/agency/reseller", "POST /api/v1/session/customers/bakery/delete", "POST /api/v1/session/customers/agency/reseller"]);
+    assert.deepEqual([calls[7].body, calls[9].body], [{ customers: 0 }, { customers: 3, websites: 20, plans: [planA] }]);
   });
 });
 
@@ -138,6 +164,11 @@ test("a refusal about a reseller has a next step of its own", async () => {
   }
 });
 
+test("a refusal of the reseller dialog is about the field the server named", () => {
+  const at = (status, code) => api.resellerFieldFor(status, `POST /x returned HTTP ${status} (${code})`);
+  assert.deepEqual([at(422, "invalid_websites"), at(422, "invalid_plans"), at(422, "invalid_request"), at(409, "invalid_plans")], ["websites", "plans", undefined, undefined]);
+});
+
 test("a full reseller, a taken name and a changed login are told apart", () => {
   const at = (code) => job.createFailure(409, `POST /api/v1/session/my-customers returned HTTP 409 (${code})`);
   assert.deepEqual(["reseller_limit", "customer_limit", "username_taken", "login_changed"].map(at), ["reseller-limit", "limit", "taken", "other"]);
@@ -150,7 +181,7 @@ test("a full reseller, a taken name and a changed login are told apart", () => {
 });
 
 test("a reseller gets a website before its customer does, and loses it after", () => {
-  const start = [login("agency", { websites: [siteB], reseller: { customers: 3 } }), login("bakery", { websites: [siteB], under: "agency" }), login("aaron", { websites: [siteB], under: "agency" })];
+  const start = [login("agency", { websites: [siteB], reseller: grant(3) }), login("bakery", { websites: [siteB], under: "agency" }), login("aaron", { websites: [siteB], under: "agency" })];
   const names = (had, picked, logins) => owners.customerChanges(logins, siteA, new Set(had), new Set(picked)).map((c) => `${c.gets ? "+" : "-"}${c.username}`);
   assert.deepEqual(names([], ["agency", "bakery", "aaron"], start), ["+agency", "+aaron", "+bakery"]);
   const with2 = start.map((l) => ({ ...l, websites: [siteA, siteB] }));

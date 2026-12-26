@@ -314,3 +314,48 @@ func TestArchiveFilesStageADirectAdminBackup(t *testing.T) {
 		t.Fatalf("dump: %q %v", b, err)
 	}
 }
+
+// An .htaccess above where a DirectAdmin website was is not lost without a
+// word: the plan's check and the files step refuse it, as one in a cPanel
+// home.
+func TestDirectAdminHtaccessAboveTheWebsiteIsSeen(t *testing.T) {
+	for _, name := range []string{"domains/fixture.test/.htaccess", "domains/.htaccess"} {
+		m, _, _ := testMigrator(t)
+		rec := archiveRecord(t, m, directAdminArchive(t, map[string]string{name: "Require ip 192.0.2.1\n"}))
+		rec.Archive.Panel = PanelDirectAdmin
+		_, above, err := m.Preflight(context.Background(), rec, "/home/fixtureacct", backupLeftover{Op: strings.Repeat("7", 32)})
+		if err != nil || !above {
+			t.Fatalf("%s: the plan's check: %v %v", name, above, err)
+		}
+		_, err = m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, backupLeftover{Op: strings.Repeat("8", 32)}, noProtection(t))
+		var failed *MigrationError
+		if !errors.As(err, &failed) || failed.Step != "tier" {
+			t.Fatalf("%s: the files step: %v", name, err)
+		}
+	}
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, directAdminArchive(t, nil))
+	rec.Archive.Panel = PanelDirectAdmin
+	if _, above, err := m.Preflight(context.Background(), rec, "/home/fixtureacct", backupLeftover{Op: strings.Repeat("9", 32)}); err != nil || above {
+		t.Fatalf("a backup with none: %v %v", above, err)
+	}
+}
+
+// AuthUserFile names the website by its old path, which is a link here.
+func TestDirectAdminPasswordFileUnderTheOldPath(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, directAdminArchive(t, map[string]string{
+		"domains/fixture.test/public_html/private/.htaccess": "AuthType Basic\nAuthName \"Staff\"\nAuthUserFile /home/fixtureacct/domains/fixture.test/public_html/private/.htpasswd\nRequire valid-user\n",
+		"domains/fixture.test/public_html/private/.htpasswd": "u:$apr1$abcdefgh$0123456789012345678901\n",
+		"domains/fixture.test/public_html/a/.htaccess":       "",
+	}))
+	rec.Archive.Panel = PanelDirectAdmin
+	var got SiteProtection
+	_, err := m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, backupLeftover{Op: strings.Repeat("a", 32)}, func(p SiteProtection) error { got = p; return nil })
+	if err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	if len(got.Users) != 1 {
+		t.Fatalf("protection: %+v", got)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"time"
 )
 
 // Principal is who a request acts for. An admin's session, the access key
@@ -31,7 +32,21 @@ type Principal struct {
 	// The activity record keeps them beside Actor.
 	TokenID, TokenName, Admin string
 	AccessKey                 bool
+	// Makes is what an admin lets a reseller's own login make, or the one an
+	// admin views (reseller_websites.go). It is empty for every other login.
+	// Since is when Login was made: one that gets the same name after it was
+	// removed is another login, and what was made for the first is not its.
+	Makes ResellerGrant
+	Since time.Time
 }
+
+// MakesWebsites reports whether the principal's login may make websites, up
+// to its number. An admin viewing the panel as it sees what it sees there and
+// starts none.
+func (p Principal) MakesWebsites() bool { return p.Makes.Websites > 0 }
+
+// Viewing reports whether an admin views the panel as a customer.
+func (p Principal) Viewing() bool { return p.Restricted() && (p.Admin != "" || p.AccessKey) }
 
 // Restricted reports whether the principal is limited to one customer's
 // websites.
@@ -124,7 +139,7 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 			return Principal{}, false
 		}
 		owner, _ := customers.owner(customers.Customers[i])
-		return Principal{Actor: "customer:" + a.username, Customer: owner.Username, Login: a.username, Websites: slices.Clone(owner.Websites)}, true
+		return Principal{Actor: "customer:" + a.username, Customer: owner.Username, Login: a.username, Websites: slices.Clone(owner.Websites), Makes: customers.Customers[i].makes(), Since: customers.Customers[i].CreatedAt}, true
 	case a.viewAs != "":
 		i, found := customers.find(a.viewAs)
 		if !found {
@@ -134,7 +149,7 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 		if admin == "" {
 			admin = "local-operator"
 		}
-		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Login: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites), Admin: a.username, AccessKey: a.username == ""}, true
+		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Login: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites), Admin: a.username, AccessKey: a.username == "", Makes: customers.Customers[i].makes(), Since: customers.Customers[i].CreatedAt}, true
 	default:
 		return Principal{Actor: "local-operator", Admin: a.username, AccessKey: a.username == ""}, true
 	}
@@ -185,23 +200,30 @@ func (m *Manager) Scope(r *http.Request) (p Principal, restricted, ok bool) {
 	return p, true, ok
 }
 
+// routeLists are the routes the panel shows a restricted session's controls
+// for: a customer's, and those with what a login that makes websites may use.
+type routeLists struct{ customer, maker []string }
+
 // SetCustomerRoutes gives the manager the API routes a restricted session
-// may use, as the API's customer table names them (method and pattern). A
+// may use, as the API's customer table names them (method and pattern), and
+// those that only a login which makes websites may use. A
 // restricted session's answers carry the list, so the panel shows only what
 // the session can use. It is a list for showing: the API decides every
 // request on its own. Until it is set, answers carry no list.
-func (m *Manager) SetCustomerRoutes(routes []string) {
-	list := slices.Clone(routes)
-	slices.Sort(list)
-	m.customerRoutes.Store(&list)
+func (m *Manager) SetCustomerRoutes(routes, makers []string) {
+	lists := routeLists{customer: slices.Clone(routes), maker: slices.Concat(routes, makers)}
+	slices.Sort(lists.customer)
+	slices.Sort(lists.maker)
+	m.customerRoutes.Store(&lists)
 }
 
 // publicSession is a session as the session routes answer it; a restricted
 // session also names the routes it may use. The list is shared read-only.
 func (m *Manager) publicSession(a activeSession, csrf string) Session {
 	s := a.public(csrf)
-	if routes := m.customerRoutes.Load(); routes != nil && (a.customer || a.viewAs != "") {
-		s.Routes = *routes
+	routes := m.customerRoutes.Load()
+	if routes != nil && (a.customer || a.viewAs != "") {
+		s.Routes = routes.customer
 	}
 	login := a.viewAs
 	if a.customer {
@@ -211,6 +233,9 @@ func (m *Manager) publicSession(a activeSession, csrf string) Session {
 	if i, found := customers.find(login); found {
 		s.Person = a.customer && customers.Customers[i].Of != ""
 		s.Reseller = customers.Customers[i].Reseller != nil
+		if routes != nil && customers.Customers[i].makes().Websites > 0 {
+			s.Routes = routes.maker
+		}
 	}
 	return s
 }

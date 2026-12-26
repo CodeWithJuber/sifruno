@@ -124,7 +124,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 **Customers and billing**
 
 - **Customers:** each signs in to its own websites and no others, and can give a person such as a web designer a login too. It changes its own DNS records, mailboxes, databases, files and cron jobs, restores its own backups, and changes PHP settings as far as the admin allows.
-- **Resellers:** a customer with customers of its own, who gives each a login for some of its websites.
+- **Resellers:** a customer with customers of its own, who gives each a login for some of its websites and, when the admin lets it, makes new ones on the plans the admin chose.
 - **Several admins**, each with a password and an authenticator app or a passkey.
 - **Limits and plans:** disk, memory, CPU, processes and disk speed for each website, enforced by XFS quota and systemd, under names such as Starter or Business if you like. Each website runs under its own Linux user.
 - **WHMCS:** a [provisioning module](integrations/whmcs/README.md) that creates, suspends, resumes, resizes and deletes websites, signs clients in to the panel and imports disk and traffic use.
@@ -143,7 +143,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 | --- | --- | --- |
 | 0 | Prove the ground: a site on OpenLiteSpeed, a user made by the root broker, a move compared with the original | Done, but for a comparison with a site on a real cPanel server |
 | 1 | Host WordPress and PHP websites: the wizard, sign-in, backups, moves, DNS, email, billing | Built. Webmail is missing, and the two things at the top of this page come before a paying customer |
-| 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Partly built. Now: a reseller makes websites for its customers |
+| 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Built. Resellers and email from the panel have no saved run on the dev VM yet |
 | 3 | Tools for developers: deploy from Git, CPU and memory use | Started |
 
 [The roadmap](docs/roadmap.md) lists every part: done and with which proof, built but not yet run on the dev VM, waiting for a decision, and not planned.

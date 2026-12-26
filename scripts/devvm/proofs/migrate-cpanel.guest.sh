@@ -87,6 +87,16 @@ chmod 0700 "$WORK"
 JAR="$WORK/cookies"
 fails=0
 
+# A function or program that is not there ends the run: without this a mode
+# whose section is missing would end with "every check passed". Fd 3, since
+# check discards the output of what it runs.
+exec 3>&1
+command_not_found_handle() {
+  printf 'FAIL  no such command or function: %s\nRESULT: the run stopped\n' "$1" >&3
+  kill -TERM $$
+  exit 127
+}
+
 pass() { printf 'PASS  %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 check() {
@@ -667,6 +677,230 @@ GUARD
   check "the stand-in's whmapi1 refuses over SSH (exit 3, the preload message)" bash -c "podman exec -e SSH_CONNECTION='192.0.2.1 1 192.0.2.2 22' $CTR /usr/local/cpanel/bin/whmapi1 --output=json listaccts 2>&1 >/dev/null | grep -q 'LD_Preload detect'"
 
   # Sign in.
+  python3 -c "import json,sys; print(json.dumps({'access_key': open(sys.argv[1]).read().strip()}))" "$DIR/state/operator/access.key" > "$WORK/login.json"
+  CSRF=""
+  call POST /api/v1/session/login "$WORK/login.json"
+  CSRF="$(json "$WORK/answer.json" "d['csrf_token']")"
+  check "the panel signs in with the server's access key" test "$code" = 200 -a -n "$CSRF"
+  explain() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); [print('    %s: %s' % (k, d.get(k, ''))) for k in ('detail', 'next', 'technical')]" "$WORK/answer.json"; }
+
+  echo
+  echo "## 4. The SSH path on that server: the classified cPanel-tool failure (D-0006)"
+  call POST /api/v1/websites/migrations/sources "$(body open "{\"host\":\"$CIP\",\"port\":22}")"
+  SRC="$(json "$WORK/answer.json" "d['source']['id']")"
+  cp "$WORK/answer.json" "$WORK/source-ssh.json"
+  fp="$(in_ctr "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" | awk '{print $2}')"
+  call POST "/api/v1/websites/migrations/sources/$SRC/host-key" "$(body fp "{\"fingerprint\":\"$fp\"}")"
+  in_ctr "$(json "$WORK/source-ssh.json" "d['source']['install_command']")"
+  call GET "/api/v1/websites/migrations/sources/$SRC/accounts"
+  echo "  GET .../accounts over SSH answered $code:"; explain
+  check "listing over SSH fails with 422" test "$code" = 422
+  check "it says cPanel's own tools did not answer properly, and why" grep -q "cPanel's own tools on the old server did not answer properly. This happens when something injects a preload library into them" "$WORK/answer.json"
+  check "its next step offers checking the server and the WHM login, then Try again" grep -q "Check the old server's security and cPanel (cPanel support can help), or connect with the WHM login, then press Try again." "$WORK/answer.json"
+  check "the old server's words are under technical only" test "$(json "$WORK/answer.json" "('LD_Preload' in d['technical']) and ('LD_Preload' not in d['detail'] + d['next'])")" = True
+  check "the generic \"Fix the value\" step is gone" bash -c "! grep -q 'Fix the value' $WORK/answer.json"
+  call POST "/api/v1/websites/migrations/sources/$SRC/cancel" "$(body empty '{}')"
+  check "stopping that connection removes its key line" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
+
+  echo
+  echo "## 5. Connect with the WHM login: a WHM that prints no JSON, a wrong token"
+  whm_body() { # whm_body TOKENFILE PIN: the form, built from files, never arguments
+    python3 -c "import json,sys; b={'address': 'https://' + sys.argv[1] + ':2087', 'token': open(sys.argv[2]).read().strip()}
+if sys.argv[3]: b['tls_fingerprint'] = sys.argv[3]
+print(json.dumps(b))" "$CIP" "$1" "$2" > "$WORK/whm.json"
+    echo "$WORK/whm.json"
+  }
+  in_ctr "touch /etc/standin-whm/broken"
+  # The stand-in logs every request; none may come with the first POST.
+  seen="$(in_ctr "wc -l < /var/log/whm-standin.log")"
+  call POST /api/v1/websites/migrations/whm "$(whm_body "$WORK/whm.token" "")"
+  echo "  first POST .../whm answered $code: certificate $(json "$WORK/answer.json" "d.get('certificate', {}).get('fingerprint')")"
+  check "an untrusted certificate is a step to confirm first (200, no source), with its fingerprint" test "$code" = 200 -a "$(json "$WORK/answer.json" "d.get('confirm_certificate') is True and 'source' not in d and d['certificate']['fingerprint']")" = "$STUB_FP"
+  check "no request, so no login, reached WHM before the certificate was confirmed" test "$(in_ctr "wc -l < /var/log/whm-standin.log")" = "$seen"
+  call POST /api/v1/websites/migrations/whm "$(whm_body "$WORK/whm.token" "$STUB_FP")"
+  echo "  POST .../whm with a WHM that prints no JSON answered $code:"; explain
+  check "a WHM that prints no JSON fails with 422" test "$code" = 422
+  check "it says WHM did not answer with the data cPanel documents, and what to do" grep -q "WHM on the old server did not answer with the data cPanel documents" "$WORK/answer.json"
+  check "what WHM printed is under technical only" test "$(json "$WORK/answer.json" "('LD_Preload' in d['technical']) and ('LD_Preload' not in d['detail'] + d['next'])")" = True
+  in_ctr "rm -f /etc/standin-whm/broken"
+  secret > "$WORK/wrong.token"
+  call POST /api/v1/websites/migrations/whm "$(whm_body "$WORK/wrong.token" "$STUB_FP")"
+  echo "  POST .../whm with a wrong token answered $code:"; explain
+  check "a wrong token: WHM refused the login (422), the token not echoed" bash -c "[ $code = 422 ] && grep -q 'refused the login' $WORK/answer.json && ! grep -qF \"\$(cat $WORK/wrong.token)\" $WORK/answer.json"
+
+  echo
+  echo "## 6. Connect with the WHM login, confirm the SSH key once, choose"
+  sample_start
+  call POST /api/v1/websites/migrations/whm "$(whm_body "$WORK/whm.token" "$STUB_FP")"
+  cp "$WORK/answer.json" "$WORK/source-whm.json"
+  SRC="$(json "$WORK/answer.json" "d['source']['id']")"
+  echo "  POST .../whm answered $code: migration $SRC via $(json "$WORK/answer.json" "d['source']['via']"), accounts $(json "$WORK/answer.json" "' '.join(a['user'] for a in d['accounts'])")"
+  check "WHM's login connects (200): the source is via whm and lists the six accounts" test "$code" = 200 -a "$(json "$WORK/answer.json" "d['source']['via']")" = whm -a "$(json "$WORK/answer.json" "len(d['accounts'])")" = 6
+  check "the token is not in the answer" bash -c "! grep -qF \"\$(cat $WORK/whm.token)\" $WORK/answer.json"
+  check "WHM added the migration key for root with restrict (one line)" in_ctr "grep -c '^restrict ssh-ed25519 [A-Za-z0-9+/=]* sifruno-migration-$SRC\$' /root/.ssh/authorized_keys | grep -qx 1"
+  check "no command was copied to the old server: the key came through WHM's importsshkey and authorizesshkey" in_ctr "grep -qx importsshkey /var/log/whm-standin.log && grep -qx authorizesshkey /var/log/whm-standin.log"
+  shown="$(json "$WORK/source-whm.json" "[k['fingerprint'] for k in d['source']['host_keys'] if k['type']=='ssh-ed25519'][0]")"
+  own="$(in_ctr "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" | awk '{print $2}')"
+  echo "  SSH key shown once: ssh-ed25519 $shown (the old server's own: $own)"
+  call POST "/api/v1/websites/migrations/sources/$SRC/host-key" "$(body fp "{\"fingerprint\":\"$shown\"}")"
+  check "one confirm pins it (200), the old server's own ed25519 key" test "$code" = 200 -a "$shown" = "$own"
+  call GET "/api/v1/websites/migrations/sources/$SRC/accounts"
+  check "listing again goes through WHM (200, six accounts)" test "$code" = 200 -a "$(json "$WORK/answer.json" "len(d['accounts'])")" = 6
+
+  echo
+  echo "## 7. Move $SHOP_DOMAIN with cPanel's tools refusing over SSH"
+  call POST /api/v1/websites/migrations "$(body start "{\"source\":\"$SRC\",\"username\":\"$SHOP\"}")"
+  JOB="$(json "$WORK/answer.json" "d['job']['id']")"
+  for _ in $(seq 1 450); do
+    call GET "/api/v1/websites/jobs/$JOB"
+    cp "$WORK/answer.json" "$WORK/job.json"
+    state="$(json "$WORK/job.json" "d['job']['state']")"
+    [ "$state" != running ] && break
+    sleep 2
+  done
+  for _ in $(seq 1 120); do
+    [ "$(json "$WORK/job.json" "(d['job']['migration'].get('verify') or {}).get('running')")" = False ] && break
+    sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+  done
+  sample_stop
+  echo "  job $JOB: $state"
+  python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:240])) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+  [ "$state" = failed ] && python3 -c "import json,sys; e=json.load(open(sys.argv[1]))['job']['error']; [print('    %s: %s' % (k, e[k])) for k in ('why','next','technical')]" "$WORK/job.json"
+  echo "  WHM calls: $(in_ctr "sort /var/log/whm-standin.log | uniq -c | tr -s ' ' | paste -sd ',' -")"
+  check "the move succeeded" test "$state" = succeeded
+  check "the job is via whm" test "$(json "$WORK/job.json" "d['job']['migration'].get('via')")" = whm
+  check "WHM answered what the copy asked of cPanel (domainuserdata, php_get_vhost_versions, uapi_cpanel)" in_ctr "grep -qx domainuserdata /var/log/whm-standin.log && grep -qx php_get_vhost_versions /var/log/whm-standin.log && grep -qx uapi_cpanel /var/log/whm-standin.log"
+  src_sum="$(in_ctr "sha256sum /home/$SHOP/public_html/wp-config.php" | cut -d' ' -f1)"
+  dst_sum="$(sha256sum "/home/$SHOP/public_html/wp-config.php" 2>/dev/null | cut -d' ' -f1)"
+  check "wp-config.php arrived unchanged (same sha256), over SSH with the pinned key" test -n "$src_sum" -a "$src_sum" = "$dst_sum"
+  src_hash="$(in_ctr "mysql -N -e \"SELECT authentication_string FROM mysql.user WHERE User='${SHOP}_wpu' AND Host='localhost'\"")"
+  dst_hash="$(mysql --protocol=socket -uroot -N -e "SELECT authentication_string FROM mysql.user WHERE User='${SHOP}_wpu' AND Host='localhost'" 2>/dev/null)"
+  check "the database user ${SHOP}_wpu has the same password hash" test -n "$src_hash" -a "$src_hash" = "$dst_hash"
+  src_posts="$(in_ctr "mysql -N -e 'SELECT COUNT(*) FROM ${SHOP}_wp.wp_posts'")"
+  dst_posts="$(mysql --protocol=socket -uroot -N -e "SELECT COUNT(*) FROM ${SHOP}_wp.wp_posts" 2>/dev/null)"
+  check "the database ${SHOP}_wp has the same rows (wp_posts $src_posts = $dst_posts)" test -n "$src_posts" -a "$src_posts" = "$dst_posts"
+  check "the copy answers with the site's title on this server" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/ | grep -q '$TITLE'"
+  echo "  verify: $(json "$WORK/job.json" "d['job']['migration']['verify']['verdict']")"
+  check "WHM was asked for the DNS zone too" in_ctr "grep -qx export_zone_files /var/log/whm-standin.log"
+  old_zone "$(json "$WORK/job.json" "d['job']['result']['account_id']")"
+  check "the panel keeps the old DNS zone with the website, as WHM gave it" same_zone "$SHOP_DOMAIN"
+  # The job ends before its last step, the key's removal, has run.
+  for _ in $(seq 1 60); do
+    case "$(json "$WORK/job.json" "d['job']['steps'][-1]['state']")" in pending | running) ;; *) break ;; esac
+    sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+  done
+  key="$(json "$WORK/job.json" "d['job']['steps'][-1]['message']")"
+  echo "  key step: $key"
+  check "the key step says how the key went" bash -c "grep -q 'authorized_keys there no longer holds it' <<< \"\$1\" && grep -q 'WHM' <<< \"\$1\"" _ "$key"
+  check "the old server no longer has the key line" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
+  check "WHM deleted the key's file from /root/.ssh" in_ctr "test ! -e /root/.ssh/sifruno-migration-$SRC.pub"
+  check "this server deleted the migration's private key" test ! -e "$STATE/migrate/$SRC"
+
+  echo
+  echo "## 8. The WHM login is nowhere but in the panel's memory"
+  tokfile="$WORK/whm.token"
+  check "not in the panel's state or log" bash -c "! grep -rqF \"\$(cat $tokfile)\" $DIR/state $DIR/panel.log"
+  check "not in the broker's state" bash -c "! grep -rqaF \"\$(cat $tokfile)\" $STATE"
+  check "not in any process's arguments while it ran" bash -c "! grep -qF \"\$(cat $tokfile)\" $WORK/ps-samples.txt"
+  check "not in the job record" bash -c "! grep -qF \"\$(cat $tokfile)\" $WORK/job.json"
+  check "the connection's login is forgotten: listing it again is refused" bash -c "code=\$(curl -s -o /dev/null -w '%{http_code}' -b $JAR -H 'Origin: $API' $API/api/v1/websites/migrations/sources/$SRC/accounts); [ \$code != 200 ]"
+}
+
+# ---- A cPanel backup file (archive mode) ----------------------------------------
+# With "archive" as the third argument, sections 3 to 9 (the SSH path) are
+# left out and this runs instead: the stand-in makes a backup file of the
+# shop and staff accounts in the layout cPanel's public "Backup Tarball
+# Contents" page describes (mkcpmove.sh below stands in for pkgacct; it is
+# not cPanel), the admin uploads each through the panel, and the move is
+# the same job as over SSH: files, the database with the same user and
+# hash, PHP, cron, the converted .htaccess rules, verify against the old
+# site, ready. Then two hostile files are refused before anything is made.
+cat > "$WORK/mkcpmove.sh" <<'MK'
+#!/bin/bash
+# STAND-IN for pkgacct in the migration proof: not cPanel. Makes
+# /root/cpmove-USER.tar.gz with cp/, userdata/, cron/, mysql/ (dumps and
+# CREATE statements), mysql.sql (SHOW GRANTS, as MariaDB prints them) and
+# homedir/, as cPanel's "Backup Tarball Contents" page lists them.
+set -euo pipefail
+u="$1" d="$2" php="$3"
+T="/root/pkg/cpmove-$u"
+rm -rf /root/pkg
+mkdir -p "$T/cp" "$T/userdata" "$T/cron" "$T/mysql" "$T/homedir" "$T/dnszones"
+printf 'pkgacct version: 10\narchive version: 4\n' > "$T/version"
+printf 'DNS=%s\nUSER=%s\nPLAN=default\n' "$d" "$u" > "$T/cp/$u"
+printf -- '---\naddon_domains: {}\nmain_domain: %s\nparked_domains: []\nsub_domains: []\n' "$d" > "$T/userdata/main"
+printf -- '---\ndocumentroot: /home/%s/public_html\ngroup: %s\nhomedir: /home/%s\nphpversion: ea-php%s\nserveralias: www.%s\nservername: %s\nuser: %s\n' "$u" "$u" "$u" "$php" "$d" "$d" "$u" > "$T/userdata/$d"
+cp "/etc/standin-zones/$d.db" "$T/dnszones/$d.db"
+crontab -l -u "$u" > "$T/cron/$u" 2>/dev/null || :
+for db in $(mysql -N -B -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE '${u}\\_%'"); do
+  mysqldump --single-transaction "$db" > "$T/mysql/$db.sql"
+  printf 'CREATE DATABASE `%s`;\n' "$db" > "$T/mysql/$db.create"
+done
+: > "$T/mysql.sql"
+for user in $(mysql -N -B -e "SELECT User FROM mysql.user WHERE User LIKE '${u}\\_%' AND Host='localhost'"); do
+  mysql -N -B -r -e "SHOW GRANTS FOR '$user'@'localhost'" | sed 's/$/;/' >> "$T/mysql.sql"
+done
+cp -a "/home/$u/." "$T/homedir/"
+mkdir -p "$T/homedir/mail" && echo 'mail stays with the old host' > "$T/homedir/mail/inbox"
+cd /root/pkg && tar -czf "/root/cpmove-$u.tar.gz" "cpmove-$u"
+rm -rf /root/pkg
+MK
+# archive_tools signs in and defines what both backup file proofs use.
+archive_tools() {
+  jm() { json "$WORK/job.json" "d['job']['migration']$1"; }
+  archive_move() { # archive_move USER: the move of $SRC and its comparison; JOB and $WORK/job.json
+    call POST /api/v1/websites/migrations "$(body start "{\"source\":\"$SRC\",\"username\":\"$1\"}")"
+    JOB="$(json "$WORK/answer.json" "d['job']['id']")"
+    [ "$code" = 202 ] || echo "  start answered $code: $(head -c 400 "$WORK/answer.json")"
+    for _ in $(seq 1 450); do
+      call GET "/api/v1/websites/jobs/$JOB"
+      cp "$WORK/answer.json" "$WORK/job.json"
+      state="$(json "$WORK/job.json" "d['job']['state']")"
+      [ "$state" != running ] && break
+      sleep 2
+    done
+    for _ in $(seq 1 150); do
+      [ "$(json "$WORK/job.json" "(d['job']['migration'].get('verify') or {}).get('running')")" = False ] && break
+      sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+    done
+    echo "  job $JOB: $state"
+    python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:400].rstrip())) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+  }
+  python3 -c "import json,sys; print(json.dumps({'access_key': open(sys.argv[1]).read().strip()}))" "$DIR/state/operator/access.key" > "$WORK/login.json"
+  CSRF=""
+  call POST /api/v1/session/login "$WORK/login.json"
+  CSRF="$(json "$WORK/answer.json" "d['csrf_token']")"
+  check "the panel signs in with the server's access key" test "$code" = 200 -a -n "$CSRF"
+  upload() { # upload FILE: sends the backup file; $SRC and $WORK/answer.json
+    code="$(curl -s -o "$WORK/answer.json" -w '%{http_code}' -b "$JAR" -c "$JAR" -H "Origin: $API" -H "X-CSRF-Token: $CSRF" \
+      -H 'Content-Type: application/octet-stream' --data-binary "@$1" "$API/api/v1/websites/migrations/archive")"
+    SRC="$(json "$WORK/answer.json" "d['source']['id']")"
+  }
+  # The folder goes beside the answer, which can take a moment.
+  # shellcheck disable=SC2317,SC2329 # called by check
+  uploaded_gone() {
+    [ -n "$SRC" ] && [ ! -e "$UPLOADED/$SRC" ] || return 1
+    for _ in $(seq 20); do [ -e "$UPLOADED/.forgotten-$SRC" ] || return 0; sleep 1; done
+    return 1
+  }
+  # kept_folders: how many folders of migrations there are, once what is being
+  # deleted is gone.
+  kept_folders() {
+    for _ in $(seq 20); do [ -n "$(find "$UPLOADED" -mindepth 1 -maxdepth 1 -name '.forgotten-*' 2>/dev/null)" ] || break; sleep 1; done
+    find "$STATE/migrate" "$UPLOADED" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l
+  }
+}
+archive_proof() {
+  archive_tools
+  echo
+  echo "## 3. Backup files of $SHOP and $STAFF, in the layout cPanel documents"
+  podman cp "$WORK/mkcpmove.sh" "$CTR:/root/mkcpmove.sh"
+  for u in "$SHOP:$SHOP_DOMAIN" "$STAFF:$STAFF_DOMAIN"; do
+    in_ctr "bash /root/mkcpmove.sh ${u%%:*} ${u#*:} $PHPXY" && podman cp "$CTR:/root/cpmove-${u%%:*}.tar.gz" "$WORK/cpmove-${u%%:*}.tar.gz"
+  done
+  check "the stand-in made cpmove-$SHOP.tar.gz with cp/, userdata/, cron/, mysql/ and homedir/" bash -c "tar -tzf $WORK/cpmove-$SHOP.tar.gz | grep -qx 'cpmove-$SHOP/cp/$SHOP' && tar -tzf $WORK/cpmove-$SHOP.tar.gz | grep -qx 'cpmove-$SHOP/homedir/public_html/wp-config.php' && tar -tzf $WORK/cpmove-$SHOP.tar.gz | grep -qx 'cpmove-$SHOP/mysql/${SHOP}_wp.sql'"
+  check "its mysql.sql holds the user's grants as MariaDB prints them, with the hash" bash -c "tar -xzOf $WORK/cpmove-$SHOP.tar.gz cpmove-$SHOP/mysql.sql | grep -q 'TO \`${SHOP}_wpu\`@\`localhost\` IDENTIFIED BY PASSWORD'"
+  echo "  cpmove-$SHOP.tar.gz: $(stat -c %s "$WORK/cpmove-$SHOP.tar.gz") bytes, $(tar -tzf "$WORK/cpmove-$SHOP.tar.gz" | wc -l) entries; cpmove-$STAFF.tar.gz: $(stat -c %s "$WORK/cpmove-$STAFF.tar.gz") bytes"
   code="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -H "Origin: $API" -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/cpmove-$SHOP.tar.gz" "$API/api/v1/websites/migrations/archive")"
   check "an upload without the CSRF token is refused (403)" test "$code" = 403
 

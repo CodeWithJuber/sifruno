@@ -55,7 +55,7 @@ Admin (up to 16)
 
 The audits proposed one owner for each website. That is not built: see "Still open".
 
-Being built now: a Reseller that makes websites for its customers. A Reseller that shows its own name to them would need the maintainer's decision first. [The roadmap](roadmap.md) keeps track.
+A Reseller that an Admin lets make websites, up to a number in all and on the Plans the Admin chose for it, has New website: for itself or for one of its customers. A Reseller that suspends, deletes or moves websites, changes their Plan, or shows its own name to its customers would need the maintainer's decision first. [The roadmap](roadmap.md) keeps track.
 
 ## The Admin's menu and jobs
 

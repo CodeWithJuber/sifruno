@@ -65,7 +65,7 @@ Read from its routes. Each takes typed values, never a command:
 | --- | --- | --- |
 | Admin, up to 16, all equal | Everything | The first one with the server's access key, the others by an admin |
 | Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on | An admin, or the billing system on a client's first sign-in |
-| Reseller | As a customer, and it gives logins to customers of its own, for some of its websites | An admin, from a customer |
+| Reseller | As a customer, and it gives logins to customers of its own, for some of its websites, and makes websites when an admin lets it | An admin, from a customer |
 | Person | The websites of the customer it belongs to. It adds nobody | The customer or an admin, up to 10 for each customer |
 | API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |
 | API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |

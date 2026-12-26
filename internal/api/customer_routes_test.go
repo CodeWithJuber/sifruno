@@ -102,7 +102,7 @@ const customerRoutesFile = "../../web/src/lib/customer-routes.json"
 // go test ./internal/api -run TestCustomerRoutesFileMatchesTable -update
 // and commit the file with the change.
 func TestCustomerRoutesFileMatchesTable(t *testing.T) {
-	names := map[customerAccess]string{adminOnly: "adminOnly", customerOpen: "customerOpen", ownWebsite: "ownWebsite", ownWebsites: "ownWebsites"}
+	names := map[customerAccess]string{adminOnly: "adminOnly", customerOpen: "customerOpen", ownWebsite: "ownWebsite", ownWebsites: "ownWebsites", resellerMakes: "resellerMakes"}
 	table := map[string]string{}
 	for pattern, access := range customerRoutes {
 		name, ok := names[access]
@@ -255,7 +255,7 @@ func TestEveryRouteHoldsACustomerToTheTable(t *testing.T) {
 			return websiteRequest(f.handler, method, path, body, cookie, csrf)
 		}
 		switch access {
-		case adminOnly:
+		case adminOnly, resellerMakes: // alice is no reseller
 			if w := send(site.AccountID); w.Code != 403 || problem(w) != "customer_not_allowed" {
 				t.Errorf("%s: a customer must be refused, got %d %s", pattern, w.Code, w.Body.String())
 			}

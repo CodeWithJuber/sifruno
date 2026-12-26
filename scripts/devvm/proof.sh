@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -283,6 +283,17 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 reseller, and is told why; turning the reseller off leaves its
                 customer signed in. Screens in light and dark, left to right
                 and right to left, at 1440 and 390 px.
+  reseller-websites
+                Websites a reseller makes, with the same panel and broker: an
+                admin makes two plans and a reseller that may have two websites
+                on one of them; the reseller makes a PHP website for its
+                customer, which answers under the plan's limits and which that
+                customer works on; the other plan, limits of its own, a third
+                website, a name under another customer's domain and another's
+                setup are refused; the panel is stopped and started while a
+                website is being made, and it still ends on the reseller's
+                list. Screens in light and dark, left to right and right to
+                left, at 1440 and 390 px.
   website-use   CPU and memory use of a website, on customer-login's panel
                 and broker with two PHP websites. Pages burn CPU and hold
                 memory; the panel's numbers rise and fall, say the CPU limit
@@ -383,6 +394,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 unless --restore-state asks for the old ones, and a kept
                 release whose broker cannot start names the way out. It
                 leaves the VM on the newer release with both units stopped.
+  update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz
+                On a new VM (vm.sh destroy, create, start), which it changes
+                for good: installs an older published release, makes an admin,
+                a customer, a WordPress website, a PHP website and an API
+                token on it, and updates it with the panel's Update now (or
+                with NEW.tar.gz's install.sh). The logins, the token and the
+                websites must be as they were and still change, a visitor
+                must get no server error meanwhile, and all of it again after
+                sifruno-rollback to the old release and forward once more.
   admin-reset   An admin who lost the authenticator app, on the installed
                 release: root runs panelctl admin reset, the old login and
                 its sessions end, the one-time link sets it up again, and
@@ -1022,6 +1042,30 @@ RESET
     echo "Transcript: $transcript"
     exit "$status"
     ;;
+  update-release)
+    # The older release's tarball, and what to update to: a published
+    # release's tag, or a tarball to test before it is published.
+    if [ $# -ne 3 ] || [ ! -f "$2" ] || { [ ! -f "$3" ] && ! [[ "$3" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; }; then
+      echo "usage: proof.sh update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz (on a new VM: vm.sh destroy, create, start)" >&2
+      exit 2
+    fi
+    guest=/root/update-release
+    to="$3"
+    "$HERE/vm.sh" ssh "test ! -e /usr/local/lib/sifruno || { echo 'proof.sh: Sifruno is installed in this VM already. Make a new one: vm.sh destroy, create, start.' >&2; exit 1; }; rm -rf $guest; install -d -m 0700 $guest $guest/old $guest/new"
+    "$HERE/vm.sh" put "$2" "$guest/old.tar.gz"
+    if [ -f "$3" ]; then
+      "$HERE/vm.sh" put "$3" "$guest/new.tar.gz"
+      to="$guest/new/sifruno-linux-amd64"
+    fi
+    "$HERE/vm.sh" put "$HERE/proofs/update-release.guest.sh" "$guest/run.sh"
+    "$HERE/vm.sh" ssh "for part in old new; do if [ -f $guest/\$part.tar.gz ]; then tar -xzf $guest/\$part.tar.gz -C $guest/\$part --no-same-owner || exit 1; fi; done"
+    mkdir -p "$OUT"
+    transcript="$OUT/update-release-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh "bash $guest/run.sh $guest/old/sifruno-linux-amd64 $to" | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
   site-tools)
     stage="$(mktemp -d)"
     trap 'rm -rf -- "$stage"' EXIT
@@ -1254,7 +1298,7 @@ print(*[x.getsockname()[1] for x in s])')
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  customer-login | customer-people | customer-resellers | website-use | git-deploy)
+  customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -1292,6 +1336,8 @@ print(*[x.getsockname()[1] for x in s])')
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
+# restart: the panel as customer-login.guest.sh started it.
+if [ "\$1" = restart ]; then exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh restart $guest $port $tls_port"; fi
 exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/$script\$(printf ' %q' "\$@")"
 GUEST
     chmod 0755 "$stage/guest"

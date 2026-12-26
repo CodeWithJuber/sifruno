@@ -297,7 +297,12 @@ func (r *Runner) RemoveSite(ctx context.Context, accountID, confirmDomain string
 	// Memory is marked whether or not this is saved. If the file keeps the
 	// job unmarked, Websites lists the site as partly deleted after a restart,
 	// and a second delete, with nothing left to remove, marks it.
-	if err := r.store.markRemoved(accountID, timestamp(time.Now())); err != nil {
+	// Not while a new website is being given to a reseller: it would go on a
+	// list after it is gone from the server.
+	r.giving.Lock()
+	err = r.store.markRemoved(accountID, timestamp(time.Now()))
+	r.giving.Unlock()
+	if err != nil {
 		fmt.Fprintf(logOutput, "website %s: marking its job as removed could not be saved: %v\n", domain, err)
 	}
 	out.SuspendedFirst = suspendedFirst

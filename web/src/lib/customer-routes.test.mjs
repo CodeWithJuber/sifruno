@@ -36,7 +36,8 @@ function assertCustomerMay(where, needs) {
 
 test("the copy of the table is whole", () => {
   assert.ok(Object.keys(table).length >= 100, "customer-routes.json lists too few routes");
-  for (const access of Object.values(table)) assert.ok(["adminOnly", "customerOpen", "ownWebsite", "ownWebsites"].includes(access), access);
+  for (const access of Object.values(table)) assert.ok(["adminOnly", "customerOpen", "ownWebsite", "ownWebsites", "resellerMakes"].includes(access), access);
+  assert.equal(table["POST /api/v1/websites/php"], "resellerMakes");
   assert.equal(table["GET /api/v1/websites/sites"], "ownWebsites");
   assert.equal(table["POST /api/v1/websites/sites/{account_id}/state"], "adminOnly");
 });

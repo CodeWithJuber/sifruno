@@ -29,7 +29,8 @@ type WordPressCreateBody struct {
 	AdminPassword string `json:"admin_password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"WordPress admin password. Held only in memory, never stored or returned; the job drops its reference when it ends, after the install step or after undoing a failed job."`
 	PHPVersion    string `json:"php_version" enum:"8.1,8.2,8.3,8.4" doc:"PHP version for the site."`
 	QuotaMiB      int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB, or to take the plan's."`
-	Plan          string `json:"plan,omitempty" doc:"The ID or name of the plan the website is put on, which then gives its disk and other limits. Leave quota_mib out with it. Left out: no plan."`
+	Plan          string `json:"plan,omitempty" doc:"The ID or name of the plan the website is put on, which then gives its disk and other limits. Leave quota_mib out with it. Left out: no plan. A reseller always gives one of its own, by ID."`
+	Customer      string `json:"customer,omitempty" doc:"For a reseller: the username of its customer the website is for. Left out: the website is on the reseller's own list alone. An admin leaves it out."`
 }
 
 type wordpressCreateInput struct{ Body WordPressCreateBody }
@@ -42,7 +43,8 @@ type PHPSiteCreateBody struct {
 	Database         string `json:"database" enum:"none,create" doc:"create also makes a database and its user, both named <username>_wp, with every privilege on that database."`
 	DatabasePassword string `json:"database_password" maxLength:"128" format:"password" writeOnly:"true" doc:"The database user's password when database is create: 12 to 128 bytes, no control characters, no space at the start or end. Empty or left out otherwise. Held only in memory, never stored or returned."`
 	QuotaMiB         int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB, or to take the plan's."`
-	Plan             string `json:"plan,omitempty" doc:"The ID or name of the plan the website is put on, which then gives its disk and other limits. Leave quota_mib out with it. Left out: no plan."`
+	Plan             string `json:"plan,omitempty" doc:"The ID or name of the plan the website is put on, which then gives its disk and other limits. Leave quota_mib out with it. Left out: no plan. A reseller always gives one of its own, by ID."`
+	Customer         string `json:"customer,omitempty" doc:"For a reseller: the username of its customer the website is for. Left out: the website is on the reseller's own list alone. An admin leaves it out."`
 }
 
 type phpSiteCreateInput struct{ Body PHPSiteCreateBody }
@@ -77,8 +79,8 @@ type wizardField struct {
 var createQuota = wizardField{name: "quota_mib", whole: true, optionalLimit: true}
 
 var wizardFields = map[string][]wizardField{
-	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}, createQuota, {name: "plan", optional: true}},
-	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}, createQuota, {name: "plan", optional: true}},
+	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}, createQuota, {name: "plan", optional: true}, {name: "customer", optional: true}},
+	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}, createQuota, {name: "plan", optional: true}, {name: "customer", optional: true}},
 	"php":       {{name: "php_version"}, {name: "expected_revision", whole: true}},
 	"disk":      {{name: "quota_mib", whole: true}, {name: "expected_revision", whole: true}},
 	// Named plans (plans.go).
@@ -145,11 +147,16 @@ func wizardError(err error) error {
 	if !errors.As(err, &refusal) {
 		return huma.Error503ServiceUnavailable("The panel could not start the job. Try again.")
 	}
+	// The form shows a refusal at the field it names.
+	var at []error
+	if refusal.Field != "" {
+		at = append(at, &huma.ErrorDetail{Location: "body." + refusal.Field, Message: refusal.Field + " was refused"})
+	}
 	switch {
 	case errors.Is(err, wizard.ErrInvalid):
-		return huma.Error422UnprocessableEntity(refusal.Detail)
+		return huma.Error422UnprocessableEntity(refusal.Detail, at...)
 	case errors.Is(err, wizard.ErrConflict):
-		return huma.Error409Conflict(refusal.Detail)
+		return huma.Error409Conflict(refusal.Detail, at...)
 	default:
 		return huma.Error503ServiceUnavailable(refusal.Detail)
 	}
@@ -157,6 +164,7 @@ func wizardError(err error) error {
 
 func registerWizard(a huma.API, o Options) {
 	runner := o.Wizard
+	registerWebsiteAllowance(a, o)
 	op := func(id, method, path string, status int) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, DefaultStatus: status, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
@@ -170,21 +178,14 @@ func registerWizard(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)
 		}
 		b := in.Body
-		if panelHost(ownHosts(o), b.Domain) {
-			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
-		}
-		plan, err := planForCreate(o, b.Plan, &b.QuotaMiB)
+		out, err := startWebsite(ctx, o, wizard.Input{Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion, QuotaMiB: b.QuotaMiB}, b.Plan, b.Customer)
+		b.AdminPassword = ""
 		if err != nil {
 			return nil, err
 		}
-		job, err := runner.Start(ctx, wizard.Input{Plan: plan, Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
-		b.AdminPassword = ""
-		if err != nil {
-			return nil, wizardError(err)
-		}
 		// The record of changes names the website this started to make.
-		noteActivityID(ctx, "domain", job.Domain)
-		return &websiteJobOutput{Body: websiteJobBody{Job: job}}, nil
+		noteActivityID(ctx, "domain", out.Body.Job.Domain)
+		return out, nil
 	})
 	huma.Register(a, op("create-php-website", http.MethodPost, "/api/v1/websites/php", http.StatusAccepted), func(ctx context.Context, in *phpSiteCreateInput) (*websiteJobOutput, error) {
 		// As for WordPress: the handler drops its references to the
@@ -195,9 +196,6 @@ func registerWizard(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)
 		}
 		b := in.Body
-		if panelHost(ownHosts(o), b.Domain) {
-			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
-		}
 		database := false
 		switch b.Database {
 		case "create":
@@ -206,17 +204,13 @@ func registerWizard(a huma.API, o Options) {
 		default:
 			return nil, huma.Error422UnprocessableEntity("database must be none or create.")
 		}
-		plan, err := planForCreate(o, b.Plan, &b.QuotaMiB)
+		out, err := startWebsite(ctx, o, wizard.Input{Kind: wizard.KindPHP, Domain: b.Domain, PHPVersion: b.PHPVersion, Database: database, DBPassword: b.DatabasePassword, QuotaMiB: b.QuotaMiB}, b.Plan, b.Customer)
+		b.DatabasePassword = ""
 		if err != nil {
 			return nil, err
 		}
-		job, err := runner.Start(ctx, wizard.Input{Plan: plan, Kind: wizard.KindPHP, Domain: b.Domain, PHPVersion: b.PHPVersion, Database: database, DBPassword: b.DatabasePassword, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
-		b.DatabasePassword = ""
-		if err != nil {
-			return nil, wizardError(err)
-		}
-		noteActivityID(ctx, "domain", job.Domain)
-		return &websiteJobOutput{Body: websiteJobBody{Job: job}}, nil
+		noteActivityID(ctx, "domain", out.Body.Job.Domain)
+		return out, nil
 	})
 	huma.Register(a, op("get-website-job", http.MethodGet, "/api/v1/websites/jobs/{id}", http.StatusOK), func(ctx context.Context, in *websiteJobInput) (*websiteJobOutput, error) {
 		if runner == nil {
@@ -225,7 +219,14 @@ func registerWizard(a huma.API, o Options) {
 		if !wizard.ValidID(in.ID) {
 			return nil, huma.Error404NotFound("That website job was not found. The panel keeps the newest 50 jobs.")
 		}
-		job, ok := runner.Get(in.ID)
+		var job wizard.Job
+		var ok bool
+		// A reseller reads its own jobs: another's is one that does not exist.
+		if p, _ := requestPrincipal(ctx); p.Restricted() {
+			job, ok = runner.JobFor(madeFor(p), in.ID)
+		} else {
+			job, ok = runner.Get(in.ID)
+		}
 		if !ok {
 			return nil, huma.Error404NotFound("That website job was not found. The panel keeps the newest 50 jobs.")
 		}
@@ -234,6 +235,9 @@ func registerWizard(a huma.API, o Options) {
 	huma.Register(a, op("list-website-jobs", http.MethodGet, "/api/v1/websites/jobs", http.StatusOK), func(ctx context.Context, _ *struct{}) (*websiteJobListOutput, error) {
 		if runner == nil {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)
+		}
+		if p, _ := requestPrincipal(ctx); p.Restricted() {
+			return &websiteJobListOutput{Body: websiteJobListBody{Jobs: runner.JobsFor(madeFor(p))}}, nil
 		}
 		return &websiteJobListOutput{Body: websiteJobListBody{Jobs: runner.List()}}, nil
 	})

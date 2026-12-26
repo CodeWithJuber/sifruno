@@ -89,11 +89,11 @@ test("the words follow the glossary and promise nothing", () => {
 test("the screens show it: New website's email field and a WordPress website's Overview, in the viewer's view", () => {
   const wizard = read("../NewWebsite.tsx");
   assert.doesNotMatch(wizard, />For password resets</, "the old hint is gone");
-  // New website is the admin's: its email field holds the admin's
-  // sentence, short and without a link that would leave the form
+  // New website's email field holds the reader's sentence (an admin's, or a
+  // reseller's), short and without a link that would leave the form
   // (panel-words.test.mjs checks the field's description).
-  assert.match(wizard, /const emailHint = `WordPress sends password resets to this address\. \$\{websiteEmail\.admin\.notSent\}`;/);
-  assert.match(wizard, /<Hint name="admin_email"><span data-testid="admin-email-hint">\{emailHint\}<\/span><\/Hint>/);
+  assert.match(wizard, /const emailHint = \(view: "admin" \| "customer"\) => `WordPress sends password resets to this address\. \$\{websiteEmail\[view\]\.notSent\}`;/);
+  assert.match(wizard, /<Hint name="admin_email"><span data-testid="admin-email-hint">\{emailHint\(maker \? "customer" : "admin"\)\}<\/span><\/Hint>/);
   const layout = read("../WebsiteLayout.tsx");
   assert.match(layout, /\{site\.kind === "wordpress" && site\.state !== "partly_deleted" && <WordPressEmail restricted=\{viewer\.restricted\} \/>\}/);
   assert.match(layout, /const note = wordpressEmailNote\(emailViewFor\(restricted\)\);/);

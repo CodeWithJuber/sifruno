@@ -21,7 +21,7 @@ Someone who signs in for a **Customer** beside its own **Customer login**, with 
 _Avoid_: sub-user, sub-account, team member, collaborator
 
 **Reseller**:
-A **Customer** an **Admin** lets have customers of its own: it gives each a **Customer login** for some of its own **Websites**, and looks after those logins. A reseller's customer is a **Customer** like any other.
+A **Customer** an **Admin** lets have customers of its own: it gives each a **Customer login** for some of its own **Websites**, and looks after those logins. An Admin can let it make **Websites** too, up to a number and on **Plans** the Admin chooses. A reseller's customer is a **Customer** like any other.
 _Avoid_: sub-admin, partner, agency (except as an example)
 
 **Your host**:

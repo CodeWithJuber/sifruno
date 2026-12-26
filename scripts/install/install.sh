@@ -180,6 +180,7 @@ REFUSALS=0
 PLAN_STEP=0
 CHANGES=()
 RESTART_NEEDED=no
+PANEL_WAITS=no # whether step_start stopped the panel and has yet to start it
 UNITS_WRITTEN=no
 NSS_BACKUP=""
 SSHD_BACKUP=""
@@ -3206,6 +3207,9 @@ RuntimeDirectory=${PANEL_RUN#/run/}
 RuntimeDirectoryMode=0755
 Restart=on-failure
 RestartSec=5
+# Longer than the panel waits for a new website that is being made, whatever
+# the server's own default is.
+TimeoutStopSec=90
 # The panel reaches the host only through the broker's socket. It writes its
 # own state and the ACME challenge folder and nothing else.
 NoNewPrivileges=yes
@@ -3294,6 +3298,9 @@ step_units() {
 }
 
 unit_failed() { # unit_failed UNIT WHAT
+  # step_start stopped it for the broker's restart. Without the broker it
+  # still opens and says what is wrong.
+  if [ "$PANEL_WAITS" = yes ]; then systemctl start --no-block "$PANEL_UNIT" || true; fi
   die "$2" \
     "The unit did not come up in time. Its last log lines are below." \
     "Read them (journalctl -u $1), put the cause right, then run this again.
@@ -3334,6 +3341,13 @@ step_start() {
     echo "broker startup check: not run (it admits a fresh setup only; this broker is running or has state)"
   fi
 
+  # A new website that is being made needs the broker. The panel finishes it
+  # before it stops, so the panel stops first and starts after the broker.
+  if [ "$RESTART_NEEDED" = yes ] && systemctl is-active --quiet "$PANEL_UNIT"; then
+    systemctl stop "$PANEL_UNIT" || unit_failed "$PANEL_UNIT" "$PANEL_UNIT did not stop."
+    PANEL_WAITS=yes
+  fi
+
   # A unit that gave up (five failed starts) ends the wait early.
   start_unit "$BROKER_UNIT"
   for _ in $(seq 1 120); do
@@ -3343,6 +3357,7 @@ step_start() {
   done
   [ -S "$BROKER_SOCKET" ] || unit_failed "$BROKER_UNIT" "The account broker's socket $BROKER_SOCKET did not appear."
 
+  PANEL_WAITS=no
   start_unit "$PANEL_UNIT"
   for _ in $(seq 1 90); do
     curl -fsS -o /dev/null "http://$PANEL_LISTEN/" 2>/dev/null && break

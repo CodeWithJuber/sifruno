@@ -623,7 +623,7 @@ var tierCauses = map[string]string{
 	"symlink_not_followed": "folders reached through links",
 	"scan_truncated":       "more files than the check reads",
 	"unreadable_dir":       "folders it could not read",
-	"home_htaccess":        "an .htaccess in the home folder above public_html",
+	"home_htaccess":        "an .htaccess in a folder above the website (the home folder, or for DirectAdmin domains/ or the domain's folder)",
 }
 
 // tierLinesShown is how many lines a refusal names before "and N more".

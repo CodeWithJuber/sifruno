@@ -46,10 +46,12 @@ var (
 )
 
 // Refusal is why a job was not started. Detail is plain English for the
-// person; Reason is ErrInvalid, ErrConflict or ErrUnavailable.
+// person; Reason is ErrInvalid, ErrConflict or ErrUnavailable. Field is the
+// request's field it is about, or "".
 type Refusal struct {
 	Reason error
 	Detail string
+	Field  string
 }
 
 func (e *Refusal) Error() string { return e.Detail }
@@ -57,6 +59,11 @@ func (e *Refusal) Unwrap() error { return e.Reason }
 
 func refuse(reason error, format string, args ...any) error {
 	return &Refusal{Reason: reason, Detail: fmt.Sprintf(format, args...)}
+}
+
+// refuseField refuses a field's value: the detail starts with its name.
+func refuseField(field, must string) error {
+	return &Refusal{Reason: ErrInvalid, Detail: field + " " + must, Field: field}
 }
 
 var (
@@ -78,7 +85,7 @@ func Validate(in Input) (Input, error) {
 		in.QuotaMiB = quotaMiB
 	}
 	if in.QuotaMiB < quotaMiB || in.QuotaMiB > 1<<20 {
-		return in, refuse(ErrInvalid, "quota_mib must be a whole number from 1024 to 1048576 MiB.")
+		return in, refuseField("quota_mib", "must be a whole number from 1024 to 1048576 MiB.")
 	}
 	if in.Kind == "" {
 		in.Kind = KindWordPress
@@ -96,17 +103,17 @@ func Validate(in Input) (Input, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	switch {
 	case !validDomain(in.Domain):
-		return in, refuse(ErrInvalid, "domain must be a lowercase domain name with at least one dot, such as example.com.")
+		return in, refuseField("domain", "must be a lowercase domain name with at least one dot, such as example.com.")
 	case !validTitle(in.Title):
-		return in, refuse(ErrInvalid, "title must be 1 to 200 characters, not only spaces, with no control characters. Letters outside English count as 2 to 4.")
+		return in, refuseField("title", "must be 1 to 200 characters, not only spaces, with no control characters. Letters outside English count as 2 to 4.")
 	case !adminUserPattern.MatchString(in.AdminUser):
-		return in, refuse(ErrInvalid, "admin_user must be 1 to 60 characters: letters, numbers and . _ @ -, not starting with -.")
+		return in, refuseField("admin_user", "must be 1 to 60 characters: letters, numbers and . _ @ -, not starting with -.")
 	case !validAdminEmail(in.AdminEmail):
-		return in, refuse(ErrInvalid, "admin_email must be a plain email address such as me@example.com, at most 100 characters.")
+		return in, refuseField("admin_email", "must be a plain email address such as me@example.com, at most 100 characters.")
 	case !validPassword(in.AdminPassword):
-		return in, refuse(ErrInvalid, "admin_password must be 12 to 128 characters, with no control characters and no space at the start or end.")
+		return in, refuseField("admin_password", "must be 12 to 128 characters, with no control characters and no space at the start or end.")
 	case !phpVersions[in.PHPVersion]:
-		return in, refuse(ErrInvalid, "php_version must be 8.1, 8.2, 8.3 or 8.4.")
+		return in, refuseField("php_version", "must be 8.1, 8.2, 8.3 or 8.4.")
 	}
 	return in, nil
 }
@@ -117,15 +124,15 @@ func Validate(in Input) (Input, error) {
 func validatePHP(in Input) (Input, error) {
 	switch {
 	case !validDomain(in.Domain):
-		return in, refuse(ErrInvalid, "domain must be a lowercase domain name with at least one dot, such as example.com.")
+		return in, refuseField("domain", "must be a lowercase domain name with at least one dot, such as example.com.")
 	case !phpVersions[in.PHPVersion]:
-		return in, refuse(ErrInvalid, "php_version must be 8.1, 8.2, 8.3 or 8.4.")
+		return in, refuseField("php_version", "must be 8.1, 8.2, 8.3 or 8.4.")
 	case in.Title != "" || in.AdminUser != "" || in.AdminEmail != "" || in.AdminPassword != "":
 		return in, refuse(ErrInvalid, "A PHP site has no WordPress title or admin account.")
 	case in.Database && !validPassword(in.DBPassword):
-		return in, refuse(ErrInvalid, "database_password must be 12 to 128 characters, with no control characters and no space at the start or end.")
+		return in, refuseField("database_password", "must be 12 to 128 characters, with no control characters and no space at the start or end.")
 	case !in.Database && in.DBPassword != "":
-		return in, refuse(ErrInvalid, "database_password is only for a site that gets a database. Leave it empty, or ask for a database.")
+		return in, refuseField("database_password", "is only for a site that gets a database. Leave it empty, or ask for a database.")
 	}
 	return in, nil
 }

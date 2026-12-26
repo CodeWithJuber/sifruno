@@ -301,9 +301,11 @@ try {
   check("searching for the reseller finds it and its customer, not the other", await row(a.page, bakery).count() === 1 && await row(a.page, cafe).count() === 0);
   await choose(a.page, agency, "change-websites");
   const websites = a.page.getByTestId("websites-form");
-  await websites.waitFor();
+  // The dialog opens before the server has answered which websites there are.
+  const held = websites.locator("label").filter({ hasText: domain }).filter({ hasNotText: `-${domain}` });
+  await held.waitFor();
   check("beside the website its customer has, the dialog says so", (await websites.innerText()).includes(`With its customer ${bakery}`));
-  await websites.locator("label").filter({ hasText: domain }).filter({ hasNotText: `-${domain}` }).click();
+  await held.click();
   check("the server refuses to take that website away", await press(a.page, "confirm-websites") === 409);
   await a.page.getByTestId("websites-problem").waitFor();
   check("and the dialog says who has it", (await a.page.getByTestId("websites-problem").innerText()).includes(bakery));

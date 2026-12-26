@@ -69,7 +69,13 @@ export interface WebsiteJob {
   updated_at: string;
   // A moved website's record; null for the wizard's kinds.
   migration: MigrationRecord | null;
+  // The reseller a website is made for; null for an admin's own.
+  for: MadeFor | null;
 }
+// customer: the reseller's customer it was asked for, or "". given: whose
+// list the finished website is on, "" until that is decided; a reseller's job
+// still runs until then. why: for an admin, when nobody has it.
+export interface MadeFor { login: string; customer: string; given: "" | "reseller" | "customer" | "nobody"; why: string }
 
 export const createTimeoutMs = 20000;
 export const readTimeoutMs = 10000;
@@ -256,6 +262,13 @@ function parseResult(v: unknown, kind: JobKind): JobResult | null | undefined {
   return { url: v.url, admin_url: v.admin_url as string, wordpress_version: v.wordpress_version, account_id: (v.account_id as string | undefined) ?? "", database: (v.database as string | undefined) ?? "" };
 }
 
+const given: readonly unknown[] = ["", "reseller", "customer", "nobody"];
+function parseMadeFor(v: unknown): MadeFor | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !text(v.login) || !v.login || ![v.customer, v.why].every(optionalText) || !given.includes(v.given ?? "")) return undefined;
+  return { login: v.login, customer: (v.customer as string | undefined) ?? "", given: (v.given as MadeFor["given"] | undefined) ?? "", why: (v.why as string | undefined) ?? "" };
+}
+
 export function parseJob(v: unknown): WebsiteJob | undefined {
   if (!object(v)) return undefined;
   const known = (websiteKinds as readonly unknown[]).includes(v.kind) || v.kind === "migration";
@@ -266,14 +279,14 @@ export function parseJob(v: unknown): WebsiteJob | undefined {
   if (steps.some((step) => !step)) return undefined;
   const kind = v.kind as JobKind;
   const error = parseError(v.error), result = parseResult(v.result, kind);
-  const migration = parseMigration(v.migration);
-  if (error === undefined || result === undefined || migration === undefined || (kind === "migration") !== (migration !== null)) return undefined;
+  const migration = parseMigration(v.migration), madeFor = parseMadeFor(v.for);
+  if (error === undefined || result === undefined || migration === undefined || madeFor === undefined || (kind === "migration") !== (migration !== null)) return undefined;
   if (!optionalText(v.actor) || !date(v.created_at) || !date(v.updated_at) || !(v.php_version === undefined || v.php_version === "" || phpVersion(v.php_version))) return undefined;
   if (v.state === "succeeded" && !result) return undefined;
   return {
     id: v.id, kind, domain: v.domain, username: v.username, php_version: (v.php_version as string | undefined) ?? "", state: v.state as JobState,
     steps: steps as JobStep[], error, result, actor: (v.actor as string | undefined) ?? "",
-    created_at: v.created_at, updated_at: v.updated_at, migration,
+    created_at: v.created_at, updated_at: v.updated_at, migration, for: madeFor,
   };
 }
 
@@ -303,6 +316,8 @@ export class WordPressApiError extends Error {
     // (a move's certificate to confirm).
     public readonly problem: Record<string, unknown> = {},
   ) { super(what); this.name = "WordPressApiError"; }
+  // The name every other client gives it, for the shared useRead.
+  get why(): string { return this.detail; }
 }
 
 // move is a step of Move a website here: its page offers Try again, and the
@@ -417,6 +432,14 @@ export function problemError(operation: Operation, status: number, value: unknow
   return new WordPressApiError(status, failed, explained.why, next, `${where} returned HTTP ${status}${title ? ` (${title})` : ""}${technical ? `\n${technical}` : ""}`, problem);
 }
 
+// The form's field the server says a refusal is about ("body.domain"), if any.
+export function refusedField(error: unknown): string | undefined {
+  if (!(error instanceof WordPressApiError) || (error.status !== 409 && error.status !== 422)) return undefined;
+  const { errors } = error.problem;
+  const location = Array.isArray(errors) && errors.length === 1 && object(errors[0]) ? errors[0].location : undefined;
+  return text(location) && location.startsWith("body.") ? location.slice("body.".length) : undefined;
+}
+
 const unexpected = (operation: Operation, where: string) =>
   new WordPressApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the website job contract`);
 
@@ -442,30 +465,35 @@ function quotaForRequest(value?: string): number | undefined {
 }
 
 // options.plan is a plan's ID: it sets the disk limit and the other limits,
-// so no quota_mib goes with it.
-export async function createWordPressSite(input: WordPressInput, options: { signal?: AbortSignal; plan?: string } = {}): Promise<WebsiteJob> {
+// so no quota_mib goes with it. options.customer is the customer a reseller
+// makes the website for.
+export interface CreateOptions { signal?: AbortSignal; plan?: string; customer?: string }
+const extras = (options: CreateOptions, quota?: string) => ({
+  ...(options.plan ? { plan: options.plan } : { quota_mib: quotaForRequest(quota) }), ...(options.customer ? { customer: options.customer } : {}),
+});
+
+export async function createWordPressSite(input: WordPressInput, options: CreateOptions = {}): Promise<WebsiteJob> {
   const problems = checkWordPressInput(input);
   const fields = Object.keys(problems) as WordPressField[];
   if (fields.length) throw new WordPressApiError(422, whatFailed.create, problems[fields[0]] ?? "", "Fix the marked fields, then press Create website again.", `not sent: ${fields.join(", ")} failed the panel's checks`);
   const csrf = await csrfToken(options.signal);
   // The title is sent trimmed, as the server would store it.
   const body = { domain: input.domain, title: input.title.trim(), admin_user: input.admin_user, admin_email: input.admin_email, admin_password: input.admin_password,
-    php_version: input.php_version, ...(options.plan ? { plan: options.plan } : { quota_mib: quotaForRequest(input.quota_mib) }) };
+    php_version: input.php_version, ...extras(options, input.quota_mib) };
   const url = "/api/v1/websites/wordpress";
   const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
   if (!job || job.domain !== input.domain || job.kind !== "wordpress") throw unexpected("create", `POST ${url}`);
   return job;
 }
 
-export async function createPhpSite(input: PhpSiteInput, options: { signal?: AbortSignal; plan?: string } = {}): Promise<WebsiteJob> {
+export async function createPhpSite(input: PhpSiteInput, options: CreateOptions = {}): Promise<WebsiteJob> {
   const problems = checkPhpSiteInput(input);
   const fields = Object.keys(problems) as PhpSiteField[];
   if (fields.length) throw new WordPressApiError(422, whatFailed.create, problems[fields[0]] ?? "", "Fix the marked fields, then press Create website again.", `not sent: ${fields.join(", ")} failed the panel's checks`);
   const csrf = await csrfToken(options.signal);
   // Send the password only with a database.
   const database = input.database === "create" ? "create" : "none";
-  const body = { domain: input.domain, php_version: input.php_version, database, database_password: database === "create" ? input.database_password : "",
-    ...(options.plan ? { plan: options.plan } : { quota_mib: quotaForRequest(input.quota_mib) }) };
+  const body = { domain: input.domain, php_version: input.php_version, database, database_password: database === "create" ? input.database_password : "", ...extras(options, input.quota_mib) };
   const url = "/api/v1/websites/php";
   const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
   if (!job || job.domain !== input.domain || job.kind !== "php") throw unexpected("create", `POST ${url}`);

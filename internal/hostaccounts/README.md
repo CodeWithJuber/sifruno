@@ -3061,7 +3061,12 @@ The same route takes a DirectAdmin user backup
 in the file, never by its name, and `internal/dabackup` reads this one into
 the same model, with `domains/DOMAIN/public_html` as the home's
 `public_html`. The record's `archive.panel` is `directadmin`, and no other
-value is taken. The operations and their fields are the same. A `.tar.zst`
+value is taken. The operations and their fields are the same. An
+`.htaccess` in `domains/` or the domain's folder is treated as one in the
+home (`home_htaccess`), and an `AuthUserFile` under
+`domains/DOMAIN/public_html` is read from `public_html`. A release from
+before this field cannot read such a record (docs/installation.md, going
+back). A `.tar.zst`
 is refused: nothing here reads zstd. No backup from a real DirectAdmin
 server has been read yet.
 

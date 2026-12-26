@@ -41,6 +41,25 @@ const (
 	PanelDirectAdmin = "directadmin"
 )
 
+// directAdminDomain is the domain of a move from a DirectAdmin backup, whose
+// website was in domains/DOMAIN/public_html, or "" for any other move.
+func directAdminDomain(rec migrationRecord) string {
+	if rec.Archive == nil || rec.Archive.Panel != PanelDirectAdmin {
+		return ""
+	}
+	return rec.Archive.Domain
+}
+
+// aboveWebsite are the .htaccess files, by their place in the home, of the
+// folders the old web server read before the website's own. It applied them
+// to the website, and this server does not.
+func aboveWebsite(domain string) []string {
+	if domain == "" {
+		return []string{".htaccess"}
+	}
+	return []string{".htaccess", "domains/.htaccess", "domains/" + domain + "/.htaccess"}
+}
+
 // validArchive checks what a record says a backup file holds.
 func validArchive(a *MigrationArchive) bool {
 	if a == nil || !cpsource.UserPattern.MatchString(a.User) || !cpsource.ValidDomain(a.Domain) || a.Bytes <= 0 || a.Bytes > maxArchiveBytes || a.HomeBytes < 0 ||

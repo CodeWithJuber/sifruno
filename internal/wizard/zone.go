@@ -84,6 +84,11 @@ func (r *Runner) CPanelSource(accountID, domain string) (host string, moved bool
 	case "", hostaccounts.ViaWHM:
 		return j.Migration.SourceHost, true
 	case hostaccounts.ViaArchive:
+		// Not a DirectAdmin file: the Email page would offer mailboxes with
+		// their old passwords and ask for a cPanel login.
+		if j.Migration.SourceHost == directAdminSource {
+			break
+		}
 		return "", true
 	}
 	return "", false

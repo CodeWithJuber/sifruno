@@ -1,37 +1,47 @@
 name: Release
 
-# Publishes a Sifruno release when a version tag such as v1.2.3 is pushed:
+# Publishes a Sifruno release when a pull request "Release X.Y.Z" is merged:
 # the release that get.sh installs on a new server and that the panel's
-# Updates page offers to an installed one. Until a tag is pushed, both keep
-# showing the previous release, however far main has moved. CONTRIBUTING.md
-# ("Releases") has the steps for the person who cuts a release.
+# Updates page offers to an installed one. Every push to main starts this
+# workflow, and it goes on only when the version in package.json has no
+# release tag yet, which is so after such a pull request and at no other
+# time. Until then, both keep showing the previous release, however far main
+# has moved. A pushed version tag such as v1.2.3 starts it too, for the case
+# that it could not make the tag itself. CONTRIBUTING.md ("Releases") has the
+# steps for the person who cuts a release.
 #
-# What a tag sets off:
-#   1. checks: every source check (source-checks.yml) on the tagged commit.
-#   2. build: scripts/ci/release.sh check refuses a tag that is not a commit
-#      of main, is not newer than the release tags there are, or comes
-#      without its section in CHANGELOG.md and its number in the package
+# What a release goes through:
+#   1. due: scripts/ci/release.sh due says which tag there is to release. For
+#      no tag, the rest is skipped.
+#   2. checks: every source check (source-checks.yml) on the commit.
+#   3. build: scripts/ci/release.sh check refuses a commit that is not one of
+#      main, a version that is not newer than the release tags there are, or
+#      one without its section in CHANGELOG.md and its number in the package
 #      files. Then scripts/install/build-release.sh builds the tarball with
 #      the Go and Node versions pinned here, and the job checks that the
 #      tarball's files match its SHA256SUMS and that its sifruno says it is
 #      this release.
-#   3. publish: creates the GitHub release with the tarball, its .sha256 and
-#      the changelog's section as notes. A release that exists is never
-#      replaced: servers may have installed it.
+#   4. publish: makes the tag on the commit that was built, unless a pushed
+#      tag started the run, and creates the GitHub release with the tarball,
+#      its .sha256 and the changelog's section as notes. A release that
+#      exists is never replaced: servers may have installed it.
 #
 # It never runs for a pull request. Only people who may push to this
-# repository can push a tag, and a tag runs the workflow and release.sh of
-# its own commit, so those checks guard against mistakes, not against
-# someone with push access: the tag ruleset on v* and the reviewer of the
-# "release" environment do that (CONTRIBUTING.md, "Settings that
-# guard a release"). Only the publish job holds a token that can write
-# (contents: write, to create the release). It checks out and runs nothing
-# from the repository: it fetches what the build job made, checks the
+# repository can merge one or push a tag, and a run uses the workflow and
+# release.sh of its own commit, so those checks guard against mistakes, not
+# against someone with push access: the rulesets on main and v* and the
+# reviewer of the "release" environment do that (CONTRIBUTING.md, "Settings
+# that guard a release"). Only the publish job holds a token that can write
+# (contents: write, to make the tag and the release). It checks out and runs
+# nothing from the repository: it fetches what the build job made, checks the
 # tarball's and the notes' SHA-256 against what the build job reported and
-# that the tag still names the commit that was built, and calls gh.
+# that the tag, where there is one, names the commit that was built, and
+# calls gh. A tag that a workflow's own token makes starts no second run.
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
@@ -40,38 +50,67 @@ permissions:
 
 concurrency:
   group: release
-  # A release in progress finishes, and every tag pushed meanwhile waits its
-  # turn: with the default queue, a third tag would cancel the second's
-  # waiting run.
+  # A release in progress finishes, and every push meanwhile waits its turn,
+  # so the next run sees the tag that this one makes. With the default queue,
+  # a third push would cancel the second's waiting run.
   cancel-in-progress: false
   queue: max
 
 jobs:
+  due:
+    name: Look for a release to make
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.due.outputs.tag }}
+    steps:
+      - name: Check out the commit with every tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Which tag, if any
+        id: due
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            # The repository is public, so this needs no token.
+            git fetch --quiet --tags origin
+            tag="$(bash scripts/ci/release.sh due)"
+          fi
+          echo "${tag:-No release to make: the version in package.json is tagged already.}"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+
   checks:
-    name: Source checks on the tagged commit
+    name: Source checks on the release's commit
+    needs: due
+    if: needs.due.outputs.tag != ''
     permissions:
       contents: read
     uses: ./.github/workflows/source-checks.yml
 
   build:
     name: Build the release
+    needs: due
+    if: needs.due.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
       GOFLAGS: -mod=readonly
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.due.outputs.tag }}
     outputs:
       commit: ${{ steps.check.outputs.commit }}
       sha256: ${{ steps.build.outputs.sha256 }}
       notes_sha256: ${{ steps.notes.outputs.sha256 }}
     steps:
-      - name: Check out the tag with its history
+      - name: Check out the commit with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: The tag can be released
+      - name: The version can be released
         id: check
         run: |
           # fetch-depth: 0 already brought main; this makes sure of it. The
@@ -128,7 +167,7 @@ jobs:
 
   publish:
     name: Publish the release on GitHub
-    needs: [checks, build]
+    needs: [due, checks, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The run waits here for the approval of the environment's required
@@ -136,13 +175,13 @@ jobs:
     environment: release
     permissions:
       # actions: read fetches the build job's artifact; contents: write
-      # creates the release.
+      # makes the tag and the release.
       actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.due.outputs.tag }}
       BUILT_COMMIT: ${{ needs.build.outputs.commit }}
       BUILT_SHA256: ${{ needs.build.outputs.sha256 }}
       NOTES_SHA256: ${{ needs.build.outputs.notes_sha256 }}
@@ -161,10 +200,20 @@ jobs:
           [ -n "$BUILT_SHA256" ] && [ "$tarball" = "$BUILT_SHA256" ] || stop "The tarball fetched has SHA-256 $tarball, but the build job built $BUILT_SHA256"
           [ "$(cut -d' ' -f1 sifruno-linux-amd64.tar.gz.sha256)" = "$tarball" ] || stop "The tarball's .sha256 file does not match the tarball"
           [ -n "$NOTES_SHA256" ] && [ "$notes" = "$NOTES_SHA256" ] || stop "The notes fetched have SHA-256 $notes, but the build job wrote $NOTES_SHA256"
-          tagged="$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" || stop "GitHub did not say which commit $TAG names"
-          [ -n "$BUILT_COMMIT" ] && [ "$tagged" = "$BUILT_COMMIT" ] || stop "$TAG now names commit $tagged, but the build job built $BUILT_COMMIT: the tag was moved during the run. Run the workflow again for the tag as it is now"
+          [ -n "$BUILT_COMMIT" ] || stop "The build job did not say which commit it built"
+          there="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")" || stop "GitHub did not say whether the tag $TAG exists"
+          if [ -n "$there" ]; then
+            tagged="$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" || stop "GitHub did not say which commit $TAG names"
+            [ "$tagged" = "$BUILT_COMMIT" ] || stop "$TAG names commit $tagged, but the build job built $BUILT_COMMIT: the tag was made or moved during the run"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            stop "The tag $TAG that started this run was deleted meanwhile"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            stop "A release $TAG already exists, published or as a draft, and this workflow never replaces one: servers may have installed it. A draft left by a run that stopped can be deleted on the Releases page, then this job run again. To ship a fix for a published release, tag the next version"
+            stop "A release $TAG already exists, published or as a draft, and this workflow never replaces one: servers may have installed it. A draft left by a run that stopped can be deleted on the Releases page, then this job run again. To ship a fix for a published release, release the next version"
+          fi
+          if [ -z "$there" ]; then
+            gh api --silent --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$BUILT_COMMIT" ||
+              stop "GitHub did not let this workflow make the tag $TAG on commit $BUILT_COMMIT. A tag ruleset that restricts creations does that. Push the tag on that commit yourself, which starts this workflow again"
           fi
           gh release create "$TAG" --verify-tag --title "Sifruno $TAG" --notes-file notes.md \
             sifruno-linux-amd64.tar.gz sifruno-linux-amd64.tar.gz.sha256

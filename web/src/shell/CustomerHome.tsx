@@ -8,6 +8,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
+import { makesWebsites } from "@/lib/auth-api";
 import { siteTab } from "@/lib/site-page";
 import type { SiteTabId } from "@/lib/site-page";
 import { hostNameOf } from "@/lib/your-host";
@@ -30,8 +31,9 @@ import "@/new-website.css";
 // the tools open, at first the one the attention list leads with); its
 // tools in groups with a search box; and beside them (below them on a
 // phone) its account at a glance: the login, each website's state, disk
-// space and traffic, and who to ask. No server readings, no Get started and
-// no "New website": those are the admin's. Everything it shows comes from
+// space and traffic, and who to ask. No server readings and no Get started:
+// those are the admin's. "New website" is on it only for a reseller that
+// makes its own and has none yet. Everything it shows comes from
 // useCustomerHome (the website list, each website with its last backup),
 // home-model's customerHome and tools.ts's customerToolGrid (the rules);
 // this file is layout.
@@ -270,8 +272,9 @@ export function CustomerHome() {
   const { picked, pick } = useWorkingSite(home.username, ids);
   const working = home.sites.find((site) => site.id === picked);
   // The host by its name, when the admin set one (Settings, Your business).
-  const { hostContact } = useShell();
-  const noWebsites = customerNoWebsitesFor(hostNameOf(hostContact));
+  const { hostContact, viewer } = useShell();
+  const makes = makesWebsites(viewer.session);
+  const noWebsites = customerNoWebsitesFor(hostNameOf(hostContact), makes);
   const quiet = home.attention.length === 0;
   const lead = home.primary?.source === "attention" ? home.attention.find((item) => item.action)?.id : undefined;
   return <div className="flex min-w-0 flex-col gap-6" data-testid="customer-home" data-view={home.view}>
@@ -285,6 +288,7 @@ export function CustomerHome() {
         <EmptyTitle level={2}>{noWebsites.title}</EmptyTitle>
         <EmptyDescription className="wrap-anywhere">{noWebsites.detail}</EmptyDescription>
       </EmptyHeader>
+      {makes && <EmptyContent><Link to="/websites/new" className={buttonVariants({ variant: "default" })} data-testid="customer-new-website">New website</Link></EmptyContent>}
     </Empty>}
     {!quiet && <AttentionList items={home.attention} lead={lead} />}
     {home.sites.length > 0

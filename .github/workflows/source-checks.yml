@@ -5,14 +5,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # release.yml runs these checks on a tagged commit before it builds a release.
+  # release.yml runs these checks on a release's commit before it builds it.
   workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: source-checks-${{ github.event.pull_request.number || github.ref }}
+  # github.workflow is "Release" when release.yml calls this. With one group
+  # for both, a push to main could cancel a release's checks while they wait.
+  group: source-checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # A new push to a pull request cancels its older run; runs on main finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

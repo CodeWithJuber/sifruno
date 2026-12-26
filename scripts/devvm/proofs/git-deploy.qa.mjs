@@ -117,6 +117,21 @@ async function setUp({ page }, link, name) {
   await page.getByTestId("customer-setup-welcome").waitFor();
   return login;
 }
+// Waits for a part of a page. The emulated VM can take longer than a page waits
+// for a busy server; the page then says so and offers "Try again", which this
+// presses as a person would.
+async function shows(page, ready) {
+  const part = page.getByTestId(ready).first();
+  const again = page.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let tries = 0; tries < 5; tries++) {
+    await part.or(again).first().waitFor();
+    if (await part.isVisible()) return;
+    console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
+    await again.click();
+    await sleep(5000);
+  }
+  await part.waitFor();
+}
 // Light and dark, left to right and right to left, at a desktop's and a
 // phone's width: nothing runs out at the side.
 async function shoot(page, name, { masks = [], part } = {}) {
@@ -180,7 +195,7 @@ try {
   const page = c.page, by = (id) => page.getByTestId(id);
   await page.goto(`${base}/websites/sites/${site.account_id}/files#git`);
   const section = by("site-git");
-  await by("git-empty").waitFor();
+  await shows(page, "git-empty");
   await by("git-open-connect").click();
   await by("git-input-url").fill("https://me:not-a-real-token@github.com/owner/site");
   await by("git-save").click();
@@ -321,13 +336,14 @@ try {
   await page.reload();
   await by("git-open-disconnect").click();
   await by("git-disconnect").click();
-  await by("git-empty").waitFor();
+  await shows(page, "git-empty");
   check("the settings and the key are gone from the server", inGuest("gone", uid).trim() === "gone");
   check("the website's files stay", /page five from git/.test((await serves("", /page five from git/)).out) && /Hello World!/.test(inGuest("page", domain, "hello/README")));
 
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {
   check("the run finished", false, String(error?.stack ?? error).slice(0, 600));
+  for (const [n, context] of browser.contexts().entries()) for (const page of context.pages()) await page.screenshot({ path: join(outDir, `stopped-${n}.png`), mask: [page.getByTestId("customer-setup-secret")] }).catch(() => {});
 } finally {
   await browser.close();
   inGuest("stop");

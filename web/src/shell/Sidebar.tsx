@@ -57,6 +57,9 @@ export interface PanelSidebarProps {
   page?: Page;
   publicPreview: boolean;
   role: MenuRole;
+  // Whether New website is in the menu: an admin's, and a reseller's that an
+  // admin lets make websites.
+  makes: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   session: AuthSession | null;
@@ -75,7 +78,7 @@ export interface PanelSidebarProps {
   hostContact?: HostContact;
 }
 
-export function PanelSidebar({ direction, page, publicPreview, role, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact }: PanelSidebarProps) {
+export function PanelSidebar({ direction, page, publicPreview, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A new page closes the phone menu and empties the filter, so the whole
@@ -85,7 +88,7 @@ export function PanelSidebar({ direction, page, publicPreview, role, theme, onTo
   const closeMobile = () => setOpenMobile(false);
   const menu = sidebarMenu(publicPreview, role);
   const typed = query.trim();
-  const view = menuView(sidebarSections(publicPreview, role), menu.more, (p) => sidebarActions(p, publicPreview, role), typed);
+  const view = menuView(sidebarSections(publicPreview, role), menu.more, (p) => sidebarActions(p, publicPreview, role, makes), typed);
   const toolsShown = typed ? rankTools(tools.filter((t) => paletteMatch(t.search, typed)), typed) : [];
   const found = view.count + toolsShown.length;
   const lit = litEntry(page);

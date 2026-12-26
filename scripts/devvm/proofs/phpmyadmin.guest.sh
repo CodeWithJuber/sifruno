@@ -107,8 +107,10 @@ case "${1:-}" in
     cd "$dir" || exit 1
     tar -xzf dist.tgz && tar -xzf state.tgz && chown -R sifpanel:sifpanel "$dir" && chmod 0755 sifruno
     restorecon -R "$dir" 2>/dev/null
-    # Every process's arguments, sampled until the check step stops it.
-    nohup bash -c 'while :; do ps -eo args; echo --; sleep 0.2; done' > "$dir/ps-samples.txt" 2>/dev/null &
+    # Every process's arguments, sampled until the check step stops it. A run
+    # that fails before that step leaves it running, and a few of them make the
+    # emulated VM too slow for the panel, so it also ends by itself.
+    nohup timeout 45m bash -c 'while :; do ps -eo args; echo --; sleep 0.2; done' > "$dir/ps-samples.txt" 2>/dev/null &
     echo $! > "$dir/sampler.pid"
     auditctl -D -k sifruno-pma-proof >/dev/null 2>&1
     date '+%x %T' > "$dir/audit.since"

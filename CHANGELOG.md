@@ -4,6 +4,22 @@
 
 ### Added
 
+- A reseller can make websites. "Make a reseller" and "Change reseller limit"
+  also ask how many websites it may have in all, up to 64, and which plans it
+  may use. The reseller then has New website: a domain, WordPress or an empty
+  PHP website, the PHP version, one of its plans, and one of its customers if
+  it likes. It watches it being made, and when it is ready it is on its list
+  and on that customer's. At its number the page says how many it has and to
+  ask the host. It is refused a name this server uses and one above or below a
+  name that is not its own, without being told whose that is, and at most 10
+  starts an hour. If its login was turned off or removed meanwhile, the website
+  stays with the admin and the job says so. A person the reseller added, its
+  customers and other customers make none. New route: GET
+  `/api/v1/websites/allowance`; the two that create a website take `customer`,
+  and a reseller's login gains `websites` and `plans` in `reseller`. While a
+  reseller may make websites, an older release does not start:
+  `docs/installation.md` says what to do before going back. (Needs human
+  review: permissions.)
 - "Move a website here" takes a DirectAdmin user backup file
   (`user.ADMIN.NAME.tar.gz`) as well as a cPanel one, on the same card: the
   website's files, databases with their data and password hashes, cron jobs,
@@ -11,7 +27,45 @@
   (email, FTP, DNS, other domains as websites) and that the file names no PHP
   version. A `.tar.zst` is refused with how to make a `.tar.gz`. The layout
   comes from public pages: no backup from a real DirectAdmin server has been
-  read yet.
+  read yet. Before going back to a release without this, finish or stop each
+  move from a DirectAdmin backup file: an older release cannot read its
+  record, and every move there fails until it is gone. (Needs human review:
+  the broker and migration cutover.)
+
+### Changed
+
+- Stopping or updating the panel first finishes a new website that is being
+  made, for up to a minute, so it does not leave half of one for an admin to
+  clear up.
+
+### Fixed
+
+- New website: when the server refused a website, the reason could be hidden
+  behind the buttons at the bottom of the page. It is now at the field it is
+  about, and a reason about no field is scrolled into view.
+
+## [0.5.0] - 2026-12-26
+
+This is a Phase 1 test release. Before hosting paying customers, the changes
+below marked "Needs human review" need it, and website moves need testing on
+HostLelo's own cPanel servers. [The roadmap](docs/roadmap.md) says which parts
+have a saved run on a server and which do not yet.
+
+New for people who run a server: email and DNS hosting, both only when the
+installer is asked for them, more than one admin, plans, resellers, alerts by
+email and deploys from Git.
+
+Before you update:
+
+- Two limits reach websites you already have: disk speed for each account, and
+  25 connections for each database user. Both are under "Added".
+- An older release does not start while an admin waits to set up, or while a
+  customer has people or customers of its own. `docs/installation.md` says
+  what to do before going back.
+- The update installs the package `git-core`, which deploys from Git need.
+
+### Added
+
 - A release file carries Sifruno's licence and those of the Go modules and
   npm packages it was built from: `LICENSE`, `NOTICE`, `LICENSES/` and
   `third-party/`, with a list in `third-party/index.json`.
@@ -70,7 +124,7 @@
   other unseen. The zone is refused when PowerDNS has it, or a zone around
   or inside it, or when another account's domain is under it. The broker
   sends the API key only while the pdns user alone listens on the API's
-  port. The panel's page for it comes next.
+  port.
 - The broker refuses to delete an account while PowerDNS still hosts its
   DNS zone, or when PowerDNS does not answer whether it does, so no zone
   outlives its account and keeps answering for the domain (#159, part 3a).
@@ -570,6 +624,8 @@
 
 ### Fixed
 
+- Moving a website says that its files and databases are copied once, and
+  what to do when something changed on the old website after the copy.
 - A folder in `/home` that is no website's, such as the home of a Linux user
   an admin adds, made the server refuse every change, and the panel only said
   that an account needs a check. The panel now names the folder under
@@ -681,6 +737,7 @@
   record their scope, so an older panel can no longer open the token file
   (it reports the file as invalid) rather than read a Websites only token
   as admin.
+
 ### Security
 
 - The panel on the server itself (127.0.0.1:8080) now asks for sign-in

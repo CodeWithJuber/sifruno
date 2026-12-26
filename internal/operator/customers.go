@@ -91,10 +91,11 @@ type customerRecord struct {
 	// for the same reason.
 	Of string `json:"of,omitempty"`
 	// Reseller lets a customer's own login add customers of its own
-	// (customer_resellers.go), and Under is set for such a customer: the
-	// username of its reseller, who has every website it has. Nobody has
-	// both, and a person has neither. Left out of the file otherwise, for
-	// the same reason.
+	// and says how many, and which websites it may make
+	// (customer_resellers.go). Under is set for such a customer: the username
+	// of its reseller, who has every website it has. Nobody has both, and a
+	// person has neither. Left out of the file otherwise, for the same
+	// reason.
 	Reseller *ResellerGrant `json:"reseller,omitempty"`
 	Under    string         `json:"under,omitempty"`
 	// Passkeys come after setup; a new setup link removes them.
@@ -166,8 +167,7 @@ func (f *customerFile) clone() customerFile {
 			c.Setup = &s
 		}
 		if c.Reseller != nil {
-			g := *c.Reseller
-			c.Reseller = &g
+			c.Reseller = c.Reseller.clone()
 		}
 		c.loginPasskeys = c.loginPasskeys.clone()
 		out.Customers[i] = c

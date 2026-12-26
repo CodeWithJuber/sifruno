@@ -304,3 +304,139 @@ func FuzzOpen(f *testing.F) {
 		}
 	})
 }
+
+// The website moves two folders up: a relative link that left public_html
+// leads where it led, and the plan says to check code that climbs.
+func TestLinksLeavingPublicHTMLStillLead(t *testing.T) {
+	const pub = "domains/example.com/public_html/"
+	a, made, err := open(t, backup(t,
+		dir("domains/example.com/laravel"), dir("domains/example.com/laravel/storage"), dir("domains/example.com/app"),
+		file("domains/other.net/public_html/a.txt", "a"),
+		dir(pub+"sub"),
+		link(pub+"storage", "../laravel/storage"),
+		link(pub+"assets", "../app"),
+		link(pub+"shared", "../../other.net/public_html"),
+		link(pub+"sub/deep", "../../laravel"),
+		link(pub+"sub/own", "../index.php"),
+		link(pub+"around", "../public_html/index.php"),
+		link(pub+"home", "../../.."),
+		link(pub+"out", "../../../../etc/passwd"),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"storage": "l:../domains/example.com/laravel/storage", "assets": "l:../domains/example.com/app",
+		"shared": "l:../domains/other.net/public_html", "sub/deep": "l:../../domains/example.com/laravel",
+		"sub/own": "l:../index.php", "around": "l:index.php", "home": "l:..", "out": "",
+	} {
+		if got := made["home/public_html/"+name]; got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	for _, l := range a.Links {
+		name := strings.TrimPrefix(l.Name, "public_html/")
+		if (name == "out") != (l.Problem == cpmove.LinkOutside) || (name != "out" && l.Problem != "") {
+			t.Errorf("%s -> %s: %q", l.Name, l.To, l.Problem)
+		}
+	}
+	if !noted(a, "php", "laravel") || !noted(a, "php", "__DIR__") {
+		t.Errorf("no note on code that climbs: %+v", a.Site.NotCarried)
+	}
+	if a, _, err = open(t, backup(t)); err != nil || noted(a, "php", "__DIR__") {
+		t.Errorf("a plain domain folder is noted: %v", err)
+	}
+}
+
+func noted(a *cpmove.Archive, part, text string) bool {
+	return slices.ContainsFunc(a.Site.NotCarried, func(i sitemodel.Item) bool { return i.Part == part && strings.Contains(i.Text, text) })
+}
+
+// The archive inside has no budget of its own.
+func TestHomeArchiveSharesTheExpandedBound(t *testing.T) {
+	half := strings.Repeat("0", 600<<10)
+	data := backup(t,
+		file("backup/home.tar.gz", string(targz(t, file("./big", half+half[:300<<10])))),
+		file("domains/example.com/public_html/big", half))
+	limits := cpmove.DefaultLimits()
+	limits.MaxExpandedBytes = 1 << 20
+	if _, err := Read(context.Background(), bytes.NewReader(data), limits, mapSink{}); !errors.Is(err, cpmove.ErrLimit) {
+		t.Fatalf("1.5 MiB within a bound of 1 MiB: %v", err)
+	}
+	// The home archive first, the outer file's later files are counted too.
+	limits.MaxExpandedBytes = 1600 << 10
+	if _, err := Read(context.Background(), bytes.NewReader(data), limits, mapSink{}); err != nil {
+		t.Fatalf("within the bound: %v", err)
+	}
+}
+
+// "./" and the top folders are entries like any other.
+func TestRootEntriesAreCountedOnce(t *testing.T) {
+	limits := cpmove.DefaultLimits()
+	limits.MaxEntries = 60
+	for _, name := range []string{".", "backup", "domains"} {
+		data := backup(t)
+		again := []member{dir("backup"), file("backup/user.conf", "username=alice\ndomain=example.com\n")}
+		for range 100 {
+			again = append(again, dir(name))
+		}
+		data = targz(t, again...)
+		if _, err := Read(context.Background(), bytes.NewReader(data), limits, mapSink{}); !errors.Is(err, cpmove.ErrArchive) {
+			t.Errorf("%q again and again: %v", name, err)
+		}
+	}
+	rd := &reader{limits: cpmove.DefaultLimits(), seen: map[string]bool{}}
+	rd.nameCost = maxHomeCost - 1
+	if err := rd.keep("backup/x"); !errors.Is(err, cpmove.ErrLimit) {
+		t.Errorf("names past the work budget: %v", err)
+	}
+}
+
+// What cannot be carried by its name is noted, and the rest moves.
+func TestUnusableNamesAreNotedNotRefused(t *testing.T) {
+	line := "=passwd=%2A2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19"
+	a, made, err := open(t, backup(t,
+		file("backup/alice_my-shop.sql", "x"),
+		file("backup/alice_semi.sql", "x"), file("backup/alice_semi.conf", "alice_semiu"+line+"&x=a;b\n"),
+		file("backup/alice_bad.sql", "x"), file("backup/alice_bad.conf", "alice_badu=passwd=x;y\n"),
+		file("backup/alice_own.sql", "x"), file("backup/alice_own.conf", "alice"+line+"\n"),
+		dir("domains/Example.org"), file("domains/Example.org/a", "a")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := made["mysql/alice_my-shop.sql"]; ok {
+		t.Error("an unusable dump reached the sink")
+	}
+	for _, want := range [][2]string{
+		{"database", "alice_my-shop.sql is a database dump whose name"},
+		{"database", "user alice_badu could not be read"},
+		{"database", "user alice has the account's own name"},
+		{"domain", "domains/Example.org is not carried"},
+	} {
+		if !noted(a, want[0], want[1]) {
+			t.Errorf("no note %q", want[1])
+		}
+	}
+	for _, not := range []string{"not named after the account", "no user with a password for the database alice_own", "no user with a password for the database alice_bad"} {
+		if noted(a, "database", not) {
+			t.Errorf("a false note: %q", not)
+		}
+	}
+	if i := slices.IndexFunc(a.Users, func(u cpsource.DatabaseUser) bool { return u.Name == "alice_semiu" }); i < 0 || a.Users[i].Hash != hash {
+		t.Errorf("the user whose line has a \";\": %+v", a.Users)
+	}
+}
+
+// The order of the members does not matter to Open.
+func TestOpenTakesDomainsBeforeTheBackupFolder(t *testing.T) {
+	a, made, err := open(t, targz(t,
+		dir("domains"), dir("domains/example.com"), dir("domains/example.com/public_html"),
+		file("domains/example.com/public_html/index.php", "x"), file("domains/.htaccess", "Require ip 192.0.2.1\n"),
+		dir("backup"), file("backup/user.conf", "username=alice\ndomain=example.com\n")))
+	if err != nil || a.Site.Domain != "example.com" {
+		t.Fatalf("%v %+v", err, a)
+	}
+	if made["home/public_html/index.php"] != "f:x" || made["home/domains/.htaccess"] != "f:Require ip 192.0.2.1\n" {
+		t.Errorf("made: %v", made)
+	}
+}

@@ -845,6 +845,11 @@ func TestAStoredResellerMustBeWhole(t *testing.T) {
 		t.Fatalf("the file as it is: %v", err)
 	}
 	grant := map[string]any{"customers": 5}
+	if err := read(func(l map[string]map[string]any) {
+		l["cafe"]["reseller"] = map[string]any{"customers": 5, "websites": 2, "plans": []string{planA, planB}}
+	}); err != nil {
+		t.Fatalf("a reseller that makes websites: %v", err)
+	}
 	for name, change := range map[string]func(logins map[string]map[string]any){
 		"a person who is a reseller": func(l map[string]map[string]any) { l["bakery.ali"]["reseller"] = grant },
 		"a person under a reseller":  func(l map[string]map[string]any) { l["bakery.ali"]["under"] = "agency" },
@@ -865,6 +870,25 @@ func TestAStoredResellerMustBeWhole(t *testing.T) {
 		"of a reseller of none":              func(l map[string]map[string]any) { l["cafe"]["reseller"] = map[string]any{} },
 		"of a reseller of too many":          func(l map[string]map[string]any) { l["cafe"]["reseller"] = map[string]any{"customers": 101} },
 		"of a reseller of a negative number": func(l map[string]map[string]any) { l["cafe"]["reseller"] = map[string]any{"customers": -1} },
+		"websites on no plan": func(l map[string]map[string]any) {
+			l["cafe"]["reseller"] = map[string]any{"customers": 5, "websites": 2}
+		},
+		"plans for no websites": func(l map[string]map[string]any) {
+			l["cafe"]["reseller"] = map[string]any{"customers": 5, "plans": []string{planA}}
+		},
+		"more websites than a login can have": func(l map[string]map[string]any) {
+			l["cafe"]["reseller"] = map[string]any{"customers": 5, "websites": 65, "plans": []string{planA}}
+		},
+		"a negative number of websites": func(l map[string]map[string]any) {
+			l["cafe"]["reseller"] = map[string]any{"customers": 5, "websites": -1, "plans": []string{planA}}
+		},
+		"a plan by its name": func(l map[string]map[string]any) {
+			l["cafe"]["reseller"] = map[string]any{"customers": 5, "websites": 2, "plans": []string{"Starter"}}
+		},
+		"a plan twice": func(l map[string]map[string]any) {
+			l["cafe"]["reseller"] = map[string]any{"customers": 5, "websites": 2, "plans": []string{planA, planA}}
+		},
+		"websites for a login that is no reseller": func(l map[string]map[string]any) { l["cafe"]["websites_most"] = 2 },
 		"more than the reseller may have": func(l map[string]map[string]any) {
 			l["cafe"]["under"], l["cafe"]["websites"] = "rival", []string{siteD}
 		},

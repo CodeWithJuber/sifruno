@@ -590,6 +590,8 @@ export interface CustomerHomeInput {
   can: (route: string) => boolean;
   // The customer login's name, for the help line.
   username?: string;
+  // A reseller that makes its own websites, up to a number its host set.
+  makes?: boolean;
   // The host's name (Settings, Your business), checked by contactView; the
   // sentences say "your host" without it.
   hostName?: string;
@@ -615,9 +617,10 @@ export interface CustomerHomeModel {
   allClear: boolean;
 }
 
-// The empty state: said as it is, with no "New website" (only the host makes one).
-export function customerNoWebsitesFor(hostName?: string) {
-  return { title: "No websites yet", detail: `${hostLabelStart(hostName)} has not given this login a website yet.` } as const;
+// The empty state: said as it is, with no "New website" (only the host makes
+// one), except for a reseller that makes its own (makes).
+export function customerNoWebsitesFor(hostName?: string, makes = false) {
+  return { title: "No websites yet", detail: makes ? "Create the first one, for yourself or for one of your customers." : `${hostLabelStart(hostName)} has not given this login a website yet.` } as const;
 }
 export const customerNoWebsites = customerNoWebsitesFor();
 
@@ -844,7 +847,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const act = attention.find((a) => a.action)?.action;
   const only = sites.length === 1 ? sites[0] : undefined;
   const primary = act ? { ...act, source: "attention" as const } : only?.to ? { label: "Manage website", to: only.to, source: "website" as const } : undefined;
-  const help = websites.length === 0 ? `Expecting a website here? ${contactYourHost}${who}` : `Need another website or more disk space? ${contactYourHost}${who}`;
+  const help = websites.length === 0 ? `Expecting a website here? ${contactYourHost}${who}` : `Need ${input.makes ? "a higher website limit" : "another website"} or more disk space? ${contactYourHost}${who}`;
 
   // A newer read failed: the websites shown are the last answer that arrived.
   const kept = problem ? { ...problem, why: `${problem.why} Home shows your websites as the panel last read them.` } : undefined;

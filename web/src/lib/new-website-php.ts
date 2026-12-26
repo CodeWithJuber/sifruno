@@ -54,6 +54,18 @@ export function settlePhp(current: string, chosen: boolean, offered: readonly st
   return chosen && option && !option.disabled ? current : defaultPhp(offered, status, preferred);
 }
 
+// What a reseller may choose: installing a version changes the server for
+// everyone, so only one that is there. All of them, unmarked, while that could
+// not be read: the server still refuses a missing one.
+export const installedOnly = (options: readonly PhpOption[]) => options.filter((option) => option.state === "installed" || option.state === "unknown");
+
+// The line under a reseller's field. checkFailed: the status could not be read.
+export function installedHint(options: readonly PhpOption[], checkFailed: boolean, kind: "wordpress" | "php", askHost: string): string {
+  if (options.length === 0) return `This server has no PHP version for websites yet. ${askHost}`;
+  if (checkFailed) return "The versions on this server could not be checked. One it does not have is refused.";
+  return phpHint(undefined, false, kind);
+}
+
 // The one line under the field. checkFailed: the status could not be read.
 export function phpHint(option: PhpOption | undefined, checkFailed: boolean, kind: "wordpress" | "php"): string {
   if (option?.state === "installs-first") return "Not installed yet: the setup installs it first (a few minutes).";

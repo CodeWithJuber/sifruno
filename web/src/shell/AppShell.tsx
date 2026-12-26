@@ -12,7 +12,7 @@ import { useResource, validPlatform, validServer, validServices } from "@/lib/ap
 import type { Resource } from "@/lib/api";
 import type { BackupCopySelection, ZIPImportRequest } from "@/lib/backupCopy";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
-import { allows, currentSession, endViewAs as endViewAsRequest, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
+import { allows, currentSession, endViewAs as endViewAsRequest, makesWebsites, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
 import type { AuthSession } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
@@ -125,6 +125,7 @@ export function AppShell() {
   const limited = restricted(auth.session);
   // Someone opening a setup link is about to be a customer: it sees that menu.
   const menuRole: MenuRole = limited && auth.session?.reseller ? "reseller" : limited || (!auth.session && (page?.id === "setup" || page?.id === "sign-in")) ? "customer" : "admin";
+  const makes = menuRole === "admin" || (menuRole === "reseller" && makesWebsites(auth.session));
   // The readings wait for the sign-in check: until it answers, nobody knows
   // whether a customer is reading, and a customer's page load would send
   // the server requests it refuses. The page itself waits for the check
@@ -333,7 +334,7 @@ export function AppShell() {
 
   const commandGroups = useMemo<CommandGroup[]>(() => {
     const groups = paletteGroups({
-      pages: visiblePages(publicPreview, menuRole),
+      pages: visiblePages(publicPreview, menuRole, makes),
       placeLabel: (p) => pagePlace(p, menuRole),
       admin: menuRole === "admin" && signedIn, signedIn, theme,
       websites: paletteSites, services: limited ? [] : splitServices(services.data?.items ?? []).hosting.map((h) => ({ id: h.item.id, name: h.item.name, display_name: `${h.title} (${h.software})` })), query: paletteQuery,
@@ -351,7 +352,7 @@ export function AppShell() {
         if (site) start({ verb: act.verb, site });
       } : c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
     })) }));
-  }, [publicPreview, menuRole, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
+  }, [publicPreview, menuRole, makes, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
   // Enter in the sidebar's field: the full search, with the words typed.
   const searchEverything = useCallback(() => {
     setPaletteQuery(menuQuery.trim());
@@ -415,7 +416,7 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <SidebarProvider>
-        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined}
+        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">

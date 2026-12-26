@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, C
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Badge } from "@/components/ui/badge";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -15,13 +16,18 @@ import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
-import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, maxQuotaMiB, phpVersions, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
+import { makesWebsites } from "@/lib/auth-api";
+import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, maxQuotaMiB, phpVersions, refusedField, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
 import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
+import { installedHint, installedOnly, phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { websiteEmail } from "@/lib/email-page";
-import { PlanChoice } from "@/websites/PlanChoice";
+import { giveSearch, madeFor, makerProblem, whoseNow } from "@/lib/reseller-websites";
+import { contactHost, hostLabel } from "@/lib/your-host";
+import { MakerGate } from "@/websites/MakeWebsites";
+import type { Maker } from "@/websites/MakeWebsites";
+import { OwnPlanChoice, PlanChoice } from "@/websites/PlanChoice";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
 import { useHostName } from "@/websites/state";
@@ -33,6 +39,10 @@ import "./new-website.css";
 // The passwords (WordPress admin, database user) live only in the form's
 // state until the request is sent; they are never written to storage, the
 // URL or router state.
+//
+// A reseller that an admin lets make websites has the same form and progress
+// page (maker): one of its plans in place of a disk limit, whom the website is
+// for, and words for somebody who has a host.
 
 const panel = "rounded-lg border border-border bg-card p-4 md:p-6";
 // Links drawn as buttons. cn() merges the variant's classes the way the Button
@@ -83,18 +93,21 @@ const createLoginRoute = "POST /api/v1/session/customers";
 
 // What the form holds: the WordPress fields, the website type, and for a PHP
 // site whether it gets a database and that database user's password.
-type FormField = WordPressField | "database_password";
-interface FormValues extends WordPressInput { kind: WebsiteKind; quota_mib: string; database: "none" | "create"; database_password: string; plan?: string }
+// plan: "" for none, which a reseller cannot choose. customer: the reseller's
+// customer it is for, or "".
+type FormField = WordPressField | "database_password" | "plan" | "customer";
+interface FormValues extends WordPressInput { kind: WebsiteKind; quota_mib: string; database: "none" | "create"; database_password: string; plan: string; customer: string }
 type Draft = Omit<FormValues, "admin_password" | "database_password">;
 const draftKey = "sifruno-new-website-draft";
-const emptyDraft: Draft = { kind: "wordpress", domain: "", title: "", admin_user: "", admin_email: "", php_version: defaultPhpVersion, quota_mib: "", database: "none" };
+const emptyDraft: Draft = { kind: "wordpress", domain: "", title: "", admin_user: "", admin_email: "", php_version: defaultPhpVersion, quota_mib: "", database: "none", plan: "", customer: "" };
 
 // Set by "Back to the form" on a failed setup, read once by the form. Never
 // holds a password.
 let retryDraft: Draft | undefined;
 
-// Older drafts may predate the website type or the disk limit.
-type StoredDraft = Omit<Draft, "kind" | "database" | "quota_mib"> & Partial<Pick<Draft, "kind" | "database" | "quota_mib">>;
+// Older drafts may predate the website type, the disk limit or the customer.
+type Later = "kind" | "database" | "quota_mib" | "plan" | "customer";
+type StoredDraft = Omit<Draft, Later> & Partial<Pick<Draft, Later>>;
 function validDraft(value: unknown): value is StoredDraft {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
@@ -102,22 +115,23 @@ function validDraft(value: unknown): value is StoredDraft {
     && (record.quota_mib === undefined || (typeof record.quota_mib === "string" && !fieldChecks.quota_mib(record.quota_mib)))
     && (record.kind === undefined || (websiteKinds as readonly unknown[]).includes(record.kind))
     && (record.plan === undefined || (typeof record.plan === "string" && /^([0-9a-f]{32})?$/.test(record.plan)))
+    && (record.customer === undefined || (typeof record.customer === "string" && record.customer.length <= 32))
     && (record.database === undefined || record.database === "none" || record.database === "create");
 }
 
 // The non-secret fields are kept for this tab only, so "Back to the form"
 // still works after a reload of the progress page.
 function saveDraft(jobId: string, draft: Draft) {
-  const { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan } = draft;
-  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan })); }
+  const { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer } = draft;
+  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer })); }
   catch { /* Optional: private windows can refuse storage; the form then keeps only the domain. */ }
 }
 function loadDraft(jobId: string): Draft | undefined {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
     if (!validDraft(value) || (value as { jobId?: unknown }).jobId !== jobId) return undefined;
-    const { kind = "wordpress", domain, title, admin_user, admin_email, php_version, quota_mib = "", database = "none", plan } = value;
-    return { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, ...(plan ? { plan } : {}) };
+    const { kind = "wordpress", domain, title, admin_user, admin_email, php_version, quota_mib = "", database = "none", plan = "", customer = "" } = value;
+    return { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer };
   } catch { return undefined; /* Unreadable or refused storage: start from the job's domain. */ }
 }
 function forgetDraft() {
@@ -130,9 +144,13 @@ function forgetDraft() {
 const labels: Record<FormField, string> = {
   domain: "Domain", title: "Site title", php_version: "PHP version", quota_mib: "Disk limit (MiB)",
   admin_user: "Username", admin_email: "Email address", admin_password: "Password",
-  database_password: "Database password",
+  database_password: "Database password", plan: "Plan", customer: "Customer",
 };
-const formChecks: Record<FormField, (value: string) => string | undefined> = { ...fieldChecks, database_password: checkDatabasePassword };
+// Only the fields on the form are checked, so a plan is asked for only where
+// the reseller's field is.
+const formChecks: Record<FormField, (value: string) => string | undefined> = {
+  ...fieldChecks, database_password: checkDatabasePassword, plan: (value) => value ? undefined : "Choose a plan.", customer: () => undefined,
+};
 const fieldId = (name: FormField) => `nw-${name.replace("_", "-")}`;
 type Control = HTMLInputElement | HTMLSelectElement;
 
@@ -171,7 +189,11 @@ function useUserValidity(values: FormValues) {
   const announced = useRef(new Set<FormField>());
   const announcedField = useRef<FormField | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
-  const [errors, setErrors] = useState<Partial<Record<FormField, string>>>({});
+  const [found, setErrors] = useState<Partial<Record<FormField, string>>>({});
+  // What the server refused, at the field it named. It does not stop the next
+  // try, which may go through: a domain can be free again.
+  const [refused, setRefused] = useState<Partial<Record<FormField, string>>>({});
+  const errors = { ...refused, ...Object.fromEntries(Object.entries(found).filter(([, message]) => message)) } as Partial<Record<FormField, string>>;
   const [announcement, setAnnouncement] = useState("");
 
   const userInvalid = (name: FormField, el: Control) => {
@@ -232,8 +254,18 @@ function useUserValidity(values: FormValues) {
     "aria-invalid": errors[name] ? ("true" as const) : ("false" as const),
     "aria-describedby": [`${fieldId(name)}-hint`, errors[name] ? `${fieldId(name)}-error` : ""].filter(Boolean).join(" "),
   });
-  const markEdited = (name: FormField) => edited.current.add(name);
-  return { errors, announcement, bind, markEdited };
+  const clearRefusal = (name?: FormField) => setRefused((current) => name === undefined ? {} : current[name] ? { ...current, [name]: undefined } : current);
+  const markEdited = (name: FormField) => { edited.current.add(name); clearRefusal(name); };
+  // Shows the server's words at the field and goes there; false when the form
+  // has no such field.
+  const refuse = (name: string | undefined, message: string) => {
+    const el = name === undefined ? null : controls.current[name as FormField];
+    if (!el || !message) return false;
+    flushSync(() => setRefused({ [name as FormField]: message }));
+    el.focus();
+    return true;
+  };
+  return { errors, announcement, bind, markEdited, clearRefusal, refuse };
 }
 
 // The design system's field error. Not an alert: the form's live region
@@ -244,21 +276,27 @@ function FieldProblem({ name, message }: { name: FormField; message?: string }) 
 }
 
 // The WordPress admin's email field: what the address is for, and the
-// Email page's own sentence for an admin that the email may not arrive
-// (websiteEmail in email-page.ts). New website is the admin's (a customer
-// may not run it), so these are the admin's words. A field's description
-// is read with the field on every focus, so it holds two short sentences
-// and no link: a link would be read each time, and leaving the form loses
-// every entry. The website's Overview links to the Email page.
-const emailHint = `WordPress sends password resets to this address. ${websiteEmail.admin.notSent}`;
+// Email page's own sentence for this reader that the email may not arrive
+// (websiteEmail in email-page.ts). A field's description is read with the
+// field on every focus, so it holds two short sentences and no link: a link
+// would be read each time, and leaving the form loses every entry. The
+// website's Overview links to the Email page.
+const emailHint = (view: "admin" | "customer") => `WordPress sends password resets to this address. ${websiteEmail[view].notSent}`;
 
 function Hint({ name, children }: { name: FormField; children: ReactNode }) {
   return <FieldDescription id={`${fieldId(name)}-hint`} className="text-start">{children}</FieldDescription>;
 }
 
 export function NewWebsite() {
+  const { viewer } = useShell();
+  return viewer.restricted ? <MakerGate>{(maker) => <WebsiteForm maker={maker} />}</MakerGate> : <WebsiteForm />;
+}
+
+// maker: what a reseller chooses from; an admin's form has none.
+function WebsiteForm({ maker }: { maker?: Maker }) {
   const navigate = useNavigate();
   const { viewer } = useShell();
+  const hostName = useHostName();
   const forCustomer = useForCustomer();
   // Only a viewer who may make customer logins is told it goes back to one.
   const customer = forCustomer && viewer.can(createLoginRoute) ? forCustomer : undefined;
@@ -266,15 +304,25 @@ export function NewWebsite() {
   // the handoff is cleared in the effect below.
   const [restored] = useState(() => Boolean(retryDraft));
   const [values, setValues] = useState<FormValues>(() => ({ ...emptyDraft, ...retryDraft, admin_password: "", database_password: "" }));
+  // With one plan there is nothing to choose. A plan or a customer that is
+  // not there any more is taken out of what "Back to the form" brought back.
+  const only = maker?.plans.length === 1 ? maker.plans[0].id : "";
+  const plan = maker && !maker.plans.some((p) => p.id === values.plan) ? only : values.plan;
+  const forTheirs = maker && !maker.customers?.some((c) => c.username === values.customer) ? "" : values.customer;
+  if (plan !== values.plan || forTheirs !== values.customer) setValues({ ...values, plan, customer: forTheirs });
   const [showPassword, setShowPassword] = useState(false);
   const [showDatabasePassword, setShowDatabasePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
-  const { errors, announcement, bind, markEdited } = useUserValidity(values);
+  const { errors, announcement, bind, markEdited, clearRefusal, refuse } = useUserValidity(values);
   const wordpress = values.kind === "wordpress";
   const withDatabase = !wordpress && values.database === "create";
 
   useEffect(() => { retryDraft = undefined; }, []);
+  // The action row covers the foot of a long form, where the reason a start
+  // was refused appears: it is brought above it.
+  const problemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (problem) problemRef.current?.scrollIntoView({ block: "nearest" }); }, [problem]);
 
   // The Site title follows the Domain until the person types their own.
   const [ownTitle, setOwnTitle] = useState(() => Boolean(retryDraft?.title));
@@ -290,7 +338,8 @@ export function NewWebsite() {
       return version === current.php_version ? current : { ...current, php_version: version };
     });
   }, [php.status, phpChosen]);
-  const phpChoices = phpOptions(phpVersions, php.status);
+  const allPhp = phpOptions(phpVersions, php.status);
+  const phpChoices = maker ? installedOnly(allPhp) : allPhp;
   const phpChoice = phpChoices.find((choice) => choice.version === values.php_version);
   const change = (name: FormField, value: string) => {
     markEdited(name);
@@ -317,13 +366,15 @@ export function NewWebsite() {
     if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<Control>("input:invalid, select:invalid")?.focus(); return; }
     setBusy(true);
     setProblem(undefined);
+    clearRefusal();
     // A plan gives the disk limit, so a typed one is left out.
     const plan = values.plan || undefined;
+    const options = { plan, customer: values.customer || undefined };
     const input = { ...values, ...(plan ? { quota_mib: "" } : {}) };
     try {
       const job = input.kind === "php"
-        ? await createPhpSite({ domain: input.domain, php_version: input.php_version, quota_mib: input.quota_mib, database: input.database, database_password: input.database === "create" ? input.database_password : "" }, { plan })
-        : await createWordPressSite(input, { plan });
+        ? await createPhpSite({ domain: input.domain, php_version: input.php_version, quota_mib: input.quota_mib, database: input.database, database_password: input.database === "create" ? input.database_password : "" }, options)
+        : await createWordPressSite(input, options);
       // saveDraft copies the non-secret fields only.
       saveDraft(job.id, input);
       flushSync(() => setCreated(true));
@@ -331,8 +382,10 @@ export function NewWebsite() {
       await navigate({ to: "/websites/jobs/$jobId", params: { jobId: job.id }, search: forCustomerSearch(customer) });
     } catch (error) {
       setCreated(false);
-      setProblem(problemFrom(error, "The website was not created."));
       setBusy(false);
+      const what = "The website was not created.";
+      const refusal = maker ? makerProblem(error, what, "create", hostName) : problemFrom(error, what);
+      if (!refuse(refusedField(error), refusal.why)) setProblem(refusal);
     }
   };
 
@@ -342,6 +395,7 @@ export function NewWebsite() {
       <AlertTitle className="wrap-anywhere">This website is for the new customer <bdi translate="no">{customer}</bdi></AlertTitle>
       <AlertDescription>When it is ready, Continue takes you back to New customer with this website picked and the username kept.</AlertDescription>
     </Alert>}
+    {maker && <p className="text-sm text-muted-foreground tabular-nums" data-testid="maker-allowance">{maker.line}</p>}
     {restored && <Alert variant="info">
       <Info aria-hidden="true" />
       <AlertTitle>Your entries are back, except the passwords</AlertTitle>
@@ -375,7 +429,7 @@ export function NewWebsite() {
             </Field>}
             <Field data-invalid={errors.php_version ? true : undefined}>
               <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
-              <Hint name="php_version"><span data-testid="php-version-hint">{phpHint(phpChoice, php.checkFailed, values.kind)}</span></Hint>
+              <Hint name="php_version"><span data-testid="php-version-hint">{maker ? installedHint(phpChoices, php.checkFailed, values.kind, contactHost(hostName)) : phpHint(phpChoice, php.checkFailed, values.kind)}</span></Hint>
               {/* Each option names its state, so the choice reads out complete. */}
               <NativeSelect {...bind("php_version")} className="max-w-full" autoComplete="off" required
                 value={values.php_version} onChange={(e) => change("php_version", e.target.value)} data-testid="php-version-select">
@@ -383,8 +437,20 @@ export function NewWebsite() {
               </NativeSelect>
               <FieldProblem name="php_version" message={errors.php_version} />
             </Field>
-            <PlanChoice id="nw-plan" value={values.plan ?? ""} onChange={(plan) => setValues((current) => ({ ...current, plan }))} none="The website gets the server’s usual limits and the disk limit below." disabled={busy} />
-            {!values.plan && <Field data-invalid={errors.quota_mib ? true : undefined}>
+            {maker
+              ? <OwnPlanChoice control={bind("plan")} plans={maker.plans} value={values.plan} onChange={(value) => change("plan", value)}><FieldProblem name="plan" message={errors.plan} /></OwnPlanChoice>
+              : <PlanChoice id="nw-plan" value={values.plan} onChange={(plan) => setValues((current) => ({ ...current, plan }))} none="The website gets the server’s usual limits and the disk limit below." disabled={busy} />}
+            {maker?.customers && maker.customers.length > 0 && <Field data-invalid={errors.customer ? true : undefined}>
+              <FieldLabel htmlFor={fieldId("customer")}>{labels.customer}</FieldLabel>
+              <Hint name="customer">They can open the website when it is ready. You can also give it to one later.</Hint>
+              <NativeSelect {...bind("customer")} className="max-w-full" autoComplete="off" value={values.customer} onChange={(e) => change("customer", e.target.value)} data-testid="for-customer">
+                <NativeSelectOption value="">No customer yet</NativeSelectOption>
+                {maker.customers.map((c) => <NativeSelectOption key={c.username} value={c.username}>{c.name ? `${c.username} (${c.name})` : c.username}</NativeSelectOption>)}
+              </NativeSelect>
+              <FieldProblem name="customer" message={errors.customer} />
+            </Field>}
+            {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
+            {!maker && !values.plan && <Field data-invalid={errors.quota_mib ? true : undefined}>
               <FieldLabel htmlFor={fieldId("quota_mib")}>{labels.quota_mib}</FieldLabel>
               <Hint name="quota_mib">{defaultQuotaMiB} to {maxQuotaMiB} MiB. Leave blank for {defaultQuotaMiB} MiB (1 GiB).</Hint>
               <Input {...bind("quota_mib")} className="tabular-nums user-invalid:border-destructive" type="text" inputMode="numeric" autoComplete="off" placeholder={String(defaultQuotaMiB)}
@@ -422,7 +488,7 @@ export function NewWebsite() {
             </Field>
             <Field data-invalid={errors.admin_email ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_email")}>{labels.admin_email}</FieldLabel>
-              <Hint name="admin_email"><span data-testid="admin-email-hint">{emailHint}</span></Hint>
+              <Hint name="admin_email"><span data-testid="admin-email-hint">{emailHint(maker ? "customer" : "admin")}</span></Hint>
               <Input {...bind("admin_email")} className="user-invalid:border-destructive" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
                 value={values.admin_email} onChange={(e) => change("admin_email", e.target.value)} />
               <FieldProblem name="admin_email" message={errors.admin_email} />
@@ -442,7 +508,7 @@ export function NewWebsite() {
             </Field>
           </FieldSet>}
           </div>
-          {problem && <Alert variant="destructive" className="text-start" data-testid="new-website-problem">
+          {problem && <Alert ref={problemRef} variant="destructive" className="scroll-mb-32 text-start" data-testid="new-website-problem">
             <CircleAlert aria-hidden="true" />
             <AlertTitle>{problem.what}</AlertTitle>
             <AlertDescription className="text-start text-foreground">
@@ -512,10 +578,13 @@ export function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean })
 
 // The job's facts; with result, what the finished site has.
 function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
+  const { viewer } = useShell();
   const fact = "text-muted-foreground", value = "text-foreground";
   return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="job-facts">
     <dt className={fact}>Domain</dt><dd className={`break-words ${value}`}>{job.domain}</dd>
     <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.kind === "php" ? "PHP website" : "WordPress"}</dd>
+    {job.for && viewer.restricted && job.for.customer && <><dt className={fact}>For your customer</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-for-customer"><bdi translate="no">{job.for.customer}</bdi></dd></>}
+    {job.for && !viewer.restricted && <><dt className={fact}>Asked for by</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-made-for">{madeFor(job.for)}</dd></>}
     <dt className={fact}>Hosting account</dt><dd className={value} data-testid="job-username">{job.username ? <code>{job.username}</code> : "Chosen in the first step"}</dd>
     {!result && <><dt className={fact}>Started</dt><dd className={value}>{dateLabel(job.created_at)}</dd></>}
     {result && job.kind === "wordpress" && <><dt className={fact}>WordPress version</dt><dd className={value} data-testid="job-wordpress-version">{result.wordpress_version}</dd></>}
@@ -561,6 +630,11 @@ const notFound: Problem = { what: "This website setup was not found.", why: "The
 export function WebsiteJob({ jobId }: { jobId: string }) {
   const { revision, setPageResource, viewer } = useShell();
   const canGiveLogin = viewer.can(createLoginRoute);
+  // A reseller, or an admin who views the panel as it.
+  const reseller = viewer.restricted, makes = !reseller || makesWebsites(viewer.session);
+  const hostName = useHostName();
+  const words = useRef(hostName);
+  words.current = hostName;
   const forCustomer = useForCustomer();
   const customer = canGiveLogin ? forCustomer : undefined;
   const navigate = useNavigate();
@@ -590,14 +664,15 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         else if (next.state === "succeeded") forgetDraft();
       } catch (error) {
         if (!live) return;
-        const found = problemFrom(error, "The setup progress could not be loaded.");
+        const what = "The setup progress could not be loaded.";
+        const found = reseller ? makerProblem(error, what, "read", words.current) : problemFrom(error, what);
         setProblem(found); setLoading(false);
         if (found.status === 0 || found.status === 429 || found.status >= 500) timer = window.setTimeout(() => void poll(), 5000);
       }
     };
     void poll();
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
-  }, [badId, jobId, revision, attempt]);
+  }, [badId, jobId, revision, attempt, reseller]);
 
   useEffect(() => {
     setPageResource("website-job", { data: job, loading: loading && !job, error: problem?.what, loadedAt });
@@ -614,7 +689,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   // "Back to the form" is a link; on the way it hands the form the entries.
   const keepEntries = () => {
     if (!job) return;
-    retryDraft = loadDraft(job.id) ?? { ...emptyDraft, kind: job.kind === "migration" ? "wordpress" : job.kind, domain: job.domain };
+    retryDraft = loadDraft(job.id) ?? { ...emptyDraft, kind: job.kind === "migration" ? "wordpress" : job.kind, domain: job.domain, customer: job.for?.customer ?? "" };
   };
   const retry = () => setAttempt((value) => value + 1);
   const heading = (children: ReactNode) => <h2 id="job-heading" ref={headingRef} tabIndex={-1} className="break-words outline-none">{children}</h2>;
@@ -636,7 +711,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       </div>
       <div className="flex flex-wrap gap-2">
         {!badId && <Button variant="outline" size="lg" onClick={retry}><RefreshCw data-icon="inline-start" aria-hidden="true" />Try again</Button>}
-        <Link to="/websites/new" className={linkButton("default", "lg")}>New website</Link>
+        {makes ? <Link to="/websites/new" className={linkButton("default", "lg")}>New website</Link> : <Link to="/websites" className={linkButton("default", "lg")}>Go to Websites</Link>}
       </div>
     </section>;
   }
@@ -655,6 +730,9 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     </AlertDescription>
   </Alert>;
 
+  // A reseller's website is ready once it is on its list, a moment after the
+  // last step.
+  const handingOver = reseller && done === total ? "Putting the website on your list…" : "";
   if (job.state === "running") return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-running">
     <div className="flex flex-col gap-1">
       {heading(<>Creating {job.domain}</>)}
@@ -664,11 +742,12 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       <ProgressLabel>Setup progress</ProgressLabel>
       <ProgressValue>{() => `${done} of ${total} steps done`}</ProgressValue>
     </Progress>
+    {handingOver && <p className="text-sm text-foreground" data-testid="job-handing-over">{handingOver}</p>}
     {readProblem}
     <StepList steps={job.steps} ended={false} />
     <JobFacts job={job} />
     {/* Announces each new step once; the visible list carries the same text. */}
-    <div role="status" className="sr-only">{running >= 0 ? `Step ${running + 1} of ${total}: ${job.steps[running].title}.` : ""}</div>
+    <div role="status" className="sr-only">{running >= 0 ? `Step ${running + 1} of ${total}: ${job.steps[running].title}.` : handingOver}</div>
   </section>;
 
   if (job.state === "succeeded" && job.result) {
@@ -678,6 +757,10 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     const reason = secure ? "" : httpReason(job);
     const reasonDetail = secure ? "" : httpReasonDetail(job);
     const php = job.kind === "php";
+    // Whose a reseller's website is: for itself with the next step, for an
+    // admin only when nobody got it.
+    const whose = reseller && job.for ? whoseNow(job.for) : undefined;
+    const mayGive = Boolean(whose?.give && result.account_id) && !viewer.session?.view_as;
     return <section className={`${panel} flex w-full max-w-2xl flex-col gap-5`} data-testid="job-succeeded" data-kind={job.kind}>
       <div className="flex items-start gap-3">
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
@@ -696,9 +779,22 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           <Link to="/customers" search={newCustomerSearch({ website: result.account_id, username: customer })} className={linkButton("default")} data-testid="continue-new-customer"><span className="min-w-0 wrap-anywhere">Continue with <bdi translate="no">{customer}</bdi>'s login</span><ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
         </AlertDescription>
       </Alert>}
+      {whose && <Alert variant="info" data-testid="website-whose">
+        <UserRoundPlus aria-hidden="true" />
+        <AlertTitle className="wrap-anywhere">{whose.title}</AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-2 wrap-anywhere">
+          <div>{whose.text}</div>
+          {mayGive && <Link to="/customers" search={giveSearch(result.account_id)} className={linkButton("default")} data-testid="give-to-customer">Give it to a customer<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
+        </AlertDescription>
+      </Alert>}
+      {!reseller && job.for?.given === "nobody" && <Alert variant="warning" data-testid="website-nobodys">
+        <CircleAlert aria-hidden="true" />
+        <AlertTitle>No customer has this website</AlertTitle>
+        <AlertDescription className="wrap-anywhere">{job.for.why}</AlertDescription>
+      </Alert>}
       <div className="flex flex-wrap gap-2">
         {result.account_id
-          ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(customer ? "outline" : "default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
+          ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(customer || mayGive ? "outline" : "default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
           : <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
           Open website<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
@@ -720,8 +816,11 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   }
 
   // Failed (or ended without a usable result).
-  const error = job.error ?? { step: "", what: "The website was not created.", why: "A setup step failed and the job stopped.", next: "Go back to the form and try again. If it fails again, check the Sifruno service log.", technical: "" };
+  const error = job.error ?? { step: "", what: "The website was not created.", why: "A setup step failed and the job stopped.", next: `Go back to the form and try again. If it fails again, ${reseller ? `contact ${hostLabel(hostName)}` : "check the Sifruno service log"}.`, technical: "" };
   const undone = job.steps.some((step) => step.state === "undone");
+  // A website that was made and is on nobody's list is not made again: its
+  // domain is in use now.
+  const again = makes && job.for?.given !== "nobody";
   return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6 border-destructive/40`} data-testid="job-failed">
     <div className="flex items-start gap-3">
       <CircleX className="size-6 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />
@@ -741,9 +840,10 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         {error.technical && <><dt>Detail</dt><dd className="whitespace-pre-wrap">{error.technical}</dd></>}
       </dl>
     </TechnicalDetails>
-    <div className="flex flex-wrap items-center gap-3">
+    {!again && <Link to="/websites" className={`${linkButton("outline", "lg")} w-fit`} data-testid="go-to-websites">Go to Websites</Link>}
+    {again && <div className="flex flex-wrap items-center gap-3">
       <Link to="/websites/new" search={forCustomerSearch(customer)} onClick={keepEntries} className={linkButton("default", "lg")} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Link>
       <p className="text-sm">Your entries are kept, except the password.</p>
-    </div>
+    </div>}
   </section>;
 }

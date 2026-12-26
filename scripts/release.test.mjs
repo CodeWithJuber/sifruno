@@ -44,6 +44,37 @@ function release(dir, ...args) {
   return spawnSync("bash", [script, ...args], { encoding: "utf8", env: { ...process.env, SIFRUNO_RELEASE_REPO: dir, SIFRUNO_RELEASE_MAIN: "main" } });
 }
 
+test("due names the package file's version until its tag exists", (t) => {
+  const dir = repo(t);
+  let run = release(dir, "due");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, "v0.2.0\n");
+  // Another release's tag changes nothing; this version's own ends it, also
+  // when main has moved on since.
+  git(dir, "tag", "v0.1.0");
+  assert.equal(release(dir, "due").stdout, "v0.2.0\n");
+  git(dir, "tag", "v0.2.0");
+  writeFileSync(join(dir, "more"), "x");
+  git(dir, "add", ".");
+  git(dir, "commit", "--quiet", "-m", "later");
+  run = release(dir, "due");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, "");
+  assert.equal(run.stderr, "");
+});
+
+test("due is not misled by a branch named like the tag, and refuses a version no release can have", (t) => {
+  const dir = repo(t);
+  git(dir, "branch", "v0.2.0");
+  assert.equal(release(dir, "due").stdout, "v0.2.0\n");
+  for (const version of ["0.2.0-rc1", "0.2", "", "0.2.0\nv9.9.9"]) {
+    const run = release(repo(t, { root: version }), "due");
+    assert.equal(run.status, 1, JSON.stringify(version));
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, /cannot be released\.\n {2}Why: .*\n {2}What to do: /);
+  }
+});
+
 test("check passes for a commit of main with its changelog section and package versions", (t) => {
   const dir = repo(t);
   const run = release(dir, "check", "v0.2.0");
@@ -84,7 +115,7 @@ test("check refuses a commit whose changelog still has entries under Unreleased"
   // A pull request merged after the release's own: the notes would leave it out.
   const run = release(repo(t, { log: changelog([pending, v020, v010]) }), "check", "v0.2.0");
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /^release\.sh: CHANGELOG\.md has entries under "## \[Unreleased\]" at this commit\.\n {2}Why: .*notes would leave them out\.\n {2}What to do: Tag the commit where the "Release 0\.2\.0" pull request was merged/m);
+  assert.match(run.stderr, /^release\.sh: CHANGELOG\.md has entries under "## \[Unreleased\]" at this commit\.\n {2}Why: .*notes would leave them out\.\n {2}What to do: Move these entries under "## \[0\.2\.0\]" in another pull request\./m);
   assert.equal(run.stderr.match(/^release\.sh: /gm).length, 1);
 });
 
@@ -225,24 +256,24 @@ test("notes refuse a missing section, a file without a SHA-256 and a tag in anot
 
 test("anything else prints the usage and exits 2", (t) => {
   const dir = repo(t);
-  for (const args of [[], ["check"], ["check", "v0.2.0", "extra"], ["notes", "v0.2.0"], ["publish", "v0.2.0"]]) {
+  for (const args of [[], ["due", "v0.2.0"], ["check"], ["check", "v0.2.0", "extra"], ["notes", "v0.2.0"], ["publish", "v0.2.0"]]) {
     const run = release(dir, ...args);
     assert.equal(run.status, 2, args.join(" "));
-    assert.match(run.stderr, /^usage: release\.sh check vX\.Y\.Z \| release\.sh notes vX\.Y\.Z TARBALL\.sha256\n$/);
+    assert.match(run.stderr, /^usage: release\.sh due \| release\.sh check vX\.Y\.Z \| release\.sh notes vX\.Y\.Z TARBALL\.sha256\n$/);
   }
 });
 
 // The workflow and the script must agree on what a release tag is, and the
 // publish job must stay the only one that can write.
-test("the Release workflow runs for release tags only and gives one job a write token", () => {
+test("the Release workflow runs for main and release tags only and gives one job a write token", () => {
   const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
-  assert.match(workflow, /\non:\n {2}push:\n {4}tags:\n {6}- 'v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+'\n\npermissions:\n {2}contents: read\n/);
+  assert.match(workflow, /\non:\n {2}push:\n {4}branches:\n {6}- main\n {4}tags:\n {6}- 'v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+'\n\npermissions:\n {2}contents: read\n/);
   assert.doesNotMatch(workflow, /pull_request|workflow_dispatch|schedule:/);
   assert.match(workflow, /\nconcurrency:\n {2}group: release\n(?: {2}#.*\n)* {2}cancel-in-progress: false\n {2}queue: max\n/);
   const code = workflow.replace(/^\s*#.*$/gm, "");
   assert.equal(code.match(/: write/g).length, 1);
   const publish = code.slice(code.indexOf("\n  publish:\n"));
-  assert.match(publish, /\n {4}needs: \[checks, build\]\n/);
+  assert.match(publish, /\n {4}needs: \[due, checks, build\]\n/);
   assert.match(publish, /\n {4}environment: release\n/);
   // The publish job checks the tarball, the notes and the tag's commit against what the build job reported.
   for (const pinned of ["BUILT_SHA256", "NOTES_SHA256", "BUILT_COMMIT"]) {
@@ -250,6 +281,16 @@ test("the Release workflow runs for release tags only and gives one job a write 
     assert.match(publish, new RegExp(`"\\$${pinned}"`), pinned);
   }
   assert.doesNotMatch(publish, /GITHUB_ENV|find /);
+  // A release is made only when one is due: the other jobs hang on that one.
+  const job = (name) => code.slice(code.indexOf(`\n  ${name}:\n`)).split(/\n {2}(?=[a-z]+:\n)/)[1];
+  assert.match(job("due"), /tag="\$\(bash scripts\/ci\/release\.sh due\)"/);
+  for (const name of ["checks", "build"]) {
+    assert.match(job(name), /\n {4}needs: due\n {4}if: needs\.due\.outputs\.tag != ''\n/, name);
+  }
+  assert.doesNotMatch(publish, /\n {4}if:/);
+  // The tag is made on the commit that was built, and never moved.
+  assert.match(publish, /--method POST "repos\/\$GH_REPO\/git\/refs" -f "ref=refs\/tags\/\$TAG" -f "sha=\$BUILT_COMMIT"/);
+  assert.doesNotMatch(publish, /PATCH|DELETE|--force|force=/);
   assert.match(publish, /\n {4}permissions:\n\s* {6}actions: read\n {6}contents: write\n/);
   assert.doesNotMatch(publish, /uses:|checkout|npm |go build|bash scripts/);
   const before = code.slice(0, code.indexOf("\n  publish:\n"));

@@ -96,6 +96,14 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/session/sessions":              customerOpen,
 	"POST /api/v1/session/sessions/{id}/revoke": customerOpen,
 	"POST /api/v1/session/revoke-others":        customerOpen,
+	// Who else signs in for the customer. The operator admits the customer's
+	// own login only, to its own people only, and each change needs its
+	// password and code or its passkey: not a person it added, and not an
+	// admin viewing as the customer (internal/operator/customer_people.go).
+	"GET /api/v1/session/people":                        customerOpen,
+	"POST /api/v1/session/people/{username}/add":        customerOpen,
+	"POST /api/v1/session/people/{username}/setup-link": customerOpen,
+	"POST /api/v1/session/people/{username}/remove":     customerOpen,
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither
 	// reads nor changes them.
@@ -111,6 +119,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/customers/{username}/state":      adminOnly,
 	"POST /api/v1/session/customers/{username}/setup-link": adminOnly,
 	"POST /api/v1/session/customers/{username}/delete":     adminOnly,
+	"POST /api/v1/session/customers/{username}/people":     adminOnly,
 	"POST /api/v1/session/view-as":                         adminOnly,
 	"POST /api/v1/session/admins/{username}/reset":         adminOnly,
 	"GET /api/v1/session/admins":                           adminOnly,

@@ -158,6 +158,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-admin-setup-link": "Made a new setup link for an admin",
   "operator-reset-other-admin": "Reset another admin's sign-in",
   "operator-remove-admin": "Removed an admin",
+  "operator-add-person": "Added a person who signs in for a customer",
+  "operator-person-setup-link": "Made a new setup link for a customer's person",
+  "operator-remove-person": "Removed a customer's person",
+  "operator-customer-add-person": "Added a person to a customer",
   "operator-passkey-login-begin": "Started signing in with a passkey",
   "operator-passkey-login-finish": "Signed in with a passkey",
   "operator-revoke-session": "Signed out another session",
@@ -279,8 +283,8 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   for (const key of ["username", "name", "user"]) {
     const value = e.ids[key];
     if (!value) continue;
-    const admin = key === "username" && e.route.startsWith("/api/v1/session/admins/");
-    out.push({ kind: "named", label: admin ? "Admin" : named[key], value });
+    const label = key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
+    out.push({ kind: "named", label: label || named[key], value });
   }
   return out;
 }

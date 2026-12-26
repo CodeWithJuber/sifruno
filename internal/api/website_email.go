@@ -799,7 +799,7 @@ func registerWebsiteEmail(mux *routeMux, a huma.API, o Options) {
 				body.Missing[i].NamedBy = nil
 			}
 			for i := range body.Recent {
-				body.Recent[i].Actor = dnsActorFor("customer:"+p.Customer, body.Recent[i].Actor)
+				body.Recent[i].Actor = dnsActorFor("customer:"+p.Login, body.Recent[i].Actor)
 			}
 		}
 		return body

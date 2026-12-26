@@ -108,6 +108,22 @@ async function context(viewport = { width: 1440, height: 900 }) {
   return { ctx, page };
 }
 
+// Waits for a part of a page. The emulated VM can take longer than a page waits
+// for a busy server; the page then says so and offers "Try again", which this
+// presses as a person would.
+async function shows(page, ready) {
+  const part = page.getByTestId(ready).first();
+  const again = page.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let tries = 0; tries < 5; tries++) {
+    await part.or(again).first().waitFor({ timeout: 120_000 });
+    if (await part.isVisible()) return;
+    console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
+    await again.click();
+    await page.waitForTimeout(5000);
+  }
+  await part.waitFor({ timeout: 120_000 });
+}
+
 try {
   console.log("## Admin: first-run setup and sign-in");
   const { page: admin } = await context();
@@ -270,7 +286,7 @@ try {
 
     const restore = async (target, name) => {
       await target.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
-      await target.getByTestId("snapshots-table").waitFor({ timeout: 120_000 });
+      await shows(target, "snapshots-table");
       await target.getByTestId("restore-snapshot").last().click();
       await target.getByTestId("restore-dialog").waitFor();
       await target.getByTestId("restore-what-files").click();
@@ -285,7 +301,7 @@ try {
       await target.getByTestId("restore-dialog").waitFor({ state: "detached", timeout: 180_000 });
     };
     await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
-    await cust.getByTestId("snapshots-table").waitFor({ timeout: 120_000 });
+    await shows(cust, "snapshots-table");
     const says = await cust.getByTestId("backups-host-only").innerText();
     check("the page says the customer can restore, and who runs a backup now", says.includes("You can restore any of these: all of it, or one file or folder.") && says.includes("can run a backup now"), says);
     check("no request to the host is offered instead", (await cust.getByTestId("ask-restore").count()) === 0);
@@ -296,7 +312,7 @@ try {
     const before = back.last_restore?.before;
     check("the website as it was just before is a backup of its own", back.snapshots?.length === 2 && back.snapshots.some((s) => s.id === before) && before !== first.snapshots?.[0]?.id, JSON.stringify(back.snapshots?.map((s) => s.id.slice(0, 8))));
     await cust.reload();
-    await cust.getByTestId("before-restore").waitFor({ timeout: 120_000 });
+    await shows(cust, "before-restore");
     check("the list marks the backup made before the restore", (await cust.getByTestId("before-restore").count()) === 1);
     await cust.screenshot({ path: join(outDir, "1440-customer-restored.png"), fullPage: true });
 
@@ -324,7 +340,7 @@ try {
     const restored = async (what, done) => { const got = await backupsUntil(cust, siteA.account_id, what, (b) => !b.running && b.last_restore?.what === "item" && done(b.last_restore)); return got; };
     const choose = async (name) => {
       await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
-      await cust.getByTestId("snapshots-table").waitFor({ timeout: 120_000 });
+      await shows(cust, "snapshots-table");
       await cust.getByTestId("browse-snapshot").last().click();
       await cust.getByTestId("backup-files-list").waitFor({ timeout: 180_000 });
       const row = cust.getByTestId("backup-file").filter({ has: cust.getByText(name, { exact: true }) });
@@ -418,7 +434,7 @@ try {
     check("nor is one file of it", oneNow.status === 409 && oneNow.text.includes("suspended"), `HTTP ${oneNow.status} ${oneNow.text.slice(0, 200)}`);
     check("a suspended website is not restored by its customer", refusedNow.status === 409 && refusedNow.text.includes("suspended"), `HTTP ${refusedNow.status} ${refusedNow.text.slice(0, 200)}`);
     await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
-    await cust.getByTestId("ask-restore").first().waitFor({ timeout: 120_000 });
+    await shows(cust, "ask-restore");
     check("its page offers to ask the host instead", (await cust.getByTestId("restore-snapshot").count()) === 0 && (await cust.getByTestId("backups-host-only").innerText()).startsWith("This website is suspended."));
     await cust.screenshot({ path: join(outDir, "1440-customer-suspended-backups.png"), fullPage: true });
     const resumed = await call(admin, "POST", `/api/v1/websites/sites/${siteA.account_id}/state`, { state: "active", expected_revision: await revision() });
@@ -426,7 +442,7 @@ try {
     const small = await context({ width: 390, height: 844 });
     await small.ctx.addCookies(await cust.context().cookies());
     await small.page.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await small.page.getByTestId("restore-snapshot").first().waitFor({ timeout: 120_000 });
+    await shows(small.page, "restore-snapshot");
     check("the customer's Backups has no horizontal overflow at 390", await noOverflow(small.page));
     await small.page.screenshot({ path: join(outDir, "390-customer-backups.png"), fullPage: true });
     await small.ctx.close();
@@ -441,13 +457,13 @@ try {
   const phpPage = customerOrigin + `/websites/sites/${siteA.account_id}/settings`;
   await cust.goto(phpPage);
   const section = cust.getByTestId("php-settings");
-  await cust.getByTestId("php-settings-list").waitFor({ timeout: 120_000 });
+  await shows(cust, "php-settings-list");
   check("until the admin allows something the customer only reads them", (await section.getAttribute("data-mode")) === "read" && (await cust.getByTestId("change-php-settings").count()) === 0 && (await cust.getByTestId("php-settings-host").innerText()).startsWith("Only your host can change these"));
   const early = await setPhp(cust, [{ name: "max_input_vars", value: "3000" }]);
   check("and the server refuses a change", early.status === 403, `HTTP ${early.status} ${early.text.slice(0, 200)}`);
 
   await admin.goto(origin + "/settings#customers-php");
-  await admin.getByTestId("customers-php-not-set").waitFor({ timeout: 120_000 });
+  await shows(admin, "customers-php-not-set");
   await admin.getByTestId("customers-php-suggest").click();
   check("the suggested limits are filled in, not saved", (await admin.getByTestId("customers-php-max_input_vars").inputValue()) === "10000" && (await admin.getByTestId("customers-php-status").innerText()) === "Not saved yet.");
   for (const [name, value] of [["memory_limit", ""], ["upload_max_filesize", "64m"], ["post_max_size", "32M"], ["max_execution_time", ""], ["max_input_time", ""], ["max_input_vars", "5000"]]) await admin.getByTestId(`customers-php-${name}`).fill(value);
@@ -465,7 +481,7 @@ try {
   check("the admin sets one the customer has no say in", other6.status === 200, `HTTP ${other6.status} ${other6.text.slice(0, 200)}`);
 
   await cust.reload();
-  await cust.getByTestId("change-php-settings").waitFor({ timeout: 120_000 });
+  await shows(cust, "change-php-settings");
   check("the customer's page says how far it may go", (await section.getAttribute("data-mode")) === "customer" && (await cust.getByTestId("php-settings-host").innerText()).startsWith("You can change these up to the limits"));
   await cust.getByTestId("change-php-settings").click();
   await cust.getByTestId("php-settings-form").waitFor();
@@ -508,7 +524,7 @@ try {
   const smallPhp = await context({ width: 390, height: 844 });
   await smallPhp.ctx.addCookies(await cust.context().cookies());
   await smallPhp.page.goto(phpPage, { waitUntil: "domcontentloaded", timeout: 60_000 });
-  await smallPhp.page.getByTestId("change-php-settings").waitFor({ timeout: 120_000 });
+  await shows(smallPhp.page, "change-php-settings");
   check("the customer's PHP settings have no horizontal overflow at 390", await noOverflow(smallPhp.page));
   await smallPhp.page.screenshot({ path: join(outDir, "390-customer-php.png"), fullPage: true });
   await smallPhp.ctx.close();

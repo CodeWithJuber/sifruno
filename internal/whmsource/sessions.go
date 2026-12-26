@@ -98,6 +98,16 @@ func (s *Sessions) Answers(ctx context.Context, id, user string) (*hostaccounts.
 	return v.client.Answers(ctx, user)
 }
 
+// MailAnswers fetches, through WHM, what a look at the mailboxes of domain asks
+// of cPanel, or bringing them (Client.MailAnswers).
+func (s *Sessions) MailAnswers(ctx context.Context, id, domain string, look bool) (*hostaccounts.CPanelAnswers, error) {
+	v, ok := s.get(id)
+	if !ok {
+		return nil, errNoLogin
+	}
+	return v.client.MailAnswers(ctx, domain, look)
+}
+
 // Certificate fetches, through WHM, the certificate of domain's virtual
 // host, for the broker's copy of it (Client.Certificate).
 func (s *Sessions) Certificate(ctx context.Context, id, domain string) (json.RawMessage, error) {

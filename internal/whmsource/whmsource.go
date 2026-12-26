@@ -449,10 +449,10 @@ func (c *Client) Answers(ctx context.Context, user string) (*hostaccounts.CPanel
 	if answers.PHP, err = onlyVhost(php, domain); err != nil {
 		return nil, err
 	}
-	if answers.Databases, err = c.uapi(ctx, user, "Mysql", "list_databases"); err != nil {
+	if answers.Databases, err = c.uapi(ctx, user, "Mysql", "list_databases", nil); err != nil {
 		return nil, err
 	}
-	if answers.DatabaseUsers, err = c.uapi(ctx, user, "Mysql", "list_users"); err != nil {
+	if answers.DatabaseUsers, err = c.uapi(ctx, user, "Mysql", "list_users", nil); err != nil {
 		return nil, err
 	}
 	return answers, nil
@@ -558,9 +558,17 @@ func onlyVhost(out []byte, domain string) ([]byte, error) {
 // shape uapi --output=json prints, {"result": {...}}, for the broker's
 // parser.
 // WHM API 1 uapi_cpanel: https://api.docs.cpanel.net/openapi/whm/operation/uapi_cpanel/
-// (the UAPI result is data.uapi, with its own status).
-func (c *Client) uapi(ctx context.Context, user, module, function string) ([]byte, error) {
-	out, err := c.call(ctx, "uapi_cpanel", url.Values{"cpanel.user": {user}, "cpanel.module": {module}, "cpanel.function": {function}})
+// (the UAPI result is data.uapi, with its own status). params are the
+// function's own: "You must include the UAPI function's required parameters.
+// You can also include its optional parameters.", which the page shows beside
+// the three of cpanel (display=bandwidthusage|diskusage; read 2026-12-26,
+// version 11.140).
+func (c *Client) uapi(ctx context.Context, user, module, function string, params url.Values) ([]byte, error) {
+	query := url.Values{"cpanel.user": {user}, "cpanel.module": {module}, "cpanel.function": {function}}
+	for name, values := range params {
+		query[name] = values
+	}
+	out, err := c.call(ctx, "uapi_cpanel", query)
 	if err != nil {
 		return nil, err
 	}

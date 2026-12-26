@@ -34,7 +34,7 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
  websites restore --domain DOMAIN --backup ID --what files|database|both --confirm DOMAIN
    [--no-backup-first] [--wait]
  websites suspend --domain DOMAIN [--reason TEXT] | resume --domain DOMAIN
- websites delete --domain DOMAIN --confirm DOMAIN
+ websites delete --domain DOMAIN --confirm DOMAIN [--id ID]
  customers list [--json]                  who signs in, and to which websites
  customers add --username NAME --website DOMAIN[,DOMAIN]... [--name NAME] [--email EMAIL]
    [--json]                               prints a setup link to send to them

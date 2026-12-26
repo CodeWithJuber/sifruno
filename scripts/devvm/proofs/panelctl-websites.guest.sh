@@ -169,7 +169,7 @@ check "backups lists a backup with its id" grep -Eq ' [0-9a-f]{64}$' "$WORK/back
 echo "## Restore it from that backup"
 user="$("${CTL[@]}" websites list --json | field "[s['username'] for s in v['sites'] if s['domain']=='$DOMAIN'][0]")"
 snapshot="$(sed -n 's/.* \([0-9a-f]\{64\}\)$/\1/p' "$WORK/backups" | head -1)"
-site() { curl -s --max-time 10 -o "$WORK/page" -w '%{http_code}' -H "Host: $DOMAIN" http://127.0.0.1/; }
+site() { : > "$WORK/page"; curl -s --max-time 10 -o "$WORK/page" -w '%{http_code}' -H "Host: $DOMAIN" http://127.0.0.1/; }
 # shows WORDS: the website's page comes to hold them. PHP and the web server
 # take a change over a moment later.
 # shellcheck disable=SC2317
@@ -196,10 +196,9 @@ check "suspend exits 0" test $? = 0
 ctl suspended list
 check "the list says suspended" grep -Eq "^$DOMAIN +php +suspended " "$WORK/suspended"
 check "the panel keeps the reason" test "$("${CTL[@]}" websites list --json | field "[s['suspension']['reason'] for s in v['sites'] if s['domain']=='$DOMAIN']")" = "['Invoice 1042 is unpaid']"
-served=1
-for _ in $(seq 1 30); do code="$(site)"; [ "$code" != 200 ] && { served=0; break; }; sleep 2; done
+for _ in $(seq 1 30); do code="$(site)"; [ "$code" = 403 ] && break; sleep 2; done
 echo "  a visitor gets HTTP $code"
-check "a visitor does not get the website" test "$served" = 0
+check "a visitor is refused (403)" test "$code" = 403
 check "nor any of its words" test "$(grep -c 'This website is ready' "$WORK/page")" = 0
 ctl resume resume --domain "$DOMAIN"
 check "resume exits 0" test $? = 0

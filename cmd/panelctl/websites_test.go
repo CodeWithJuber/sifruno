@@ -502,13 +502,51 @@ func TestWebsitesDelete(t *testing.T) {
 		t.Fatal(b)
 	}
 	p.on(route, stubAnswer{drop: true})
-	if _, _, err = p.run(args...); err == nil || !strings.Contains(err.Error(), "may or may not be deleted") {
+	if _, _, err = p.run(args...); err == nil || !strings.Contains(err.Error(), "may or may not be deleted") || !strings.Contains(err.Error(), "--id "+testSiteID) {
 		t.Fatal(err)
+	}
+	// All of it was gone already: only the answer had been lost.
+	p.on(route, ok(api.WebsiteDeleted{Domain: "shop.example.com", Removed: []string{}, Kept: []string{}}))
+	if out, _, err = p.run(args...); err != nil || out != "shop.example.com is deleted.\n" {
+		t.Fatalf("%q %v", out, err)
 	}
 	// Another domain of a website is never a way to delete it.
 	calls := p.called(route)
 	if _, _, err = p.run("delete", "--domain", "www.shop.example.com", "--confirm", "www.shop.example.com"); err == nil || !strings.Contains(err.Error(), "another domain of the website") || p.called(route) != calls {
 		t.Fatal(err)
+	}
+}
+
+// A delete that stopped half way leaves its website on the list, and the
+// domain can have a new website before it is finished. The new one is never
+// deleted by guess.
+func TestWebsitesDeleteWithADomainListedTwice(t *testing.T) {
+	const newID = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+	p := newPanelStub(t)
+	p.on("GET /api/v1/websites/sites", ok(map[string]any{"sites": []api.Website{
+		{AccountID: newID, Domain: "shop.example.com", Kind: "php", State: "active", Revision: 1},
+		{AccountID: testSiteID, Domain: "shop.example.com", Kind: "php", State: "partly_deleted", Revision: 9}}}))
+	remove := func(id string) string { return "POST /api/v1/websites/sites/" + id + "/delete" }
+	args := []string{"delete", "--domain", "shop.example.com", "--confirm", "shop.example.com"}
+	_, _, err := p.run(args...)
+	if err == nil || !strings.Contains(err.Error(), "on the list 2 times") || !strings.Contains(err.Error(), "--id "+newID+"  active") || !strings.Contains(err.Error(), "--id "+testSiteID+"  partly_deleted") {
+		t.Fatal(err)
+	}
+	if _, _, err = p.run(append(args, "--id", testJobID)...); err == nil || !strings.Contains(err.Error(), "has that --id") {
+		t.Fatal(err)
+	}
+	if p.called(remove(newID))+p.called(remove(testSiteID)) != 0 {
+		t.Fatal("something was deleted:", p.calls)
+	}
+	p.on(remove(testSiteID), ok(api.WebsiteDeleted{Domain: "shop.example.com", Removed: []string{"the database shop_wp"}, Kept: []string{}}))
+	if _, _, err = p.run(append(args, "--id", testSiteID)...); err != nil || p.called(remove(testSiteID)) != 1 || p.called(remove(newID)) != 0 {
+		t.Fatal(err, p.calls)
+	}
+	// Everything else means the website that is there.
+	state := "POST /api/v1/websites/sites/" + newID + "/state"
+	p.on(state, ok(map[string]any{"state": "suspended"}))
+	if _, _, err = p.run("suspend", "--domain", "shop.example.com"); err != nil || p.called(state) != 1 {
+		t.Fatal(err, p.calls)
 	}
 }
 

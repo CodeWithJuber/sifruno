@@ -50,6 +50,8 @@ const (
 	websiteStartWait = 70 * time.Second
 	// The panel waits up to three minutes for the storage's list of backups.
 	backupReadWait = 3*time.Minute + 10*time.Second
+	// What the list says of a website whose delete stopped half way.
+	partlyDeleted = "partly_deleted"
 	// A change applies the web server's settings and a delete removes a
 	// database too: as long as the panel's own page waits for them.
 	websiteChangeWait = 11*time.Minute + 30*time.Second
@@ -180,6 +182,7 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 	case "delete":
 		text(&domain, "domain")
 		text(&confirm, "confirm")
+		text(&id, "id")
 	default:
 		return errors.New(websitesUse)
 	}
@@ -241,8 +244,11 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 		if sub == "restore" && (!backupID.MatchString(id) || (what != "files" && what != "database" && what != "both")) {
 			return errors.New("restore requires --backup with an ID as websites backups lists it, and --what files, database or both")
 		}
-		if (sub == "restore" || sub == "delete") && confirm != domain {
-			return errors.New(confirmFirst[sub])
+		if sub == "restore" && confirm != domain {
+			return fmt.Errorf("%s Nothing was done. Give --confirm with the website's domain again to do it.", restoreEffect[what])
+		}
+		if sub == "delete" && confirm != domain {
+			return errors.New(confirmDelete)
 		}
 	}
 	c, done, err := openPanel(state, base, secret)
@@ -258,7 +264,16 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 	case "create":
 		return c.create(endpoint, body, wait, asJSON, out, errs)
 	}
-	site, err := c.find(domain)
+	_, sites, err := c.sites()
+	if err != nil {
+		return err
+	}
+	var site websiteRow
+	if sub == "delete" {
+		site, err = c.pickToDelete(sites, domain, id)
+	} else {
+		site, err = c.pick(sites, domain)
+	}
 	if err != nil {
 		return err
 	}
@@ -303,12 +318,15 @@ func openPanel(state, base, secret string) (c *websitesClient, done func(), err 
 
 var backupID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// confirmFirst is what a command that loses something says until the domain
-// is given twice, as the panel's own dialogs ask.
-var confirmFirst = map[string]string{
-	"restore": "A restore replaces what the website has now by the backup's copies: files that changed since, and in the database everything since, such as new posts and orders. Nothing was done. Give --confirm with the website's domain again to do it.",
-	"delete":  "Deleting a website removes its files, database, certificate, scheduled jobs and hosting account from this server, and it cannot be undone. Backups on the backup storage stay. Nothing was done. Give --confirm with the website's domain again to do it.",
+// What a command that loses something says until the domain is given twice,
+// as the panel's own dialogs ask.
+var restoreEffect = map[string]string{
+	"files":    "This restore replaces the website's files by the backup's copies. Files added since the backup stay.",
+	"database": "This restore replaces the database by the backup's copy: what changed since, such as new posts and orders, is lost.",
+	"both":     "This restore replaces the website's files and database by the backup's copies. Files added since the backup stay; what changed in the database since, such as new posts and orders, is lost.",
 }
+
+const confirmDelete = "Deleting a website removes its files, database, certificate, scheduled jobs and hosting account from this server, and it cannot be undone. Backups on the backup storage stay. Nothing was done. Give --confirm with the website's domain again to do it."
 
 // readPassword takes a password from a file only its owner can read, or from
 // standard input. No message repeats the path: someone may have typed the
@@ -548,20 +566,22 @@ func (c *websitesClient) list(asJSON bool, out io.Writer) error {
 	return w.Flush()
 }
 
-// find is the website whose own domain is exactly domain.
-func (c *websitesClient) find(domain string) (websiteRow, error) {
-	_, sites, err := c.sites()
-	if err != nil {
-		return websiteRow{}, err
-	}
-	return c.pick(sites, domain)
-}
-
+// pick is the website whose own domain is exactly domain. A website whose
+// delete stopped half way stays on the list, and its domain can have a new
+// website by then: that one is meant.
 func (c *websitesClient) pick(sites []websiteRow, domain string) (websiteRow, error) {
-	for _, s := range sites {
-		if s.Domain == domain {
+	var left *websiteRow
+	for i, s := range sites {
+		if s.Domain != domain {
+			continue
+		}
+		if s.State != partlyDeleted {
 			return s, nil
 		}
+		left = &sites[i]
+	}
+	if left != nil {
+		return *left, nil
 	}
 	for _, s := range sites {
 		if slices.Contains(s.Aliases, websiteAlias{domain}) {
@@ -569,6 +589,31 @@ func (c *websitesClient) pick(sites []websiteRow, domain string) (websiteRow, er
 		}
 	}
 	return websiteRow{}, fmt.Errorf("No website has the domain %s. Nothing was done. Run panelctl websites list and give a domain exactly as it is shown.", c.plain(domain))
+}
+
+// pickToDelete is pick for a delete, which must not guess: where the domain
+// is on the list twice, id says which one goes.
+func (c *websitesClient) pickToDelete(sites []websiteRow, domain, id string) (websiteRow, error) {
+	var with []websiteRow
+	for _, s := range sites {
+		if s.Domain == domain {
+			with = append(with, s)
+		}
+	}
+	if id != "" {
+		if i := slices.IndexFunc(with, func(s websiteRow) bool { return s.AccountID == id }); i >= 0 {
+			return with[i], nil
+		}
+		return websiteRow{}, fmt.Errorf("No website with the domain %s has that --id. Nothing was done. If an earlier delete was to go on, it has ended: look with panelctl websites list.", c.plain(domain))
+	}
+	if len(with) < 2 {
+		return c.pick(sites, domain)
+	}
+	text := fmt.Sprintf("%s is on the list %d times, because an earlier delete stopped half way. Nothing was done. Give --id with the one to delete:", c.plain(domain), len(with))
+	for _, s := range with {
+		text += fmt.Sprintf("\n  --id %s  %s", c.plain(s.AccountID), c.plain(s.State))
+	}
+	return websiteRow{}, errors.New(text)
 }
 
 // jobAnswer is the answer of the wizard's routes, and its job read.
@@ -856,7 +901,7 @@ func (c *websitesClient) setState(site websiteRow, state string, reason *string,
 	if changed.Warning != "" {
 		fmt.Fprintln(errs, c.plain(changed.Warning))
 	}
-	text := "%s is suspended: visitors get an error page. Its files, database and backups stay. Undo it with panelctl websites resume --domain %[1]s.\n"
+	text := "%s is suspended: visitors get an error page, its PHP and scheduled jobs stop, and nobody can sign in to its hosting account or its mailboxes. Nothing is deleted. Undo it with panelctl websites resume --domain %[1]s.\n"
 	if state == "active" {
 		text = "%s is active again.\n"
 	}
@@ -875,7 +920,7 @@ func (c *websitesClient) remove(site websiteRow, out io.Writer) error {
 	err := c.call(context.Background(), websiteChangeWait, http.MethodPost, "/api/v1/websites/sites/"+site.AccountID+"/delete",
 		map[string]any{"confirm_domain": site.Domain, "expected_revision": site.Revision}, &done)
 	if err != nil {
-		return unanswered(err, "The website may or may not be deleted, or only in part. Look with panelctl websites list; if it is still there, run the same command again and it goes on from there.")
+		return unanswered(err, "The website may or may not be deleted, or only in part. Look with panelctl websites list. If it is still there, run the same command again with --id "+c.plain(site.AccountID)+" and it goes on from there.")
 	}
 	if done.Domain != site.Domain {
 		return errors.New("The panel's answer about the delete could not be read. Look with panelctl websites list.")
@@ -883,7 +928,13 @@ func (c *websitesClient) remove(site websiteRow, out io.Writer) error {
 	if done.SuspendedFirst {
 		fmt.Fprintln(out, "Some of its processes kept running, so the panel suspended it first to stop them.")
 	}
-	fmt.Fprintf(out, "%s is deleted. Removed: %s.\n", c.plain(done.Domain), c.plain(strings.Join(done.Removed, ", ")))
+	// Nothing is left to remove when an earlier delete did it all and only
+	// its answer was lost.
+	removed := ""
+	if len(done.Removed) > 0 {
+		removed = " Removed: " + c.plain(strings.Join(done.Removed, ", ")) + "."
+	}
+	fmt.Fprintf(out, "%s is deleted.%s\n", c.plain(done.Domain), removed)
 	if len(done.Kept) > 0 {
 		fmt.Fprintf(out, "Left alone, because they are not registered to this website: %s.\n", c.plain(strings.Join(done.Kept, ", ")))
 	}

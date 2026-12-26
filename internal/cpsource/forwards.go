@@ -36,7 +36,8 @@ import (
 
 // Bounds on these answers, which are of one domain: the lines of each, and
 // what the forwarders lead to, all of them together and one of them. What is
-// beyond them is ErrOutput as a whole, since a part of it would look like all.
+// beyond the first two is ErrOutput as a whole, since a part of it would look
+// like all. One forwarder beyond the last is ForwardMany, and hides no other.
 const (
 	MaxForwards       = 1000
 	MaxDestinations   = 5000
@@ -53,6 +54,7 @@ const (
 	ForwardDefer     = "defer"
 	ForwardInclude   = "include"
 	ForwardUnknown   = "unknown"
+	ForwardMany      = "many" // more than MaxDestinationsOf: To are the first that were read
 )
 
 // Forward is where the mail of one address goes. Name is the part before the
@@ -144,10 +146,15 @@ func ParseForwarders(out []byte, domain string) ([]Forward, error) {
 			f = &Forward{Name: name}
 			byName[name] = f
 		}
+		if count[name] > MaxDestinationsOf {
+			continue // that is all there is to say of it
+		}
 		to, kind, n := destinations(row.Forward)
-		count[name] += n
-		if all += n; count[name] > MaxDestinationsOf || all > MaxDestinations {
+		if all += min(n, MaxDestinationsOf); all > MaxDestinations {
 			return nil, ErrOutput
+		}
+		if count[name] += n; count[name] > MaxDestinationsOf && kind == "" {
+			kind = ForwardMany
 		}
 		f.To = append(f.To, to...)
 		if f.Kind == "" {
@@ -158,14 +165,15 @@ func ParseForwarders(out []byte, domain string) ([]Forward, error) {
 	for _, f := range byName {
 		slices.Sort(f.To)
 		f.To = slices.Compact(f.To)
+		f.To = f.To[:min(len(f.To), MaxDestinationsOf)]
 		forwards = append(forwards, *f)
 	}
 	slices.SortFunc(forwards, func(a, b Forward) int { return strings.Compare(a.Name, b.Name) })
 	return forwards, nil
 }
 
-// destinations reads one destination or several, n of them. More than
-// MaxDestinationsOf are counted and not read.
+// destinations reads one destination or several, n of them. Those after the
+// first MaxDestinationsOf are counted and not read.
 func destinations(text string) (to []string, kind string, n int) {
 	text = strings.TrimSpace(text)
 	bare := text
@@ -177,10 +185,8 @@ func destinations(text string) (to []string, kind string, n int) {
 	if kind = special(bare); kind != "" {
 		return nil, kind, 1
 	}
-	if n = strings.Count(text, ",") + 1; n > MaxDestinationsOf {
-		return nil, "", n
-	}
-	for item := range strings.SplitSeq(strings.ToLower(text), ",") {
+	n = strings.Count(text, ",") + 1
+	for _, item := range strings.SplitN(strings.ToLower(text), ",", MaxDestinationsOf+1)[:min(n, MaxDestinationsOf)] {
 		item = strings.TrimSpace(item)
 		is := special(item)
 		switch {

@@ -109,7 +109,12 @@ func TestOldForwarders(t *testing.T) {
 	for i := range maxForwardTo + 1 {
 		many = append(many, "many", fmt.Sprintf("p%02d@a.example", i), "through", "many@fixture.test")
 	}
-	p.forwards(append(many,
+	// More than is read of one hides no other.
+	crowd := make([]string, cpsource.MaxDestinationsOf+1)
+	for i := range crowd {
+		crowd[i] = fmt.Sprintf("p%03d@a.example", i)
+	}
+	p.forwards(append(append(many, "crowd", strings.Join(crowd, ","), "viacrowd", "crowd@fixture.test"),
 		// One address, several destinations.
 		"team", "b@a.example", "team", "A@a.example",
 		"local", "info@fixture.test", "local", "x@a.example",
@@ -171,6 +176,8 @@ func TestOldForwarders(t *testing.T) {
 		ten[i] = fmt.Sprintf("p%02d@a.example", i)
 	}
 	want["many"], want["through"] = "stays "+strings.Join(ten, "+")+" many", "stays "+strings.Join(ten, "+")+" many"
+	first := "stays " + strings.Join(crowd[:maxForwardTo], "+") + " many"
+	want["crowd"], want["viacrowd"] = first, first
 	// The panel's own domain, whatever it is called.
 	p.old.answers[oldForwarders] = strings.ReplaceAll(p.old.answers[oldForwarders], "sifruno.invalid", emailPanelDomain)
 	want["panel"] = "stays  unknown"
@@ -498,7 +505,7 @@ func TestOldForwardersAtTheirMost(t *testing.T) {
 		t.Error(got["n000"])
 	}
 	// Three quarters of a million addresses in just under 8 MiB are more than
-	// anybody has, and not followed.
+	// anybody has: the first of each are read, and each says that it has more.
 	pairs = chain(50, 0)
 	for i := range 50 {
 		var to strings.Builder
@@ -507,8 +514,12 @@ func TestOldForwardersAtTheirMost(t *testing.T) {
 		}
 		pairs[2*i+1] += to.String()
 	}
-	if got := look(pairs...); got["unread"] != "forwarders" || len(got) != 1 || len(p.old.answers[oldForwarders]) < cpsource.MaxOutput*3/4 {
+	if got := look(pairs...); !strings.HasSuffix(got["n000"], " many") || !strings.HasSuffix(got["n049"], " many") || len(got) != 51 || len(p.old.answers[oldForwarders]) < cpsource.MaxOutput*3/4 {
 		t.Error(got["unread"], len(got), len(p.old.answers[oldForwarders]))
+	}
+	// One more of them is too much in all.
+	if got := look(append(pairs, "last", pairs[1])...); got["unread"] != "forwarders" || len(got) != 1 {
+		t.Error(got["unread"], len(got))
 	}
 }
 

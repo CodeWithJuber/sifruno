@@ -46,13 +46,14 @@ const (
 
 // Why a forwarder or a default address cannot come along, besides the kinds
 // of cpsource.Forward: this server gives no address that name; a circle of
-// forwarders; more than maxForwardTo addresses; a default address that is no
-// mailbox of the domain; one that is out of use, because the mail goes to
-// another domain (OldForwarding.DomainTo).
+// forwarders; a default address that is no mailbox of the domain; one that is
+// out of use, because the mail goes to another domain
+// (OldForwarding.DomainTo). OldForwardMany is also said of what cpsource read
+// whole and leads to more than maxForwardTo addresses.
 const (
 	OldForwardName    = "name"
 	OldForwardCircle  = "circle"
-	OldForwardMany    = "many"
+	OldForwardMany    = cpsource.ForwardMany
 	OldForwardAddress = "address"
 	OldForwardDomain  = "domain"
 )

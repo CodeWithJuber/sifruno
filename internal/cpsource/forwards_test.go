@@ -3,6 +3,7 @@ package cpsource
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -105,8 +106,8 @@ func TestDestinations(t *testing.T) {
 			t.Errorf("%s: %s", text, got)
 		}
 	}
-	// A line with too many is counted, and nothing is made of it.
-	if to, kind, n := destinations(strings.Repeat("x@a.example,", MaxDestinationsOf)); to != nil || kind != "" || n != MaxDestinationsOf+1 {
+	// What a line has beyond the bound is counted and not read.
+	if to, kind, n := destinations(strings.Repeat("x@a.example,", MaxDestinationsOf) + "|/home/u/s3cret,"); len(to) != MaxDestinationsOf || kind != "" || n != MaxDestinationsOf+2 {
 		t.Error(len(to), kind, n)
 	}
 }
@@ -144,12 +145,41 @@ func TestForwardersThatCannotBeRead(t *testing.T) {
 		"a number":              []byte(`{"result":{"status":1,"data":[{"dest":"a@fixture.test","forward":7}]}}`),
 		"too many":              forwards(append(many, "b@fixture.test", "x@a.example")...),
 		"too long":              append(forwards(), strings.Repeat(" ", MaxOutput)...),
-		"too many for one":      forwards("a@fixture.test", one, "a@fixture.test", "x@a.example"),
-		"too many on one line":  forwards("a@fixture.test", one+",x@a.example"),
 		"too many in all":       forwards(append(full, "one@fixture.test", "fixtureacct")...),
 	} {
 		if got, err := ParseForwarders(out, "fixture.test"); err != ErrOutput || got != nil {
 			t.Errorf("%s: %v %v", name, got, err)
+		}
+	}
+}
+
+// One forwarder with too many says so and hides no other, whether they are on
+// one line or on several. What it has beyond the bound costs nothing.
+func TestOneForwarderWithTooMany(t *testing.T) {
+	var each []string
+	for i := range MaxDestinationsOf + 1 {
+		each = append(each, fmt.Sprintf("p%03d@a.example", i))
+	}
+	lines := []string{"team@fixture.test", "t@a.example"}
+	for _, to := range each {
+		lines = append(lines, "crowd@fixture.test", to)
+	}
+	long := strings.Join(each, ",")
+	for name, out := range map[string][]byte{
+		"on several lines": forwards(lines...),
+		"on one line":      forwards("crowd@fixture.test", long, "team@fixture.test", "t@a.example"),
+		"on long lines":    forwards(append(slices.Repeat([]string{"crowd@fixture.test", long}, MaxForwards-1), "team@fixture.test", "t@a.example")...),
+	} {
+		got, err := ParseForwarders(out, "fixture.test")
+		if err != nil || len(got) != 2 || got[0].Name != "crowd" || got[0].Kind != ForwardMany || len(got[0].To) != MaxDestinationsOf || got[0].To[0] != each[0] ||
+			got[1].Name != "team" || got[1].Kind != "" || len(got[1].To) != 1 {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	// As many as may be are no such one, and what is known of it stays.
+	for text, want := range map[string]string{strings.Join(each[1:], ","): "", "|/home/u/bin/ticket," + long: ForwardProgram, "fixtureacct," + long: ForwardUser} {
+		if got, err := ParseForwarders(forwards("crowd@fixture.test", text), "fixture.test"); err != nil || len(got) != 1 || got[0].Kind != want {
+			t.Errorf("%.30s: %+v %v", text, got, err)
 		}
 	}
 }

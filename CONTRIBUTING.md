@@ -4,6 +4,9 @@ Thank you for helping. Sifruno is in Phase 1: it hosts WordPress and PHP sites
 on a fresh AlmaLinux 9 server, and parts of it still need an outside review.
 Small, well-tested changes are the easiest to merge.
 
+- New here? [docs/architecture.md](docs/architecture.md) says how the parts fit
+  and which folder holds what, and [docs/roadmap.md](docs/roadmap.md) what is
+  done, being built and not planned.
 - Found a bug? Open an issue with the bug report form.
 - Want a feature or a larger change? Open an issue first, so we can agree on
   the approach before you spend time on it.
@@ -69,6 +72,10 @@ npm run panel:build
 node --test web/src/lib/*.test.mjs scripts/*.test.mjs lab/*/*.test.mjs
 npm run brand:check
 
+# The billing modules (CI uses PHP 8.4)
+php integrations/whmcs/tests/run.php
+php integrations/fossbilling/tests/run.php
+
 # Python fixture tests: see the python job in source-checks.yml, for example
 python3 -m unittest discover -s lab -p test_capture.py
 
@@ -95,41 +102,48 @@ public repository; [AGENTS.md](AGENTS.md) lists them.
 
 ## Releases
 
-The maintainer cuts a release by pushing a version tag. Nobody builds or
-uploads one by hand:
+**The version changes only when the maintainer pushes a version tag.** Merging
+pull requests never changes it, however many there are: they collect under
+"Unreleased" in [CHANGELOG.md](CHANGELOG.md), and servers keep getting the
+last tagged release. A version that seems stuck means no tag was pushed.
+
+The shortest path for the maintainer, with X.Y.Z as the new version:
+
+1. Open and merge a pull request "Release X.Y.Z" that adds the changelog's
+   heading and raises the version in the two `package.json` files.
+2. Tag that merge commit `vX.Y.Z` and push the tag.
+3. Approve the **Release** run in the Actions tab.
+
+[Cutting a release](#cutting-a-release) has the commands. A contributor does
+one thing for a release: a line under "Unreleased" for a change people will
+notice.
+
+Nobody builds or uploads a release by hand:
 [.github/workflows/release.yml](.github/workflows/release.yml) runs every
 source check on the tagged commit, builds the tarball with the pinned Go and
 Node versions, checks it and publishes it with its checksum and the
-changelog's section as notes.
+changelog's section as notes. That published release is what `get.sh` installs
+on a new server and what the panel's **Updates** page offers to an installed
+one.
 
-A published release is what `get.sh` installs on a new server and what the
-panel's **Updates** page offers to an installed one. Merging to `main` does
-not make one: until a tag is pushed, both keep showing the previous release,
-however far `main` has moved.
-
-### Before the first release
+### Settings that guard a release
 
 The workflow's checks catch mistakes. Only the repository's settings stop
-someone with push access from publishing, and only the owner can change
-them. Set these once, under **Settings**:
+someone with push access from publishing, and only the owner can see and
+change them. Under **Settings**, these belong there:
 
-- **Rules → Rulesets → New tag ruleset** for `refs/tags/v*` that lets only
-  the maintainer create, move or delete these tags. Without it, anyone who
-  can push can push a version tag.
-- **Rules → Rulesets → New branch ruleset** for `main` that requires a pull
+- **Rules → Rulesets**, a tag ruleset for `refs/tags/v*` that lets only the
+  maintainer create, move or delete these tags. Without it, anyone who can
+  push can push a version tag.
+- **Rules → Rulesets**, a branch ruleset for `main` that requires a pull
   request and the source checks, so a commit of `main` has been reviewed
   before it can be tagged.
-- **Environments → New environment** named `release`, with the maintainer as
-  its required reviewer. The publish job waits there, so a pushed tag
-  publishes nothing until the maintainer approves the run.
+- **Environments**, one named `release` with the maintainer as its required
+  reviewer. The publish job waits there, so a pushed tag publishes nothing
+  until the maintainer approves the run.
 - **General → Releases → Enable release immutability**, so a published
   release's files and tag can never be changed. It applies only to releases
   published after it is turned on.
-
-The first release made by the workflow also needs one changelog fix:
-v0.1.0 was cut by hand and the changelog has no `## [0.1.0]` heading. In the
-first release's pull request, add `## [0.1.0] - 2026-12-08` above the entries
-v0.1.0 already had, so its notes list only what is new.
 
 ### Cutting a release
 

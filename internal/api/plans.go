@@ -96,6 +96,9 @@ type WebsitePlan struct {
 	ID       string `json:"id,omitempty" doc:"Left out for a customer's session."`
 	Name     string `json:"name"`
 	Standing string `json:"standing,omitempty" enum:"same,earlier,own" doc:"As in the plan list. Left out for a customer's session."`
+	// FormerNames let a billing system that still has an old name see that
+	// the website is on that plan already.
+	FormerNames []string `json:"former_names,omitempty" doc:"Names the plan had before; it can still be chosen by each. Left out when it had none, and for a customer's session."`
 }
 
 type planListOutput struct{ Body PlanList }
@@ -196,7 +199,7 @@ func websitePlanOf(ctx context.Context, list []plans.Plan, a hostaccounts.Accoun
 	if !mayNameOthers(ctx) {
 		return &WebsitePlan{Name: p.Name}
 	}
-	return &WebsitePlan{ID: p.ID, Name: p.Name, Standing: string(p.Compare(accountPlanLimits(a)))}
+	return &WebsitePlan{ID: p.ID, Name: p.Name, Standing: string(p.Compare(accountPlanLimits(a))), FormerNames: p.FormerNames}
 }
 
 // savedPlans is the list for showing beside websites: a list that cannot be

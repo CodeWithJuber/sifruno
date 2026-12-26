@@ -356,6 +356,28 @@ $mark = count(mockState()['requests']);
 $r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption3' => 'Starter']));
 $messages[] = $r;
 check('the same plan again sends no POST', $r === 'success' && array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST') === [], $r);
+// The plan is renamed on the panel, and an admin changes this website's
+// limits by hand: the product with the old name must not undo that.
+$plan = static fn (string $standing) => mockState(static function (array $state) use ($standing): array {
+    foreach ($state['sites'] as &$site) {
+        if ($site['domain'] === 'shop.example.com') {
+            $site['plan'] = ['id' => str_repeat('a', 32), 'name' => 'Basic', 'standing' => $standing, 'former_names' => ['Früh', 'Starter']];
+        }
+    }
+    return $state;
+});
+$plan('own');
+foreach (['Starter', 'starter', 'FRÜH', 'basic', str_repeat('a', 32)] as $name) {
+    $mark = count(mockState()['requests']);
+    $r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption3' => $name]));
+    $messages[] = $r;
+    check('a website on the plan "' . $name . '" now names, or named before, keeps its own limits', $r === 'success' && array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST') === [], $r);
+}
+$plan('earlier');
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption3' => 'Starter']));
+$messages[] = $r;
+check('a renamed plan\'s website with its old limits is sent the plan again', $r === 'success' && count(array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST')) === 1, $r);
 $mark = count(mockState()['requests']);
 $r = sifruno_CreateAccount($params(30, 'gold.example.com', ['configoption3' => 'Gold']));
 $messages[] = $r;

@@ -389,6 +389,26 @@ final class SifrunoSite
         return $plan;
     }
 
+    /**
+     * Whether the plan the panel shows for a website is the product's plan:
+     * by its ID, its name or a name it had before, whatever the case, as the
+     * panel itself finds a plan. A plan renamed on the panel is then still
+     * the plan of a product that has the old name.
+     */
+    public static function isOnPlan(array $now, string $plan): bool
+    {
+        if (($now['id'] ?? null) === $plan) {
+            return true;
+        }
+        $former = is_array($now['former_names'] ?? null) ? $now['former_names'] : [];
+        foreach ([$now['name'] ?? '', ...$former] as $name) {
+            if (is_string($name) && preg_match('/^' . preg_quote($name, '/') . '$/Diu', $plan) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Older panels accept only the original six fields for the default quota. */
     public static function diskLimit(array $params, string $what): array
     {
@@ -936,8 +956,7 @@ function sifruno_ChangePackage(array $params): string
         // plan's old limits; limits an admin changed by hand are kept.
         if ($plan !== '') {
             $now = is_array($site['plan'] ?? null) ? $site['plan'] : [];
-            $on = strcasecmp((string) ($now['name'] ?? ''), $plan) === 0 || ($now['id'] ?? null) === $plan;
-            if (!$on || ($now['standing'] ?? '') === 'earlier') {
+            if (!SifrunoSite::isOnPlan($now, $plan) || ($now['standing'] ?? '') === 'earlier') {
                 SifrunoSite::change($panel, $params, $domain, $what, static fn (array $site): array => [
                     '/api/v1/websites/sites/' . $site['account_id'] . '/plan',
                     ['plan' => $plan, 'expected_revision' => $site['revision']],

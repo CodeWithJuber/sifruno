@@ -161,6 +161,24 @@ func TestPlanPutOnAWebsiteAndChanged(t *testing.T) {
 	}
 }
 
+// The WHMCS module compares a product's plan with these names: after a
+// rename the product still has the old one.
+func TestWebsitePlanSaysItsFormerNames(t *testing.T) {
+	p := newPlansTest(t)
+	id := p.site(t, "renamed.example")
+	starter := p.plan(t, "Starter", 2048, 1024)
+	if w := p.put(t, id, starter); w.Code != 200 || strings.Contains(w.Body.String(), "former_names") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := p.post(plansPath+"/"+starter, planBody("Basic", 2048, 1024, p.list(t).Revision)); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	const want = `"name":"Basic","standing":"same","former_names":["Starter"]`
+	if w := websiteRequest(p.handler, "GET", "/api/v1/websites/sites/"+id, nil, p.cookie, ""); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
 func TestPlanNeverSetsTheDiskBelowWhatIsUsed(t *testing.T) {
 	p := newPlansTest(t)
 	id := p.site(t, "full.example")

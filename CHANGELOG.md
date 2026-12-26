@@ -339,6 +339,19 @@
   own key for root. The new route is
   `POST /api/v1/websites/migrations/sources/{id}/login`, for admins only.
   (Needs human review: root broker, credentials.)
+- A cPanel backup file brings a moved website's mailboxes, their passwords, the
+  forwarders and the old mail too (#158), for when nobody can sign in to the
+  old server any more. The Email page uploads it, up to 32 GiB. The broker
+  unpacks only what belongs to the website's own domain while the file
+  arrives, into `/var/lib/sifruno-mailfile`, for root alone, and deletes that
+  with Disconnect, with Finish or after 24 hours. Updates, rollbacks and server
+  backups do not copy it. The page says from when the newest message is, since
+  later mail is not in the file; a newer file adds what is not here yet. A
+  message that somebody copied to another folder comes in both. The new route
+  is `POST /api/v1/websites/sites/{id}/email/move/file`, for admins only.
+  Before going back to an older release press Disconnect: its broker refuses
+  every move while a backup file is connected. (Needs human review: root
+  broker, credentials.)
 
 ### Changed
 

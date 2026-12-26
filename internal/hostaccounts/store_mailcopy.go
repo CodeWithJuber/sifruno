@@ -1098,7 +1098,7 @@ func (c *copying) Stopped() bool {
 }
 
 func (c *copying) Announce(batch mailcopy.Intent) error {
-	if !c.learned && (batch.Junk || slices.Contains([]string{"junk mail", "junk", "spam"}, strings.ToLower(batch.Folder))) {
+	if batch.Junk && !c.learned {
 		if err := c.learning(); err != nil {
 			return err
 		}

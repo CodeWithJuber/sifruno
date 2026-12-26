@@ -538,6 +538,10 @@ func TestMailCopyCutOffAnywhere(t *testing.T) {
 	check := func(t *testing.T, label string, p *copyPeer) {
 		t.Helper()
 		p.imap.append = nil
+		// A broker that is killed leaves its stage.
+		if err := errors.Join(os.MkdirAll(p.folder("stage"), 0o755), os.WriteFile(p.folder("stage/list"), []byte("left"), 0o644)); err != nil {
+			t.Fatal(err)
+		}
 		p.restart()
 		if err := p.s.mailCopiesAtStart(context.Background()); err != nil {
 			t.Fatal(label, err)

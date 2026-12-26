@@ -24,6 +24,7 @@ func cyberArchive(t *testing.T, extra map[string]string) []byte {
 			`<phpSelection>PHP 8.1</phpSelection><externalApp>fixtureacct</externalApp><Databases><database><dbName>` + cyberDatabase + `</dbName>` +
 			`<databaseUsers><dbUser>` + cyberDatabase + `</dbUser><dbHost>localhost</dbHost><password>*` + strings.Repeat("AB", 20) + `</password></databaseUsers></database></Databases></metaFile>`,
 		cyberDatabase + ".sql":                  "CREATE TABLE t (id int);\n",
+		"vhost.conf":                            "docRoot $VH_ROOT/public_html\n",
 		"public_html/":                          "",
 		"public_html/public_html/":              "",
 		"public_html/public_html/index.php":     "<?php echo 1;\n",
@@ -84,8 +85,8 @@ func TestCyberPanelAccountNameTaken(t *testing.T) {
 func TestCyberPanelArchiveRefusals(t *testing.T) {
 	s, _, _ := migrateStore(t)
 	var failed *MigrationError
-	_, err := openArchive(t, s, cyberArchive(t, map[string]string{"vhost.conf": "context / {\n  realm x\n}\n"}))
-	if !errors.As(err, &failed) || failed.Step != "archive" || !strings.Contains(failed.Detail, "password protection") || len(failed.Detail) > 512 {
+	_, err := openArchive(t, s, cyberArchive(t, map[string]string{"vhost.conf": "docRoot $VH_ROOT/public_html\ncontext / {\n  realm x\n}\n"}))
+	if !errors.As(err, &failed) || failed.Step != "archive_refused" || !strings.Contains(failed.Detail, "password protection") || len(failed.Detail) > 512 {
 		t.Fatalf("a protected site: %v", err)
 	}
 	if err := archiveFailure(cyberbackup.ErrNotCyberPanel); !errors.As(err, &failed) || !strings.Contains(failed.Detail, "CyberPanel") || len(failed.Detail) > 512 {
@@ -103,5 +104,25 @@ func TestCyberPanelArchiveRefusals(t *testing.T) {
 	}
 	if validArchiveHome(PanelCyberPanel, "/home/other.test", "fixtureacct", "fixture.test") || !validArchiveHome(PanelCyberPanel, "/home/Fixture.test", "fixtureacct", "fixture.test") {
 		t.Error("the old home of a CyberPanel website")
+	}
+}
+
+// The plan reads the file again: one that now reads as another panel's is
+// not the file that was uploaded.
+func TestArchivePlanRefusesAnotherPanel(t *testing.T) {
+	s, _, _ := migrateStore(t)
+	m, err := openArchive(t, s, cyberArchive(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := s.lockedMigration(m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := *rec.Archive
+	changed.Panel, rec.Archive = PanelDirectAdmin, &changed
+	var failed *MigrationError
+	if _, err := s.planArchive(context.Background(), rec, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}); !errors.As(err, &failed) || !strings.Contains(failed.Detail, "no longer holds") {
+		t.Fatal(err)
 	}
 }

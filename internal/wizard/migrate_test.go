@@ -1634,3 +1634,30 @@ func TestCompareAgainStartsOneComparisonAtATime(t *testing.T) {
 		t.Fatalf("activity: %+v", got.Migration.Activity)
 	}
 }
+
+// CyberPanel has no account name of the old server's to keep.
+func TestCyberPanelMoveClaimsNoOldAccountName(t *testing.T) {
+	for panel, same := range map[string]bool{"": true, hostaccounts.PanelDirectAdmin: true, hostaccounts.PanelCyberPanel: false} {
+		f := newMigrationFixture(t)
+		f.broker.via, f.broker.pinned = hostaccounts.ViaArchive, false
+		f.broker.archive = &hostaccounts.MigrationArchive{User: "shopone", Domain: "shop.example.test", Panel: panel}
+		job := f.migrate(t)
+		var message string
+		for _, s := range job.Steps {
+			if s.Name == StepAccount {
+				message = s.Message
+			}
+		}
+		if job.State != StateSucceeded || !strings.HasPrefix(message, "Created the hosting account shopone") || strings.Contains(message, "same name as on the old server") != same {
+			t.Errorf("panel %q: %s %q", panel, job.State, message)
+		}
+	}
+}
+
+// A backup that was read and is refused says why; the file is not doubted.
+func TestRefusedBackupGivesNoAdviceAboutTheFile(t *testing.T) {
+	got := ExplainMigration(&hostaccounts.MigrationError{Step: "archive_refused", Detail: "The reason."}, "press Upload")
+	if got.Why != "The backup file could not be used. The reason." || strings.Contains(got.Next, "whole file") || !strings.Contains(got.Next, "Do what the message says") {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -280,7 +280,7 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 		return MigrationPlan{}, err
 	}
 	rename := archiveRename(a)
-	if a.Site.Account != m.Archive.User || a.Site.Domain != m.Archive.Domain || (rename == nil) != (m.Archive.WordPress == nil) || rename != nil && *rename != *m.Archive.WordPress {
+	if archiveSources[a.Site.Source] != m.Archive.Panel || a.Site.Account != m.Archive.User || a.Site.Domain != m.Archive.Domain || (rename == nil) != (m.Archive.WordPress == nil) || rename != nil && *rename != *m.Archive.WordPress {
 		return MigrationPlan{}, &MigrationError{Step: "archive", Detail: "The backup file no longer holds what it held when it was uploaded."}
 	}
 	// A link the move cannot carry stops it here, before anything is made;
@@ -522,13 +522,13 @@ func archiveFailure(err error) error {
 	var cyber *cyberbackup.Refusal
 	switch {
 	case errors.As(err, &cyber):
-		return &MigrationError{Step: "archive", Detail: cyber.Text}
+		return &MigrationError{Step: "archive_refused", Detail: cyber.Text}
 	case errors.As(err, &below) && below.Entry == "":
 		return &MigrationError{Step: "archive", Detail: "The backup file makes " + linkWords(below.Link) + " a link and also holds entries inside it. A backup of real folders never holds both, and writing them would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
 	case errors.As(err, &below):
 		return &MigrationError{Step: "archive", Detail: "The backup file holds " + linkWords(below.Entry) + " inside " + linkWords(below.Link) + ", which the same file makes a link. A backup of real folders never holds both, and writing it would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
 	case errors.As(err, &refused):
-		return &MigrationError{Step: "archive", Detail: refused.Text}
+		return &MigrationError{Step: "archive_refused", Detail: refused.Text}
 	case errors.Is(err, cpmove.ErrNotCPMove), errors.Is(err, dabackup.ErrNotDirectAdmin), errors.Is(err, cyberbackup.ErrNotCyberPanel):
 		return &MigrationError{Step: "archive", Detail: "Sifruno reads three kinds of backup file: a cPanel full account backup (with a cp/USER file and a readable main domain), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz, with backup/user.conf) and a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz, with meta.xml). This file is none of these."}
 	case errors.Is(err, cpmove.ErrLimit):

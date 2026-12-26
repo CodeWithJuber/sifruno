@@ -326,6 +326,14 @@ test("what happens to mail in Trash and Junk is said before a copy and after it"
   assert.ok(part.indexOf('data-testid="mail-copy-trash"') < part.indexOf('data-testid="mail-copy-start"'));
 });
 
+test("the card hands on what to press before a mailbox that was not found is copied again", () => {
+  assert.match(read("../email/mail-move-state.ts"), /\n {4}first: lookFirst\(source\?\.via, \{ looked: look !== undefined, signedOut \}\),/);
+  const state = read("../email/mail-copy-state.ts");
+  assert.match(state, /copyNews\(was, record, latest\.current\.first\)/);
+  assert.match(state, /\n {4}on, busy, failure, stale, connection, first, held,/);
+  assert.match(read("../email/MailCopyPart.tsx"), /copyLine\(m, job, first\)/);
+});
+
 test("a copy is shown and can be stopped in every state of the connection", () => {
   const card = read("../email/MailMoveCard.tsx"), part = read("../email/MailCopyPart.tsx");
   assert.match(card, /\n {4}\{email\.hosted && record\.data && <MailCopyPart /, "the part goes with a stage of the card");

@@ -27,6 +27,8 @@ import (
 // fakeMigrate is the migration engine with a cPanel server behind it: it
 // answers the fixed commands with the documented shapes.
 type fakeMigrate struct {
+	// noRoom refuses an uploaded backup file before a byte of it is read.
+	noRoom bool
 	// oldMail is the folder of the old server's one mailbox (ListMail).
 	oldMail  *oldMaildir
 	mu       sync.Mutex
@@ -237,6 +239,9 @@ func (f *fakeMigrate) ServerFiles(_ context.Context, _ migrationRecord, src serv
 	return MigrateFilesResult{WordPress: src.dbName != ""}, f.failFiles
 }
 func (f *fakeMigrate) SaveArchive(ctx context.Context, id string, size int64, body io.Reader, taken func(string) bool) (*cpmove.Archive, error) {
+	if f.noRoom {
+		return nil, &MigrationError{Step: "space", Detail: "no room"}
+	}
 	data, err := io.ReadAll(io.LimitReader(body, size))
 	if err != nil || int64(len(data)) != size {
 		return nil, &MigrationError{Step: "archive", Detail: "short upload"}

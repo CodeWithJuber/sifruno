@@ -89,7 +89,12 @@ func serveMigrate(ctx context.Context, w http.ResponseWriter, r *http.Request, s
 			return
 		}
 		result, err := s.openArchiveMigration(ctx, in.Input, archive, in.Actor)
-		answerMigration(w, result, err)
+		if err != nil {
+			// A file there is no room for is refused before it is read.
+			refuseUpload(w, r, func(w http.ResponseWriter) { answerMigration(w, nil, err) })
+			return
+		}
+		answerMigration(w, result, nil)
 		return
 	}
 	if r.URL.Path == "/v1/migrations/stale" {

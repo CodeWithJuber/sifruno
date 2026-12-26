@@ -150,6 +150,10 @@ func serveFiles(w http.ResponseWriter, r *http.Request, s *store) {
 	}
 	a, err := s.runFile(r.Context(), id, in.Actor, req, body, nil)
 	if err != nil {
+		if body != nil {
+			refuseUpload(w, r, func(w http.ResponseWriter) { writeFileError(w, err) })
+			return
+		}
 		writeFileError(w, err)
 		return
 	}
@@ -228,6 +232,34 @@ func decodeFramed(r *http.Request, out any, keys []string) (io.Reader, error) {
 	}
 	return io.LimitReader(br, size.Input.Size), nil
 }
+
+// refuseUpload sends the refusal that write writes to a caller whose bytes
+// may still be on their way, and then reads those bytes until the caller,
+// who has the answer, ends the connection. Without that the connection would
+// end here first: the caller's next write fails, and it learns that and not
+// the reason. The route's read deadline bounds it.
+func refuseUpload(w http.ResponseWriter, r *http.Request, write func(http.ResponseWriter)) {
+	answer := &heldAnswer{header: w.Header(), status: http.StatusOK}
+	write(answer)
+	// With its length the answer is whole for the caller before this returns.
+	w.Header().Set("Content-Length", strconv.Itoa(answer.body.Len()))
+	w.WriteHeader(answer.status)
+	if _, e := w.Write(answer.body.Bytes()); e != nil || http.NewResponseController(w).Flush() != nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, r.Body)
+}
+
+// heldAnswer keeps an answer until its length is known.
+type heldAnswer struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func (a *heldAnswer) Header() http.Header         { return a.header }
+func (a *heldAnswer) WriteHeader(status int)      { a.status = status }
+func (a *heldAnswer) Write(b []byte) (int, error) { return a.body.Write(b) }
 
 // writeFileError answers a helper's refusal as 422 file_failed with its
 // code, and anything else as the other routes do.

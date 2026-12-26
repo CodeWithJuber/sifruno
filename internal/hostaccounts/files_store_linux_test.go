@@ -45,6 +45,22 @@ func fileError(t *testing.T, err error, code string) {
 	}
 }
 
+// A backup file this server has no room for is refused before it is read: the
+// caller, still sending, gets the reason.
+func TestArchiveRefusedBeforeItIsReadSaysWhy(t *testing.T) {
+	s, f, _ := migrateStore(t)
+	f.noRoom = true
+	c := brokerClient(t, s)
+	data := make([]byte, 8<<20)
+	for range 20 {
+		_, err := c.OpenArchiveMigration(context.Background(), MigrationArchiveInput{Size: int64(len(data)), Reason: "x"}, bytes.NewReader(data), "test operator")
+		var failed *MigrationError
+		if !errors.As(err, &failed) || failed.Step != "space" || failed.Detail != "no room" {
+			t.Fatalf("got %v, want the reason", err)
+		}
+	}
+}
+
 func TestFilesThroughTheBrokerAsTheSiteUser(t *testing.T) {
 	s, f := webStore(t)
 	a := createFixture(t, s)
@@ -80,6 +96,13 @@ func TestFilesThroughTheBrokerAsTheSiteUser(t *testing.T) {
 	if _, err := c.UploadFile(ctx, a.ID, FileUploadInput{Path: "public_html/site.zip", Size: 1}, strings.NewReader("x"), actor); err == nil {
 		t.Fatal("an upload over a file without overwrite must be refused")
 	} else {
+		fileError(t, err, sitefiles.ErrExists)
+	}
+	// The helper refuses that before it reads the bytes, as it does when the
+	// quota fills up in the middle. However many bytes are still on their way,
+	// the caller gets the reason and not a lost connection.
+	for range 20 {
+		_, err := c.UploadFile(ctx, a.ID, FileUploadInput{Path: "public_html/site.zip", Size: int64(len(data))}, bytes.NewReader(data), actor)
 		fileError(t, err, sitefiles.ErrExists)
 	}
 	entry, body, err := c.DownloadFile(ctx, a.ID, "public_html/site.zip", actor)

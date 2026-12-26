@@ -71,6 +71,10 @@
 
 ### Fixed
 
+- A file upload that the website's disk quota stops, or whose name is taken,
+  says so. The page often said only that the service was not available, because
+  the server closed the connection while the file was still being sent. The same
+  goes for a backup file that this server has no room for.
 - Move a website from a cPanel or DirectAdmin backup file: a `.htaccess` that
   the file holds as a second name (hard link) of another file, or one above the
   website that is a link out of the account's home, was left out with a note,

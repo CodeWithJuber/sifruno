@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -69,6 +69,11 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 real MariaDB dump: uploaded through the panel, the site moves
                 with files, database, hash and cron; a .tar.zst, a climbing
                 name and a file of neither kind are refused.
+  migrate-cyberpanel
+                A website backup in CyberPanel's layout, as its public source
+                gives it, made by a stand-in (not CyberPanel): a WordPress
+                site with a random database name and a second domain is
+                moved and served; a protected website is refused.
   migrate-mail  Run email and dns first: they set the mail server and
                 PowerDNS up. The mailboxes of a website moved here from a
                 cPanel stand-in (not cPanel), with their old passwords: a
@@ -481,11 +486,11 @@ case "${1:-}" in
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  migrate-cpanel|migrate-directadmin)
+  migrate-cpanel|migrate-directadmin|migrate-cyberpanel)
     mode="${2:-}"
-    if [ "$1" = migrate-directadmin ]; then
+    if [ "$1" != migrate-cpanel ]; then
       test -z "$mode" || { usage >&2; exit 2; }
-      mode=directadmin
+      mode="${1#migrate-}"
     else
       case "$mode" in ''|whm|cert|archive|php) ;; *) usage >&2; exit 2 ;; esac
     fi

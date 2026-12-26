@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Migration v1 proof, guest side (proof.sh migrate-cpanel copies it in).
 # Runs as root in the dev VM:  migrate-cpanel.guest.sh DIR PORT [whm|cert|archive|php]
+# (and directadmin and cyberpanel, which proof.sh passes itself).
 # DIR holds the panel (sifruno, dist.tgz, state.tgz); the panel listens on
 # 127.0.0.1:PORT as sifpanel with the broker and the MariaDB option file.
 # With whm, the SSH path's sections are left out and the WHM login path
@@ -9,7 +10,9 @@
 # below). With php, four more old sites run PHP 7.4, 8.0, 8.1 and 8.2, and
 # the moves install their versions or run the nearest installed one
 # (php_proof below). With directadmin (proof.sh migrate-directadmin), a
-# DirectAdmin-layout backup file is moved (directadmin_proof below).
+# DirectAdmin-layout backup file is moved (directadmin_proof below). With
+# cyberpanel (proof.sh migrate-cyberpanel), a CyberPanel-layout one is
+# (cyberpanel_proof below).
 # KEEP_STANDIN=1 keeps the stand-in
 # container running afterwards, for screenshots; remove it with
 # podman rm -f NAME.
@@ -1123,6 +1126,146 @@ PY
 }
 if [ "$MODE" = directadmin ]; then
   directadmin_proof
+  echo
+  if [ "$fails" -eq 0 ]; then echo "RESULT: every check passed"; else echo "RESULT: $fails check(s) failed"; fi
+  exit "$fails"
+fi
+
+# ---- A CyberPanel backup file (cyberpanel mode) ---------------------------------
+# With "cyberpanel" (proof.sh migrate-cyberpanel), the stand-in plays the old
+# server and mkcyber.sh makes a website backup of the shop site in the layout
+# internal/cyberbackup takes from CyberPanel's public source. The site's
+# database and user get a random name first, as a one-click installer makes
+# them. The stand-in is not CyberPanel, and no backup from a real CyberPanel
+# server has been read.
+cat > "$WORK/mkcyber.sh" <<'MK'
+#!/bin/bash
+# STAND-IN for CyberPanel's website backup in the migration proof: not
+# CyberPanel. Makes /root/backup-DOMAIN.tar.gz with meta.xml, public_html/
+# (the whole home), the dump and vhost.conf, after giving the site's database
+# a random name. /root/db.pw is the new database user's password.
+set -euo pipefail
+u="$1" d="$2" db="$3" app="$4" alias="$5" child="$6" php="$7"
+T=/root/pkg
+rm -rf "$T"
+mkdir -p "$T/public_html"
+pw="$(cat /root/db.pw)"
+mysqldump --single-transaction "${u}_wp" > "$T/$db.sql"
+mysql -e "CREATE DATABASE \`$db\`"
+mysql "$db" < "$T/$db.sql"
+printf "CREATE USER '%s'@'localhost' IDENTIFIED BY '%s';\nGRANT ALL PRIVILEGES ON \`%s\`.* TO '%s'@'localhost';\n" "$db" "$pw" "$db" "$db" | mysql
+# The password goes to sed from a file, never an argument.
+printf "s/\\(define( *'DB_NAME', *'\\)[^']*'/\\\\1%s'/\ns/\\(define( *'DB_USER', *'\\)[^']*'/\\\\1%s'/\ns/\\(define( *'DB_PASSWORD', *'\\)[^']*'/\\\\1%s'/\n" "$db" "$db" "$pw" > /root/names.sed
+sed -i -f /root/names.sed "/home/$u/public_html/wp-config.php"
+rm -f /root/names.sed /root/db.pw
+hash="$(mysql -N -B -e "SELECT authentication_string FROM mysql.user WHERE User='$db' AND Host='localhost'")"
+cp -a "/home/$u/public_html" "$T/public_html/public_html"
+mkdir -p "$T/public_html/$child"
+echo "the second domain's page" > "$T/public_html/$child/index.html"
+home="/home/$d"
+{
+  printf '<?xml version="1.0" ?>\n<metaFile><BackupWholeDir>1</BackupWholeDir><masterDomain>%s</masterDomain>' "$d"
+  printf '<phpSelection>PHP %s.%s</phpSelection><externalApp>%s</externalApp>' "${php:0:1}" "${php:1}" "$app"
+  printf '<ChildDomains><domain><domain>%s</domain><path>%s/public_html</path></domain>' "$alias" "$home"
+  printf '<domain><domain>%s</domain><path>%s/%s</path></domain></ChildDomains>' "$child" "$home" "$child"
+  printf '<Databases><database><dbName>%s</dbName><databaseUsers><dbUser>%s</dbUser><dbHost>localhost</dbHost><password>%s</password></databaseUsers></database></Databases></metaFile>\n' "$db" "$db" "$hash"
+} > "$T/meta.xml"
+cat > "$T/vhost.conf" <<'CONF'
+docRoot                   $VH_ROOT/public_html
+vhDomain                  $VH_NAME
+index  {
+  useServer               0
+  indexFiles              index.php, index.html
+}
+CONF
+tar -czf "/root/backup-$d.tar.gz" -C "$T" .
+rm -rf "$T"
+MK
+# all_users: the database accounts of this server, one a line.
+all_users() { mysql --protocol=socket -uroot -N -e "SELECT CONCAT(User,'@',Host) FROM mysql.user ORDER BY 1"; }
+cyberpanel_proof() {
+  archive_tools
+  local file="backup-$SHOP_DOMAIN.tar.gz" app="cyb$RUNID" db alias="also$RUNID.proof.test" child="second$RUNID.proof.test"
+  db="k$(secret | cut -c1-13)"
+  local new_db="${app}_$db"
+  echo
+  echo "## 3. A CyberPanel-layout backup file of $SHOP_DOMAIN (made by the stand-in, not by CyberPanel)"
+  secret > "$WORK/db.pw"
+  podman cp "$WORK/db.pw" "$CTR:/root/db.pw"
+  podman cp "$WORK/mkcyber.sh" "$CTR:/root/mkcyber.sh"
+  in_ctr "bash /root/mkcyber.sh $SHOP $SHOP_DOMAIN $db $app $alias $child $PHPXY" && podman cp "$CTR:/root/$file" "$WORK/$file"
+  check "the file holds meta.xml, the dump, vhost.conf, the website and the second domain's folder" bash -c "tar -tzf $WORK/$file > $WORK/list && for f in ./meta.xml ./$db.sql ./vhost.conf ./public_html/public_html/wp-config.php ./public_html/$child/index.html; do grep -qx \"\$f\" $WORK/list || exit 1; done"
+  check "the old site's wp-config.php names the random database" in_ctr "grep -q \"'DB_NAME', *'$db'\" /home/$SHOP/public_html/wp-config.php"
+  echo "  $file: $(stat -c %s "$WORK/$file") bytes"
+
+  echo
+  echo "## 4. Move $SHOP_DOMAIN from it"
+  upload "$WORK/$file"
+  echo "  not carried: $(json "$WORK/answer.json" "[i['text'][:60] for i in d['source']['archive']['not_carried']]")"
+  check "the upload is read as CyberPanel's: account $app, $SHOP_DOMAIN, the database $new_db" test "$code" = 200 -a "$(json "$WORK/answer.json" "' '.join([d['source']['archive'].get('panel',''), d['source']['archive']['user'], d['source']['archive']['domain'], ','.join(d['source']['archive']['databases'])])")" = "cyberpanel $app $SHOP_DOMAIN $new_db"
+  check "it says the database takes a new name, and names the second domain as not set up" test "$(json "$WORK/answer.json" "(lambda n: str(any('becomes $new_db' in t for t in n) and any('$child' in t and 'not set up' in t for t in n)))([i['text'] for i in d['source']['archive']['not_carried']])")" = True
+  local users_before
+  users_before="$(all_users)"
+  sample_start
+  archive_move "$app"
+  sample_stop
+  check "the move succeeded" test "$state" = succeeded
+  check "the job names the CyberPanel backup file" test "$(jm "['source_host']")" = "a CyberPanel backup file"
+  check "the tier is Native" test "$(jm "['tier']")" = native
+  check "the job says the website's other domain $alias was not added" grep -qF "other domains ($alias) were not added" "$WORK/job.json"
+  local config="/home/$app/public_html/wp-config.php"
+  check "wp-config.php is the site user's and names the new database and user" bash -c "test \"\$(stat -c %U $config)\" = $app && grep -q \"'DB_NAME', *'$new_db'\" $config && grep -q \"'DB_USER', *'$new_db'\" $config"
+  in_ctr "cat /home/$SHOP/public_html/wp-config.php" > "$WORK/old-config.php"
+  check "nothing else of wp-config.php changed" python3 -c "import sys; a=open(sys.argv[1]).read().splitlines(); b=open(sys.argv[2]).read().splitlines(); d=[(x,y) for x,y in zip(a,b) if x!=y]; assert len(a)==len(b) and len(d)==2 and all('DB_NAME' in x or 'DB_USER' in x for x,y in d), d" "$WORK/old-config.php" "$config"
+  check "the second domain's files are in the home" test -f "/home/$app/$child/index.html"
+  local src_hash dst_hash src_posts dst_posts
+  src_hash="$(in_ctr "mysql -N -e \"SELECT authentication_string FROM mysql.user WHERE User='$db' AND Host='localhost'\"")"
+  dst_hash="$(mysql --protocol=socket -uroot -N -e "SELECT authentication_string FROM mysql.user WHERE User='$new_db' AND Host='localhost'" 2>/dev/null)"
+  check "the database user $new_db has the password hash of the backup" test -n "$src_hash" -a "$src_hash" = "$dst_hash"
+  src_posts="$(in_ctr "mysql -N -e 'SELECT COUNT(*) FROM $db.wp_posts'")"
+  dst_posts="$(mysql --protocol=socket -uroot -N -e "SELECT COUNT(*) FROM $new_db.wp_posts" 2>/dev/null)"
+  check "the database has the same rows (wp_posts $src_posts = $dst_posts)" test -n "$src_posts" -a "$src_posts" != 0 -a "$src_posts" = "$dst_posts"
+  check "no database has the old random name here" test "$(mysql --protocol=socket -uroot -N -e "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$db'" 2>/dev/null)" = 0
+  check "the only database account that was added is $new_db: the move's own is gone" test "$(comm -13 <(echo "$users_before") <(all_users))" = "$new_db@localhost"
+  check "the preview serves the site's title and its post" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/ | grep -q '$TITLE' && curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/moved-with-sifruno/ | grep -q 'Moved with Sifruno'"
+  echo "  verify: $(jm "['verify']['verdict']"); notes: $(jm "['notes']")"
+  check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
+  gate="$(jm "['gate']")"
+  if [ "$gate" = closed ]; then
+    call POST "/api/v1/websites/migrations/$JOB/accept" "$(body accept '{"reason":"Proof run: the notes were read and accepted"}')"
+    cp "$WORK/answer.json" "$WORK/job.json"; gate="$(jm "['gate']")"
+  fi
+  call POST "/api/v1/websites/migrations/$JOB/ready" "$(body ready '{}')"
+  cp "$WORK/answer.json" "$WORK/job.json"
+  check "marked ready" test "$(jm "['gate']")" = ready
+  check "the uploaded file is deleted from this server, its folder too" uploaded_gone
+  check "no password or hash was in any process's arguments" bash -c "test -s $WORK/ps-samples.txt && ! grep -qF -e \"$(cat "$WORK/db.pw")\" -e '$src_hash' $WORK/ps-samples.txt"
+
+  echo
+  echo "## 5. A protected website is refused, before anything is made"
+  local before accounts_before
+  before="$(kept_folders)"
+  users_before="$(all_users)"
+  accounts_before="$(getent passwd | wc -l)"
+  python3 - "$WORK/protected.tar.gz" <<'PY'
+import io, sys, tarfile
+files = {
+    "meta.xml": b'<?xml version="1.0" ?><metaFile><BackupWholeDir>1</BackupWholeDir><masterDomain>private.proof.test</masterDomain>'
+                b'<phpSelection>PHP 8.3</phpSelection><externalApp>privacct</externalApp></metaFile>',
+    "public_html/public_html/index.html": b"members only\n",
+    "vhost.conf": b"realm members {\n  userDB  {\n    location  /home/private.proof.test/.htpasswd\n  }\n}\ncontext / {\n  realm  members\n}\n",
+}
+with tarfile.open(sys.argv[1], "w:gz") as t:
+    for name, body in files.items():
+        i = tarfile.TarInfo("./" + name); i.size = len(body); t.addfile(i, io.BytesIO(body))
+PY
+  upload "$WORK/protected.tar.gz"
+  echo "  why: $(json "$WORK/answer.json" "d['detail']")"
+  check "a backup with password protection is refused (422), saying so" test "$code" = 422 -a "$(json "$WORK/answer.json" "'password protection' in d['detail']")" = True
+  check "nothing of it was kept or made: no upload, no account, no database account" test "$(kept_folders)" = "$before" -a "$(getent passwd | wc -l)" = "$accounts_before" -a "$(all_users)" = "$users_before"
+}
+if [ "$MODE" = cyberpanel ]; then
+  cyberpanel_proof
   echo
   if [ "$fails" -eq 0 ]; then echo "RESULT: every check passed"; else echo "RESULT: $fails check(s) failed"; fi
   exit "$fails"

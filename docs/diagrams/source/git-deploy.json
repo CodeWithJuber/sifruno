@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Deploy from Git, and when it waits for a person",
+    "locale": "en",
+    "output": "git-deploy.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person" },
+        "backend": { "label": "Sifruno, without root" },
+        "security": { "label": "Decides" },
+        "database": { "label": "What is kept" },
+        "messagebus": { "label": "Waits for a person" },
+        "external": { "label": "Not on this server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 4, "gapX": 92, "gapY": 60, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "person", "type": "frontend", "label": "Person", "sublabel": "presses Deploy", "row": 0, "col": 0, "size": [152, 60] },
+    { "id": "timer", "type": "backend", "label": "Panel", "sublabel": "every 5 minutes", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "host", "type": "external", "label": "Git server", "sublabel": "the branch's commit", "row": 0, "col": 1, "size": [152, 60] },
+    { "id": "helper", "type": "backend", "label": "File helper", "sublabel": "as the website's user", "row": 1, "col": 1, "size": [152, 60] },
+    { "id": "same", "type": "backend", "label": "Nothing to do", "sublabel": "looks again later", "row": 2, "col": 1, "size": [152, 60] },
+    { "id": "check", "type": "security", "label": "In the way?", "sublabel": "own or edited files", "row": 1, "col": 2, "size": [152, 60] },
+    { "id": "folder", "type": "database", "label": "Website folder", "sublabel": "has the new commit", "row": 1, "col": 3, "size": [152, 60] },
+    { "id": "waits", "type": "messagebus", "label": "Waits", "sublabel": "nothing is changed", "row": 2, "col": 2, "size": [152, 60] },
+    { "id": "answer", "type": "frontend", "label": "Person decides", "sublabel": "keep or replace", "row": 2, "col": 3, "size": [152, 60] }
+  ],
+  "boundaries": [],
+  "connections": [
+    { "id": "e1", "from": "person", "to": "helper", "label": "by hand", "variant": "emphasis" },
+    { "id": "e2", "from": "timer", "to": "helper", "label": "automatic", "variant": "emphasis" },
+    { "id": "e3", "from": "helper", "to": "host", "label": "asks, fetches" },
+    { "id": "e4", "from": "helper", "to": "check", "label": "new commit", "variant": "emphasis" },
+    { "id": "e5", "from": "helper", "to": "same", "label": "same commit" },
+    { "id": "e6", "from": "check", "to": "folder", "label": "no", "variant": "emphasis" },
+    { "id": "e7", "from": "check", "to": "waits", "label": "yes", "variant": "security" },
+    { "id": "e8", "from": "waits", "to": "answer", "label": "shows them" },
+    { "id": "e9", "from": "answer", "to": "folder", "label": "replaces them" }
+  ]
+}

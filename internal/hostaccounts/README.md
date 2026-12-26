@@ -1,9 +1,13 @@
 # Native Linux account foundation
 
-This package separates an unprivileged controller from a root-only local Unix
-socket broker. It supplies managed regular Linux identities with subordinate ID
-ranges, private primary groups, homes, public_html directories and SFTP keys. Domain is validated reserved metadata only: this slice
-does not configure web servers, DNS, TLS, mail, databases, PHP or cPanel behavior.
+This package separates an unprivileged controller, the panel, from a root-only
+broker on a local Unix socket. It began with managed regular Linux identities:
+subordinate ID ranges, private primary groups, homes, public_html directories
+and SFTP keys, which the first part below describes. Every other root step of
+the panel came to the same broker since, each as a fixed, typed operation with
+a section of its own: the web server and PHP, certificates, WordPress, files,
+Git, backups, scheduled jobs, DNS zones, email, and moves in and out. A
+website's databases and their users are `internal/dbhost`'s.
 
 The broker requires an explicitly declared dedicated root-owned state directory
 (0700), managed homes parent (0755), and root-owned nonwritable socket parent
@@ -14,8 +18,8 @@ shutdown. Broker SO_PEERCRED admission allows exactly one existing non-root
 controller UID, rejecting root and other identities. The controller UID must
 lie outside the account range, 20000 to 60000; the broker and hostsetup
 refuse one inside it. Clients validate socket
-ownership/mode, root parent authority and root server peer credentials. No remote
-network listener, passwords, free-form commands, deletion or rollback API exists.
+ownership/mode, root parent authority and root server peer credentials. The
+broker has no network listener, and no operation takes a command to run as root.
 
 Native execution requires preinstalled regular root-owned binaries at fixed
 paths: /usr/sbin/groupadd, useradd, usermod, userdel, groupdel (abandoning a
@@ -123,9 +127,9 @@ the panel starts there, under the broker lock, with every account settled. It
 does not run while the account list or a snapshot is read, so a snapshot
 lease never sees a record change under it.
 
-The operations a tenant can reach (web, domains, Always use HTTPS, cron,
-certificate, adopt, SFTP keys, plan), and PHP settings, which the panel
-offers an admin only for now, are refused (409) before anything is journaled once fewer than 19
+The operations a tenant can reach (web, domains, Always use HTTPS, PHP
+settings, cron, certificate, adopt, SFTP keys, plan) are refused (409)
+before anything is journaled once fewer than 19
 rows are free: their two rows and a spare, plus 16 that stay for the
 operator's suspend, resume and delete and the broker's own conflict record,
 which are refused only when fewer than 3 rows are free (an adopt that ends a
@@ -231,7 +235,7 @@ an errno's name; a line never carries an error's own text, a path in a
 tenant's home, file content, a key or a password.
 
 Active means no account-expiry restriction, while passwords stay locked and shell
-stays nologin. Suspended sets account expiry to1970-01-02. It restricts PAM-aware
+stays nologin. Suspended sets account expiry to 1970-01-02. It restricts PAM-aware
 account admission, a live site stops serving (see Websites), and the account's
 running processes end (see Processes); databases and mail remain unaffected. It
 does not establish full SSH or hosting suspension. External changes
@@ -321,9 +325,9 @@ ownership and mode.
 ## Processes
 
 Delete and suspend end every process that runs as the account: an open SFTP
-session, a PHP worker, a cron job, anything the tenant started. Not yet run
-on the dev VM: `scripts/devvm/proofs/broker-isolation.guest.sh` and
-`TestRootOnlyEndProcessesTakesOnlyTheAccount` are the proof to run.
+session, a PHP worker, a cron job, anything the tenant started. Both were
+seen on a server, with another account's processes left alone
+(`docs/proofs/real-server-2026-11-25/broker-isolation.txt`, sections 5 and 7).
 
 - The broker runs `/usr/bin/kill -s KILL -- -1` as the account's own user:
   its UID and GID, no supplementary groups, in `/`, with a clean environment
@@ -597,8 +601,10 @@ Limits for now:
   slice's cgroup directory itself, outside systemd's knowledge
   (`lscgid.cpp:479-509`); how systemd treats that scope when the slice stops
   is not checked.
-- The disk limits have not run on a server yet (the account-limits proof,
-  section 9, checks them). They hold what the account's own processes read
+- The disk limits held on the dev VM, set lower than their defaults because
+  its disk is emulated (`docs/proofs/account-limits-vm/transcript.txt`); a
+  disk systemd cannot find, such as NFS, was not tried. They hold what the
+  account's own processes read
   and write, cached writes included when the kernel flushes them (cgroup v2
   writeback, which XFS and ext4 support). They do not hold work done for
   the account elsewhere: MariaDB's, a backup's, or the filesystem's own
@@ -788,8 +794,8 @@ Limits for now:
 - A resume counts the site's own vhost as changed, and OpenLiteSpeed 1.9.4
   warns for a vhost whose tenant moved `public_html` away, so a resume of
   such an account ends `rejected` and the site stays suspended until the
-  directory is back. A suspend does not depend on it (not yet run on the dev
-  VM).
+  directory is back. A suspend does not depend on it
+  (`docs/proofs/real-server-2026-11-25/broker-isolation.txt`, section 5).
 - A tenant can make OpenLiteSpeed report an error, not the missing-folder
   warning, for its own vhost: for example a public_html that links into a
   directory OpenLiteSpeed denies. Errors stay fatal, so a change that
@@ -810,7 +816,8 @@ WordPress, WP-CLI, the file manager, a restore or the tenant over SFTP
 writes later is not used until the next restart, and one that was missing at
 the last restart stays unread. With the web operation on, the broker
 restarts OpenLiteSpeed itself when that happens (`htaccess_watch.go`,
-`htaccess_watch_linux.go`):
+`htaccess_watch_linux.go`; seen on AlmaLinux 9 in
+`docs/proofs/real-server-2026-11-25/htaccess-reload.txt`):
 
 - One fanotify group marks the homes filesystem (`FAN_MARK_FILESYSTEM`,
   notification class, `FAN_REPORT_DFID_NAME`) for names created, closed
@@ -863,10 +870,6 @@ Limits for now:
 - While a tenant changes `.htaccess` without pause, other accounts' panel
   operations wait for the lock during one restart per window (a restart
   took about 20 seconds on a busy dev VM).
-- Read from the man pages and the Linux 5.14 source, and the event parsing
-  run against Linux 6.8 with a non-root directory mark. The filesystem mark
-  on AlmaLinux 9 (`TestRootOnlyHtaccessWatchRestartsOnceForAWrite` and
-  `scripts/devvm/proofs/htaccess-reload.guest.sh`) has not been run yet.
 
 ### Access rules from .htaccess
 
@@ -1012,7 +1015,8 @@ afterwards (update.go, update_linux.go).
 - The updater (scripts/install/sifruno-update) runs the `get.sh` of the
   installed release with `--version vX.Y.Z` and the options in
   `/etc/sifruno/install-options`, which install.sh writes (the panel's host
-  names, the Let's Encrypt address, a given public address, `--no-firewall`).
+  names, the Let's Encrypt address, a given public address, `--no-firewall`,
+  `--dns` with its name servers, `--email` with the mail server's name).
   get.sh downloads that release from GitHub over HTTPS, checks the
   tarball's SHA-256 and every file against its SHA256SUMS, and runs its
   install.sh. The updater writes `/var/lib/sifruno-update/status` (state,
@@ -1033,6 +1037,10 @@ afterwards (update.go, update_linux.go).
   fails, each with the operation ID, the tag, the actor and the reason.
   The newest 32 rows are kept. The update's own result is the updater's
   status file, since the broker that started it is restarted by it.
+- There is no operation for going back. install.sh keeps the release it
+  replaces, with the broker's and the panel's state, and root puts it back on
+  the server with `sifruno-rollback` (docs/installation.md, "Go back to the
+  previous release").
 
 ## Domains and redirects
 
@@ -1548,9 +1556,10 @@ send text or a path.
 
 ## File manager
 
-`POST /v1/accounts/{id}/files/{op}` lists, reads, writes, uploads,
-downloads, makes folders, renames, deletes and changes the mode of files in
-an account's home. Root never opens a path inside the home for it.
+`POST /v1/accounts/{id}/files/{op}` works on files in an account's home:
+`list`, `read`, `write`, `upload`, `download`, `mkdir`, `rename`, `delete`,
+`mode`, `extract`, `compress` and `copy`, and the four of Deploy from Git
+(below). Root never opens a path inside the home for it.
 
 - Every operation runs `/usr/local/lib/sifruno/bin/sifruno-files`
   (`cmd/sifruno-files`, `internal/sitefiles`), which ships in the release
@@ -1583,6 +1592,17 @@ an account's home. Root never opens a path inside the home for it.
   a name that must be free for an upload that may not overwrite. A failed
   one leaves the file as it was. A mode change sets the permission bits
   only; setuid, setgid and sticky are refused.
+- `extract` unpacks a `.zip`, `.tar`, `.tar.gz` or `.tgz` into a folder of
+  the home, `compress` packs a folder or names ticked in one into a new
+  `.zip`, and `copy` copies names ticked in one folder into another that is
+  there, never over a name in it. Each takes at most 100,000 files and
+  folders and 4 GiB. An extract also refuses a file over 1 GiB, an archive
+  over 16 MiB unpacked that holds more than 200 times its own size, and a
+  name that leaves the folder, before it writes anything. Links and devices
+  are left out and counted, never made. Go's standard library reads and
+  writes the archives; no other program runs.
+- `.lsns` in the home is OpenLiteSpeed's working folder. It can be read, and
+  every change in it is refused (`locked`).
 - The helper's answer comes from a process with the tenant's rights, which
   the tenant's own processes may trace, so the broker bounds and checks it
   (`sitefiles.ParseAnswer`) before using any of it, and fails a helper that
@@ -1594,8 +1614,8 @@ an account's home. Root never opens a path inside the home for it.
   write never replaces a file it did not read (`exists`).
 
 Checked under the broker lock, then run outside it on the operation's own
-limit (two minutes; fifteen for an upload or download), which does not
-follow the caller:
+limit (two minutes; fifteen for an upload, download, extract, compress, copy
+or Git deploy), which does not follow the caller:
 
 - Only this account must have no unfinished operation (503 `recovery`);
   another account's does not stop a file operation, as for backups, because
@@ -1614,18 +1634,24 @@ follow the caller:
   and systemd's start is the remaining window.
 
 A refusal of the helper's answers 422 `{"error": "file_failed", "reason":
-"<code>"}` (`not_found`, `exists`, `is_link`, `not_a_folder`, `is_a_folder`,
-`not_a_file`, `too_large`, `binary`, `changed`, `permission`, `quota`,
-`no_space`, `too_deep`, `unsupported`, `invalid`, `failed`); the quota applies
-because the helper writes as the tenant. Not yet run on the dev VM:
-`scripts/devvm/proofs/files.guest.sh` (`proof.sh files`) is the proof to run.
+"<code>"}`, with a code of `internal/sitefiles/protocol.go`, such as
+`not_found`, `exists`, `is_link`, `changed`, `too_large`, `permission` or
+`quota`; the quota applies because the helper writes as the tenant.
+`docs/proofs/real-server-2026-11-25/files.txt` shows the reads, writes,
+uploads and folders on a server. `extract`, `compress` and `copy` have not run
+there yet: an extract ran with the helper alone
+(`docs/proofs/files-extract`), the other two in tests only, and the page for a
+copy in a browser against a stand-in (`docs/proofs/files-copy`).
 
 ### Deploy from Git
 
 `git_status`, `git_connect`, `git_deploy` and `git_disconnect` are file
 operations too (`POST /v1/accounts/{id}/files/{op}`), with the same helper,
 user, slice, checks and limits as the others. Root runs no git and no ssh,
-and reads nothing that a repository holds.
+and reads nothing that a repository holds. Built; not yet run on the dev VM
+(`proof.sh git-deploy` is the proof to run).
+
+![A person's Deploy now, or the panel every five minutes, has the file helper ask the Git server for the branch's newest commit, as the website's own user. The same commit again changes nothing. A new one goes into the website's folder, unless a file there did not come from Git or was edited since: then nothing is changed until a person keeps those files or replaces them.](../../docs/diagrams/git-deploy.svg)
 
 - `git_connect` takes the repository's address, the branch, the folder of the
   repository to deploy and the folder it goes into. An address is
@@ -2120,8 +2146,10 @@ runs the jobs as the account's user.
   no-op only while the installed file still holds it; a file edited outside
   the broker is rewritten through the journaled path. Each change takes two
   of the account's history rows.
-- How crond runs them, read from source, not yet run (proof
-  `site-tools.guest.sh`): for each job crond calls PAM service `crond`
+- How crond runs them, read from source; a job was then seen running as the
+  site's user, in its slice and under the nproc limit
+  (`docs/proofs/real-server-2026-11-25/site-tools.txt`, section 3). For each
+  job crond calls PAM service `crond`
   (`security.c`: `pam_acct_mgmt`, `pam_setcred`, `pam_open_session`), then
   `setgid`, `initgroups` and `setreuid` to the user, and runs `/bin/sh -c`.
   cronie's `pam/crond` includes `system-auth`; authselect 1.2.6's `sssd` and
@@ -2179,6 +2207,56 @@ operation, which admits `xfs_quota` and knows the web server's user.
   lines remain. If the file read last is gone (`keepDays` removed it), the
   files written after it are read. Usage reads run one at a time; a counter
   is saved only while its account exists, and delete removes it.
+
+## DNS zones
+
+With `--dns` the installer runs PowerDNS Authoritative on this server
+(docs/installation.md, "DNS hosting"), and the broker is the only caller of its
+HTTP API, on 127.0.0.1:18053 (`dns.go`, `dns_linux.go`, `dnssec.go`): the API's
+key, `/etc/sifruno/pdns-api.key`, is root's and 0600. Each operation works on
+the zone of the account's own domain, which no request names, and answers the
+zone as it is afterwards. `GET /v1/accounts/{id}/dns` reads it.
+
+| `POST /v1/accounts/{id}/dns/` | Input besides `expected_revision` | On a suspended account |
+| --- | --- | --- |
+| `enable` | `nameservers` (two), `address`, `panel_hosts` | refused |
+| `records` | `expected_serial`, `name`, `type`, `ttl`, `values`; for a customer's change also `customer`, `panel_hosts`, `nameservers`, `address` | refused |
+| `nameservers` | `expected_serial`, `nameservers`, `address` | allowed |
+| `sign` | `expected_serial` | refused |
+| `unsign`, `disable` | `expected_serial` | allowed |
+
+- `records` replaces the values of one name and type, A, AAAA, CNAME, MX or
+  TXT; no values removes them. The broker writes PowerDNS's form of a value
+  itself. A time to live is 60 to 86400 seconds. One set has at most 100
+  values and 16 KiB, a zone at most 500 sets. SOA and NS are shown and not
+  changed here.
+- `expected_serial` is the zone's serial that the caller saw. A zone changed
+  since then is a conflict (409), so two people never overwrite each other
+  unseen.
+- A new zone points every name at `address` that already works on this server:
+  the domain, its `www.`, its aliases, and the panel's and the name servers'
+  names inside it. It is refused when PowerDNS has a zone of that name, or one
+  around or inside it, or when another account's domain lies in it.
+- With `customer` the names that the server needs are the host's
+  (`dns_kept.go`): no address record at the domain, its `www.` or an alias, no
+  record at all at a name server's or the panel's name, and none elsewhere
+  that changes what these answer. Mail and text records at the website's names
+  stay the customer's.
+- An import from a zone file is the panel's: it reads the file, asks the rules
+  above what would be refused (`dns_import.go`), and sends each set the person
+  ticked to `records`.
+- `sign` has PowerDNS make a key and sign the zone; `unsign` deletes the key.
+  A read lists the public keys and their DS digests. The private key never
+  passes here. Whether the registrar has a DS record is the panel's to ask
+  before it stops signing.
+- A change is journaled before PowerDNS is asked, in a bucket of its own
+  (`hostbroker-dns-v1`, the newest 50 rows of each account), and a `failed` row
+  follows one that PowerDNS did not confirm. The account's revision and
+  history do not move.
+- A zone is in no backup, and an account is not deleted while its zone is
+  hosted (see Processes).
+
+Run on the dev VM: `docs/proofs/dns-vm`, `dns-import-vm` and `dnssec-vm`.
 
 ## Email
 
@@ -2640,8 +2718,11 @@ its secret, and it ends after its 30 days.
 
 Migration v1 (the product plan's Phase 1) moves one website account
 from a cPanel server, over root SSH, into a Sifruno account of the same
-name. Mail and DNS stay on the old server; its mailboxes can be made here
-afterwards (Mailboxes from the old server, above). The panel's website job
+name. Its files and databases are copied once: what changes on the old
+website after that does not come along. Mail stays on the old server; its
+mailboxes can be made here afterwards (Mailboxes from the old server, above),
+with a later copy for new mail. DNS stays as it is until a person changes it;
+the old zone's records are kept for an import. The panel's website job
 (`internal/wizard`, kind `migration`) drives it; the broker does every
 root step. The design, with the owner's choices recorded from Jev on
 2026-11-24:
@@ -2910,7 +2991,8 @@ root step. The design, with the owner's choices recorded from Jev on
 
 Not in v1: IPv6 source addresses, a certificate the old server's
 authority does not vouch for (the copy then has temporary https until a
-certificate for it is issued), parked and addon domains (listed, not added), the Compat
+certificate for it is issued), parked and addon domains (listed, not added;
+`www.` of the moved domain is added as an alias), the Compat
 tier, and a panel page to change a converted password folder's users.
 
 Known gaps, found in review and not fixed in v1:

@@ -164,7 +164,15 @@ try {
   console.log("## Backup storage, which an update needs");
   const storage = (await call("GET", "/api/v1/websites/backup-storage")).json;
   const knownHosts = guest("storage", storage.public_key);
-  const saved = await call("POST", "/api/v1/websites/backup-storage", { host: "127.0.0.1", port: 22, user: "sifbackup", path: `/srv/sifruno-backup-target/${domain.split(".")[0]}`, known_hosts: knownHosts });
+  const save = () => call("POST", "/api/v1/websites/backup-storage", { host: "127.0.0.1", port: 22, user: "sifbackup", path: `/srv/sifruno-backup-target/${domain.split(".")[0]}`, known_hosts: knownHosts });
+  let saved = await save();
+  // The storage of a proof that ran before may still be set, and a panel that
+  // starts sends its copy there: the panel then says to try again.
+  for (let tries = 0; tries < 60 && saved.status === 409 && saved.text.includes("Try again when it has finished"); tries++) {
+    if (!tries) console.log("  the server's own copy is running; trying again when it has finished");
+    await sleep(5000);
+    saved = await save();
+  }
   need("the admin sets up backup storage", saved.status === 200, `HTTP ${saved.status} ${saved.status === 200 ? "" : saved.text.slice(0, 300)}`);
   if (saved.json?.password) await call("POST", "/api/v1/websites/backup-storage/password-saved", {});
 

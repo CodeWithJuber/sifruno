@@ -89,6 +89,8 @@ type imapServer struct {
 	append func(n int, f *folder, batch []mail) (store int, answer string)
 	// cutAfter hangs up after so many bytes of the nth APPEND, 0 for never.
 	cutAfter func(n int) int
+	// quiet, if there is one, is what every answer waits for.
+	quiet <-chan struct{}
 }
 
 func newServer(t *testing.T) *imapServer {
@@ -167,6 +169,12 @@ func (s *imapServer) serve(c net.Conn) {
 		}
 		tag, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
 		word, args, _ := strings.Cut(rest, " ")
+		s.mu.Lock()
+		quiet := s.quiet
+		s.mu.Unlock()
+		if quiet != nil {
+			<-quiet
+		}
 		s.mu.Lock()
 		s.commands = append(s.commands, word)
 		reply, cut := s.reply(r, word, args, &in)

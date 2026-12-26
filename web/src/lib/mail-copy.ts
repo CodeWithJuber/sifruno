@@ -103,9 +103,13 @@ export const readyBoxes = (move: Pick<MailMove, "mailboxes">) => move.mailboxes.
 // Those that old mail can still come to: their move was not ended.
 export const openBoxes = (move: Pick<MailMove, "mailboxes">) => readyBoxes(move).filter((m) => m.finish === "");
 
-// Whether the last copies were from a backup file: then what comes next is a
-// newer file, and not the old server.
+// Whether the mail that is here came from a backup file: then what comes next is
+// a newer file, and not the old server.
 export const fromFile = (move: Pick<MailMove, "mailboxes">) => openBoxes(move).some((m) => m.copy?.from_file);
+// Whether the copy that is on, or was the last, is from one. The mailbox that it
+// was at last says so.
+export const lastFromFile = (move: Pick<MailMove, "mailboxes">): boolean =>
+  move.mailboxes.reduce<MailCopy | undefined>((last, { copy }) => copy && !(last && Date.parse(last.changed_at) > Date.parse(copy.changed_at)) ? copy : last, undefined)?.last_from_file === true;
 
 // Whether anything is being copied, or waits to be. A mailbox can still run
 // without a copy that is on: after Stop, or while the panel forgot it.
@@ -227,12 +231,12 @@ export function copyLine(m: MovedMailbox, job: CopyJob | undefined, first?: Look
   const at = job ? job.mailboxes.indexOf(m.name) : -1;
   // The record may be the last copy's until this one begins.
   if (copy?.state === "running" || at === 0 && job?.waiting === "" && !job.stopping)
-    return line("runs", copy?.state === "running" && copy.found === 0 ? copy.from_file ? "The list of messages in the backup file is being read." : "The old server's list of messages is being read." : copy?.state === "done" ? "Looking for mail that is not here yet." : counts || "The copy begins.");
+    return line("runs", copy?.state === "running" && copy.found === 0 ? copy.last_from_file ? "The list of messages in the backup file is being read." : "The old server's list of messages is being read." : copy?.state === "done" ? "Looking for mail that is not here yet." : counts || "The copy begins.");
   if (at >= 0) return line("waits", sentence(at === 0 || job?.stopping ? "" : "Its turn comes after the ones before it.", copy?.state === "done" ? "" : counts) || (copy?.state === "done" ? doneWords(copy) : "Not copied yet."));
   if (!copy) return line("none", "Not copied yet.");
   if (copy.state === "done") return line("done", doneWords(copy));
   if (copy.state === "paused") return line("stopped", sentence("The copy was stopped.", counts));
-  const { why, next } = copyCause(copy.problem, first, copy.from_file);
+  const { why, next } = copyCause(copy.problem, first, copy.last_from_file);
   const again = final.includes(copy.problem) ? "" : copy.problem === "mdbox" ? "Then copy it again." : `${next ? "Then copy" : "Copy"} it again: it goes on where it was.`;
   return line("stopped", sentence(why, counts), sentence(next, again), !["", "asked"].includes(copy.problem));
 }
@@ -248,7 +252,7 @@ export function doneWords(copy: MailCopy): string {
 // and for all of them.
 export const itsNewest = (copy: MailCopy): string => copy.newest && `Its newest message in the file is from ${formatDateTime(copy.newest)}.`;
 export const newestWords = (newest: string): string => newest && `The newest message in it is from ${formatDateTime(newest)}.`;
-export const staysThere = (copy: MailCopy): string => copy.not_copied === 0 ? "" : copy.from_file ? `${messages(copy.not_copied)} in the backup file could not be copied.` : `${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
+export const staysThere = (copy: MailCopy): string => copy.not_copied === 0 ? "" : copy.last_from_file ? `${messages(copy.not_copied)} in the backup file could not be copied.` : `${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
 
 // Whether added is what is new since an earlier copy. The numbers do not tell:
 // everything can be new, in a mailbox that was empty the first time.
@@ -282,7 +286,7 @@ export const doubledWords = (copy: MailCopy | undefined): string => !copy?.doubl
 
 // What the copy as a whole does now. wait: it cannot go on by itself, or not
 // yet for a cause that a person may have to deal with.
-// file: it was from a backup file as far as it got.
+// file: it is from a backup file (lastFromFile).
 export interface JobWords { words: string; next: string; wait: "" | "info" | "warning" }
 export function jobWords(job: CopyJob, file = false): JobWords {
   if (job.stopping) return job.problem
@@ -308,7 +312,7 @@ export function copyNews(before: MailMove, after: MailMove, first?: LookFirst): 
   const left = notToTheEnd(after).filter((m) => copyLine(m, is).attention && !before.mailboxes.some((b) => b.name === m.name && b.copy?.state === "stopped" && b.copy.problem === m.copy?.problem));
   const boxes = is ? left.map((m) => boxWords(m, after, first)) : [];
   if (!is || was && was.waiting === is.waiting && was.problem === is.problem && was.stopping === is.stopping || was?.waiting === "retry" && is.waiting === "" && !is.stopping) return sentence(...boxes);
-  const { words, next } = jobWords({ ...is, retry_at: "" }, fromFile(after));
+  const { words, next } = jobWords({ ...is, retry_at: "" }, lastFromFile(after));
   return sentence(...boxes, words, next);
 }
 

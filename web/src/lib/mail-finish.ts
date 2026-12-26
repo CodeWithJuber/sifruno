@@ -224,7 +224,8 @@ export interface Boxes { here: MovedMailbox[]; rest: MovedMailbox[]; stuck: Move
 const notReady = (move: MailMove) => move.mailboxes.filter((m) => m.state !== "ready");
 const isHere = (m: MovedMailbox) => m.copy !== undefined && (m.copy.state === "done" || m.copy.up_to !== "" || m.copy.later);
 // All of it that is here came from a backup file, so nothing says up to when
-// it has what arrived on the old server.
+// it has what arrived on the old server. A copy over a connection changes that
+// once it got to the end, and not before.
 const fileAlone = (m: MovedMailbox) => m.copy !== undefined && m.copy.from_file && m.copy.up_to === "";
 
 // undefined while there is no step to take: no old mail is here yet, and some
@@ -311,7 +312,7 @@ export function finishBoxes(move: MailMove): FinishBox[] {
     const { copy } = m, stays = copy ? staysThere(copy) : "", left = copy ? Math.max(0, copy.found - copy.copied - copy.not_copied) : 0;
     const box = (ticked: boolean, words: string, loses: boolean): FinishBox => ({ name: m.name, ticked, words: sentence(m.finish === "begun" ? "Finishing it did not get to the end the last time." : "", words, stays), loses: loses || stays !== "" });
     if (!isHere(m)) return box(m.finish === "begun" || cannotGoOn(m), cannotGoOn(m) ? "Its old mail could not be copied, or not all of it." : "Its old mail is not here yet.", true);
-    const here = copy && fileAlone(m) ? sentence(copy.found === 0 ? "The backup file has no mail of it." : "The mail that the backup file has of it is here.", itsNewest(copy), "What came later is not in it.") : copy?.up_to ? `Old mail is here up to ${when(copy.up_to)}.` : `Its old mail was copied by ${when(copy?.changed_at ?? "")}.`;
+    const here = copy && fileAlone(m) ? sentence(copy.found === 0 && copy.newest === "" ? "The backup file has no mail of it." : "The mail that the backup file has of it is here.", itsNewest(copy), "What came later is not in it.") : copy?.up_to ? `Old mail is here up to ${when(copy.up_to)}.` : `Its old mail was copied by ${when(copy?.changed_at ?? "")}.`;
     // A later copy that did not get to the end.
     const open = copy?.state !== "done";
     return box(true, sentence(here, open ? copy?.state === "running" ? "A copy of it is on and is stopped first." : `Its last copy did not get to the end${left > 0 ? `: ${messages(left)} ${left === 1 ? "is" : "are"} still to come` : ""}.` : ""), open);

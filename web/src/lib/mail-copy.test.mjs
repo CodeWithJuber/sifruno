@@ -24,7 +24,7 @@ const c = await import(moduleURL("mail-copy")), m = await import(moduleURL("mail
 const id = "0123456789abcdef0123456789abcdef", migration = "f".repeat(32);
 const at = "2026-12-26T10:05:00Z";
 const wire = (state, change = {}) => ({ state, found: 10, copied: 4, not_copied: 1, added: 0, started_at: "2026-12-26T09:00:00Z", changed_at: at, ...change });
-const copy = (state, change = {}) => ({ state, problem: "", found: 10, copied: 4, not_copied: 1, doubled: 0, added: 0, later: false, up_to: "", from_file: false, newest: "", changed_at: at, ...change });
+const copy = (state, change = {}) => ({ state, problem: "", found: 10, copied: 4, not_copied: 1, doubled: 0, added: 0, later: false, up_to: "", from_file: false, newest: "", last_from_file: false, changed_at: at, ...change });
 const box = (name, of, change = {}) => ({ name, state: "ready", password: "old", problem: "", again: false, copy_until: "", finish: "", ...(of && { copy: of }), ...change });
 const job = (mailboxes, change = {}) => ({ mailboxes, waiting: "", problem: "", retry_at: "", stopping: false, ...change });
 const move = (mailboxes, on) => ({ account_id: id, revision: 7, domain: "shop.test", offered: true, source_host: "old.example.net", mailboxes, ...(on && { copy: on }) });
@@ -59,7 +59,7 @@ test("the record's copies are read strictly", () => {
   assert.equal(late.mailboxes[0].copy.copied, 11);
   assert.match(c.copyLine(late.mailboxes[0], late.copy).words, /^11 of 10 messages copied, 0 left\./);
   assert.deepEqual(c.copyLine(late.mailboxes[0], late.copy).bar, { value: 10, max: 10 });
-  for (const wrong of [wire("copying"), wire("running", { copied: "4" }), wire("running", { found: -1 }), wire("running", { doubled: 0.5 }), wire("stopped", { problem: "<b>" }), wire("done", { changed_at: 5 }), wire("done", { added: -1 }), wire("done", { up_to: 5 }), wire("done", { later: "yes" }), wire("done", { from_file: "yes" }), wire("done", { newest: 5 }), null, []])
+  for (const wrong of [wire("copying"), wire("running", { copied: "4" }), wire("running", { found: -1 }), wire("running", { doubled: 0.5 }), wire("stopped", { problem: "<b>" }), wire("done", { changed_at: 5 }), wire("done", { added: -1 }), wire("done", { up_to: 5 }), wire("done", { later: "yes" }), wire("done", { from_file: "yes" }), wire("done", { newest: 5 }), wire("done", { last_from_file: 1 }), null, []])
     assert.equal(m.parseMailMove(move([box("info", undefined, { copy: wrong })])), undefined, JSON.stringify(wrong));
   for (const wrong of [{ mailboxes: [] }, { mailboxes: [], stopping: false }, { mailboxes: [1] }, { mailboxes: ["a"], waiting: "someone" }, { mailboxes: ["a"], stopping: "yes" }, null, []])
     assert.equal(m.parseMailMove({ ...move([]), copy: wrong }), undefined, JSON.stringify(wrong));
@@ -67,8 +67,8 @@ test("the record's copies are read strictly", () => {
 
 test("a copy from a backup file speaks of the file, and claims nothing of the old server", () => {
   const newest = "2026-12-20T08:00:00Z", day = new Date(newest).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const file = (state, change = {}) => copy(state, { from_file: true, newest, copied: 10, not_copied: 0, added: 10, ...change });
-  assert.deepEqual(m.parseMailMove(move([box("info", wire("done", { from_file: true, newest }))])).mailboxes, [box("info", copy("done", { from_file: true, newest }))]);
+  const file = (state, change = {}) => copy(state, { from_file: true, last_from_file: true, newest, copied: 10, not_copied: 0, added: 10, ...change });
+  assert.deepEqual(m.parseMailMove(move([box("info", wire("done", { from_file: true, last_from_file: true, newest }))])).mailboxes, [box("info", copy("done", { from_file: true, last_from_file: true, newest }))]);
   const words = (of, on) => { const l = c.copyLine(box("info", of), on); return [l.state, l.words, l.next]; };
   assert.equal(words(file("running", { found: 0, copied: 0 }), job(["info"]))[1], "The list of messages in the backup file is being read.");
   assert.match(words(file("done"))[1], /^All 10 messages that the backup file has of it were copied by [^.]*\. Its newest message in the file is from /);
@@ -98,8 +98,26 @@ test("a copy from a backup file speaks of the file, and claims nothing of the ol
   for (const problem of ["both_forms", "too_many"]) assert.match(c.copyCause(problem, undefined, true).why, /^The backup file has/);
   for (const problem of ["mail_server", "disk_full", "failed", "quite_new"]) assert.deepEqual(c.copyCause(problem, undefined, true), c.copyCause(problem), problem);
   assert.match(c.jobWords(job(["info"], { waiting: "connection" }), true).next, /^Connect with the backup file again, or to the old server\./);
-  const waits = (from_file) => c.copyNews(move([box("info", copy("running", { from_file }))], job(["info"])), move([box("info", copy("stopped", { from_file, problem: "connection_ended" }))], job(["info"], { waiting: "connection" })));
-  assert.ok(/unpacked of the backup file is deleted/.test(waits(true)) && /the connection to the old server has ended/.test(waits(false)));
+  const waits = (last_from_file, from_file) => c.copyNews(move([box("info", copy("running", { last_from_file, from_file }))], job(["info"])), move([box("info", copy("stopped", { last_from_file, from_file, problem: "connection_ended" }))], job(["info"], { waiting: "connection" })));
+  for (const from_file of [true, false]) assert.ok(/unpacked of the backup file is deleted/.test(waits(true, from_file)) && /the connection to the old server has ended/.test(waits(false, from_file)));
+});
+
+test("a copy over a connection after one from a file is told as what it is, and the file stays what the mail is from", () => {
+  const newest = "2026-12-20T08:00:00Z", earlier = "2026-12-20T09:00:00Z", over = (state, change = {}) => copy(state, { from_file: true, newest, later: true, ...change });
+  const words = (of, on) => { const l = c.copyLine(box("info", of), on); return `${l.words} ${l.next}`; };
+  assert.equal(words(over("running", { found: 0, copied: 0, not_copied: 0 }), job(["info"])), "The old server's list of messages is being read. ");
+  assert.match(words(over("stopped", { problem: "old_server" })), /^The old server does not answer, or refused\. .* and that root there still has Sifruno's key\. Then copy it again/);
+  assert.equal(c.staysThere(over("stopped", { problem: "old_server" })), "1 message could not be copied and stays on the old server.");
+  // The other way round: a file after a connection.
+  assert.match(words(copy("stopped", { last_from_file: true, up_to: at, later: true, problem: "old_mailbox" })), /^The backup file has no mail folder for this mailbox\. /);
+  assert.equal(c.staysThere(copy("stopped", { last_from_file: true, up_to: at, problem: "asked" })), "1 message in the backup file could not be copied.");
+  // What comes next is a newer file as before, and what is on says which it is.
+  const both = move([box("info", over("stopped", { problem: "old_server" })), box("sales", copy("done", { from_file: true, last_from_file: true, newest, changed_at: earlier })), box("new")]);
+  assert.ok(c.fromFile(both) && !c.lastFromFile(both));
+  assert.ok(!c.lastFromFile(move([])) && !c.lastFromFile(move([box("info")])) && c.lastFromFile(move([box("a", copy("done", { changed_at: earlier })), box("b", copy("running", { last_from_file: true }))])));
+  const part = read("../email/MailCopyPart.tsx");
+  assert.match(part, /job && jobWords\(job, lastFromFile\(move\)\);/);
+  assert.match(part, /box\.copy\?\.last_from_file \? "These messages of the backup file are not here\./);
 });
 
 test("a copy that outlived the panel's restart goes on, and does not wait for itself", () => {

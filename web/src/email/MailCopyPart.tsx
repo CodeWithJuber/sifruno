@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes, formatDateTime, formatNumber } from "@/lib/format";
-import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, fromFile, getCopyReport, jobWords, mailCopyFailed, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
+import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, fromFile, getCopyReport, jobWords, lastFromFile, mailCopyFailed, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
 import type { CopyReport } from "@/lib/mail-copy";
 import { allFinished, keyEnds } from "@/lib/mail-finish";
 import { mailMoveProblem } from "@/lib/mail-move";
@@ -48,7 +48,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
     <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg" showCloseButton={false} data-testid="mail-copy-report">
       <DialogHeader>
         <DialogTitle className="leading-snug wrap-anywhere">Old mail of <Address name={box.name} domain={domain} /></DialogTitle>
-        <DialogDescription className="text-start">{all > 0 ? box.copy?.from_file ? "These messages of the backup file are not here. Keep the file, or save what someone still needs from the old server." : "These messages stay on the old server. Save what someone still needs from there before that server is switched off." : "What the copy did differently from the old server."}</DialogDescription>
+        <DialogDescription className="text-start">{all > 0 ? box.copy?.last_from_file ? "These messages of the backup file are not here. Keep the file, or save what someone still needs from the old server." : "These messages stay on the old server. Save what someone still needs from there before that server is switched off." : "What the copy did differently from the old server."}</DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto text-sm" tabIndex={0} role="group" aria-label="What was not copied">
         {problem ? <ProblemAlert problem={problem} onRetry={() => setAttempt((n) => n + 1)} testId="mail-copy-report-problem" />
@@ -87,7 +87,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
   const open = openBoxes(move), rest = open.some(toBeCopied), ended = allFinished(move), ends = keyEnds(move), file = look ? look.file !== undefined : fromFile(move);
   const finished = !on && !rest && open.some((m) => m.copy?.state === "done"), begun = open.some((m) => m.copy);
   // While Stop is not confirmed its problem says what the copy does.
-  const status = failure?.step === "stop" ? undefined : busy === "copy" && job?.waiting === "connection" ? { words: "The connection is open again. The copy goes on over it…", next: "", wait: "" as const } : job && jobWords(job, fromFile(move));
+  const status = failure?.step === "stop" ? undefined : busy === "copy" && job?.waiting === "connection" ? { words: "The connection is open again. The copy goes on over it…", next: "", wait: "" as const } : job && jobWords(job, lastFromFile(move));
   const shown = boxes.find((m) => m.name === detail);
   const start = (list: string[]) => {
     setChecked(list.length === 0);

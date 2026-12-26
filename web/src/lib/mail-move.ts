@@ -31,11 +31,13 @@ export interface MovedMailbox { name: string; state: "making" | "ready" | "needs
 // messages the last copy brought; it says nothing while up_to is "". later: a
 // copy got to the end before that one, so these are new since then. Without it
 // they are the first copy's, or an older account service did not say.
-// from_file: the last copy was from a backup file and not from the old server,
-// so up_to is as the last one from there left it. newest: the date of the
-// newest message that the file has of this mailbox, "" when it has none. What
-// came to the old server later is not in it.
-export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; later: boolean; up_to: string; from_file: boolean; newest: string; changed_at: string }
+// from_file: the mail that is here came from a backup file and not from the old
+// server, the last time that a copy got to the end; up_to is as the last one
+// from there left it. newest: the date of the newest message that the file has
+// of this mailbox, "" when it has none. What came to the old server later is not
+// in it, and that stays so while another copy is on or did not get to the end:
+// what that one is from says last_from_file, and the numbers are its own.
+export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; later: boolean; up_to: string; from_file: boolean; newest: string; last_from_file: boolean; changed_at: string }
 // The copy that is on, or waits: the mailboxes still to copy, the next one
 // first. waiting "": it is at the first one, or about to be. With stopping,
 // problem says that the account service has not confirmed the stop.
@@ -126,9 +128,9 @@ const reason = (v: unknown): v is string => v === "" || text(v, 40) && /^[a-z][a
 // card and its Stop away. What is left is never shown below 0 (mail-copy.ts).
 function parseMailCopy(v: unknown): MailCopy | undefined {
   if (!object(v)) return undefined;
-  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, later = v.later ?? false, up_to = v.up_to ?? "", from_file = v.from_file ?? false, newest = v.newest ?? "";
-  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && typeof later === "boolean" && text(up_to, 40) && typeof from_file === "boolean" && text(newest, 40) && text(changed_at, 40)
-    ? { state, problem, found, copied, not_copied, doubled, added, later, up_to, from_file, newest, changed_at } : undefined;
+  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, later = v.later ?? false, up_to = v.up_to ?? "", from_file = v.from_file ?? false, newest = v.newest ?? "", last_from_file = v.last_from_file ?? false;
+  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && typeof later === "boolean" && text(up_to, 40) && typeof from_file === "boolean" && text(newest, 40) && typeof last_from_file === "boolean" && text(changed_at, 40)
+    ? { state, problem, found, copied, not_copied, doubled, added, later, up_to, from_file, newest, last_from_file, changed_at } : undefined;
 }
 
 // A Stop for a copy that the panel does not know of names no mailbox.

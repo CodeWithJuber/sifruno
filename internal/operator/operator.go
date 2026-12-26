@@ -872,6 +872,11 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
 		return
 	}
+	if told, _ := r.Context().Value(signedInKey{}).(func(Principal)); told != nil {
+		if p, ok := m.principalFor(session); ok {
+			told(p)
+		}
+	}
 	writeJSON(w, m.publicSession(session, csrf))
 }
 

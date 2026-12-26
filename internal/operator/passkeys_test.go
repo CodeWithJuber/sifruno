@@ -346,6 +346,35 @@ func TestAdminAddsAPasskeyAndSignsInWithItAlone(t *testing.T) {
 	}
 }
 
+// WithSignedIn tells who signed in with a password or a passkey, and nothing
+// of a sign-in that was refused.
+func TestASignInTellsWhoItWas(t *testing.T) {
+	f := passkeyPanel(t)
+	var told []Principal
+	inner := f.h
+	f.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner.ServeHTTP(w, r.WithContext(WithSignedIn(r.Context(), func(p Principal) { told = append(told, p) })))
+	})
+	cookie, csrf := f.signInWithPassword(t, "admin", setupWords, f.secret)
+	if len(told) != 1 || told[0].Admin != "admin" || told[0].Actor != "local-operator" || told[0].AccessKey {
+		t.Fatalf("password: %+v", told)
+	}
+	k := newSoftKey(t)
+	f.addPasskey(t, k, cookie, csrf, setupWords, f.secret, "Laptop")
+	if len(told) != 1 {
+		t.Fatalf("adding a passkey is no sign-in: %+v", told)
+	}
+	if w := f.passkeySignIn(t, k, false); w.Code != 200 || len(told) != 2 || told[1].Admin != "admin" {
+		t.Fatalf("passkey: %d %+v", w.Code, told)
+	}
+	if w := f.passkeySignIn(t, newSoftKey(t), false); w.Code == 200 || len(told) != 2 {
+		t.Fatalf("an unknown passkey: %d %+v", w.Code, told)
+	}
+	if w := f.remote("POST", "/api/v1/session/login", jsonBody(map[string]any{"username": "admin", "password": setupWords, "totp_code": "000000"}), nil, ""); w.Code == 200 || len(told) != 2 {
+		t.Fatalf("a wrong code: %d %+v", w.Code, told)
+	}
+}
+
 func TestPasskeySignInRefusesWhatItShould(t *testing.T) {
 	f := passkeyPanel(t)
 	cookie, csrf := f.signInWithPassword(t, "admin", setupWords, f.secret)

@@ -20,7 +20,7 @@ export function Trail({ report }: { report: TrailReport }) {
         <h2 id="trail-heading">Recovery checkpoints</h2>
         <Badge variant="outline" className="tabular-nums">{report.items.length.toLocaleString()}</Badge>
       </div>
-      <div className="-mt-2 text-sm text-muted-foreground">Encrypted copies of website files, kept before a change so it can be undone. For who changed what, see the list above.</div>
+      <div className="-mt-2 text-sm text-muted-foreground">Encrypted copies of website files, kept before a change so it can be undone. For who changed what, see Changes above.</div>
       {report.items.length ? <ul role="list" className="flex flex-col">
         {report.items.map((item) => <li key={item.id} className="flex flex-col gap-1 border-t border-border py-3 first:border-t-0 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-center justify-between gap-2">

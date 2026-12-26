@@ -1,6 +1,7 @@
 package operator
 
 import (
+	"context"
 	"net/http"
 	"slices"
 )
@@ -61,6 +62,18 @@ func (p Principal) SignedInAs() string {
 
 func adminLogin(username string) string    { return "admin:" + username }
 func customerLogin(username string) string { return "customer:" + username }
+
+type signedInKey struct{}
+
+// WithSignedIn has told called when a request signs somebody in, however it
+// does (a password, a passkey, a link, the access key), with who that is. It
+// is for the record of sign-ins: such a request carries no session of its own
+// to ask about. told gets no credential, is called with a lock held, so it must
+// be quick and must not call the manager, and is not called when the sign-in
+// is refused.
+func WithSignedIn(ctx context.Context, told func(Principal)) context.Context {
+	return context.WithValue(ctx, signedInKey{}, told)
+}
 
 // StillReaches reports whether the login behind an admitted request can still
 // sign in, and a customer's still has the website. It is for what outlives the

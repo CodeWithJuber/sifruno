@@ -45,6 +45,8 @@
 
 ### Fixed
 
+- The site backups route answers `"snapshots": []`, never `null`, which the
+  Backups tab could not read.
 - `panelctl` builds for Windows and macOS again, without the `accounts`,
   `websites` and `whm-token` commands, which are for the Linux server.
 - New website: when the server refused a website, the reason could be hidden

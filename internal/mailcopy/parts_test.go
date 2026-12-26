@@ -27,7 +27,7 @@ func TestTheListingIsReadAsRsyncPrintsIt(t *testing.T) {
 	list := `drwxr-xr-x          4,096 2026/12/26 02:27:19 .
 -rw-r--r--              3 2026/12/26 02:27:19 cur/3.nl\#012x
 -rw-r--r--      1,234,567 1960/01/01 00:00:00 cur/4.b\#134#012c
--rw-r--r--              0 2446/05/10 22:38:55 cur/5 two  spaces 
+-rw-r--r--              0 2446/05/10 22:38:55 cur/5 two  spaces` + " " + `
 -rw-r--r--              1 12026/05/10 22:38:55 cur/6
 -rw-r--r--              1 -100/05/10 22:38:55 cur/7
 lrwxrwxrwx             11 2026/12/26 02:27:19 cur/link

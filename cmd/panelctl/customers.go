@@ -31,6 +31,13 @@ const customersUse = "usage: panelctl customers list|add|edit|websites|link|off|
 // public address in front, or without when the panel was not told one.
 var setupLinkForm = regexp.MustCompile(`^(https?://[^\s/#]+)?/setup#[A-Za-z0-9_-]{43}$`)
 
+// customerRow is a login of the Customers page. OwnerOff says that the
+// customer it belongs to is turned off, which keeps a person out as well.
+type customerRow struct {
+	operator.CustomerLogin
+	OwnerOff bool
+}
+
 func runCustomers(args []string, state, base string, out, errs io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(customersUse)
@@ -100,7 +107,7 @@ func runCustomers(args []string, state, base string, out, errs io.Writer) error 
 		}
 		return c.listCustomers(logins, out, errs)
 	}
-	i := slices.IndexFunc(logins, func(l operator.CustomerLogin) bool { return l.Username == username })
+	i := slices.IndexFunc(logins, func(l customerRow) bool { return l.Username == username })
 	if i < 0 {
 		return fmt.Errorf("No customer has the username %s. Nothing was done. Run panelctl customers list and give a username exactly as it is shown.", c.plain(username))
 	}
@@ -121,7 +128,7 @@ func runCustomers(args []string, state, base string, out, errs io.Writer) error 
 	case "delete":
 		return c.deleteCustomer(login, confirm, out)
 	}
-	return c.turn(login, sub == "off", out)
+	return c.turn(login, sub == "off", logins, out)
 }
 
 // domainList is the domains of an option, without what is empty between two
@@ -152,7 +159,7 @@ func (c *websitesClient) customerCall(username, action, what string, body, into 
 
 // logins are every login the Customers page shows: the customers in the
 // panel's order, each followed by the people it added.
-func (c *websitesClient) logins() (json.RawMessage, []operator.CustomerLogin, error) {
+func (c *websitesClient) logins() (json.RawMessage, []customerRow, error) {
 	var raw json.RawMessage
 	if err := c.call(context.Background(), websiteReadWait, http.MethodGet, "/api/v1/session/customers", nil, &raw); err != nil {
 		return nil, nil, err
@@ -161,18 +168,19 @@ func (c *websitesClient) logins() (json.RawMessage, []operator.CustomerLogin, er
 	if json.Unmarshal(raw, &list) != nil || list.Items == nil {
 		return nil, nil, errors.New("The panel's list of customers could not be read. Check that panelctl is of the same release as the panel.")
 	}
-	var logins []operator.CustomerLogin
+	var logins []customerRow
 	for _, customer := range list.Items {
-		logins = append(logins, customer)
+		logins = append(logins, customerRow{CustomerLogin: customer})
 		for _, p := range customer.People {
-			logins = append(logins, operator.CustomerLogin{Username: p.Username, Name: p.Name, Disabled: p.Disabled, Setup: p.Setup,
-				SetupExpiresAt: p.SetupExpiresAt, CreatedAt: p.CreatedAt, Of: customer.Username})
+			person := operator.CustomerLogin{Username: p.Username, Name: p.Name, Disabled: p.Disabled, Setup: p.Setup,
+				SetupExpiresAt: p.SetupExpiresAt, CreatedAt: p.CreatedAt, Of: customer.Username}
+			logins = append(logins, customerRow{person, customer.Disabled})
 		}
 	}
 	return raw, logins, nil
 }
 
-func (c *websitesClient) listCustomers(logins []operator.CustomerLogin, out, errs io.Writer) error {
+func (c *websitesClient) listCustomers(logins []customerRow, out, errs io.Writer) error {
 	if len(logins) == 0 {
 		_, err := fmt.Fprintln(out, "There are no customers. Add one with panelctl customers add.")
 		return err
@@ -209,10 +217,12 @@ func dash(text string) string {
 }
 
 // signIn says whether a login can sign in.
-func signIn(l operator.CustomerLogin) string {
+func signIn(l customerRow) string {
 	switch {
 	case l.Disabled:
 		return "turned off"
+	case l.OwnerOff:
+		return "its customer is turned off"
 	case l.Setup == "done":
 		return "works"
 	case l.Setup == "pending" && l.SetupExpiresAt != nil:
@@ -276,7 +286,7 @@ func (c *websitesClient) addCustomer(username, name, email string, domains []str
 
 // newLink replaces a login's setup link. One that signs in already loses its
 // password, so its username is asked for twice.
-func (c *websitesClient) newLink(login operator.CustomerLogin, confirm string, asJSON bool, out io.Writer) error {
+func (c *websitesClient) newLink(login customerRow, confirm string, asJSON bool, out io.Writer) error {
 	name := c.plain(login.Username)
 	if login.Setup == "done" && confirm != login.Username {
 		return fmt.Errorf("%s has a password and signs in with it. A new setup link takes away its password, authenticator app and passkeys and signs it out everywhere, until it is set up again. Nothing was done. Give --confirm with the username again to do it.", name)
@@ -290,8 +300,9 @@ func (c *websitesClient) newLink(login operator.CustomerLogin, confirm string, a
 		said = fmt.Sprintf("The sign-in of %s was reset: its old password, authenticator app and passkeys no longer work, and it is signed out everywhere.", name)
 	}
 	if login.Disabled {
-		said += fmt.Sprintf(" The login is still turned off; panelctl customers on --username %s turns it on.", name)
+		said += fmt.Sprintf(" The login is still turned off, and the link opens only once it is on: panelctl customers on --username %s.", name)
 	}
+	said += c.ownerOff(login)
 	return c.printLink(made, asJSON, said, out)
 }
 
@@ -313,7 +324,7 @@ func (c *websitesClient) printLink(made operator.CustomerSetupLink, asJSON bool,
 	return err
 }
 
-func (c *websitesClient) editCustomer(login operator.CustomerLogin, name, email string, out io.Writer) error {
+func (c *websitesClient) editCustomer(login customerRow, name, email string, out io.Writer) error {
 	// The list does not say a person's email, so an edit could lose it.
 	if login.Of != "" {
 		return fmt.Errorf("%s is a person whom the customer %s added, not a customer. Nothing was done. edit changes a customer's own name and email.", c.plain(login.Username), c.plain(login.Of))
@@ -328,7 +339,7 @@ func (c *websitesClient) editCustomer(login operator.CustomerLogin, name, email 
 
 // changeWebsites sends the login's whole list, as the route takes it: what it
 // has now, without one set of websites and with another.
-func (c *websitesClient) changeWebsites(login operator.CustomerLogin, add, remove []string, out io.Writer) error {
+func (c *websitesClient) changeWebsites(login customerRow, add, remove []string, out io.Writer) error {
 	name := c.plain(login.Username)
 	if login.Of != "" {
 		return fmt.Errorf("%s is a person whom the customer %s added, and opens that customer's websites. Nothing was done. Run the command with --username %s.", name, c.plain(login.Of), c.plain(login.Of))
@@ -371,14 +382,23 @@ func (c *websitesClient) changeWebsites(login operator.CustomerLogin, add, remov
 	return err
 }
 
-func (c *websitesClient) turn(login operator.CustomerLogin, off bool, out io.Writer) error {
+// ownerOff says what still keeps a person out whose own login is on.
+func (c *websitesClient) ownerOff(login customerRow) string {
+	if !login.OwnerOff {
+		return ""
+	}
+	owner := c.plain(login.Of)
+	return fmt.Sprintf(" The customer %s, whom it belongs to, is turned off: until that one is on, this login cannot sign in and its setup link does not open. panelctl customers on --username %s turns it on.", owner, owner)
+}
+
+func (c *websitesClient) turn(login customerRow, off bool, logins []customerRow, out io.Writer) error {
 	name := c.plain(login.Username)
 	if login.Disabled == off {
 		state := "on"
 		if off {
 			state = "off"
 		}
-		_, err := fmt.Fprintf(out, "The login %s is %s already. Nothing was changed.\n", name, state)
+		_, err := fmt.Fprintf(out, "The login %s is %s already. Nothing was changed.%s\n", name, state, c.ownerOff(login))
 		return err
 	}
 	var now operator.CustomerLogin
@@ -388,19 +408,32 @@ func (c *websitesClient) turn(login operator.CustomerLogin, off bool, out io.Wri
 	if now.Disabled != off {
 		return fmt.Errorf("The panel's answer does not say that %s was changed. Look at it with panelctl customers list.", name)
 	}
-	text := "The login %s is on again.\n"
-	if off {
-		text = "The login %s is off: it cannot sign in and was signed out everywhere"
-		if len(login.People) > 0 {
-			text += ", and so were the people it added"
-		}
-		text += ". Its websites go on. Undo it with panelctl customers on --username %[1]s.\n"
+	if !off {
+		_, err := fmt.Fprintf(out, "The login %s is on again.%s\n", name, c.ownerOff(login))
+		return err
 	}
-	_, err := fmt.Fprintf(out, text, name)
-	return err
+	people := ""
+	if len(login.People) > 0 {
+		people = ", and so were the people it added"
+	}
+	fmt.Fprintf(out, "The login %s is off: it cannot sign in and was signed out everywhere%s. Its websites go on. Undo it with panelctl customers on --username %s.\n", name, people, name)
+	// A reseller and its customers are turned off one by one.
+	var customers []string
+	for _, l := range logins {
+		if l.Under == login.Username {
+			customers = append(customers, c.plain(l.Username))
+		}
+		if l.Username == login.Under && !l.Disabled {
+			fmt.Fprintf(out, "Its reseller, %s, can turn it on again too.\n", c.plain(l.Username))
+		}
+	}
+	if len(customers) > 0 {
+		fmt.Fprintf(out, "%s is a reseller. The logins of its customers are not changed: %s.\n", name, strings.Join(customers, ", "))
+	}
+	return nil
 }
 
-func (c *websitesClient) deleteCustomer(login operator.CustomerLogin, confirm string, out io.Writer) error {
+func (c *websitesClient) deleteCustomer(login customerRow, confirm string, out io.Writer) error {
 	name := c.plain(login.Username)
 	var people []string
 	for _, p := range login.People {

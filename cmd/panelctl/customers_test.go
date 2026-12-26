@@ -108,6 +108,19 @@ func (p *customerPanel) post(path string, body, into any) int {
 	return resp.StatusCode
 }
 
+// addPerson adds a person to a customer, as the panel's page does.
+func (p *customerPanel) addPerson(customer, person string) {
+	p.t.Helper()
+	c, done, err := openPanel(p.state, p.base, "")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer done()
+	if err = c.customerCall(customer, "people", "", map[string]any{"username": person, "name": ""}, &struct{}{}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
 var linkInOutput = regexp.MustCompile(`/setup#([A-Za-z0-9_-]{43})`)
 
 // setUp opens the link of out as its customer does.
@@ -200,7 +213,7 @@ func TestCustomersChanges(t *testing.T) {
 	p.works("The login anna is on already", "on", "--username", "anna")
 	p.works("it cannot sign in", "off", "--username", "anna")
 	p.works("turned off", "list")
-	p.works("panelctl customers on --username anna turns it on", "link", "--username", "anna")
+	p.works("opens only once it is on: panelctl customers on --username anna", "link", "--username", "anna")
 	p.works("is on again", "on", "--username", "anna")
 
 	p.refused("cannot be undone", "delete", "--username", "anna")
@@ -240,6 +253,15 @@ func TestCustomersPeopleAndResellers(t *testing.T) {
 			t.Errorf("%v: %v", args, err)
 		}
 	}
+	// Off is said with what it does not do.
+	p.on("POST /api/v1/session/customers/agency/state", ok(operator.CustomerLogin{Username: "agency", Disabled: true}))
+	p.on("POST /api/v1/session/customers/shop/state", ok(operator.CustomerLogin{Username: "shop", Disabled: true}))
+	if out, err = stub("off", "--username", "agency"); err != nil || !strings.Contains(out, "and so were the people it added") || !strings.Contains(out, "customers are not changed: shop.") {
+		t.Error(out, err)
+	}
+	if out, err = stub("off", "--username", "shop"); err != nil || !strings.Contains(out, "Its reseller, agency, can turn it on again too.") {
+		t.Error(out, err)
+	}
 	if _, err = stub("delete", "--username", "agency"); err == nil || !strings.Contains(err.Error(), "with those of the people it added: max") {
 		t.Error(err)
 	}
@@ -258,6 +280,35 @@ func TestCustomersPeopleAndResellers(t *testing.T) {
 	p.on("GET /api/v1/websites/sites", problem(503, "The account service did not answer."))
 	if out, err = stub("list"); err != nil || !strings.Contains(out, "only their number is shown") || !regexp.MustCompile(`(?m)^agency .* 2$`).MatchString(out) {
 		t.Error(out, err)
+	}
+}
+
+// A person cannot sign in while its customer is turned off, whatever its own
+// login says, and nothing here may say that it can.
+func TestCustomersPersonOfOneThatIsOff(t *testing.T) {
+	p := newCustomerPanel(t)
+	p.works("bakery was made", "add", "--username", "bakery", "--website", "a.example.com")
+	p.addPerson("bakery", "bakery.ali")
+	out := p.works("bakery.ali has a new setup link", "link", "--username", "bakery.ali")
+	if strings.Contains(out, "turned off") {
+		t.Fatal(out)
+	}
+	p.setUp(out)
+	p.works("bakery.ali  works", "list")
+	p.works("so were the people it added", "off", "--username", "bakery")
+	p.works("bakery.ali  its customer is turned off", "list")
+	p.works("Nothing was changed. The customer bakery, whom it belongs to, is turned off", "on", "--username", "bakery.ali")
+	out = p.works("its setup link does not open", "link", "--username", "bakery.ali", "--confirm", "bakery.ali")
+	link := linkInOutput.FindStringSubmatch(out)[1]
+	begin := func() int {
+		return p.post("/api/v1/session/customer-setup/begin", map[string]string{"token": link}, &struct{}{})
+	}
+	if status := begin(); status != 404 {
+		t.Fatal("the link opens while the customer is off:", status)
+	}
+	p.works("bakery is on again", "on", "--username", "bakery")
+	if status := begin(); status != 200 {
+		t.Fatal("the link does not open with the customer on:", status)
 	}
 }
 

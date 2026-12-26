@@ -161,8 +161,24 @@ async function savedMeanwhile() {
   await page.getByTestId("alerts-load-saved").click();
   await webhook.waitFor({ state: "detached" });
 }
+// The panel offers a new customer the websites it made itself, so it makes
+// one; outgoing-email.guest.sh finish deletes it.
+async function makeWebsite() {
+  const made = await page.evaluate(async (domain) => {
+    const ask = async (path, body, csrf) => (await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body) } : {})).json();
+    const { csrf_token: csrf } = await ask("/api/v1/session");
+    let { job } = await ask("/api/v1/websites/php", { domain, php_version: "8.3", database: "none" }, csrf);
+    for (const since = Date.now(); job && !["succeeded", "failed"].includes(job.state) && Date.now() - since < 15 * 60_000;) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      job = (await ask(`/api/v1/websites/jobs/${job.id}`)).job;
+    }
+    return job?.state ?? "no job";
+  }, `made-${recipient.split("@")[1]}`);
+  check("the panel makes a website to give the customer", made === "succeeded", made);
+}
 // An admin makes a customer login and has the panel email the setup link.
 async function emailedLink() {
+  await makeWebsite();
   await page.goto(`${origin}/customers`);
   await page.getByTestId("new-login").click();
   await page.getByTestId("login-username").fill("mailed");

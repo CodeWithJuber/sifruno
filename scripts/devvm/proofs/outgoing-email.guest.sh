@@ -80,8 +80,6 @@ case "${1:-}" in
     check "the broker runs" test -S "$SOCKET"
     a="$(drive create --username "$user" --domain "$domain" --reason 'Outgoing email proof')" || fail "the broker creates the website"
     id="$(field '["id"]' <<<"$a")" rev="$(field '["revision"]' <<<"$a")"
-    # The panel offers a new customer the websites that are live.
-    if a="$(drive web --id "$id" --revision "$rev" --php 8.3 --quota-mib 200 --reason 'Go live')"; then rev="$(field '["account"]["revision"]' <<<"$a")"; else fail "the website goes live"; fi
     printf '%s %s %s\n' "$id" "$rev" "$domain" >"$dir/website"
     drive email-enable --id "$id" --revision "$rev" --allowance-mib 100 >/dev/null || fail "email is turned on"
     tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 >"$dir/recipient.password"
@@ -185,6 +183,13 @@ case "${1:-}" in
       read -r id rev domain <"$dir/website"
       if said="$(drive email-disable --id "$id" --revision "$rev" --domain "$domain" 2>&1)"; then pass "email is turned off again"; else fail "email is turned off again for $domain (it said: $(tail -1 <<<"$said"))"; fi
       if said="$(drive delete --id "$id" --revision "$rev" --reason 'Outgoing email proof done' 2>&1)"; then pass "the website is deleted again"; else fail "the website $domain, $id, is deleted again (it said: $(tail -1 <<<"$said"))"; fi
+      # The website the panel made for its new customer.
+      made="$(drive list | python3 -c 'import json,sys
+for a in json.load(sys.stdin):
+    if a["domain"] == "made-" + sys.argv[1]: print(a["id"], a["revision"])' "$domain")"
+      if [ -n "$made" ]; then
+        if said="$(drive delete --id "${made% *}" --revision "${made#* }" --reason 'Outgoing email proof done' 2>&1)"; then pass "and the one the panel made"; else fail "and the one the panel made, $made (it said: $(tail -1 <<<"$said"))"; fi
+      fi
     fi
     systemctl stop sifruno-broker-proof 2>/dev/null
     for unit in sifruno-broker sifruno; do

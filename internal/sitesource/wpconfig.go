@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -24,13 +25,17 @@ const maxWPConfig = 256 << 10
 
 var (
 	wpDefine = regexp.MustCompile(`(?m)^\s*define\s*\(\s*['"](DB_NAME|DB_USER|DB_PASSWORD|DB_HOST)['"]\s*,\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\$]|\\.)*")\s*\)\s*;`)
+	// wpNamed are the database and user defines of any form, plain or not.
+	wpNamed  = regexp.MustCompile(`(?i:define)\s*\(\s*['"](DB_NAME|DB_USER)['"]`)
 	wpPrefix = regexp.MustCompile(`(?m)^\s*\$table_prefix\s*=\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\$]|\\.)*")\s*;`)
 )
 
 // ParseWPConfig reads the four DB_ constants and the table prefix as plain
 // PHP string literals. A value built from an expression, an environment
 // variable or a constant is not read: ErrWPConfig. Each constant counts
-// once, as PHP's define keeps the first.
+// once, as PHP's define keeps the first: so the first DB_NAME and DB_USER
+// define of the file must be a plain one, or a later one would be read for
+// it.
 func ParseWPConfig(data []byte) (WPConfig, error) {
 	if len(data) > maxWPConfig {
 		return WPConfig{}, ErrWPConfig
@@ -38,7 +43,19 @@ func ParseWPConfig(data []byte) (WPConfig, error) {
 	text := blankPHPComments(string(data))
 	var c WPConfig
 	seen := map[string]bool{}
-	for _, m := range wpDefine.FindAllStringSubmatch(text, -1) {
+	inString := stringsOf(text)
+	named := map[string]int{}
+	for _, m := range wpNamed.FindAllStringSubmatchIndex(text, -1) {
+		constant := text[m[2]:m[3]]
+		if _, ok := named[constant]; !ok && !inString[m[0]] && (m[0] == 0 || !isWordByte(text[m[0]-1])) {
+			named[constant] = m[0]
+		}
+	}
+	for _, x := range plainDefines(text, inString) {
+		m := []string{text[x[0]:x[1]], text[x[2]:x[3]], text[x[4]:x[5]]}
+		if first, ok := named[m[1]]; ok && !seen[m[1]] && first != defineAt(text, x) {
+			return WPConfig{}, ErrWPConfig
+		}
 		if seen[m[1]] {
 			continue
 		}
@@ -174,6 +191,68 @@ func phpString(lit string) string {
 	return b.String()
 }
 
+// plainDefines are wpDefine's matches that are PHP, not the text of a
+// string or a heredoc.
+func plainDefines(text string, inString []bool) [][]int {
+	return slices.DeleteFunc(wpDefine.FindAllStringSubmatchIndex(text, -1), func(m []int) bool { return inString[defineAt(text, m)] })
+}
+
+// defineAt is where the word define of one of wpDefine's matches starts.
+func defineAt(text string, m []int) int { return m[0] + strings.Index(text[m[0]:m[1]], "define") }
+
+func isWordByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+var heredoc = regexp.MustCompile(`^<<<[ \t]*["']?([A-Za-z_][A-Za-z0-9_]*)["']?\r?\n`)
+
+// heredocEnd is where the heredoc or nowdoc that starts at s[i:] ends, after
+// its closing word, or -1 when none starts there. One that is not closed
+// runs to the end.
+func heredocEnd(s string, i int) int {
+	m := heredoc.FindStringSubmatch(s[i:])
+	if m == nil {
+		return -1
+	}
+	for at := i + len(m[0]); at < len(s); {
+		line, _, _ := strings.Cut(s[at:], "\n")
+		rest, ok := strings.CutPrefix(strings.TrimLeft(line, " \t"), m[1])
+		if ok && (rest == "" || !isWordByte(rest[0])) {
+			return at + len(line) - len(rest)
+		}
+		at += len(line) + 1
+	}
+	return len(s)
+}
+
+// stringsOf marks the bytes of text, its comments blanked, that are inside a
+// string literal or a heredoc.
+func stringsOf(text string) []bool {
+	in := make([]bool, len(text))
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; c {
+		case '\'', '"':
+			j := i + 1
+			for ; j < len(text) && text[j] != c; j++ {
+				in[j] = true
+				if text[j] == '\\' && j+1 < len(text) {
+					j++
+					in[j] = true
+				}
+			}
+			i = j
+		case '<':
+			if end := heredocEnd(text, i); end >= 0 {
+				for j := i + 3; j < end; j++ {
+					in[j] = true
+				}
+				i = end - 1
+			}
+		}
+	}
+	return in
+}
+
 // blankPHPComments turns // and # line comments and /* */ blocks outside
 // string literals into spaces, keeping every other byte where it is, so a
 // commented-out define is not read and a match's offsets are the file's.
@@ -190,6 +269,9 @@ func blankPHPComments(s string) string {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
+		case c == '<' && heredocEnd(s, i) >= 0:
+			// Its text holds no comments, and its quotes open no string.
+			i = heredocEnd(s, i) - 1
 		case c == '\'' || c == '"':
 			j := i + 1
 			for j < len(s) && s[j] != c {
@@ -242,7 +324,7 @@ func RewriteWPConfig(data []byte, name, user string) ([]byte, error) {
 	}
 	var changes []change
 	seen := map[string]bool{}
-	for _, m := range wpDefine.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range plainDefines(text, stringsOf(text)) {
 		constant := text[m[2]:m[3]]
 		if seen[constant] {
 			continue

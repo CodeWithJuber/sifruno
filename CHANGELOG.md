@@ -62,6 +62,10 @@
 
 ### Fixed
 
+- A move of a WordPress website whose first `DB_NAME` or `DB_USER` define in
+  `wp-config.php` is not a plain string no longer reads or rewrites a later
+  one in its place, and a define written inside a string or heredoc is not
+  read.
 - Customers: while a slow server still reads the websites, a row says that it
   is reading their names and disk use, not that they were not read.
 - The site backups route answers `"snapshots": []`, never `null`, which the

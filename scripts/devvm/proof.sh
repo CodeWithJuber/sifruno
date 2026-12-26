@@ -6,6 +6,11 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+
+# The proofs' panels are on this computer, under names that end in .test,
+# which no DNS server knows. A browser that takes a proxy from the
+# environment must not send those names to it.
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}.test" no_proxy="${no_proxy:+$no_proxy,}.test"
 OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {

@@ -62,10 +62,11 @@ readonly BROKER_UNIT=sifruno-broker.service
 readonly PANEL_UNIT=sifruno.service
 readonly UNIT_DIR=/etc/systemd/system
 readonly LIMITS_FILE=/etc/security/limits.d/90-sifruno-accounts.conf
+# git-core and openssh-clients: a website's "Deploy from Git" runs both.
 readonly PACKAGES=(openlitespeed
   lsphp83 lsphp83-common lsphp83-mysqlnd lsphp83-gd lsphp83-mbstring lsphp83-xml
   lsphp83-opcache lsphp83-intl lsphp83-zip lsphp83-process lsphp83-bcmath lsphp83-pdo
-  mariadb-server podman openssh-clients rsync tar unzip bzip2 policycoreutils-python-utils xfsprogs quota
+  mariadb-server podman git-core openssh-clients rsync tar unzip bzip2 policycoreutils-python-utils xfsprogs quota
   cronie httpd httpd-tools)
 # The broker runs this file only while its bytes match the sha512 pinned in
 # internal/hostaccounts/wordpress_linux.go (WP-CLI 2.12.0's published one).
@@ -1171,7 +1172,9 @@ step_packages() {
   done
   if [ "${#missing[@]}" -gt 0 ]; then
     dnf -y -q module enable mariadb:10.11
-    dnf -y -q install "${wanted[@]}"
+    # The missing ones alone: dnf would also upgrade the others it is given,
+    # and an update of the panel must not restart MariaDB for a new version.
+    dnf -y -q install "${missing[@]}"
     changed "packages installed: ${missing[*]}"
   fi
   rpm -q openlitespeed lsphp83 mariadb-server podman httpd | sed 's/^/installed: /'

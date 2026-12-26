@@ -41,7 +41,9 @@ import { useShell } from "@/shell/context";
 import { useHostName, useProblemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
 import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
+import { CopyFact } from "@/websites/CopyFact";
 import { SftpGuide } from "@/websites/SftpGuide";
+import { gitAnchor, SiteGit } from "@/websites/SiteGit";
 import { ActionMenu, BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
 
 // One website's Files page: the hosting account's real home folder. Every
@@ -220,14 +222,14 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
   // Arriving from the website's tab bar: start at the heading, as Domains,
   // Databases and Backups do, so focus is not left on the page's body. A
-  // link to SFTP access starts there instead.
+  // link to SFTP access or to Git starts there instead.
   const domain = site?.domain;
   const hash = useLocation({ select: (location) => location.hash });
   // Read on arrival only; following the link later is the section's concern.
-  const arrivedAtSftp = useRef(hash === sftpAnchor);
+  const arrivedAtSection = useRef(hash === sftpAnchor || hash === gitAnchor);
   useEffect(() => {
     if (!domain) return;
-    if (!arrivedAtSftp.current) headingRef.current?.focus();
+    if (!arrivedAtSection.current) headingRef.current?.focus();
     document.title = `Files · ${domain} · Sifruno`;
   }, [domain]);
 
@@ -512,6 +514,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     </section>
 
     <SftpAccess site={site} />
+    <SiteGit site={site} onDeployed={reload} />
 
     <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting && !compressing && !copying) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
       <DialogContent className="sm:max-w-md" data-testid="files-dialog"
@@ -1460,31 +1463,6 @@ function SftpAccess({ site }: { site: Website }) {
       onAdd={async (key) => { if (await sftp.add(key)) setAdding(false); }} />}
     <div aria-live="polite" className="sr-only" data-testid="sftp-announcer">{sftp.announcement}</div>
   </section>;
-}
-
-// One value to type into an SFTP app, with a button that copies it.
-function CopyFact({ label, value, testId }: { label: string; value: string; testId: string }) {
-  const [copied, setCopied] = useState<"" | "copied" | "failed">("");
-  useEffect(() => {
-    if (copied !== "copied") return;
-    const timer = window.setTimeout(() => setCopied(""), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(value); setCopied("copied"); } catch { setCopied("failed"); }
-  };
-  return <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3">
-    <dt className="text-xs text-muted-foreground">{label}</dt>
-    <dd className="flex min-w-0 flex-col gap-1">
-      <span className="flex min-w-0 items-center justify-between gap-2">
-        <code className="min-w-0 font-mono text-sm wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code>
-        <Button variant="ghost" size="icon-sm" onClick={() => void copy()} data-testid={`${testId}-copy`}>
-          {copied === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span className="sr-only">Copy {label.toLowerCase()}</span>
-        </Button>
-      </span>
-      <span role="status" className={copied === "failed" ? "text-xs text-muted-foreground" : "sr-only"}>{copied === "copied" ? `${label} copied` : copied === "failed" ? "Copy failed. Select the text and copy it with the keyboard." : ""}</span>
-    </dd>
-  </div>;
 }
 
 // Paste a public key. A private key pasted by mistake is cleared from the

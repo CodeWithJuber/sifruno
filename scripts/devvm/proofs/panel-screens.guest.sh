@@ -107,18 +107,30 @@ case "${1:-}" in
     # website-use: the website's slice before, during and after an SSH login
     # of an admin. The login is a throwaway user's, with its own key, on top
     # of the root one this script came in by.
+    # Its home is not in /home, where the broker takes any folder that is no
+    # website's for a sign that something is wrong, and refuses to work. It
+    # leaves with its sessions: userdel does not remove a user who still has
+    # a process.
     who=sifproofadmin
+    home=/var/lib/sifproofadmin
     tmp="$(mktemp -d)"
-    trap 'userdel -r "$who" >/dev/null 2>&1; rm -rf -- "$tmp"' EXIT
+    leave() {
+      loginctl terminate-user "$who"
+      for _ in $(seq 10); do pgrep -u "$who" >/dev/null || break; sleep 1; done
+      pkill -KILL -u "$who"
+      userdel -r "$who"
+    }
+    trap 'leave >/dev/null 2>&1; rm -rf -- "$tmp"' EXIT
     state() {
       echo "$1: $(systemctl show "user-$2.slice" -p ActiveState) subtree_control=$(cat /sys/fs/cgroup/user.slice/cgroup.subtree_control) cpu.max=$(cat "/sys/fs/cgroup/user.slice/user-$2.slice/cpu.max" 2>/dev/null)"
     }
-    userdel -r "$who" >/dev/null 2>&1
-    useradd -m -G wheel "$who"
+    leave >/dev/null 2>&1
+    useradd -m -d "$home" -u 30500 -G wheel "$who"
     ssh-keygen -q -t ed25519 -N '' -f "$tmp/key"
-    install -d -m 0700 -o "$who" -g "$who" "/home/$who/.ssh"
-    install -m 0600 -o "$who" -g "$who" "$tmp/key.pub" "/home/$who/.ssh/authorized_keys"
-    restorecon -R "/home/$who/.ssh"
+    install -d -m 0700 -o "$who" -g "$who" "$home/.ssh"
+    install -m 0600 -o "$who" -g "$who" "$tmp/key.pub" "$home/.ssh/authorized_keys"
+    chcon -t user_home_dir_t "$home"
+    chcon -R -t ssh_home_t "$home/.ssh"
     state before "$2"
     ssh -i "$tmp/key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$who@127.0.0.1" 'sleep 6' >/dev/null 2>"$tmp/err" &
     login=$!

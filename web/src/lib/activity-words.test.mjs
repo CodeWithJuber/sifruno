@@ -16,6 +16,7 @@ const entry = (over = {}) => ({ id: 1, at: "2026-12-11T12:00:00Z", actor: "local
 test("who made a change, in a person's words", () => {
   assert.equal(aw.who(entry()), "Admin");
   assert.equal(aw.who(entry({ actor: "customer:bakery" })), "Customer bakery");
+  assert.equal(aw.who(entry({ actor: "automatic" })), "Automatic deploy");
   assert.equal(aw.who(entry({ actor: "admin:local-operator as customer:bakery" })), "Admin, viewing as bakery");
   assert.equal(aw.who(entry({ actor: "admin:jev as customer:bakery" })), "Admin jev, viewing as bakery");
   assert.equal(aw.who(entry({ actor: "admin:local-operator as customer:bakery", access_key: true })), "Access key, viewing as bakery");
@@ -39,7 +40,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 175);
+  assert.equal(Object.keys(aw.sentences).length, 182);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);

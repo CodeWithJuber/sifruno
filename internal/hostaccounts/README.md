@@ -1620,6 +1620,61 @@ A refusal of the helper's answers 422 `{"error": "file_failed", "reason":
 because the helper writes as the tenant. Not yet run on the dev VM:
 `scripts/devvm/proofs/files.guest.sh` (`proof.sh files`) is the proof to run.
 
+### Deploy from Git
+
+`git_status`, `git_connect`, `git_deploy` and `git_disconnect` are file
+operations too (`POST /v1/accounts/{id}/files/{op}`), with the same helper,
+user, slice, checks and limits as the others. Root runs no git and no ssh,
+and reads nothing that a repository holds.
+
+- `git_connect` takes the repository's address, the branch, the folder of the
+  repository to deploy and the folder it goes into. An address is
+  `https://host/path`, `ssh://user@host/path` or `user@host:path`, of plain
+  characters, and never holds a password or a token. The first connect makes
+  an Ed25519 key pair for the website; the private key stays in the home.
+- Everything it keeps is in `.sifruno-git` in the home (0700, the site
+  user's): the settings, the key, the Git server's host key and a bare
+  repository. It is never in the folder the website serves, and it is in the
+  website's backups and moves like its other files, the private key included.
+- `git_deploy` runs `/usr/bin/git` and `/usr/bin/ssh` with a fixed
+  environment, `https` and `ssh` as the only protocols, no hooks, no
+  credential helper and no prompt. It fetches the branch's newest commit
+  alone, then compares the folder with it. A file that is there and did not
+  come from Git (`taken`), or that came from Git and was changed since
+  (`edited`), stops it with nothing changed, `placed` false and a `question`:
+  the sha256 of the commit, the folder and the names of all those files.
+  Sending it back as `replace` replaces exactly those. With another commit, or
+  other files in the way by then, the deploy stops again with a new question.
+  The counts are in the answer either way.
+- With `unless` set to a commit, `git_deploy` does nothing while that is the
+  branch's newest one, and answers `same`. The panel's automatic deploys
+  (`internal/gitauto`) send it every five minutes. `unless` and `replace` do
+  not go together: a deploy that no person asked for replaces nothing.
+- GitHub, GitLab and Bitbucket must show the host key written in the helper;
+  another one stops the deploy (`git_pinned_key`), and only a newer version
+  of the helper can change that. Any other server's key is kept at the first
+  deploy, and a server that shows another one later stops the deploy
+  (`git_host_key`) until Git is disconnected and connected again, which also
+  makes a new key for the website.
+- A path that Git would write into its own folder with, or outside the
+  folder (`.git`, `..`, `git~1`), is refused by name before anything changes
+  (`git_bad_name`).
+- The fetch is watched: it ends when it would leave the disk less room than
+  other file operations leave, or brings more than an archive may hold.
+  What it wrote is removed.
+- Submodules and Git LFS files are not fetched; the answer counts the one and
+  marks the other. Nothing is built: no hook, Composer or npm runs.
+- Only one Git operation runs at a time in a home (`git_busy`). A deploy
+  has ten minutes to fetch and compare, then three to put files in place, so
+  it ends within the fifteen of a transfer. One that is ended while it puts
+  files in place leaves a mix of both versions (`git_half`). It noted which
+  commit it was placing, so the next one knows those files as Git's and
+  finishes the work, also when the branch went on or back meanwhile, and
+  removes those that its own commit does not have. The file that was being
+  written is only the beginning of what the commit has, as one is that the
+  owner cut short: an automatic deploy asks about it, and one by hand does
+  when there are several.
+
 ## Backups
 
 Website backups go to an SFTP storage server with restic 0.20.0, which the

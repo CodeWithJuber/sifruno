@@ -93,6 +93,8 @@ func Serve(home *os.File, in io.Reader, out io.Writer) error {
 	case OpCopy:
 		to, _ := SplitPath(req.To)
 		return s.copyNames(req, names, to)
+	case OpGitStatus, OpGitConnect, OpGitDeploy, OpGitDisconnect:
+		return s.git(req)
 	}
 	return answer(out, Answer{Error: ErrInvalid})
 }

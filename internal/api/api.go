@@ -19,6 +19,7 @@ import (
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
+	"sifruno/internal/gitauto"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
@@ -127,6 +128,9 @@ type Options struct {
 	// ResourceUse keeps each account's CPU and memory use (resource_use.go).
 	// Nil answers 503 on its route.
 	ResourceUse *siteuse.Monitor
+	// GitAuto deploys new commits by itself for the websites that ask for it
+	// (website_git.go). Nil: it cannot be turned on.
+	GitAuto *gitauto.Runner
 	// SignIns keeps who signed in, apart from Activity, for the same page.
 	SignIns *activitylog.Store
 }
@@ -187,6 +191,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerResourceUse(api, o)
 	registerSFTPKeys(api, o)
 	registerWebsiteFiles(mux, api, o)
+	registerWebsiteGit(api, o)
 	registerMigrationArchive(mux, api, o)
 	registerSiteTransfers(mux, api, o)
 	documentOperator(api)
@@ -398,7 +403,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -498,6 +503,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				if allowedFileMutation(r) {
 					prepare = prepareFileJSON
 				}
+				if allowedGitMutation(r) {
+					prepare = prepareGitJSON
+				}
 				if isMigrationArchive(r) {
 					prepare = prepareMigrationArchive
 				}
@@ -520,6 +528,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if files := fileRouteWait(r); files > 0 {
 				wait = files
+			}
+			if git := gitRouteWait(r); git > 0 {
+				wait = git
 			}
 			if isMigrationSlow(r) {
 				wait = migrationWait

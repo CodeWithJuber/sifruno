@@ -186,6 +186,13 @@ type Request struct {
 	Overwrite       bool     `json:"overwrite,omitempty"`
 	ExpectedVersion string   `json:"expected_version,omitempty"`
 	Names           []string `json:"names,omitempty"`
+	// Git is a Git connect's settings, and no other operation's (git.go).
+	Git *GitSource `json:"git,omitempty"`
+	// Replace answers a Git deploy's Question: it replaces the files the
+	// question named. Unless makes a deploy do nothing while the branch's
+	// newest commit is this one.
+	Replace string `json:"replace,omitempty"`
+	Unless  string `json:"unless,omitempty"`
 }
 
 // Entry is one name in a folder, or the file an operation read, wrote or
@@ -210,8 +217,8 @@ type Entry struct {
 // codes below. A list fills Entries (sorted by name), Skipped (names the
 // file manager cannot show: not UTF-8, control characters, too long) and
 // Truncated (more than MaxEntries names). An access request fills Access,
-// an extract Extract, a compress Compress, a copy Copy. Every other success
-// fills File.
+// an extract Extract, a compress Compress, a copy Copy, a Git operation Git.
+// Every other success fills File.
 type Answer struct {
 	Error     string                   `json:"error,omitempty"`
 	Entries   []Entry                  `json:"entries,omitempty"`
@@ -222,6 +229,9 @@ type Answer struct {
 	Extract   *ExtractResult           `json:"extract,omitempty"`
 	Compress  *CompressResult          `json:"compress,omitempty"`
 	Copy      *CopyResult              `json:"copy,omitempty"`
+	Git       *GitStatus               `json:"git,omitempty"`
+	// Detail is what git said, on a refusal of a Git operation only.
+	Detail string `json:"detail,omitempty"`
 }
 
 // ExtractResult says what an extract did. NewFolder is whether it made the
@@ -446,8 +456,14 @@ func ArchiveKind(name string) string {
 // exactly its own fields. A request that is valid but would change the
 // home's LockedFolder (lockedChange) is refused with errLocked.
 func Validate(r Request) error {
+	if IsGit(r.Op) {
+		if !validGit(r) {
+			return errInvalid
+		}
+		return nil
+	}
 	names, ok := SplitPath(r.Path)
-	if !ok || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
+	if !ok || r.Git != nil || r.Unless != "" || r.Replace != "" || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
 		return errInvalid
 	}
 	modified := r.ExpectedVersion == "" || versionPattern.MatchString(r.ExpectedVersion)
@@ -672,7 +688,17 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 		return Answer{}, errInvalid
 	}
 	if a.Error != "" {
-		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil || a.Copy != nil {
+		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil || a.Copy != nil ||
+			a.Git != nil || (a.Detail != "" && !IsGit(r.Op)) || !ValidDetail(a.Detail) {
+			return Answer{}, errInvalid
+		}
+		return a, nil
+	}
+	if a.Detail != "" || IsGit(r.Op) != (a.Git != nil) {
+		return Answer{}, errInvalid
+	}
+	if a.Git != nil {
+		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil || a.Copy != nil || !ValidGitStatus(r.Op, *a.Git) {
 			return Answer{}, errInvalid
 		}
 		return a, nil

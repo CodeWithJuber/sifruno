@@ -1,4 +1,4 @@
-import { Archive, Clock, Code, Cpu, Database, ExternalLink, Folder, Gauge, Globe, LayoutDashboard, ScrollText, SlidersHorizontal, UserRound } from "lucide-react";
+import { Archive, Clock, Code, Cpu, Database, ExternalLink, Folder, Gauge, GitBranch, Globe, LayoutDashboard, ScrollText, SlidersHorizontal, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -62,21 +62,24 @@ export const customerTools: readonly Tool[] = [
   { id: "account", label: "Password and security", description: "Your password, authenticator app and passkeys.", group: "account", icon: UserRound, keywords: "password two-factor 2fa authenticator passkey login sign in", target: { kind: "account" } },
 ];
 
-// ---- A website's Settings tab, by its parts ----------------------------------------
+// ---- Parts of a website's page ------------------------------------------------------
 //
 // Search also opens a website's Settings tab at one of its parts, as it opens
 // the panel's Settings at one of its sections: "upload size" finds the
 // website's PHP settings. Found by search only; the customer's Home shows no
 // tile for them. section is the part's id on the tab: PHP settings is
 // websites/PhpSettingsSection.tsx phpSettingsAnchor, Limits is
-// lib/site-limits.ts limitsAnchor (palette.test.mjs holds them equal). PHP
+// lib/site-limits.ts limitsAnchor (palette.test.mjs holds them equal). Deploy
+// from Git is a part of the Files tab, websites/SiteGit.tsx gitAnchor. PHP
 // version is the tab's first part, so it opens the tab's top. A customer's
 // Settings tab shows its PHP settings, which it may change as far as an
 // admin allows; the PHP version and the limits are an admin's to change.
 export const phpSettingsSection = "php-settings";
 export const limitsSection = "limits";
+export const gitSection = "git";
 
 export const websiteSettingsTools: readonly Tool[] = [
+  { id: "git", label: "Deploy from Git", description: "Put the files of a Git repository on the website.", group: "files", icon: GitBranch, keywords: "git github gitlab bitbucket repository branch push deploy key", target: { kind: "tab", tab: "files", section: gitSection } },
   { id: "php-version", label: "PHP version", description: "Change the PHP version the website runs.", group: "advanced", icon: Code, keywords: "php version change upgrade downgrade install", target: { kind: "tab", tab: "settings" }, adminOnly: true },
   { id: "php-settings", label: "PHP settings", description: "The limits PHP applies to each request to the website.", group: "advanced", icon: SlidersHorizontal,
     keywords: "php.ini ini memory_limit upload_max_filesize post_max_size max_execution_time max_input_time max_input_vars upload size largest upload memory per request run time timeout form fields",

@@ -1,0 +1,45 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+# openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+# manager PHP: 8.3.38 curl 7.76.1 OpenSSL/3.5.9
+PASS  lsphp's PHP CLI has the curl and openssl extensions the manager needs
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:43095 as sifpanel
+  panel certificate: subject=O=Sifruno self-signed, CN=Sifruno panel X509v3 Subject Alternative Name:      IP Address:127.0.0.1
+PASS  over HTTPS on 127.0.0.1:34349 the panel's certificate verifies and an unsigned request gets 401
+PASS  an API token with the access websites was made through the panel's session API
+PASS  an API token with the access websites_sign_in was made through the panel's session API
+## The server manager, with lsphp's PHP CLI, against the panel over HTTPS
+## The connection over HTTPS
+PASS  testConnection passes, verifying the panel's self-signed certificate
+PASS  without the certificate file the certificate is refused
+## createAccount
+PASS  an order for billing05521.proof.test makes its website
+PASS  the panel lists exactly that website, and the record names it
+PASS  the site serves WordPress
+## Never another website
+PASS  another order of the same domain cannot delete it
+PASS  the order with another domain cannot delete it
+PASS  a second creation with its user name is refused
+## Suspend, unsuspend and the hosting plan
+PASS  suspendAccount succeeds
+PASS  the suspended site answers 403
+PASS  unsuspendAccount succeeds
+PASS  the site serves WordPress again
+PASS  a larger hosting plan is applied
+PASS  the quota is now 2048 MB and a smaller one is refused
+## Login to Control Panel
+PASS  a Websites only token cannot sign a client in
+PASS  with the sign-in token the client gets the panel's setup link
+## Deleted in the panel, then cancelled
+PASS  the website is deleted past the manager
+PASS  suspending it says it was deleted
+PASS  cancelling it succeeds
+## Activate again, then cancelAccount
+PASS  activating the cancelled order makes a new website
+PASS  cancelAccount deletes it
+PASS  the domain no longer serves WordPress
+## Secrets
+PASS  no token is in a log line, a message or a record (9 log lines, 44 messages)
+  hosting accounts the wizard made: billing05521 billing05521
+PASS  both websites' Linux users are gone
+PASS  the panel's log holds neither API token

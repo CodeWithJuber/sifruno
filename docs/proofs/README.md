@@ -922,4 +922,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh customer-people` on the same VM, lig
 
 Not run: a person whose customer the billing system made, and phpMyAdmin or a file upload that is open while the person is removed (phpMyAdmin has a proof of its own).
 
+## The FOSSBilling server manager, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh fossbilling-module` on the same VM: the manager's own code under lsphp's PHP command line, against the real panel and broker over HTTPS with the panel's self-signed certificate, which it verified; without the certificate file it refused the connection. An order made its WordPress website. Another order for the same domain, and the same order with another domain, could not delete it. Suspending it answered 403 and resuming brought it back; a larger plan raised the disk quota on the server, and a smaller one was refused. A token for websites alone could not sign a client in; with the sign-in token the client got the panel's setup link. A website deleted in the panel could still be cancelled, the order could be activated again, and cancelling that deleted the website and its Linux user. No token was in a log line, a message or a record. 31 checks passed, none failed: [transcript](fossbilling-module-vm/transcript.txt).
+
+Not run: FOSSBilling itself. Its classes are the stand-ins that the module's tests use, so a real order, its cron job and its pages are not shown.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

@@ -41,6 +41,12 @@ type filesBroker struct {
 	calls    []string
 	fileErr  error
 	uploaded int64
+	// gitRun, when set, is what a deploy answers: the network is not here.
+	// gitInput is what the last one was asked.
+	gitRun   *sitefiles.GitRun
+	gitInput hostaccounts.GitDeployInput
+	// options are what the panel was made with, to make another like it.
+	options Options
 }
 
 func (b *filesBroker) home(id string) string {
@@ -90,7 +96,7 @@ func (b *filesBroker) serve(id, actor string, req sitefiles.Request, body io.Rea
 		return sitefiles.Answer{}, nil, hostaccounts.ErrUnavailable
 	}
 	if a.Error != "" {
-		return sitefiles.Answer{}, nil, &hostaccounts.FileError{Code: a.Error}
+		return sitefiles.Answer{}, nil, &hostaccounts.FileError{Code: a.Error, Detail: a.Detail}
 	}
 	return a, br, nil
 }
@@ -171,6 +177,37 @@ func (b *filesBroker) CopyFiles(_ context.Context, id string, in hostaccounts.Fi
 	}
 	return *a.Copy, nil
 }
+func (b *filesBroker) git(id, actor string, req sitefiles.Request) (hostaccounts.GitStatus, error) {
+	a, _, err := b.serve(id, actor, req, nil)
+	if err != nil {
+		return hostaccounts.GitStatus{}, err
+	}
+	return *a.Git, nil
+}
+func (b *filesBroker) GitStatus(_ context.Context, id, actor string) (hostaccounts.GitStatus, error) {
+	return b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitStatus})
+}
+func (b *filesBroker) ConnectGit(_ context.Context, id string, in hostaccounts.GitSource, actor string) (hostaccounts.GitStatus, error) {
+	return b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitConnect, Git: &in})
+}
+func (b *filesBroker) DeployGit(_ context.Context, id string, in hostaccounts.GitDeployInput, actor string) (hostaccounts.GitStatus, error) {
+	b.gitInput = in
+	if b.gitRun == nil || b.fileErr != nil {
+		return b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitDeploy, Replace: in.Replace, Unless: in.Unless})
+	}
+	s, err := b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitStatus})
+	if err != nil {
+		return s, err
+	}
+	s.Run = b.gitRun
+	if s.Run.Placed {
+		s.Last = &sitefiles.GitDeploy{Commit: strings.Repeat("a", 40), Subject: "First", Author: "A Person", Committed: "2026-12-26T10:00:00Z", Deployed: "2026-12-26T10:01:00Z", Files: 2, URL: s.Source.URL, Branch: s.Source.Branch, Into: s.Source.Into}
+	}
+	return s, nil
+}
+func (b *filesBroker) DisconnectGit(_ context.Context, id, actor string) (hostaccounts.GitStatus, error) {
+	return b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitDisconnect})
+}
 func (b *filesBroker) entry(id, actor string, req sitefiles.Request) (hostaccounts.FileEntry, error) {
 	a, _, err := b.serve(id, actor, req, nil)
 	if err != nil {
@@ -202,7 +239,8 @@ func filesFixture(t *testing.T) (siteFixture, *filesBroker, Website) {
 	broker := &filesBroker{sitesBroker: &sitesBroker{}, t: t}
 	runner := wizard.New(broker.sitesBroker, wizardDatabaseSpy{}, store, nil)
 	t.Cleanup(runner.Wait)
-	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	broker.options = Options{Operator: f.manager, Accounts: broker, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	f.handler = New(broker.options)
 	job := makeSite(t, runner, "example.com", "8.3")
 	broker.mu.Lock()
 	account := broker.accounts[0]

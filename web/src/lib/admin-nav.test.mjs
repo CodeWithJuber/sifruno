@@ -121,7 +121,7 @@ test("a customer with one website: each tool opens its place for it", () => {
   const commands = palette.toolCommands([bakery], customerAccess);
   // A customer's login may open every tool the panel has (customer-routes.json),
   // and search also finds its website's PHP settings (ux-batch-q).
-  assert.deepEqual(commands.map((c) => c.label), [...tools.customerTools.map((t) => t.label), "PHP settings"]);
+  assert.deepEqual(commands.map((c) => c.label), [...tools.customerTools.map((t) => t.label), "Deploy from Git", "PHP settings"]);
   assert.deepEqual([byIdOf(commands)["php-settings"].to, byIdOf(commands)["php-settings"].toHash], [`/websites/sites/${id("a")}/settings`, "php-settings"]);
   const byId = byIdOf(commands);
   assert.equal(byId.files.to, `/websites/sites/${id("a")}/files`);

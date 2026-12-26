@@ -192,7 +192,7 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 	}
 	// The summary names the links the move would leave out; one it would
 	// refuse stops the plan, which says why.
-	if moved, err := archiveLinks(a.Links, home, fromBackupFile); err == nil {
+	if moved, err := archiveLinks(a.Links, home, fromBackupFile.of(migrationRecord{Archive: archive})); err == nil {
 		archive.NotCarried = moved.notCarried(archive.NotCarried)
 	}
 	if archive.NotCarried == nil {
@@ -285,7 +285,7 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 	}
 	// A link the move cannot carry stops it here, before anything is made;
 	// the files step checks again.
-	moved, err := archiveLinks(a.Links, m.Archive.Home, fromBackupFile)
+	moved, err := archiveLinks(a.Links, m.Archive.Home, fromBackupFile.of(m))
 	if err != nil {
 		return MigrationPlan{}, err
 	}
@@ -341,8 +341,15 @@ func (s *store) archiveCertificate(ctx context.Context, m migrationRecord) (cpso
 // linkSource is where a move read a home's links, for a refusal's words:
 // what holds the copy, what to do once a link is put right there, what an
 // old server listed (homeFailure), and what a link must stay inside, as
-// "outside ..." and then "inside ..." name it.
-type linkSource struct{ holds, again, listed, outside, inside string }
+// "outside ..." and then "inside ..." name it. directAdmin is
+// directAdminDomain's answer, for the folders above the website.
+type linkSource struct{ holds, again, listed, outside, inside, directAdmin string }
+
+// of is the source with what the record says of its home's layout.
+func (from linkSource) of(rec migrationRecord) linkSource {
+	from.directAdmin = directAdminDomain(rec)
+	return from
+}
 
 var (
 	fromBackupFile = linkSource{holds: "the backup file", again: "make a new backup file", outside: "the account's home", inside: "the home"}
@@ -375,11 +382,11 @@ var (
 // shows a detail (its last 512 bytes, in ASCII). It reads and changes
 // nothing else. leftOut and linkRefusal hold the rule itself.
 func archiveLinks(links []cpmove.Link, oldHome string, from linkSource) (movedLinks, error) {
-	moved := movedLinks{carried: map[string]bool{}}
+	moved, above := movedLinks{carried: map[string]bool{}}, aboveWebsite(from.directAdmin)
 	var detail string
 	var refused []string
 	for _, l := range links {
-		if leftOut(l) {
+		if leftOut(l, above) {
 			moved.leftOut = append(moved.leftOut, l.Name)
 			continue
 		}
@@ -434,9 +441,11 @@ type movedLinks struct {
 // Python and Node.js selectors make. The copy could not keep it working,
 // and the website does not serve it, so the move leaves it out and says so
 // (movedLinks.notCarried) instead of refusing the home. Inside public_html
-// the rule refuses such a link: the website would serve it.
-func leftOut(l cpmove.Link) bool {
-	return l.Problem == cpmove.LinkOutside && l.Name != "public_html" && !strings.HasPrefix(l.Name, "public_html/")
+// the rule refuses such a link: the website would serve it. So it does a
+// .htaccess file of above (aboveWebsite): its rules were the website's, and
+// the tier check cannot see a file the copy does not hold.
+func leftOut(l cpmove.Link, above []string) bool {
+	return l.Problem == cpmove.LinkOutside && l.Name != "public_html" && !strings.HasPrefix(l.Name, "public_html/") && !slices.Contains(above, l.Name)
 }
 
 // notCarried adds to items one note that names the links left out, as
@@ -478,6 +487,8 @@ func linkRefusal(l cpmove.Link, oldHome string, from linkSource) string {
 	switch {
 	case l.Name == "public_html":
 		return "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder. On the old server, put the site's files in public_html itself, then " + from.again + "."
+	case l.Problem == cpmove.LinkOutside && slices.Contains(aboveWebsite(from.directAdmin), l.Name):
+		return "The link " + name + " leads to " + target + ", outside " + from.outside + ", so its rules cannot be read. The old web server applied them to the website. On the old server, put the rules the website needs in public_html/.htaccess and remove the link, then " + from.again + "."
 	case l.Problem == cpmove.LinkOutside:
 		why := "The link " + name + " leads to " + target + ", outside " + from.outside + "; a link moves only when it stays inside " + from.inside + "."
 		if l.Target == oldHome || strings.HasPrefix(l.Target, oldHome+"/") {
@@ -518,6 +529,7 @@ func linkWords(s string) string {
 // archiveFailure says in plain words why a backup file cannot be used.
 func archiveFailure(err error) error {
 	var below *cpmove.LinkError
+	var hard *cpmove.HardLinkError
 	var refused *dabackup.Refusal
 	var cyber *cyberbackup.Refusal
 	switch {
@@ -529,6 +541,8 @@ func archiveFailure(err error) error {
 		return &MigrationError{Step: "archive", Detail: "The backup file holds " + linkWords(below.Entry) + " inside " + linkWords(below.Link) + ", which the same file makes a link. A backup of real folders never holds both, and writing it would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
 	case errors.As(err, &refused):
 		return &MigrationError{Step: "archive_refused", Detail: refused.Text}
+	case errors.As(err, &hard):
+		return &MigrationError{Step: "archive_refused", Detail: "The backup file holds " + linkWords(hard.Name) + " as a second name (hard link) of another file, which Sifruno does not copy, so its rules would be lost. On the old server, replace it with a copy of the file, then make the backup again."}
 	case errors.Is(err, cpmove.ErrNotCPMove), errors.Is(err, dabackup.ErrNotDirectAdmin), errors.Is(err, cyberbackup.ErrNotCyberPanel):
 		return &MigrationError{Step: "archive", Detail: "Sifruno reads three kinds of backup file: a cPanel full account backup (with a cp/USER file and a readable main domain), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz, with backup/user.conf) and a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz, with meta.xml). This file is none of these."}
 	case errors.Is(err, cpmove.ErrLimit):

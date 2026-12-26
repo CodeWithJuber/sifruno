@@ -69,6 +69,18 @@ func (e *LinkError) Error() string {
 
 func (e *LinkError) Unwrap() error { return ErrArchive }
 
+// HardLinkError is an archive that holds a .htaccess file in force for the
+// website as a second name (hard link) of another file. Read makes no such
+// name, so the folder the rules protect would arrive open: it stops instead.
+// Name is home-relative. It is an ErrArchive.
+type HardLinkError struct{ Name string }
+
+func (e *HardLinkError) Error() string {
+	return "cpmove: the archive holds " + e.Name + " as a hard link"
+}
+
+func (e *HardLinkError) Unwrap() error { return ErrArchive }
+
 // What the model records for each home entry: its kind, and marks.
 const (
 	kindDir uint8 = 1 + iota

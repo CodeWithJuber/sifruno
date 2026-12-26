@@ -3033,7 +3033,7 @@ rollback copy whole; a file that an older broker put in
 it with `cpmove.Read` (docs/migration-design.md): one TAR stream, every size, count and path
 bounded (100,000 files and folders, and two million more of mail, logs and
 the other parts that do not move, one per message in a mailbox), names
-outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason, setuid,
+outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason (a website's `.htaccess` that is one, or that leads out of the home from above the website, stops the move instead), setuid,
 setgid and sticky bits dropped. The record has `via: "archive"`, no host,
 port or keys, and what the file holds (account, domain, databases, the
 old home's path, what does not move); it lives 24 hours like any

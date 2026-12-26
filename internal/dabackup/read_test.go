@@ -228,6 +228,29 @@ func TestReadDirectAdminRefusals(t *testing.T) {
 	}
 }
 
+// A .htaccess stored as a second name of another file is not copied, so its
+// rules would be lost: the backup is refused and the message names it.
+func TestReadDirectAdminRefusesHardLinkedRules(t *testing.T) {
+	second := func(name string) member {
+		return member{name: name, link: "domains/example.com/public_html/index.php", kind: tar.TypeLink}
+	}
+	for name, shown := range map[string]string{
+		"domains/example.com/public_html/staff/.htaccess": "public_html/staff/.htaccess",
+		"domains/.htaccess":             "domains/.htaccess",
+		"domains/example.com/.htaccess": "domains/example.com/.htaccess",
+	} {
+		_, _, err := open(t, backup(t, second(name)))
+		var refused *Refusal
+		if !errors.As(err, &refused) || !strings.Contains(refused.Text, shown+" as a second name") || len(refused.Text) > 512 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	a, _, err := open(t, backup(t, second("domains/other.example/public_html/.htaccess"), second("domains/example.com/public_html/copy.php")))
+	if err != nil || !noted(a, "files", "hard link") {
+		t.Fatalf("other hard links: %v", err)
+	}
+}
+
 // zst is a gzip file's content in zstd, as DirectAdmin's default writes it.
 func zst(t testing.TB, gz []byte, opts ...zstd.EOption) []byte {
 	t.Helper()

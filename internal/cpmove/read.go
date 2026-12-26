@@ -43,7 +43,8 @@ import (
 // the home, a hard link, a device or a FIFO is not handed to the Sink;
 // setuid, setgid and sticky bits never reach it. An entry below one of the
 // archive's own links stops the read (LinkError), so no link redirects a
-// later write. Every link of the home is followed among the archive's own
+// later write, and so does a .htaccess of the website that is a hard link
+// (HardLinkError), so no folder loses its rules. Every link of the home is followed among the archive's own
 // entries and listed in Archive.Links (links.go), for the caller to judge.
 
 // ErrNotCPMove means the archive is not a cPanel account backup: it has no
@@ -499,6 +500,9 @@ func (rd *reader) home(rel string, h *tar.Header, body io.Reader) error {
 			return ErrIO
 		}
 	case tar.TypeLink:
+		if path.Base(rel) == ".htaccess" && (rel == ".htaccess" || first == "public_html") {
+			return &HardLinkError{Name: rel}
+		}
 		rd.skip("file", "A second name (hard link) for another file was not copied; the file itself was.", rel)
 	default:
 		rd.skip("file", "A device, pipe or other special file was not copied.", rel)

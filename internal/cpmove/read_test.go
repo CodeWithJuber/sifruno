@@ -334,6 +334,26 @@ func TestReadRefusesUnsafeArchives(t *testing.T) {
 	}
 }
 
+// A .htaccess that the tar holds as a second name of another file would be
+// left out, and the folder it protects would arrive open: the read stops and
+// names it. One that was never in force for the website stops nothing.
+func TestReadRefusesHardLinkedRules(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	second := func(name string) syntheticEntry {
+		return syntheticEntry{h: tar.Header{Name: p + name, Typeflag: tar.TypeLink, Linkname: p + "public_html/index.php"}}
+	}
+	for _, name := range []string{".htaccess", "public_html/blog/.htaccess", "public_html/staff/.htaccess"} {
+		_, _, err := readShop(t, shopArchive(t, second(name)))
+		var hard *HardLinkError
+		if !errors.As(err, &hard) || hard.Name != name || !errors.Is(err, ErrArchive) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, _, err := readShop(t, shopArchive(t, second("old-copy/.htaccess"), second("public_html/x.htaccess"))); err != nil {
+		t.Errorf("rules that were not in force: %v", err)
+	}
+}
+
 func TestReadLeavesOutLinksAndSpecialFiles(t *testing.T) {
 	p := "cpmove-shop/homedir/"
 	a, sink, err := readShop(t, shopArchive(t,

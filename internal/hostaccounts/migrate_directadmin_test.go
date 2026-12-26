@@ -115,6 +115,10 @@ func TestArchiveFailureNamesBothKinds(t *testing.T) {
 		}
 	}
 	var failed *MigrationError
+	hard := &cpmove.HardLinkError{Name: "public_html/" + strings.Repeat("d", 200) + "/.htaccess"}
+	if !errors.As(archiveFailure(hard), &failed) || failed.Step != "archive_refused" || !strings.Contains(failed.Detail, "(hard link)") || len(failed.Detail) > 512 {
+		t.Errorf("a hard link to rules: %+v", failed)
+	}
 	if !errors.As(archiveFailure(cpmove.ErrNotCPMove), &failed) || !strings.Contains(failed.Detail, "cPanel") || !strings.Contains(failed.Detail, "DirectAdmin") {
 		t.Errorf("unknown file: %v", failed)
 	}

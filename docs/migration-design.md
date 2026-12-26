@@ -107,7 +107,9 @@ fixed, typed operations; adapters that run in the panel only read.
      path length bounded, a context deadline;
    - every name must stay inside the archive (no `..`, no absolute path,
      no duplicate), and no entry may lie below one of the archive's own
-     links; hard links, devices and FIFOs are refused;
+     links; hard links, devices and FIFOs are left out, with a note. A
+     `.htaccess` that was in force for the website and is a hard link stops
+     the read, naming it: without its rules a folder would arrive open;
    - every link of the home is followed among the archive's own entries,
      as the kernel will follow it once the home is copied (through other
      links, `..` from where the path really is, at most 40 links). The
@@ -118,7 +120,9 @@ fixed, typed operations; adapters that run in the panel only read.
      its own address, not through a link). A link outside `public_html`
      that leads out of the home (an app's links to `/opt/alt` from
      CloudLinux's Python and Node.js selectors) is left out, with one note
-     that names it and says to set the app up again here. Every other link
+     that names it and says to set the app up again here; a `.htaccess`
+     above the website is refused instead, because its rules were the
+     website's and nothing here can read them. Every other link
      moves as a link, and the files step checks the same again before `cp`.
      The work of placing every name and following every link is charged to
      one budget, so a hostile file stops in bounded time;

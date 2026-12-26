@@ -506,6 +506,9 @@ func (rd *reader) place(rel string, h *tar.Header, body io.Reader) error {
 		}
 		return nil
 	case tar.TypeLink:
+		if rd.websiteRules(rel) {
+			return &Refusal{"The backup holds " + clip(rel) + " as a second name (hard link) of another file, which Sifruno does not copy, so its rules would be lost. On the old server, replace it with a copy of the file, then make the backup again."}
+		}
 		rd.hardLink = true
 		return nil
 	default:
@@ -581,6 +584,16 @@ func (rd *reader) linkOldPath() error {
 		return cpmove.ErrIO
 	}
 	return nil
+}
+
+// websiteRules says whether rel is a .htaccess file the old web server
+// applied to the website: one in it, or in a folder above it.
+func (rd *reader) websiteRules(rel string) bool {
+	switch rel {
+	case ".htaccess", "domains/.htaccess", "domains/" + rd.main + "/.htaccess":
+		return true
+	}
+	return path.Base(rel) == ".htaccess" && strings.HasPrefix(rel, "public_html/")
 }
 
 func clip(s string) string {

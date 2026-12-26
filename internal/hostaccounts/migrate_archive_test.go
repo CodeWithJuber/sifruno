@@ -387,6 +387,42 @@ func TestArchiveLinksRule(t *testing.T) {
 	}
 }
 
+// A .htaccess above the website that is a link out of the home is not left
+// out as an app's link is: its rules were the website's, and nothing here
+// could read them, so the move says so and stops.
+func TestLinkRuleRefusesRulesAboveTheWebsite(t *testing.T) {
+	outside := func(names ...string) []cpmove.Link {
+		var links []cpmove.Link
+		for _, name := range names {
+			links = append(links, cpmove.Link{Name: name, Target: "/etc/shared/rules", Problem: cpmove.LinkOutside})
+		}
+		return links
+	}
+	directAdmin := fromBackupFile.of(migrationRecord{Archive: &MigrationArchive{Panel: PanelDirectAdmin, Domain: "fixture.test"}})
+	for _, c := range []struct {
+		from linkSource
+		name string
+	}{{fromBackupFile, ".htaccess"}, {fromOldServer, ".htaccess"}, {directAdmin, ".htaccess"}, {directAdmin, "domains/.htaccess"}, {directAdmin, "domains/fixture.test/.htaccess"}} {
+		_, err := archiveLinks(outside("nodevenv/app/14/bin/node", c.name), "/home/fixtureacct", c.from)
+		var failed *MigrationError
+		if !errors.As(err, &failed) || failed.Step != "source" || !strings.Contains(failed.Detail, "The link "+c.name+" leads to /etc/shared/rules") ||
+			!strings.Contains(failed.Detail, "public_html/.htaccess") || !strings.HasSuffix(failed.Detail, "then "+c.from.again+".") {
+			t.Errorf("%s from %s: %v", c.name, c.from.holds, err)
+		}
+	}
+	// Rules that were never the website's are left out as any other link.
+	for _, from := range []linkSource{fromBackupFile, directAdmin} {
+		names := []string{"domains/other.example/.htaccess", "old/.htaccess"}
+		if moved, err := archiveLinks(outside(names...), "/home/fixtureacct", from); err != nil || !slices.Equal(moved.leftOut, names) {
+			t.Errorf("other rules: %+v %v", moved, err)
+		}
+	}
+	long := cpmove.Link{Name: ".htaccess", Target: strings.Repeat("t", 200), Problem: cpmove.LinkOutside}
+	if _, err := archiveLinks([]cpmove.Link{long}, "/home/fixtureacct", fromOldServer); err == nil || len(err.(*MigrationError).Detail) > 446 {
+		t.Errorf("a long target: %v", err)
+	}
+}
+
 // An app's links outside public_html that lead out of the home (CloudLinux's
 // virtualenv/ and nodevenv/ folders, full of links to /opt/alt) are left
 // out, by every Source: the rule does not refuse the home for them, names

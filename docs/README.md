@@ -1,5 +1,21 @@
 # Sifruno docs
 
-- [installation.md](installation.md): install on a fresh AlmaLinux 9 server, or build and run the panel from source.
+To use it:
+
+- [installation.md](installation.md): install on a fresh AlmaLinux 9 server, update it, go back, rebuild it, or build and run the panel from source.
+
+To understand it:
+
+- [architecture.md](architecture.md): the parts and what each may do, the way of a change, who reaches what, where state is kept, and which folder holds what.
+- [roadmap.md](roadmap.md): what is done and with which proof, what is built and not yet run on the dev VM, what waits for a decision, and what is not planned.
+- [migration-design.md](migration-design.md): how a website moves in, from cPanel and from another Linux server.
+- [proofs/](proofs/README.md): saved transcripts and screenshots of the proofs, from the dev VM and throwaway cloud servers.
+
+The panel's pages:
+
+- [ux-workflows.md](ux-workflows.md): what an admin and a customer do in the panel, step by step, and what is still open. The audits behind it are in [ux-workflows/](ux-workflows/model.md).
+- [ux-audit.md](ux-audit.md): the walk through every page of 2026-11-27.
+- [design-system.md](design-system.md): the rules for new screens.
 - [brand-guidelines.md](brand-guidelines.md): the V3 brand.
-- [proofs/](proofs/README.md): saved transcripts and screenshots of the proofs, from the dev VM and a throwaway cloud server.
+
+The pictures are in [diagrams/](diagrams/README.md), which says how to change one.

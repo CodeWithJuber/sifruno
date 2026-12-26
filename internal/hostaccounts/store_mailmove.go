@@ -783,7 +783,10 @@ func (s *store) mailMoveSettled(ctx context.Context, id, domain string, box stal
 	if i := move.index(box.Name); err == nil && i >= 0 && move.Mailboxes[i].State != MovedReady {
 		key, failed := s.mail.CreateCopyKey(ctx, box.Name+"@"+domain, password)
 		if failed == nil {
-			failed = s.moveFiles.SaveKey(id, box.Name, key)
+			if failed = s.moveFiles.SaveKey(id, box.Name, key); failed != nil {
+				// Without its secret nobody could remove it later.
+				_ = s.mail.RemoveCopyKey(ctx, box.Name+"@"+domain, key)
+			}
 		}
 		if failed != nil {
 			logFailure("email", id, "make the key for the old mail of a mailbox that was moved here", ErrUnavailable)

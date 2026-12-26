@@ -173,8 +173,15 @@ func (f *fakeStalwart) asMailbox(w http.ResponseWriter, r *http.Request, address
 		a.appPasswords = append(a.appPasswords, k)
 		result = map[string]any{"created": map[string]any{"new": map[string]any{"id": k.id, "secret": k.secret}}}
 	case method == "x:AppPassword/set" && destroy != nil:
-		a.appPasswords = slices.DeleteFunc(a.appPasswords, func(k fakeAppPassword) bool { return slices.Contains(destroy, any(k.id)) })
-		result = map[string]any{"destroyed": destroy}
+		gone, not := []any{}, map[string]any{}
+		for _, id := range destroy {
+			if i := slices.IndexFunc(a.appPasswords, func(k fakeAppPassword) bool { return k.id == id }); i >= 0 {
+				a.appPasswords, gone = slices.Delete(a.appPasswords, i, i+1), append(gone, id)
+			} else {
+				not[id.(string)] = map[string]any{"type": "notFound"}
+			}
+		}
+		result = map[string]any{"destroyed": gone, "notDestroyed": not}
 	case method == "x:SpamTrainingSample/query":
 		// Stalwart answers all of them without a limit; pages of three here.
 		at, _ := args["position"].(float64)

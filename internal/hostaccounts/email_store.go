@@ -102,6 +102,10 @@ type mailSystem interface {
 	// CreateCopyKey makes the key that adds old mail to the mailbox address,
 	// signed in to it with password, in place of an earlier one.
 	CreateCopyKey(ctx context.Context, address, password string) (copyKey, error)
+	// RemoveCopyKey has the key remove itself. No error means that Stalwart
+	// said it opens nothing, now or already before; any other end leaves open
+	// whether it does.
+	RemoveCopyKey(ctx context.Context, address string, key copyKey) error
 	// TrainingSamples lists what of the mailbox address the spam filter
 	// learns from, and ForgetTrainingSamples removes these from it, both
 	// signed in with the copy key. They answer errKeyRefused when it opens

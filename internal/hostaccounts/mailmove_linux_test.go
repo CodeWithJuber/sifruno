@@ -128,6 +128,61 @@ func TestCopyKeyOfAnOddAnswer(t *testing.T) {
 	}
 }
 
+// A copy key is gone when the mail server refuses its secret, and at nothing
+// less: not when it does not answer, not when it says that it removed the key
+// and still takes it, and not while the mailbox is suspended, after which the
+// key would open it again.
+func TestRemoveCopyKey(t *testing.T) {
+	ctx := context.Background()
+	const address = "info@fixture.test"
+	for _, one := range []struct {
+		name   string
+		change func(p *stalwartJMAP, f *fakeStalwart, box *fakeMailObject, key *copyKey)
+		want   error
+		left   int // copy keys the mailbox has afterwards
+	}{
+		{"as it was made", func(*stalwartJMAP, *fakeStalwart, *fakeMailObject, *copyKey) {}, nil, 0},
+		{"removed already, or ended", func(_ *stalwartJMAP, _ *fakeStalwart, box *fakeMailObject, _ *copyKey) {
+			box.appPasswords = box.appPasswords[:1]
+		}, nil, 0},
+		{"its mailbox is gone", func(_ *stalwartJMAP, f *fakeStalwart, _ *fakeMailObject, _ *copyKey) { f.accounts = nil }, nil, 1},
+		{"its mailbox is suspended", func(_ *stalwartJMAP, _ *fakeStalwart, box *fakeMailObject, _ *copyKey) { box.suspended = true }, ErrUnavailable, 1},
+		{"no answer", func(_ *stalwartJMAP, f *fakeStalwart, _ *fakeMailObject, _ *copyKey) { f.down = true }, ErrUnavailable, 1},
+		{"it is removed and there is no answer after that", func(_ *stalwartJMAP, f *fakeStalwart, box *fakeMailObject, _ *copyKey) {
+			f.signIn = func(string, string) int { return map[bool]int{true: 503}[len(box.appPasswords) == 1] }
+		}, ErrUnavailable, 0},
+		{"the server says so and does not do it", func(_ *stalwartJMAP, f *fakeStalwart, _ *fakeMailObject, key *copyKey) {
+			f.hook = func(method string, _ map[string]any) (string, any, bool) {
+				return method, map[string]any{"destroyed": []string{key.ID}}, method == "x:AppPassword/set"
+			}
+		}, ErrUnavailable, 1},
+		{"it may not remove itself", func(_ *stalwartJMAP, f *fakeStalwart, _ *fakeMailObject, _ *copyKey) {
+			f.hook = func(method string, _ map[string]any) (string, any, bool) {
+				return "error", map[string]any{"type": "forbidden"}, method == "x:AppPassword/set"
+			}
+		}, ErrUnavailable, 1},
+		{"another id", func(_ *stalwartJMAP, _ *fakeStalwart, _ *fakeMailObject, key *copyKey) { key.ID = "zz" }, ErrUnavailable, 1},
+		{"a server without email", func(p *stalwartJMAP, _ *fakeStalwart, _ *fakeMailObject, _ *copyKey) {
+			os.Remove(filepath.Join(p.dir, "api.key"))
+		}, ErrEmailOff, 1},
+	} {
+		p, f := stalwartFixture(t)
+		box := f.add(fakeMailObject{name: "info", kind: "User", domain: f.addDomain("fixture.test"), quota: 50 << 20, password: testMailPassword})
+		box.appPasswords = []fakeAppPassword{{"p1", "app_ThePersonsOwnPhone01234567", map[string]any{"description": "my phone"}}}
+		key, err := p.CreateCopyKey(ctx, address, testMailPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		one.change(p, f, box, &key)
+		if err := p.RemoveCopyKey(ctx, address, key); err != one.want {
+			t.Errorf("%s: %v", one.name, err)
+		}
+		if box.appPasswords[0].id != "p1" || len(box.appPasswords)-1 != one.left {
+			t.Errorf("%s: the mailbox has %d app passwords", one.name, len(box.appPasswords))
+		}
+	}
+}
+
 func TestCopyKeyFile(t *testing.T) {
 	d := mailMoveDir{t.TempDir(), os.Geteuid()}
 	first, second := idFor("a"), idFor("b")

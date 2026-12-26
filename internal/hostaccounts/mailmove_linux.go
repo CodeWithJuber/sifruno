@@ -142,6 +142,24 @@ func (p *stalwartJMAP) CreateCopyKey(ctx context.Context, address, password stri
 	return key, nil
 }
 
+// RemoveCopyKey signs in with the key: the broker's API key may not remove a
+// mailbox's app password, and nobody here knows the mailbox's own. What
+// Stalwart answers to the removal is not what counts. The sign-in after it
+// is: 401 says that the secret opens nothing, be the key removed, ended or
+// gone with its mailbox. 403 is no such word: the mailbox is suspended, and
+// the key would work again afterwards.
+func (p *stalwartJMAP) RemoveCopyKey(ctx context.Context, address string, key copyKey) error {
+	var gone jmapSet
+	if err := p.askAs(ctx, address, key.Secret, "x:AppPassword/set", map[string]any{"destroy": []string{key.ID}}, &gone); err != nil && err != errKeyRefused {
+		return err
+	}
+	opens, err := p.SignsIn(ctx, address, key.Secret)
+	if err == nil && opens {
+		err = ErrUnavailable
+	}
+	return err
+}
+
 const (
 	// maxDestroyed is how many objects Stalwart takes in one call; with more
 	// it refuses the whole call.

@@ -780,6 +780,15 @@ func TestMailCopyAfterAPersonFinishedTheMailbox(t *testing.T) {
 			t.Error(down, p.log)
 		}
 	}
+	// One that cannot be kept does not stay at the mail server either.
+	p := copyFixture(t)
+	p.edit(t, func(r *mailMoveRecord) {
+		r.Mailboxes[0].State, r.Mailboxes[0].Problem = MovedNeedsPassword, MovedInterrupted
+	})
+	p.s.moveFiles = fullDisk{p.s.moveFiles, "info"}
+	if _, err := p.s.setMailboxPassword(context.Background(), p.a.ID, MailboxPasswordInput{p.a.Revision, "info", "A-password-somebody-chose-1"}, "test operator"); err != nil || p.moved(t) != "info ready new" || len(p.mail.named("info").appPasswords) != 0 {
+		t.Error(err, p.moved(t), len(p.mail.named("info").appPasswords), "keys")
+	}
 }
 
 // Every reason the program can give has a Problem that the page knows. The

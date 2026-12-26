@@ -34,13 +34,23 @@ import (
 //   - the connection goes to the resolved IP only when internal/netguard
 //     allows it (no loopback, link-local or metadata addresses), with no
 //     proxy;
-//   - the whole send has SendTimeout, and at most maxFromServer bytes are
-//     read from the server;
+//   - everything up to handing the message over has SendTimeout, the
+//     server's answer to it AnswerTimeout, and the caller's own deadline
+//     ends either sooner; at most maxFromServer bytes are read;
 //   - no line break or control character reaches a command or a header;
 //   - the server's words are only in Result.Technical, shortened, with the
 //     password and its encodings cut out.
+//
+// AnswerTimeout is apart because a server may check a message for minutes
+// and take it after all: giving up earlier only means not knowing. RFC 5321
+// (4.5.3.2.6) names 10 minutes. This is shorter because the panel's checks
+// wait for it, and it can be: internal/alerts sends a message that got no
+// answer once more and then never again, so a short wait makes no long row
+// of copies.
 const (
 	SendTimeout   = 30 * time.Second
+	AnswerTimeout = 2 * time.Minute
+	quitTimeout   = 5 * time.Second
 	maxFromServer = 256 << 10
 	maxTo         = 20
 	maxSubject    = 200
@@ -74,7 +84,7 @@ const (
 	KindSender       = "sender"
 	KindRecipient    = "recipient"
 	KindMessage      = "message"
-	KindUnknown      = "unknown"
+	KindUnknown      = "unknown" // handed over, and never answered
 	KindConversation = "conversation"
 )
 
@@ -102,6 +112,7 @@ type options struct {
 	allowLoopback bool
 	roots         *x509.CertPool
 	timeout       time.Duration
+	answer        time.Duration
 }
 
 // NewMailer sends through the account in store.
@@ -150,18 +161,22 @@ func (c *limitedConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func send(ctx context.Context, s Settings, msg Message, o options) Result {
+func send(caller context.Context, s Settings, msg Message, o options) Result {
 	if o.timeout == 0 {
 		o.timeout = SendTimeout
+	}
+	if o.answer == 0 {
+		o.answer = AnswerTimeout
 	}
 	raw, err := compose(s, msg, time.Now())
 	if err != nil {
 		return Result{Kind: KindInput, Reason: "Not sent: " + err.Error()}
 	}
-	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	// ctx limits everything up to handing the message over.
+	ctx, cancel := context.WithTimeout(caller, o.timeout)
 	defer cancel()
 	f := func(step, kind string, err error) Result {
-		// The time limit closes the connection, so the error at hand may
+		// The caller's limit closes the connection, so the error at hand may
 		// only say that it is closed.
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			err = fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
@@ -177,9 +192,10 @@ func send(ctx context.Context, s Settings, msg Message, o options) Result {
 	var conn net.Conn = &limitedConn{Conn: tcp, left: maxFromServer}
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
-	_ = conn.SetDeadline(deadline)
-	// A cancelled context (the panel stopping) ends the conversation too.
-	stop := context.AfterFunc(ctx, func() { _ = tcp.Close() })
+	_ = tcp.SetDeadline(deadline)
+	// What the caller ends (the panel stopping, the test button's limit) ends
+	// the conversation at any point.
+	stop := context.AfterFunc(caller, func() { _ = tcp.Close() })
 	defer stop()
 
 	config := &tls.Config{ServerName: strings.TrimSuffix(s.Server, "."), MinVersion: tls.VersionTLS12, RootCAs: o.roots}
@@ -242,13 +258,20 @@ func send(ctx context.Context, s Settings, msg Message, o options) Result {
 		return f("DATA", KindConversation, err)
 	}
 	// Close sends the end of the message and reads the server's verdict.
+	_ = tcp.SetDeadline(time.Now().Add(o.answer))
 	if err := w.Close(); err != nil {
 		var reply *textproto.Error
 		if errors.As(err, &reply) {
-			return f("end of DATA", KindMessage, err)
+			// Not f: ctx may have ended while the server took its time.
+			return failure(s, o.timeout, "end of DATA", KindMessage, err)
 		}
-		return Result{Kind: KindUnknown, Reason: "It is not known whether the message was sent: the connection ended after the message was handed over, before the server answered.", Technical: clean(s, "end of DATA: "+err.Error())}
+		why := "the connection ended before the server answered"
+		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(caller.Err(), context.DeadlineExceeded) {
+			why = "the server did not answer in time"
+		}
+		return Result{Kind: KindUnknown, Reason: "The message was handed to the mail server, but " + why + ", so it may or may not have arrived.", Technical: clean(s, "end of DATA: "+err.Error())}
 	}
+	_ = tcp.SetDeadline(time.Now().Add(quitTimeout))
 	_ = c.Quit()
 	res := Result{Delivered: true, Kind: Sent, Reason: "Sent: the server accepted the message. Whether it arrives is up to the receiving mail service; look in the spam folder if it does not show."}
 	if len(refused) > 0 {

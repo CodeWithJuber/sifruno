@@ -54,6 +54,7 @@ type OutgoingEmailBody struct {
 type OutgoingEmailTest struct {
 	At        time.Time `json:"at"`
 	Delivered bool      `json:"delivered"`
+	Unknown   bool      `json:"unknown" doc:"The message was handed over and the mail server never answered, so it may have arrived."`
 	Reason    string    `json:"reason" doc:"What happened, in plain words."`
 	Technical string    `json:"technical" doc:"The step and the mail server's reply, shortened and without credentials; empty when it was sent."`
 }
@@ -192,9 +193,13 @@ func registerOutgoingEmail(a huma.API, o Options) {
 			if host == "" {
 				host = "this server"
 			}
+			// A page waits here, so the mail server's answer to the message gets
+			// no more than the rest of the limit.
+			ctx, cancel := context.WithTimeout(ctx, outmail.SendTimeout)
+			defer cancel()
 			r := o.Outmail.Send(ctx, outmail.Message{To: []string{in.Body.To}, Subject: "Test email from Sifruno",
 				Text: "Test email from Sifruno on " + host + ". It shows that the panel can send through the saved account. Nothing needs attention because of this message.\n"})
-			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Reason: r.Reason, Technical: r.Technical}}, nil
+			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Unknown: r.Kind == outmail.KindUnknown, Reason: r.Reason, Technical: r.Technical}}, nil
 		})
 
 	email := func() (*alertEmailOutput, error) {

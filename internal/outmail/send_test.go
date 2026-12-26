@@ -33,8 +33,9 @@ type fake struct {
 	noStartTLS bool
 	auth       string // the AUTH line's mechanisms; "" offers none
 	replies    map[string]string
-	hang       string // the command that is never answered
-	echo       bool   // the sign-in refusal repeats what it was sent
+	hang       string        // the command that is never answered
+	think      time.Duration // before the answer to a message
+	echo       bool          // the sign-in refusal repeats what it was sent
 
 	cfg  *tls.Config
 	mu   sync.Mutex
@@ -211,6 +212,7 @@ func (f *fake) serve(c net.Conn) {
 			if f.hang == "end" {
 				return // closed without a verdict
 			}
+			time.Sleep(f.think)
 			answer("end", "250 queued")
 		case "QUIT":
 			say("221 bye")
@@ -283,7 +285,7 @@ func TestRefusalsAreWorded(t *testing.T) {
 		{"recipient", &fake{auth: "PLAIN", replies: map[string]string{"RCPT": "550 nobody"}}, KindRecipient, "refused every recipient"},
 		{"later", &fake{auth: "PLAIN", replies: map[string]string{"RCPT": "451 try later"}}, KindRecipient, "for now"},
 		{"message", &fake{auth: "PLAIN", replies: map[string]string{"end": "554 spam"}}, KindMessage, "refused the message"},
-		{"lost verdict", &fake{auth: "PLAIN", hang: "end"}, KindUnknown, "not known"},
+		{"lost verdict", &fake{auth: "PLAIN", hang: "end"}, KindUnknown, "may or may not have arrived"},
 		{"hangs at once", &fake{auth: "PLAIN", hang: "greeting"}, KindTimeout, "did not answer within 3 seconds"},
 		{"hangs at sign-in", &fake{auth: "PLAIN", hang: "AUTH"}, KindTimeout, "did not answer"},
 		{"floods", &fake{replies: map[string]string{"greeting": "220-" + strings.Repeat("x", 1<<20)}}, KindConversation, "broke off"},
@@ -355,6 +357,43 @@ func TestRefusedAddressesAndNames(t *testing.T) {
 	o.allowLoopback = true
 	if r := send(t.Context(), s, note, o); r.Kind != KindConnect {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// A server that checks a message for longer than the rest may take is waited
+// for, whatever it then says. One that never says is not taken as a refusal,
+// and the caller's own limit (the test button's) ends the wait.
+func TestTheAnswerHasItsOwnWait(t *testing.T) {
+	for _, c := range []struct {
+		name, reply                    string
+		timeout, think, answer, caller time.Duration
+		kind, words                    string
+	}{
+		{"accepts late", "250 queued", time.Second, 1500 * time.Millisecond, time.Minute, time.Minute, Sent, "accepted"},
+		{"refuses late", "554 spam", time.Second, 1500 * time.Millisecond, time.Minute, time.Minute, KindMessage, "refused the message"},
+		{"never answers", "250 queued", time.Minute, 2 * time.Second, 100 * time.Millisecond, time.Minute, KindUnknown, "did not answer in time"},
+		{"the caller's limit", "250 queued", time.Minute, 2 * time.Second, time.Minute, time.Second, KindUnknown, "did not answer in time"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fake{auth: "PLAIN", think: c.think, replies: map[string]string{"end": c.reply}}
+			s, o := f.start(t)
+			o.timeout, o.answer = c.timeout, c.answer
+			ctx, cancel := context.WithTimeout(t.Context(), c.caller)
+			defer cancel()
+			start := time.Now()
+			r := send(ctx, s, note, o)
+			if r.Kind != c.kind || r.Delivered != (c.kind == Sent) || !strings.Contains(r.Reason, c.words) {
+				t.Fatalf("%+v", r)
+			}
+			if c.kind == KindUnknown && time.Since(start) >= c.think {
+				t.Fatalf("waited %v", time.Since(start))
+			}
+			noSecret(t, r)
+		})
+	}
+	if AnswerTimeout <= SendTimeout {
+		t.Fatal("the answer has no longer wait")
 	}
 }
 

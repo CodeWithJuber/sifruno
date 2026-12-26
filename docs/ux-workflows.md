@@ -130,6 +130,7 @@ Slices that touch sign-in, permissions, credentials or the root broker. Each goe
 These are new features, not fixes to what Phase 1 already promises. Per `AGENTS.md` each starts as an issue and is not built until the maintainer agrees:
 
 1. Outgoing email and alerts (failed backup, certificate, disk), and a welcome email with the setup link.
+   Built: an SMTP account under Settings, Alerts, a test message, and alerts by email to up to five addresses. The welcome email is not built.
 2. A real Activity: an audit log of admin, customer and API-token actions.
 3. The panel address and certificates in Settings, in place of running the installer again.
 4. A second Admin, and Admin recovery without moving files on the server.

@@ -130,27 +130,32 @@ func (r *mailMoveRecord) since(rows []EmailEvent) {
 	}
 }
 
+// mailMoveIn is the account's record as it was saved, and whether it has one.
+func mailMoveIn(tx *bolt.Tx, id string) (r mailMoveRecord, ok bool, err error) {
+	b := tx.Bucket(mailMoveBucket)
+	if b == nil {
+		return r, false, nil
+	}
+	v := b.Get([]byte(id))
+	if v == nil {
+		return r, false, nil
+	}
+	d := json.NewDecoder(bytes.NewReader(v))
+	d.DisallowUnknownFields()
+	if d.Decode(&r) != nil || !r.valid() || r.AccountID != id {
+		return mailMoveRecord{}, false, ErrUnavailable
+	}
+	return r, true, nil
+}
+
 // mailMoveOf reads the account's record, an empty one when nothing was moved
 // or the account has another domain since.
 func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
 	out := mailMoveRecord{AccountID: id, Domain: domain}
 	err := s.db.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket(mailMoveBucket)
-		if b == nil {
-			return nil
-		}
-		v := b.Get([]byte(id))
-		if v == nil {
-			return nil
-		}
-		var r mailMoveRecord
-		d := json.NewDecoder(bytes.NewReader(v))
-		d.DisallowUnknownFields()
-		if d.Decode(&r) != nil || !r.valid() || r.AccountID != id {
-			return ErrUnavailable
-		}
-		if r.Domain != domain {
-			return nil
+		r, ok, err := mailMoveIn(tx, id)
+		if err != nil || !ok || r.Domain != domain {
+			return err
 		}
 		rows, err := emailRows(tx, id)
 		if err != nil {
@@ -161,6 +166,31 @@ func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
 		return nil
 	})
 	return out, err
+}
+
+// mailMoveAccount keeps the account and the home that a look found for what
+// was moved from the same server before: either can have another name there
+// since. Nothing else of the record changes, and in the one step that reads it,
+// so that a move at the same time loses nothing. An account without a mailbox
+// of the domain has none of its mail.
+func (s *store) mailMoveAccount(id, domain string, old oldMail) error {
+	if len(old.boxes) == 0 {
+		return nil
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		r, ok, err := mailMoveIn(tx, id)
+		if err != nil || !ok || r.Domain != domain || r.SourceHost != old.host || r.SourceUser == old.user && r.SourceHome == old.home {
+			return err
+		}
+		if r.SourceUser, r.SourceHome = old.user, old.home; !r.valid() {
+			return ErrUnavailable
+		}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		return tx.Bucket(mailMoveBucket).Put([]byte(id), raw)
+	})
 }
 
 // putMailMove keeps the record; one without mailboxes goes.
@@ -455,7 +485,9 @@ func (s *store) mailMoveReady(ctx context.Context, id string, revision uint64) (
 }
 
 // lookMailMove says which addresses of the account's domain the old server
-// has and what bringing them would make here. It changes nothing.
+// has and what bringing them would make here. It changes nothing but the
+// account that the mail of those brought before is copied from, when that has
+// another name or home there since.
 func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInput, actor string) (MailMoveLook, error) {
 	if ctx == nil || !validMailMoveLook(in) || !validText(actor, 120) {
 		return MailMoveLook{}, ErrInvalid
@@ -505,6 +537,9 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 			box.Format = "mdbox"
 		}
 		out.Mailboxes = append(out.Mailboxes, box)
+	}
+	if s.mailMoveAccount(id, domain, old) != nil {
+		return MailMoveLook{}, ErrUnavailable
 	}
 	return out, nil
 }

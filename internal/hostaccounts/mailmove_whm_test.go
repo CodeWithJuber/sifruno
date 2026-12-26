@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	bolt "go.etcd.io/bbolt"
+
 	"sifruno/internal/cpsource"
 )
 
@@ -230,6 +232,7 @@ func TestMailCopyOverWHM(t *testing.T) {
 	p.closeMigration()
 	p.answers = nil
 	p.overWHM(t)
+	signedIn := p.answers
 	p.answers = nil // the panel was restarted
 	if got := p.copied(t); brief(&got) != "done found 7 copied 7 not 0" || !slices.Equal(p.imap.has(), oldLetters) {
 		t.Fatalf("%s %s", brief(&got), p.log)
@@ -241,14 +244,22 @@ func TestMailCopyOverWHM(t *testing.T) {
 		t.Error(brief(&got))
 	}
 	p.noTool(t)
-	// The account of a move whose home is not known is asked for again.
+	// The home of a move from before it was kept is what the next look finds;
+	// over SSH cPanel is asked anyway.
 	p.edit(t, func(r *mailMoveRecord) { r.SourceHome = "" })
-	if _, err := p.copy(); !errors.Is(err, ErrMailMoveEnded) {
-		t.Error(err)
+	if got := p.copied(t); brief(&got) != "stopped old_mailbox found 8 copied 8 not 0" {
+		t.Error(brief(&got))
 	}
+	over := p.migration
 	p.migration = p.connect(t)
 	if got := p.copied(t); brief(&got) != "done found 8 copied 8 not 0" {
-		t.Error("over SSH cPanel is asked: ", brief(&got))
+		t.Error("over SSH: ", brief(&got))
+	}
+	p.migration, p.answers = over, signedIn
+	p.look(t)
+	p.answers = nil
+	if got := p.copied(t); brief(&got) != "done found 8 copied 8 not 0" {
+		t.Error("after a look: ", brief(&got))
 	}
 	// A record with a home that leads elsewhere is none.
 	r, err := p.s.mailMoveOf(p.a.ID, "fixture.test")
@@ -259,6 +270,99 @@ func TestMailCopyOverWHM(t *testing.T) {
 		if r.SourceHome = home; r.valid() {
 			t.Errorf("a home of %s", home)
 		}
+	}
+}
+
+// renamed gives the old server's account another name, and with it another
+// home, as WHM does it.
+func (p *movePeer) renamed(to string) {
+	old := p.old.answers
+	p.old.answers = map[string]string{oldOwner: strings.ReplaceAll(old[oldOwner], "fixtureacct", to), oldList: old[oldList]}
+	for command, answer := range old {
+		if command != oldOwner {
+			p.old.answers[strings.ReplaceAll(command, "fixtureacct", to)] = strings.ReplaceAll(answer, "fixtureacct", to)
+		}
+	}
+}
+
+// An account that has another name on the old server since its mailboxes were
+// brought: a look finds it, and the copy goes by that from then on. Only a look
+// at that server does, and it changes nothing else of what is kept.
+func TestLookFindsTheRenamedAccount(t *testing.T) {
+	saved := func(p *copyPeer) (out string) {
+		_ = p.s.db.View(func(tx *bolt.Tx) error { out = string(tx.Bucket(mailMoveBucket).Get([]byte(p.a.ID))); return nil })
+		return out
+	}
+	fixture := func(via string) (*copyPeer, string) {
+		p := copyFixture(t)
+		// One that is not finished: a look leaves it as it is, too.
+		p.edit(t, func(r *mailMoveRecord) {
+			r.Mailboxes = append(r.Mailboxes, mailMoveEntry{Name: "desk", MailID: "q", State: MovedMaking, Password: PasswordOld})
+		})
+		p.closeMigration()
+		p.answers = nil
+		if via == ViaWHM {
+			p.overWHM(t)
+		} else {
+			p.migration = p.connect(t)
+		}
+		return p, saved(p)
+	}
+	for _, via := range []string{"", ViaWHM} {
+		p, before := fixture(via)
+		p.look(t)
+		if got := saved(p); got != before {
+			t.Errorf("a look that finds nothing new changed the record\n%s\n%s", before, got)
+		}
+		p.renamed("newname")
+		if m, err := p.copy(); via == ViaWHM && (err != nil || !strings.HasPrefix(brief(m.Mailboxes[0].Copy), "stopped old_mailbox ")) {
+			t.Errorf("%+v %v", m, err)
+		}
+		if l := p.look(t); l.SourceUser != "newname" {
+			t.Fatalf("%+v", l)
+		}
+		want := strings.NewReplacer(`"source_user":"fixtureacct"`, `"source_user":"newname"`, `"source_home":"/home/fixtureacct"`, `"source_home":"/home/newname"`).Replace(before)
+		if got := saved(p); got != want || got == before {
+			t.Errorf("via %q\ngot  %s\nwant %s", via, got, want)
+		}
+		if m, err := p.copy(); err != nil || !strings.HasPrefix(brief(m.Mailboxes[0].Copy), "done ") {
+			t.Errorf("%+v %v", m, err)
+		}
+	}
+
+	for name, change := range map[string]func(p *copyPeer){
+		"another old server": func(p *copyPeer) {
+			m, err := p.s.migration(p.migration, true)
+			if m.Host = "other.example.test"; err != nil || p.s.putMigration(m) != nil {
+				t.Fatal(err)
+			}
+		},
+		"no mailbox of the domain": func(p *copyPeer) {
+			list := strings.ReplaceAll(oldList, "fixtureacct", "newname")
+			p.movePeer.old.answers[list] = strings.ReplaceAll(p.movePeer.old.answers[list], "@fixture.test", "@other.test")
+		},
+	} {
+		p, before := fixture("")
+		p.renamed("newname")
+		change(p)
+		if l := p.look(t); l.SourceUser != "newname" {
+			t.Fatalf("%+v", l)
+		}
+		if got := saved(p); got != before {
+			t.Errorf("%s changed the record\n%s\n%s", name, before, got)
+		}
+	}
+
+	// A look that fails, and one for a website from which nothing was moved.
+	p, before := fixture(ViaWHM)
+	p.renamed("newname")
+	p.movePeer.old.removed = true
+	if _, err := p.s.lookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, p.cpanel()}, "test operator"); err == nil || saved(p) != before {
+		t.Errorf("%v %s", err, saved(p))
+	}
+	m := moveFixture(t)
+	if m.look(t); m.moved(t) != "" {
+		t.Error(m.moved(t))
 	}
 }
 

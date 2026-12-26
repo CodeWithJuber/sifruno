@@ -2329,9 +2329,12 @@ after five listings, and the next request goes on from there. One mailbox on thi
 rsync needs the old account's name and home. Over SSH `whmapi1 domainuserdata`
 says them each time. With the WHM login nobody is asked: the move's record keeps
 both from when a mailbox was last brought (`source_user`, `source_home`), so
-that a copy goes on when the panel was restarted and has no login any more. A
-record without a home, from before that, needs a connection over SSH or one
-more mailbox brought.
+that a copy goes on when the panel was restarted and has no login any more. The
+account can be renamed on the old server, or moved to another home, and a record
+from before that has no home: the copy then stops with `old_mailbox`. The next
+look that gets through writes the two into the record, when it found mailboxes
+of the domain on a server of the record's `source_host`. Nothing else in the
+record changes with a look.
 
 What a later copy brought is `added`: the messages that came since the copy was
 last `done`, over as many requests as that took. One that was only moved on the

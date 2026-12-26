@@ -505,11 +505,6 @@ func (s *store) copyOf(live *liveCopy, in MailCopyInput) (*copying, mailMoveReco
 	if !old.cPanelServer() {
 		return nil, none, ErrInvalid
 	}
-	if old.Via == ViaWHM && move.SourceHome == "" {
-		// Brought before the home was kept: what is needed is a connection
-		// over SSH, or a mailbox brought over this one.
-		return nil, none, ErrMailMoveEnded
-	}
 	return &copying{store: s, live: live, domain: r.Account.Domain, box: move.Mailboxes[i], migration: old, user: move.SourceUser, home: move.SourceHome}, move, nil
 }
 
@@ -810,8 +805,8 @@ func (c *copying) still() error {
 
 // source finds the mailbox on the old server and the form it is kept in. Over
 // SSH cPanel is asked again whose the domain is. With the WHM login nobody is
-// asked: what WHM said when the mailbox was brought has to do, and leads to
-// this domain's mail or to none.
+// asked: what WHM said when the mailbox was brought, or at the last look since,
+// has to do, and leads to this domain's mail or to none.
 func (c *copying) source() error {
 	ctx, cancel := c.until()
 	defer cancel()
@@ -827,6 +822,9 @@ func (c *copying) source() error {
 		if err != nil {
 			return oldTrouble(err)
 		}
+	} else if home == "" {
+		// Brought before the home was kept: the next look finds it.
+		return copyStop(CopyOldMailbox)
 	}
 	command, err := cpsource.MailFormsCommand(user, home, c.domain)
 	if err != nil {

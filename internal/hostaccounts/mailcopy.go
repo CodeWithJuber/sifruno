@@ -53,7 +53,7 @@ const (
 	CopyInterrupted     = "interrupted"      // the account service was restarted
 	CopyConnectionEnded = "connection_ended" // the connection to the old server was closed or ran out
 	CopyOldServer       = "old_server"       // the old server does not answer, or refused
-	CopyOldMailbox      = "old_mailbox"      // the old server has no mail folder for this mailbox (any more)
+	CopyOldMailbox      = "old_mailbox"      // no mail folder for this mailbox was found on the old server
 	CopyMailServer      = "mail_server"      // the mail server here does not answer
 	CopyMailRefused     = "mail_refused"     // the mail server here takes no message at all
 	CopyCertificate     = "certificate"      // the mail server's certificate has run out, or is another one

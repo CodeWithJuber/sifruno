@@ -372,8 +372,12 @@
   website has under that name now, then restored in one of two ways. Restore
   here puts it back where it was, after a backup of the website as it is now,
   whoever asks; files added to a folder since stay. Restore as a copy puts it
-  beside the original under a free name, and replaces nothing. A file never
-  replaces a folder, or a folder a file, and `public_html` itself comes back
+  beside the original under a free name, and replaces nothing. A copy gets its
+  name when it is whole: one that stops part way, when the disk is full, is
+  removed again. A file put back that stops part way is said to be
+  incomplete, with the backup that has it. The server lists three folders of
+  backups at once, one for each website, and says when it is busy. A file
+  never replaces a folder, or a folder a file, and `public_html` itself comes back
   with a whole restore only. An API token may list a backup's files, as it
   may list a website's, and restores nothing. The new routes are
   `GET /api/v1/websites/sites/{id}/backups/files` and

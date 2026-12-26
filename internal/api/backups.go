@@ -188,6 +188,8 @@ const (
 	backupBadSnapshot = "snapshot must be a backup's id as the list gives it: 64 lowercase hexadecimal characters."
 	backupWholeFolder = "The home folder and public_html are restored whole: use Restore beside the backup and choose Files. Everything inside public_html can be restored by itself, except the web server's own .lsns folder. Nothing was restored."
 	backupCopyName    = "That name cannot be used for the copy, so nothing was restored. Use another name than the file or folder has, of at most 255 bytes, without / or control characters."
+	backupFilesBusy   = "The server is still reading the files of other backups, or another folder of this website's backups, so this folder was not listed."
+	backupFilesRetry  = 10 * time.Second
 	backupStorageWait = 5 * time.Minute // the broker allows three for opening or making a repository
 	backupListWait    = 2 * time.Minute
 	// An answer that waits for the storage's list also reads the websites,
@@ -648,6 +650,9 @@ func backupFilesError(err error) error {
 	var failed *hostaccounts.BackupError
 	if errors.As(err, &failed) && failed.Step == "snapshot" && strings.HasPrefix(failed.Detail, "That ") {
 		return huma.Error404NotFound(failed.Detail)
+	}
+	if errors.Is(err, hostaccounts.ErrBackupListBusy) {
+		return huma.ErrorWithHeaders(huma.Error429TooManyRequests(backupFilesBusy), http.Header{"Retry-After": {retryAfter(backupFilesRetry)}})
 	}
 	reason, details := sitebackups.ExplainList(err)
 	return huma.Error503ServiceUnavailable(reason, errors.New(details))

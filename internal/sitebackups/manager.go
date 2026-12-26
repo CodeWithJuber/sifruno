@@ -613,6 +613,9 @@ func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, acto
 		if err != nil {
 			result.Status = "failed"
 			result.Message, result.Step, result.Detail = Explain(err, "restore")
+			if words := itemStopped(&result); words != "" {
+				result.Message = words + " Open Technical details for what stopped it."
+			}
 		} else {
 			result.Status, result.Message = "succeeded", done
 			if first {

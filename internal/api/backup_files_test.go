@@ -65,6 +65,10 @@ func TestCustomerRestoresOneFile(t *testing.T) {
 	if w := websiteRequest(f.handler, "GET", list(snap, ""), nil, cookie, ""); w.Code != 503 || strings.Contains(problemDetail(t, w), "refused") {
 		t.Fatalf("storage out of reach: %d %s", w.Code, w.Body)
 	}
+	b.filesErr = hostaccounts.ErrBackupListBusy
+	if w := websiteRequest(f.handler, "GET", list(snap, ""), nil, cookie, ""); w.Code != 429 || problemDetail(t, w) != backupFilesBusy || retryAfterOf(t, w) != "10" {
+		t.Fatalf("too many at once: %d %v %s", w.Code, w.Header(), w.Body)
+	}
 	b.filesErr = nil
 
 	path := sitePath(site, "backups/restore-file")

@@ -79,6 +79,44 @@ func TestRestoreFile(t *testing.T) {
 		t.Fatalf("a refused place: %+v", r)
 	}
 
+	// A copy into the website that stops part way: what is left there, that
+	// the disk may be full, and where the file is as it was. The website's
+	// customer and the admin's record both say so.
+	const full, hidden = "cp: error writing: No space left on device", ".sifruno-5555.tmp"
+	for name, c := range map[string]struct {
+		copyAs, detail, want string
+		lacks                string
+	}{
+		"in its old place": {"", full, "Putting index.php back stopped part way, so what the website has there now may be incomplete. The website may be out of disk space. The backup made just before this restore has it as it was.", "copy"},
+		"as a copy":        {"index-old.php", full, "Restoring index.php as a copy stopped part way, so there is no copy, and the website is as it was. The website may be out of disk space.", "just before"},
+		"a copy that could not be removed": {"index-old.php", full + " " + hostaccounts.CopyLeft + hidden + " in the same folder. Delete it under Files.",
+			"Restoring index.php as a copy stopped part way. The website may be out of disk space. The part that was copied could not be removed: it is in the same folder as " + hidden + ". Delete it under Files.", "is as it was"},
+		"no right to write": {"", "cp: cannot remove 'index.php': Permission denied", "Putting index.php back stopped part way, so what the website has there now may be incomplete. The access rights of a file or folder there do not let the website change it. The backup made just before this restore has it as it was.", "disk space"},
+	} {
+		b.fileErr = &hostaccounts.BackupError{Step: "copy", Detail: c.detail}
+		if _, err := m.RestoreFile(a, snap, "public_html/index.php", c.copyAs, who); err != nil {
+			t.Fatal(err)
+		}
+		m.Wait()
+		r = m.Site(a.ID).LastRestore
+		words := WebsiteResult(r)
+		if r.Status != "failed" || r.Step != "copy" || words.Message != c.want || strings.Contains(words.Message, c.lacks) || !strings.Contains(words.Detail, "cp: ") {
+			t.Fatalf("%s: %q, details %q", name, words.Message, words.Detail)
+		}
+		if !strings.HasPrefix(r.Message, c.want) {
+			t.Fatalf("%s: the admin's record says %q", name, r.Message)
+		}
+	}
+	// One that worked but for a few access rights is not one that stopped.
+	b.fileErr = &hostaccounts.BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have."}
+	if _, err := m.RestoreFile(a, snap, "public_html/index.php", "", who); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if words := WebsiteResult(m.Site(a.ID).LastRestore); !strings.HasPrefix(words.Message, "The files were restored, but their access rights") {
+		t.Fatalf("access rights: %q", words.Message)
+	}
+
 	// No backup of the website as it is now: the file is not touched.
 	b.calls, b.fileErr, b.backupErr = nil, nil, &hostaccounts.BackupError{Step: "connect", Detail: "Connection refused"}
 	if _, err := m.RestoreFile(a, snap, "public_html/index.php", "", "admin:owner"); err != nil {

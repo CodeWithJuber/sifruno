@@ -356,8 +356,9 @@
   backup file is connected. (Needs human review: root broker, credentials.)
 - A customer restores its own website from a backup, on the website's
   Backups tab: the files, the databases or both, after typing the domain.
-  The website is first backed up as it is, so restoring that backup, which
-  the list marks, undoes it; when that backup fails, nothing is restored.
+  The website is first backed up as it is: restoring that backup, which the
+  list marks, puts back what the restore replaced, while files and tables the
+  restore added stay. When that backup fails, nothing is restored.
   While the website is suspended its customer restores nothing and is
   offered to ask its host. Running a backup by hand and the restore test
   stay the admin's, and an admin's own restore is as before. The website's
@@ -371,9 +372,11 @@
   shows a customer its limits, and `memory_limit` never goes above the
   website's memory. A setting the old server locked stays the admin's, and
   a higher value a website has already stays until its customer changes that
-  setting. What the admin set apart from that is kept. New routes, for an
+  setting. It clears a setting only when what the move brought is within the
+  limit too. What the admin set apart from that is kept. New routes, for an
   admin's own session only: GET and POST `/api/v1/websites/php-limits`; the
-  answer of `.../php-settings` gains `limits`. The panel keeps the record
+  answer of `.../php-settings` gains `limits` and, for a customer,
+  `limits_revision`, which its change sends back. The panel keeps the record
   as `php-limits/limits.json` in its state. (Needs human review:
   permissions.)
 - Alerts by email. On Settings, under Alerts, an admin gives the panel one

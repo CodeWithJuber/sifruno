@@ -339,7 +339,7 @@ func TestWebsitePHPSettingsForACustomer(t *testing.T) {
 }
 
 // TestWebsitePHPSettingsInTheAPIDescription: both routes are described,
-// with their operation ids, and the change's body names its two fields.
+// with their operation ids, and the change's body names its three fields.
 func TestWebsitePHPSettingsInTheAPIDescription(t *testing.T) {
 	f, _, _, _ := phpSettingsFixture(t, nil)
 	cookie, _ := websiteSignIn(t, f)
@@ -364,7 +364,7 @@ func TestWebsitePHPSettingsInTheAPIDescription(t *testing.T) {
 	body := spec.Components.Schemas["WebsitePHPSettingsBody"].Properties
 	answer := spec.Components.Schemas["WebsitePHPSettings"].Properties
 	delete(body, "$schema")
-	if len(body) != 2 || body["settings"] == nil || body["expected_revision"] == nil || answer["memory_limit_max"] == nil || answer["editable"] == nil {
+	if len(body) != 3 || body["settings"] == nil || body["expected_revision"] == nil || body["limits_revision"] == nil || answer["limits_revision"] == nil || answer["memory_limit_max"] == nil || answer["editable"] == nil {
 		t.Fatalf("schemas body %v answer %v", body, answer)
 	}
 }
@@ -403,13 +403,14 @@ func TestPHPSettingsSentencesUsePlainWords(t *testing.T) {
 		"phpSettingsWrong 1": phpSettingsWrong(1), "phpSettingsWrong 2": phpSettingsWrong(2),
 		"phpSettingsHostOnly": phpSettingsHostOnly, "phpSettingsCustomerNo": phpSettingsCustomerNo,
 		"phpSettingsBodyShape": phpSettingsBodyShape, "phpSettingsBodyNeeds": phpSettingsBodyNeeds, "phpSettingsBodyUnknown": phpSettingsBodyUnknown,
+		"phpSettingsOtherLimits": phpSettingsOtherLimits,
 	}
 	for _, p := range hostaccounts.CheckPHPSettingsInput([]hostaccounts.PHPSettingInput{{Name: "x", Value: "1"}, {Name: "memory_limit", Value: "0"}, {Name: "upload_max_filesize", Value: "64M"}, {Name: "post_max_size", Value: "1M"}, {Name: "max_input_time", Value: "0"}, {Name: "max_input_vars", Value: "0"}, {Name: "max_input_vars", Value: "1"}}, 512) {
 		sentences[fmt.Sprintf("problem %d", p.Index)] = p.Message
 	}
-	view := WebsitePHPSettings{Limits: []WebsitePHPLimit{{Name: "upload_max_filesize", Value: "64M"}}, Settings: []WebsitePHPSetting{{Name: "post_max_size", Value: "32M", Source: "panel"}}}
-	_, problems := customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "upload_max_filesize", Value: "65M"}, {Name: "max_input_vars", Value: "3000"}}, view)
-	set, _ := customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "upload_max_filesize", Value: "64M"}}, view)
+	view := WebsitePHPSettings{Limits: []WebsitePHPLimit{{Name: "upload_max_filesize", Value: "64M"}, {Name: "max_execution_time", Value: "120"}}, Settings: []WebsitePHPSetting{{Name: "post_max_size", Value: "32M", Source: "panel"}, {Name: "max_execution_time", Value: "60", Source: "panel"}}}
+	_, problems := customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "upload_max_filesize", Value: "65M"}, {Name: "max_input_vars", Value: "3000"}}, view, map[string]string{"max_execution_time": "600"})
+	set, _ := customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "upload_max_filesize", Value: "64M"}}, view, nil)
 	for i, p := range append(problems, keptPHPProblems(set, 1, 512)...) {
 		sentences[fmt.Sprintf("customer problem %d", i)] = p.Message
 	}
@@ -418,7 +419,7 @@ func TestPHPSettingsSentencesUsePlainWords(t *testing.T) {
 	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?|\bexports?\b|\brepositor(y|ies)\b|\bsnapshots?\b|\bdrills?\b`)
 	host := regexp.MustCompile(`(?i)whoever runs this server`)
 	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
-	if len(sentences) != 22 {
+	if len(sentences) != 24 {
 		t.Fatalf("%d sentences", len(sentences))
 	}
 	for name, text := range sentences {

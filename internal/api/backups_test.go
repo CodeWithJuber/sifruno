@@ -333,6 +333,21 @@ func TestSiteBackupsBackUpNowAndList(t *testing.T) {
 	if w := websiteRequest(f.handler, "GET", path, nil, cookie, ""); !strings.Contains(w.Body.String(), `"last_drill":{"account_id":"`+site.AccountID) {
 		t.Fatalf("drill result %s", w.Body)
 	}
+	// A test of another website is not in this one's answer.
+	b.sitesBroker.mu.Lock()
+	second := b.sitesBroker.accounts[0]
+	b.sitesBroker.mu.Unlock()
+	second.ID = strings.Repeat("e", 32)
+	if _, err := m.DrillNow(second, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if drill := m.Server().LastDrill; drill == nil || drill.AccountID != second.ID {
+		t.Fatalf("the server's last restore test %+v", drill)
+	}
+	if w := websiteRequest(f.handler, "GET", path, nil, cookie, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"last_drill":null`) {
+		t.Fatalf("another website's answer: %d %s", w.Code, w.Body)
+	}
 	if w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+strings.Repeat("f", 32)+"/backups", nil, cookie, ""); w.Code != 404 {
 		t.Fatalf("an unknown site %d", w.Code)
 	}
@@ -437,8 +452,26 @@ func TestCustomerRestoresItsOwnWebsite(t *testing.T) {
 		t.Fatalf("the admin's restore: %d backups, %d restores", len(b.backups), len(b.restores))
 	}
 	b.sitesBroker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
+	// The admin's page may ask for the backup first; the field is true or
+	// false, nothing else.
+	first := maps.Clone(body)
+	first["backup_first"] = "yes"
+	if w := websiteRequest(f.handler, "POST", path, first, admin, adminCSRF); w.Code != 422 {
+		t.Fatalf("backup_first as text: %d %s", w.Code, w.Body)
+	}
+	first["backup_first"] = true
+	if w := websiteRequest(f.handler, "POST", path, first, admin, adminCSRF); w.Code != 202 {
+		t.Fatalf("the admin's restore with a backup first: %d %s", w.Code, w.Body)
+	}
+	m.Wait()
+	if len(b.backups) != 1 || len(b.restores) != 2 {
+		t.Fatalf("the admin's restore with a backup first: %d backups, %d restores", len(b.backups), len(b.restores))
+	}
+	b.backups, b.restores = nil, b.restores[:1]
 
-	if w := websiteRequest(f.handler, "POST", path, body, cookie, csrf); w.Code != 202 {
+	// A customer's restore makes it whatever the page sent.
+	first["backup_first"] = false
+	if w := websiteRequest(f.handler, "POST", path, first, cookie, csrf); w.Code != 202 {
 		t.Fatalf("the customer's restore: %d %s", w.Code, w.Body)
 	}
 	m.Wait()
@@ -461,6 +494,12 @@ func TestCustomerRestoresItsOwnWebsite(t *testing.T) {
 	}
 
 	// What a customer reads names no storage address and no admin's step.
+	b.configured = false
+	if w := websiteRequest(f.handler, "POST", path, body, cookie, csrf); w.Code != 409 || problemDetail(t, w) != backupsNoneYet {
+		t.Fatalf("without storage: %d %s", w.Code, w.Body)
+	}
+	plainForBoth(t, "without storage", backupsNoneYet)
+	b.configured = true
 	b.listErr = &hostaccounts.BackupError{Step: "connect", Detail: "ssh: connect to host backup.example.com port 22: Connection refused"}
 	w := websiteRequest(f.handler, "POST", path, body, cookie, csrf)
 	if w.Code != 503 || problemDetail(t, w) != "The backup storage server could not be reached, so the backups cannot be listed. Nothing was restored." {

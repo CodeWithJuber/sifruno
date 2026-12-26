@@ -333,7 +333,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
               Kept: {retention}
             </span>
           </div>
-          {/* A customer runs no backup by itself, and restores none while the website is suspended: say who can. */}
+          {/* A customer restores any of these unless the website is suspended, and runs no backup by itself: say what is open to it and who can do the rest. */}
           {viewer.restricted && !can.backUp && <div className="text-sm text-foreground wrap-anywhere" data-testid="backups-host-only">
             {mayRestore ? `You can restore any of these. ${onlyYourHostCan("run a backup now", hostName)}` : `This website is suspended. ${onlyYourHostCan("restore a backup or run one now", hostName)}`}
           </div>}
@@ -381,7 +381,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
       </>}
 
     <RestoreDialog data={data} snapshot={restoreFrom} first={viewer.restricted} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
-      onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
+      onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed, viewer.restricted).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
     {ask && <AskRestoreDialog data={data} snapshot={askFor} login={login} onClose={() => setAskFor(undefined)} />}
     {canShowExportDialog && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
     <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>

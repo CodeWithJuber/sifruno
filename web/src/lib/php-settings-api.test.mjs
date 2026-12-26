@@ -198,6 +198,12 @@ test("a save sends exactly the set and the revision, with the session's CSRF tok
   assert.deepEqual(sent.map((r) => `${r.method} ${r.url}`), ["GET /api/v1/session", `POST /api/v1/websites/sites/${accountId}/php-settings`]);
   assert.equal(sent[1].csrf, "c".repeat(43));
   assert.deepEqual(sent[1].body, { settings: [{ name: "memory_limit", value: "256M" }, { name: "upload_max_filesize", value: "64M" }], expected_revision: 8 });
+  // A customer's change says which limits its form was made from.
+  const own = saving(() => json(answer({ limits_revision: 3 })));
+  await withFetch(own.mock, async () => assert.equal((await api.savePhpSettings(accountId, [], 8, { limitsRevision: 0 })).limits_revision, 3));
+  assert.deepEqual(own.sent[1].body, { settings: [], expected_revision: 8, limits_revision: 0 });
+  assert.equal("limits_revision" in api.parsePhpSettings(answer()), false);
+  for (const wrong of [-1, 1.5, "3", null]) assert.equal(api.parsePhpSettings(answer({ limits_revision: wrong })), undefined);
   // An empty list clears the panel's set.
   const cleared = saving(() => json(answer({ settings: [] })));
   await withFetch(cleared.mock, () => api.savePhpSettings(accountId, [], 8));
@@ -238,6 +244,21 @@ test("a value the table refuses is never sent", async () => {
     assert.equal((await api.savePhpSettings("nope", [], 8).catch((e) => e)).sent, false);
     assert.equal((await api.savePhpSettings(accountId, [], 0).catch((e) => e)).sent, false);
     assert.equal((await api.getPhpSettings("../x").catch((e) => e)).status, 404);
+  });
+});
+
+test("a setting that was left out has its message at its own row", async () => {
+  const errors = [
+    { location: "body.max_execution_time", message: "Left empty, max_execution_time goes back to 0, which the website's move brought and which is more than you may set. Enter a value up to 120.", value: "0" },
+    { location: "body.open_basedir", message: "Not one of the six." },
+    { location: "max_input_vars", message: "Not in the body." },
+  ];
+  const { mock } = saving(() => problem(422, "Nothing was saved.", errors));
+  await withFetch(mock, async () => {
+    const error = await api.savePhpSettings(accountId, [], 8, { limitsRevision: 1 }).catch((e) => e);
+    assert.deepEqual(Object.keys(error.fields), ["max_execution_time"]);
+    assert.match(error.fields.max_execution_time, /goes back to 0/);
+    assert.equal(error.next, "Change the values marked below, then save again.");
   });
 });
 

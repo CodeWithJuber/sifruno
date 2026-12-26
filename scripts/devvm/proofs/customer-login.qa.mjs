@@ -329,7 +329,9 @@ try {
   console.log("## Customer: changes the PHP settings the admin allows");
   const phpURL = (id) => `/api/v1/websites/sites/${id}/php-settings`;
   const php = async (page) => JSON.parse((await call(page, "GET", phpURL(siteA.account_id))).text);
-  const setPhp = async (page, settings) => call(page, "POST", phpURL(siteA.account_id), { settings, expected_revision: (await php(page)).revision });
+  // As the page sends it: with the limits the form was made from, which an
+  // admin's answer has none of.
+  const setPhp = async (page, settings) => { const now = await php(page); return call(page, "POST", phpURL(siteA.account_id), { settings, expected_revision: now.revision, limits_revision: now.limits_revision }); };
   const phpPage = customerOrigin + `/websites/sites/${siteA.account_id}/settings`;
   await cust.goto(phpPage);
   const section = cust.getByTestId("php-settings");
@@ -382,6 +384,8 @@ try {
     const no = await setPhp(cust, settings);
     check(`sent past the page, ${what} is refused`, no.status === 422, `HTTP ${no.status} ${no.text.slice(0, 200)}`);
   }
+  const oldForm = await call(cust, "POST", phpURL(siteA.account_id), { settings: [], expected_revision: afterPhp.revision, limits_revision: afterPhp.limits_revision - 1 });
+  check("a form made from other limits is refused and changes nothing", oldForm.status === 409 && oldForm.text.includes("not the same as when this page loaded") && (await php(cust)).revision === afterPhp.revision, `HTTP ${oldForm.status} ${oldForm.text.slice(0, 200)}`);
   const limitsTry = await call(cust, "POST", "/api/v1/websites/php-limits", { memory_limit: "65536M", upload_max_filesize: "", post_max_size: "", max_execution_time: "", max_input_time: "", max_input_vars: "", expected_revision: 1 });
   check("the customer cannot move its own limits", limitsTry.status === 403, `HTTP ${limitsTry.status}`);
   const siteBPhp = await call(cust, "POST", phpURL(siteB.account_id), { settings: [], expected_revision: siteB.revision });

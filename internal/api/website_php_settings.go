@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,6 +38,7 @@ type WebsitePHPSettings struct {
 	MemoryLimitMax string              `json:"memory_limit_max" doc:"The highest memory_limit this website can have: its memory, in M."`
 	Editable       []string            `json:"editable" doc:"The settings this session can change, in the order the page lists them: all six for an admin; for a customer those an admin allows (php-limits) and the old server did not lock."`
 	Limits         []WebsitePHPLimit   `json:"limits" doc:"For a customer, the highest value of each setting in editable. Empty for an admin, whom only each setting's own range limits."`
+	LimitsRevision *uint64             `json:"limits_revision,omitempty" doc:"For a customer only: the revision of what an admin allows. A customer's change sends it back."`
 	Settings       []WebsitePHPSetting `json:"settings" doc:"What the website runs with, one per name, sorted by name: every setting a move carried and every one set on this page. A name not listed has PHP's default."`
 }
 
@@ -59,6 +61,7 @@ type WebsitePHPLimit struct {
 type WebsitePHPSettingsBody struct {
 	Settings         []WebsitePHPSettingInput `json:"settings" maxItems:"6" doc:"The whole set. A setting left out goes back to what the move set, or to PHP's default; an empty list clears them all. For a customer: every setting in editable; the others stay as they are, and naming one is refused (422)."`
 	ExpectedRevision uint64                   `json:"expected_revision" minimum:"1" doc:"The revision the website's entry had."`
+	LimitsRevision   *uint64                  `json:"limits_revision,omitempty" doc:"For a customer: the limits_revision the settings were read with. The form shows only what was open to it then, so a change made from another set of limits is refused (409). An admin sends none."`
 }
 
 // WebsitePHPSettingInput is one setting to set.
@@ -85,7 +88,12 @@ const (
 	phpSettingsRoute       = "/api/v1/websites/sites/{account_id}/php-settings"
 	phpSettingsBodyShape   = "settings must be a list of at most 6 settings, each with exactly a name and a value, both text."
 	phpSettingsBodyNeeds   = "The request needs settings and expected_revision."
-	phpSettingsBodyUnknown = "The request has a field this form does not use. Send only settings and expected_revision."
+	phpSettingsBodyUnknown = "The request has a field this form does not use. Send only settings, expected_revision and, as a customer, limits_revision."
+	// What the session may change is not what the page was made from: an
+	// admin saved other limits since, or began or ended viewing as a
+	// customer. The page left out what it could not change, so the server
+	// could not tell that from a setting the person cleared.
+	phpSettingsOtherLimits = "What can be changed here is not the same as when this page loaded, so nothing was saved. Reload the page, then make your change again."
 )
 
 // What the sentences above leave out, for Technical details.
@@ -109,11 +117,12 @@ func allowedPHPSettingsMutation(r *http.Request) bool {
 }
 
 // preparePHPSettingsJSON bounds and checks the settings' body before Huma
-// decodes it: JSON, at most 4 KiB, one object with exactly settings and
-// expected_revision, the revision a whole number, and settings an array of
-// at most 6 objects with exactly name and value, both text. Keys are
-// compared exactly, since Go's decoder would take another case. Nothing
-// from the body is echoed; the handler says what is wrong with each value.
+// decodes it: JSON, at most 4 KiB, one object with settings,
+// expected_revision and at most limits_revision, the revisions whole
+// numbers, and settings an array of at most 6 objects with exactly name and
+// value, both text. Keys are compared exactly, since Go's decoder would take
+// another case. Nothing from the body is echoed; the handler says what is
+// wrong with each value.
 func preparePHPSettingsJSON(w http.ResponseWriter, r *http.Request) bool {
 	fail := func(status int, message string) bool {
 		operator.WriteError(w, status, "invalid_request", message)
@@ -143,7 +152,7 @@ func preparePHPSettingsJSON(w http.ResponseWriter, r *http.Request) bool {
 	for d.More() {
 		t, _ := d.Token()
 		key, _ := t.(string)
-		if key != "settings" && key != "expected_revision" {
+		if key != "settings" && key != "expected_revision" && key != "limits_revision" {
 			return fail(422, phpSettingsBodyUnknown)
 		}
 		if seen[key] {
@@ -154,9 +163,10 @@ func preparePHPSettingsJSON(w http.ResponseWriter, r *http.Request) bool {
 		if d.Decode(&value) != nil {
 			return fail(400, "The request must be one JSON object.")
 		}
-		if key == "expected_revision" {
-			if !wholeNumber.Match(bytes.TrimSpace(value)) {
-				return fail(422, "expected_revision must be a whole number.")
+		if key != "settings" {
+			v := bytes.TrimSpace(value)
+			if _, err := strconv.ParseInt(string(v), 10, 64); err != nil || !wholeNumber.Match(v) {
+				return fail(422, key+" must be a whole number.")
 			}
 			continue
 		}
@@ -164,7 +174,7 @@ func preparePHPSettingsJSON(w http.ResponseWriter, r *http.Request) bool {
 			return fail(422, phpSettingsBodyShape)
 		}
 	}
-	if len(seen) != 2 {
+	if !seen["settings"] || !seen["expected_revision"] {
 		return fail(422, phpSettingsBodyNeeds)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -297,14 +307,19 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		}
 		// The values first: a limit is compared only with one that is right.
 		rejected, problems := phpSettingsRejected, hostaccounts.CheckPHPSettingsInput(settings, view.MemoryMiB)
-		if !mayNameOthers(ctx) {
-			rejected = phpSettingsCustomerNo
-			mine := answer(ctx, view)
-			if len(mine.Editable) == 0 {
-				return nil, huma.Error403Forbidden(phpSettingsHostOnly)
+		switch mine := answer(ctx, view); {
+		case mayNameOthers(ctx):
+			if in.Body.LimitsRevision != nil {
+				return nil, huma.Error409Conflict(phpSettingsOtherLimits)
 			}
+		case len(mine.Editable) == 0:
+			return nil, huma.Error403Forbidden(phpSettingsHostOnly)
+		case in.Body.LimitsRevision == nil || *in.Body.LimitsRevision != *mine.LimitsRevision:
+			return nil, huma.Error409Conflict(phpSettingsOtherLimits)
+		default:
+			rejected = phpSettingsCustomerNo
 			if len(problems) == 0 {
-				settings, problems = customerPHPSet(settings, mine)
+				settings, problems = customerPHPSet(settings, mine, movedPHP(view))
 			}
 			if len(problems) == 0 {
 				problems = keptPHPProblems(settings, len(in.Body.Settings), view.MemoryMiB)
@@ -313,7 +328,11 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		if len(problems) > 0 {
 			details := make([]error, len(problems))
 			for i, p := range problems {
-				details[i] = &huma.ErrorDetail{Location: fmt.Sprintf("body.settings[%d].%s", p.Index, p.Field), Message: p.Message, Value: p.Value}
+				location := fmt.Sprintf("body.settings[%d].%s", p.Index, p.Field)
+				if p.Index < 0 { // a setting that was left out, by its name
+					location = "body." + p.Field
+				}
+				details[i] = &huma.ErrorDetail{Location: location, Message: p.Message, Value: p.Value}
 			}
 			return nil, huma.Error422UnprocessableEntity(phpSettingsWrong(len(problems)), details...)
 		}

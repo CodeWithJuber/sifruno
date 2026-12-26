@@ -156,7 +156,7 @@ type Site struct {
 	LastBackup  *BackupResult `json:"last_backup"`
 	LastRestore *BackupResult `json:"last_restore"`
 	LastUpdate  *BackupResult `json:"last_update" doc:"The site's last WordPress update from the panel, with the backup taken just before it."`
-	LastDrill   *RestoreDrill `json:"last_drill" doc:"The server's last restore drill, of whichever site it was."`
+	LastDrill   *RestoreDrill `json:"last_drill" doc:"The server's last restore drill when it was of this site, else null."`
 }
 
 // Server is what the Backup storage page shows besides the broker's status.
@@ -593,7 +593,7 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 // before its own words, and to a restore that worked.
 const (
 	beforeRestoreFailed = "Nothing was restored, because the backup of the website as it is now, which is made first, failed. "
-	restoredBefore      = "The website as it was just before is kept as a backup, so this can be undone."
+	restoredBefore      = "The website as it was just before is kept as a backup. Restoring that one puts back what this restore replaced; files and tables this restore added stay."
 )
 
 func restoredMessage(what string) string {

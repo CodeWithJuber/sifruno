@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -135,23 +136,36 @@ func registerPHPLimits(a huma.API, o Options) {
 }
 
 // customerPHP is what a customer, or an admin viewing as one, may change of
-// a website's PHP settings: the limits as saved now, or none when there is
-// no record or it cannot be read. A setting the old server locked
+// a website's PHP settings: the record as saved now, or one without limits
+// when there is none or it cannot be read. A setting the old server locked
 // (php_admin_value) stays the admin's.
-func customerPHP(store *phplimits.Store) phplimits.Limits {
+func customerPHP(store *phplimits.Store) phplimits.Saved {
 	if store == nil {
-		return nil
+		return phplimits.Saved{}
 	}
 	saved, err := store.Read()
 	if err != nil {
-		return nil
+		return phplimits.Saved{}
 	}
-	return saved.Limits
+	return saved
+}
+
+// movedPHP is what the website would run with, had nothing been set on its
+// page: the values the move carried, by name.
+func movedPHP(view hostaccounts.PHPSettingsView) map[string]string {
+	view.Panel = nil
+	moved := map[string]string{}
+	for _, s := range view.InEffect() {
+		moved[s.Name] = s.Value
+	}
+	return moved
 }
 
 // forCustomer narrows an answer to what a customer may change: Editable
 // holds only those names, and Limits the highest value of each.
-func (v WebsitePHPSettings) forCustomer(limits phplimits.Limits) WebsitePHPSettings {
+func (v WebsitePHPSettings) forCustomer(saved phplimits.Saved) WebsitePHPSettings {
+	limits := saved.Limits
+	v.LimitsRevision = &saved.Revision
 	locked := map[string]bool{}
 	for _, s := range v.Settings {
 		locked[s.Name] = s.Locked
@@ -174,9 +188,11 @@ func (v WebsitePHPSettings) forCustomer(limits phplimits.Limits) WebsitePHPSetti
 // customerPHPSet is the whole set a customer's change makes: what it sent,
 // each setting one it may change and no higher than its limit, then every
 // setting of the page's set that is not the customer's to change, as it is.
-// A value the website has already may stay, also above the limit. view is the
-// answer forCustomer gave.
-func customerPHPSet(sent []hostaccounts.PHPSettingInput, view WebsitePHPSettings) ([]hostaccounts.PHPSettingInput, []hostaccounts.PHPSettingProblem) {
+// A value the website has already may stay, also above the limit. One that is
+// cleared goes back to the move's value, so it is not cleared when that is
+// above the limit; its problem has Index -1 and the setting's name as Field.
+// view is the answer forCustomer gave, moved what movedPHP gave.
+func customerPHPSet(sent []hostaccounts.PHPSettingInput, view WebsitePHPSettings, moved map[string]string) ([]hostaccounts.PHPSettingInput, []hostaccounts.PHPSettingProblem) {
 	limit := map[string]string{}
 	for _, l := range view.Limits {
 		limit[l.Name] = l.Value
@@ -200,8 +216,14 @@ func customerPHPSet(sent []hostaccounts.PHPSettingInput, view WebsitePHPSettings
 	}
 	set := append([]hostaccounts.PHPSettingInput{}, sent...)
 	for _, name := range hostaccounts.PHPSettingNames {
-		if _, mine := limit[name]; !mine && have[name] != "" {
+		highest, mine := limit[name]
+		before, carried := moved[name]
+		switch {
+		case have[name] == "":
+		case !mine:
 			set = append(set, hostaccounts.PHPSettingInput{Name: name, Value: have[name]})
+		case carried && hostaccounts.PHPSettingOver(name, before, highest) && !slices.ContainsFunc(sent, func(s hostaccounts.PHPSettingInput) bool { return s.Name == name }):
+			problems = append(problems, hostaccounts.PHPSettingProblem{Index: -1, Field: name, Value: before, Message: fmt.Sprintf("Left empty, %s goes back to %s, which the website's move brought and which is more than you may set. Enter a value up to %s. Whoever runs this server can allow more.", name, before, highest)})
 		}
 	}
 	return set, problems

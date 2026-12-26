@@ -35,7 +35,7 @@ export function useSiteBackups(accountId: string) {
     running: Boolean(data?.running) || Boolean(change.busy),
     backUpNow: () => begin("backup"),
     testRestore: () => begin("drill"),
-    restore: (snapshot: Snapshot, what: RestoreWhat, typed: string) => data ? change.run("restore", "The restore did not start.", () => startRestore(accountId, data, snapshot, what, typed), () => { read.retry(); return "The restore has started."; }) : Promise.resolve(false),
+    restore: (snapshot: Snapshot, what: RestoreWhat, typed: string, backupFirst: boolean) => data ? change.run("restore", "The restore did not start.", () => startRestore(accountId, data, snapshot, what, typed, { backupFirst }), () => { read.retry(); return "The restore has started."; }) : Promise.resolve(false),
   };
 }
 

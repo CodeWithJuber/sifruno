@@ -233,7 +233,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 New website, Static sites, PHP, suspend, delete or a backup
                 now, which the admin is; it spoils a page of its website and
                 restores it from a backup (a backup of the website as it is
-                is made first, and restoring that one undoes it), but not
+                is made first, and restoring that one puts the page
+                back), but not
                 while the website is suspended; it changes its PHP
                 settings as far as the admin allows on Settings, and no
                 further; on Account a wrong current

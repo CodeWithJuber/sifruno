@@ -222,12 +222,14 @@ export function checkConfirmDomain(domain: string, typed: string): string | unde
   return typed === domain ? undefined : `That does not match. Type ${domain} exactly.`;
 }
 
-export function restoreBody(site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string): { body: { snapshot: string; what: RestoreWhat; confirm_domain: string; expected_revision: number } } | { problem: string } {
+// backupFirst: the dialog said that the website is backed up first, so the
+// server is asked to, whoever the session belongs to by then.
+export function restoreBody(site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string, backupFirst = false): { body: { snapshot: string; what: RestoreWhat; confirm_domain: string; expected_revision: number; backup_first?: true } } | { problem: string } {
   if (!whats.includes(what)) return { problem: "Choose what to restore: files, database or both." };
   if (what !== "files" && snapshot.databases.length === 0) return { problem: "This backup holds no database. Restore the files only." };
   const problem = checkConfirmDomain(site.domain, typed);
   if (problem) return { problem };
-  return { body: { snapshot: snapshot.id, what, confirm_domain: typed, expected_revision: site.revision } };
+  return { body: { snapshot: snapshot.id, what, confirm_domain: typed, expected_revision: site.revision, ...(backupFirst ? { backup_first: true as const } : {}) } };
 }
 
 // Which website here an old one's backup most likely goes into: the one with
@@ -258,7 +260,7 @@ export function restoreEffect(what: RestoreWhat): string {
   return what === "files" ? files : what === "database" ? database : `${files} ${database}`;
 }
 // A customer's restore has a backup of the website as it is made first.
-export const backedUpFirst = "First, the website is backed up as it is now, so you can go back to it. If that backup fails, nothing is restored.";
+export const backedUpFirst = "First, the website is backed up as it is now. Restoring that backup puts back what this one replaces, but files and tables this one adds stay. If that backup fails, nothing is restored.";
 
 // The page asks again every 5 s while a job runs, and stops when it ends.
 export const shouldPoll = (site: Pick<SiteBackups, "running"> | undefined) => Boolean(site?.running);
@@ -617,6 +619,8 @@ function explain(operation: Operation, status: number, detail: string): { why: s
       if (operation === "restoreOld") return { why: detail || "The backup or the website was not found.", next: "Close this, find the old websites again, then choose the backup there." };
       return { why: detail || "The website or backup was not found.", next: "Go back to Websites and open the website again." };
     case 409:
+      // Busy, suspended or changed since: the detail says which.
+      if (operation === "restore") return { why: detail || "Something else is running for this website, or it changed after the page loaded.", next: "Reload the page to see how the website is now, then try again." };
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
       return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
     case 422:
@@ -823,10 +827,10 @@ export async function startWordPressUpdate(accountId: string, revision: number, 
   return start("update", `/api/v1/websites/sites/${accountId}/wordpress-updates`, body, options.signal);
 }
 
-export async function startRestore(accountId: string, site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
+export async function startRestore(accountId: string, site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string, options: { backupFirst?: boolean; signal?: AbortSignal } = {}): Promise<RunningJob> {
   if (!validAccountId(accountId)) throw notAWebsite("restore");
   if (!validSnapshotId(snapshot.id)) throw notSent("restore", "That backup is not one the panel listed.", "the backup id is not 64 lowercase hex characters");
-  const checked = restoreBody(site, snapshot, what, typed);
+  const checked = restoreBody(site, snapshot, what, typed, options.backupFirst);
   if ("problem" in checked) throw notSent("restore", checked.problem, "the restore form failed the panel's checks");
   return start("restore", `${siteURL(accountId)}/restore`, checked.body, options.signal);
 }

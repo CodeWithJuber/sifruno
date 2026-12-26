@@ -70,6 +70,7 @@ test("a target form sends exactly the five keys, the port as a number", () => {
 test("a restore needs the domain typed exactly and sends the page's revision", () => {
   const s = { domain: "example.test", revision: 7 };
   assert.deepEqual(api.restoreBody(s, snapshot(), "both", "example.test"), { body: { snapshot: snapshotId, what: "both", confirm_domain: "example.test", expected_revision: 7 } });
+  assert.equal(api.restoreBody(s, snapshot(), "both", "example.test", true).body.backup_first, true);
   for (const typed of ["", "Example.test", "example.test ", "example"]) assert.ok("problem" in api.restoreBody(s, snapshot(), "files", typed), JSON.stringify(typed));
   assert.match(api.restoreBody(s, snapshot(), "files", "").problem, /Type example.test to confirm/);
   assert.match(api.restoreBody(s, snapshot(snapshotId, { databases: [] }), "database", "example.test").problem, /no database/);
@@ -315,6 +316,13 @@ test("the site's jobs post to their own addresses", async () => {
     await assert.rejects(api.startBackup("not-an-id"), (error) => error.status === 404);
   });
   assert.equal(calls.length, 3);
+  // A dialog that promised a backup first asks for it.
+  await withFetch(mock, () => api.startRestore(accountId, { domain: "example.test", revision: 7 }, snapshot(), "files", "example.test", { backupFirst: true }));
+  assert.equal(calls[3].body.backup_first, true);
+  // A refusal is not always a running job: the website may be suspended.
+  await withFetch(server(() => problem(409, "This website is suspended, so its backups can be looked at but not restored.")).mock, async () => {
+    await assert.rejects(api.startRestore(accountId, { domain: "example.test", revision: 7 }, snapshot(), "files", "example.test"), (error) => /is suspended/.test(error.why) && error.next === "Reload the page to see how the website is now, then try again.");
+  });
 });
 
 test("a busy site answers 409 with the server's words", async () => {

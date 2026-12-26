@@ -111,13 +111,17 @@ func TestCustomerChangesPHPSettingsWithinTheLimits(t *testing.T) {
 		t.Helper()
 		return decodePHPSettings(t, websiteRequest(f.handler, "GET", path, nil, cookie, ""))
 	}
-	post := func(revision uint64, settings ...string) *httptest.ResponseRecorder {
+	limits := uint64(0)
+	body := func(revision uint64, settings ...string) map[string]any {
 		list := []map[string]string{}
 		for _, s := range settings {
 			name, value, _ := strings.Cut(s, "=")
 			list = append(list, map[string]string{"name": name, "value": value})
 		}
-		return websiteRequest(f.handler, "POST", path, map[string]any{"settings": list, "expected_revision": revision}, cookie, csrf)
+		return map[string]any{"settings": list, "expected_revision": revision, "limits_revision": limits}
+	}
+	post := func(revision uint64, settings ...string) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", path, body(revision, settings...), cookie, csrf)
 	}
 
 	// Nothing saved: nothing to change, for a customer only.
@@ -135,8 +139,31 @@ func TestCustomerChangesPHPSettingsWithinTheLimits(t *testing.T) {
 	if !slices.Equal(got.Editable, []string{"upload_max_filesize", "max_input_vars"}) || fmt.Sprint(got.Limits) != "[{upload_max_filesize 64M} {max_input_vars 5000}]" {
 		t.Fatalf("with limits %+v", got)
 	}
-	if got := decodePHPSettings(t, websiteRequest(f.handler, "GET", path, nil, admin, "")); len(got.Editable) != 6 || len(got.Limits) != 0 {
+	if got.LimitsRevision == nil || *got.LimitsRevision != 1 {
+		t.Fatalf("the limits' revision %v", got.LimitsRevision)
+	}
+	if got := decodePHPSettings(t, websiteRequest(f.handler, "GET", path, nil, admin, "")); len(got.Editable) != 6 || len(got.Limits) != 0 || got.LimitsRevision != nil {
 		t.Fatalf("the admin's read %+v", got)
+	}
+
+	// A form made from other limits, or by another kind of session, left
+	// out what it could not change then: nothing is saved from it.
+	stale, without := body(site.Revision, "max_input_vars=3000"), body(site.Revision, "max_input_vars=3000")
+	delete(without, "limits_revision")
+	limits = 1
+	now := body(site.Revision, "max_input_vars=3000")
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"other limits":          websiteRequest(f.handler, "POST", path, stale, cookie, csrf),
+		"an admin's form":       websiteRequest(f.handler, "POST", path, without, cookie, csrf),
+		"a customer's by admin": websiteRequest(f.handler, "POST", path, now, admin, adminCSRF),
+	} {
+		if w.Code != 409 || problemOf(t, w).Detail != phpSettingsOtherLimits {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	now["limits_revision"] = "1"
+	if w := websiteRequest(f.handler, "POST", path, now, cookie, csrf); w.Code != 422 || !strings.Contains(w.Body.String(), "limits_revision must be a whole number.") {
+		t.Fatalf("a revision that is text: %d %s", w.Code, w.Body.String())
 	}
 
 	// Above a limit, not allowed, and out of the setting's own range: each
@@ -218,10 +245,40 @@ func TestCustomerChangesPHPSettingsWithinTheLimits(t *testing.T) {
 func TestCustomerMemoryLimitIsNeverMoreThanTheWebsitesMemory(t *testing.T) {
 	view := WebsitePHPSettings{MemoryLimitMax: "512M"}
 	for limit, want := range map[string]string{"1G": "512M", "512M": "512M", "256M": "256M"} {
-		got := view.forCustomer(phplimits.Limits{"memory_limit": limit})
+		got := view.forCustomer(phplimits.Saved{Limits: phplimits.Limits{"memory_limit": limit}})
 		if len(got.Limits) != 1 || got.Limits[0].Value != want {
 			t.Errorf("%s: %+v", limit, got.Limits)
 		}
+	}
+}
+
+// TestCustomerDoesNotClearASettingPastItsLimit: without a value of its own a
+// setting goes back to what the move brought, so a customer clears one only
+// when that is within its limit.
+func TestCustomerDoesNotClearASettingPastItsLimit(t *testing.T) {
+	view := WebsitePHPSettings{Settings: []WebsitePHPSetting{{Name: "max_execution_time", Value: "60", Source: "panel"}, {Name: "max_input_vars", Value: "3000", Source: "panel"}}}.
+		forCustomer(phplimits.Saved{Limits: phplimits.Limits{"max_execution_time": "120", "max_input_vars": "5000"}})
+	for moved, over := range map[string]bool{"": false, "90": false, "120": false, "121": true, "0": true, "-1": true} {
+		before := map[string]string{}
+		if moved != "" {
+			before["max_execution_time"] = moved
+		}
+		set, problems := customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "max_input_vars", Value: "4000"}}, view, before)
+		if len(set) != 1 || over != (len(problems) == 1) {
+			t.Fatalf("back to %q: %v %+v", moved, set, problems)
+		}
+		if over && (problems[0].Index != -1 || problems[0].Field != "max_execution_time" || !strings.Contains(problems[0].Message, "goes back to "+moved+",")) {
+			t.Fatalf("back to %q: %+v", moved, problems[0])
+		}
+		// Kept or changed, it is no clearing.
+		if _, problems = customerPHPSet([]hostaccounts.PHPSettingInput{{Name: "max_execution_time", Value: "100"}}, view, before); len(problems) != 0 {
+			t.Fatalf("changed over %q: %+v", moved, problems)
+		}
+	}
+	// Nothing set here: nothing is cleared.
+	view.Settings = view.Settings[1:]
+	if _, problems := customerPHPSet(nil, view, map[string]string{"max_execution_time": "0"}); len(problems) != 0 {
+		t.Fatalf("not set here: %+v", problems)
 	}
 }
 

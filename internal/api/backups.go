@@ -95,6 +95,7 @@ type SiteBackupRestoreBody struct {
 	What             string `json:"what" enum:"files,database,both"`
 	ConfirmDomain    string `json:"confirm_domain" maxLength:"253" doc:"The site's domain, typed by the person to confirm."`
 	ExpectedRevision uint64 `json:"expected_revision" doc:"The revision the site had when the page loaded."`
+	BackupFirst      bool   `json:"backup_first,omitempty" doc:"Back the site up as it is first, and restore nothing when that fails. A customer's restore always does."`
 }
 
 // BackupStorageOpenBody opens storage that already holds backups made with
@@ -153,6 +154,7 @@ type websiteBackupStartedOutput struct{ Body websiteBackupStartedBody }
 const (
 	backupsNotSetUp   = "Backups are not set up on this server, so the panel cannot show or make them."
 	backupsNoStorage  = "Backup storage is not set up, so nothing was started. Set it up under Backups first."
+	backupsNoneYet    = "Backups are not set up on this server, so nothing was restored. Whoever runs this server can set them up."
 	backupsBusy       = "This site already has a backup, restore or drill running. Wait for it to finish, then try again."
 	backupsNoAnswer   = "The server did not answer, so the panel cannot show the backups. Reload the page to try again."
 	backupStorageBusy = "A backup, restore, drill or copy of the server's own settings is running, so the backup storage was not changed. Try again when it has finished."
@@ -211,7 +213,7 @@ func backupMutationKeys(r *http.Request) (fields []wizardField, ok bool) {
 	case len(p) == 1 && p[0] == "export":
 		return []wizardField{{name: "include_key", flag: true}}, true
 	case len(p) == 1 && p[0] == "restore":
-		return []wizardField{{name: "snapshot"}, {name: "what"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}}, true
+		return []wizardField{{name: "snapshot"}, {name: "what"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}, {name: "backup_first", flag: true}}, true
 	}
 	return nil, false
 }
@@ -377,6 +379,11 @@ func registerSiteBackups(a huma.API, o Options) {
 		// as an admin: a failure in plain words, the admin's step and the
 		// internal names in detail, for Technical details.
 		jobs.LastBackup, jobs.LastRestore = sitebackups.WebsiteResult(jobs.LastBackup), sitebackups.WebsiteResult(jobs.LastRestore)
+		// The server's last restore test is shown here only when it was of
+		// this website.
+		if jobs.LastDrill != nil && jobs.LastDrill.AccountID != account.ID {
+			jobs.LastDrill = nil
+		}
 		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, WaitsFirstNightly: o.Backups.WaitsFirstNightly(account, time.Now()), Suspended: account.State == "suspended", Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
 		if status.Configured {
 			list, cancel := context.WithTimeout(ctx, backupListWait)
@@ -414,7 +421,9 @@ func registerSiteBackups(a huma.API, o Options) {
 	})
 	// The website's customer may restore it as well as an admin. For a
 	// customer (or an admin viewing as one) the website is backed up as it
-	// is first, and a suspended website is refused.
+	// is first, and a suspended website is refused. The page also asks for
+	// that backup when its dialog promised it, so that an admin who has
+	// ended viewing as a customer in another tab gets what was said.
 	huma.Register(a, op("restore-website-backup", http.MethodPost, "/api/v1/websites/sites/{account_id}/backups/restore", http.StatusAccepted), func(ctx context.Context, in *websiteBackupRestoreInput) (*websiteBackupStartedOutput, error) {
 		site, account, err := backupReadySite(ctx, o, in.AccountID)
 		if err != nil {
@@ -455,7 +464,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		if snap == nil {
 			return nil, huma.Error404NotFound(backupNotFound)
 		}
-		started, err := o.Backups.Restore(ctx, account, *snap, b.What, siteActor(ctx), customer)
+		started, err := o.Backups.Restore(ctx, account, *snap, b.What, siteActor(ctx), customer || b.BackupFirst)
 		if err != nil && customer && !errors.Is(err, sitebackups.ErrBusy) && !errors.Is(err, sitebackups.ErrNoDatabase) {
 			_, step, detail := sitebackups.Explain(err, "restore")
 			return nil, customerRestoreError(sitebackups.JobFailure("restore", step, detail))
@@ -508,6 +517,9 @@ func backupReadySite(ctx context.Context, o Options, id string) (Website, hostac
 	status, err := o.Backups.Status(ctx)
 	if err != nil {
 		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
+	}
+	if !status.Configured && !mayNameOthers(ctx) {
+		return Website{}, hostaccounts.Account{}, huma.Error409Conflict(backupsNoneYet)
 	}
 	if !status.Configured {
 		return Website{}, hostaccounts.Account{}, huma.Error409Conflict(backupsNoStorage)

@@ -140,7 +140,7 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
     lastError.current = undefined;
     const ok = await c.run("save", whatFailed.save,
       async () => {
-        try { next = await savePhpSettings(site.account_id, settings, view.revision, { memoryLimitMax: view.memory_limit_max }); return next; }
+        try { next = await savePhpSettings(site.account_id, settings, view.revision, { memoryLimitMax: view.memory_limit_max, limitsRevision: view.limits_revision }); return next; }
         catch (error) { lastError.current = error; throw error; }
       },
       (value) => savedSentence(site.domain, value));

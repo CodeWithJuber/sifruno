@@ -952,4 +952,12 @@ Run 2026-12-26 with `scripts/devvm/proof.sh reseller-websites` on the same VM, l
 
 Not run: a WordPress website or one with a database made by a reseller, and two resellers at once.
 
+## A release in use is updated, on a new dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh update-release` on a new AlmaLinux 9.9 VM, with the published files of 0.4.0 and 0.5.0. 0.4.0 was installed and used: an admin, a customer, an API token, a PHP website and a WordPress website. The panel's Update now took it to 0.5.0 in 2 minutes 34 seconds, while a visitor asked for both websites 184 times and got an answer each time. The admin was still signed in, the old passwords and the token worked, both websites showed their own pages and could be suspended and resumed, and a new website could be made. The same held after going back to 0.4.0, and after going forward again. 65 checks passed, none failed: [transcript](update-release-vm/transcript.txt).
+
+0.4.0 does not know OpenLiteSpeed 1.9.6, which came out on 2026-12-11 and serves files as another Linux user: with it, 0.4.0 answers 403 for every website. The run therefore gave 0.4.0 the version before, 1.9.5. On another new VM 0.4.0 was installed with 1.9.6, its website answered 403, and after the update to 0.5.0 it answered 200 at the first try; that was looked at by hand, and only its last answers are kept.
+
+Not run: an update from a release older than 0.4.0, and one on a server with DNS or email on it.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

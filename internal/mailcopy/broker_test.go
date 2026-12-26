@@ -67,6 +67,13 @@ func (r *records) Keep(b []byte) error {
 	return nil
 }
 
+func (r *records) Doubtful(n int) error {
+	if r.intent == nil || n != len(r.intent.Messages) {
+		r.t.Errorf("%d messages in doubt, and the batch is %+v", n, r.intent)
+	}
+	return r.step("doubtful")
+}
+
 func (r *records) NotCopied(n NotCopied) error {
 	r.clean(n.Folder)
 	r.notCopied = append(r.notCopied, n)
@@ -214,6 +221,15 @@ func TestTheBrokerAnswersFound(t *testing.T) {
 		if err != nil || a.Copied != c.copied || a.Doubtful != c.doubt || !strings.Contains(in.String(), "\n"+c.answer+"\n") {
 			t.Errorf("%s: %+v, %v, said %q", c.name, a, err, in.String())
 		}
+	}
+	// The doubt is on the disk before the batch is forgotten.
+	r := &records{t: t}
+	if _, err := Add(&sink{}, strings.NewReader(lines(t, batch, found(12, 11, 1201), batch, added, done)), AddRun{Messages: 2}, r); err != nil || !slices.Equal(r.log, []string{"announce", "doubtful", "keep", "announce", "keep"}) {
+		t.Errorf("%v, %v", r.log, err)
+	}
+	r = &records{t: t, fail: "doubtful"}
+	if _, err := Add(&sink{}, strings.NewReader(lines(t, batch, found(12, 11, 1201), batch, added, done)), AddRun{Messages: 2}, r); err != errDisk || r.intent == nil {
+		t.Errorf("a doubt that could not be written: %v, intent %v", err, r.intent)
 	}
 }
 

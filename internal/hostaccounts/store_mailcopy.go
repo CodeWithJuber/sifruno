@@ -1053,7 +1053,6 @@ func (c *copying) add(messages int, pending *mailcopy.Intent) (added mailcopy.Ad
 	saved := c.kept("write the books", c.save(func(b *mailCopyBooks) {
 		b.Copy.NotCopied = before.NotCopied
 		b.Copy.NotCopied += min(refused, b.Copy.Left())
-		b.Copy.Doubled += added.Doubtful
 	}))
 	learned := error(nil)
 	if !added.Unanswered {
@@ -1133,6 +1132,10 @@ func (c *copying) Keep(records []byte) error {
 		})
 	}
 	return c.kept("write the kept list", err)
+}
+
+func (c *copying) Doubtful(n int) error {
+	return c.kept("write the books", c.save(func(b *mailCopyBooks) { b.Copy.Doubled += n }))
 }
 
 func (c *copying) NotCopied(n mailcopy.NotCopied) error {

@@ -31,6 +31,10 @@ type Disk interface {
 	// WholeRecords), and only then removes the intent, if one stands. No
 	// records means that nothing of the batch arrived.
 	Keep(records []byte) error
+	// Doubtful notes that n messages may be here twice. It comes before the
+	// Keep that ends their batch: a cut between the two counts them again,
+	// and one after it would have lost them.
+	Doubtful(n int) error
 	// NotCopied and Folder note what the page shows. Both are cleaned and
 	// at most maxNoted a run, and both can come again in a later run: a
 	// message has its ID, a folder its name.
@@ -406,6 +410,9 @@ func (a *adding) found(now *Status) error {
 		a.earlier = false
 	}
 	if !certain {
+		if err := a.disk.Doubtful(len(a.flying.Messages)); err != nil {
+			return err
+		}
 		a.sum.Doubtful += len(a.flying.Messages)
 	}
 	if err := a.keep(n); err != nil {

@@ -200,6 +200,7 @@ func (b *broker) Keep(records []byte) error {
 	return b.event("answered")
 }
 
+func (b *broker) Doubtful(int) error          { return nil }
 func (b *broker) NotCopied(n NotCopied) error { b.refused = append(b.refused, n); return nil }
 func (b *broker) Folder(n FolderNote) error   { b.notes = append(b.notes, n); return nil }
 

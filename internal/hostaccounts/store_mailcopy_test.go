@@ -1102,20 +1102,43 @@ func TestMailCopyIsForOneMailbox(t *testing.T) {
 }
 
 // When mail from elsewhere arrives together with a batch that has no answer,
-// nobody can say which of it is here. It is sent again, and said so.
+// nobody can say which of it is here. It is sent again, and said so, also
+// after the broker was killed before that request was over.
 func TestMailCopyDoubled(t *testing.T) {
-	p := copyFixture(t)
-	p.imap.append = func(n int, folder string, batch []oldLetter) (int, string) {
-		if n != 1 {
-			return len(batch), ""
+	for _, killed := range []bool{false, true} {
+		p := copyFixture(t)
+		p.imap.append = func(n int, folder string, batch []oldLetter) (int, string) {
+			if n != 1 {
+				return len(batch), ""
+			}
+			f := p.imap.folders[folder]
+			f.mail, f.next = append(f.mail, oldLetter{body: letter("from elsewhere")}), f.next+1
+			return len(batch), "cut"
 		}
-		f := p.imap.folders[folder]
-		f.mail, f.next = append(f.mail, oldLetter{body: letter("from elsewhere")}), f.next+1
-		return len(batch), "cut"
-	}
-	got := p.copied(t)
-	if here := len(p.imap.has()); got.State != CopyDone || got.Copied != 7 || got.Doubled == 0 || here != 8+got.Doubled {
-		t.Error(brief(&got), here)
+		if killed {
+			// The batch is sent again, and before the next one the broker goes.
+			intents := 0
+			p.s.copies.step = func(name string) error {
+				if name == "save intent" {
+					intents++
+				}
+				if intents > 2 {
+					return errors.New("the broker is gone")
+				}
+				return nil
+			}
+			if _, _ = p.copy(); intents < 3 {
+				t.Fatal("it was not cut off: ", intents)
+			}
+			p.restart()
+			if err := p.s.mailCopiesAtStart(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := p.copied(t)
+		if here := len(p.imap.has()); got.State != CopyDone || got.Copied != 7 || got.Doubled == 0 || here != 8+got.Doubled {
+			t.Error(killed, brief(&got), here)
+		}
 	}
 }
 

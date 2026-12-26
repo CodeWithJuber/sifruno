@@ -1,6 +1,7 @@
 // Browser checks of the panel's newer screens, run by `proof.sh panel-screens`
 // against a real panel, broker, MariaDB, OpenLiteSpeed, PowerDNS and SFTP
-// storage in the dev VM: a website's limits, its DNS zone, its email when
+// storage in the dev VM: a website's limits, a folder of it packed, unpacked
+// and copied on its Files page, its DNS zone, its email when
 // proof.sh email has set the mail server up, its customers, the
 // backup storage, the copy of the server's settings, and a deleted website
 // brought back from its backup. It takes screenshots at 1440 and 390 px and
@@ -139,6 +140,66 @@ try {
   console.log(`  the panel answers: ${JSON.stringify(limits)}`);
   check("the new limits are in force", limits.processes === 50 && JSON.stringify(limits).includes("500"), JSON.stringify(limits));
   await shoot("limits-changed");
+
+  console.log("## A folder is packed, unpacked and copied on its Files page");
+  {
+    const filesBase = `/api/v1/websites/sites/${id}/files`;
+    for (const path of ["public_html/shop", "public_html/shop/pages", "kept"]) {
+      const made = await call("POST", `${filesBase}/folder`, { path });
+      check(`the folder ${path} is made`, made.status === 200, `HTTP ${made.status} ${made.text.slice(0, 200)}`);
+    }
+    const shopWords = `Shop words ${run}`;
+    for (const [path, content] of [["public_html/shop/pages/tea.html", `<h1>${shopWords}</h1>\n`], ["public_html/shop/list.txt", "tea\n"]]) {
+      const saved = await call("POST", `${filesBase}/save`, { path, content, expected_version: "" });
+      check(`the file ${path} is saved`, saved.status === 200, `HTTP ${saved.status} ${saved.text.slice(0, 200)}`);
+    }
+    const row = (name) => page.locator(`[data-testid="file-row"][data-name="${name}"]`);
+    const fromMenu = async (name, item) => { await row(name).getByTestId("entry-actions").click(); await by(item).click(); };
+    // What the page says once the work is done; the dialog closes by itself.
+    const outcome = async (dialog) => {
+      await dialog.waitFor({ state: "hidden", timeout: 300_000 });
+      await by("files-notice").waitFor();
+      const said = (await by("files-notice").innerText()).replace(/\s+/g, " ").trim();
+      console.log(`  the page says: ${said}`);
+      return said;
+    };
+    await open(`/websites/sites/${id}/files?path=public_html`, "files-table");
+    await fromMenu("shop", "compress-entry");
+    await by("compress-form").waitFor();
+    check("the .zip is named after the folder", (await by("compress-name").inputValue()) === "shop.zip", await by("compress-name").inputValue());
+    await shoot("files-compress");
+    await by("compress-submit").click();
+    const packed = await outcome(by("compress-form"));
+    check("the folder is packed into shop.zip", /^Made shop\.zip \(.+\) from 2 files and 1 folder\.$/.test(packed), packed);
+    await row("shop.zip").waitFor();
+    check("a visitor does not get the .zip", !guest("page", domain, "shop.zip").startsWith("PK"));
+    await fromMenu("shop.zip", "extract-entry");
+    await by("extract-form").waitFor();
+    await by("extract-name").fill("shop-again");
+    await shoot("files-extract");
+    await by("extract-submit").click();
+    const unpacked = await outcome(by("extract-form"));
+    check("the .zip is unpacked into a new folder", unpacked.startsWith("Extracted 2 files and 1 folder into /public_html/shop-again."), unpacked);
+    let served = "";
+    await until("the website to serve the unpacked page", 240, async () => { served = guest("page", domain, "shop-again/pages/tea.html"); return served.includes(shopWords); });
+    check("the website serves the unpacked page", served.includes(shopWords), served.slice(0, 200));
+    await fromMenu("shop", "copy-entry");
+    const picker = by("files-dialog");
+    await picker.getByTestId("move-form").waitFor();
+    await picker.getByTestId("move-crumb").first().click();
+    await picker.locator('[data-testid="move-folder"][data-name="kept"]').click();
+    await picker.getByTestId("move-current").filter({ hasText: "kept" }).waitFor();
+    await picker.getByTestId("move-effect").first().waitFor();
+    await shoot("files-copy");
+    await picker.getByTestId("move-submit").click();
+    const copied = await outcome(picker);
+    check("the folder is copied to the home folder's kept", /^Copied 2 files and 2 folders\b.* into \/kept\./.test(copied), copied);
+    const keptPage = await call("GET", `${filesBase}/content?path=${encodeURIComponent("kept/shop/pages/tea.html")}`);
+    check("the copy holds the page", keptPage.json?.content?.includes(shopWords), `HTTP ${keptPage.status}`);
+    const over = await call("POST", `${filesBase}/copy`, { path: "public_html", names: ["shop"], to: "kept" });
+    check("a second copy over it is refused, naming the folder", over.status === 409 && over.text.includes("shop"), `HTTP ${over.status} ${over.text.slice(0, 200)}`);
+    await shoot("files-done");
+  }
 
   console.log("## Its DNS zone, on real PowerDNS");
   await open(`/websites/sites/${id}/domains`, "enable-dns");

@@ -120,7 +120,7 @@ const row = (page, name) => page.locator(`[data-testid="login-row"][data-usernam
 // seconds for a busy server; the page then says so and offers "Try again",
 // which this presses as a person would.
 async function shows(page, ready) {
-  const part = page.getByTestId(ready).first();
+  const part = (typeof ready === "string" ? page.getByTestId(ready) : ready).first();
   const again = page.getByRole("button", { name: "Try again", exact: true }).first();
   for (let tries = 0; tries < 5; tries++) {
     await part.or(again).first().waitFor({ timeout: 120_000 });
@@ -273,12 +273,14 @@ try {
   check("the reason is at the domain, and does not say whose the other is", refusal.startsWith("The name ") && refusal.length > 40 && !refusal.includes(cafe) && !refusal.includes(theirs.domain), refusal);
   await shoot(r.page, "new-website-refused", { part: r.page.locator("#nw-domain") });
   await r.page.locator("#nw-domain").fill(shop);
+  await shows(r.page, "for-customer");
   await r.page.getByTestId("for-customer").selectOption(bakery);
   await shoot(r.page, "new-website", { part: r.page.getByTestId("for-customer") });
   check("the reseller starts its website", (await pressCreate()).status() === 202);
   await r.page.waitForURL(/\/websites\/jobs\/[0-9a-f]{32}$/);
   const jobId = r.page.url().split("/").pop();
-  await shows(r.page, "job-steps");
+  // A quick server may have made it before the page shows a step.
+  await shows(r.page, r.page.getByTestId("job-steps").or(r.page.getByTestId("job-succeeded")));
   await shoot(r.page, "job-running");
   const mine = async () => (await send(r.page, "GET", `/api/v1/websites/jobs/${jobId}`)).value.job;
   await r.page.reload();
@@ -286,7 +288,7 @@ try {
   check("the page is there again after a reload, and names the customer it is for", (await r.page.getByTestId("job-for-customer").innerText()) === bakery);
   const done = await ended(mine);
   check("the website is made", done?.state === "succeeded" && done.for?.given === "customer", JSON.stringify(done ?? {}).slice(0, 300));
-  await r.page.getByTestId("job-succeeded").waitFor();
+  await shows(r.page, "job-succeeded");
   check("the page says whose it is", (await r.page.getByTestId("website-whose").innerText()).includes(bakery));
   await shoot(r.page, "job-ready");
   const made = (await send(r.page, "GET", "/api/v1/websites/sites")).value.sites?.find((s) => s.domain === shop);
@@ -306,7 +308,7 @@ try {
   // The link in the answer to the reseller's request, opened as the customer.
   const customer = await setUp(b, madeBakery.value.setup_link, bakery);
   await b.page.goto(`${base}/websites`);
-  await b.page.getByText(shop, { exact: true }).first().waitFor();
+  await shows(b.page, b.page.getByText(shop, { exact: true }));
   const wrote = await send(b.page, "POST", `${sitePath(made)}/files/save`, { path: "public_html/by-bakery.txt", content: "Made by the reseller's customer.", expected_version: "" });
   check("the customer signs in and makes a file on it", wrote.status < 300, said(wrote));
   check("which the website serves", (await guest("page", shop, "by-bakery.txt")).includes("Made by the reseller's customer."));
@@ -391,7 +393,7 @@ try {
   await shows(r.page, "job-succeeded");
   await shoot(r.page, "job-ready-for-nobody", { part: r.page.getByTestId("give-to-customer") });
   await r.page.getByTestId("give-to-customer").click();
-  await r.page.getByTestId("websites-form").waitFor();
+  await shows(r.page, "websites-form");
   check("Change websites opens for the customer, with this one chosen", (await r.page.getByTestId("website-picked").innerText()).includes(late));
   await shoot(r.page, "give-to-customer");
   check("the reseller gives it", await press(r.page, "confirm-websites") === 200);

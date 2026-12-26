@@ -10,6 +10,9 @@
 #   phpmyadmin.guest.sh check DIR USER OTHER  after the browser opened phpMyAdmin for USER's
 #                                             website: the temporary user, its grants, its
 #                                             password nowhere but phpMyAdmin's session
+#   phpmyadmin.guest.sh opened DIR LOGIN N    LOGIN has N temporary users, on the server too
+#   phpmyadmin.guest.sh ended DIR LOGIN       LOGIN was turned off: its temporary users are
+#                                             dropped, and nobody else's
 #   phpmyadmin.guest.sh expire                wait for the sweeper to drop the temporary user
 # The installer's step comes from this release's install.sh, with the
 # release's phpmyadmin/ files beside it in /opt/sifruno-proof/install. The
@@ -45,6 +48,8 @@ sql() { mysql --protocol=socket -uroot -N -B -r -e "$1" 2>&1; }
 AUDIT_RULE=("always,exit" -F arch=b64 -S execve -k sifruno-pma-proof)
 # The temporary users on the server, one per line.
 temp_users() { sql "SELECT User FROM mysql.user WHERE User LIKE 'SifrunoPMA\\_%' ORDER BY User"; }
+# The temporary users the panel's record in DIR has for a login, one per line.
+login_users() { python3 -I -c 'import json,sys; print("\n".join(r["user"] for r in json.load(open(sys.argv[1]))["logins"] if r.get("login") == sys.argv[2]))' "$1/state/phpmyadmin/logins.json" "$2" | sed '/^$/d'; }
 
 case "${1:-}" in
   install)
@@ -189,6 +194,33 @@ case "${1:-}" in
     echo "  phpMyAdmin's PHP: ${lsphp:-not running}"
     check "phpMyAdmin's PHP runs as sifpma" test -n "$lsphp"
     ;;
+  opened)
+    dir="$2"
+    login="$3"
+    mapfile -t theirs < <(login_users "$dir" "$login")
+    mapfile -t temps < <(temp_users)
+    printf '%s\n' "${theirs[@]}" > "$dir/ending"
+    printf '%s\n' "${temps[@]}" > "$dir/before"
+    echo "  $login has ${#theirs[@]} of the ${#temps[@]} temporary users"
+    check "the panel's record has $4 of $login's" test "${#theirs[@]}" = "$4"
+    check "the server has them" test "$(grep -cxFf "$dir/ending" "$dir/before")" = "$4"
+    ;;
+  ended)
+    dir="$2"
+    login="$3"
+    gone=no
+    for _ in $(seq 1 15); do
+      if ! temp_users | grep -qxFf "$dir/ending"; then gone=yes; break; fi
+      sleep 1
+    done
+    check "the server dropped $login's within 15 seconds" test "$gone" = yes
+    check "the panel's record has none of $login's" test -z "$(login_users "$dir" "$login")"
+    # The first ones end about now, 2 minutes after they were opened; the
+    # browser opened one more of the admin's just before.
+    left="$(temp_users | grep -cxFf <(grep -vxFf "$dir/ending" "$dir/before"))"
+    echo "  temporary users of others: $left of $(grep -cvxFf "$dir/ending" "$dir/before")"
+    check "one of somebody else's at least is left" test "$left" -gt 0
+    ;;
   expire)
     echo "  waiting for the sweeper (2-minute sign-ins, a sweep every minute)"
     gone=no
@@ -200,7 +232,7 @@ case "${1:-}" in
     check "no connection of a temporary user is left" test "$(sql "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER LIKE 'SifrunoPMA\\_%'")" = 0
     ;;
   *)
-    echo "usage: phpmyadmin.guest.sh install | start DIR LOOP PANEL PMA | check DIR USER OTHER | expire" >&2
+    echo "usage: phpmyadmin.guest.sh install | start DIR LOOP PANEL PMA | check DIR USER OTHER | opened DIR LOGIN N | ended DIR LOGIN | expire" >&2
     exit 2
     ;;
 esac

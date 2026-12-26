@@ -246,6 +246,44 @@ try {
   }, `/api/v1/websites/sites/${b.id}/databases/phpmyadmin`);
   check("another website still opens", other === 201, String(other));
 
+  console.log("## A customer whose login is turned off");
+  // Asked in a page of the panel, with that page's session.
+  const ask = (on, path, body) => on.evaluate(async ({ path, body }) => {
+    const session = await (await fetch("/api/v1/session")).json();
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...(session.csrf_token ? { "X-CSRF-Token": session.csrf_token } : {}) }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  }, { path, body });
+  const login = `cust${randomBytes(3).toString("hex")}`;
+  const customer = await browser.newContext({ ignoreHTTPSErrors: true });
+  const theirs = await customer.newPage();
+  await theirs.goto(panelOrigin + "/");
+  const invited = await ask(page, "/api/v1/session/customers", { username: login, websites: [b.id] });
+  const token = (invited.body.setup_link ?? "").split("#")[1] ?? "";
+  const begun = await ask(theirs, "/api/v1/session/customer-setup/begin", { token });
+  const ready = await ask(theirs, "/api/v1/session/customer-setup/finish", { token, password: panelPassword, totp_code: totp(begun.body.secret ?? "") });
+  const theirClick = `/api/v1/websites/sites/${b.id}/databases/phpmyadmin`;
+  const opened = await ask(theirs, theirClick, {});
+  check("a customer sets up their login and opens phpMyAdmin for their website", ready.status === 200 && opened.status === 201, `${invited.status} ${begun.status} ${ready.status} ${opened.status}`);
+  const theirTab = await customer.newPage();
+  await theirTab.goto(opened.body.url ?? pmaOrigin);
+  await theirTab.locator("#pma_navigation_tree").waitFor({ timeout: 60000 }).catch(() => {});
+  check("phpMyAdmin lists their database", (await theirTab.locator("#pma_navigation_tree").innerText().catch(() => "")).includes(`${b.user}_wp`));
+  // One more of the admin's own, which must stay, and a second link of the
+  // customer's, not used before the login is turned off.
+  const mine = await ask(page, theirClick, {});
+  const unused = await ask(theirs, theirClick, {});
+  const unusedAt = Date.now();
+  check("the VM sees their two temporary users, and the admin's", mine.status === 201 && unused.status === 201 && guestStep(`opened ${guestDir} customer:${login} 2`), `${mine.status} ${unused.status}`);
+  const off = await ask(page, `/api/v1/session/customers/${login}/state`, { disabled: true });
+  const shut = await theirTab.reload();
+  check("once the admin turns their login off, their open phpMyAdmin asks for a new sign-in (401)", off.status === 200 && shut?.status() === 401 && (await theirTab.locator("h1").innerText()) === "phpMyAdmin needs a new sign-in.", `${off.status} ${shut?.status()}`);
+  await theirTab.screenshot({ path: join(outDir, "1440-phpmyadmin-login-off.png") });
+  const late = await theirTab.goto(unused.body.url ?? pmaOrigin);
+  check("the link they had not used is refused (403)", late?.status() === 403, String(late?.status()));
+  console.log(`  ${Math.round((Date.now() - unusedAt) / 1000)} s after it was made; a link works for 60 s`);
+  check("the VM sees both temporary users dropped, and the others left", guestStep(`ended ${guestDir} customer:${login}`));
+  await customer.close();
+
   console.log("## VM: the temporary users expire (proof build: 2 minutes)");
   check("the VM sees the sweeper drop it", guestStep("expire"));
   const after = await again.goto(`${pmaOrigin}/index.php`);

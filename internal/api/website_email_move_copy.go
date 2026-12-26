@@ -179,15 +179,16 @@ func registerWebsiteMailCopy(a huma.API, o Options,
 }
 
 // openConnection refuses a connection to the old server that a copy could
-// not use.
+// not use. For which website a backup file was uploaded the account service
+// knows.
 func openConnection(ctx context.Context, migrations hostaccounts.MigrationService, id string) error {
 	m, err := migrations.GetMigration(ctx, id)
 	const again = "Connect to the old server again. What was copied stays."
 	switch {
 	case errors.Is(err, hostaccounts.ErrNotFound), err == nil && !time.Now().Before(m.ExpiresAt):
 		return emailMoveProblem(http.StatusConflict, emailMoveEnded, "The connection to the old server has ended (it lasts 24 hours).", again, nil)
-	case errors.Is(err, hostaccounts.ErrInvalid), err == nil && (m.Via != "" && m.Via != hostaccounts.ViaWHM || m.Pinned == ""):
-		return emailMoveProblem(http.StatusUnprocessableEntity, "", "This is no confirmed connection to a cPanel server, and mail comes over such a one only.", again, err)
+	case errors.Is(err, hostaccounts.ErrInvalid), err == nil && m.Via != hostaccounts.ViaMailFile && (m.Via != "" && m.Via != hostaccounts.ViaWHM || m.Pinned == ""):
+		return emailMoveProblem(http.StatusUnprocessableEntity, "", "This is no confirmed connection to a cPanel server and no backup file uploaded for this website, and mail comes from one of these only.", again, err)
 	case err != nil:
 		return emailMoveProblem(http.StatusServiceUnavailable, "", "The account service on this server did not answer. Nothing was started.", emailMoveAnswer, fmt.Errorf("read the connection: %w", err))
 	}

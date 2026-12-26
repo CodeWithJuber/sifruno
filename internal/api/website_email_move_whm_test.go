@@ -248,7 +248,7 @@ func TestSignInToWHMAgain(t *testing.T) {
 	}
 	explained(with(nil), 404, "That connection to the old server has ended", "Connect to the old server again.")
 	f.b.reads, f.b.connectionErr = nil, nil
-	for _, via := range []string{"", hostaccounts.ViaServer} {
+	for _, via := range []string{"", hostaccounts.ViaServer, hostaccounts.ViaArchive, hostaccounts.ViaMailFile} {
 		f.b.connection.Via = via
 		explained(with(nil), 409, "This connection was not made with the WHM login", "Reload")
 	}

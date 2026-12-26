@@ -84,14 +84,15 @@ type MigrationSource struct {
 	InstallCommand string                          `json:"install_command" doc:"Run as root on the old server to add the key line."`
 	HostKeys       []hostaccounts.MigrationHostKey `json:"host_keys"`
 	Pinned         string                          `json:"pinned_fingerprint" doc:"The confirmed fingerprint; empty until the admin confirms one."`
-	Via            string                          `json:"via" doc:"whm when connected with the old server's WHM login, archive for an uploaded cPanel backup file, server for another Linux server (Apache or nginx), empty for the cPanel SSH path."`
+	Via            string                          `json:"via" doc:"whm when connected with the old server's WHM login, archive for an uploaded cPanel backup file, server for another Linux server (Apache or nginx), mail_file for the mail out of a backup file (a website's Email page; no website can be moved from it), empty for the cPanel SSH path."`
 	Archive        *hostaccounts.MigrationArchive  `json:"archive,omitempty" doc:"For an uploaded backup file: the account, domain and databases it holds, and what will not move."`
 	PHP            *MigrationPHP                   `json:"php,omitempty" doc:"For an uploaded backup file: the PHP version the copy runs, and whether it is installed here."`
+	MailFile       *hostaccounts.MigrationMailFile `json:"mail_file,omitempty" doc:"For the mail out of a backup file: the account and domain, and the date of the newest message."`
 	ExpiresAt      time.Time                       `json:"expires_at"`
 }
 
 func migrationSource(m hostaccounts.Migration) MigrationSource {
-	out := MigrationSource{ID: m.ID, Host: m.Host, Port: m.Port, KeyLine: m.PublicKey, InstallCommand: m.InstallCommand, HostKeys: m.HostKeys, Pinned: m.Pinned, Via: m.Via, Archive: m.Archive, ExpiresAt: m.ExpiresAt}
+	out := MigrationSource{ID: m.ID, Host: m.Host, Port: m.Port, KeyLine: m.PublicKey, InstallCommand: m.InstallCommand, HostKeys: m.HostKeys, Pinned: m.Pinned, Via: m.Via, Archive: m.Archive, MailFile: m.MailFile, ExpiresAt: m.ExpiresAt}
 	if m.Archive != nil {
 		php := migrationPHP(cpsource.PHPVersion(m.Archive.PHPSource))
 		out.PHP = &php

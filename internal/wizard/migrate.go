@@ -570,6 +570,7 @@ var migrationCases = map[string]migrationCase{
 	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).
 	"mail_domain": {why: "The mailboxes could not be listed.", next: "Press Disconnect, then connect to the server that has this domain. If the domain was removed there, its mailboxes are gone too.", detail: true, whole: true},
 	"mail_list":   {why: "The mailboxes could not be listed.", next: "Fix what the message names on the old server. A suspended account has to be unsuspended there first", detail: true},
+	"mail_file":   {why: "The mailboxes could not be read from this backup file.", next: "Nothing was changed here, and nothing of the file was kept. Choose the right file, then press Upload.", detail: true, whole: true},
 	"no_answer":   {why: "The old server did not answer in time.", next: "Check that it is running, that it is not overloaded, and that this server can still reach it"},
 	// The WHM login's own failures (internal/whmsource).
 	"whm_unreachable": {why: "Sifruno could not reach WHM on the old server: nothing answered at that address and port, or the connection was cut.", next: "Check the WHM address (WHM listens on port 2087), that the old server is running, and that its firewall accepts connections from this server", detail: true},

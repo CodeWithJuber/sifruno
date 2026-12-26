@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // Resellers. An admin lets a customer have customers of its own: an agency, or
@@ -180,6 +181,21 @@ func keepsWithReseller(w http.ResponseWriter, next *customerFile, who customerAs
 	return false
 }
 
+// resellersUsername says why a reseller cannot give its customer this
+// username, or "". A name with a dot reads as a person whom another customer
+// added (customer_people.go), and whmcs-<client ID> is the login the billing
+// system makes for a client: with that name taken, the client's first sign-in
+// is refused (website_login.go). web/src/lib/customers-api.ts says the same.
+func resellersUsername(username string) string {
+	switch {
+	case strings.Contains(username, "."):
+		return "A dot in a username is for the people whom a customer adds, so nobody was added. Choose one without a dot, for example with a dash."
+	case strings.HasPrefix(username, "whmcs-"):
+		return "Usernames that start with whmcs- are kept for your host's billing system, so nobody was added. Choose another one."
+	}
+	return ""
+}
+
 // customersKeepWebsites answers the request and returns false when the
 // reseller, as it would be, no longer has a website one of its customers has.
 func customersKeepWebsites(w http.ResponseWriter, next *customerFile, reseller string) bool {
@@ -191,11 +207,12 @@ func customersKeepWebsites(w http.ResponseWriter, next *customerFile, reseller s
 	if len(names) == 0 {
 		return true
 	}
-	named, them := "its customer "+names[0], names[0]
+	// A login keeps at least one website, so its only one goes with the login.
+	named, first := "its customer "+names[0], names[0]+" first, or remove that login if it is its only website"
 	if len(names) > 1 {
-		named, them = fmt.Sprintf("its customer %s and %d more", names[0], len(names)-1), "them"
+		named, first = fmt.Sprintf("its customer %s and %d more", names[0], len(names)-1), "them first, or remove a login that has no other website"
 	}
-	WriteError(w, 409, "website_with_customer", fmt.Sprintf("A website you are taking from %s is still with %s, so nothing changed. Take it from %s first, then from %s.", reseller, named, them, reseller))
+	WriteError(w, 409, "website_with_customer", fmt.Sprintf("A website you are taking from %s is still with %s, so nothing changed. Take it from %s, then from %s.", reseller, named, first, reseller))
 	return false
 }
 

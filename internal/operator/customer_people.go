@@ -34,9 +34,10 @@ import (
 // older customer's own login may have such a name; adding that one is refused
 // as taken.
 
-// maxPeople bounds one customer's people, so that one customer cannot use up
-// the logins this panel keeps, nor the sessions customers share
-// (maxCustomerSessions).
+// maxPeople bounds one customer's people, so that a customer with no customers
+// of its own cannot use up the logins this panel keeps, nor the sessions
+// customers share (maxCustomerSessions). A reseller can: with 100 customers,
+// each with its people, it fills the 500 logins. An admin decides its number.
 const maxPeople = 10
 
 var personName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]+$`)

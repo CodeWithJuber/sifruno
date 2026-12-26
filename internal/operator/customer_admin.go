@@ -256,6 +256,10 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request, who cus
 		WriteError(w, 422, "invalid_username", "Choose a username of 3 to 32 lowercase letters, digits, dots, dashes or underscores, starting with a letter.")
 		return
 	}
+	if problem := resellersUsername(input.Username); !who.admin && problem != "" {
+		WriteError(w, 422, "invalid_username", problem)
+		return
+	}
 	name, email, ok := checkProfile(w, input.Name, input.Email)
 	if !ok {
 		return

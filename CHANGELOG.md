@@ -473,7 +473,10 @@
   one of a reseller's customers has cannot be taken from the reseller, and a
   reseller with customers cannot be removed: the panel names the customer to
   change first. Turning a reseller off does not stop its customers; the dialog
-  says so. New routes: POST `/api/v1/session/customers/{username}/reseller`,
+  says so. A billing system's sign-in link for a website of a reseller's
+  customer opens the reseller, who is its client. A reseller cannot use a
+  username with a dot or one that starts with `whmcs-`. New routes: POST
+  `/api/v1/session/customers/{username}/reseller`,
   and `/api/v1/session/my-customers` with its `/{username}/websites`,
   `/profile`, `/state`, `/setup-link` and `/delete`; a customer login gains
   `reseller` and `under`, a reseller's session `reseller`. While a reseller

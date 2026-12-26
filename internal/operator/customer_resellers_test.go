@@ -346,10 +346,14 @@ func TestAResellerLearnsOfNobodyElse(t *testing.T) {
 	}
 	taken := add("boss")
 	refusedWith(t, "an admin's username", taken, 409, "username_taken")
-	for _, username := range []string{"cafe", "florist", "bakery", "bakery.ali", "agency"} {
+	for _, username := range []string{"cafe", "florist", "bakery", "agency"} {
 		if w := add(username); w.Code != 409 || w.Body.String() != taken.Body.String() {
 			t.Errorf("add %s: %d %s", username, w.Code, w.Body.String())
 		}
+	}
+	// A person's name is refused before that, so it does not say who has people.
+	if person, nobody := add("bakery.ali"), add("bakery.nobody"); person.Code != 422 || person.Body.String() != nobody.Body.String() {
+		t.Errorf("a person's username: %d %s", person.Code, person.Body.String())
 	}
 	// So is a website that is not its own: one of another customer, one of no
 	// customer, and one that is not on this server.
@@ -394,9 +398,9 @@ func TestAResellerKeepsWhatItsCustomersHave(t *testing.T) {
 			}
 		}
 	}
-	says("the website bakery has", f.asAdmin("agency/websites", jsonBody(websitesBody(siteB))), "website_with_customer", "customer bakery,", "Take it from bakery first, then from agency")
+	says("the website bakery has", f.asAdmin("agency/websites", jsonBody(websitesBody(siteB))), "website_with_customer", "customer bakery,", "Take it from bakery first, or remove that login if it is its only website, then from agency.")
 	f.adds(t, f.agency, "deli", siteA, siteB)
-	says("a website two have", f.asAdmin("agency/websites", jsonBody(websitesBody(siteB))), "website_with_customer", "bakery and 1 more")
+	says("a website two have", f.asAdmin("agency/websites", jsonBody(websitesBody(siteB))), "website_with_customer", "bakery and 1 more", "Take it from them first, or remove a login that has no other website, then from agency.")
 	says("no reseller", f.asAdmin("agency/reseller", `{"customers":0}`), "reseller_has_customers", "2 customers", "Remove those logins first")
 	says("fewer than it has", f.asAdmin("agency/reseller", `{"customers":1}`), "reseller_has_customers", "2 customers", "at least 2")
 	says("remove it", f.asAdmin("agency/delete", `{}`), "reseller_has_customers", "2 customers", "Remove those logins first")
@@ -583,25 +587,45 @@ func TestAResellerIsLookedAtAgainWhenTheChangeIsMade(t *testing.T) {
 	}
 }
 
-// A link that signs in a website's customer opens the reseller's customer, not
-// the reseller, whatever state that customer is in. Only for the token that
-// made the reseller's login is the reseller the website's customer.
+// opens is the login that the token's sign-in link for the website signs in, ""
+// for an admin's link. It uses the link up without a session, because a fifth
+// session of a customer ends its first.
+func (f *resellerRig) opens(t *testing.T, site, token string) string {
+	t.Helper()
+	link, err := f.m.MintSignInLink(site, token)
+	if err != nil || link.Setup {
+		t.Fatalf("a sign-in link for token %q: setup %t, %v", token, link.Setup, err)
+	}
+	_, secret, _ := strings.Cut(link.URL, "#")
+	grant, ok := f.m.takeSignInLink(secret)
+	if !ok {
+		t.Fatalf("the link for token %q does not work", token)
+	}
+	return grant.username
+}
+
+// An admin's link for a website of the reseller's customer opens that customer
+// and not the reseller, whatever state the customer is in. An API token's opens
+// the reseller, its billing system's client, and never the customer.
 func TestASignInLinkOpensTheResellersCustomer(t *testing.T) {
 	f := resellerFixture(t)
 	f.m.SetPublicAddress("https://panel.example.test")
-	opens := func(site string) string {
-		t.Helper()
-		w := finishSignIn(f.h, mintSignInToken(t, f.m, site))
-		if w.Code != 200 {
-			t.Fatalf("sign in: %d %s", w.Code, w.Body.String())
-		}
-		return decodeBody[Session](t, w.Body.Bytes()).Username
-	}
-	if got := opens(siteA); got != "bakery" {
+	if got := f.opens(t, siteA, ""); got != "bakery" {
 		t.Fatalf("the link for bakery's website opens %s", got)
 	}
-	if got := opens(siteB); got != "agency" {
+	if got := f.opens(t, siteB, ""); got != "agency" {
 		t.Fatalf("the link for a website only the reseller has opens %s", got)
+	}
+	client := func(when string) {
+		t.Helper()
+		if got := f.opens(t, siteA, billingToken); got != "agency" {
+			t.Fatalf("%s: a token's link opens %s", when, got)
+		}
+	}
+	client("both sign in")
+	w := finishSignIn(f.h, mintSignInToken(t, f.m, siteA))
+	if w.Code != 200 || decodeBody[Session](t, w.Body.Bytes()).Username != "bakery" {
+		t.Fatalf("sign in with the link: %d %s", w.Code, w.Body.String())
 	}
 	// Two customers of the reseller have it: nobody can tell whose it is.
 	f.adds(t, f.agency, "deli", siteA)
@@ -610,6 +634,7 @@ func TestASignInLinkOpensTheResellersCustomer(t *testing.T) {
 	if _, err := f.m.MintSignInLink(siteA, ""); !errors.Is(err, ErrSeveralCustomerLogins) {
 		t.Fatalf("two customers have the website: %v", err)
 	}
+	client("two customers have the website")
 	if w := f.asks(f.agency, "deli/delete", map[string]any{}); w.Code != 200 {
 		t.Fatalf("remove deli: %d", w.Code)
 	}
@@ -617,17 +642,31 @@ func TestASignInLinkOpensTheResellersCustomer(t *testing.T) {
 	if w := f.asks(f.agency, "bakery/state", map[string]bool{"disabled": true}); w.Code != 200 {
 		t.Fatalf("off: %d", w.Code)
 	}
-	for _, token := range []string{"", billingToken} {
-		if _, err := f.m.MintSignInLink(siteA, token); !errors.Is(err, ErrNoCustomerLogin) {
-			t.Fatalf("while the customer is off: %v", err)
-		}
+	if _, err := f.m.MintSignInLink(siteA, ""); !errors.Is(err, ErrNoCustomerLogin) {
+		t.Fatalf("while the customer is off: %v", err)
 	}
-	f.asks(f.agency, "bakery/state", map[string]bool{"disabled": false})
-	f.asks(f.agency, "bakery/setup-link", map[string]any{})
-	for _, token := range []string{"", billingToken} {
-		if _, err := f.m.MintSignInLink(siteA, token); !errors.Is(err, ErrNoCustomerLogin) {
-			t.Fatalf("while the customer has no password: %v", err)
-		}
+	client("the customer is off")
+	if w := f.asks(f.agency, "bakery/state", map[string]bool{"disabled": false}); w.Code != 200 {
+		t.Fatalf("on: %d", w.Code)
+	}
+	bakery := f.asks(f.agency, "bakery/setup-link", map[string]any{})
+	if bakery.Code != 200 {
+		t.Fatalf("reset: %d", bakery.Code)
+	}
+	if _, err := f.m.MintSignInLink(siteA, ""); !errors.Is(err, ErrNoCustomerLogin) {
+		t.Fatalf("while the customer has no password: %v", err)
+	}
+	client("the customer has no password")
+	// The reseller off: no link, and never its customer's session.
+	f.setUp(t, "bakery", linkToken(t, decodeBody[CustomerSetupLink](t, bakery.Body.Bytes()).SetupLink))
+	if w := f.asAdmin("agency/state", `{"disabled":true}`); w.Code != 200 {
+		t.Fatalf("the reseller off: %d", w.Code)
+	}
+	if _, err := f.m.MintSignInLink(siteA, billingToken); !errors.Is(err, ErrNoCustomerLogin) {
+		t.Fatalf("a token's link while the reseller is off: %v", err)
+	}
+	if got := f.opens(t, siteA, ""); got != "bakery" {
+		t.Fatalf("an admin's link while the reseller is off opens %s", got)
 	}
 }
 
@@ -682,13 +721,8 @@ func TestABillingSystemAndAReseller(t *testing.T) {
 			t.Fatalf("the website moved from under the reseller's customer: %v", err)
 		}
 		// The client area signs the client in, and nobody else's link does.
-		for token, want := range map[string]string{billingToken: "whmcs-7", "": "shop", otherToken: "shop"} {
-			link, err := f.m.MintSignInLink(unknownSite, token)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, secret, _ := strings.Cut(link.URL, "#")
-			if got := decodeBody[Session](t, finishSignIn(f.h, secret).Body.Bytes()).Username; got != want {
+		for token, want := range map[string]string{billingToken: "whmcs-7", otherToken: "whmcs-7", "": "shop"} {
+			if got := f.opens(t, unknownSite, token); got != want {
 				t.Fatalf("a link for token %q opens %s, want %s", token, got, want)
 			}
 		}
@@ -704,6 +738,47 @@ func TestABillingSystemAndAReseller(t *testing.T) {
 	}
 	if got := f.list(t, "/api/v1/session/customers", f.admin).named(t, "whmcs-7").Websites; !slices.Equal(got, []string{unknownSite}) {
 		t.Fatalf("the reseller has %v", got)
+	}
+
+	// An admin resets the client, so its login names no token any more. Until
+	// it has set itself up nobody is signed in, least of all its customer.
+	w := f.asAdmin("whmcs-7/setup-link", `{}`)
+	if i, _ := f.m.customers.Load().find("whmcs-7"); w.Code != 200 || f.m.customers.Load().Customers[i].Token != "" {
+		t.Fatalf("reset the client: %d", w.Code)
+	}
+	for _, token := range []string{billingToken, otherToken} {
+		if link, err := f.m.MintSignInLink(unknownSite, token); !errors.Is(err, ErrNoCustomerLogin) {
+			t.Fatalf("a link while the client is reset: setup %t, %v", link.Setup, err)
+		}
+	}
+	f.setUp(t, "whmcs-7", linkToken(t, decodeBody[CustomerSetupLink](t, w.Body.Bytes()).SetupLink))
+	for token, want := range map[string]string{billingToken: "whmcs-7", otherToken: "whmcs-7", "": "shop"} {
+		if got := f.opens(t, unknownSite, token); got != want {
+			t.Fatalf("after the reset a link for token %q opens %s, want %s", token, got, want)
+		}
+	}
+}
+
+// A reseller gives no customer a name that reads as another customer's person,
+// or one that the billing system gives a client. An admin and a token do.
+func TestAResellerChoosesNoUsernameThatIsKept(t *testing.T) {
+	f := resellerFixture(t)
+	for username, says := range map[string]string{"cafe.eve": "without a dot", "bakery.ali": "without a dot", "whmcs-9": "billing system"} {
+		w := f.asks(f.agency, "", map[string]any{"username": username, "websites": []string{siteA}})
+		refusedWith(t, username, w, 422, "invalid_username")
+		if !strings.Contains(w.Body.String(), says) || !strings.Contains(w.Body.String(), "Choose ") {
+			t.Errorf("%s: %s", username, w.Body.String())
+		}
+		if _, found := f.m.customers.Load().find(username); found {
+			t.Errorf("%s was made", username)
+		}
+	}
+	f.adds(t, f.agency, "whmcs", siteA)
+	f.adds(t, f.agency, "cafe-eve_2", siteA)
+	createLogin(t, f.h, f.admin.cookie, f.admin.csrf, "cafe.eve", siteC)
+	createLogin(t, f.h, f.admin.cookie, f.admin.csrf, "whmcs-8", siteC)
+	if _, err := f.m.EnsureWebsiteLogin(billingToken, unknownSite, "whmcs-9", "", ""); err != nil {
+		t.Fatalf("the billing client's first sign-in: %v", err)
 	}
 }
 

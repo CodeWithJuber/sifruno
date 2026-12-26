@@ -32,7 +32,7 @@ const (
 func registerWebsiteSignIn(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "create-website-sign-in-link", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/sign-in-link", DefaultStatus: http.StatusCreated,
 		Summary:      "Make a one-time link that signs the website's customer in",
-		Description:  "The link opens a normal customer session for the one customer login that has this website, is turned on and has finished setup. A website of a reseller's customer opens that customer, and the reseller only for the API token that made the reseller's login. It works once and for 60 seconds, and is in this answer only. 409 when no login, or more than one, has the website. Changing the login's password, authenticator or passkeys still needs its current password and a code.",
+		Description:  "The link opens a normal customer session for the one customer login that has this website, is turned on and has finished setup. For a website of a reseller's customer, an API token's link opens the reseller, who is the billing system's client, and an admin's link opens that customer. It works once and for 60 seconds, and is in this answer only. 409 when no login, or more than one, has the website. Changing the login's password, authenticator or passkeys still needs its current password and a code.",
 		MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 	}, func(ctx context.Context, in *websiteSignInInput) (*websiteSignInOutput, error) {
 		site, _, err := findWebsite(ctx, o, in.AccountID)

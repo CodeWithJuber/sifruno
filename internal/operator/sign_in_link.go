@@ -65,11 +65,13 @@ type signInGrant struct {
 }
 
 // websiteLogins are the logins a link for the website may open. A website of a
-// reseller's customer is on the reseller's list too, and the link is for that
-// customer, as for any: so the reseller is left out, and never opened for a
-// customer that is turned off or not set up. The one exception is a reseller
-// whose login the asking API token made (website_login.go): it is the client
-// whom that billing system signs in, so its customers are left out instead.
+// reseller's customer is on the reseller's list too, so one of the two is left
+// out. An admin's link is for whoever has the website: the customer, and never
+// the reseller, also when the customer is turned off or not set up. An API
+// token is a billing system signing its client in, and the client is the
+// reseller: it must never land in the login of the reseller's customer. Which
+// token asks does not matter. A reseller that was reset, or whose token was
+// replaced, is the same client, and its login no longer names that token.
 func (f *customerFile) websiteLogins(accountID, tokenID string) []customerRecord {
 	var out []customerRecord
 	left := map[string]bool{}
@@ -78,12 +80,12 @@ func (f *customerFile) websiteLogins(accountID, tokenID string) []customerRecord
 			continue
 		}
 		out = append(out, c)
-		if i, found := f.find(c.Under); found && c.Under != "" {
-			if tokenID != "" && f.Customers[i].Token == tokenID {
-				left[c.Username] = true
-			} else {
-				left[c.Under] = true
-			}
+		switch {
+		case c.Under == "":
+		case tokenID != "":
+			left[c.Username] = true
+		default:
+			left[c.Under] = true
 		}
 	}
 	return slices.DeleteFunc(out, func(c customerRecord) bool { return left[c.Username] })

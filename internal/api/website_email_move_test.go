@@ -241,10 +241,7 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 // entry, also of a refused or malformed request.
 func TestWebsiteEmailMoveKeepsPasswordsOut(t *testing.T) {
 	dir := filepath.Join(realTempDir(t), "activity")
-	store, err := activitylog.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := openActivity(t, dir)
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	old := slog.Default()
@@ -270,7 +267,7 @@ func TestWebsiteEmailMoveKeepsPasswordsOut(t *testing.T) {
 	}
 	store.Sync()
 	entries := ""
-	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			data, err := os.ReadFile(path)
 			entries += string(data)

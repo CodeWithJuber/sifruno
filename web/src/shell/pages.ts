@@ -74,7 +74,7 @@ export const pages: readonly Page[] = [
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
   { id: "website-job", path: "/websites/jobs/$jobId", label: "New website", title: "New website", subtitle: "", icon: ListChecks, testId: "nav-website-job", audience: "private", parent: "websites", pattern: /^\/websites\/jobs\/[^/]+$/ },
-  { id: "move-website", path: "/websites/move", label: "Move a website here", title: "Move a website here", subtitle: "From a cPanel server, a cPanel backup file or another Linux server.", icon: ArrowRightLeft, testId: "nav-move-website", audience: "private", parent: "websites", keywords: "cpanel copy bring old server" },
+  { id: "move-website", path: "/websites/move", label: "Move a website here", title: "Move a website here", subtitle: "From a cPanel server, a cPanel or DirectAdmin backup file, or another Linux server.", icon: ArrowRightLeft, testId: "nav-move-website", audience: "private", parent: "websites", keywords: "cpanel directadmin copy bring old server" },
   // Its own heading says where the move stands; the glossary's word names it.
   { id: "move-job", path: "/websites/move/$jobId", label: "Move", title: "Move", subtitle: "", icon: ArrowRightLeft, testId: "nav-move-job", audience: "private", parent: "websites", pattern: /^\/websites\/move\/[^/]+$/ },
   // One website's page: one entry for each of its tabs.

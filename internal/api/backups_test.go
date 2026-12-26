@@ -688,3 +688,14 @@ func TestServerCopyIsStartedByAnAdmin(t *testing.T) {
 		t.Fatalf("after it: %d %s", w.Code, w.Body)
 	}
 }
+
+// The Backups tab takes a list only, so a website with none answers [].
+func TestWebsiteWithoutBackupsAnswersAnEmptyList(t *testing.T) {
+	f, b, _, site := backupsFixture(t)
+	b.configured, b.snapshots = true, nil // storage set up, never backed up
+	cookie, _ := websiteSignIn(t, f)
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID+"/backups", nil, cookie, "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"snapshots":[]`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

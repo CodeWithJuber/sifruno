@@ -13,16 +13,18 @@ import (
 
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
+	"sifruno/internal/dabackup"
 	"sifruno/internal/sitemodel"
 )
 
-// A migration from a cPanel backup file (docs/migration-design.md): the
-// admin uploads cpmove-USER.tar.gz through the panel, which streams it to
+// A migration from a backup file (docs/migration-design.md): the admin
+// uploads a cPanel account backup (cpmove-USER.tar.gz) or a DirectAdmin user
+// backup (user.ADMIN.NAME.tar.zst or .tar.gz, internal/dabackup) through the panel, which streams it to
 // POST /v1/migrations/archive. The broker keeps it root's, 0600, in the
 // migration's own folder below mailFileRoot, which no update and no rollback
 // copies, for the 24 hours any migration lives, and reads
-// it with cpmove.Read, which bounds every size and refuses names outside
-// the archive. Every later step reads the file again and takes only what
+// it with dabackup.Open, which tells the two apart by their contents, bounds
+// every size and refuses names outside the archive. Every later step reads the file again and takes only what
 // it needs: the plan the metadata and the .htaccess files, the copy the
 // home, each database step its own dump, the certificate step the
 // installed certificate. From the staged copy on, a backup file's move is
@@ -35,13 +37,34 @@ const (
 	maxArchiveBytes = 32 << 30
 	// archiveUploadTimeout bounds the upload and its first read.
 	archiveUploadTimeout = 2 * time.Hour
+	// PanelDirectAdmin is MigrationArchive.Panel for a DirectAdmin backup.
+	PanelDirectAdmin = "directadmin"
 )
+
+// directAdminDomain is the domain of a move from a DirectAdmin backup, whose
+// website was in domains/DOMAIN/public_html, or "" for any other move.
+func directAdminDomain(rec migrationRecord) string {
+	if rec.Archive == nil || rec.Archive.Panel != PanelDirectAdmin {
+		return ""
+	}
+	return rec.Archive.Domain
+}
+
+// aboveWebsite are the .htaccess files, by their place in the home, of the
+// folders the old web server read before the website's own. It applied them
+// to the website, and this server does not.
+func aboveWebsite(domain string) []string {
+	if domain == "" {
+		return []string{".htaccess"}
+	}
+	return []string{".htaccess", "domains/.htaccess", "domains/" + domain + "/.htaccess"}
+}
 
 // validArchive checks what a record says a backup file holds.
 func validArchive(a *MigrationArchive) bool {
 	if a == nil || !cpsource.UserPattern.MatchString(a.User) || !cpsource.ValidDomain(a.Domain) || a.Bytes <= 0 || a.Bytes > maxArchiveBytes || a.HomeBytes < 0 ||
 		len(a.Databases) > cpsource.MaxDatabases || len(a.NotCarried) > sitemodel.MaxNotCarried || !validArchiveHome(a.Home, a.User) ||
-		(a.PHPSource != "" && !validText(a.PHPSource, 64)) {
+		(a.PHPSource != "" && !validText(a.PHPSource, 64)) || (a.Panel != "" && a.Panel != PanelDirectAdmin) {
 		return false
 	}
 	for _, d := range a.Databases {
@@ -107,6 +130,9 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 	}
 	archive := &MigrationArchive{User: a.Site.Account, Domain: a.Site.Domain, Databases: []string{}, Bytes: in.Size, HomeBytes: a.HomeBytes, Home: home, NotCarried: slices.Clone(a.Site.NotCarried),
 		WWW: a.Site.WWW}
+	if a.Site.Source == sitemodel.SourceDirectAdmin {
+		archive.Panel = PanelDirectAdmin
+	}
 	// The site's PHP package as userdata names it (ea-php74), for the
 	// summary; one that is not plain text is left out.
 	if validText(a.Site.PHP.Source, 64) {
@@ -418,13 +444,16 @@ func linkWords(s string) string {
 // archiveFailure says in plain words why a backup file cannot be used.
 func archiveFailure(err error) error {
 	var below *cpmove.LinkError
+	var refused *dabackup.Refusal
 	switch {
 	case errors.As(err, &below) && below.Entry == "":
 		return &MigrationError{Step: "archive", Detail: "The backup file makes " + linkWords(below.Link) + " a link and also holds entries inside it. A backup of real folders never holds both, and writing them would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
 	case errors.As(err, &below):
 		return &MigrationError{Step: "archive", Detail: "The backup file holds " + linkWords(below.Entry) + " inside " + linkWords(below.Link) + ", which the same file makes a link. A backup of real folders never holds both, and writing it would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
-	case errors.Is(err, cpmove.ErrNotCPMove):
-		return &MigrationError{Step: "archive", Detail: "The file is not a cPanel account backup: it has no cp/USER file for the account its top folder names, or its main domain cannot be read."}
+	case errors.As(err, &refused):
+		return &MigrationError{Step: "archive", Detail: refused.Text}
+	case errors.Is(err, cpmove.ErrNotCPMove), errors.Is(err, dabackup.ErrNotDirectAdmin):
+		return &MigrationError{Step: "archive", Detail: "Sifruno reads two kinds of backup file: a cPanel full account backup (with a cp/USER file and a readable main domain) and a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz, with backup/user.conf). This file is neither."}
 	case errors.Is(err, cpmove.ErrLimit):
 		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 files and folders (or 200,000 folders, counting those it does not list) besides the account's mail, logs and other parts that do not move, more than 2,000,000 of those, a name longer than 4096 bytes, names or links that take too long to read and follow, more data than this server has free, or more than 64 times its own size once unpacked."}
 	case errors.Is(err, sitemodel.ErrInvalid):
@@ -432,7 +461,7 @@ func archiveFailure(err error) error {
 	case errors.Is(err, cpmove.ErrCanceled):
 		return &MigrationError{Step: "archive", Detail: "Reading the backup file took longer than this server waits, so it stopped."}
 	case errors.Is(err, cpmove.ErrArchive), errors.Is(err, cpmove.ErrUnsupported):
-		return &MigrationError{Step: "archive", Detail: "The backup file is damaged or in a form Sifruno does not read. It must be the .tar.gz (or .tar) that cPanel's backup makes, whole, with no name outside its top folder."}
+		return &MigrationError{Step: "archive", Detail: "The backup file is damaged or in a form Sifruno does not read. It must be the whole .tar.gz, .tar.zst or .tar that cPanel's backup or DirectAdmin's user backup made, as it was made."}
 	}
 	return ErrUnavailable
 }

@@ -15,13 +15,14 @@ import { PlanChoice } from "@/websites/PlanChoice";
 import { MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useBackupMove } from "@/move-state";
 
-// "Move a website here" from a cPanel backup file: the person uploads the
-// file the old host's cPanel made, sees what it holds and what will not
+// "Move a website here" from a backup file: the person uploads the file the
+// old host's cPanel or DirectAdmin made, sees what it holds and what will not
 // move, and starts the same move a cPanel server's hosting account gets.
 // What is sent and kept lives in useBackupMove (move-state.ts).
 
 const steps = moveSteps.archive;
-const how = <p>In cPanel, open Backup, then Download a Full Account Backup. Only one hosting account per file, up to 32 GiB. Email and DNS stay where they are.</p>;
+const how = <p>In cPanel, open Backup, then Download a Full Account Backup. In DirectAdmin, make a user backup (user.ADMIN.NAME.tar.zst or .tar.gz). One hosting account per file, up to 32 GiB. Email and DNS stay where they are.</p>;
+const panels = { cpanel: "cPanel", directadmin: "DirectAdmin" } as const;
 
 export function MoveFromBackup({ onBack }: { onBack: () => void }) {
   const move = useBackupMove();
@@ -48,12 +49,12 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle>{ended}</AlertTitle></Alert>}
 
     {!source && <MoveStage steps={steps} current={0} headingRef={headingRef} testId="move-backup-upload" how={how}
-      title="Upload the cPanel backup file" lead="The full backup of one hosting account, up to 32 GiB.">
+      title="Upload the backup file" lead="A cPanel full backup or a DirectAdmin user backup of one hosting account, up to 32 GiB.">
       <form noValidate onSubmit={upload} className="flex flex-col gap-6">
         <Field data-invalid={touched && Boolean(fileProblem)}>
-          <FieldLabel htmlFor="move-backup-file">Backup file (.tar.gz)</FieldLabel>
-          <FieldDescription id="move-backup-file-help">From cPanel › Backup › Download a Full Account Backup</FieldDescription>
-          <Input id="move-backup-file" type="file" accept=".tar.gz,.tgz,.tar,application/gzip,application/x-tar" disabled={Boolean(busy)}
+          <FieldLabel htmlFor="move-backup-file">Backup file (.tar.gz or .tar.zst)</FieldLabel>
+          <FieldDescription id="move-backup-file-help">cPanel: Backup, then Download a Full Account Backup. DirectAdmin: a user backup of the account.</FieldDescription>
+          <Input id="move-backup-file" type="file" accept=".tar.gz,.tgz,.tar,.tar.zst,application/gzip,application/x-tar" disabled={Boolean(busy)}
             onChange={(e) => { setFile(e.target.files?.[0]); move.clearProblem(); }}
             aria-invalid={touched && Boolean(fileProblem)} aria-describedby={touched && fileProblem ? "move-backup-file-help move-backup-file-error" : "move-backup-file-help"} data-testid="move-backup-file" />
           {touched && fileProblem && <FieldError id="move-backup-file-error">{fileProblem}</FieldError>}
@@ -79,9 +80,10 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
         <dt className="text-muted-foreground">Website</dt><dd className="font-medium break-all text-foreground" data-testid="move-backup-domain"><bdi translate="no">{a.domain}</bdi></dd>
         {a.www && <><dt className="text-muted-foreground">Also answers</dt><dd className="break-words" data-testid="move-backup-www"><bdi translate="no">www.{a.domain}</bdi></dd></>}
+        <dt className="text-muted-foreground">Backup file</dt><dd data-testid="move-backup-panel">From {panels[a.panel]}</dd>
         <dt className="text-muted-foreground">Hosting account</dt><dd><code translate="no">{a.user}</code>, {formatBytes(a.home_bytes)} of files</dd>
         <dt className="text-muted-foreground">Databases</dt><dd className="break-all">{a.databases.length ? a.databases.join(", ") : "None"}</dd>
-        {source.php_plan && <><dt className="text-muted-foreground">PHP</dt><dd data-testid="move-backup-php">PHP {source.php_plan.php}{a.php_source && ` (${a.php_source} in the file)`}{!source.php_plan.php_installed && ", not on this server yet"}</dd></>}
+        {source.php_plan && <><dt className="text-muted-foreground">PHP</dt><dd data-testid="move-backup-php">PHP {source.php_plan.php}{a.php_source ? ` (${a.php_source} in the file)` : " (the file names no version)"}{!source.php_plan.php_installed && ", not on this server yet"}</dd></>}
         <dt className="text-muted-foreground">File kept until</dt><dd>{dateLabel(source.expires_at)}</dd>
       </dl>
       <PlanChoice id="move-backup-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website gets the server’s usual limits and the disk its files need." />

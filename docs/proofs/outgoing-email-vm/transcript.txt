@@ -1,0 +1,59 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  Stalwart runs (run proof.sh email first)
+PASS  the broker runs
+PASS  mail.proof.test resolves to the server's network address 10.0.2.15
+PASS  MariaDB is stopped, so there is something to alert about
+PASS  the panel answers on 127.0.0.1:47265
+PASS  the empty form asks for what is missing
+PASS  the password field is empty once saved
+PASS  a wrong password: the test says the sign-in was refused
+PASS  the server's reply is under Technical details
+PASS  1440-test-refused: nothing runs off a 1440 px screen
+PASS  who gets alerts is saved
+PASS  an alert that could not be sent shows on the page
+PASS  1440-alert-not-sent: nothing runs off a 1440 px screen
+PASS  another server name asks for the password again
+PASS  the right password: the test email is sent
+PASS  a save made from older settings is refused after a refresh
+PASS  loading what is saved shows the other admin's save
+PASS  and keeps the other form's changes
+PASS  nor does the webhook's form replace the other admin's save
+PASS  the alert is sent by email
+PASS  1280-sent: nothing runs off a 1280 px screen
+PASS  390-sent: nothing runs off a 390 px screen
+PASS  390-dark: nothing runs off a 390 px screen
+PASS  1280-dark-rtl: nothing runs off a 1280 px screen
+PASS  390-rtl: nothing runs off a 390 px screen
+PASS  the panel makes a website to give the customer
+PASS  beside the setup link the customer's address is filled in
+PASS  an address that is none is refused before it is sent
+PASS  one with letters the panel cannot send to says so
+PASS  while it is on its way, Done waits
+PASS  and Escape does not close the link
+PASS  the setup link is emailed
+PASS  1440-setup-link: nothing runs off a 1440 px screen
+PASS  390-setup-link: nothing runs off a 390 px screen
+PASS  390-setup-link-dark-rtl: nothing runs off a 390 px screen
+PASS  the link that arrived is the one the page shows
+PASS  and it opens the login's setup
+PASS  Activity names the login the link was for
+PASS  and holds neither the link nor the address
+PASS  no answer and no page holds a mail password
+PASS  the page raised no error
+PASS  the test message is in the admin's mailbox
+PASS  and the alert
+PASS  outmail/settings.json is sifpanel's and private (0600)
+PASS  alerts/email.json is sifpanel's and private (0600)
+PASS  the mail password is in no log of the panel
+PASS  the setup link's secret is here to look for, and the panel wrote a log
+PASS  the emailed setup link is in no log of the panel
+PASS  no file of the panel holds it
+PASS  the mail password is not in the journal
+PASS  nor in the arguments of a process
+PASS  of the panel's files only the account's holds it
+PASS  the proof's panel has stopped
+PASS  Stalwart answers again
+PASS  email is turned off again
+PASS  the website is deleted again
+PASS  and the one the panel made
+PASS  the run's folder is removed

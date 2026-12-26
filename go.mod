@@ -8,6 +8,7 @@ require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/gofrs/flock v0.13.2
 	github.com/gorilla/sessions v1.4.0
+	github.com/klauspost/compress v1.21.0
 	github.com/miekg/dns v1.1.74
 	github.com/shirou/gopsutil/v4 v4.26.11
 	go.etcd.io/bbolt v1.5.1

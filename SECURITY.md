@@ -50,7 +50,7 @@ Sifruno for paying customers' sites yet.
   certificates, cron jobs, phpMyAdmin sign-on and database grants, where a
   customer's input could reach another customer or the server.
 - What arrives from outside and is read here: a Git repository, a DNS zone
-  file, a cPanel backup file, and the answers of an old server during a move.
+  file, a cPanel or DirectAdmin backup file, and the answers of an old server during a move.
 - Backups: a way to read, change or lose them, or the backup password, other
   than by being root on the server.
 - The installer and release build (`scripts/install/`): files or services left

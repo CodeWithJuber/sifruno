@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/klauspost/compress/zstd"
+
 	"sifruno/internal/cpsource"
 	"sifruno/internal/htaccess"
 	"sifruno/internal/sitemodel"
@@ -172,28 +174,62 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 	return rd.archive()
 }
 
-// members reads one TAR stream, bare or in gzip, from its first byte to its
+// Members is members for another backup format's reader (internal/dabackup),
+// which reads files that are just as hostile: the same framing guards, the
+// same names. It also hands on "./", a stream's own root folder, as ".",
+// which a TAR of one folder's contents starts with.
+func Members(ctx context.Context, r io.Reader, limits Limits, each func(name string, h *tar.Header, body io.Reader) error) error {
+	if ctx == nil || r == nil || each == nil || !limits.valid() {
+		return ErrInvalid
+	}
+	return walk(ctx, r, limits, true, each)
+}
+
+// members reads one TAR stream, bare, in gzip or in zstd, from its first byte to its
 // strict end, and hands on each entry with its checked name: the one reading
 // of a backup file, for Read and ReadMail. It keeps Inspect's framing guards:
 // the bytes of the stream, unpacked and as they come, and each entry's size
 // and names are within limits (how many entries may be is the caller's to
 // say), and no name is absolute or holds "..". What each says ends the read.
 func members(ctx context.Context, r io.Reader, limits Limits, each func(name string, h *tar.Header, body io.Reader) error) error {
+	return walk(ctx, r, limits, false, each)
+}
+
+// maxZstdWindow is how far back a zstd frame may refer, which the decoder
+// keeps in memory: 128 MiB, what the zstd program itself takes without being
+// told otherwise, and what its highest level writes. A file that asks for
+// more is refused before the memory is taken.
+const maxZstdWindow = 128 << 20
+
+// decompress opens a stream by its first bytes, never by its name: gzip,
+// zstd (RFC 8878, 3.1.1), or neither. The zstd decoder runs in the reader's
+// own goroutine, checks each frame's checksum and knows no dictionary.
+func decompress(r *bufio.Reader) (io.ReadCloser, error) {
+	magic, err := r.Peek(4)
+	if len(magic) < 2 {
+		return nil, err
+	}
+	switch {
+	case magic[0] == 0x1f && magic[1] == 0x8b:
+		return gzip.NewReader(r)
+	case bytes.Equal(magic, []byte{0x28, 0xb5, 0x2f, 0xfd}):
+		d, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxZstdWindow))
+		if err != nil {
+			return nil, err
+		}
+		return d.IOReadCloser(), nil
+	}
+	return io.NopCloser(r), nil
+}
+
+// walk is members; rootOK lets "." through.
+func walk(ctx context.Context, r io.Reader, limits Limits, rootOK bool, each func(name string, h *tar.Header, body io.Reader) error) error {
 	source := &boundedReader{ctx: ctx, r: r, max: limits.MaxArchiveBytes}
-	buffered := bufio.NewReaderSize(source, 32768)
-	magic, err := buffered.Peek(2)
+	decoded, err := decompress(bufio.NewReaderSize(source, 32768))
 	if err != nil {
 		return sanitize(err)
 	}
-	var decoded io.Reader = buffered
-	if magic[0] == 0x1f && magic[1] == 0x8b {
-		gz, err := gzip.NewReader(buffered)
-		if err != nil {
-			return sanitize(err)
-		}
-		defer gz.Close()
-		decoded = gz
-	}
+	defer decoded.Close()
 	expanded := &boundedReader{ctx: ctx, r: decoded, max: limits.MaxExpandedBytes}
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
@@ -218,7 +254,7 @@ func members(ctx context.Context, r io.Reader, limits Limits, each func(name str
 			return ErrLimit
 		}
 		name, ok := canonicalName(h.Name, h.Typeflag == tar.TypeDir)
-		if !ok || name == "." {
+		if !ok || (name == "." && !rootOK) {
 			return ErrArchive
 		}
 		if err := each(name, h, tr); err != nil {
@@ -480,17 +516,22 @@ func (rd *reader) group(name, group string) error {
 	return nil
 }
 
-// file hands one member to the sink and checks it took all of it. A read
+// file hands one member to the sink and checks it took all of it.
+func (rd *reader) file(name string, mode fs.FileMode, size int64, body io.Reader) error {
+	return Hand(rd.ctx, rd.sink, name, mode, size, body)
+}
+
+// Hand hands one member to the sink and checks it took all of it. A read
 // failure (a bound, a broken archive, a cancel) is the archive's, not the
 // sink's.
-func (rd *reader) file(name string, mode fs.FileMode, size int64, body io.Reader) error {
+func Hand(ctx context.Context, sink Sink, name string, mode fs.FileMode, size int64, body io.Reader) error {
 	counted := &countingReader{r: body}
-	if err := rd.sink.File(name, mode, counted); err != nil {
-		if rd.ctx.Err() != nil {
+	if err := sink.File(name, mode, counted); err != nil {
+		if ctx.Err() != nil {
 			return ErrCanceled
 		}
 		if counted.err != nil {
-			return sanitize(counted.err)
+			return Sanitize(counted.err)
 		}
 		return ErrIO
 	}
@@ -834,6 +875,13 @@ func unescapeDB(s string) string {
 // account's virtual host served, into the archive; the model gets what the
 // certificate says, never the key.
 func (rd *reader) certificate(a *Archive, s *sitemodel.Site, data []byte) {
+	a.Certificate(s, data, "apache_tls/"+s.Domain)
+}
+
+// Certificate takes the first private key and every certificate of the PEM
+// blocks in data into the archive, and what the first certificate says into
+// s. where names the backup's file, for the note when none can be read.
+func (a *Archive) Certificate(s *sitemodel.Site, data []byte, where string) {
 	if len(data) == 0 {
 		return
 	}
@@ -851,14 +899,15 @@ func (rd *reader) certificate(a *Archive, s *sitemodel.Site, data []byte) {
 			key = pem.EncodeToMemory(block)
 		}
 	}
+	unread := "The backup's certificate for " + s.Domain + " could not be read, so it was not carried. The website gets a new one once its domain points here."
 	block, _ := pem.Decode(certs)
 	if block == nil {
-		s.Skip("certificate", "The backup's certificate for "+s.Domain+" could not be read, so it was not carried. The website gets a new one once its domain points here.", "apache_tls/"+s.Domain)
+		s.Skip("certificate", unread, where)
 		return
 	}
 	leaf, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		s.Skip("certificate", "The backup's certificate for "+s.Domain+" could not be read, so it was not carried. The website gets a new one once its domain points here.", "apache_tls/"+s.Domain)
+		s.Skip("certificate", unread, where)
 		return
 	}
 	s.Certificate = &sitemodel.Certificate{Domains: append([]string{}, leaf.DNSNames...), Issuer: clip(leaf.Issuer.CommonName), NotAfter: leaf.NotAfter.UTC(), HasKey: key != nil}

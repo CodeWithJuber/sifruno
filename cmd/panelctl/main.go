@@ -22,6 +22,15 @@ import (
 
 const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8080] COMMAND
  status [--require-ready]                 compatibility evidence gate
+ websites list [--json]
+ websites create --domain DOMAIN --type wordpress --php VERSION --title TEXT
+   --admin-user NAME --admin-email EMAIL --password-file FILE|-
+   [--plan NAME | --disk MiB] [--wait] [--json]
+ websites create --domain DOMAIN --type php --php VERSION
+   [--database-password-file FILE|-] [--plan NAME | --disk MiB] [--wait] [--json]
+ websites job --id ID [--wait] [--json]
+ websites backup --domain DOMAIN [--wait]
+ websites backups --domain DOMAIN [--json]
  platform                                 current/legacy target profiles
  evidence compare REFERENCE CANDIDATE      sealed bundle comparison
  trail list | verify
@@ -53,10 +62,20 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
  accounts plan --id ID --plan NAME --revision N --reason TEXT
    [--processes TASKS --memory MiB --cpu PERCENT [--io MiB] [--iops N]]
  accounts disk --id ID --revision N --disk MiB
+ accounts delete --id ID --revision N --reason TEXT
  migrate verify --old URL --new URL [--new-connect HOST:PORT] [--pages N] [--path P]...
    [--probe auth:P|deny:P]... [--probes-file FILE] [--insecure-new-tls] [--accept-warnings]
    [--json] [--out NEW.json]              compare old and new site; exit 3 = cutover locked
 Local operator commands; sites require the running panel and its private access.key.
+Websites are the ones on the panel's Websites page; run them as root or the panel's user,
+with --state naming the panel's state folder.
+A password is never an option. Put it on the first line of a file only you can read
+(chmod 600), or give - and pipe it to standard input. It is never printed, --json
+included. --database-password-file makes a PHP website a database.
+--wait prints each step as it starts and as it ends, and exits 1 when the job fails;
+websites job exits 1 for a failed job without --wait too. --wait gives up after 30 minutes
+for a website and 2 hours 10 minutes for a backup; Ctrl+C stops the waiting only.
+A password is 12 to 128 characters, in a file that belongs to the user running panelctl.
 Accounts require the local panel, its access.key and a separately installed Linux broker.
 Set all three plan limits together or omit them to keep the current limits:
 32-4096 tasks, 256-65536 MiB of memory, 10-6400 percent CPU (100 = one CPU).
@@ -101,6 +120,8 @@ func run(args []string, out, errs io.Writer) error {
 		return err
 	}
 	switch args[0] {
+	case "websites":
+		return runWebsites(args[1:], *state, *panelURL, out, errs)
 	case "sites":
 		return runSites(args[1:], *state, *panelURL, out, errs)
 	case "admin":

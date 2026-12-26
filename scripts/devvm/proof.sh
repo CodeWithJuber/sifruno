@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | panelctl-websites | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -63,6 +63,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 that keeps cutover locked, an admin installs 8.4 on the
                 Settings route, and a version off the list is refused.
                 KEEP_STANDIN=1 keeps the stand-in for screenshots.
+  migrate-directadmin
+                A backup file in DirectAdmin's user backup layout, as public
+                pages give it, made by a stand-in (not DirectAdmin) with a
+                real MariaDB dump: uploaded through the panel, the site moves
+                with files, database, hash and cron. It is a .tar.zst, as
+                DirectAdmin writes by default; half of it, a climbing name
+                and a file of neither kind are refused.
   migrate-mail  Run email and dns first: they set the mail server and
                 PowerDNS up. The mailboxes of a website moved here from a
                 cPanel stand-in (not cPanel), with their old passwords: a
@@ -127,6 +134,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 is listed but never read, an edit of index.php changes what
                 the site serves (a stale save is refused), and deleting a
                 folder with links inside leaves their targets alone.
+  panelctl-websites
+                Websites from the command line: with a new panel and the real
+                broker, panelctl makes a PHP website with a database from a
+                password file and waits for it, the site answers, it is listed
+                and backed up, and what the panel refuses is refused. Run
+                backups first where the VM has no restic.
   backups       Website backups with restic, off the server: an SFTP user
                 on the VM stands in for the storage server (a wrong host
                 key is refused), a WordPress site is backed up, its files
@@ -210,14 +223,29 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 argument or log, and that the sweeper drops it. Needs
                 Node, Playwright's Chromium (or SIFRUNO_PROOF_CHROME) and the
                 web packages, and files.phpmyadmin.net from the VM.
+  wordpress-updates
+                Check for updates and Update all on a website's page: the
+                wizard makes a WordPress website, an old Classic Editor is put
+                in it as its own user, and a browser updates it. The VM checks
+                the version, the files' owner, that WP-CLI ran as that user
+                and never as root, that the website still answers and nothing
+                is left behind. Then an update whose download fails, and a
+                check of a suspended website, show the page's words. Stops
+                itself after 23 minutes and deletes its website. Needs Node,
+                Playwright's Chromium (or SIFRUNO_PROOF_CHROME), the web
+                packages and the internet from the VM.
   whmcs-module  The WHMCS module (integrations/whmcs) with the VM's lsphp
                 CLI against the real panel and broker: the panel also serves
-                HTTPS with its self-signed certificate, an API token is made
+                HTTPS with its self-signed certificate, API tokens are made
                 through the session API, and the module tests the connection
                 (a wrong token and no certificate file are refused), creates a
                 WordPress site whose service login signs in, suspends it
-                (403), unsuspends and terminates it; no token or password is
-                in its log.
+                (403), unsuspends it, changes its package to a larger disk and
+                a named plan (read back from XFS and the systemd slice; a
+                smaller disk and an unknown plan change nothing), signs the
+                client in with one-time links that show only its website (a
+                token without the sign-in right gets none) and terminates it;
+                no token, password or link is in a log.
   fossbilling-module
                 The FOSSBilling server manager (integrations/fossbilling) with
                 the VM's lsphp CLI against the real panel and broker: it makes
@@ -388,6 +416,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 unless --restore-state asks for the old ones, and a kept
                 release whose broker cannot start names the way out. It
                 leaves the VM on the newer release with both units stopped.
+  update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz
+                On a new VM (vm.sh destroy, create, start), which it changes
+                for good: installs an older published release, makes an admin,
+                a customer, a WordPress website, a PHP website and an API
+                token on it, and updates it with the panel's Update now (or
+                with NEW.tar.gz's install.sh). The logins, the token and the
+                websites must be as they were and still change, a visitor
+                must get no server error meanwhile, and all of it again after
+                sifruno-rollback to the old release and forward once more.
   admin-reset   An admin who lost the authenticator app, on the installed
                 release: root runs panelctl admin reset, the old login and
                 its sessions end, the one-time link sets it up again, and
@@ -466,9 +503,14 @@ case "${1:-}" in
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  migrate-cpanel)
+  migrate-cpanel|migrate-directadmin)
     mode="${2:-}"
-    case "$mode" in ''|whm|cert|archive|php) ;; *) usage >&2; exit 2 ;; esac
+    if [ "$1" = migrate-directadmin ]; then
+      test -z "$mode" || { usage >&2; exit 2; }
+      mode=directadmin
+    else
+      case "$mode" in ''|whm|cert|archive|php) ;; *) usage >&2; exit 2 ;; esac
+    fi
     keep="${KEEP_STANDIN:-0}"
     case "$keep" in 0|1) ;; *) usage >&2; exit 2 ;; esac
     stage="$(mktemp -d)"
@@ -499,7 +541,7 @@ case "${1:-}" in
     "$HERE/vm.sh" put "$REPO/internal/htaccess/testdata/wordpress-plugins.htaccess" /opt/sifruno-proof/wordpress-plugins.htaccess
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panelctl /opt/sifruno-proof/migrate-cpanel.guest.sh; restorecon -R /opt/sifruno-proof'
     mkdir -p "$OUT"
-    transcript="$OUT/migrate-cpanel-$stamp.txt"
+    transcript="$OUT/$1-$stamp.txt"
     status=0
     "$HERE/vm.sh" ssh "KEEP_STANDIN=$keep /opt/sifruno-proof/migrate-cpanel.guest.sh $guest $port $mode" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
@@ -911,6 +953,32 @@ GUEST
     echo "Transcript: $run.txt (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
+  panelctl-websites)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    guest="/var/lib/sifpanel/panelctl-$(date -u +%Y%m%dT%H%M%SZ)"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/panelctl" ./cmd/panelctl
+    build "$stage/hostbroker" ./cmd/hostbroker
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    # An earlier proof's broker and panel may still hold the binaries.
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker panelctl; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/panelctl-websites.guest.sh" /opt/sifruno-proof/panelctl-websites.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panelctl /opt/sifruno-proof/panelctl-websites.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/panelctl-websites-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh "/opt/sifruno-proof/panelctl-websites.guest.sh $guest" | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
   admin-reset)
     "$HERE/vm.sh" ssh 'install -d -m 0755 /opt/sifruno-proof'
     "$HERE/vm.sh" put "$HERE/proofs/admin-reset.guest.sh" /opt/sifruno-proof/admin-reset.guest.sh
@@ -1019,6 +1087,30 @@ RESET
     transcript="$OUT/update-rollback-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/update-rollback.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  update-release)
+    # The older release's tarball, and what to update to: a published
+    # release's tag, or a tarball to test before it is published.
+    if [ $# -ne 3 ] || [ ! -f "$2" ] || { [ ! -f "$3" ] && ! [[ "$3" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; }; then
+      echo "usage: proof.sh update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz (on a new VM: vm.sh destroy, create, start)" >&2
+      exit 2
+    fi
+    guest=/root/update-release
+    to="$3"
+    "$HERE/vm.sh" ssh "test ! -e /usr/local/lib/sifruno || { echo 'proof.sh: Sifruno is installed in this VM already. Make a new one: vm.sh destroy, create, start.' >&2; exit 1; }; rm -rf $guest; install -d -m 0700 $guest $guest/old $guest/new"
+    "$HERE/vm.sh" put "$2" "$guest/old.tar.gz"
+    if [ -f "$3" ]; then
+      "$HERE/vm.sh" put "$3" "$guest/new.tar.gz"
+      to="$guest/new/sifruno-linux-amd64"
+    fi
+    "$HERE/vm.sh" put "$HERE/proofs/update-release.guest.sh" "$guest/run.sh"
+    "$HERE/vm.sh" ssh "for part in old new; do if [ -f $guest/\$part.tar.gz ]; then tar -xzf $guest/\$part.tar.gz -C $guest/\$part --no-same-owner || exit 1; fi; done"
+    mkdir -p "$OUT"
+    transcript="$OUT/update-release-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh "bash $guest/run.sh $guest/old/sifruno-linux-amd64 $to" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;
@@ -1208,6 +1300,72 @@ print(*[x.getsockname()[1] for x in s])')
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
+  wordpress-updates)
+    stage="$(mktemp -d)"
+    tunnel=""
+    guest_run=/opt/sifruno-proof/wordpress-updates.guest.sh
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/wpupdates-$stamp"
+    domain="wpup$$.proof.test"
+    # A run that stops early still has its website, panel and broker taken
+    # away, and the VM's hosts file and PHP settings put back.
+    # shellcheck disable=SC2317 # called by the EXIT trap below
+    finish_run() {
+      [ -e "$stage/finished" ] || [ ! -e "$stage/started" ] || "$HERE/vm.sh" ssh "$guest_run finish $domain" || true
+      if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null || true; fi
+      rm -rf -- "$stage"
+    }
+    trap finish_run EXIT
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its operator key from a
+    # file; a few seconds is enough to create it.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    # The guest runs this release's LSCache stores step from install.sh, and
+    # panel-screens.guest.sh lets the broker's key into the backup storage.
+    "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
+    "$HERE/vm.sh" put "$HERE/proofs/panel-screens.guest.sh" /opt/sifruno-proof/panel-screens.guest.sh
+    "$HERE/vm.sh" put "$HERE/proofs/wordpress-updates.guest.sh" "$guest_run"
+    "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/panel-screens.guest.sh $guest_run; restorecon -R /opt/sifruno-proof"
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+exec "$HERE/vm.sh" ssh "$guest_run\$(printf ' %q' "\$@")"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/wordpress-updates-$stamp"
+    transcript="$run.txt"
+    # The panel binds the guest's loopback only; reach it through SSH on the
+    # same port number, so the browser's Origin matches the panel's address.
+    "$HERE/vm.sh" forward "$port" &
+    tunnel=$!
+    : > "$stage/started"
+    {
+      if "$HERE/vm.sh" ssh "$guest_run start $guest $port"; then
+        for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+        (cd "$REPO" && node scripts/devvm/proofs/wordpress-updates.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$domain" \
+          "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+      else
+        touch "$stage/failed"
+      fi
+      if "$HERE/vm.sh" ssh "$guest_run finish $domain"; then : > "$stage/finished"; else touch "$stage/failed"; fi
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
   whmcs-module)
     stage="$(mktemp -d)"
     trap 'rm -rf -- "$stage"' EXIT
@@ -1225,7 +1383,7 @@ print(*[x.getsockname()[1] for x in s])')
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/whmcs-module.guest.sh; restorecon -R /opt/sifruno-proof'
     mkdir -p "$OUT"
     transcript="$OUT/whmcs-module-$stamp.txt"
-    domain="whmcs$(date +%s | tail -c 6).proof.test"
+    domain="whmcs$$.proof.test"
     status=0
     "$HERE/vm.sh" ssh "/opt/sifruno-proof/whmcs-module.guest.sh $guest $domain" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"

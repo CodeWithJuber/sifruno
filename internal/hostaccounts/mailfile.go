@@ -50,9 +50,10 @@ type MailFileInput struct {
 }
 
 // MigrationMailFile is what the file had for the domain. Newest is the date
-// of its newest message, absent when it has none. LeftOut is how many links
-// that lead to no message of the same mailbox, and other things that are no
-// files and no folders, were left out of the domain's mail.
+// of its newest message, absent when it has none. LeftOut is how much of the
+// domain's mail was left out: links that lead to no message of the same
+// mailbox, what is neither a file nor a folder, and files in a folder that no
+// mailbox can have or too deep for one.
 type MigrationMailFile struct {
 	User    string     `json:"user"`
 	Domain  string     `json:"domain"`

@@ -204,8 +204,9 @@ func (u *mailUnpacker) Size(box, name string) (int64, bool, error) {
 // and no message here is written to once it is made, by either name. Its size
 // counts each time all the same (place), since the mail server keeps both.
 //
-// from is the name of a file that Size found. Its folder is opened part by
-// part and held, and linkat takes the file in there, not what a link leads to.
+// from is a message that is here with its bytes (cpmove.MailSink). Its folder is
+// opened part by part and held, and linkat takes the file in there, not what a
+// link leads to.
 func (u *mailUnpacker) Link(box, name, from string) error {
 	folder, first := path.Split(box + "/" + from)
 	at, err := makeFolders(u.top, strings.TrimSuffix(folder, "/"), 0700) // they are there
@@ -218,7 +219,7 @@ func (u *mailUnpacker) Link(box, name, from string) error {
 		return u.failed(err)
 	}
 	defer f.Close()
-	whole := mailcopy.KindOf(name) == mailcopy.KindMessage && info.Size() <= mailcopy.MaxMessageBytes
+	whole := mailcopy.KindOf(name) == mailcopy.KindMessage
 	file, err := u.place(box, name, info.Size(), whole)
 	if err != nil {
 		return err

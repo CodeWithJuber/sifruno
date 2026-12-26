@@ -53,7 +53,7 @@ import (
 // The archive is untrusted: see members for the stream and its names. Regular
 // files and folders count, and hard links to a message that the same mailbox
 // had before (link). Other links, devices and pipes in the domain's mail are
-// left out and counted.
+// left out and counted (Mail.LeftOut).
 
 // MailWanted is whose mail ReadMail reads.
 type MailWanted struct {
@@ -75,7 +75,8 @@ type MailSink interface {
 	// Size is that of the message path, and whether it is there: File or Link
 	// was called for it.
 	Size(box, path string) (size int64, ok bool, err error)
-	// Link is a message that is the same file as from, one that Size knows.
+	// Link is a message that is the same file as from: one that Size knows and
+	// that File had a body for, so it is no larger than a copy takes.
 	Link(box, path, from string) error
 }
 
@@ -95,7 +96,8 @@ type Mail struct {
 	AccountBytes                   int64
 	Shadow, Aliases, DomainAliases []byte
 	// LeftOut counts what is among the domain's mail and was not taken: links,
-	// but those to a message (ReadMail), and special files.
+	// but those to a message (ReadMail), what is neither a file nor a folder,
+	// and what lies in a folder that no mailbox can have or too deep for one.
 	LeftOut int
 }
 
@@ -348,8 +350,9 @@ func (rd *mailReader) hash(box, path string) uint64 {
 }
 
 // link is a hard link among the domain's mail: one more message, when it leads
-// to one that this read has taken before it, of the same mailbox. Any other is
-// left out. The size is that of the message: a link has none of its own.
+// to one that this read has taken before it with its bytes, of the same mailbox.
+// Any other is left out. The size is that of the message: a link has none of its
+// own.
 func (rd *mailReader) link(name, path string, h *tar.Header) error {
 	target, clean := canonicalName(h.Linkname, false)
 	from, same := strings.CutPrefix(target, rd.top+"/homedir/mail/"+rd.want.Domain+"/"+name+"/")
@@ -365,7 +368,7 @@ func (rd *mailReader) link(name, path string, h *tar.Header) error {
 			return err
 		}
 	}
-	if !ok {
+	if !ok || size > mailcopy.MaxMessageBytes {
 		rd.LeftOut++
 		return nil
 	}
@@ -376,15 +379,14 @@ func (rd *mailReader) link(name, path string, h *tar.Header) error {
 }
 
 // linked says whether path can be a second name of the message from. One at a
-// place that is no Maildir folder's was handed on without its bytes, so only a
-// name at another such place can.
+// place that is no Maildir folder's was handed on without its bytes, and can
+// have none.
 func linked(path, from string) bool {
 	if strings.Count(path, "/") >= maxMailDepth || strings.Count(from, "/") >= maxMailDepth || strings.HasPrefix(path, "storage/") {
 		return false
 	}
-	kind, target := mailcopy.KindOf(path), mailcopy.KindOf(from)
-	return target == mailcopy.KindMessage && (kind == mailcopy.KindMessage || kind == mailcopy.KindOdd) ||
-		target == mailcopy.KindOdd && kind == mailcopy.KindOdd
+	kind := mailcopy.KindOf(path)
+	return mailcopy.KindOf(from) == mailcopy.KindMessage && (kind == mailcopy.KindMessage || kind == mailcopy.KindOdd)
 }
 
 // box is the mailbox of that name, nil when no mailbox has such a name.

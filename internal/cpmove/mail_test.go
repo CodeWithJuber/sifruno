@@ -213,9 +213,9 @@ func TestReadMailHardLinks(t *testing.T) {
 		"to the same folder":          {links: []syntheticEntry{hard(p+"cur/2", p+"cur/1")}, more: 5, made: "info: cur/2 = cur/1"},
 		"with a dot in front":         {links: []syntheticEntry{hard("./"+p+".Sent/cur/2", "./"+p+"cur/1")}, more: 5, made: "info: .Sent/cur/2 = cur/1"},
 		"to one that is a link":       {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"cur/1"), hard(p+".Work/new/3", p+".Sent/cur/2")}, more: 10, made: "info: .Sent/cur/2 = cur/1, info: .Work/new/3 = .Sent/cur/2"},
-		"to one that is too large":    {links: []syntheticEntry{file(p+"cur/big", big), hard(p+".Sent/cur/2", p+"cur/big")}, more: 2 * int64(len(big)), made: "info: .Sent/cur/2 = cur/big"},
+		"to one that is too large":    {links: []syntheticEntry{file(p+"cur/big", big), hard(p+".Sent/cur/2", p+"cur/big")}, more: int64(len(big))},
 		"at a place of no folder":     {links: []syntheticEntry{hard(p+"Nested/cur/2", p+"cur/1")}, more: 5, made: "info: Nested/cur/2 = cur/1"},
-		"both at such a place":        {links: []syntheticEntry{hard(p+"Nested/cur/2", p+"Nested/cur/1")}, more: 9, made: "info: Nested/cur/2 = Nested/cur/1"},
+		"both at such a place":        {links: []syntheticEntry{hard(p+"Nested/cur/2", p+"Nested/cur/1")}},
 		"to a place of no folder":     {links: []syntheticEntry{hard(p+".Sent/cur/2", p+"Nested/cur/1")}},
 		"up and down again":           {links: []syntheticEntry{hard(p+".Sent/cur/2", p+".Sent/../cur/1")}},
 		"out of the archive":          {links: []syntheticEntry{hard(p+".Sent/cur/2", "../"+p+"cur/1")}},
@@ -264,6 +264,10 @@ func TestReadMailHardLinks(t *testing.T) {
 	m, sink, err := readMail(t, mailArchive(t, append(before, hard(odd+".Sent/cur/2", odd+"cur/1"), hard(odd+".Work/cur/3", odd+".Sent/cur/2"), hard(odd+".Work/cur/4", odd+"cur/none"))...))
 	if messages, bytes := count(m, "Odd Name"); err != nil || messages != 3 || bytes != 3*10 || m.LeftOut != 1 || len(sink.links) != 0 {
 		t.Errorf("%+v %q %v", m, sink.links, err)
+	}
+	m, _, err = readMail(t, mailArchive(t, append(before, file(odd+"cur/big", big), hard(odd+".Sent/cur/big", odd+"cur/big"))...))
+	if messages, bytes := count(m, "Odd Name"); err != nil || messages != 2 || bytes != 10+int64(len(big)) || m.LeftOut != 1 {
+		t.Errorf("one that is too large: %+v %v", m, err)
 	}
 	// The same name twice is no archive of cPanel's, also when it is a link.
 	if _, _, err := readMail(t, mailArchive(t, append(before, file(p+"cur/2", "second"), hard(p+"cur/2", p+"cur/1"))...)); err == nil {

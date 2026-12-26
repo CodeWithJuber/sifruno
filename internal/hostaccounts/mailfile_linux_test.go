@@ -494,6 +494,8 @@ func TestMailFileOnTheDisk(t *testing.T) {
 	large := int64(mailcopy.MaxMessageBytes + 1)
 	big := mailEntry{name: fileMail + "info/cur/1700000090.M1P1.old:2,", body: strings.Repeat("x", int(large)), at: time.Unix(1_700_000_900, 0)}
 	b := p.backup(t, big,
+		// It is not here with its bytes, so nothing can be a second name of it.
+		second(fileMail+"info/.Sent/cur/1700000091.M1P1.old:2,", big.name),
 		mailEntry{name: fileMail + "info/cur/link", h: &tar.Header{Typeflag: tar.TypeSymlink, Linkname: "/etc/shadow"}},
 		mailEntry{name: fileMail + "info/cur/pipe", h: &tar.Header{Typeflag: tar.TypeFifo}},
 		mailEntry{name: fileTop + "homedir/mail/shop2.test/x/cur/1:2,S", body: letter("another domain's")},
@@ -501,7 +503,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 	log := captureRecoveryLog(t)
 	p.connectFile(t, b)
 	l := p.look(t)
-	if l.File.LeftOut != 2 || l.AccountBytes != uint64(len(letter("the account's own"))) || !slices.Equal(l.Others, []OldMailDomain{{"shop2.test", 1}}) {
+	if l.File.LeftOut != 3 || l.AccountBytes != uint64(len(letter("the account's own"))) || !slices.Equal(l.Others, []OldMailDomain{{"shop2.test", 1}}) {
 		t.Errorf("%+v %+v", l, l.File)
 	}
 	folder := filepath.Join(disk.dir, p.migration)

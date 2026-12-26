@@ -112,6 +112,8 @@ func (m *Manager) EnsureWebsiteLogin(tokenID, accountID, username, name, email s
 	}
 	// The previous client's sessions keep running, but each request reads
 	// the login's websites afresh (Principal), so this one is gone at once.
+	// phpMyAdmin was let into the website by its own session, so that ends
+	// below, for the people the client added too.
 	for _, j := range previous {
 		next.Customers[j].Websites = slices.DeleteFunc(next.Customers[j].Websites, func(id string) bool { return id == accountID })
 	}
@@ -119,5 +121,10 @@ func (m *Manager) EnsureWebsiteLogin(tokenID, accountID, username, name, email s
 		return CustomerLogin{}, err
 	}
 	m.customers.Store(&next)
+	for _, j := range previous {
+		for _, login := range next.with(next.Customers[j].Username) {
+			m.endOutside(customerLogin(login))
+		}
+	}
 	return next.public(next.Customers[i], m.now()), nil
 }

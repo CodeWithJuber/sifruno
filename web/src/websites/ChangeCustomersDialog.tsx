@@ -10,6 +10,7 @@ import type { Problem } from "@/components/problem-alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CustomersApiError, listCustomers, maxWebsites, setCustomerWebsites } from "@/lib/customers-api";
 import type { CustomerLogin } from "@/lib/customers-api";
+import { resellerLine } from "@/lib/resellers";
 import { customerChanges, fixedChoice, loginsOfWebsite } from "@/lib/website-customers";
 
 // Which customer logins can open one website, changed from its page. It
@@ -86,11 +87,13 @@ function ChangeCustomers({ websiteId, domain, onSaved, onClose }: { websiteId: s
     {logins && logins.length > 0 && <div className="grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-border p-2" role="group" aria-label="Customer logins">
       {logins.map((login) => {
         const fixed = fixedChoice(login, websiteId, maxWebsites);
+        const reseller = resellerLine(login, logins);
         return <label key={login.username} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted pointer-coarse:min-h-11">
           <Checkbox checked={picked.has(login.username)} disabled={busy || fixed !== ""} aria-describedby={fixed ? `${id}-${login.username}` : undefined} data-testid="pick-customer" data-username={login.username}
             onCheckedChange={(checked) => setPicked((before) => { const next = new Set(before); if (checked) next.add(login.username); else next.delete(login.username); return next; })} />
           <span className="flex min-w-0 flex-col">
             <bdi className="wrap-anywhere" translate="no">{login.username}</bdi>
+            {reseller && <span className="text-xs text-muted-foreground wrap-anywhere" data-testid="pick-customer-reseller">{reseller}</span>}
             {fixed && <span id={`${id}-${login.username}`} className="text-xs text-muted-foreground wrap-anywhere" data-testid="pick-customer-why">
               {fixed === "only" ? "This is the login's only website. To take it away, remove the login on Customers." : `This login already has ${maxWebsites} websites, the most one can have.`}
             </span>}

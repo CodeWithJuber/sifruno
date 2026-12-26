@@ -13,6 +13,9 @@ import { useChange } from "@/websites/state";
 
 const sendRoute = `POST ${setupLinkEmailURL}`;
 
+// Beside a new setup link of a login that is turned off, or whose customer is.
+export const LinkOpensNothing = () => <div className="text-sm text-muted-foreground" data-testid="setup-link-email-off">Sign-in is turned off for them, so this link opens nothing until you turn it on.</div>;
+
 // Beside a customer's setup link that was just made: the panel emails it,
 // through the account on Settings. For an admin only. The server writes the
 // message, with the words "Copy message" copies. Nothing is offered while
@@ -39,7 +42,7 @@ export function EmailSetupLink({ username, link, email, off = false, onBusy }: {
   }, [allowed]);
   const busy = change.busy === "link";
   useEffect(() => { onBusy(busy); }, [busy, onBusy]);
-  if (off) return <div className="text-sm text-muted-foreground" data-testid="setup-link-email-off">Sign-in is turned off for them, so this link opens nothing until you turn it on.</div>;
+  if (off) return <LinkOpensNothing />;
   if (!allowed || !token || !account) return null;
   if (account === "none") return <div className="text-sm text-muted-foreground" data-testid="setup-link-email-none">The panel can also email a link itself, once you save an email account on Settings, under Alerts.</div>;
   const send = (event: FormEvent) => {

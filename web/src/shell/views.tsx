@@ -184,8 +184,12 @@ export function SecurityView() {
   return <Access revision={revision} onStatus={onStatus} />;
 }
 
+// An admin's customers, or a reseller's own. The shell opens it to nobody
+// else; each keeps its own state, also when an admin goes back to its own view
+// here.
 export function CustomersView() {
-  return <Customers />;
+  const { viewer } = useShell();
+  return <Customers key={viewer.restricted ? "own" : "all"} mine={viewer.restricted} />;
 }
 
 export function PlansView() {

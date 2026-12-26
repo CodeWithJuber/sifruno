@@ -34,9 +34,10 @@ import (
 // older customer's own login may have such a name; adding that one is refused
 // as taken.
 
-// maxPeople bounds one customer's people, so that one customer cannot use up
-// the logins this panel keeps, nor the sessions customers share
-// (maxCustomerSessions).
+// maxPeople bounds one customer's people, so that a customer with no customers
+// of its own cannot use up the logins this panel keeps, nor the sessions
+// customers share (maxCustomerSessions). A reseller can: with 100 customers,
+// each with its people, it fills the 500 logins. An admin decides its number.
 const maxPeople = 10
 
 var personName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]+$`)
@@ -305,11 +306,7 @@ func (m *Manager) removePerson(w http.ResponseWriter, r *http.Request) {
 // addPersonForCustomer is an admin adding a person to a customer. Like the
 // admin's other routes for customer logins it needs no password again: whoever
 // has an admin's session can make a customer login already.
-func (m *Manager) addPersonForCustomer(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
-	if !ok {
-		return
-	}
+func (m *Manager) addPersonForCustomer(w http.ResponseWriter, r *http.Request, who customerAsker) {
 	var input struct {
 		Username string `json:"username"`
 		Name     string `json:"name"`
@@ -328,7 +325,7 @@ func (m *Manager) addPersonForCustomer(w http.ResponseWriter, r *http.Request) {
 	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
-	next, i, ok := m.customerTargetLocked(w, r)
+	next, i, ok := m.customerTargetLocked(w, r, who)
 	if !ok {
 		return
 	}
@@ -336,7 +333,7 @@ func (m *Manager) addPersonForCustomer(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 409, "customers_person", "This person belongs to a customer, and has no people of their own. Add the new person to that customer instead.")
 		return
 	}
-	if !m.addPersonTo(w, &next, next.Customers[i].Username, input.Username, name, link) || !m.commitCustomersLocked(w, id, a, next) {
+	if !m.addPersonTo(w, &next, next.Customers[i].Username, input.Username, name, link) || !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
 	writeJSON(w, PersonSetupLink{CustomerPerson: next.Customers[len(next.Customers)-1].person(m.now()), SetupLink: m.setupLinkURL(token)})

@@ -86,8 +86,29 @@ func TestWebsiteLoginMovesAWebsiteBetweenItsOwnLogins(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if moved, err := m.EnsureWebsiteLogin(billingToken, siteA, "whmcs-2", "", ""); err != nil || !slices.Equal(moved.Websites, []string{siteA}) {
-		t.Fatalf("move: %+v %v", moved, err)
+	// The old client added a person, and either may have phpMyAdmin open on
+	// the website that leaves.
+	m.adminMu.Lock()
+	next := m.customers.Load().clone()
+	_, link, _ := m.newSetupLink()
+	next.Customers = append(next.Customers, customerRecord{Username: "whmcs-1.ali", Of: "whmcs-1", Setup: &link, CreatedAt: m.now().UTC()})
+	m.customers.Store(&next)
+	m.adminMu.Unlock()
+	var ended []string
+	m.SetLoginEnded(func(login string) { ended = append(ended, login) })
+	for _, again := range []bool{false, true} {
+		if moved, err := m.EnsureWebsiteLogin(billingToken, siteA, "whmcs-2", "", ""); err != nil || !slices.Equal(moved.Websites, []string{siteA}) {
+			t.Fatalf("move: %+v %v", moved, err)
+		}
+		// Asked again, it moves nothing, so it ends nothing.
+		if !slices.Equal(ended, []string{"customer:whmcs-1", "customer:whmcs-1.ali"}) {
+			t.Fatalf("ended (again: %t) %v", again, ended)
+		}
+	}
+	// A website that is new to a login takes nothing from anybody.
+	ended = nil
+	if _, err := m.EnsureWebsiteLogin(billingToken, siteD, "whmcs-2", "", ""); err != nil || ended != nil {
+		t.Fatalf("one more website: ended %v, %v", ended, err)
 	}
 	customers := m.customers.Load()
 	if i, _ := customers.find("whmcs-1"); !slices.Equal(customers.Customers[i].Websites, []string{siteB}) {

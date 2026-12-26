@@ -477,6 +477,26 @@
   `people` and `of`, a person's session `person`. While a person exists, an
   older release does not start: `docs/installation.md` says what to do before
   going back. (Needs human review: sign-in, permissions.)
+- A customer can be a reseller. On Customers, "Make a reseller" in a login's
+  menu says how many customers it may have, 1 to 100. The reseller signs in as
+  before and has a Customers page: it gives its customers logins for its own
+  websites, sends each a setup link, changes their websites, name and email,
+  resets a sign-in, turns one off or on, and removes it. Its customers see
+  their websites only, and it sees no other customer. It does not make,
+  suspend or delete websites, or choose plans. The admin's list says who is a
+  reseller and who is under one, and its search finds them together. A website
+  one of a reseller's customers has cannot be taken from the reseller, and a
+  reseller with customers cannot be removed: the panel names the customer to
+  change first. Turning a reseller off does not stop its customers; the dialog
+  says so. A billing system's sign-in link for a website of a reseller's
+  customer opens the reseller, who is its client. A reseller cannot use a
+  username with a dot or one that starts with `whmcs-`. New routes: POST
+  `/api/v1/session/customers/{username}/reseller`,
+  and `/api/v1/session/my-customers` with its `/{username}/websites`,
+  `/profile`, `/state`, `/setup-link` and `/delete`; a customer login gains
+  `reseller` and `under`, a reseller's session `reseller`. While a reseller
+  exists, an older release does not start: `docs/installation.md` says what to
+  do before going back. (Needs human review: sign-in, permissions.)
 - Activity has a second tab, "Sign-ins": who signed in to the panel, how (a
   password and a code, a passkey, a setup link, a sign-in link or the
   server's access key), when, and from which internet address. A sign-in
@@ -519,8 +539,9 @@
   panel login was reset, turned off or removed, had lost the website, or had a
   new password. It now ends at once: its next page asks for a new sign-in, its
   unused link is refused, and the panel removes its temporary database user.
-  Signing out of the panel still leaves it to run out by itself. (Needs human
-  review: sign-in.)
+  That is so too when a billing system gives the website to another client's
+  login. Signing out of the panel still leaves it to run out by itself. (Needs
+  human review: sign-in.)
 - A backup file that is uploaded to move a website is no longer in the copies
   that an update and a rollback keep. It lay in the broker's state for up to 24
   hours, and those copies take the state whole: up to 32 GiB, with the

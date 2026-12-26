@@ -30,6 +30,7 @@ import { cn } from "cn";
 const everywhere: Record<MenuRole, string> = {
   admin: "websites and their tools, pages and actions",
   customer: "tools, websites and pages",
+  reseller: "tools, websites and pages",
 };
 
 // "Server admin" or "Customer": which side of the panel this is. An admin

@@ -108,6 +108,16 @@ export function changeableWebsites(ids: readonly string[], listed: readonly { ac
   return listed ? ids.filter((id) => listed.some((site) => site.account_id === id)) : [...ids];
 }
 
+// The websites that are sent for the login: the ticked ones, and those it has
+// that the list does not show, since nobody unticked them. The server drops
+// what is gone, from a reseller's customers too. Without the gone ones it
+// would answer that a customer still has them, and no page could take them
+// away. At most max, the ticked ones first.
+export function websitesToSend(picked: readonly string[], has: readonly string[], listed: readonly { account_id: string }[] | undefined, max: number): string[] {
+  const shown = new Set([...picked, ...changeableWebsites(has, listed)]);
+  return [...picked, ...has.filter((id) => !shown.has(id))].slice(0, Math.max(max, picked.length));
+}
+
 // "3 websites", for a count beside the names.
 export function websitesCount(count: number): string {
   return count === 1 ? "1 website" : `${count} websites`;

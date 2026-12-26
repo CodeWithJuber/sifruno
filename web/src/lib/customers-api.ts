@@ -4,7 +4,8 @@
 // new link, or removes it. The setup link is held in memory until the admin
 // hides it: never in storage, the URL, a log or an error message. The checks
 // here mirror the server's so the form can say what is wrong first; the
-// server decides.
+// server decides. A reseller does the same for its own customers, with its
+// own routes (ownCustomers).
 
 // Someone who signs in for a customer beside its own login: bakery.ali for
 // bakery (customer-people.ts).
@@ -37,11 +38,18 @@ export interface CustomerLogin {
   // For the login of one of those people, the customer's username; "" for a
   // customer's own login, the only kind the list holds.
   of: string;
+  // How many customers of its own a reseller may have; null for a login that
+  // is no reseller. under: for a customer of a reseller, that reseller's
+  // username, or "".
+  reseller: { customers: number } | null;
+  under: string;
 }
 export interface CustomerList { items: CustomerLogin[]; capacity: number }
 export interface CustomerSetupLink extends CustomerLogin { setup_link: string }
 
 export const maxWebsites = 64;
+// The most customers an admin can let one reseller have.
+export const maxResellerCustomers = 100;
 // In characters (code points), as the server counts them.
 export const maxName = 100;
 export const maxEmail = 254;
@@ -63,6 +71,14 @@ export const validLinkSecret = (v: unknown): v is string => text(v) && /^[A-Za-z
 
 export function checkUsername(value: string): string | undefined {
   return validUsername(value) ? undefined : "Use 3 to 32 lowercase letters, digits, dots, dashes or underscores, starting with a letter.";
+}
+
+// Usernames that an admin may give a customer and a reseller may not
+// (internal/operator/customer_resellers.go resellersUsername).
+export function keptUsername(value: string): string | undefined {
+  if (value.includes(".")) return "A dot is for the people whom a customer adds. Choose a username without one, for example with a dash.";
+  if (value.startsWith("whmcs-")) return "Usernames that start with whmcs- are kept for your host's billing system. Choose another.";
+  return undefined;
 }
 
 export function checkWebsites(ids: readonly string[]): string | undefined {
@@ -137,10 +153,12 @@ export function loginState(login: Pick<CustomerLogin, "disabled" | "setup">): { 
 
 const loginFields = ["username", "websites", "disabled", "setup", "setup_expires_at", "created_at"] as const;
 // A server from before names and emails answers without both, and one from
-// before people without both of those; one after, with them.
+// before people without both of those, and one from before resellers without
+// theirs; one after, with them.
 const profileFields = ["name", "email"] as const;
 const peopleFields = ["people", "of"] as const;
-const fieldsOf = (v: ObjectValue, extra: readonly string[] = []) => [[], profileFields, [...profileFields, ...peopleFields]].some((more) => exact(v, [...loginFields, ...more, ...extra]));
+const resellerFields = ["reseller", "under"] as const;
+const fieldsOf = (v: ObjectValue, extra: readonly string[] = []) => [[], profileFields, [...profileFields, ...peopleFields], [...profileFields, ...peopleFields, ...resellerFields]].some((more) => exact(v, [...loginFields, ...more, ...extra]));
 const profileText = (v: unknown, max: number) => v === undefined || (text(v) && characters(v) <= max && !control.test(v));
 
 const personFields = ["username", "name", "disabled", "setup", "setup_expires_at", "created_at"] as const;
@@ -149,16 +167,22 @@ export function validPerson(v: unknown, extra: readonly string[] = []): v is Cus
     && (v.setup === "done" ? v.setup_expires_at === null : (v.setup === "pending" || v.setup === "expired") && timestamp(v.setup_expires_at)) && timestamp(v.created_at);
 }
 
+const grant = (v: unknown) => object(v) && exact(v, ["customers"]) && Number.isSafeInteger(v.customers) && (v.customers as number) >= 1 && (v.customers as number) <= maxResellerCustomers;
+// Nobody is a reseller and a reseller's customer at once.
+const resellerShape = (v: ObjectValue) => (v.reseller === undefined || v.reseller === null || (grant(v.reseller) && v.under === "")) && (v.under === undefined || v.under === "" || validUsername(v.under));
+
 function loginShape(v: ObjectValue): boolean {
   return validUsername(v.username) && Array.isArray(v.websites) && v.websites.length <= maxWebsites && v.websites.every(validAccountId)
     && new Set(v.websites).size === v.websites.length && typeof v.disabled === "boolean" && (v.setup === "done" || v.setup === "pending" || v.setup === "expired")
     && (v.setup === "done" ? v.setup_expires_at === null : timestamp(v.setup_expires_at)) && timestamp(v.created_at)
     && profileText(v.name, maxName) && profileText(v.email, maxEmail)
-    && (v.people === undefined || (Array.isArray(v.people) && v.people.every((person) => validPerson(person)))) && (v.of === undefined || v.of === "" || validUsername(v.of));
+    && (v.people === undefined || (Array.isArray(v.people) && v.people.every((person) => validPerson(person)))) && (v.of === undefined || v.of === "" || validUsername(v.of))
+    && resellerShape(v);
 }
 
 function login(v: ObjectValue): CustomerLogin {
-  return { username: v.username as string, name: (v.name as string | undefined) ?? "", email: (v.email as string | undefined) ?? "", websites: [...(v.websites as string[])], disabled: v.disabled as boolean, setup: v.setup as CustomerLogin["setup"], setup_expires_at: v.setup_expires_at as string | null, created_at: v.created_at as string, people: [...((v.people as CustomerPerson[] | undefined) ?? [])], of: (v.of as string | undefined) ?? "" };
+  return { username: v.username as string, name: (v.name as string | undefined) ?? "", email: (v.email as string | undefined) ?? "", websites: [...(v.websites as string[])], disabled: v.disabled as boolean, setup: v.setup as CustomerLogin["setup"], setup_expires_at: v.setup_expires_at as string | null, created_at: v.created_at as string, people: [...((v.people as CustomerPerson[] | undefined) ?? [])], of: (v.of as string | undefined) ?? "",
+    reseller: v.reseller ? { customers: (v.reseller as { customers: number }).customers } : null, under: (v.under as string | undefined) ?? "" };
 }
 
 export function parseCustomer(v: unknown): CustomerLogin | undefined {
@@ -186,7 +210,7 @@ export function parseCustomerList(v: unknown): CustomerList | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "list" | "create" | "websites" | "profile" | "state" | "link" | "remove";
+export type Operation = "list" | "create" | "websites" | "profile" | "state" | "link" | "remove" | "reseller";
 
 export const whatFailed: Record<Operation, string> = {
   list: "The customer logins could not be loaded.",
@@ -196,6 +220,7 @@ export const whatFailed: Record<Operation, string> = {
   state: "The login was not changed.",
   link: "No new setup link was made.",
   remove: "The login was not removed.",
+  reseller: "The reseller was not changed.",
 };
 
 // message is what happened; why and next are shown under it; technical goes
@@ -216,18 +241,34 @@ function serverText(v: unknown, limit = 300): string {
   return text(v) ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 }
 
+// Who reads the words: an admin, who runs the server, or a reseller, whose
+// host does.
+type Reader = "admin" | "reseller";
+const serverStep: Record<Reader, string> = { admin: "check the Sifruno service", reseller: "ask your host" };
+
+// The next step after a conflict that no field of the form can settle. The
+// server's detail names the login it is about.
+const conflictSteps: Readonly<Record<string, string>> = {
+  website_with_customer: "Search Customers for the reseller's username: its customers are listed with it.",
+  reseller_has_customers: "Search Customers for the reseller's username: its customers are listed with it.",
+  not_resellers_website: "On Customers, Change websites in a login's menu gives it a website.",
+  resellers_customer: "Reload the page to see the logins as they are now.",
+  customers_person: "Reload the page to see the logins as they are now.",
+  login_changed: "Reload the page to see the logins as they are now.",
+};
+
 // The server's details are written for people, so they are the why when
 // there is one; the next step follows from the status.
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+function explain(operation: Operation, status: number, detail: string, code: string, reader: Reader): { why: string; next: string } {
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
-    case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in as an admin if asked, and try again." };
+    case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: reader === "admin" ? "Reload the page, sign in as an admin if asked, and try again." : "Reload the page, then try again." };
     case 404: return { why: detail || "That login is not on the list. It may have been removed.", next: "Reload the page." };
-    case 409: return { why: detail || "The change conflicts with the logins as they are now.", next: "Change the marked value, then try again." };
+    case 409: return { why: detail || "The change conflicts with the logins as they are now.", next: conflictSteps[code] ?? "Change the marked value, then try again." };
     case 413: case 422: return { why: detail || "The server did not accept the values.", next: "Fix the marked value, then try again." };
     case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
-    case 503: return { why: detail || "The server could not save or read the logins right now.", next: operation === "list" ? "Try again in a minute." : "Try again in a minute. If it keeps failing, check the Sifruno service." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
+    case 503: return { why: detail || "The server could not save or read the logins right now.", next: operation === "list" ? "Try again in a minute." : `Try again in a minute. If it keeps failing, ${serverStep[reader]}.` };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: reader === "admin" ? "Try again. If it keeps failing, check the Sifruno service log." : "Try again. If it keeps failing, ask your host." };
   }
 }
 
@@ -249,7 +290,7 @@ function profileProblem(name: string, email: string): { why: string; code: "inva
 
 // ---- Requests ---------------------------------------------------------------
 
-interface RequestOptions { method?: "GET" | "POST"; body?: unknown; csrf?: string; timeoutMs: number; signal?: AbortSignal }
+interface RequestOptions { method?: "GET" | "POST"; body?: unknown; csrf?: string; timeoutMs: number; signal?: AbortSignal; reader: Reader }
 
 async function request(operation: Operation, url: string, options: RequestOptions): Promise<unknown> {
   const method = options.method ?? "GET";
@@ -276,17 +317,17 @@ async function request(operation: Operation, url: string, options: RequestOption
       const seconds = Math.round(options.timeoutMs / 1000);
       if (timedOut) {
         const written = method === "POST";
-        throw new CustomersApiError(0, written ? "The panel could not confirm the change." : whatFailed[operation], `The server did not answer within ${seconds} seconds.`, written ? "Reload the page to see whether the change was made before you try again." : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s`);
+        throw new CustomersApiError(0, written ? "The panel could not confirm the change." : whatFailed[operation], `The server did not answer within ${seconds} seconds.`, written ? "Reload the page to see whether the change was made before you try again." : options.reader === "admin" ? "Try again. If it keeps happening, check the server's load." : "Try again. If it keeps happening, ask your host.", `${where}: no answer within ${seconds} s`);
       }
       const cancelled = Boolean(options.signal?.aborted);
-      throw new CustomersApiError(0, whatFailed[operation], cancelled ? "The request was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
+      throw new CustomersApiError(0, whatFailed[operation], cancelled ? "The request was cancelled." : "The panel could not reach its server.", options.reader === "admin" ? "Check that Sifruno is running and this computer is online, then try again." : "Check that this device is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const problem = object(value) ? value : {};
       const code = text(problem.error) && /^[a-z_]+$/.test(problem.error) ? problem.error : "";
       const detail = serverText(problem.detail);
-      const { why, next } = explain(operation, response.status, detail);
+      const { why, next } = explain(operation, response.status, detail, code, options.reader);
       throw new CustomersApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}`);
     }
     return value;
@@ -296,11 +337,11 @@ async function request(operation: Operation, url: string, options: RequestOption
   }
 }
 
-async function csrfToken(operation: Operation): Promise<string> {
+async function csrfToken(operation: Operation, reader: Reader): Promise<string> {
   const ended = (technical: string) => new CustomersApiError(401, whatFailed[operation], "Your sign-in has ended.", "Sign in again, then try again.", technical);
   let value: unknown;
   try {
-    value = await request(operation, "/api/v1/session", { timeoutMs: readTimeoutMs });
+    value = await request(operation, "/api/v1/session", { timeoutMs: readTimeoutMs, reader });
   } catch (error) {
     if (error instanceof CustomersApiError && error.status === 401) throw ended("GET /api/v1/session returned HTTP 401");
     throw error;
@@ -310,59 +351,76 @@ async function csrfToken(operation: Operation): Promise<string> {
   return value.csrf_token;
 }
 
-const base = "/api/v1/session/customers";
-const target = (username: string) => `${base}/${encodeURIComponent(username)}`;
-
-async function change<T>(operation: Operation, url: string, body: unknown, parse: (v: unknown) => T | undefined): Promise<T> {
-  const csrf = await csrfToken(operation);
-  const value = await request(operation, url, { method: "POST", body, csrf, timeoutMs: writeTimeoutMs });
+async function change<T>(operation: Operation, url: string, body: unknown, reader: Reader, parse: (v: unknown) => T | undefined): Promise<T> {
+  const csrf = await csrfToken(operation, reader);
+  const value = await request(operation, url, { method: "POST", body, csrf, timeoutMs: writeTimeoutMs, reader });
   const parsed = parse(value);
   if (!parsed) throw unexpected(operation, `POST ${url}`);
   return parsed;
 }
 
-export async function listCustomers(options: { signal?: AbortSignal } = {}): Promise<CustomerList> {
-  const value = await request("list", base, { timeoutMs: readTimeoutMs, signal: options.signal });
-  const list = parseCustomerList(value);
-  if (!list) throw unexpected("list", `GET ${base}`);
-  return list;
+// Reading and changing customer logins: every login on the server for an
+// admin (allCustomers), or a reseller's own customers (ownCustomers). The
+// server has the same routes for both, at base.
+export interface CustomersClient {
+  base: string;
+  list(options?: { signal?: AbortSignal }): Promise<CustomerList>;
+  create(username: string, websites: readonly string[], profile?: { name?: string; email?: string }): Promise<CustomerSetupLink>;
+  setWebsites(username: string, websites: readonly string[]): Promise<CustomerLogin>;
+  setProfile(username: string, name: string, email: string): Promise<CustomerLogin>;
+  setDisabled(username: string, disabled: boolean): Promise<CustomerLogin>;
+  newLink(username: string): Promise<CustomerSetupLink>;
+  remove(username: string): Promise<CustomerLogin>;
 }
 
-// A name and email are sent only when given, so a login without them is
-// made the same way on a server from before names and emails.
-export async function createCustomer(username: string, websites: readonly string[], profile: { name?: string; email?: string } = {}): Promise<CustomerSetupLink> {
-  const { name, email } = profileOf(profile.name ?? "", profile.email ?? "");
-  const usernameProblem = checkUsername(username);
-  if (usernameProblem) throw notSent("create", usernameProblem);
-  const refused = profileProblem(name, email);
-  if (refused) throw notSent("create", refused.why, refused.code);
-  const websitesProblem = checkWebsites(websites);
-  if (websitesProblem) throw notSent("create", websitesProblem);
-  return change("create", base, { username, ...(name ? { name } : {}), ...(email ? { email } : {}), websites: [...websites] }, parseSetupLink);
+function clientAt(base: string, reader: Reader): CustomersClient {
+  const post = <T>(operation: Operation, username: string, action: string, body: unknown, parse: (v: unknown) => T | undefined) =>
+    change(operation, `${base}/${encodeURIComponent(username)}/${action}`, body, reader, parse);
+  return {
+    base,
+    async list(options = {}) {
+      const list = parseCustomerList(await request("list", base, { timeoutMs: readTimeoutMs, signal: options.signal, reader }));
+      if (!list) throw unexpected("list", `GET ${base}`);
+      return list;
+    },
+    // A name and email are sent only when given, so a login without them is
+    // made the same way on a server from before names and emails.
+    async create(username, websites, profile = {}) {
+      const { name, email } = profileOf(profile.name ?? "", profile.email ?? "");
+      const usernameProblem = checkUsername(username);
+      if (usernameProblem) throw notSent("create", usernameProblem);
+      const refused = profileProblem(name, email);
+      if (refused) throw notSent("create", refused.why, refused.code);
+      const websitesProblem = checkWebsites(websites);
+      if (websitesProblem) throw notSent("create", websitesProblem);
+      return change("create", base, { username, ...(name ? { name } : {}), ...(email ? { email } : {}), websites: [...websites] }, reader, parseSetupLink);
+    },
+    async setWebsites(username, websites) {
+      const problem = checkWebsites(websites);
+      if (problem) throw notSent("websites", problem);
+      return post("websites", username, "websites", { websites: [...websites] }, parseCustomer);
+    },
+    // Both are sent; an empty one clears it.
+    async setProfile(username, name, email) {
+      const profile = profileOf(name, email);
+      const refused = profileProblem(profile.name, profile.email);
+      if (refused) throw notSent("profile", refused.why, refused.code);
+      return post("profile", username, "profile", profile, parseCustomer);
+    },
+    setDisabled: (username, disabled) => post("state", username, "state", { disabled }, parseCustomer),
+    newLink: (username) => post("link", username, "setup-link", {}, parseSetupLink),
+    remove: (username) => post("remove", username, "delete", {}, parseCustomer),
+  };
 }
 
-export async function setCustomerWebsites(username: string, websites: readonly string[]): Promise<CustomerLogin> {
-  const problem = checkWebsites(websites);
-  if (problem) throw notSent("websites", problem);
-  return change("websites", `${target(username)}/websites`, { websites: [...websites] }, parseCustomer);
-}
+export const allCustomers = clientAt("/api/v1/session/customers", "admin");
+export const ownCustomers = clientAt("/api/v1/session/my-customers", "reseller");
 
-// Both are sent; an empty one clears it.
-export async function setCustomerProfile(username: string, name: string, email: string): Promise<CustomerLogin> {
-  const profile = profileOf(name, email);
-  const refused = profileProblem(profile.name, profile.email);
-  if (refused) throw notSent("profile", refused.why, refused.code);
-  return change("profile", `${target(username)}/profile`, profile, parseCustomer);
-}
+// An admin's, for the screens that only an admin has.
+export const { list: listCustomers, create: createCustomer, setWebsites: setCustomerWebsites, setProfile: setCustomerProfile, setDisabled: setCustomerDisabled, newLink: newSetupLink, remove: removeCustomer } = allCustomers;
 
-export async function setCustomerDisabled(username: string, disabled: boolean): Promise<CustomerLogin> {
-  return change("state", `${target(username)}/state`, { disabled }, parseCustomer);
-}
-
-export async function newSetupLink(username: string): Promise<CustomerSetupLink> {
-  return change("link", `${target(username)}/setup-link`, {}, parseSetupLink);
-}
-
-export async function removeCustomer(username: string): Promise<CustomerLogin> {
-  return change("remove", `${target(username)}/delete`, {}, parseCustomer);
+// An admin lets a customer have up to this many customers of its own; 0 ends
+// it.
+export async function setReseller(username: string, customers: number): Promise<CustomerLogin> {
+  return change("reseller", `${allCustomers.base}/${encodeURIComponent(username)}/reseller`, { customers }, "admin", parseCustomer);
 }

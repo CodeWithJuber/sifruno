@@ -73,6 +73,10 @@ type Session struct {
 	// Person is set for the session of a person a customer added, who
 	// reaches that customer's websites and does not manage its people.
 	Person bool `json:"person,omitempty"`
+	// Reseller is set for the session of a reseller's own login, and of an
+	// admin viewing the panel as it: the panel shows its Customers page then
+	// (customer_resellers.go).
+	Reseller bool `json:"reseller,omitempty"`
 	// Routes is set for a restricted session (a customer's, or an admin's
 	// while it views as a customer): the API routes it may use, as the API's
 	// customer table names them (SetCustomerRoutes). The panel shows only
@@ -686,14 +690,22 @@ func (m *Manager) Register(mux interface {
 		{"GET /api/v1/session/tokens", m.listTokens},
 		{"POST /api/v1/session/tokens", m.createToken},
 		{"POST /api/v1/session/tokens/{id}/revoke", m.revokeToken},
-		{"GET /api/v1/session/customers", m.listCustomers},
-		{"POST /api/v1/session/customers", m.createCustomer},
-		{"POST /api/v1/session/customers/{username}/websites", m.setCustomerWebsites},
-		{"POST /api/v1/session/customers/{username}/profile", m.setCustomerProfile},
-		{"POST /api/v1/session/customers/{username}/state", m.setCustomerState},
-		{"POST /api/v1/session/customers/{username}/setup-link", m.newCustomerSetupLink},
-		{"POST /api/v1/session/customers/{username}/delete", m.deleteCustomer},
-		{"POST /api/v1/session/customers/{username}/people", m.addPersonForCustomer},
+		{"GET /api/v1/session/customers", customerRoute(m.askingAdmin, m.listCustomers)},
+		{"POST /api/v1/session/customers", customerRoute(m.askingAdmin, m.createCustomer)},
+		{"POST /api/v1/session/customers/{username}/websites", customerRoute(m.askingAdmin, m.setCustomerWebsites)},
+		{"POST /api/v1/session/customers/{username}/profile", customerRoute(m.askingAdmin, m.setCustomerProfile)},
+		{"POST /api/v1/session/customers/{username}/state", customerRoute(m.askingAdmin, m.setCustomerState)},
+		{"POST /api/v1/session/customers/{username}/setup-link", customerRoute(m.askingAdmin, m.newCustomerSetupLink)},
+		{"POST /api/v1/session/customers/{username}/delete", customerRoute(m.askingAdmin, m.deleteCustomer)},
+		{"POST /api/v1/session/customers/{username}/people", customerRoute(m.askingAdmin, m.addPersonForCustomer)},
+		{"POST /api/v1/session/customers/{username}/reseller", customerRoute(m.askingAdmin, m.setReseller)},
+		{"GET /api/v1/session/my-customers", customerRoute(m.askingReseller, m.listCustomers)},
+		{"POST /api/v1/session/my-customers", customerRoute(m.askingReseller, m.createCustomer)},
+		{"POST /api/v1/session/my-customers/{username}/websites", customerRoute(m.askingReseller, m.setCustomerWebsites)},
+		{"POST /api/v1/session/my-customers/{username}/profile", customerRoute(m.askingReseller, m.setCustomerProfile)},
+		{"POST /api/v1/session/my-customers/{username}/state", customerRoute(m.askingReseller, m.setCustomerState)},
+		{"POST /api/v1/session/my-customers/{username}/setup-link", customerRoute(m.askingReseller, m.newCustomerSetupLink)},
+		{"POST /api/v1/session/my-customers/{username}/delete", customerRoute(m.askingReseller, m.deleteCustomer)},
 		{"GET /api/v1/session/people", m.listPeople},
 		{"POST /api/v1/session/people/{username}/add", m.addPerson},
 		{"POST /api/v1/session/people/{username}/setup-link", m.newPersonSetupLink},

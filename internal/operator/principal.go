@@ -203,10 +203,14 @@ func (m *Manager) publicSession(a activeSession, csrf string) Session {
 	if routes := m.customerRoutes.Load(); routes != nil && (a.customer || a.viewAs != "") {
 		s.Routes = *routes
 	}
+	login := a.viewAs
 	if a.customer {
-		customers := m.customers.Load()
-		i, found := customers.find(a.username)
-		s.Person = found && customers.Customers[i].Of != ""
+		login = a.username
+	}
+	customers := m.customers.Load()
+	if i, found := customers.find(login); found {
+		s.Person = a.customer && customers.Customers[i].Of != ""
+		s.Reseller = customers.Customers[i].Reseller != nil
 	}
 	return s
 }

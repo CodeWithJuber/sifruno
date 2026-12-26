@@ -90,6 +90,13 @@ type customerRecord struct {
 	// reaches. It has none of its own then. Left out of the file otherwise,
 	// for the same reason.
 	Of string `json:"of,omitempty"`
+	// Reseller lets a customer's own login add customers of its own
+	// (customer_resellers.go), and Under is set for such a customer: the
+	// username of its reseller, who has every website it has. Nobody has
+	// both, and a person has neither. Left out of the file otherwise, for
+	// the same reason.
+	Reseller *ResellerGrant `json:"reseller,omitempty"`
+	Under    string         `json:"under,omitempty"`
 	// Passkeys come after setup; a new setup link removes them.
 	loginPasskeys
 }
@@ -157,6 +164,10 @@ func (f *customerFile) clone() customerFile {
 		if c.Setup != nil {
 			s := *c.Setup
 			c.Setup = &s
+		}
+		if c.Reseller != nil {
+			g := *c.Reseller
+			c.Reseller = &g
 		}
 		c.loginPasskeys = c.loginPasskeys.clone()
 		out.Customers[i] = c
@@ -246,7 +257,7 @@ func (f customerFile) validate(admins adminFile) error {
 		default:
 			return errors.New("invalid customer record")
 		}
-		if c.loginPasskeys.validate(passkeys) != nil || c.Of != "" && !f.validPerson(c) {
+		if c.loginPasskeys.validate(passkeys) != nil || c.Of != "" && !f.validPerson(c) || !f.validReseller(c) {
 			return errors.New("invalid customer record")
 		}
 		seen[c.Username] = true

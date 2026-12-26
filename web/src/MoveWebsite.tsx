@@ -20,6 +20,7 @@ import { PlanChoice } from "@/websites/PlanChoice";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord, TableDifference } from "@/lib/migration-record";
 import { comparisonResult, failureTechnical, finishingNote, finishingStep, gateBadge, goneNotice, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, readsWebsite, rereadSoon, signInProblem, stepsEnded, stepsInView, undoing, websiteGone } from "@/lib/move-page";
+import { fromBackupFile } from "@/lib/move-history";
 import type { LastStep, RoutePoint } from "@/lib/move-page";
 import { getWebsite } from "@/lib/websites-api";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
@@ -72,7 +73,7 @@ function StaleKeys() {
 // and the address keeps the choice and the open Source (useMoveAddress).
 const sources: { value: MoveFrom; title: string; what: string; icon: typeof Server }[] = [
   { value: "cpanel", title: "cPanel server", what: "Sign in with WHM, or run one line as root.", icon: Server },
-  { value: "archive", title: "cPanel backup file", what: "Upload the full backup file from cPanel.", icon: FileArchive },
+  { value: "archive", title: "Backup file", what: "Upload a backup file from cPanel or DirectAdmin.", icon: FileArchive },
   { value: "server", title: "Another Linux server", what: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel or DirectAdmin), over SSH as root.", icon: Terminal },
 ];
 
@@ -605,7 +606,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
   // last steps no longer apply, so none is offered.
   const gone = websiteGone(job, website);
   const notice = gone ? goneNotice(gone, job) : undefined;
-  const archive = m.source_host === "a cPanel backup file";
+  const archive = fromBackupFile(m.source_host);
   const light: { tone: StatusTone; label: string } = notice ? { tone: notice.tone, label: notice.label }
     : failed ? { tone: "danger", label: "Stopped" }
     : job.state === "running" ? { tone: "info", label: "Copying" }

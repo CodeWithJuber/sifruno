@@ -56,7 +56,7 @@ func registerMigrationArchive(mux *routeMux, a huma.API, o Options) {
 		body := http.MaxBytesReader(w, r.Body, r.ContentLength)
 		m, err := o.Migrations.OpenArchiveMigration(ctx, hostaccounts.MigrationArchiveInput{Size: r.ContentLength, Reason: migrationReason}, body, siteActor(ctx))
 		if err != nil {
-			writeFileProblem(w, migrationBrokerError(err))
+			writeFileProblem(w, migrationBrokerErrorAgain(err, migrationUploadAgain))
 			return
 		}
 		var out migrationSourceOutput

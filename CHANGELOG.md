@@ -71,6 +71,8 @@
 
 ### Fixed
 
+- Move a website from a backup file: after an upload that failed, the next step
+  says to press Upload, the button that is there, not "Try again".
 - A PHP website's database that the New website form made was marked "Used by
   WordPress" on the Databases page, and deleting it warned about WordPress. It
   says "Made with the website" now.

@@ -579,7 +579,7 @@ var migrationCases = map[string]migrationCase{
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
 	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
-	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz) or a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz), then upload it again", detail: true},
+	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz) or a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz)", detail: true},
 	// The file was read, and names why it is not moved.
 	"archive_refused": {why: "The backup file could not be used.", next: "Nothing was changed here. Do what the message says, then upload the new backup file.", detail: true, whole: true},
 	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).

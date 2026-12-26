@@ -32,6 +32,13 @@ func directAdminArchive(t *testing.T, extra map[string]string) []byte {
 	for k, v := range extra {
 		files[k] = v
 	}
+	return directAdminTar(t, files)
+}
+
+// directAdminTar writes the files in name order; a name that ends in "/" is
+// a folder.
+func directAdminTar(t *testing.T, files map[string]string) []byte {
+	t.Helper()
 	names := make([]string, 0, len(files))
 	for k := range files {
 		names = append(names, k)

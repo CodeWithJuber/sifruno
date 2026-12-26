@@ -137,8 +137,8 @@ type MigrationOpenInput struct {
 // ViaWHM is a migration connected with the old server's WHM login.
 const ViaWHM = "whm"
 
-// ViaArchive is a migration from a cPanel or DirectAdmin backup file the
-// admin uploaded (migrate_archive.go): no server, no key; the file is the source.
+// ViaArchive is a migration from a cPanel, DirectAdmin or CyberPanel backup
+// file the admin uploaded (migrate_archive.go): no server, no key; the file is the source.
 const ViaArchive = "archive"
 
 // MigrationArchive is what an uploaded backup file holds, as the broker
@@ -160,9 +160,20 @@ type MigrationArchive struct {
 	// WWW says the site answered for www.<Domain> too (userdata's
 	// serveralias, or a Sifruno site's www. alias), so the summary says so.
 	WWW bool `json:"www"`
-	// Panel is PanelDirectAdmin for a DirectAdmin user backup, as its
-	// contents say; "" for a cPanel one.
+	// Panel is PanelDirectAdmin or PanelCyberPanel, as the file's contents
+	// say; "" for a cPanel one.
 	Panel string `json:"panel,omitempty"`
+	// WordPress is the one database a CyberPanel backup's site takes under a
+	// new name, which its wp-config.php is changed to.
+	WordPress *ArchiveWordPress `json:"wordpress,omitempty"`
+}
+
+// ArchiveWordPress is a database renamed on the way in: Source is its name
+// in the backup, Database and User the names here.
+type ArchiveWordPress struct {
+	Source   string `json:"source"`
+	Database string `json:"database"`
+	User     string `json:"user"`
 }
 
 // MigrationArchiveInput is an upload's framing line: the file's exact

@@ -222,7 +222,7 @@ try {
     await atStage("choose");
     console.log(`  uploaded and unpacked in ${((Date.now() - began) / 1000).toFixed(1)} s`);
     const says = await words("mail-move-connected");
-    check("the page says whose backup file it is, that later mail is not in it, and that the link, the link to a folder and the pipe were left out", says.includes(`backup file of the hosting account ${user}.`) && /The newest message in it is from /.test(says) && says.includes("Mail that came to the old server after the backup was made is not in it.") && says.includes("3 links and special files"), says);
+    check("the page says whose backup file it is, that later mail is not in it, and that the link, the link to a folder and the pipe were left out", says.includes(`backup file of the hosting account ${user}.`) && /The newest message in it is from /.test(says) && says.includes("Mail that came to the old server after the backup was made is not in it.") && says.includes("3 entries among its mail were left out."), says);
     return new URL(page.url()).searchParams.get("source");
   };
   const firstFile = async () => {

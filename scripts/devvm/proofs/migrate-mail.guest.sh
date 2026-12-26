@@ -89,17 +89,21 @@
 # and mail to addresses that do not exist goes to info. It refuses to show its
 # mailing lists.
 #
-# With file, info has 200 messages, and a backup file of the account is made
-# by GNU tar in the layout of cPanel's page "Backup Tarball Contents" (read
-# 2026-12-26): cp/USER, homedir, homedir_paths, va and vad. former is locked
-# with "*LOCKED*", as cPanel's page on suspension writes it. That va has a file
-# for each domain, in the form of an Exim alias file, is an assumption. The
-# second domain's mailbox and the account's own have a message each then.
+# With file, info has 201 messages, one of them copied to another folder as
+# Dovecot does that (one file with two names, which tar stores as a file and a
+# hard link), and a backup file of the account is made by GNU tar in the layout
+# of cPanel's page "Backup Tarball Contents" (read 2026-12-26): cp/USER,
+# homedir, homedir_paths, va and vad. former is locked with "*LOCKED*", as
+# cPanel's page on suspension writes it. That va has a file for each domain, in
+# the form of an Exim alias file, is an assumption. The second domain's mailbox
+# and the account's own have a message each then.
 set -uo pipefail
 
 BIN=/opt/sifruno-proof
 SOCKET=/run/sifruno-broker/control.sock
 STATE=/var/lib/sifruno-broker
+# Where the mail out of a backup file waits, beside what updates copy.
+UNPACKED=/var/lib/sifruno-mailfile
 LSWS=/usr/local/lsws
 WORK=/root/migrate-mail
 # docker.io/library/almalinux:9.6, linux/amd64, pushed 2025-11-17.
@@ -297,7 +301,7 @@ whm_standin() {
   podman exec -i "$CTR" sh -c 'umask 077; cat > /etc/standin-whm/token' < "$WORK/token"
   in_ctr "openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=cpanel-standin -addext subjectAltName=DNS:cpanel-standin -keyout /etc/standin-whm/key.pem -out /etc/standin-whm/cert.pem >/dev/null 2>&1"
   in_ctr "openssl x509 -noout -fingerprint -sha256 -in /etc/standin-whm/cert.pem" | sed 's/.*=//' | tr -d '\n' > "$WORK/certificate"
-  podman exec -d "$CTR" python3 /usr/local/cpanel/whm-standin.py
+  podman exec -d "$CTR" python3 /usr/local/cpanel/whm-standin.py >/dev/null
   in_ctr "cat /etc/standin-whm/cert.pem" > "$WORK/whm.pem"
   its=(--max-time 20 --cacert "$WORK/whm.pem" --resolve "cpanel-standin:2087:$(kept address)" -o /dev/null)
   for _ in $(seq 20); do curl -s "${its[@]}" https://cpanel-standin:2087/ && break; sleep 1; done
@@ -446,6 +450,11 @@ if part in ("first", "few") and base.endswith("/info"):
             put(name, sub, flags, at, text(3), "X-Long: " + ("z" * 70 + "\n ") * 8000 + "end\n")
         else:
             put(name, sub, flags, at, text(rand.randrange(5, 90)))
+    if part == "few":
+        # One of Sent that somebody copied to Café: the same file, unread there.
+        one = min(os.listdir(f"{base}/.Sent/cur"))
+        os.link(f"{base}/.Sent/cur/{one}", f"{base}/.Caf&AOk-/cur/1766570003.M3P9.old:2,")
+        made += 1
     # None of these is a message, though each has the name of one.
     os.symlink("/etc/shadow", f"{base}/cur/1766570001.M1P9.old:2,S")
     os.symlink("/etc", f"{base}/.Etc")
@@ -795,7 +804,12 @@ left_for() {
 # cut_loose CONNECTION: the way to the old server is gone, on both ends.
 cut_loose() {
   check "the old server's root has none of Sifruno's keys" in_ctr "test \"\$(grep -c sifruno-migration /root/.ssh/authorized_keys)\" = 0"
-  check "and this server keeps nothing of that connection" test ! -e "$STATE/migrate/$1"
+  check "and this server keeps nothing of that connection" test ! -e "$STATE/migrate/$1" -a ! -e "$UNPACKED/$1"
+}
+# open_moves names what the broker keeps of open connections and backup files.
+open_moves() {
+  local dir
+  for dir in "$STATE/migrate" "$UNPACKED"; do [ ! -e "$dir" ] || ls -A "$dir" 2>&1; done
 }
 
 # zone ID PART...: asks the broker about the website's DNS zone, as the
@@ -853,18 +867,19 @@ no_denials() {
 
 # nowhere: none of the secrets in $WORK/secrets is where it may not be. The
 # mail server's own database is left out: keeping the hashes is its work. So is
-# the file that a backup file's hashes wait in while it is connected.
+# the file that a backup file's hashes wait in while it is connected, which is
+# not in the broker's state: an update keeps copies of that.
 # shellcheck disable=SC2329 # called by the parts below
 nowhere() {
-  local dir places=("$STATE") hashes
+  local dir places=() hashes
   dir="$(kept dir)"
-  hashes="$(find "$STATE/migrate" -mindepth 2 -maxdepth 2 -name shadow 2>/dev/null)"
+  hashes="$(find "$UNPACKED" -mindepth 2 -maxdepth 2 -name shadow 2>/dev/null)"
   if [ -n "$hashes" ]; then
     check "the hashes of the backup file are in one file, which is root's alone" test "$(kept mode) $(stat -c '%U:%G %a' "$hashes")" = "file root:root 600"
-    mapfile -d '' places < <(find "$STATE" -type f -size +0 ! -path "$hashes" -print0)
+    mapfile -d '' places < <(find "$UNPACKED" -type f -size +0 ! -path "$hashes" -print0)
   fi
   check "the search finds the hashes where they are, on the old server" bash -c "podman exec $CTR cat '/home/$(kept user)/etc/$(kept domain)/shadow' | grep -qFf '$WORK/secrets'"
-  absent "no password and no hash is in the broker's state" "$WORK/secrets" "${places[@]}" /run/sifruno-broker /etc/sifruno
+  absent "no password and no hash is in the broker's state" "$WORK/secrets" "$STATE" "${places[@]}" /run/sifruno-broker /etc/sifruno
   absent "nor in the panel's state and log" "$WORK/secrets" "$dir"
   absent "nor in the journal and the logs, the mail server's too" "$WORK/secrets" journal /var/log
   absent "nor in a temporary file" "$WORK/secrets" /tmp /var/tmp
@@ -903,7 +918,7 @@ case "${1:-}" in
     printf 'mm%s' "$run" > "$WORK/user"
     printf 'mm%s.proof.test' "$run" > "$WORK/domain"
     lock='!!' part=first wanted=2000
-    if [ "$mode" = file ]; then lock='*LOCKED*' part=few wanted=200; fi
+    if [ "$mode" = file ]; then lock='*LOCKED*' part=few wanted=201; fi
     standin "$WORK/old" "$(kept user)" "$(kept domain)" "second-$(kept domain)" "$lock"
     # What is searched for: the hashes, and the passwords but the one that
     # is a common word, which other files may hold.
@@ -1276,34 +1291,38 @@ PY
     ;;
   backup) make_backup ;;
   unpacked)
-    folder="$STATE/migrate/$3"
+    folder="$UNPACKED/$3"
     user="$(kept user)"
     step "What the broker took out of the backup file"
     echo "  $(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -), $(du -sh "$folder" | cut -f 1) in all"
     check "the domain's mail, its hashes and its forwarders, and not the file" test "$(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -)" = "./aliases ./domain_aliases ./mail ./mail.json ./shadow"
+    check "it lies beside the broker's state, which updates keep copies of, in a folder that is root's alone" test "$(stat -c '%U:%G %a' "$UNPACKED")" = "root:root 700" -a ! -e "$STATE/migrate/$3"
     check "files and folders alone, all of them root's and closed to others" test "$(find "$folder" ! \( -user root -group root \( -type d -perm 0700 -o -type f -perm 0600 \) \) 2>&1 | wc -l)" = 0
     for name in info sales former; do
       count="find $name -type f \( -path '*/cur/*' -o -path '*/new/*' \) | wc -l"
       old="$(in_ctr "cd /home/$user/mail/$(kept domain) && $count")"
       check "$name: all $old messages of the old server" test "$old" = "$(cd "$folder/mail" && bash -c "$count" 2>/dev/null)"
     done
+    twice="info/.Caf&AOk-/cur/1766570003.M3P9.old:2,"
+    check "one of them is one file with two names on the old server: somebody copied it to another folder" test "$(in_ctr "stat -c %h '/home/$user/mail/$(kept domain)/$twice'")" = 2
+    check "and it came with both" test "$(find "$folder/mail/info/.Sent/cur" -samefile "$folder/mail/$twice" | wc -l)" = 1
     printf 'kept with the second domain\nkept with the account\n' > "$WORK/others"
     podman cp "$WORK/others" "$CTR:/tmp/others"
     check "the old server has mail of a second domain and of the account itself" test "$(in_ctr "grep -rlFf /tmp/others /home/$user/mail | wc -l")" = 2
-    absent "none of it was taken" "$WORK/others" "$STATE"
-    absent "nor the hash of the second domain's mailbox" "$WORK/old/second.hash" "$STATE"
+    absent "none of it was taken" "$WORK/others" "$STATE" "$UNPACKED"
+    absent "nor the hash of the second domain's mailbox" "$WORK/old/second.hash" "$STATE" "$UNPACKED"
     nowhere
     step
     ;;
   nothing-kept)
     step "What is left of the backup file"
     # An upload that was cut off ends here a moment later than on the page.
-    for _ in $(seq 20); do [ -n "$(ls -A "$STATE/migrate" 2>&1)" ] || break; sleep 1; done
-    check "the broker keeps nothing of any connection" test -z "$(ls -A "$STATE/migrate" 2>&1)"
+    for _ in $(seq 20); do [ -n "$(open_moves)" ] || break; sleep 1; done
+    check "the broker keeps nothing of any connection" test -z "$(open_moves)"
     echo '@outside.example.org' > "$WORK/senders"
     podman cp "$WORK/senders" "$CTR:/tmp/senders"
     check "the search finds who wrote the old mail, on the old server" in_ctr "grep -rqFf /tmp/senders /home/$(kept user)/mail"
-    absent "no old message is in the broker's state, the panel's or a temporary file" "$WORK/senders" "$STATE" "$(kept dir)" /tmp /var/tmp
+    absent "no old message is in the broker's state, the panel's or a temporary file" "$WORK/senders" "$STATE" "$UNPACKED" "$(kept dir)" /tmp /var/tmp
     nowhere
     step
     ;;

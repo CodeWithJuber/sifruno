@@ -35,7 +35,7 @@ const (
 // WebsiteDNSDS is what DNS said about the DS records of a hosted zone's
 // domain.
 type WebsiteDNSDS struct {
-	State string               `json:"state" enum:"none,fits,does_not_fit,not_checked" doc:"none: the domain has no DS record. fits: at least one of its DS records that count belongs to a key this zone is signed with; another that does not should still be removed, since some resolvers go by that one alone. does_not_fit: it has DS records and none that counts belongs to such a key, so resolvers that check DNSSEC refuse this zone's answers. not_checked: the lookup did not answer in time or failed, or the resolver did not prove that there is none; problem says which. This is what this server's resolver sees, and it may hold an answer from before a change at the registrar."`
+	State string               `json:"state" enum:"none,fits,does_not_fit,not_checked" doc:"none: the domain has no DS record. fits: at least one of its DS records that count belongs to a key this zone is signed with; another that does not should still be removed, since a strict resolver can go by that one and refuse the zone. does_not_fit: it has DS records and none that counts belongs to such a key, so resolvers that check DNSSEC refuse this zone's answers. not_checked: the lookup did not answer in time or failed, or the resolver did not prove that there is none; problem says which. This is what this server's resolver sees, and it may hold an answer from before a change at the registrar."`
 	Found []WebsiteDNSDSRecord `json:"found" doc:"The domain's DS records as this server's resolver gave them, at most 16."`
 	// Only the registry's own time to live is given: a resolver's own
 	// counts down from it, and would tell people to wait too little.

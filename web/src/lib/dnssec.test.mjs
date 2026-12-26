@@ -141,7 +141,7 @@ test("a DS record that fits is green only when the domain uses this zone", () =>
 test("another DS record beside the one that fits has to go", () => {
   const r = result(withAnother, "points_here", true);
   assert.deepEqual([r.tone, r.label], ["warning", "The DS record at the registrar fits this zone, but another one there does not"]);
-  assert.match(r.why, /Some internet providers go by the other one and refuse the domain/);
+  assert.match(r.why, /Some internet providers can go by the other one and refuse the domain/);
   assert.equal(r.next, "At the domain's registrar, keep this zone's and remove the one with key tag 12345, digest type 2.");
   assert.equal(r.technical, "DS record: 7 13 2 2d71\nDS record: 12345 13 2 2d71");
   // One that resolvers leave out does no harm.

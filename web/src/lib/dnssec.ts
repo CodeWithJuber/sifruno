@@ -139,10 +139,11 @@ function fitting(ds: CheckedDs, stand: Standing, signedOn?: string): DsResult {
       next: "At the domain's registrar, set only the name servers above.", technical: recordsOf(ds) };
     case "astray": return { tone: "warning", label: fits, why: "One of the name servers does not lead to this server. Many internet providers refuse its answers, as they are not signed with this zone's key.", next: "", technical: recordsOf(ds) };
   }
-  // Some resolvers go by one DS record only, and it may be the wrong one.
+  // Most resolvers take any DS record that fits. A strict one goes by the
+  // strongest digest type, or wants every algorithm, and refuses the domain.
   const wrong = ds.found.filter((r) => !r.fits && !r.ignored);
   if (wrong.length > 0) return { tone: "warning", label: `${fits}, but another one there does not`,
-    why: "Some internet providers go by the other one and refuse the domain.",
+    why: "Some internet providers can go by the other one and refuse the domain.",
     next: `At the domain's registrar, keep this zone's and remove the one with ${wrong.map((r) => `key tag ${r.key_tag}, digest type ${r.digest_type}`).join(", and the one with ")}.`, technical: recordsOf(ds) };
   return { tone: "success", label: fits, why: "DNSSEC protects this domain. If its name servers changed or the zone was signed in the last two days, some visitors may not reach it until they are over.", next: "" };
 }

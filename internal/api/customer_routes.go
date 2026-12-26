@@ -35,6 +35,9 @@ import (
 // plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
 // server, use API tokens, see other customers, run the New website wizard,
 // move a website here from another server, or use the older static sites.
+// One exception: a reseller an admin lets make websites runs the wizard, on
+// its own plans and up to its number, and reads its own jobs
+// (reseller_websites.go); the routes for that are resellerMakes.
 // (PHP version and the folder repair stay admin-only: Jev, 0.82. PHP
 // settings are the admin's to change for now: D-0001.)
 
@@ -51,6 +54,11 @@ const (
 	ownWebsite
 	// ownWebsites: the handler answers with the customer's websites only.
 	ownWebsites
+	// resellerMakes: refused as adminOnly is, but for the login of a
+	// reseller that makes websites (operator.Principal.MakesWebsites), and an
+	// admin viewing as it. The handler holds it to its own plans, number and
+	// jobs, and lets the viewing admin start nothing.
+	resellerMakes
 )
 
 const websiteID = "account_id"
@@ -158,7 +166,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/plan":            adminOnly,
-	"GET /api/v1/websites/plans":                               adminOnly,
+	"GET /api/v1/websites/plans":                               resellerMakes, // its own plans
 	"POST /api/v1/websites/plans":                              adminOnly,
 	"POST /api/v1/websites/plans/{id}":                         adminOnly,
 	"POST /api/v1/websites/plans/{id}/delete":                  adminOnly,
@@ -262,17 +270,19 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/backups/export":         ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/backups/export/download": ownWebsite,
 
-	// The New website wizard and its jobs, which list every website.
-	"POST /api/v1/websites/wordpress": adminOnly,
-	"POST /api/v1/websites/php":       adminOnly,
+	// The New website wizard and its jobs. An admin's list has every
+	// website's, a reseller's its own.
+	"POST /api/v1/websites/wordpress": resellerMakes,
+	"POST /api/v1/websites/php":       resellerMakes,
 	// Installing a PHP version changes the server, not one website; the
-	// list of versions is read by New website, which customers cannot use.
-	"GET /api/v1/websites/php-versions":  adminOnly,
+	// list of versions is read by New website.
+	"GET /api/v1/websites/php-versions":  resellerMakes,
 	"POST /api/v1/websites/php-versions": adminOnly,
 	"GET /api/v1/websites/php-limits":    adminOnly,
 	"POST /api/v1/websites/php-limits":   adminOnly,
-	"GET /api/v1/websites/jobs":          adminOnly,
-	"GET /api/v1/websites/jobs/{id}":     adminOnly,
+	"GET /api/v1/websites/jobs":          resellerMakes,
+	"GET /api/v1/websites/jobs/{id}":     resellerMakes,
+	"GET /api/v1/websites/allowance":     resellerMakes,
 
 	// Updating Sifruno on the server (updates.go).
 	"GET /api/v1/updates":  adminOnly,
@@ -400,12 +410,24 @@ var customerRoutes = map[string]customerAccess{
 func customerAllowedRoutes() []string {
 	var allowed []string
 	for pattern, access := range customerRoutes {
-		if access != adminOnly {
+		if access != adminOnly && access != resellerMakes {
 			allowed = append(allowed, pattern)
 		}
 	}
 	slices.Sort(allowed)
 	return allowed
+}
+
+// resellerRoutes are the ones a login that makes websites may use beyond
+// those, for the same list.
+func resellerRoutes() []string {
+	var routes []string
+	for pattern, access := range customerRoutes {
+		if access == resellerMakes {
+			routes = append(routes, pattern)
+		}
+	}
+	return routes
 }
 
 // customerAdmitted applies the table to a restricted principal and answers
@@ -429,6 +451,12 @@ func customerAdmitted(w http.ResponseWriter, r *http.Request, mux *routeMux, p o
 		}
 		// Not this customer's, or no such website: one answer for both.
 		operator.WriteError(w, 404, "website_not_found", websiteNotFound)
+		return false
+	case resellerMakes:
+		if p.MakesWebsites() {
+			return true
+		}
+		refuseCustomerRoute(w)
 		return false
 	default:
 		refuseCustomerRoute(w)

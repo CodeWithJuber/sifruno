@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -277,6 +277,17 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 reseller, and is told why; turning the reseller off leaves its
                 customer signed in. Screens in light and dark, left to right
                 and right to left, at 1440 and 390 px.
+  reseller-websites
+                Websites a reseller makes, with the same panel and broker: an
+                admin makes two plans and a reseller that may have two websites
+                on one of them; the reseller makes a PHP website for its
+                customer, which answers under the plan's limits and which that
+                customer works on; the other plan, limits of its own, a third
+                website, a name under another customer's domain and another's
+                setup are refused; the panel is stopped and started while a
+                website is being made, and it still ends on the reseller's
+                list. Screens in light and dark, left to right and right to
+                left, at 1440 and 390 px.
   website-use   CPU and memory use of a website, on customer-login's panel
                 and broker with two PHP websites. Pages burn CPU and hold
                 memory; the panel's numbers rise and fall, say the CPU limit
@@ -1243,7 +1254,7 @@ print(*[x.getsockname()[1] for x in s])')
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  customer-login | customer-people | customer-resellers | website-use | git-deploy)
+  customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -1281,6 +1292,8 @@ print(*[x.getsockname()[1] for x in s])')
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
+# restart: the panel as customer-login.guest.sh started it.
+if [ "\$1" = restart ]; then exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh restart $guest $port $tls_port"; fi
 exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/$script\$(printf ' %q' "\$@")"
 GUEST
     chmod 0755 "$stage/guest"

@@ -5,6 +5,7 @@
 #                                              stand-in storage; prints its host key
 #   panel-screens.guest.sh dig NAME TYPE       ask this server's PowerDNS
 #   panel-screens.guest.sh page DOMAIN [PATH]  the website's home page, or PATH, over http
+#   panel-screens.guest.sh limits USER         what systemd enforces for a website's account
 #   panel-screens.guest.sh mail-host           the mail server's name, "" without one
 #   panel-screens.guest.sh mail ADDRESS [TO]   as another server and as a mail program:
 #                                              deliver a message, to the forwarder TO
@@ -98,6 +99,10 @@ case "${1:-}" in
     ;;
   dig) dig +short +time=5 @127.0.0.1 "$2" "$3" ;;
   page) curl -s --max-time 20 -H "Host: $2" "http://127.0.0.1/${3:-}" ;;
+  limits)
+    # reseller-websites, as the plans proof reads it.
+    systemctl show -p TasksMax -p MemoryMax -p CPUQuotaPerSecUSec "user-$(id -u "$2").slice"
+    ;;
   mail-host) mail_host ;;
   hit)
     # A page that runs for minutes (website-use): asked for and left running.

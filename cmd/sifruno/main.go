@@ -742,6 +742,13 @@ func run() error {
 			_ = running.Close()
 		}
 	}
+	// A new website that is being made is finished first, so that stopping or
+	// updating the panel does not leave half of one for an admin to clear up.
+	// systemd gives the panel 90 seconds to stop. A second signal ends it now.
+	if websiteJobs != nil {
+		stop()
+		websiteJobs.Settle(settleWait)
+	}
 	// The record of changes is written by its own goroutine: wait for the
 	// entries of the requests just answered, but never hold a stop up for
 	// a disk that does not answer.
@@ -754,6 +761,11 @@ func run() error {
 	}
 	return err
 }
+
+// settleWait is how long a panel that is stopped waits for a new website. With
+// the five seconds for requests and the two for its records it stays under
+// systemd's 90.
+const settleWait = 60 * time.Second
 
 // certificateInstaller joins the account broker's certificate operation to
 // the panel's acme.Installer; nil (certificates off) when the client has no

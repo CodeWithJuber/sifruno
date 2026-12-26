@@ -182,6 +182,12 @@ export const restricted = (session: AuthSession | null) => Boolean(session && (s
 // this refuses; the server still checks every request.
 export const allows = (session: AuthSession | null, route: string) => !restricted(session) || Boolean(session?.routes?.includes(route));
 
+// Whether the session makes websites: an admin's, and a reseller's that an
+// admin lets, whose session names the route. Not an admin's while it views as
+// one: the server refuses that.
+export const makeWebsiteRoute = "POST /api/v1/websites/wordpress";
+export const makesWebsites = (session: AuthSession | null) => allows(session, makeWebsiteRoute) && !session?.view_as;
+
 // On the server itself the panel is reached through loopback; anywhere else it
 // came through the HTTPS listener, where only password sign-in works.
 export const onThisServer = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);

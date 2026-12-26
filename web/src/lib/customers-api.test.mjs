@@ -48,9 +48,11 @@ test("a setup link's secret is read from the address's fragment only", () => {
 });
 
 test("answers are read strictly", () => {
-  // A server from before names and emails answers without them: both read "".
-  assert.deepEqual(api.parseCustomer(login()), { ...login(), name: "", email: "" });
-  assert.deepEqual(api.parseCustomer(login({ setup: "done", setup_expires_at: null })), { ...login({ setup: "done", setup_expires_at: null }), name: "", email: "" });
+  // A server from before names, emails and people answers without them: they
+  // read "" and nobody.
+  const older = { name: "", email: "", people: [], of: "" };
+  assert.deepEqual(api.parseCustomer(login()), { ...login(), ...older });
+  assert.deepEqual(api.parseCustomer(login({ setup: "done", setup_expires_at: null })), { ...login({ setup: "done", setup_expires_at: null }), ...older });
   for (const bad of [login({ username: "Alice" }), login({ websites: ["x"] }), login({ websites: [siteA, siteA] }), login({ setup: "maybe" }), login({ setup: "done" }), login({ setup_expires_at: null }), { ...login(), extra: 1 }, null, []]) {
     assert.equal(api.parseCustomer(bad), undefined, JSON.stringify(bad));
   }
@@ -144,9 +146,9 @@ test("a contact email is optional: one address with no spaces, at most 254 chara
 });
 
 test("a login with a name and email is read; a bad one is not trusted", () => {
-  const named = login({ name: "Alice Baker", email: "owner@example.com" });
+  const named = login({ name: "Alice Baker", email: "owner@example.com", people: [], of: "" });
   assert.deepEqual(api.parseCustomer(named), named);
-  assert.deepEqual(api.parseCustomer(login({ name: "", email: "" })), login({ name: "", email: "" }));
+  assert.deepEqual(api.parseCustomer(login({ name: "", email: "" })), login({ name: "", email: "", people: [], of: "" }));
   assert.deepEqual(api.parseSetupLink({ ...named, setup_link: `/setup#${secret}` }), { ...named, setup_link: `/setup#${secret}` });
   assert.equal(api.parseCustomerList({ items: [named], capacity: 500 }).items[0].name, "Alice Baker");
   // Both or neither: one without the other is not a shape either server sends.

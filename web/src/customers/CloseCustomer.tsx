@@ -227,7 +227,7 @@ function Job({ login, logins, siteOf, titleRef, onRunning, onClose, onFinished }
       </DialogDescription>
     </DialogHeader>
     {!run
-      ? <Question key={asked} username={username} rows={rows} missing={missing} changes={changes} earlier={earlier} choices={choices} setChoice={(id, choice) => setChoices((now) => new Map(now).set(id, choice))}
+      ? <Question key={asked} username={username} people={login.people.length} rows={rows} missing={missing} changes={changes} earlier={earlier} choices={choices} setChoice={(id, choice) => setChoices((now) => new Map(now).set(id, choice))}
         canDelete={can.delete} reads={reads} offerOf={offerOf} backsUp={backsUp} setBackUp={(id, on) => setBackUp((now) => new Map(now).set(id, on))} siteOf={(id) => fresh.current.get(id) ?? siteOf(id)}
         onCancel={onClose} onStart={() => start(planClose(username, rows, choices, new Set(rows.filter((row) => choices.get(row.id) === "delete" && backsUp(row.id)).map((row) => row.id))))} />
       : <RunView username={username} run={run} rows={rows} choices={choices} configured={configured} earlier={earlier}
@@ -237,8 +237,8 @@ function Job({ login, logins, siteOf, titleRef, onRunning, onClose, onFinished }
 
 // ---- The question ------------------------------------------------------------------
 
-function Question({ username, rows, missing, changes, earlier, choices, setChoice, canDelete, reads, offerOf, backsUp, setBackUp, siteOf, onCancel, onStart }: {
-  username: string; rows: Row[]; missing: number; changes: Change[]; earlier: Deleted[]; choices: Map<string, Choice>; setChoice: (id: string, choice: Choice) => void; canDelete: boolean;
+function Question({ username, people, rows, missing, changes, earlier, choices, setChoice, canDelete, reads, offerOf, backsUp, setBackUp, siteOf, onCancel, onStart }: {
+  username: string; people: number; rows: Row[]; missing: number; changes: Change[]; earlier: Deleted[]; choices: Map<string, Choice>; setChoice: (id: string, choice: Choice) => void; canDelete: boolean;
   reads: Map<string, Read>; offerOf: (id: string) => ReturnType<typeof backupOffer>; backsUp: (id: string) => boolean; setBackUp: (id: string, on: boolean) => void;
   siteOf: (id: string) => Website | undefined; onCancel: () => void; onStart: () => void;
 }) {
@@ -293,7 +293,7 @@ function Question({ username, rows, missing, changes, earlier, choices, setChoic
         {deleting.map((row) => <li key={row.id} className="wrap-anywhere"><bdi translate="no">{row.domain}</bdi></li>)}
       </ul>}
       {deleting.length > 0 && <div className="wrap-anywhere text-foreground" data-testid="close-domains-line">{domainsLine(deleting.length)}</div>}
-      <div className="wrap-anywhere text-foreground" data-testid="close-login-line">{loginGoesLine(username)}</div>
+      <div className="wrap-anywhere text-foreground" data-testid="close-login-line">{loginGoesLine(username, people)}</div>
       <div className="wrap-anywhere text-muted-foreground" data-testid="close-order-line">{orderLine(backups, deleting.length)}</div>
       {deleting.length > 0 && <div className="wrap-anywhere text-muted-foreground" data-testid="close-check-line">{checkLine}</div>}
       <Field data-invalid={error ? true : undefined} className="min-w-0">

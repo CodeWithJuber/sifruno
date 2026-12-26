@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"sifruno/internal/mailcopy"
 )
 
@@ -126,30 +128,67 @@ type errCopyProgram struct {
 func (e *errCopyProgram) Error() string { return e.err.Error() + ": " + e.said }
 func (e *errCopyProgram) Unwrap() error { return e.err }
 
+// mailCopyWire is a connection to a program: ours is read and written here,
+// theirs is one of its standard files.
+//
+// It is a socket and no pipe, because systemd-run --pipe hands these files to
+// systemd. SELinux's policy on AlmaLinux 9 lets systemd take a socket of a
+// service such as the broker, but not a pipe (init_t may not read a fifo_file
+// of unconfined_service_t), and systemd 252 then drops the whole request:
+// "Failed to start transient service unit: Connection reset by peer". From a
+// login shell pipes work, so a try by hand does not show it.
+func mailCopyWire() (ours, theirs *os.File, err error) {
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Closing ours has to end a read that waits, so it goes to Go's poller.
+	if err = unix.SetNonblock(pair[0], true); err != nil {
+		unix.Close(pair[0])
+		unix.Close(pair[1])
+		return nil, nil, err
+	}
+	return os.NewFile(uintptr(pair[0]), "ours"), os.NewFile(uintptr(pair[1]), "theirs"), nil
+}
+
 // mailCopyDialog starts cmd and lets talk speak with it, until talk is done,
 // ctx ends or limit is over. ended says that cmd ended by itself, and well.
 func mailCopyDialog(ctx context.Context, cmd *exec.Cmd, limit time.Duration, talk func(io.WriteCloser, io.Reader) error) (ended bool, err error) {
-	theirIn, in, err := os.Pipe()
-	if err != nil {
-		return true, ErrUnavailable
+	var ours, theirs [3]*os.File
+	closeAll := func(files [3]*os.File) {
+		for _, f := range files {
+			if f != nil {
+				f.Close()
+			}
+		}
 	}
-	defer in.Close()
-	out, theirOut, err := os.Pipe()
-	if err != nil {
-		theirIn.Close()
-		return true, ErrUnavailable
+	defer func() { closeAll(ours) }()
+	for i := range ours {
+		if ours[i], theirs[i], err = mailCopyWire(); err != nil {
+			closeAll(theirs)
+			return true, ErrUnavailable
+		}
 	}
-	defer out.Close()
-	said := &tailBuffer{}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = theirIn, theirOut, said
+	in, out, complaints := ours[0], ours[1], ours[2]
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = theirs[0], theirs[1], theirs[2]
 	err = cmd.Start()
-	theirIn.Close()
-	theirOut.Close()
+	closeAll(theirs)
 	if err != nil {
 		return true, ErrUnavailable
 	}
+	said, heard := &tailBuffer{}, make(chan struct{})
+	go func() {
+		defer close(heard)
+		io.Copy(said, complaints)
+	}()
 	exit := make(chan error, 1)
-	go func() { exit <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		// What it said is there. A process it left behind is not waited for.
+		complaints.SetReadDeadline(time.Now().Add(time.Second))
+		<-heard
+		exit <- err
+	}()
 
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()

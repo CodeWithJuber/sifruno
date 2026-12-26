@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"slices"
@@ -85,6 +86,16 @@ func TestMailCopyDialogEnds(t *testing.T) {
 	defer end()
 	sh := func(script string) *exec.Cmd { return exec.CommandContext(life, "/bin/sh", "-c", script) }
 	if ended, err := mailCopyDialog(life, sh("read a; echo $a"), time.Minute, read); !ended || err != nil {
+		t.Error(ended, err)
+	}
+	// systemd takes no pipe from a service under SELinux (mailCopyWire).
+	files := func(_ io.WriteCloser, out io.Reader) error {
+		if b, _ := io.ReadAll(out); strings.Count(string(b), "socket:[") != 3 {
+			return fmt.Errorf("the program's standard files are %q", b)
+		}
+		return nil
+	}
+	if ended, err := mailCopyDialog(life, sh("for f in 0 1 2; do readlink /proc/$$/fd/$f; done"), time.Minute, files); !ended || err != nil {
 		t.Error(ended, err)
 	}
 	var program *errCopyProgram

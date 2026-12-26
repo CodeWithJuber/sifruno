@@ -1381,9 +1381,9 @@ database would not.
   step and every process it starts, and then executes setpriv itself: the
   program's input and output are the broker's own pipes, and its exit
   status comes back directly (`start_transient_scope` in `src/run/run.c` at
-  systemd v252). A scope is started through PID 1's private socket; the
-  earlier `--wait --pipe` transient service needed the system bus, and from
-  the broker's service it failed with "Connection reset by peer".
+  systemd v252). An earlier `--wait --pipe` transient service failed from
+  the broker's service with "Connection reset by peer": SELinux lets
+  systemd take no pipe of a service (`mailCopyWire`).
   systemd-run's own `--uid`, which would skip `setgroups`, is not used.
   setpriv (util-linux 2.37) drops to the account's UID and GID with no
   supplementary group, sets no_new_privs, empties the inheritable and
@@ -2278,8 +2278,9 @@ after five listings, and the next request goes on from there. One mailbox on thi
   its own (`mailcopy_unit_linux.go`): a user that exists only for that run, no
   capability, the stage read-only at `/run/sifruno-mail`, no address but
   127.0.0.1, 512 MiB, 32 tasks, no core dump, and a time after which systemd
-  ends it. It gets the copy key on its standard input and adds the messages
-  over IMAP. What it says is checked against what the broker knows
+  ends it. Its standard files are sockets: systemd may not take a pipe from the
+  broker under SELinux. It gets the copy key on its standard input and adds the
+  messages over IMAP. What it says is checked against what the broker knows
   (`internal/mailcopy/broker.go`).
 - **Nothing twice, nothing lost.** Before a batch goes out, the broker writes
   down which messages it has and what the folder held (`intent`), and once it

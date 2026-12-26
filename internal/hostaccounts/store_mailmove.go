@@ -209,8 +209,10 @@ func (s *store) mailMoveForget(id, domain, name string) {
 
 // ---- The old server ---------------------------------------------------------
 
-// oldMail is what the old server has for a domain. hashes are credentials.
+// oldMail is what the old server has for a domain, through the migration
+// from. hashes are credentials.
 type oldMail struct {
+	from           migrationRecord
 	host, user     string
 	boxes          []cpsource.Mailbox
 	others         []OldMailDomain
@@ -257,7 +259,7 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	if err != nil {
 		return oldMail{}, err
 	}
-	out := oldMail{host: m.Host, user: user, others: []OldMailDomain{}}
+	out := oldMail{from: m, host: m.Host, user: user, others: []OldMailDomain{}}
 
 	command, err := cpsource.MailboxesCommand(user)
 	if err != nil {
@@ -435,7 +437,8 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 		return MailMoveLook{}, ErrUnavailable
 	}
 	moved.live(m.accounts)
-	out := MailMoveLook{Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread}
+	forwarding := oldForwarding(domain, old.boxes, s.readOldForwards(ctx, old.from, old.user, domain), m)
+	out := MailMoveLook{Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread, Forwarding: forwarding}
 	for _, b := range old.boxes {
 		box := OldMailbox{Name: b.Name, Status: OldMailboxFree, UsedBytes: uint64(b.UsedBytes), QuotaBytes: uint64(b.QuotaBytes), SizeMB: movedSizeMB(uint64(b.QuotaBytes), uint64(b.UsedBytes)), Password: PasswordNew, Suspended: b.Suspended}
 		if _, ok := old.password(b); ok {

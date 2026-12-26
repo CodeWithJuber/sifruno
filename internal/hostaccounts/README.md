@@ -2186,7 +2186,7 @@ and in the end the keys that this takes go (Finishing, below). The panel offers 
 | `/v1/accounts/{id}/mail-move` | Input | Answer |
 | --- | --- | --- |
 | `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends, until it is finished |
-| `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
+| `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have; `forwarding`, where the mail of the domain's other addresses goes there |
 | `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
 | `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, and `up_to` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
@@ -2260,6 +2260,48 @@ What is particular about it:
 
 Deleting a mailbox, turning email off and deleting the account remove what is
 kept.
+
+#### Its forwarders and default address
+
+A look reads them too (`mailforwards.go`, `cpsource/forwards.go`) and says of
+each what could be made of it here. It makes none: the panel makes them as any
+other, with `forwarder-set` and `catch-all`, and so there is no operation of
+the broker for it. `forwarding` is missing in the answer of an older broker.
+
+| In `forwarding` | What it is |
+| --- | --- |
+| `forwarders` | one row for each address: `name`, `status`, `to` (the addresses its mail reaches in the end, at most 10) and `why` |
+| `default` | the default address, `none` when mail to addresses that do not exist is refused there: `status`, `name` (the mailbox of the domain that gets it), or `to` and `why` |
+| `domain_to` | the domain that this mail goes to instead of the default address |
+| `autoresponders`, `lists` | addresses that answer by themselves, and mailing lists. This server has neither |
+| `unread` | the parts the old server did not show (`forwarders`, `default`, `domain`, `autoresponders`, `lists`): nobody knows whether there are any |
+
+`status` is `free` (the same can be made now), `here`, `other` (here it leads
+elsewhere), `mailbox` (the address is a mailbox there too, which comes along
+without its forwarding), `taken` (it is a mailbox here), `needs_mailbox` (it
+leads to an address of the domain that is no mailbox here) or `stays`. `why`
+says what cannot come along: a `program`, `file`, system `user`, `fail`,
+`blackhole`, `defer`, `include` or `unknown`; a `name` this server does not
+take; a `circle`; `many` (more than 10 addresses); for the default address
+also `address` (no mailbox of the domain) and `domain` (out of use because of
+`domain_to`).
+
+- They are five more fixed commands that change nothing: `uapi Email
+  list_forwarders`, `list_default_address`, `list_domain_forwarders`,
+  `list_auto_responders` and `list_lists`, as the account. Together they have 30
+  seconds, on top of the time for the mailboxes. A part that is refused, too
+  large (8 MiB) or not in the documented form is `unread`, and the mailboxes
+  are listed all the same.
+- The old server lists a forwarder with several addresses as several rows, one
+  for each. A forwarder that leads to another forwarder of the domain gets that
+  one's addresses, since none may lead to a forwarder here.
+- The documentation names what a forwarder can lead to and not how a list
+  writes it. It is read as Exim writes a redirection
+  (`cpsource/forwards.go` says which part is documented and which assumed), and
+  what does not fit is `unknown`.
+- Of a program, file or system user only the kind is told, and not the command
+  or path: a command can hold a secret. The addresses belong to other people:
+  they are in this answer, and in no error, log or journal.
 
 ### Old mail
 

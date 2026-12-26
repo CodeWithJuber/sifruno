@@ -71,6 +71,9 @@ func moveFixture(t *testing.T) *movePeer {
 		box("desk@fixture.test", "104857600", "0", "1"), box("locked@fixture.test", "104857600", "0", "0"), box("a+b@fixture.test", "0", "0", "0"),
 		box("x@shop2.test", "0", "0", "0"), box("y@shop2.test", "0", "0", "0"), box("z@other.test", "0", "0", "0")}, ",") + `]}}`
 	p.old.answers[oldShadow] = shadow.String()
+	for _, command := range oldForwardCalls {
+		p.old.answers[command] = `{"result":{"status":1,"data":[]}}`
+	}
 	p.old.answers[oldForms] = oldAt + "info/cur\x00" + oldAt + "sales/storage\x00" + oldAt + "locked/cur\x00" + oldAt + "locked/storage\x00"
 	enableEmailFixture(t, s, a, 5000)
 	p.migration = p.connect(t)
@@ -182,7 +185,12 @@ func TestMailMoveHasATimeOfItsOwn(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	asked := 0
 	p.s.migrate = &slowOld{p.old, func(left time.Duration) error {
-		if asked++; left < mailMoveSourceTimeout-10*time.Second || left > mailMoveSourceTimeout {
+		most := mailMoveSourceTimeout
+		// After the four on the mailboxes a look asks for the forwarders.
+		if asked++; asked > 4 && asked <= 4+len(oldForwardCalls) {
+			most = mailForwardsTimeout
+		}
+		if left < most-10*time.Second || left > most {
 			t.Errorf("command %d has %v", asked, left)
 		}
 		cancel()
@@ -197,7 +205,8 @@ func TestMailMoveHasATimeOfItsOwn(t *testing.T) {
 	if m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("info"), keep("sales")}}, "test operator"); err != nil || len(m.Mailboxes) != 2 {
 		t.Error(err)
 	}
-	if asked != 7 {
+	// Bringing mailboxes reads no forwarders.
+	if asked != 7+len(oldForwardCalls) {
 		t.Error(asked)
 	}
 }

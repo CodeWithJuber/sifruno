@@ -49,8 +49,9 @@ const (
 	// characters that JSON writes with six (<).
 	MaxMailMoveRequest = 32 << 10
 	// maxMailMoveAnswer is the client's bound on a look: cpsource.MaxMailboxes
-	// addresses.
-	maxMailMoveAnswer = 4 << 20
+	// addresses, and cpsource.MaxForwards forwarders to maxForwardTo long
+	// ones each.
+	maxMailMoveAnswer = 16 << 20
 )
 
 // The states of a mailbox a move made. making: the broker is at it, or was
@@ -141,7 +142,9 @@ type OldMailDomain struct {
 // MailMoveLook is what the old server has. PasswordsUnread: the file with the
 // password hashes could not be read, so that every mailbox needs a new
 // password. AccountBytes is what the old account's own mailbox holds, which
-// cPanel lists without an address and which does not come along.
+// cPanel lists without an address and which does not come along. Forwarding is
+// where the domain's other addresses lead there (mailforwards.go); a broker
+// older than it leaves it out.
 type MailMoveLook struct {
 	Domain          string          `json:"domain"`
 	SourceHost      string          `json:"source_host"`
@@ -150,6 +153,7 @@ type MailMoveLook struct {
 	Others          []OldMailDomain `json:"others"`
 	AccountBytes    uint64          `json:"account_bytes"`
 	PasswordsUnread bool            `json:"passwords_unread"`
+	Forwarding      *OldForwarding  `json:"forwarding,omitempty"`
 }
 
 // MailMoveLookInput asks for a look through the open migration Migration,
@@ -274,7 +278,7 @@ func (l MailMoveLook) valid() bool {
 			return b.Name == "" || len(b.Name) > 256 || !utf8.ValidString(b.Name) || !slices.Contains(statuses, b.Status) || (b.Status != OldMailboxName) != validMailboxName(b.Name) ||
 				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both"
 		}) &&
-		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 })
+		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 }) && l.Forwarding.valid()
 }
 
 // movedSizeMB is the size proposed for a mailbox here: the old one, but room

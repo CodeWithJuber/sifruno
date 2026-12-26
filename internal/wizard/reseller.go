@@ -262,12 +262,15 @@ func (r *Runner) giveFinished() {
 			fmt.Fprintf(logOutput, "website job %s: %s is ready, but putting it on the list of %s failed, and is tried again: %v\n", j.ID, j.Domain, j.For.Login, err)
 			continue
 		}
-		_, _ = r.store.update(j.ID, func(j *Job) error {
+		// The list is saved; the job is asked for again when this is not.
+		if _, err := r.store.update(j.ID, func(j *Job) error {
 			if j.For != nil {
 				j.For.Given, j.For.Why = given, why
 			}
 			return nil
-		})
+		}); err != nil {
+			fmt.Fprintf(logOutput, "website job %s: %s is on the list of %s, but the job could not record it: %v\n", j.ID, j.Domain, j.For.Login, err)
+		}
 	}
 }
 
@@ -352,6 +355,11 @@ func (j Job) ForReseller() Job {
 			}
 		}
 		j.Error = failed
+	}
+	if j.State == StateRunning {
+		// A step that failed is recorded, in the server's words, while what
+		// the job made is still being undone (run.fail).
+		j.Error = nil
 	}
 	return j.withoutServerWords()
 }

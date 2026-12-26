@@ -459,6 +459,15 @@ func TestAResellerReadsNoServerWords(t *testing.T) {
 	for i := range job.Steps {
 		job.Steps[i].State, job.Steps[i].Message = StepDone, "done"
 	}
+	// While a failed job is being undone it still runs, with the failure
+	// recorded already.
+	undone := job.clone()
+	undone.State, undone.Result, undone.For.Given = StateRunning, nil, ""
+	undone.Steps[1].State, undone.Steps[1].Message, undone.Steps[1].Technical = StepFailed, "sifruno-broker did not answer", "journalctl -u sifruno-broker"
+	undone.Error = &Failure{Step: undone.Steps[1].Name, What: "The website could not be made.", Why: "example.com was added to the hosting account somebody", Next: "Look at Hosting accounts", Technical: "secret detail"}
+	if seen := check("while it is undone", undone); seen.State != StateRunning || seen.Error != nil || seen.Steps[1].Message != resellerWhy {
+		t.Errorf("while it is undone a reseller reads %+v, %+v", seen.Error, seen.Steps[1])
+	}
 	ssl := func(message string) Job {
 		j := job.clone()
 		j.Steps[2].State, j.Steps[2].Message, j.Steps[2].Technical = StepSkipped, message, "the authority's answer"

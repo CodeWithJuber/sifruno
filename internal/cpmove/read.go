@@ -112,6 +112,17 @@ var homeExcludes = map[string]bool{
 // (TestReadChargesEveryName).
 const maxReadCost = 1 << 28
 
+// skippedRatio and maxSkippedCost bound what a backup file holds of the
+// home parts that Read leaves out (leftOut). Those do not count as entries
+// of the website: an account's mail is one file per message, and hundreds
+// of thousands of them are ordinary. There may be skippedRatio times
+// limits.MaxEntries of them, two million, whose names cost less than
+// maxSkippedCost unless they are very long or deep.
+const (
+	skippedRatio   = 20
+	maxSkippedCost = 1 << 30
+)
+
 // Read reads one backup file. limits bound it as they bound Inspect.
 func Read(ctx context.Context, r io.Reader, limits Limits, sink Sink) (*Archive, error) {
 	if !limits.valid() {
@@ -147,7 +158,7 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
 	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, zones: map[string][]byte{}, seen: map[string]bool{}, dumps: map[string]bool{}, model: model}
-	entries := 0
+	entries, skipped, skippedCost := 0, 0, 0
 	for {
 		if ctx.Err() != nil {
 			return nil, ErrCanceled
@@ -162,26 +173,38 @@ func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Hom
 		if err != nil {
 			return nil, sanitize(err)
 		}
-		if entries++; entries > limits.MaxEntries {
-			return nil, ErrLimit
-		}
 		if h.Size < 0 || h.Size > limits.MaxFileBytes {
 			return nil, ErrLimit
 		}
 		if len(h.Name) > limits.MaxPathBytes || len(h.Linkname) > limits.MaxPathBytes {
 			return nil, ErrLimit
 		}
-		// Checking, keeping and placing a name takes work for each of its
-		// parts, as the tar reader's own check did: the model's budget
-		// bounds it.
-		if err := rd.model.charge(nameCost(h.Name)); err != nil {
-			return nil, err
-		}
 		name, ok := canonicalName(h.Name, h.Typeflag == tar.TypeDir)
-		if !ok || name == "." || rd.seen[name] {
+		if !ok || name == "." {
 			return nil, ErrArchive
 		}
-		rd.seen[name] = true
+		if leftOut(name) {
+			// Nothing is made of it, so its name is not kept either: one
+			// that comes twice does no harm.
+			skipped++
+			if skippedCost += nameCost(h.Name); skipped > skippedRatio*limits.MaxEntries || skippedCost > maxSkippedCost {
+				return nil, ErrLimit
+			}
+		} else {
+			if entries++; entries > limits.MaxEntries {
+				return nil, ErrLimit
+			}
+			// Checking, keeping and placing a name takes work for each of its
+			// parts, as the tar reader's own check did: the model's budget
+			// bounds it.
+			if err := rd.model.charge(nameCost(h.Name)); err != nil {
+				return nil, err
+			}
+			if rd.seen[name] {
+				return nil, ErrArchive
+			}
+			rd.seen[name] = true
+		}
 		if err := rd.entry(name, h, tr); err != nil {
 			if ctx.Err() != nil {
 				return nil, ErrCanceled
@@ -233,6 +256,18 @@ func topUser(top string) string {
 		return ""
 	}
 	return top
+}
+
+// leftOut says that a name of the backup file is below a part of the home
+// that is not the website (homeExcludes), of which nothing is read or made.
+func leftOut(name string) bool {
+	_, rest, _ := strings.Cut(name, "/")
+	rest, ok := strings.CutPrefix(rest, "homedir/")
+	if !ok {
+		return false
+	}
+	part, _, below := strings.Cut(rest, "/")
+	return below && homeExcludes[part]
 }
 
 func (rd *reader) entry(name string, h *tar.Header, body io.Reader) error {

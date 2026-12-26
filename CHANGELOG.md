@@ -295,6 +295,12 @@
 
 ### Fixed
 
+- A website moves from a cPanel backup file whose account holds many
+  messages. Mail does not move, but each message counted as one of the
+  100,000 files a website may have, so a backup with that many was refused
+  whole. Mail, logs and the other parts that stay behind have a limit of
+  their own now, two million files. (Needs human review: migration, root
+  broker.)
 - A move copies the old server's certificate also when that server takes more
   than 45 seconds to answer. Until now the move then went on without it and
   said that the account service did not answer. (Needs human review: root

@@ -2402,8 +2402,9 @@ line with its exact `size` (at most 32 GiB) and the reason, then the bytes
 `<state>/migrate/<id>/archive`, root 0600, in a folder of its own (root
 0700), after a room check, and reads it with `cpmove.Read`
 (docs/migration-design.md): one TAR stream, every size, count and path
-bounded, names outside the archive's one top folder refused, links out of
-the home, hard links and special files left out with a reason, setuid,
+bounded (100,000 files and folders, and two million more of mail, logs and
+the other parts that do not move, one per message in a mailbox), names
+outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason, setuid,
 setgid and sticky bits dropped. The record has `via: "archive"`, no host,
 port or keys, and what the file holds (account, domain, databases, the
 old home's path, what does not move); it lives 24 hours like any

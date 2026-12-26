@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -664,6 +665,68 @@ func TestReadChargesEveryName(t *testing.T) {
 		t.Fatalf("a large home costs %d units of %d", h.cost, maxReadCost)
 	}
 	t.Logf("a large home: %d units of %d", h.cost, maxReadCost)
+}
+
+// An account's mail is one file per message, and Read makes nothing of it:
+// it does not count as the website's entries, which are read and made as
+// from a file without mail. What is left out has bounds of its own.
+func TestReadCountsMailApart(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	few := DefaultLimits()
+	few.MaxEntries = 40
+	message := func(i int) syntheticEntry {
+		return file(p+"mail/example.com/info/cur/"+strconv.Itoa(i)+".M1P1.old:2,S", "Subject: x\n\nx\n")
+	}
+	mailbox := func(n int) []byte {
+		var entries []syntheticEntry
+		for i := range n {
+			entries = append(entries, message(i))
+		}
+		return shopArchive(t, entries...)
+	}
+	want, wantSink, err := readShop(t, shopArchive(t, message(0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := newMemSink(t)
+	got, err := Read(context.Background(), bytes.NewReader(mailbox(700)), few, sink)
+	if err != nil {
+		t.Fatalf("700 messages beside a website of under 40 entries: %v", err)
+	}
+	// Each file made here has a certificate of its own.
+	for _, a := range []*Archive{got, want} {
+		a.CertificatePEM, a.KeyPEM, a.Site.Certificate = nil, nil, nil
+	}
+	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(sink.files, wantSink.files) || !reflect.DeepEqual(sink.links, wantSink.links) {
+		t.Fatal("the messages changed what was read")
+	}
+	if _, err := Read(context.Background(), bytes.NewReader(mailbox(skippedRatio*few.MaxEntries+1)), few, newMemSink(t)); !errors.Is(err, ErrLimit) {
+		t.Fatalf("messages past their own bound: %v", err)
+	}
+	// The website's own files count as before, whatever their folder's name.
+	for _, folder := range []string{"public_html/mail/", "mailer/", "public_html/logs/"} {
+		var entries []syntheticEntry
+		for i := range few.MaxEntries {
+			entries = append(entries, file(p+folder+strconv.Itoa(i), "x"))
+		}
+		if _, err := Read(context.Background(), bytes.NewReader(shopArchive(t, entries...)), few, newMemSink(t)); !errors.Is(err, ErrLimit) {
+			t.Errorf("%s: %v", folder, err)
+		}
+	}
+	// A name below mail that leads elsewhere is refused all the same.
+	if _, _, err := readShop(t, shopArchive(t, file(p+"mail/../public_html/x.php", "x"))); !errors.Is(err, ErrArchive) {
+		t.Fatalf("a name out of the mail folder: %v", err)
+	}
+	// Names of the most parts run into the bound on their work, long before
+	// two million of them are read.
+	read := 0
+	_, err = Read(context.Background(), streamOf(t, 40_000, func(i int) syntheticEntry {
+		read = i
+		return file(p+"mail/"+strings.Repeat("a/", 2000)+strconv.Itoa(i), "")
+	}), DefaultLimits(), newMemSink(t))
+	if !errors.Is(err, ErrLimit) {
+		t.Fatalf("deep names in the mail folder: %v after %d", err, read)
+	}
 }
 
 // A home built from another listing with Add follows its links as Read

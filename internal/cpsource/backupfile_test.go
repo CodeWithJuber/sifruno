@@ -44,6 +44,26 @@ box@example.com	shop
 	}
 }
 
+// One address with too many destinations says so and hides no other; the
+// default address with too many is not known.
+func TestParseAliasesOneWithTooMany(t *testing.T) {
+	var most []string
+	for i := range MaxDestinationsOf {
+		most = append(most, fmt.Sprintf("p%03d@example.net", i))
+	}
+	long := strings.Join(most, ",")
+	forwards, _, ok, err := ParseAliases([]byte("all@example.com: "+long+",one@example.net\nhelp@example.com: |/bin/answer,"+long+",one@example.net\ninfo@example.com: one@example.net\njust@example.com: "+long+"\n*: "+long+",one@example.net\n"), "example.com")
+	want := []Forward{
+		{Name: "all", To: most, Kind: ForwardMany},
+		{Name: "help", Kind: ForwardProgram},
+		{Name: "info", To: []string{"one@example.net"}},
+		{Name: "just", To: most},
+	}
+	if err != nil || ok || !reflect.DeepEqual(forwards, want) {
+		t.Errorf("%+v %v %v", forwards, ok, err)
+	}
+}
+
 func TestParseAliasesRefuses(t *testing.T) {
 	var many, wide strings.Builder
 	for i := range MaxForwards + 1 {
@@ -61,7 +81,6 @@ func TestParseAliasesRefuses(t *testing.T) {
 		"no key":                    ": a@example.org\n",
 		"too many lines":            many.String(),
 		"too many destinations":     wide.String(),
-		"too many of one":           "info@example.com: " + strings.Repeat("b@example.net,", MaxDestinationsOf) + "c@example.net",
 		"too long":                  strings.Repeat("#", MaxOutput+1),
 	} {
 		if got, _, _, err := ParseAliases([]byte(file), "example.com"); err != ErrOutput || got != nil {
@@ -96,4 +115,21 @@ func FuzzParseAliases(f *testing.F) {
 		}
 		_, _ = ParseDomainAlias([]byte(file), "example.com")
 	})
+}
+
+func TestShadowMailboxes(t *testing.T) {
+	got, err := ShadowMailboxes([]byte("info:$6$a$b:17073::::::\nshut:*LOCKED*$6$a$b:17073::::::\nout:!$6$a$b\nout:$6$a$b\n:$6$a$b\n../x:y\nno line\na\x01b:c\nempty:\n"))
+	if want := map[string]bool{"info": false, "shut": true, "out": true, "empty": false}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("read %v %v", got, err)
+	}
+	var many strings.Builder
+	for i := range MaxMailboxes + 1 {
+		fmt.Fprintf(&many, "a%d:x\n", i)
+	}
+	if _, err = ShadowMailboxes([]byte(many.String())); err != ErrTooManyMailboxes {
+		t.Errorf("5,001 mailboxes: %v", err)
+	}
+	if _, err = ShadowMailboxes(make([]byte, maxMailShadow+1)); err != ErrOutput {
+		t.Errorf("a file that is too long: %v", err)
+	}
 }

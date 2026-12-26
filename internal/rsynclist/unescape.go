@@ -36,14 +36,14 @@ func Unescape(s string) (string, bool) {
 }
 
 // Escape writes a name as rsync lists it, so that Unescape gives it back: a
-// control byte is "\#" and three octal digits, and so is a backslash that "#"
-// and three digits follow.
+// control byte other than a tab is "\#" and three octal digits, and so is a
+// backslash that "#" and three digits follow.
 func Escape(s string) string {
 	digit := func(c byte) bool { return c >= '0' && c <= '9' }
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		escape := s[i] == '\\' && i+4 < len(s) && s[i+1] == '#' && digit(s[i+2]) && digit(s[i+3]) && digit(s[i+4])
-		if s[i] >= 0x20 && s[i] != 0x7f && !escape {
+		if (s[i] >= 0x20 || s[i] == '\t') && s[i] != 0x7f && !escape {
 			b.WriteByte(s[i])
 			continue
 		}

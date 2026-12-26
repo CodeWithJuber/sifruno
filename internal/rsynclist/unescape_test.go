@@ -36,6 +36,7 @@ func TestEscapeWritesWhatUnescapeReads(t *testing.T) {
 		"cur/3.nl\nx":         `cur/3.nl\#012x`,
 		`cur/4.b\#012c`:       `cur/4.b\#134#012c`,
 		"new/5.\xe9\x7f \x1f": "new/5.\xe9\\#177 \\#037",
+		"cur/6.tab\tx":        "cur/6.tab\tx",
 		`a\#`:                 `a\#`,
 		`a\#12x`:              `a\#12x`,
 		`a\\#123`:             `a\\#134#123`,
@@ -55,7 +56,7 @@ func FuzzEscape(f *testing.F) {
 	f.Fuzz(func(t *testing.T, name string) {
 		listed := Escape(name)
 		for _, c := range []byte(listed) {
-			if c < 0x20 {
+			if c < 0x20 && c != '\t' {
 				t.Fatalf("%q holds a control byte", listed)
 			}
 		}

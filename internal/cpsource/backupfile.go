@@ -4,6 +4,8 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // A cPanel backup file has no answers of cPanel about a domain's forwarders,
@@ -42,8 +44,16 @@ func ParseAliases(file []byte, domain string) (forwards []Forward, fallback Forw
 		}
 		var n int
 		f.To, f.Kind, n = destinations(line.data)
-		if all += n; n > MaxDestinationsOf || all > MaxDestinations {
+		if all += min(n, MaxDestinationsOf); all > MaxDestinations {
 			return nil, Forward{}, false, ErrOutput
+		}
+		if n > MaxDestinationsOf {
+			if f.Name == "" {
+				continue // as if the file did not say it (ParseDefaultAddress)
+			}
+			if f.Kind == "" {
+				f.Kind = ForwardMany
+			}
 		}
 		slices.Sort(f.To)
 		f.To = slices.Compact(f.To)
@@ -114,3 +124,35 @@ func aliasLines(file []byte) ([]aliasLine, error) {
 	}
 	return lines, nil
 }
+
+// ShadowMailboxes are the mailboxes that a file with password hashes
+// (ParseMailShadow) names, each with whether nobody can sign in to it: a backup
+// file has no list of them. A suspended mailbox has "*LOCKED*" in front of its
+// hash: https://docs.cpanel.net/knowledge-base/accounts/account-suspension-versus-website-suspension/,
+// read 2026-12-26.
+func ShadowMailboxes(file []byte) (map[string]bool, error) {
+	if len(file) > maxMailShadow {
+		return nil, ErrOutput
+	}
+	locked := map[string]bool{}
+	for line := range strings.Lines(string(file)) {
+		name, rest, ok := strings.Cut(strings.TrimRight(line, "\r\n"), ":")
+		if !ok || !MailboxFolder(name) {
+			continue
+		}
+		if locked[name] = locked[name] || strings.HasPrefix(rest, "!") || strings.HasPrefix(rest, "*"); len(locked) > MaxMailboxes {
+			return nil, ErrTooManyMailboxes
+		}
+	}
+	return locked, nil
+}
+
+// MailboxFolder says whether a folder of that name can be a mailbox's: this
+// server may still not make one of the name.
+func MailboxFolder(name string) bool {
+	return name != "" && name != "." && name != ".." && len(name) <= maxLocalPart && utf8.ValidString(name) && !strings.ContainsFunc(name, func(r rune) bool { return r == '/' || !unicode.IsPrint(r) })
+}
+
+// maxLocalPart is how long the part of an address before the @ may be (RFC
+// 5321, 4.5.3.1.1).
+const maxLocalPart = 64

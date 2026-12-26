@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"sifruno/internal/cpsource"
 	"sifruno/internal/mailcopy"
@@ -97,8 +95,9 @@ type MailBox struct {
 const (
 	// maxMailMeta bounds each of the small files.
 	maxMailMeta = 1 << 20
-	// maxMailBoxName bounds a mailbox's name, as cPanel's list does it.
-	maxMailBoxName = 64
+	// maxMailDepth bounds the parts of a name below a mailbox's folder: a
+	// message at a place that is no Maildir folder's can be anywhere.
+	maxMailDepth = 16
 )
 
 type mailReader struct {
@@ -258,6 +257,10 @@ func (rd *mailReader) mail(rel string, h *tar.Header, body io.Reader) error {
 	if form != "cur" && form != "new" && form != "storage" && kind == mailcopy.KindOther && !mailcopy.FolderOf(path) {
 		return nil
 	}
+	if strings.Count(path, "/") >= maxMailDepth {
+		rd.LeftOut++
+		return nil
+	}
 	box, err := rd.box(name)
 	if box == nil || err != nil {
 		return err
@@ -302,7 +305,7 @@ func (rd *mailReader) box(name string) (*MailBox, error) {
 	if b := rd.boxes[name]; b != nil {
 		return b, nil
 	}
-	if name == "" || len(name) > maxMailBoxName || !utf8.ValidString(name) || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+	if !cpsource.MailboxFolder(name) {
 		rd.LeftOut++
 		return nil, nil
 	}

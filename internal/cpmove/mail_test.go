@@ -98,6 +98,7 @@ func TestReadMailOfOneDomain(t *testing.T) {
 		syntheticEntry{h: tar.Header{Name: p + "example.com/info/new/10.pipe", Typeflag: tar.TypeFifo}},
 		syntheticEntry{h: tar.Header{Name: p + "example.com/info/new/11.device", Typeflag: tar.TypeChar, Devmajor: 1, Devminor: 3}},
 		link(p+"example.com/linked", "info"),
+		file(p+"example.com/info/"+strings.Repeat("deep/", 15)+"cur/12.a", "x"),
 		// One in the other form, one in both, one whose name none has here.
 		dir(p+"example.com/dense/storage/"), file(p+"example.com/dense/storage/m.1", "12345"),
 		dir(p+"example.com/both/storage/"), dir(p+"example.com/both/cur/"),
@@ -112,8 +113,9 @@ func TestReadMailOfOneDomain(t *testing.T) {
 	}
 	want := &Mail{User: "shop", Home: "/home2/shop", Owned: true, Others: map[string]int{"second.example": 2}, AccountBytes: 7,
 		Shadow: []byte("info:hash:1::::::\n"), Aliases: []byte("*: shop\n"), DomainAliases: []byte("example.com: example.net\n"),
-		// Two links and a hard one, a pipe, a device, and a name too long.
-		LeftOut: 6,
+		// Two links and a hard one, a pipe, a device, one far too deep, and a
+		// name that is too long.
+		LeftOut: 7,
 		Boxes: []MailBox{
 			{Name: "Odd Name", Bytes: 15, Messages: 1, Newest: at, Maildir: true},
 			{Name: "both", Maildir: true, Mdbox: true},

@@ -301,6 +301,7 @@ func TestSignInsHaveARecordOfTheirOwn(t *testing.T) {
 	if first := page.Items[len(page.Items)-1]; first.Address != "127.0.0.1" || first.Operation != "operator-login" || !first.AccessKey {
 		t.Fatalf("read %+v", first)
 	}
+	a.recorded(t) // the change is on disk
 	w = websiteRequest(a.handler, "GET", activityPath, nil, cookie, "")
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &changes) != nil || len(changes.Items) == 0 || changes.Items[0].Operation != "operator-customer-state" || changes.Items[0].Address != "" {
 		t.Fatalf("changes: %d %s", w.Code, w.Body.String())

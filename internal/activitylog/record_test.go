@@ -46,6 +46,32 @@ func TestCleanBoundsAnEntry(t *testing.T) {
 	}
 }
 
+// Only an internet address is kept as one, in one form, and it is part of
+// what makes two sign-ins the same.
+func TestAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"203.0.113.9": "203.0.113.9", "::ffff:203.0.113.9": "203.0.113.9", "2001:DB8::1": "2001:db8::1", "fe80::1%eth0": "fe80::1",
+		"": "", "203.0.113.9:443": "", "host.example.com": "", "1.2.3.4\n": "",
+	} {
+		e := Clean(Entry{Seq: 1, At: time.Now(), Actor: "a", Operation: "op", Method: "POST", Route: "/r", Status: 200, Address: in})
+		if e.Address != want || !valid(e) {
+			t.Errorf("address %q kept as %q, want %q", in, e.Address, want)
+		}
+		raw, _ := json.Marshal(e)
+		if want == "" && strings.Contains(string(raw), "address") {
+			t.Errorf("a line without an address: %s", raw)
+		}
+	}
+	a := Entry{Actor: "a", Operation: "op", Status: 200, Address: "203.0.113.9"}
+	b := a
+	if b.Address = "203.0.113.10"; same(a, b) || !same(a, a) {
+		t.Error("two addresses count as one sign-in")
+	}
+	if valid(Entry{Seq: 1, At: time.Now(), Actor: "a", Operation: "op", Method: "POST", Route: "/r", Status: 200, Address: "nowhere"}) {
+		t.Error("a line with a made-up address is read")
+	}
+}
+
 func TestFailed(t *testing.T) {
 	for status, want := range map[int]bool{200: false, 204: false, 302: false, 400: true, 401: true, 403: true, 409: true, 500: true, 503: true} {
 		if (Entry{Status: status}).Failed() != want {

@@ -262,6 +262,10 @@ try {
   const ticked = async (name) => (await row(name).getByTestId("mail-move-tick").getAttribute("aria-checked")) === "true";
   check("the card lists the domain's three mailboxes", (await by("mail-move-box").count()) === 3);
   check("info and sales are ticked, former is not: it needs a new password", await ticked("info") && await ticked("sales") && !await ticked("former") && (await row("former").innerText()).includes("Needs a new password"));
+  if (file) {
+    const named = (await row("sales").innerText()).replace(/\s+/g, " ");
+    check("the row of sales says that the file only names one of its messages, and what brings it", named.includes("The backup file only names 1 of its messages") && named.includes("over SSH or with the WHM login brings it."), named);
+  }
   check("the second domain's mailbox and the account's own stay, and it says so", (await words("mail-move-stays")).includes(`second-${domain}`) && (await words("mail-move-main-account")).includes("Main Account"));
   // The old server's forwarders, and its default address ("").
   const forwards = async () => Object.fromEntries(await by("old-forward").evaluateAll((rows) => rows.map((r) => [r.dataset.name, r.dataset.status + (r.dataset.state === "selected" ? ", ticked" : "")])));
@@ -337,7 +341,7 @@ try {
       const { all, large: tooLarge } = old[name], copy = done.find((m) => m.name === name)?.copy;
       check(`${name}: all ${all} messages are copied or counted as not copied`, copy?.state === "done" && copy.found === all && copy.copied + copy.not_copied === all && copy.not_copied >= tooLarge, JSON.stringify(copy));
       const from = "that the backup file has of it";
-      const said = file ? all === 0 ? "The backup file has no mail of it." : copy?.not_copied ? `${copy.not_copied} message${copy.not_copied === 1 ? "" : "s"} in the backup file could not be copied` : all === 1 ? `The one message ${from} was copied` : `All ${all.toLocaleString("en-US")} messages ${from} were copied` : all === 0 ? "The old server had no mail of it." : all === 1 && copy?.copied === 1 ? "Its one message was copied" : copy?.not_copied ? `${copy.not_copied} message${copy.not_copied === 1 ? "" : "s"} could not be copied` : `All ${all.toLocaleString("en-US")} messages were copied`;
+      const said = file ? all === 0 ? "The backup file has no mail of it." : copy?.not_copied ? `${copy.not_copied} message${copy.not_copied === 1 ? "" : "s"} could not be copied` : all === 1 ? `The one message ${from} was copied` : `All ${all.toLocaleString("en-US")} messages ${from} were copied` : all === 0 ? "The old server had no mail of it." : all === 1 && copy?.copied === 1 ? "Its one message was copied" : copy?.not_copied ? `${copy.not_copied} message${copy.not_copied === 1 ? "" : "s"} could not be copied` : `All ${all.toLocaleString("en-US")} messages were copied`;
       check(`${name}: the page says so`, rows[i].includes(said), rows[i]);
     }
     return done;
@@ -348,15 +352,21 @@ try {
     check("the copy gets to its end", await until("the copy", 900, async () => { const now = await kept(); return now.copy === undefined && now.mailboxes.every((m) => m.copy?.state === "done"); }) && await until("the finished state", 60, () => there("mail-copy-finished")), JSON.stringify(await kept()));
     await allCopied();
     const first = await words("mail-old-words");
-    check("the first step claims no more than the file has", /^The mail that the backup file has is here, but for 2 messages that could not be copied\. The newest message in it is from .* What came to the old server after the backup was made is not in it\.$/.test(first), first);
+    check("the first step claims no more than the file has", /^What could be copied out of the backup file is here\. The newest message in it is from .* What came to the old server after the backup was made is not in it\. 3 messages could not be copied\.$/.test(first), first);
     check("newer mail comes with a newer backup file", (await words("mail-new-file")).includes("make a new backup in cPanel on the old server"), await words("mail-new-file"));
     await shoot("copied");
+    await copyBox("sales").getByTestId("mail-copy-details").click();
+    await by("mail-copy-reason").first().waitFor();
+    const report = await words("mail-copy-report");
+    check("what is not here of sales is named: why, and what brings it", report.includes("The backup file only names it") && report.includes("Connect to the old server over SSH or with the WHM login, and copy again."), report);
+    await shoot("only-named");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     guestChecks("", "copied", id, connection);
 
     console.log("## Two messages come to the old server, and a second backup file is made of it");
     guestChecks("", "new-mail", id);
     const newer = backup(`backup-12.26.2026_10-00-00_${user}.tar.gz`);
-    const unpackedGone = /What was unpacked of the backup file, its mail and the hashes of its passwords, was deleted from this server\.$/;
+    const unpackedGone = /The hashes of the passwords out of the backup file were deleted from this server\. The mail that was unpacked of it is being deleted too, which can take some minutes\.$/;
     await by("mail-move-disconnect").click();
     await by("mail-move-disconnect-yes").click();
     await by("mail-move-notice").waitFor();
@@ -374,7 +384,7 @@ try {
     await by("mail-finish").click();
     await by("mail-finish-arrival").waitFor({ timeout: 90_000 });
     const ends = await words("mail-finish-dialog");
-    check("the dialog says up to when the file goes, and offers to delete what was unpacked", ends.includes("The mail that the backup file has of it is here.") && ends.includes("What came later is not in it.") && ends.includes("Also delete what this server unpacked of the backup file") && (await by("mail-finish-disconnect").getAttribute("aria-checked")) === "true", ends);
+    check("the dialog says up to when the file goes, and offers to delete what was unpacked", ends.includes("The mail that the backup file has of it is here.") && ends.includes("What could be copied of it out of the backup file is here.") && ends.includes("What came later is not in it.") && ends.includes("Also delete what this server unpacked of the backup file") && (await by("mail-finish-disconnect").getAttribute("aria-checked")) === "true", ends);
     await shoot("finish");
     await by("mail-finish-dialog-confirm").click();
     check("the move is finished", await until("the end of the move", 540, () => there("mail-copy-ended")) && (await kept()).mailboxes.every((m) => m.finish === "done"), await words("mail-move"));

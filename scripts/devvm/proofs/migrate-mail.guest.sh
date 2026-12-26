@@ -96,7 +96,10 @@
 # homedir, homedir_paths, va and vad. former is locked with "*LOCKED*", as
 # cPanel's page on suspension writes it. That va has a file for each domain, in
 # the form of an Exim alias file, is an assumption. The second domain's mailbox
-# and the account's own have a message each then.
+# and the account's own have a message each then. sales has two more messages
+# then, which are files with two names as well: one is info's too, and one is the
+# second domain's, whose text is not taken out of the backup file. That two
+# mailboxes share a file on a cPanel server is an assumption.
 set -uo pipefail
 
 BIN=/opt/sifruno-proof
@@ -104,6 +107,10 @@ SOCKET=/run/sifruno-broker/control.sock
 STATE=/var/lib/sifruno-broker
 # Where the mail out of a backup file waits, beside what updates copy.
 UNPACKED=/var/lib/sifruno-mailfile
+# With file: where sales has the message that is the second domain's too, and the
+# one that is info's too, in its drafts: new-mail deletes one of info's inbox.
+ONLY_NAMED="sales/cur/1766570004.M4P9.old:2,"
+SHARED="sales/cur/1766570005.M5P9.old:2,S"
 LSWS=/usr/local/lsws
 WORK=/root/migrate-mail
 # docker.io/library/almalinux:9.6, linux/amd64, pushed 2025-11-17.
@@ -338,11 +345,15 @@ PY
     in_ctr "cd /home/$user/mail && mkdir -p {.,$second/old}/{cur,new,tmp} &&
       printf 'From: a@outside.example.org\nSubject: kept with the second domain\n\nhello\n' > $second/old/cur/1766570000.M1P2.old:2,S &&
       printf 'From: a@outside.example.org\nSubject: kept with the account\n\nhello\n' > cur/1766570000.M1P3.old:2,S &&
+      ln $second/old/cur/1766570000.M1P2.old:2,S '$domain/$ONLY_NAMED' &&
+      ln \"\$(find $domain/info/.Drafts/cur -type f | sort | head -1)\" '$domain/$SHARED' &&
       chown -R $user:$user /home/$user/mail /home/$user/etc"
 }
 
 # make_backup: a backup file of the account on the standard output, and nothing
-# else there.
+# else there. tar has a file with two names once, under the one that it comes to
+# first. The second domain's mail goes before the first one's, so that the
+# message they share is there with the second domain's.
 make_backup() {
   podman exec -i "$CTR" bash -s -- "$(kept user)" "$(kept domain)" <<'MK'
 # STAND-IN for cPanel's full account backup in the mailbox proof: not cPanel.
@@ -357,7 +368,13 @@ printf '/home/%s\n' "$u" > "$T/homedir_paths"
 cp /etc/valiases/* "$T/va/"
 cp /etc/vdomainaliases/* "$T/vad/"
 cp -a "/home/$u/." "$T/homedir/"
-tar -C "$top" -czf - "cpmove-$u"
+cd "$top"
+mail="cpmove-$u/homedir/mail"
+{
+  find "cpmove-$u" -path "$mail" -prune -o -print0
+  find "$mail/second-$d" -print0
+  find "$mail" -path "$mail/second-$d" -prune -o -print0
+} | tar --null --no-recursion -T - -czf -
 MK
 }
 
@@ -480,14 +497,15 @@ PY
 # old_list BOX: a line for each message of the old server's mailbox that
 # this one can take: folder, SHA-256 with the line ends of a mail program,
 # flags, date. Made there with find, sed and sha256sum; the message whose
-# header is too long is left out by its number.
+# header is too long is left out by its number, and by its name the one whose
+# text is with the second domain's in a backup file.
 old_list() {
   podman exec -i "$CTR" bash -s -- "/home/$(kept user)/mail/$(kept domain)/$1" <<'OLD'
 set -euo pipefail
 cd "$1"
 copy="$(mktemp -d)"
 trap 'rm -rf -- "$copy"' EXIT
-messages() { find . -type f \( -path '*/cur/*' -o -path '*/new/*' \) -size -52428801c ! -name '*.M1001Pfirst.*' ! -name '*.M101Pfew.*' "$@"; }
+messages() { find . -type f \( -path '*/cur/*' -o -path '*/new/*' \) -size -52428801c ! -name '*.M1001Pfirst.*' ! -name '*.M101Pfew.*' ! -name '*.M4P9.*' "$@"; }
 messages -print0 | tar --null -T - -cf - | tar -xf - -C "$copy"
 messages -printf '%Ts %P\n' | sort -k2 > /tmp/dates
 cd "$copy"
@@ -815,6 +833,17 @@ open_moves() {
 # end leaves its connection for 24 hours.
 new_moves() { open_moves | LC_ALL=C sort | LC_ALL=C comm -13 "$WORK/open-before" -; }
 
+# only_named ID: the message of sales whose text a backup file has with the second
+# domain's is counted and named.
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+only_named() {
+  ask "$1/mail-move/report/sales" > "$WORK/report"
+  check "the report of sales names the message whose text is with the second domain's, and why it is not here" python3 -c '
+import json, sys
+left = json.load(open(sys.argv[1]))["not_copied"]
+assert [(m["reason"], m["bytes"]) for m in left] == [("not_in_file", 0)]' "$WORK/report"
+}
+
 # zone ID PART...: asks the broker about the website's DNS zone, as the
 # panel's user.
 #   make NS1 NS2 ADDRESS   makes the zone
@@ -1045,6 +1074,7 @@ left = json.load(open(sys.argv[1]))["not_copied"]
 assert sorted(m["reason"] for m in left) == ["refused", "too_large"]
 assert all(set(m) == {"folder", "date", "bytes", "reason"} for m in left)' "$WORK/report"
     step "What came of sales, with mail in Junk, and of former, which had none"
+    [ "$(kept mode)" != file ] || only_named "$id"
     same sales 1
     same former 0
     step
@@ -1199,6 +1229,7 @@ assert all(m["finish"] == "done" and "copy_until" not in m for m in boxes)' "$WO
     check "the report still names the two that were not copied" python3 -c '
 import json, sys
 assert sorted(m["reason"] for m in json.load(open(sys.argv[1]))["not_copied"]) == ["refused", "too_large"]' "$WORK/report"
+    [ "$(kept mode)" != file ] || only_named "$id"
     drive "$id" "$3" try > "$WORK/driven"
     check "nothing can be copied into it any more" test "$(fact 1 status)/$(fact 1 error)" = 409/mail_copy_not_ready
     cut_loose "$3"
@@ -1302,18 +1333,22 @@ PY
     echo "  $(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -), $(du -sh "$folder" | cut -f 1) in all"
     check "the domain's mail, its hashes and its forwarders, and not the file" test "$(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -)" = "./forwards.json ./mail ./mail.json ./shadow"
     check "it lies beside the broker's state, which updates keep copies of, in a folder that is root's alone" test "$(stat -c '%U:%G %a' "$UNPACKED")" = "root:root 700" -a ! -e "$STATE/migrate/$3"
-    check "files and folders alone, all of them root's and closed to others" test "$(find "$folder" ! \( -user root -group root \( -type d -perm 0700 -o -type f -perm 0600 \) \) 2>&1 | wc -l)" = 0
+    check "files and folders alone, all of them root's and closed to others" test "$(find "$folder" ! \( -user root -group root \( -type d -perm 0700 -o -type f -perm 0600 -o -type f -perm 0400 -size 0 \) \) 2>&1 | wc -l)" = 0
     for name in info sales former; do
       count="find $name -type f \( -path '*/cur/*' -o -path '*/new/*' \) | wc -l"
       old="$(in_ctr "cd /home/$user/mail/$(kept domain) && $count")"
-      check "$name: all $old messages of the old server" test "$old" = "$(cd "$folder/mail" && bash -c "$count" 2>/dev/null)"
+      check "$name: a file for each of the $old messages of the old server" test "$old" = "$(cd "$folder/mail" && bash -c "$count" 2>/dev/null)"
     done
     twice="info/.Caf&AOk-/cur/1766570003.M3P9.old:2,"
     check "one of them is one file with two names on the old server: somebody copied it to another folder" test "$(in_ctr "stat -c %h '/home/$user/mail/$(kept domain)/$twice'")" = 2
     check "and it came with both" test "$(find "$folder/mail/info/.Sent/cur" -samefile "$folder/mail/$twice" | wc -l)" = 1
+    check "so is one that info and sales share" test "$(in_ctr "stat -c %h '/home/$user/mail/$(kept domain)/$SHARED'")" = 2
+    check "and it came into both mailboxes" test "$(find "$folder/mail/info/.Drafts/cur" -samefile "$folder/mail/$SHARED" | wc -l)" = 1
+    check "and one that sales shares with a mailbox of the second domain" test "$(in_ctr "stat -c %h '/home/$user/mail/$(kept domain)/$ONLY_NAMED'")" = 2
+    check "of which an empty file has the name, and there is no other such file" test "$(cd "$folder/mail" && find . -perm 0400 -size 0)" = "./$ONLY_NAMED"
     printf 'kept with the second domain\nkept with the account\n' > "$WORK/others"
     podman cp "$WORK/others" "$CTR:/tmp/others"
-    check "the old server has mail of a second domain and of the account itself" test "$(in_ctr "grep -rlFf /tmp/others /home/$user/mail | wc -l")" = 2
+    check "the old server has mail of a second domain, under two names, and of the account itself" test "$(in_ctr "grep -rlFf /tmp/others /home/$user/mail | wc -l")" = 3
     absent "none of it was taken" "$WORK/others" "$STATE" "$UNPACKED"
     absent "nor the hash of the second domain's mailbox" "$WORK/old/second.hash" "$STATE" "$UNPACKED"
     nowhere

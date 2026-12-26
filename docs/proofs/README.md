@@ -934,4 +934,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh outgoing-email` on the same VM, ligh
 
 Not run: a mail service on the internet, such as Gmail or Amazon SES, and its spam filter.
 
+## A website's CPU and memory use, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh website-use` on the same VM, light and dark, both directions, at 1440 and 390 px. Two PHP websites, one of them a customer's, limited to a quarter of a CPU and 256 MB. A page that burned CPU raised the panel's number to that limit and not past it, and the other website stayed near zero; the page said that the website was held back, to the admin with what to change and [to the customer to ask the host](website-use-vm/390-dark-rtl-customer-held-back.webp). The limit still held after an admin signed in over SSH. A page that held memory raised that number and it fell again after. When a page asked for more than the website may have, the kernel stopped its process and [the panel counted that](website-use-vm/1440-light-ltr-out-of-memory.webp). [The last week](website-use-vm/1440-light-ltr-customer-week.webp) has its numbers in a table too. Asking for another customer's website answered as if it did not exist. A folder in `/home` that belongs to no website stopped every change until it was gone, and the panel named it. 48 checks passed, none failed: [transcript](website-use-vm/transcript.txt).
+
+Not run: a whole week of numbers (the run took a quarter of an hour), a server with swap, and many websites at once.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

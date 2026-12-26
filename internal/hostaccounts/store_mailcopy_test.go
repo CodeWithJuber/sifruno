@@ -481,6 +481,41 @@ func TestMailCopyUnfetched(t *testing.T) {
 	}
 }
 
+// A message that is opened or gets a flag while rsync lists the mailbox may be
+// in none of the places it looks at, and mostly rsync does not say so. A copy
+// ends neither with its first listing nor with one that is known to be short,
+// but it does end.
+func TestMailCopyMissedByAListing(t *testing.T) {
+	p := copyFixture(t)
+	p.copied(t)
+	for n, c := range []struct {
+		missed []int
+		torn   bool
+		copied int
+		calls  string
+	}{
+		{nil, false, 8, "list fetch list"},
+		{[]int{1}, false, 9, "list list fetch list"},
+		{[]int{1}, true, 10, "list list fetch list"},
+		{[]int{1, 2}, true, 10, "list list"},
+		{nil, false, 12, "list fetch list"},
+	} {
+		name := fmt.Sprintf("17000001%02d.M1P1.old", n)
+		p.old.put(t, "new/"+name, letter(name))
+		p.old.calls, p.old.moves, p.old.missed, p.old.torn = nil, name, c.missed, c.torn
+		if got := p.copied(t); got.State != CopyDone || got.Copied != c.copied || strings.Join(p.old.calls, " ") != c.calls {
+			t.Errorf("%d: %s after %v", n, brief(&got), p.old.calls)
+		}
+	}
+	// A short one after a round is not the last either.
+	p.old.put(t, "new/1700000201.M1P1.old", letter("first"))
+	p.old.put(t, "new/1700000202.M1P1.old", letter("second"))
+	p.old.calls, p.old.moves, p.old.missed, p.old.torn = nil, "1700000202*", []int{1, 2}, true
+	if got := p.copied(t); got.Copied != 14 || strings.Join(p.old.calls, " ") != "list fetch list list fetch list" {
+		t.Error(brief(&got), p.old.calls)
+	}
+}
+
 // Stop does not wait for a mail server that does not answer. What arrives
 // after that is found by the next copy, and taught the spam filter nothing.
 func TestMailCopyStopEndsIt(t *testing.T) {

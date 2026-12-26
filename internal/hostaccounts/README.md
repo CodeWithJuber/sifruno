@@ -2263,9 +2263,10 @@ kept.
 `POST /copy` copies the old mail of one such mailbox (`store_mailcopy.go`), in
 passes: rsync lists the old mailbox, a round of up to 5,000 messages or 1 GiB
 that are not here yet is chosen, fetched and added, and so on. The copy is
-`done` when a listing made after the last round brings nothing more. It
-is `paused` when its 20 minutes are over, or after five listings, and the next
-request goes on from there. One mailbox on this server is copied at a time.
+`done` when its second or a later listing brings nothing more. The first is
+never the last: a message that somebody opens while rsync lists the folders
+moves, and can be missed. It is `paused` when its 20 minutes are over, or
+after five listings, and the next request goes on from there. One mailbox on this server is copied at a time.
 
 - **The old server is only read**, by `rsync` as the old account's user over
   the migration's SSH connection. Links, devices and pipes are not

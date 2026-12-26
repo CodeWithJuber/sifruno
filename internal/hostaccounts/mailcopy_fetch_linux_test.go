@@ -112,7 +112,7 @@ func TestMailRsyncBringsRegularFiles(t *testing.T) {
 	m, rec, ran := oldPeer(t, box)
 	stage := t.TempDir()
 	var list bytes.Buffer
-	if err := m.ListMail(context.Background(), rec, testOld, &list, stage, time.Minute); err != nil {
+	if whole, err := m.ListMail(context.Background(), rec, testOld, &list, stage, time.Minute); err != nil || !whole {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"-rw-------             14 2020/09/13 12:26:40 .Sent/cur/2:2,\n", " cur/1:2,S\n", " cur/link", "52,428,801"} {
@@ -171,7 +171,7 @@ func TestMailRsyncIsBounded(t *testing.T) {
 			return runBackupCommand(ctx, c)
 		}
 	}
-	dir := t.TempDir()
+	dir, whole := t.TempDir(), false
 	list := func(script string, limit time.Duration) (int64, error) {
 		instead(script)
 		f, err := os.Create(filepath.Join(dir, "list"))
@@ -179,7 +179,7 @@ func TestMailRsyncIsBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer f.Close()
-		err = m.ListMail(context.Background(), rec, testOld, f, dir, limit)
+		whole, err = m.ListMail(context.Background(), rec, testOld, f, dir, limit)
 		info, _ := f.Stat()
 		return info.Size(), err
 	}
@@ -195,8 +195,11 @@ func TestMailRsyncIsBounded(t *testing.T) {
 	if _, err := list("exec sleep 60", 300*time.Millisecond); err != errMailTime {
 		t.Error("a list that never comes: ", err)
 	}
-	if _, err := list("exit 24", time.Minute); err != nil {
-		t.Error("a message went meanwhile: ", err)
+	if _, err := list("exit 0", time.Minute); err != nil || !whole {
+		t.Error("a whole list: ", whole, err)
+	}
+	if _, err := list("exit 24", time.Minute); err != nil || whole {
+		t.Error("a message went meanwhile: ", whole, err)
 	}
 	var old *MigrationError
 	for _, script := range []string{"exit 23", "exit 12", "echo 'Permission denied (publickey).' >&2; exit 255"} {
@@ -207,7 +210,7 @@ func TestMailRsyncIsBounded(t *testing.T) {
 	gone, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
 	instead("exec sleep 60")
-	if err := m.ListMail(gone, rec, testOld, io.Discard, dir, time.Minute); err != ErrUnavailable {
+	if _, err := m.ListMail(gone, rec, testOld, io.Discard, dir, time.Minute); err != ErrUnavailable {
 		t.Error("ended from outside: ", err)
 	}
 
@@ -266,7 +269,12 @@ type oldMaildir struct {
 	hold          string // a name that rsync lists and then does not find
 	left          time.Duration
 	listing       func(io.Writer) // instead of rsync's
-	calls         []string
+	// moves is a message that is on the move in the listings missed (counted
+	// from 1) and so in none of them; torn is whether rsync says so.
+	moves  string
+	missed []int
+	torn   bool
+	calls  []string
 }
 
 func (o *oldMaildir) put(t *testing.T, name, body string) {
@@ -284,7 +292,7 @@ func (o *oldMaildir) put(t *testing.T, name, body string) {
 	}
 }
 
-func (f *fakeMigrate) ListMail(ctx context.Context, m migrationRecord, _ oldMailbox, list io.Writer, _ string, _ time.Duration) error {
+func (f *fakeMigrate) ListMail(ctx context.Context, m migrationRecord, _ oldMailbox, list io.Writer, _ string, _ time.Duration) (whole bool, err error) {
 	o := f.oldMail
 	o.calls = append(o.calls, "list")
 	if end, ok := ctx.Deadline(); ok {
@@ -292,19 +300,24 @@ func (f *fakeMigrate) ListMail(ctx context.Context, m migrationRecord, _ oldMail
 	}
 	if o.list != nil {
 		if err := o.list(); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if o.listing != nil {
 		o.listing(list)
-		return nil
+		return true, nil
 	}
-	c := exec.CommandContext(ctx, "/usr/bin/rsync", "--list-only", "-r", "-8", "--exclude=tmp", o.dir+"/")
+	args, nth := []string{"--list-only", "-r", "-8", "--exclude=tmp", o.dir + "/"}, strings.Count(strings.Join(o.calls, " "), "list")
+	moved := slices.Contains(o.missed, nth)
+	if moved {
+		args = append([]string{"--exclude=" + o.moves}, args...)
+	}
+	c := exec.CommandContext(ctx, "/usr/bin/rsync", args...)
 	c.Env, c.Stdout = []string{"TZ=UTC", "LANG=C.UTF-8"}, list
 	if c.Run() != nil {
-		return ErrUnavailable
+		return false, ErrUnavailable
 	}
-	return nil
+	return !(moved && o.torn), nil
 }
 
 func (f *fakeMigrate) FetchMail(ctx context.Context, m migrationRecord, _ oldMailbox, round, dest string, _ uint64, _ time.Duration) error {

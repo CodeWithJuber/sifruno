@@ -511,6 +511,7 @@ type copying struct {
 	// books are as live.books, which a GET reads while they change here.
 	books     mailCopyBooks
 	listBytes int64
+	whole     bool // nothing moved on the old server while it listed
 	learned   bool // the training samples from before are noted
 }
 
@@ -839,23 +840,24 @@ func (c *copying) server() (mailcopy.Server, error) {
 
 // ---- Passes and rounds ----
 
+// passes copies until a listing brings nothing new. It is never the first
+// one: a message that is opened or gets a flag while rsync reads the folders
+// moves, and can be missed without a word. The next listing has it.
 func (c *copying) passes() error {
 	idle := 0
-	for range maxCopyPasses {
+	for n := range maxCopyPasses {
 		took, missing, err := c.pass()
-		switch {
-		case err != nil:
+		if err != nil {
 			return err
-		case took > 0:
+		}
+		if took > 0 {
 			idle = 0
-		case missing == 0:
+			continue
+		}
+		// A message that is listed and not handed over, or gone when rsync
+		// came to it, may be on the move too. After two listings it is not.
+		if idle++; idle == 2 || n > 0 && missing == 0 && c.whole {
 			return nil
-		default:
-			// The old server lists messages that it does not hand over. A
-			// second listing says whether they were only on the move.
-			if idle++; idle == 2 {
-				return nil
-			}
 		}
 	}
 	return errCopyPause
@@ -927,7 +929,7 @@ func (c *copying) list() error {
 	ctx, cancel := c.until()
 	defer cancel()
 	limit := min(mailListTimeout, max(time.Until(c.pause), time.Second))
-	if err = c.store.migrate.ListMail(ctx, c.migration, c.old, list, c.folder.stage(), limit); err != nil {
+	if c.whole, err = c.store.migrate.ListMail(ctx, c.migration, c.old, list, c.folder.stage(), limit); err != nil {
 		return c.tooSlow(err, limit)
 	}
 	info, err := list.Stat()

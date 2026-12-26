@@ -74,7 +74,7 @@ type migrateEngine interface {
 	// in dir, and FetchMail brings the files that the list round names,
 	// bytes together, into dest (mailcopy_fetch.go). The error is one of
 	// those there or a MigrationError.
-	ListMail(ctx context.Context, m migrationRecord, o oldMailbox, list io.Writer, dir string, limit time.Duration) error
+	ListMail(ctx context.Context, m migrationRecord, o oldMailbox, list io.Writer, dir string, limit time.Duration) (whole bool, err error)
 	FetchMail(ctx context.Context, m migrationRecord, o oldMailbox, round, dest string, bytes uint64, limit time.Duration) error
 	// Preflight copies only the site's .htaccess files into a root-only
 	// staging folder and scans them; home is whether the home itself,

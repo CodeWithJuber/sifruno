@@ -74,21 +74,21 @@ func mailFetchArgs(rsh, host string, o oldMailbox, round, dest string) ([]string
 }
 
 // ListMail writes rsync's listing of the mailbox to list, which is a file in
-// the folder dir, and stops at mailcopy.MaxListBytes. A message that moved or
-// went while rsync listed (exit 24) comes with the next listing. One that is
-// short for another reason is none.
-func (m *migrator) ListMail(ctx context.Context, rec migrationRecord, o oldMailbox, list io.Writer, dir string, limit time.Duration) error {
+// the folder dir, and stops at mailcopy.MaxListBytes. It is not whole when a
+// message moved or went while rsync listed (exit 24): one that only moved is
+// in the next listing. One that is short for another reason is none.
+func (m *migrator) ListMail(ctx context.Context, rec migrationRecord, o oldMailbox, list io.Writer, dir string, limit time.Duration) (whole bool, err error) {
 	capped := &cappedWriter{w: list, max: mailcopy.MaxListBytes}
 	out, code, err := m.mailRsync(ctx, rec, dir, 0, limit, capped, func(rsh string) ([]string, bool) { return mailListArgs(rsh, rec.Host, o) })
 	switch {
 	case capped.over:
-		return errMailTooLong
+		return false, errMailTooLong
 	case err != nil:
-		return err
+		return false, err
 	case code != 0 && code != 24:
-		return sshFailure("fetch", out)
+		return false, sshFailure("fetch", out)
 	}
-	return nil
+	return code == 0, nil
 }
 
 // FetchMail brings a round's files into dest, which are bytes together. What

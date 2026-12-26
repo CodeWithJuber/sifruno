@@ -107,10 +107,10 @@ Each of these runs on an AlmaLinux 9 server today. The scripts that prove them a
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
 - **Files:** a file manager in the browser, and SFTP with keys.
 - **Cron jobs, logs and usage** for each website.
-- **Limits:** per-account disk limits, enforced by XFS quota. Each account runs under its own Linux user, isolated from the others.
+- **Limits and plans:** disk, memory, CPU and processes for each website, enforced by XFS quota and systemd, under names such as Starter or Business if you like. Each account runs under its own Linux user, isolated from the others.
 - **Backups:** off-server, with restic, plus a restore drill that tests a backup. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.
 - **Moving websites in:** from a cPanel server with WHM, from a cPanel backup file, or from another Linux server over SSH. From a cPanel server the email can follow, with its WHM login, over SSH or from a backup file of the account: the mailboxes with their passwords, their old mail, and then the domain's new mail.
-- **Sign-in and customers:** admin sign-in with a password and an authenticator app; customers sign in to their own websites.
+- **Sign-in and customers:** several admins, each with a password and an authenticator app or a passkey. Customers sign in to their own websites, and can give a web designer a login of their own.
 - **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped service, told by email through an SMTP account you give the panel, by webhook, or both.
 - **WHMCS:** a provisioning module that creates, suspends, unsuspends and terminates accounts.
 - **FOSSBilling:** a server manager that does the same for [FOSSBilling](integrations/fossbilling/README.md) hosting orders.

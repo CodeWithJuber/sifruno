@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | website-use | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | website-use | git-deploy | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -270,6 +270,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 and broker with two PHP websites. Pages burn CPU and hold
                 memory; the panel's numbers rise and fall, say the CPU limit
                 was reached, and leave the other website near zero.
+  git-deploy    Deploy from Git, on customer-login's panel and broker with
+                the file helper. A website takes its files from a private
+                repository on the VM's own Git server with the website's
+                key, asks before it replaces a file, stops when the Git
+                server shows another host key, and takes a public repository
+                from GitHub over HTTPS, so the VM needs the internet.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a
@@ -1225,7 +1231,7 @@ print(*[x.getsockname()[1] for x in s])')
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  customer-login | customer-people | website-use)
+  customer-login | customer-people | website-use | git-deploy)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -1253,10 +1259,17 @@ print(*[x.getsockname()[1] for x in s])')
     "$HERE/vm.sh" put "$HERE/proofs/customer-login.guest.sh" /opt/sifruno-proof/customer-login.guest.sh
     # Its "storage" lets the broker's key into the stand-in backup storage.
     "$HERE/vm.sh" put "$HERE/proofs/panel-screens.guest.sh" /opt/sifruno-proof/panel-screens.guest.sh
-    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh; restorecon -R /opt/sifruno-proof'
+    script="panel-screens.guest.sh"
+    if [ "$proof" = git-deploy ]; then
+      script="git-deploy.guest.sh"
+      build "$stage/sifruno-files" ./cmd/sifruno-files
+      "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
+      "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
+    fi
+    "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
-exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh\$(printf ' %q' "\$@")"
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/$script\$(printf ' %q' "\$@")"
 GUEST
     chmod 0755 "$stage/guest"
     mkdir -p "$OUT"

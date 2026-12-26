@@ -170,7 +170,7 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | Area | Change |
 | --- | --- |
 | Repositories | Adds LiteSpeed, EPEL and Remi, and enables CRB. |
-| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB and OpenLiteSpeed are enabled and started. |
+| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, Git (for a website's Deploy from Git), and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB and OpenLiteSpeed are enabled and started. |
 | Users | Creates the system user `sifpanel`, which the panel runs as. |
 | `/etc/nsswitch.conf` | Sets `passwd`, `group` and `shadow` to `files`. Users from SSSD or LDAP no longer resolve. If authselect manages the file, do not apply an authselect profile afterwards. A backup is kept beside the file. |
 | sshd | Writes `/etc/ssh/sshd_config.d/40-sifruno.conf`: password sign-in off, and every user except root and members of `wheel` is SFTP-only with keys the broker manages in `/etc/sifruno/ssh/authorized_keys`. Checked with `sshd -t`, then sshd is reloaded. |

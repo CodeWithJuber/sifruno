@@ -1620,6 +1620,41 @@ A refusal of the helper's answers 422 `{"error": "file_failed", "reason":
 because the helper writes as the tenant. Not yet run on the dev VM:
 `scripts/devvm/proofs/files.guest.sh` (`proof.sh files`) is the proof to run.
 
+### Deploy from Git
+
+`git_status`, `git_connect`, `git_deploy` and `git_disconnect` are file
+operations too (`POST /v1/accounts/{id}/files/{op}`), with the same helper,
+user, slice, checks and limits as the others. Root runs no git and no ssh,
+and reads nothing that a repository holds.
+
+- `git_connect` takes the repository's address, the branch, the folder of the
+  repository to deploy and the folder it goes into. An address is
+  `https://host/path`, `ssh://user@host/path` or `user@host:path`, of plain
+  characters, and never holds a password or a token. The first connect makes
+  an Ed25519 key pair for the website; the private key stays in the home.
+- Everything it keeps is in `.sifruno-git` in the home (0700, the site
+  user's): the settings, the key, the Git server's host key and a bare
+  repository. It is never in the folder the website serves, and it is in the
+  website's backups and moves like its other files, the private key included.
+- `git_deploy` runs `/usr/bin/git` and `/usr/bin/ssh` with a fixed
+  environment, `https` and `ssh` as the only protocols, no hooks, no
+  credential helper and no prompt. It fetches the branch's newest commit
+  alone, then compares the folder with it. A file that is there and did not
+  come from Git (`taken`), or that came from Git and was changed since
+  (`edited`), stops it with nothing changed and `placed` false, unless the
+  request says `overwrite`. The counts are in the answer either way.
+- GitHub, GitLab and Bitbucket must show the host key written in the helper.
+  Any other server's is kept at the first deploy, and a server that shows
+  another one later stops the deploy (`git_host_key`) until Git is
+  disconnected and connected again.
+- Submodules and Git LFS files are not fetched; the answer counts the one and
+  marks the other. Nothing is built: no hook, Composer or npm runs.
+- Only one Git operation runs at a time in a home (`git_busy`). A deploy
+  has ten minutes to fetch and compare, then three to put files in place, so
+  it ends within the fifteen of a transfer. One that is ended while it puts
+  files in place leaves a mix of both versions (`git_half`); the next one
+  finishes it.
+
 ## Backups
 
 Website backups go to an SFTP storage server with restic 0.20.0, which the

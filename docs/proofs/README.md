@@ -978,6 +978,14 @@ Run 2026-12-26 with `scripts/devvm/proof.sh migrate-directadmin` on the same VM.
 
 Not run: a backup from a real DirectAdmin server, a `.tar.gz` one, a backup with a certificate in it, and the upload through the page's own form (the run sent it to the panel's API).
 
+## A website from a CyberPanel backup file, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh migrate-cyberpanel` on the same VM. The backup was not made by CyberPanel: the same container as above played the old server and packed the WordPress website in the layout that CyberPanel's public source writes, with a database of a random name, a second domain and another name for the website. The panel read the upload as CyberPanel's and said what does not come along: the scheduled jobs, the web server's own settings and the second domain, whose files arrive in the home. The website moved. Its database took a name with the new account's prefix, `wp-config.php` was changed to that name and in nothing else, and the database user kept its password hash. The comparison with the old site found no difference, and the uploaded file was deleted. A backup of a website with password protection in CyberPanel's settings was refused, with what to do about it, and nothing of it was kept or made. 59 checks passed, none failed: [transcript](migrate-cyberpanel-vm/transcript.txt).
+
+In an earlier run two pages took longer than the comparison's 20 seconds on this emulated server, so the panel kept the cutover locked. The proof presses "Compare again" for that cause alone; this run did not need it.
+
+Not run: a backup from a real CyberPanel server, a backup with a certificate in it, and the upload through the page's own form (the run sent it to the panel's API).
+
 ## Websites and customers from the command line, on the dev VM
 
 Run 2026-12-26 with `scripts/devvm/proof.sh panelctl-websites` on the same VM, with a new panel, the real broker and a stand-in SFTP storage. `panelctl` made a PHP website with a database from a password file and waited for it; the password was in no process's arguments, output, job record or panel log. The website was backed up, its page spoiled, and restored: the page was back and a file made since stayed. Suspended, it answered 403; resumed, it answered again. A customer was added for it. Their first setup link stopped working when a second was made; with the second they set a password and an authenticator and signed in, and they saw one website, then two, then one, as the command gave and took them. Turned off, they were signed out at once and could not sign in; turned on, the same password worked; a new link, asked for with the username a second time, reset the sign-in. Deleting the customer left the website; deleting the website left no files, Linux user or database. What asks for a second word did nothing without it. 85 checks passed, none failed: [transcript.txt](panelctl-vm/transcript.txt). The setup links are left out of it.

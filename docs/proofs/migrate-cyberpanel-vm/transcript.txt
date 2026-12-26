@@ -1,0 +1,96 @@
+# Migration v1: one website account from a cPanel stand-in over root SSH
+# 2026-12-26T22:52:03Z  openlitespeed-1.9.6-2.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64 podman-5.8.5-6.el9_9.x86_64 rsync-3.2.7-4.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+# accounts shop25522, staff25522, odd25522, trig25522, race25522, hard25522; container sifruno-cpanel-standin-25522 from docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
+
+## 1. The broker and the panel
+PASS  the broker runs with the web operation on
+PASS  the panel answers on 127.0.0.1:49811 as sifpanel, its DNS address 10.0.2.15
+PASS  /usr/bin/rsync is a root-owned program the broker admits
+PASS  /usr/bin/ssh is a root-owned program the broker admits
+PASS  /usr/bin/ssh-keyscan is a root-owned program the broker admits
+PASS  /usr/bin/cp is a root-owned program the broker admits
+PASS  /usr/bin/mariadb is a root-owned program the broker admits
+
+## 2. The cPanel stand-in (Podman, not cPanel)
+PASS  the stand-in's base image is the pinned digest
+  stand-in address: 10.88.0.5
+  stand-in PHP: 83 (reported to Sifruno as ea-php83)
+PASS  the stand-in has sshd, MariaDB, Apache, PHP-FPM, rsync and crontab
+PASS  this server has LSPHP 83 for the copy
+PASS  the stand-in's MariaDB, sshd and Apache run
+  stand-in sshd: openssh-server-9.9p1-17.el9_9.alma.1.x86_64; persourcepenalties crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+PASS  the stand-in's sshd keeps OpenSSH's penalties on, at their defaults (PerSourcePenalties is not in its sshd_config)
+PASS  the stand-in's four accounts, sites and databases are made
+PASS  the stand-in WordPress keeps the stock Akismet .htaccess (deny all, <FilesMatch>, both branches)
+  Akismet , .htaccess sha256 63553e7f320285fe2417cdb00664a136958d70baa07d7325e86f0847f11dd17c (the converter's test pins WordPress 7.1.5's: 63553e7f...)
+PASS  the stand-in whmapi1 prints listaccts JSON for the six accounts
+PASS  the old WordPress site answers with its title
+PASS  the old staff site closes /private/ with 401
+PASS  the old staff site opens /private/ with the password (200)
+PASS  the old staff site denies /backups/backup.sql and /backups/notes.txt with 403
+PASS  the old staff site answers 401 for /pub/index.html, rewritten into /private/
+PASS  the old staff site answers 403 for /old-backups/backup.sql, rewritten into /backups/
+PASS  the old staff site closes /office/ to this server (403) and opens /lobby/ (200)
+PASS  the old WordPress denies Akismet's folder with 403
+PASS  the old WordPress serves Akismet's allow-listed akismet.css with 200
+PASS  the old WordPress answers 403 for /wp-config.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php/x (<Files> rules)
+PASS  the old WordPress answers 403 for /readme.html (<Files> rules)
+PASS  the old WordPress answers 403 for /.user.ini (<Files> rules)
+PASS  the old WordPress answers 403 for /.htaccess (<Files> rules)
+PASS  the old WordPress serves the post at its pretty address (200)
+PASS  the old WordPress answers its 403 with the ErrorDocument page
+  old: /old-page/sub?x=1 -> 301 http://shop25522.proof.test/moved-with-sifruno/sub?x=1; /archive/2026/ -> 302 http://shop25522.proof.test/?m=2026
+PASS  the old WordPress redirects /old-page (Redirect 301) and /archive/2026/ (RedirectMatch 302)
+  old: fonts/proof.woff2 sends 'Access-Control-Allow-Origin: *'
+PASS  the old WordPress sends the CORS header on a font (WP Rocket)
+PASS  the old WordPress serves the backup index.php.bak with its PHP source (200): the leak the copy closes
+  old: sifruno-ini.php says {"sapi":"fpm-fcgi","waf":true,"display_errors":"off","max_execution_time":"300","max_input_time":"600","max_input_vars":"3000","memory_limit":"512M","post_max_size":"128M","session.gc_maxlifetime":"7200","upload_max_filesize":"128M","zlib.output_compression":"off"}
+PASS  the old WordPress's PHP (PHP-FPM) has the site's settings (memory_limit 512M, upload_max_filesize 128M ...) and ran Wordfence's file before the script
+PASS  the panel signs in with the server's access key
+
+## 3. A CyberPanel-layout backup file of shop25522.proof.test (made by the stand-in, not by CyberPanel)
+PASS  the file holds meta.xml, the dump, vhost.conf, the website and the second domain's folder
+PASS  the old site's wp-config.php names the random database
+  backup-shop25522.proof.test.tar.gz: 34777897 bytes
+
+## 4. Move shop25522.proof.test from it
+  not carried: ['The database kxYMdunb3ozoJk becomes cyb25522_kxYMdunb3ozoJk ', 'Each database user gets all privileges on its database, from', "The website's folder was /home/shop25522.proof.test on the o", 'CyberPanel leaves every file and folder named logs, backup, ', 'The child domain second25522.proof.test is not set up as a w', 'A CyberPanel backup holds no scheduled jobs, so none are car', 'The web server settings CyberPanel keeps outside .htaccess (', "The website owner's CyberPanel sign-in, package and limits a"]
+PASS  the upload is read as CyberPanel's: account cyb25522, shop25522.proof.test, the database cyb25522_kxYMdunb3ozoJk
+PASS  it says the database takes a new name, and names the second domain as not set up
+  job de8940bb87bdfc9ffa8cd3225792ce74: succeeded
+    source   done     Found shop25522.proof.test: 1 database(s), 0 scheduled job(s), PHP 8.3, .htaccess rules OpenLiteSpeed acts on. 14 .htaccess rule(s) are converted into the web server's config: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activ
+    php      done     PHP 8.3 is already installed on this server.
+    account  done     Created the hosting account cyb25522.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. It answers for www.shop25522.proof.test too. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. It is a WordPress site. The converted .htaccess rules went into the web server's config before the files did: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png
+    database done     Loaded 1 database(s) from the backup file with the same passwords: 12 tables, 159 rows. kxYMdunb3ozoJk is cyb25522_kxYMdunb3ozoJk here, with its user cyb25522_kxYMdunb3ozoJk, and wp-config.php names them.
+    cron     skipped  No cron jobs to copy.
+    ssl      skipped  The backup file has no certificate for shop25522.proof.test. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     Deleted the uploaded backup file from this server.
+PASS  the move succeeded
+PASS  the job names the CyberPanel backup file
+PASS  the tier is Native
+PASS  the job says the website's other domain also25522.proof.test was not added
+PASS  wp-config.php is the site user's and names the new database and user
+PASS  nothing else of wp-config.php changed
+PASS  the second domain's files are in the home
+PASS  the database user cyb25522_kxYMdunb3ozoJk has the password hash of the backup
+PASS  the database has the same rows (wp_posts 5 = 5)
+PASS  no database has the old random name here
+PASS  the only database account that was added is cyb25522_kxYMdunb3ozoJk: the move's own is gone
+PASS  the preview serves the site's title and its post
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site; notes: ["Check before cutover: .htaccess line 38 (SetEnvIf Origin): sets a variable only this file's Header lines test, and those headers are not sent here: the copy does not set it. Check that the site's code does not read it before cutover.", "Check before cutover: .htaccess line 39 (Header set Access-Control-Allow-Origin): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send this CORS header (Access-Control-*): browsers then refuse the site's fonts, scripts or answers to pages on other domains, such as a CDN. Check them before cutover.", "Check before cutover: .htaccess line 47 (Header set Access-Control-Allow-Origin): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send this CORS header (Access-Control-*): browsers then refuse the site's fonts, scripts or answers to pages on other domains, such as a CDN. Check them before cutover.", "Check before cutover: .htaccess line 292 (Header set X-Robots-Tag): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send X-Robots-Tag: search engines may list pages or files the old site kept out of their results. Check them before cutover.", "Check before cutover: .user.ini line 13 (auto_prepend_file): the old server's PHP ran a file before every script (auto_prepend_file), often a security plugin's firewall such as Wordfence's extended protection. This server's PHP does not read .user.ini files, so after the move that file does not run and the firewall's extended protection is off, while the plugin itself still runs. Check the plugin's firewall settings on the copy before cutover.", 'Check before cutover: .htaccess line 282 (AddHandler): the old server runs / with PHP ea-php83, but this server runs the whole site with one PHP version, the one the old server names for the site (PHP 8.3). Check that part of the site before cutover.', "The site's other domains (also25522.proof.test) were not added; this version moves the main domain. Add them on the website's Domains tab.", 'Each database user gets all privileges on its database, from this server only. If the old server limited one, that is not carried.', "The website's folder was /home/shop25522.proof.test on the old server and is /home/cyb25522 here. The move changes no file that names the old path: search PHP files, .user.ini and .htaccess for /home/shop25522.proof.test and change it (Wordfence's auto_prepend_file and WP Super Cache's WPCACHEHOME are such lines). Password files that .htaccess names with AuthUserFile are found at the new place.", "CyberPanel leaves every file and folder named logs, backup, incbackup, incrementalbackups, lscache or .wp-cli out of its backups, at any depth. If the website keeps files under such a name (a plugin's folder, say), copy them from the old server.", 'The child domain second25522.proof.test is not set up as a website. Its files come along where they lie, in second25522.proof.test. Its web server settings and certificate are not carried. Add it as a website of its own.', "A CyberPanel backup holds no scheduled jobs, so none are carried. If the old website had jobs, add them on the website's Jobs tab.", 'The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, headers, PHP limits) are not carried, so those rules are lost: set the ones the website needs again here. Password protection, access rules and rules that answer an error (403, 404, 410) there stop the move instead.', "The website owner's CyberPanel sign-in, package and limits are not carried."]
+PASS  verify compared the copy with the old site and found no difference
+PASS  marked ready
+PASS  the uploaded file is deleted from this server, its folder too
+PASS  no password or hash was in any process's arguments
+
+## 5. A protected website is refused, before anything is made
+  why: The backup file could not be used. CyberPanel's settings of private.proof.test (vhost.conf) have password protection, an access rule, a rule that answers an error such as 403, or an included file. Sifruno does not carry these, so the website could be open here. Remove it in CyberPanel, make the backup again, and protect the website here before its domain points here.
+PASS  a backup with password protection is refused (422), saying so
+PASS  nothing of it was kept or made: no upload, no account, no database account
+
+RESULT: every check passed

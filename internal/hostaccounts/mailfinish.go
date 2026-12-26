@@ -45,6 +45,8 @@ type MailFinishInput struct {
 // it is at FinishBegun, and those before it are finished. Without a name
 // nothing was begun. That goes for ErrMailCopyBusy too, which names a mailbox
 // whose copy began just before and did not end when it was asked to.
+// ErrMailMoveStopped names one that this request did not begin: what was
+// checked before the first mailbox no longer held when its turn came.
 var (
 	// ErrMailFinishKey: the mail server did not say that a mailbox's key is
 	// gone, or did not take back what the copy taught the spam filter, which

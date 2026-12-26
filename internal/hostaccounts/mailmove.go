@@ -194,7 +194,7 @@ var ErrMailMoveNotStarted = fmt.Errorf("%w: no mailbox was begun", ErrUnavailabl
 var ErrMailMoveUnsaved = fmt.Errorf("%w: what a mailbox move keeps could not be saved", ErrUnavailable)
 
 // ErrMailMoveStopped: the mail server stopped answering while a mailbox was
-// being made. Those before it are here.
+// being made. Those before it are here. For Finish see mailfinish.go.
 var ErrMailMoveStopped = fmt.Errorf("%w: a mailbox was not finished", ErrUnavailable)
 
 // MailboxError is the refusal of one of several mailboxes, Name. The name is

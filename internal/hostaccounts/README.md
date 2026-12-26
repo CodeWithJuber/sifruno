@@ -2358,6 +2358,12 @@ copy began just before its `begun` and did not end when it was asked to. With a
 `mailbox` in the answer, that one is at `begun` and those before it are finished.
 Without one, nothing was begun.
 
+Between two mailboxes other changes of email on this server go first. The
+website, its revision and the record are then checked again. A mailbox that was
+deleted meanwhile is left out. 503 `mail_move_stopped` names the first one that
+was not begun because the check failed, for example when the website was
+suspended.
+
 A key also counts as gone when it was refused from the start: it ended, or its
 mailbox is gone. What is kept for a mailbox that was deleted, or made anew under
 its name, is removed, and nothing is asked of the new one. A finished mailbox

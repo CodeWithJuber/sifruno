@@ -251,6 +251,10 @@ func TestMailFinishRefused(t *testing.T) {
 		if _, err := p.s.finishMailMove(ctx, p.a.ID, in, "test operator"); !errors.Is(err, one.want) || errors.As(err, new(*MailboxError)) {
 			t.Errorf("%s: %v", one.name, err)
 		}
+		if !p.s.emailMu.TryLock() {
+			t.Fatalf("%s: nobody can change email any more", one.name)
+		}
+		p.s.emailMu.Unlock()
 		p.mail.down = false
 		if r, err := p.s.mailMoveOf(p.a.ID, "fixture.test"); err != nil || r.Mailboxes[0].Finish != "" || p.keys("info") != 1 || p.kept("info") != "key" {
 			t.Errorf("%s: %+v %v, %d keys, kept %s", one.name, r, err, p.keys("info"), p.kept("info"))
@@ -489,6 +493,11 @@ func TestMailFinishWaitsForTheSpamFilter(t *testing.T) {
 // A mailbox that is gone takes what was kept for it along, and one that was
 // made under its name since is not touched.
 func TestMailFinishOfAMailboxThatIsGone(t *testing.T) {
+	alone := copyFixture(t)
+	alone.mail.accounts = slices.DeleteFunc(alone.mail.accounts, func(a *fakeMailObject) bool { return a.name == "info" })
+	if m, err := alone.finish("info"); err != nil || len(m.Mailboxes) != 0 || alone.ends(t) != "" || alone.kept("info") != "" {
+		t.Errorf("alone: %+v %v; kept %s", m, err, alone.kept("info"))
+	}
 	for _, anew := range []bool{false, true} {
 		p := copyFixture(t)
 		p.copied(t)
@@ -620,6 +629,90 @@ func TestMailFinishCutOffAnywhere(t *testing.T) {
 	}
 	if got, want := strings.Join(slices.Sorted(maps.Keys(steps)), ", "), "keep, remove copied, remove intent, remove key, remove samples, save copy, settle, x:AppPassword/set, x:SpamTrainingSample/set"; got != want {
 		t.Errorf("cut off at %s", got)
+	}
+}
+
+// Other changes of email do not wait for all the mailboxes of a Finish, and what
+// they change in between holds for those that are left.
+func TestMailFinishLetsOthersIn(t *testing.T) {
+	ctx := context.Background()
+	names := []string{"info", "sales", "desk", "post"}
+	for _, one := range []struct {
+		name   string
+		change func(p *copyPeer) error
+		stops  bool
+		ends   string // of the mailboxes after it
+	}{
+		{"another password", func(p *copyPeer) error {
+			_, err := p.s.setMailboxPassword(ctx, p.a.ID, MailboxPasswordInput{p.a.Revision, "post", "A-password-somebody-chose-1"}, "test operator")
+			return err
+		}, false, "post done"},
+		{"the mailbox goes", func(p *copyPeer) error {
+			_, err := p.s.deleteMailbox(ctx, p.a.ID, DeleteMailboxInput{p.a.Revision, seen(t, p.s, p.a), "post"}, "test operator")
+			return err
+		}, false, ""},
+		{"the mailbox goes behind the broker's back", func(p *copyPeer) error {
+			p.s.emailMu.Lock()
+			defer p.s.emailMu.Unlock()
+			p.mail.mu.Lock()
+			defer p.mail.mu.Unlock()
+			p.mail.accounts = slices.DeleteFunc(p.mail.accounts, func(a *fakeMailObject) bool { return a.name == "post" })
+			return nil
+		}, false, ""},
+		{"the mailbox is another one, brought under its name", func(p *copyPeer) error {
+			p.s.emailMu.Lock()
+			defer p.s.emailMu.Unlock()
+			p.mail.mu.Lock()
+			p.mail.named("post").id = "another"
+			p.mail.mu.Unlock()
+			p.edit(t, func(r *mailMoveRecord) { r.Mailboxes[r.index("post")].MailID = "another" })
+			return nil
+		}, false, "post"},
+		{"one more is brought", func(p *copyPeer) error {
+			_, err := p.bring(BringMailbox{"locked", 200, PasswordNew, "Autumn-kites-88 hum"})
+			return err
+		}, false, "post done, locked"},
+		{"the website is suspended", func(p *copyPeer) error {
+			_, err := p.s.setState(ctx, p.a.ID, StateInput{"suspended", p.a.Revision, "Synthetic"}, "test operator")
+			return err
+		}, true, "post"},
+	} {
+		p := copyFixture(t)
+		p.movePeer.old.answers[oldList] = strings.Replace(p.movePeer.old.answers[oldList], `{"email":"desk@fixture.test"`, `{"email":"post@fixture.test","_diskquota":0,"_diskused":"0","suspended_login":0},{"email":"desk@fixture.test"`, 1)
+		if _, err := p.bring(keep("sales"), BringMailbox{"desk", 200, PasswordNew, "Autumn-kites-88 hum"}, BringMailbox{"post", 200, PasswordNew, "Autumn-kites-88 hum"}); err != nil {
+			t.Fatal(err)
+		}
+		changed := make(chan error, 1)
+		p.mail.hook = func(method string, _ map[string]any) (string, any, bool) {
+			if method == "x:AppPassword/set" {
+				p.mail.hook = nil
+				go func() { changed <- one.change(p) }()
+				time.Sleep(50 * time.Millisecond) // it waits for its turn
+			}
+			return "", nil, false
+		}
+		_, err := p.finish(names...)
+		var which *MailboxError
+		if errors.As(err, &which) != one.stops || one.stops && !errors.Is(err, ErrMailMoveStopped) || !one.stops && err != nil {
+			t.Errorf("%s: %v", one.name, err)
+		}
+		if err = <-changed; err != nil {
+			t.Fatalf("%s: the change: %v", one.name, err)
+		}
+		// At the latest it came after the second.
+		got := p.ends(t)
+		want := strings.TrimSuffix("info done, sales done, desk done, "+one.ends, ", ")
+		if one.stops && which != nil && which.Name == "sales" {
+			want = "info done, sales, desk, post"
+		} else if one.stops {
+			want = "info done, sales done, desk, post"
+		}
+		if got != want {
+			t.Errorf("%s: %s", one.name, got)
+		}
+		if box, kept := p.mail.named("post"), p.kept("post"); one.ends == "" && kept != "" || one.ends == "post" && (kept != "key" || p.keys("post") != 1) || one.ends == "post done" && len(box.appPasswords) != 0 {
+			t.Errorf("%s: of the last is kept %s", one.name, kept)
+		}
 	}
 }
 

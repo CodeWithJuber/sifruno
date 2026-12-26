@@ -46,24 +46,11 @@ func (s *store) finishMailMove(ctx context.Context, id string, in MailFinishInpu
 	}
 	ctx, cancel := backupContext(ctx, mailFinishTimeout)
 	defer cancel()
-	// Active: the key of a suspended mailbox cannot remove itself.
-	r, _, work, done, err := s.emailChange(ctx, id, in.ExpectedRevision, true, actor)
+	known, move, done, err := s.mailFinishing(ctx, id, in.ExpectedRevision, actor)
 	if err != nil {
 		return MailMove{}, err
 	}
-	defer done()
-	_, accounts, err := s.hostedEmail(work, r.Account.Domain)
-	if err != nil {
-		return MailMove{}, err
-	}
-	move, err := s.mailMoveOf(id, r.Account.Domain)
-	if err != nil {
-		logCopy(id, "read the record of the moved mailboxes", err)
-		return MailMove{}, ErrMailFinishState
-	}
-	known := move
-	known.Mailboxes = slices.Clone(move.Mailboxes)
-	move.live(accounts)
+	defer func() { done() }()
 	for _, name := range in.Names {
 		if i := known.index(name); i < 0 || known.Mailboxes[i].State != MovedReady {
 			return MailMove{}, ErrMailCopyNotReady
@@ -72,21 +59,71 @@ func (s *store) finishMailMove(ctx context.Context, id string, in MailFinishInpu
 	if l := s.copies.running(); l != nil && l.account == id && slices.Contains(in.Names, l.name) {
 		return MailMove{}, ErrMailCopyBusy
 	}
-	// The key of a mailbox that is gone went with it. One of the same name
-	// is another's, and has none of the move's.
-	for _, e := range known.Mailboxes {
-		if move.index(e.Name) < 0 {
-			s.mailMoveForget(id, r.Account.Domain, e.Name)
+	s.mailMoveForgetGone(known, move)
+	asked := move // which mailboxes the names are, by their ids
+	for n, name := range in.Names {
+		was := asked.index(name)
+		if was < 0 {
+			continue
 		}
-	}
-	for _, name := range in.Names {
-		if i := move.index(name); i >= 0 {
-			if err := s.finishMailbox(ctx, &move, &move.Mailboxes[i]); err != nil {
-				return MailMove{}, &MailboxError{err, name}
+		if n > 0 {
+			// Every other change of email on this server waits for emailMu, so
+			// it is let go between two mailboxes. A mutex goes to one that
+			// waits the second time at the latest. What was checked may be
+			// different after it.
+			done()
+			if known, move, done, err = s.mailFinishing(ctx, id, in.ExpectedRevision, actor); err != nil {
+				logCopy(id, "go on with the next mailbox", err)
+				return MailMove{}, &MailboxError{ErrMailMoveStopped, name}
 			}
+			s.mailMoveForgetGone(known, move)
+		}
+		i := move.index(name)
+		if i < 0 || move.Mailboxes[i].MailID != asked.Mailboxes[was].MailID {
+			continue // deleted meanwhile, and its key with it
+		}
+		if err := s.finishMailbox(ctx, &move, &move.Mailboxes[i]); err != nil {
+			return MailMove{}, &MailboxError{err, name}
 		}
 	}
 	return s.mailMoveView(id, move), nil
+}
+
+// mailFinishing begins a change of the record (emailChange), with emailMu held
+// until done. known is the record, and move is it without the mailboxes that
+// are gone. After an error done does nothing.
+func (s *store) mailFinishing(ctx context.Context, id string, revision uint64, actor string) (known, move mailMoveRecord, done func(), err error) {
+	// Active: the key of a suspended mailbox cannot remove itself.
+	r, _, work, done, err := s.emailChange(ctx, id, revision, true, actor)
+	if err != nil {
+		return known, move, func() {}, err
+	}
+	_, accounts, err := s.hostedEmail(work, r.Account.Domain)
+	if err == nil {
+		if move, err = s.mailMoveOf(id, r.Account.Domain); err != nil {
+			logCopy(id, "read the record of the moved mailboxes", err)
+			err = ErrMailFinishState
+		}
+	}
+	if err != nil {
+		done()
+		return known, move, func() {}, err
+	}
+	known = move
+	known.Mailboxes = slices.Clone(move.Mailboxes)
+	move.live(accounts)
+	return known, move, done, nil
+}
+
+// mailMoveForgetGone removes what is kept for the mailboxes that known has and
+// move has not. The key of a mailbox that is gone went with it. One of the
+// same name is another's, and has none of the move's.
+func (s *store) mailMoveForgetGone(known, move mailMoveRecord) {
+	for _, e := range known.Mailboxes {
+		if move.index(e.Name) < 0 {
+			s.mailMoveForget(known.AccountID, known.Domain, e.Name)
+		}
+	}
 }
 
 // finishMailbox ends the move of the mailbox e of the record move, with

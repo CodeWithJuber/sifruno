@@ -892,6 +892,8 @@ The websites, the first customer login, the deletes and turning DNS hosting off 
 
 Run 2026-12-26 with `scripts/devvm/proof.sh migrate-cpanel archive` on the same VM. The backup files come from the cPanel stand-in in Podman, in the layout of cPanel's public documentation; cPanel did not make them. While the 70 MB file of the WordPress website waited for its move, it was root's alone in a folder of its own under `/var/lib/sifruno-mailfile`, and no file as large was in the broker's state, which an update and a rollback copy whole. The website moved from it with its database and passwords, and its 10 pages matched the old ones. The second website moved with its password folder and closed folders; as in the run of 2026-11-27, two of its compared addresses differ and the panel kept its cutover locked. Both files were deleted when their moves ended. A file that is no backup, and one with a name that climbs out of its folder, were refused and left nothing. 83 checks passed, none failed: [transcript.txt](migrate-archive-vm/transcript.txt).
 
+Run again the same day at commit `ea6133d`, after the broker's file reader had learnt zstd and the DirectAdmin and CyberPanel layouts: cPanel's still moves as before. 83 checks passed, none failed ([transcript](migrate-archive-vm/transcript-after-zstd.txt)).
+
 Not run: a file that cPanel made, one near the limit of 32 GiB, and an update of a server on which an older broker's file still waits (that has a test).
 
 ## A moved website keeps its certificate from a slow server, on the dev VM

@@ -11,7 +11,7 @@
 // The kinds of finding the server makes (internal/alerts/alerts.go). A
 // finding of a kind this page does not know, from a newer server, is kept
 // with its own words (parseFinding), so its kind is any plain word.
-export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test", "web-service", "database-service", "broker-service"] as const;
+export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test", "web-service", "database-service", "broker-service", "dns-service", "mail-service"] as const;
 export type FindingKind = typeof findingKinds[number];
 export const knownKind = (kind: string): kind is FindingKind => (findingKinds as readonly string[]).includes(kind);
 export interface Finding { key: string; kind: FindingKind | (string & {}); title: string; detail: string; since: string; website?: string }
@@ -47,7 +47,7 @@ export const whatIsChecked: readonly string[] = [
   "A website's last backup failed, or the last copy of the server's own settings did.",
   "A hosting account needs a check, which holds up every change to every hosting account.",
   "The last restore test failed.",
-  "OpenLiteSpeed, MariaDB or the Sifruno broker has stopped.",
+  "OpenLiteSpeed, MariaDB, the Sifruno broker, or the DNS or mail server, where this server has one, has stopped.",
 ];
 
 // What a webhook is, and where one comes from, without naming brands.
@@ -72,7 +72,7 @@ export type FixLink =
 // the server's: Server, Backups.
 export function fixLink(f: Pick<Finding, "kind" | "website"> & Partial<Pick<Finding, "key">>): FixLink | undefined {
   switch (f.kind) {
-    case "web-service": case "database-service": case "broker-service": return { page: "server", label: "Open Server health" };
+    case "web-service": case "database-service": case "broker-service": case "dns-service": case "mail-service": return { page: "server", label: "Open Server health" };
     case "disk": return { page: "storage", label: "Open Server, Storage" };
     case "website-disk": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : undefined;
     case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL tab" } : undefined;
@@ -155,8 +155,8 @@ export function shortDetail(f: Pick<Finding, "detail">, limit = shortDetailLette
 export type FindingImpact = "visitors" | "data" | "soon";
 export function findingImpact(f: Pick<Finding, "kind" | "title"> & { key?: string }): FindingImpact {
   switch (f.kind) {
-    case "web-service": case "database-service": return "visitors";
-    case "broker-service": case "backup": case "recovery": case "restore-test": return "data";
+    case "web-service": case "database-service": case "dns-service": return "visitors";
+    case "broker-service": case "mail-service": case "backup": case "recovery": case "restore-test": return "data";
     case "website-disk": return f.key?.endsWith(":full") ? "data" : "soon";
     case "certificate": return f.title.endsWith(" has expired") ? "visitors" : "soon";
     default: return "soon";

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "New website, step by step",
+    "locale": "en",
+    "output": "new-website.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person or browser" },
+        "backend": { "label": "Sifruno, without root" },
+        "security": { "label": "Decides, or runs as root" },
+        "cloud": { "label": "On the server" },
+        "messagebus": { "label": "Waits for its turn" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 4, "gapX": 80, "gapY": 80, "cellW": 144, "cellH": 60 },
+  "components": [
+    { "id": "admin", "type": "frontend", "label": "Admin", "sublabel": "fills in New website", "row": 0, "col": 0, "size": [144, 60] },
+    { "id": "account", "type": "security", "label": "Hosting account", "sublabel": "Linux user, limits", "row": 0, "col": 1, "size": [144, 60] },
+    { "id": "web", "type": "security", "label": "Site live", "sublabel": "PHP and disk quota", "row": 0, "col": 2, "size": [144, 60] },
+    { "id": "ssl", "type": "backend", "label": "Turn on HTTPS", "sublabel": "asks Let's Encrypt", "row": 0, "col": 3, "size": [144, 60] },
+    { "id": "http", "type": "messagebus", "label": "Site uses http", "sublabel": "the step says why", "row": 1, "col": 3, "size": [144, 60] },
+    { "id": "db", "type": "backend", "label": "Database", "sublabel": "if it needs one", "row": 1, "col": 2, "size": [144, 60] },
+    { "id": "wp", "type": "security", "label": "WordPress", "sublabel": "or a first page", "row": 1, "col": 1, "size": [144, 60] },
+    { "id": "ready", "type": "cloud", "label": "Website ready", "row": 1, "col": 0, "size": [144, 60] },
+    { "id": "undo", "type": "security", "label": "Removed again", "sublabel": "all this job made", "row": 2, "col": 1, "size": [144, 60] }
+  ],
+  "connections": [
+    { "id": "s1", "from": "admin", "to": "account", "label": "Create", "variant": "emphasis" },
+    { "id": "s2", "from": "account", "to": "web", "label": "then", "variant": "emphasis" },
+    { "id": "s3", "from": "web", "to": "ssl", "label": "then", "variant": "emphasis" },
+    { "id": "s4", "from": "ssl", "to": "db", "label": "certificate", "variant": "emphasis" },
+    { "id": "s5", "from": "db", "to": "wp", "label": "then", "variant": "emphasis" },
+    { "id": "s6", "from": "wp", "to": "ready", "label": "done", "variant": "emphasis" },
+    { "id": "h1", "from": "ssl", "to": "http", "label": "none", "variant": "security" },
+    { "id": "h2", "from": "http", "to": "db", "label": "goes on" },
+    { "id": "h3", "from": "http", "to": "ssl", "label": "tries later", "variant": "dashed" },
+    { "id": "f1", "from": "wp", "to": "undo", "label": "any step fails", "variant": "security" }
+  ]
+}

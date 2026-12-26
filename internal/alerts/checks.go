@@ -45,6 +45,10 @@ func ServiceChecks(monitor ServiceMonitor) []Check {
 		serviceCheck{monitor, KindWebService, "OpenLiteSpeed has stopped", "Websites may not load.", []string{"lshttpd.service", "lsws.service", "openlitespeed.service"}},
 		serviceCheck{monitor, KindDatabaseService, "MariaDB has stopped", "Websites that use a database may not load.", []string{"mariadb.service", "mysqld.service", "mysql.service"}},
 		serviceCheck{monitor, KindBrokerService, "The Sifruno broker has stopped", "The panel cannot change hosting accounts or website files.", []string{"sifruno-broker.service"}},
+		// Installed only when asked for; without them their units are not in
+		// the inventory and the check finds nothing.
+		serviceCheck{monitor, KindDNSService, "PowerDNS has stopped", "The domains whose DNS is hosted here cannot be looked up, so their websites and email may not be reached.", []string{"pdns.service"}},
+		serviceCheck{monitor, KindMailService, "Stalwart, the mail server, has stopped", "Mailboxes on this server cannot be opened, and new mail waits at its senders.", []string{"stalwart.service"}},
 	}
 }
 
@@ -456,6 +460,15 @@ func (c RecoveryCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) 
 		return nil, ErrUnavailable
 	}
 	accounts, err := c.Accounts.List(ctx)
+	if homes := (*hostaccounts.HomesError)(nil); errors.As(err, &homes) && homes.Path != "" {
+		return []Finding{{
+			Key: KindRecovery + ":homes", Kind: KindRecovery,
+			Title: homes.Path + " stops every change to every website",
+			Detail: homes.Path + " is not the home of a website. The folder it is in may hold websites' homes only, so the server refuses every change, and the panel cannot list the websites, until it is gone. " +
+				"The websites themselves keep running. " +
+				"On the server, move it somewhere else. If it is the home of another Linux user, give that user a home outside the folder: the installation guide says how, under Set up /home.",
+		}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

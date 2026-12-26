@@ -184,22 +184,26 @@ try {
   await admin.getByTestId("menu-more").click();
   check("the old hosting-accounts screen is in the menu, folded under More", accountsHidden && await admin.getByTestId("nav-accounts").isVisible());
   await admin.getByTestId("menu-more").click();
-  // The new login's form is a dialog since 5bdd20d.
-  await admin.getByTestId("new-login").click();
-  await admin.getByTestId("create-login").waitFor();
-  await admin.getByTestId("login-username").fill(customer);
-  // The picker lists the websites once they load; if they cannot be loaded
-  // the page shows why instead, which the transcript must carry.
+  // The new login's form is a dialog since 5bdd20d. Its picker lists the
+  // websites once they load; when the slow VM did not answer in time the page
+  // says so, and this closes the form and presses "Try again" as a person would.
   const pick = admin.locator(`[data-testid=pick-website][data-domain="${siteA.domain}"]`);
   const sitesProblem = admin.getByTestId("customer-sites-problem");
-  await pick.or(sitesProblem).first().waitFor({ timeout: 30000 }).catch(() => {});
-  if (await sitesProblem.count()) {
-    await admin.screenshot({ path: join(outDir, "1440-admin-websites-problem.png"), fullPage: true });
-    console.log(`  the page could not list the websites: ${(await sitesProblem.innerText()).replace(/\s+/g, " ")}`);
-  } else if (!(await pick.count())) {
-    await admin.screenshot({ path: join(outDir, "1440-admin-no-website-to-pick.png"), fullPage: true });
-    console.log(`  the form offered no ${siteA.domain} to pick; it shows: ${(await admin.getByTestId("create-login").innerText()).replace(/\s+/g, " ")}`);
+  for (let tries = 0; ; tries++) {
+    await admin.getByTestId("new-login").click();
+    await admin.getByTestId("create-login").waitFor();
+    await pick.or(sitesProblem).first().waitFor({ timeout: 60000 }).catch(() => {});
+    if (await pick.count()) break;
+    const problem = await sitesProblem.count() > 0;
+    await admin.screenshot({ path: join(outDir, problem ? "1440-admin-websites-problem.png" : "1440-admin-no-website-to-pick.png"), fullPage: true });
+    console.log(problem ? `  the page could not list the websites: ${(await sitesProblem.innerText()).replace(/\s+/g, " ")}`
+      : `  the form offered no ${siteA.domain} to pick; it shows: ${(await admin.getByTestId("create-login").innerText()).replace(/\s+/g, " ")}`);
+    if (!problem || tries === 5) break;
+    await admin.getByTestId("create-login").getByRole("button", { name: "Cancel", exact: true }).click();
+    await sitesProblem.getByRole("button", { name: "Try again", exact: true }).click();
+    await admin.waitForTimeout(12000);
   }
+  await admin.getByTestId("login-username").fill(customer);
   await pick.check();
   await admin.getByTestId("create-login-submit").click();
   await admin.getByTestId("setup-link-panel").waitFor();

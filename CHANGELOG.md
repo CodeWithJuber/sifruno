@@ -4,6 +4,12 @@
 
 ### Added
 
+- A release file carries Sifruno's licence and those of the Go modules and
+  npm packages it was built from: `LICENSE`, `NOTICE`, `LICENSES/` and
+  `third-party/`, with a list in `third-party/index.json`.
+- An alert when the DNS server (PowerDNS) or the mail server (Stalwart) has
+  stopped, on a server that has one. Server health lists both with the hosting
+  services, so a stopped one shows as a problem there too.
 - Deploy from Git, on a website's Files page: it takes its files from one
   branch of a public repository over HTTPS, or of a private one over SSH
   with a key made for that website alone, which its page shows to add as a
@@ -556,6 +562,13 @@
 
 ### Fixed
 
+- Moving a website says that its files and databases are copied once, and
+  what to do when something changed on the old website after the copy.
+- A folder in `/home` that is no website's, such as the home of a Linux user
+  an admin adds, made the server refuse every change, and the panel only said
+  that an account needs a check. The panel now names the folder under
+  **Hosting accounts** and in **Needs attention** (and so in an alert), with
+  what to do, and so does the broker's log. (Needs human review: root broker.)
 - A phpMyAdmin that a person had open went on for up to an hour after their
   panel login was reset, turned off or removed, had lost the website, or had a
   new password. It now ends at once: its next page asks for a new sign-in, its

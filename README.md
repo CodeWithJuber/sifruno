@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>An open source hosting control panel for Linux servers.</b><br>
-  WordPress and PHP websites on OpenLiteSpeed, with SSL, backups and moves from cPanel, from one panel.
+  WordPress and PHP websites on OpenLiteSpeed, with SSL, DNS, email, backups and moves from cPanel, from one panel.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@ Sifruno is written in Go, with a React web panel. The goal:
 The first customer is HostLelo itself.
 
 > [!IMPORTANT]
-> **Status: Phase 1, not yet for paying customers.** Sifruno installs on a fresh AlmaLinux 9 server and hosts WordPress and PHP sites. Each [published release](https://github.com/CodeWithJuber/sifruno/releases) is a Phase 1 test release.
+> **Status: Phase 1, not yet for paying customers.** Sifruno installs on a fresh AlmaLinux 9 server and hosts WordPress and PHP sites. Each [published release](https://github.com/CodeWithJuber/sifruno/releases) is a Phase 1 test release. Parts of Phase 2 and Phase 3 are already built: [Progress](#progress) says which.
 >
 > Two things come before a paying customer:
 >
@@ -39,6 +39,7 @@ The first customer is HostLelo itself.
 - [Quick install](#quick-install)
 - [Requirements](#requirements)
 - [Features](#features)
+- [Progress](#progress)
 - [Screenshots](#screenshots)
 - [How it works](#how-it-works)
 - [Documentation](#documentation)
@@ -97,25 +98,55 @@ Keep your SSH session open until you have signed in again in a second one: the i
 
 ## Features
 
-Each of these runs on an AlmaLinux 9 server today. The scripts that prove them are in `scripts/devvm/proofs/`, and saved runs with transcripts and screenshots are in [docs/proofs/](docs/proofs/README.md).
+This is what `main` has today. The latest release may have less: the "Unreleased" part of the [changelog](CHANGELOG.md) lists what came after it. Most of it has a saved run on an AlmaLinux 9 server, with a transcript and screenshots, in [docs/proofs/](docs/proofs/README.md); the [roadmap](docs/roadmap.md) names what is built and not yet run there.
+
+**Websites**
 
 - **New website wizard.** It makes a WordPress site, installed and ready to sign in to, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
 - **A page per website.** Tabs for Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and Settings.
-- **Domains:** other domains and redirects for a website.
-- **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel or taken over from a cPanel, Cloudflare or BIND zone file.
-- **Email** (`--email`): mailboxes for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. No webmail yet.
+- **Domains and PHP:** other domains and redirects, "Always use HTTPS", and the PHP version and settings of each website.
+- **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
 - **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit.
-- **Cron jobs, logs and usage** for each website.
-- **Limits and plans:** disk, memory, CPU and processes for each website, enforced by XFS quota and systemd, under names such as Starter or Business if you like. Each account runs under its own Linux user, isolated from the others.
-- **Backups:** off-server, with restic, plus a restore drill that tests a backup. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.
-- **Moving websites in:** from a cPanel server with WHM, from a cPanel backup file, or from another Linux server over SSH. From a cPanel server the email can follow, with its WHM login, over SSH or from a backup file of the account: the mailboxes with their passwords, their old mail, and then the domain's new mail.
-- **Sign-in and customers:** several admins, each with a password and an authenticator app or a passkey. Customers sign in to their own websites, and can give a web designer a login of their own.
-- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped service, told by email through an SMTP account you give the panel, by webhook, or both.
-- **WHMCS:** a provisioning module that creates, suspends, unsuspends and terminates accounts.
-- **FOSSBilling:** a server manager that does the same for [FOSSBilling](integrations/fossbilling/README.md) hosting orders.
+- **Cron jobs, logs and use:** disk, traffic, and CPU and memory beside the website's limits.
 - **The plugins' rules:** the access rules WordPress plugins ship in `.htaccess` are applied to OpenLiteSpeed automatically.
+
+**DNS and email**, each installed only when you ask for it
+
+- **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel or taken over from a cPanel, Cloudflare or BIND zone file, a check of the domain's name servers, and DNSSEC.
+- **Email** (`--email`): mailboxes, forwarders and a catch-all for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. No webmail yet.
+
+**Backups and moves**
+
+- **Backups:** off-server, every night, with restic, and a restore test of one website each week. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.
+- **Moving websites in:** from a cPanel server with its WHM login or over SSH, from a cPanel backup file, or from another Linux server over SSH. From a cPanel server the email can follow: the mailboxes with their passwords, their old mail, the forwarders, and then the domain's new mail.
+
+**Customers and billing**
+
+- **Customers:** each signs in to its own websites and no others, and can give a person such as a web designer a login too. It changes its own DNS records, mailboxes, databases, files and cron jobs, restores its own backups, and changes PHP settings as far as the admin allows.
+- **Resellers:** a customer with customers of its own, who gives each a login for some of its websites.
+- **Several admins**, each with a password and an authenticator app or a passkey.
+- **Limits and plans:** disk, memory, CPU, processes and disk speed for each website, enforced by XFS quota and systemd, under names such as Starter or Business if you like. Each website runs under its own Linux user.
+- **WHMCS:** a [provisioning module](integrations/whmcs/README.md) that creates, suspends, resumes, resizes and deletes websites, signs clients in to the panel and imports disk and traffic use.
+- **FOSSBilling:** a [server manager](integrations/fossbilling/README.md) that creates, suspends, resumes, resizes and deletes websites for hosting orders, and signs clients in.
+
+**Running the server**
+
+- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both.
+- **Activity:** who changed what, and who signed in, when and from where.
+- **Updates from the panel**, with the release before kept to go back to.
 - **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.
+
+## Progress
+
+| Phase | What it is | Where it stands |
+| --- | --- | --- |
+| 0 | Prove the ground: a site on OpenLiteSpeed, a user made by the root broker, a move compared with the original | Done, but for a comparison with a site on a real cPanel server |
+| 1 | Host WordPress and PHP websites: the wizard, sign-in, backups, moves, DNS, email, billing | Built. Webmail is missing, and the two things at the top of this page come before a paying customer |
+| 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Partly built. Now: a reseller makes websites for its customers |
+| 3 | Tools for developers: deploy from Git, CPU and memory use | Started |
+
+[The roadmap](docs/roadmap.md) lists every part: done and with which proof, built but not yet run on the dev VM, waiting for a decision, and not planned.
 
 ## Screenshots
 
@@ -129,19 +160,25 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 
 ## How it works
 
-- **The panel** (`sifruno`) runs as an unprivileged user.
-- **The root broker** (`hostbroker`) makes every change to the host. It accepts only a fixed list of typed operations over a local socket: create an account, give a site its web server configuration, install WordPress, back up and restore, and so on. The panel and its API reach the host only through that list.
+![The panel runs without root and asks the root broker for one of a fixed list of actions; the broker sets up the web server, the websites, DNS, email and backups](docs/diagrams/architecture.svg)
+
+- **The panel** (`sifruno`) runs as a user without root. It serves the pages and the API, checks who may do what, and makes the databases.
+- **The root broker** (`hostbroker`) makes the changes that need root. It accepts only a fixed list of typed operations over a local socket: create an account, give a site its web server configuration, install WordPress, back up and restore, and so on. The panel, its API and everything built on them reach root only through that list.
 - **Websites** run on OpenLiteSpeed with LSPHP, each under its own Linux user with an XFS disk quota.
-- **Databases** are MariaDB. **Backups** use restic. **DNS** is PowerDNS and **email** is Stalwart, each installed only when you ask for it.
+
+[Architecture](docs/architecture.md) goes on from here: the way of a change, who reaches what, where everything is kept, and which folder holds each part.
 
 ## Documentation
 
 | Guide | What it covers |
 | --- | --- |
 | [Installation](docs/installation.md) | Server requirements, `/home`, the installer, first run, the firewall, rollback, and running from source |
-| [Proofs](docs/proofs/README.md) | Saved runs, with transcripts and screenshots, of every feature on AlmaLinux 9 |
+| [Architecture](docs/architecture.md) | The parts, what each may do, where state is kept, and which folder holds what |
+| [Roadmap](docs/roadmap.md) | What is done, being built, waiting for a decision, and not planned |
+| [Proofs](docs/proofs/README.md) | Saved runs on AlmaLinux 9, with transcripts and screenshots |
 | [Dev VM](scripts/devvm/README.md) | The AlmaLinux 9 guest the hosting proofs run on |
 | [Moving websites](docs/migration-design.md) | How a move from cPanel or another server works |
+| [Workflows](docs/ux-workflows.md) | What an admin and a customer do in the panel, step by step |
 | [Design system](docs/design-system.md) and [brand](docs/brand-guidelines.md) | The panel's components, tokens and the V3 brand |
 | [get.hostlelo.com](deploy/cloudflare/get-hostlelo/README.md) | The Worker that serves the one-line installer, and how to deploy it |
 
@@ -191,7 +228,7 @@ Then open `http://127.0.0.1:8080`. This private loopback panel installs no servi
 | `integrations/fossbilling/` | The FOSSBilling server manager |
 | `scripts/install/`, `scripts/devvm/` | The one-line installer (`get.sh`), the server installer and release build, and the dev VM with its proofs |
 | `deploy/cloudflare/` | The Cloudflare Worker behind `get.hostlelo.com` |
-| [docs/](docs/README.md) | Installation guide, brand guidelines and saved proof runs |
+| [docs/](docs/README.md) | The guides, the architecture, the roadmap, the design and saved proof runs |
 | `lab/` | Older characterization harnesses and their review receipts |
 
 ## Contributing

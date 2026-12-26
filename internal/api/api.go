@@ -1,5 +1,5 @@
-// Package api exposes the local feasibility workbench. Hosting compatibility
-// endpoints fail closed until authentic implementations and evidence exist.
+// Package api serves the panel's API and its pages. A route whose part of the
+// server is not set up answers that, and does nothing.
 package api
 
 import (
@@ -35,6 +35,7 @@ import (
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
+	"sifruno/internal/version"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
 )
@@ -157,7 +158,7 @@ func New(o Options) http.Handler {
 // build is New, and also returns the mux so tests can list every route.
 func build(o Options) (http.Handler, *routeMux) {
 	mux := newRouteMux()
-	cfg := huma.DefaultConfig("Sifruno feasibility workbench", "0.1.0")
+	cfg := huma.DefaultConfig("Sifruno panel API", version.Current().Version)
 	cfg.DocsPath = ""
 	cfg.SchemasPath = "" // Local spec, no third-party documentation CDN.
 	api := humago.New(mux, cfg)

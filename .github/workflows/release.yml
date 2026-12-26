@@ -23,8 +23,8 @@ name: Release
 # repository can push a tag, and a tag runs the workflow and release.sh of
 # its own commit, so those checks guard against mistakes, not against
 # someone with push access: the tag ruleset on v* and the reviewer of the
-# "release" environment do that (CONTRIBUTING.md, "Before the first
-# release"). Only the publish job holds a token that can write
+# "release" environment do that (CONTRIBUTING.md, "Settings that
+# guard a release"). Only the publish job holds a token that can write
 # (contents: write, to create the release). It checks out and runs nothing
 # from the repository: it fetches what the build job made, checks the
 # tarball's and the notes' SHA-256 against what the build job reported and

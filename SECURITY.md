@@ -29,7 +29,8 @@ with you. We credit reporters in the advisory unless they ask us not to.
 ## Supported versions
 
 Sifruno is in Phase 1, and its releases so far are early 0.x versions. Security
-fixes go to the `main` branch and are in the next release. The root broker,
+fixes go to the `main` branch and reach servers with the next release; only the
+latest release is supported. The root broker,
 sign-in and permissions code has not yet had an outside review; do not use
 Sifruno for paying customers' sites yet.
 
@@ -40,23 +41,31 @@ Sifruno for paying customers' sites yet.
   operations; path, symlink and race tricks against account homes, websites,
   backups, restores, file manager actions and migrations.
 - The panel and its API (`sifruno`, `internal/api`, `internal/operator`):
-  authentication, sessions and cookies, TOTP and passwords, the access key,
-  CSRF, authorization between admins and customers, and anything that reaches
-  the broker with arguments it should not accept.
-- Configuration Sifruno writes: OpenLiteSpeed virtual hosts, PHP, DNS zones,
+  authentication, sessions and cookies, TOTP, passkeys and passwords, the
+  access key, setup links, API tokens and their scopes, CSRF, authorization
+  between admins, resellers, customers and their people, and anything that
+  reaches the broker with arguments it should not accept.
+- Configuration Sifruno writes: OpenLiteSpeed virtual hosts, PHP, DNS zones
+  and the PowerDNS server, mailboxes and the Stalwart mail server,
   certificates, cron jobs, phpMyAdmin sign-on and database grants, where a
   customer's input could reach another customer or the server.
+- What arrives from outside and is read here: a Git repository, a DNS zone
+  file, a cPanel backup file, and the answers of an old server during a move.
+- Backups: a way to read, change or lose them, or the backup password, other
+  than by being root on the server.
 - The installer and release build (`scripts/install/`): files or services left
   with unsafe owners or modes, unchecked downloads, and secrets written where
   others can read them.
-- The WHMCS module in `integrations/whmcs/` and the frozen WHM API layer in
+- The WHMCS module in `integrations/whmcs/`, the FOSSBilling server manager in
+  `integrations/fossbilling/` and the frozen WHM API layer in
   `internal/whmapi/`.
 - Secrets in this repository or in its GitHub Actions workflows.
 
 ## Out of scope
 
 - Vulnerabilities in software Sifruno installs (OpenLiteSpeed, LSPHP,
-  MariaDB, phpMyAdmin, WordPress, WP-CLI, AlmaLinux packages), unless the way
+  MariaDB, PowerDNS, Stalwart, restic, phpMyAdmin, WordPress, WP-CLI,
+  AlmaLinux packages), unless the way
   Sifruno configures or calls it causes them. Report those upstream.
 - Anything that already needs root on the server or a signed-in panel admin,
   unless it lets one customer reach another.

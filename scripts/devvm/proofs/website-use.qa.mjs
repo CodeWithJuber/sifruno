@@ -254,6 +254,21 @@ try {
     console.log(`SKIP  running out of memory: the server has ${swap} KiB of swap, so the page would swap instead. Not proven by this run.`);
   }
 
+  step("6. A folder in /home that is no website's");
+  // What an ordinary "useradd jane" leaves. Everything stops, and the answer
+  // says which folder it is.
+  const listed = await admin.call("GET", "/api/v1/accounts");
+  check("the panel lists the hosting accounts", listed.status === 200 && listed.value.items.some((a) => a.id === site.account_id));
+  try {
+    inGuest("stray", "add");
+    const stopped = await admin.call("GET", "/api/v1/accounts");
+    check("the panel names the folder that stops every change", stopped.status === 503 && /\/home\/sifproofstray is not the home of a website/.test(stopped.value.detail), JSON.stringify(stopped.value).slice(0, 300));
+    check("the broker's log names it too", /\/home\/sifproofstray is no account's home/.test(inGuest("stray", "log")));
+  } finally {
+    inGuest("stray", "remove");
+  }
+  check("once it is gone, everything goes on", (await admin.call("GET", "/api/v1/accounts")).status === 200);
+
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {
   check("the run finished", false, String(error?.stack ?? error).slice(0, 600));

@@ -343,9 +343,9 @@ func TestAlertsDamagedFile(t *testing.T) {
 func TestAlertsDescriptionNamesTheServiceChecks(t *testing.T) {
 	f, _, _, _ := alertsFixture(t)
 	body := adminSpec(t, f).Body.String()
-	for _, name := range []string{"OpenLiteSpeed", "MariaDB", "Sifruno broker"} {
+	for _, name := range []string{"OpenLiteSpeed", "MariaDB", "Sifruno broker", "PowerDNS", "Stalwart"} {
 		i := strings.Index(body, "Every 5 minutes the server checks")
-		if i < 0 || !strings.Contains(body[i:i+500], name) {
+		if i < 0 || !strings.Contains(body[i:i+520], name) {
 			t.Fatalf("the alerts description does not name %s", name)
 		}
 	}

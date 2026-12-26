@@ -35,5 +35,5 @@ license. REUSE.toml names each such file, and LICENSES/ holds the texts:
 
 Go modules and npm packages are not part of this repository. They keep
 their own licenses, which go.sum, package-lock.json and web/package-lock.json
-pin; web/NOTICE.md lists the UI libraries, and runtime archives carry their
-own NOTICE.md and licenses/ inventory.
+pin; web/NOTICE.md lists the UI libraries. A release carries the license of
+each one it was built from in third-party/, with a list in index.json.

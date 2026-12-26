@@ -81,12 +81,16 @@ Taking a **Website** offline until it is resumed: visitors see an error page, it
 _Avoid_: turn off, disable, pause
 
 **Limits**:
-How many processes, how much memory and CPU, and how much disk speed a **Website** may use at one time, set on its Settings tab; disk space is set separately. The API records them as the Website's plan.
+How many processes, how much memory and CPU, and how much disk speed a **Website** may use at one time, set on its Settings tab; disk space is set separately. A **Plan** sets them all at once.
 _Avoid_: package, quota plan
 
 **Cron job**:
 A command a **Website** runs on a repeating schedule.
 _Avoid_: scheduled job, scheduled task
+
+**Deploy**:
+Bringing the files of a **Website** to the newest commit of its Git branch, when someone presses "Deploy now" or by itself after a new commit.
+_Avoid_: publish, release, push
 
 **SFTP access**:
 Opening a **Website**'s files from an SFTP app, such as FileZilla, with one of its **SSH keys**. It reaches the files only, never a shell. The Files tab says where to connect.
@@ -96,10 +100,32 @@ _Avoid_: FTP, SSH access, shell access
 A key pair made on a person's own computer. Its public half, added to a **Website**, gives that person **SFTP access**; the private half never leaves the computer.
 _Avoid_: SFTP key, public key, authorized key
 
+## DNS and email
+
+**DNS zone**:
+The list of records that says where a **Domain**'s website and mail are, kept on this **Server** if the **Admin** hosts it here.
+_Avoid_: nameserver zone, DNS hosting (except in "Turn off DNS hosting")
+
+**Name server**:
+A server that answers for a **DNS zone**. A **Domain** uses the zone here once its registrar names this Server's name servers.
+_Avoid_: nameserver, DNS server
+
+**Mailbox**:
+An address of a **Website**'s **Main domain** with its own password, whose mail is kept on this **Server**.
+_Avoid_: email account, mail account
+
+**Forwarder**:
+An address that passes its mail on to other addresses.
+_Avoid_: alias (that is a **Domain**), redirect
+
+**Catch-all**:
+Where mail goes that is sent to an address of the **Domain** that does not exist.
+_Avoid_: default address
+
 ## Moving websites in
 
 **Move**:
-Copying a **Website** onto this **Server** from a **Source**, then comparing the copy with the original.
+Copying a **Website** onto this **Server** from a **Source**, then comparing the copy with the original. From cPanel its **Mailboxes** and **Forwarders** can follow.
 _Avoid_: migration, import, transfer
 
 **Source**:
@@ -125,7 +151,7 @@ The place off this **Server** where **Backups** are kept.
 _Avoid_: repository, repo, destination
 
 **Restore**:
-Putting a **Website**, or one of its files, back as it was in a **Backup**.
+Putting a **Website**, or one file or folder of it, back as it was in a **Backup**.
 _Avoid_: archive restore, rollback
 
 **Restore test**:
@@ -139,15 +165,15 @@ _Avoid_: server backup, state copy, server snapshot
 ## Signing in
 
 **Access key**:
-The key on the **Server** that lets the first **Admin** set up their sign-in.
+The key on the **Server** that lets the first **Admin** set up their sign-in, and lets an Admin who lost it back in from the Server itself.
 _Avoid_: operator key, setup token
 
 **Setup link**:
-A link an **Admin** makes for a **Customer login**, or for another Admin, where that person chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
+A link an **Admin** makes for a **Customer login** or for another Admin, a **Reseller** for its customers, and a **Customer** for a **Person**, where the one who opens it chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
 _Avoid_: invite link, reset link, setup token
 
 **Authenticator app**:
-The phone app that shows the six-digit code an **Admin** or **Customer** types when signing in.
+The phone app that shows the six-digit code a person types when signing in.
 _Avoid_: TOTP, 2FA device, OTP
 
 **Passkey**:
@@ -155,7 +181,7 @@ A sign-in kept on the person's own device that replaces the password and the cod
 _Avoid_: security key, WebAuthn credential
 
 **Session**:
-One browser where an **Admin** or a **Customer** is signed in. Ending a **Session** signs that browser out.
+One browser where someone is signed in. Ending a **Session** signs that browser out.
 _Avoid_: login, token
 
 **API token**:
@@ -175,6 +201,14 @@ _Avoid_: dashboard, console
 **Activity**:
 The record of what changed on the **Server**, who changed it and when.
 _Avoid_: trail, change trail, audit log
+
+**Sign-ins**:
+The record beside **Activity** of who signed in to the **Panel**, when, how and from where.
+_Avoid_: login history, access log
+
+**Alert**:
+A problem on the **Server** that the **Panel** tells the **Admin** about by email or webhook, such as a full disk or a failed **Backup**, and tells again when it is over.
+_Avoid_: notification, warning, monitoring event
 
 **Panel helper**:
 What the **Panel** calls, to an **Admin**, the service on the **Server** that makes changes to **Hosting accounts** (`sifruno-broker`). A **Customer** is never told about it.

@@ -284,6 +284,11 @@ func TestAccountHTTPAdmission(t *testing.T) {
 			t.Fatal("unsafe broker error mapping")
 		}
 	}
+	// The one recovery an admin can end alone says what is in the way.
+	s.err = &hostaccounts.HomesError{Path: "/home/jane"}
+	if w = websiteRequest(f.handler, "GET", "/api/v1/accounts", nil, cookie, ""); w.Code != 503 || !strings.Contains(w.Body.String(), "/home/jane is not the home of a website") {
+		t.Fatalf("a folder in the way: %d %s", w.Code, w.Body)
+	}
 	if s.changed.ExpectedRevision != 1 {
 		t.Fatal("revision discarded")
 	}

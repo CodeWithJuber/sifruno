@@ -1,5 +1,27 @@
 # Sifruno Admin UX audit (the WHM side): jobs, gaps, naming, menu, workflows
 
+## What became of it
+
+The audit below is of 2026-12-08 and is kept as written; "today" in it means that day. This table is of 2026-12-26 and was checked in the code. The gaps' numbers are those of section 2.
+
+| Gap | Now |
+| --- | --- |
+| G1 New customer, G5 sending login details | Built: one flow on Customers, a name and email on the login, the setup link to copy or to send by email |
+| G2 Limits | Built: Settings › Limits and Disk space on a website's page, and named plans under Customers › Plans |
+| G3 Suspend a customer | Built, with a reason the customer reads |
+| G4 Search and filter, G8 whose website | Built: Websites has both and a Customer column; the website's page names its customers and has "View as customer" |
+| G6 Alerts | Built: webhook and email, under Settings › Alerts |
+| G7 Activity | Built: who changed what, and a Sign-ins tab |
+| G9 Deleting | Built: says what remains and offers a last backup |
+| G10 Panel address and certificate | Open. Settings › Panel address shows both and gives the installer command that changes them |
+| G11 One admin only | Built: up to 16 under Security › Admins, and `panelctl admin reset` on the server |
+| G12 WHMCS | Built: a client's login on the first click, plans, package change, disk and traffic. Its API token can be limited to websites |
+| G13 Moving many | Built: tick several on the old server's list; one copy runs at a time |
+| G14 Mail, DNS | Built, each for a server installed with it (`--email`, `--dns`). Updates of the operating system and firewall rules are not in the panel |
+| G15 Search knows the tools | Built |
+
+What is still open for both roles is in [ux-workflows.md](../ux-workflows.md#still-open).
+
 ## Summary (15 lines)
 
 1. Scope: the Admin role's jobs, words and workflows (not visual style), read from origin/main 195ae50. I ran nothing on the dev VM, so every finding comes from code and docs.

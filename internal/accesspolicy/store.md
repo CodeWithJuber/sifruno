@@ -1,5 +1,8 @@
 # Trusted policy binding persistence
 
+No program uses this store; see the package's [README](README.md) for where the
+panel keeps who owns what.
+
 `NewStore(db)` borrows an already admitted, caller-owned bbolt database. It never
 opens paths, closes the handle, initializes accounts, or supplies a default admin.
 The caller owns private path permissions, database lifetime, and storage trust.
@@ -38,11 +41,9 @@ Transaction and database-lock waiting has no cancellation/deadline guarantee.
 Errors intentionally omit database paths and stored contents.
 
 Verification uses only temporary databases: reopen/matrix, replacement and ABA,
-corruption, unavailable handles, overflow/isolation, and concurrent CAS. Use the
-primary Go wrapper with GOPROXY=off and GOSUMDB=off for package tests and vet.
+corruption, unavailable handles, overflow/isolation, and concurrent CAS.
 Recovery for a corrupt database requires an explicit trusted operator procedure;
-there is no silent reset or repair API. Reverting this source addition does not
-migrate or delete stored data. No production caller is activated by this commit.
+there is no silent reset or repair API.
 
 ## Transaction-backed admission
 
@@ -121,4 +122,3 @@ operations: those operations must recheck current authorization at admission.
 The caller must independently authenticate the actor; a request-claimed ID is
 not proof of identity. No tenant HTTP/CLI route or production caller is wired.
 The storage trust, clone/rollback, waiting, and recovery limits above still apply.
-Reverting the inventory source addition leaves persisted bindings unchanged.

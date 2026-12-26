@@ -777,7 +777,7 @@ preflight() {
       elif [ -n "$home_entry" ]; then
         refuse "$HOMES is not empty (it holds $home_entry)." \
           "On first start the account broker takes $HOMES as its own, so every home in it must be one the broker made." \
-          "Move other users' homes out of $HOMES (for example: usermod -m -d /var/home/NAME NAME) or remove them, then run this again."
+          "Move other users' homes out of $HOMES, for example to /var/home, or remove them, then run this again. docs/installation.md, \"Set up /home\", has the commands, with the SELinux labels a new place needs."
       else
         echo "ok: $HOMES is empty and root's"
       fi

@@ -28,7 +28,9 @@ import { panel, sizeOf } from "./parts";
 // their old passwords. Their old mail is not copied yet, and the card says
 // so and offers nothing for it. For another website it is one line that
 // opens the card, since the panel keeps no more than its newest moves and a
-// website may have come from cPanel in another way.
+// website may have come from cPanel in another way. While the website is
+// suspended or its email is off, only an open connection is left of it, which
+// whoever made it can close.
 
 const mbOf = (bytes: number) => sizeOf(bytes / (1024 * 1024));
 
@@ -134,7 +136,7 @@ const Waiting = ({ children }: { children: ReactNode }) =>
 // over.
 export function MailMoveCard({ email, replace, reload, announcer, onAllowance, onBring }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void; announcer: Announcer; onAllowance?: () => void; onBring: () => void }) {
   const move = useMailMove({ email, replace, reload, announcer, onBring });
-  const { record, made, source, look, choices, busy, failure, progress, stage } = move;
+  const { record, made, usable, source, look, choices, busy, failure, progress, stage } = move;
   // What the person typed; the old server's name is filled in when it is
   // known, until they change it.
   const [typed, setTyped] = useState<string>();
@@ -156,8 +158,10 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   }, [stage]);
 
   const offered = record.data?.offered || record.problem !== undefined;
-  if (!record.data && !record.problem) return null;
-  if (!offered && stage === "closed") return <div>
+  // What a connection left to say: that it is open, or how closing it went.
+  const connection = Boolean(source || failure || move.notice);
+  if (email.hosted ? !record.data && !record.problem && !connection : !connection) return null;
+  if (email.hosted && !offered && stage === "closed" && (usable || !connection)) return <div>
     <Button type="button" variant="link" className="px-0 pointer-coarse:min-h-11" onClick={move.ask} data-testid="mail-move-ask">Bring mailboxes from a cPanel server</Button>
     {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
   </div>;
@@ -180,7 +184,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   // The button that goes on from a failure, by what the server said. A form
   // with a problem has its own.
   const goOn = (): { onRetry?: () => void; retryLabel?: string } => {
-    if (!failure || failure.problem.code === "stopped") return {};
+    if (!failure || failure.problem.code === "stopped" || !usable && failure.step !== "disconnect" && failure.step !== "open") return {};
     if (failure.step === "open") return failure.problem.status === 404 ? {} : { onRetry: move.ask };
     if (!source) return {};
     if (failure.problem.code === "changed") return { onRetry: () => void move.lookAgain(), retryLabel: "Look again" };
@@ -199,21 +203,25 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
 
   return <section id="email-bring" aria-labelledby="email-bring-heading" className={panel} data-testid="mail-move" data-stage={stage}>
     <h2 id="email-bring-heading" ref={heading} tabIndex={-1} className="outline-none">Bring mailboxes from the old server</h2>
-    {record.problem && <ProblemAlert problem={record.problem} onRetry={record.retry} testId="mail-move-record-problem" />}
+    {email.hosted && record.problem && <ProblemAlert problem={record.problem} onRetry={record.retry} testId="mail-move-record-problem" />}
     <Made mailboxes={made} domain={email.domain} connected={stage === "choose"} writesMx={email.live && email.dns.state === "hosted" && email.records.some((r) => r.type === "MX" && r.state !== "ok" && !r.blocked)} />
     {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
 
-    {!email.live && <p className="text-sm" data-testid="mail-move-suspended">This website is suspended or not set up yet, so no mailbox can be made here. Resume it first.</p>}
-    {!email.live && source && <div>{disconnect}</div>}
+    {!usable && <>
+      {email.live ? source && <p className="text-sm" data-testid="mail-move-off">Email is off for this website, so no mailbox can be made here. To go on, turn email on. If you are done with the old server, press Disconnect.</p>
+        : <p className="text-sm" data-testid="mail-move-suspended">This website is suspended or not set up yet, so no mailbox can be made here. Resume it first.</p>}
+      {problem}
+      {source && <div>{disconnect}</div>}
+    </>}
 
-    {record.data && email.live && stage === "closed" && <>
+    {record.data && usable && stage === "closed" && <>
       {made.length === 0 && <p className="text-sm wrap-anywhere" data-testid="mail-move-lead">The mailboxes of <bdi translate="no">{email.domain}</bdi> on {record.data.source_host ? <bdi translate="no">{record.data.source_host}</bdi> : "the old server"} can be made here, with the passwords people use now. The old server keeps everything. Sifruno cannot copy the old mail yet, so that stays there.</p>}
       {problem}
       {busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting>
         : <div><Button type="button" variant={made.length > 0 ? "outline" : "default"} onClick={move.ask} data-testid="mail-move-open">{made.length > 0 ? "Connect again" : "Connect"}</Button></div>}
     </>}
 
-    {email.live && stage === "connect" && (busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting> : <>
+    {usable && stage === "connect" && (busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting> : <>
       <p className="text-sm">Connect to the old cPanel server over SSH. Next you run one line there as root.</p>
       <form noValidate onSubmit={connect} className="flex flex-col gap-6" data-testid="mail-move-connect-form">
         <SSHAddressFields id="mail-move" host={host} port={port} onHost={setTyped} onPort={setPort} touched={touched} />
@@ -225,11 +233,11 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
       </form>
     </>)}
 
-    {email.live && stage === "confirm" && source && <AddKeyLine source={source} fingerprint={move.fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} none="Press Disconnect." problem={problem} stop={disconnect} onConfirm={() => void move.confirm()} />}
+    {usable && stage === "confirm" && source && <AddKeyLine source={source} fingerprint={move.fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} none="Press Disconnect." problem={problem} stop={disconnect} onConfirm={() => void move.confirm()} />}
 
-    {email.live && stage === "looking" && <Waiting>Looking at the old server's mailboxes. This can take a minute.</Waiting>}
+    {usable && stage === "looking" && <Waiting>Looking at the old server's mailboxes. This can take a minute.</Waiting>}
 
-    {email.live && stage === "choose" && source && look && <>
+    {usable && stage === "choose" && source && look && <>
       <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="mail-move-connected">Connected to <bdi translate="no">{source.host}</bdi> (hosting account <bdi translate="no">{look.source_user}</bdi>), until {dateLabel(source.expires_at)}.</p>
       <LookNotes look={look} />
       {rows.length > 0 && <>

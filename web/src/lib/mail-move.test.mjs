@@ -224,6 +224,13 @@ test("the card offers nothing for the old mail, and says so", () => {
   assert.doesNotMatch(card, /Copy the mail|Copy new mail|Switch the domain/i);
 });
 
+test("whoever connected can disconnect and hears when it failed, with email off and on a suspended website", () => {
+  const card = read("../email/MailMoveCard.tsx"), panel = read("../email/WebsiteEmailPanel.tsx");
+  assert.match(panel, /\n {4}\{allows\("move\/mailboxes"\) && <MailMoveCard /, "the card does not go with email");
+  const [closed] = card.match(/\{!usable && <>[\s\S]*?<\/>\}/) ?? [""];
+  assert.match(closed, /\{problem\}\s+\{source && <div>\{disconnect\}<\/div>\}/);
+});
+
 test("the page's list is read before the card says that mailboxes are here", () => {
   const state = read("../email/mail-move-state.ts"), panel = read("../email/WebsiteEmailPanel.tsx");
   assert.match(state, /await refresh\(last\);[\s\S]*?\} finally \{\s+if \(mounted\.current\) setProgress\(undefined\);/);

@@ -39,8 +39,11 @@ const failed: Record<MailMoveStep, string> = {
 
 export function useMailMove({ email, replace, reload, announcer, onBring }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void; announcer: Announcer; onBring: () => void }) {
   const id = email.account_id;
+  const usable = email.hosted && email.live;
   const [sourceId, setSourceId] = useSourceInAddress();
-  const record = useRead<MailMove>(undefined, (signal) => getMailMove(id, { signal }), mailMoveFailed.read);
+  // While email is off nothing was moved, and the card is there only for a
+  // connection that is still open.
+  const record = useRead<MailMove>(undefined, (signal) => getMailMove(id, { signal }), mailMoveFailed.read, email.hosted);
   const { retry: readRecord, replace: replaceRecord } = record;
   const [source, setSource] = useState<MigrationSource>();
   // The person asked for the form.
@@ -70,7 +73,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     else { if (known) replaceRecord(known); readRecord(); }
   };
 
-  const made = record.data?.mailboxes ?? [];
+  const made = email.hosted ? record.data?.mailboxes ?? [] : [];
   const look = seen && lookOf(seen, email, record.data);
   const choices = look ? choicesOf(look, own) : {};
 
@@ -113,12 +116,13 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       pinned = opened.pinned_fingerprint !== "";
       setSource(opened); setFingerprint(opened.pinned_fingerprint);
     });
-    if (ok && pinned) await lookThrough(migration);
+    if (ok && pinned && usable) await lookThrough(migration);
   };
 
   // A reload comes back to the open connection, on the page of a website the
-  // card is for; on another one's when the person asks.
-  const offered = record.data?.offered;
+  // card is for; on another one's when the person asks. Where no mailbox can
+  // be made now, there is nothing to ask for, and it comes back to be closed.
+  const offered = record.data?.offered || !usable;
   const reopened = useRef(false);
   useEffect(() => {
     if (!offered || !sourceId || reopened.current || source) return;
@@ -128,7 +132,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   }, [offered, sourceId, source]);
 
   return {
-    record, made, source, look, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
+    record, made, usable, source, look, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
     // The line to run on the old server stays in sight until a look got
     // through: that is what a first one most often fails for.
     stage: !source ? (asked ? "connect" : "closed") : look ? "choose" : busy === "look" ? "looking" : "confirm",

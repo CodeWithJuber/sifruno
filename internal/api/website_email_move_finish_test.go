@@ -114,11 +114,12 @@ func TestWebsiteMailFinishRefusals(t *testing.T) {
 	}{
 		{named(hostaccounts.ErrMailFinishKey), "sales", 503, "stopped", "The mail server did not confirm that the key for adding old mail to sales@example.com is gone, so that mailbox is not finished. The ones before it are.", "check the stalwart service"},
 		{hostaccounts.ErrMailCopyBusy, "", 409, "copying", "The old mail of these mailboxes is still being copied, so nothing was finished.", "Press Stop"},
+		{named(hostaccounts.ErrMailCopyBusy), "sales", 409, "stopped", "A copy of old mail into sales@example.com was still running and did not stop, so that mailbox is not finished. The ones before it are.", "Wait a minute"},
 		{hostaccounts.ErrMailCopyNotReady, "", 409, "stopped", "One of these mailboxes was deleted here meanwhile, or is not finished being made.", "press Finish again"},
 		{hostaccounts.ErrMailboxNotFound, "", 409, "stopped", "One of these mailboxes was deleted here meanwhile", "press Finish again"},
 		{named(hostaccounts.ErrMailMoveUnsaved), "sales", 503, "stopped", "This server could not write to its own disk, so sales@example.com is not finished.", "free disk space"},
 		{hostaccounts.ErrInvalid, "", 422, "", "The request names no mailbox, one twice, or more than 100, so nothing was finished.", "Reload"},
-		{hostaccounts.ErrNotFound, "", 503, "", "The account service on this server is older than this panel", "systemctl restart sifruno-broker"},
+		{hostaccounts.ErrNotFound, "", 503, "", "The account service on this server is older than this page and cannot finish a move yet, so nothing was finished.", "systemctl restart sifruno-broker"},
 		{hostaccounts.ErrConflict, "", 409, "", "The website changed after the page loaded it", "Reload"},
 		{hostaccounts.ErrEmailNotHosted, "", 409, "", "Email is not on for this website.", "turn email on"},
 		{hostaccounts.ErrEmailOff, "", 409, "", "This server does not host email.", "install.sh"},
@@ -192,7 +193,7 @@ func TestWebsiteMailFinishIsTheAdminsOwn(t *testing.T) {
 // changes says.
 func TestWebsiteMailFinishWithoutItsOperationAndInActivity(t *testing.T) {
 	f := mailCopyFixture(t, nil)
-	f.refused(f.finish(`["info"]`), 503, "", "The account service on this server is older than this panel", "systemctl restart sifruno-broker")
+	f.refused(f.finish(`["info"]`), 503, "", "The account service on this server is older than this page and cannot finish a move yet, so nothing was finished.", "systemctl restart sifruno-broker")
 
 	dir := filepath.Join(realTempDir(t), "activity")
 	activity := openActivity(t, dir)

@@ -56,6 +56,9 @@ func emailFinishError(err error, domain string) error {
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The mail server did not confirm that the key for adding old mail to "+box+" is gone, so that mailbox is not finished. The ones before it are.", "Wait a minute, then press Finish again. If it keeps failing, check the stalwart service on this server.", err)
 	case errors.Is(err, hostaccounts.ErrMailMoveNotStarted):
 		return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service on this server did not answer, so nothing was finished.", "Check that the sifruno-broker and stalwart services are running on this server, then press Finish again.", err)
+	case errors.Is(err, hostaccounts.ErrMailCopyBusy) && named != nil:
+		// It began just before, and did not end when it was asked to.
+		return emailMoveProblem(http.StatusConflict, emailMoveStopped, "A copy of old mail into "+box+" was still running and did not stop, so that mailbox is not finished. The ones before it are.", "Wait a minute, then press Finish again.", err)
 	case errors.Is(err, hostaccounts.ErrMailCopyBusy):
 		return emailMoveProblem(http.StatusConflict, emailMoveCopying, "The old mail of these mailboxes is still being copied, so nothing was finished.", "Press Stop, wait until the copy has stopped, then press Finish again.", err)
 	case errors.Is(err, hostaccounts.ErrMailCopyNotReady), errors.Is(err, hostaccounts.ErrMailboxNotFound):
@@ -64,7 +67,10 @@ func emailFinishError(err error, domain string) error {
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "This server could not write to its own disk, so "+box+" is not finished. The ones before it are.", "Check that this server has free disk space (df -h), then press Finish again.", err)
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The request names no mailbox, one twice, or more than 100, so nothing was finished.", emailMoveReload, err)
-	case errors.Is(err, hostaccounts.ErrNotFound), errors.Is(err, hostaccounts.ErrConflict), errors.Is(err, hostaccounts.ErrRecovery),
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		// The website was found, so the broker does not know the route.
+		return emailMoveProblem(http.StatusServiceUnavailable, "", "The account service on this server is older than this page and cannot finish a move yet, so nothing was finished.", "Restart it as root (systemctl restart sifruno-broker), then press Finish again. If that does not help, update Sifruno.", err)
+	case errors.Is(err, hostaccounts.ErrConflict), errors.Is(err, hostaccounts.ErrRecovery),
 		errors.Is(err, hostaccounts.ErrEmailOff), errors.Is(err, hostaccounts.ErrEmailNotHosted):
 		return emailMoveError(err, domain, false)
 	}

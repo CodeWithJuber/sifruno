@@ -228,8 +228,8 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 		})
 
 	type lookOutput struct{ Body hostaccounts.MailMoveLook }
-	huma.Register(a, operation("look-website-email-move", http.MethodPost, "/look", "List the old server's mailboxes",
-		"Reads, over an open connection to the old cPanel server, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. 409 with code ended when the connection is over."),
+	huma.Register(a, operation("look-website-email-move", http.MethodPost, "/look", "List the old server's mailboxes and forwarders",
+		"Reads, over an open connection to the old cPanel server, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. forwarding says of each forwarder of the domain and of its default address whether the same can be made here (status free), what stands in the way (status, why) and which parts the old server did not show (unread); it is missing when the account service is older than it. Make them with the routes for forwarders and the catch-all. 409 with code ended when the connection is over."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailLookBody]) (*lookOutput, error) {
 			account, service, err := find(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {

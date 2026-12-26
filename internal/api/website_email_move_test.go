@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -59,7 +60,9 @@ func emailMoveFixture(t *testing.T, activity *activitylog.Store) (siteFixture, *
 		move: hostaccounts.MailMove{Domain: "example.com", Mailboxes: []hostaccounts.MovedMailbox{}},
 		look: hostaccounts.MailMoveLook{Domain: "example.com", SourceHost: "old.example.net", SourceUser: "shop",
 			Mailboxes: []hostaccounts.OldMailbox{{Name: "info", Status: "free", UsedBytes: 5 << 20, SizeMB: 1024, Password: "old"}},
-			Others:    []hostaccounts.OldMailDomain{{Domain: "shop2.test", Mailboxes: 4}}}}
+			Others:    []hostaccounts.OldMailDomain{{Domain: "shop2.test", Mailboxes: 4}},
+			Forwarding: &hostaccounts.OldForwarding{Unread: []string{"lists"}, Forwarders: []hostaccounts.OldForwarder{{Name: "team", Status: "free", To: []string{"boss@example.org"}}, {Name: "ticket", Status: "stays", To: []string{}, Why: "program"}},
+				Default: &hostaccounts.OldDefault{Status: "needs_mailbox", Name: "info", To: []string{}}, Autoresponders: []string{}, Lists: []string{}}}}
 	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, Activity: activity, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	return f, b, site
 }
@@ -89,6 +92,17 @@ func TestWebsiteEmailMove(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &look) != nil || len(look.Mailboxes) != 1 || look.Mailboxes[0] != b.look.Mailboxes[0] || look.Others[0].Mailboxes != 4 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
+	// The forwarders as the broker tells of them, and nothing when it is older
+	// and says nothing.
+	if !reflect.DeepEqual(look.Forwarding, b.look.Forwarding) {
+		t.Fatalf("%s", w.Body.String())
+	}
+	forwarding := b.look.Forwarding
+	b.look.Forwarding = nil
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "email/move/look"), fmt.Sprintf(`{"expected_revision":%d,"migration":%q}`, site.Revision, testMove), cookie, csrf); w.Code != 200 || strings.Contains(w.Body.String(), "forwarding") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	b.look.Forwarding, b.asked = forwarding, b.asked[:len(b.asked)-1]
 	b.move = hostaccounts.MailMove{Domain: "example.com", SourceHost: "old.example.net", Mailboxes: []hostaccounts.MovedMailbox{{Name: "info", State: "ready", Password: "old"}, {Name: "sales", State: "needs_password", Password: "old", Problem: "interrupted", Again: true}}}
 	got = read(websiteRequest(f.handler, "POST", sitePath(site, "email/move/mailboxes"), bringBody(site, `[{"name":"info","size_mb":1024,"password":"old"},{"name":"sales","size_mb":50,"password":"new","new_password":"battery staple"}]`), cookie, csrf))
 	if !got.Offered || got.SourceHost != "old.example.net" || !slices.Equal(got.Mailboxes, b.move.Mailboxes) {

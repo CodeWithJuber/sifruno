@@ -56,6 +56,10 @@ func emailFinishError(err error, domain string) error {
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The mail server did not confirm that the key for adding old mail to "+box+" is gone, so that mailbox is not finished. The ones before it are.", "Wait a minute, then press Finish again. If it keeps failing, check the stalwart service on this server.", err)
 	case errors.Is(err, hostaccounts.ErrMailMoveNotStarted):
 		return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service on this server did not answer, so nothing was finished.", "Check that the sifruno-broker and stalwart services are running on this server, then press Finish again.", err)
+	case errors.Is(err, hostaccounts.ErrMailMoveStopped):
+		// Other changes of email may come between two mailboxes, and what was
+		// right before the first one was not any more.
+		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "This website was changed meanwhile, or the mail server stopped answering, so "+box+" is not finished. The ones before it are.", "Look at the list of mailboxes, then press Finish again. If it keeps failing, check the sifruno-broker and stalwart services on this server.", err)
 	case errors.Is(err, hostaccounts.ErrMailCopyBusy) && named != nil:
 		// It began just before, and did not end when it was asked to.
 		return emailMoveProblem(http.StatusConflict, emailMoveStopped, "A copy of old mail into "+box+" was still running and did not stop, so that mailbox is not finished. The ones before it are.", "Wait a minute, then press Finish again.", err)

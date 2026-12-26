@@ -39,7 +39,9 @@ func (b *emailFinishBroker) FinishMailMove(ctx context.Context, id string, in ho
 	for _, name := range in.Names {
 		i := slices.IndexFunc(b.move.Mailboxes, func(m hostaccounts.MovedMailbox) bool { return m.Name == name })
 		if name == b.at {
-			b.move.Mailboxes[i].Finish = hostaccounts.FinishBegun
+			if !errors.Is(b.finishErr, hostaccounts.ErrMailMoveStopped) { // that one was not begun
+				b.move.Mailboxes[i].Finish = hostaccounts.FinishBegun
+			}
 			return hostaccounts.MailMove{}, b.finishErr
 		}
 		b.move.Mailboxes[i].Finish = hostaccounts.FinishDone
@@ -146,6 +148,16 @@ func TestWebsiteMailFinishRefusals(t *testing.T) {
 		if got := f.read(f.finish(`["sales"]`)); finishes(got) != "info:done sales:done desk:" {
 			t.Errorf("%v: %s", c.err, finishes(got))
 		}
+	}
+}
+
+// The website was changed between two mailboxes: the second was not begun.
+func TestWebsiteMailFinishStoppedBetween(t *testing.T) {
+	f, b := mailFinishFixture(t)
+	b.finishErr, b.at = &hostaccounts.MailboxError{Err: hostaccounts.ErrMailMoveStopped, Name: "sales"}, "sales"
+	f.refused(f.finish(`["info","sales"]`), 503, "stopped", "This website was changed meanwhile, or the mail server stopped answering, so sales@example.com is not finished. The ones before it are.", "press Finish again")
+	if got := f.read(websiteRequest(f.handler, "GET", sitePath(f.site, "email/move"), nil, f.cookie, "")); finishes(got) != "info:done sales: desk:" {
+		t.Errorf("%s", finishes(got))
 	}
 }
 

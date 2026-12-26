@@ -86,11 +86,16 @@ export function AlertsSettings() {
   const [stale, setStale] = useState(false);
   const change = useChange<"save" | "test">();
   const input = useRef<HTMLInputElement | null>(null);
-  // The form takes what is saved when it loads and after a save.
+  // The form takes what is saved when it loads and after a save, and a save
+  // names that revision: what is read again since (the header's refresh, a
+  // test, a save of the email forms) may be another admin's, which must be
+  // refused (409) and not replaced.
   const adopt = useRef(true);
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!data || !adopt.current) return;
     adopt.current = false;
+    setRevision(data.revision);
     setEnabled(data.enabled);
     setMode("keep");
     setTyped("");
@@ -120,7 +125,7 @@ export function AlertsSettings() {
     const sentValue = value;
     const ok = await change.run("save", whatFailed.save, async () => {
       try {
-        return await saveAlerts(enabled, webhook, data.revision, viewer.session?.csrf_token ?? "");
+        return await saveAlerts(enabled, webhook, revision, viewer.session?.csrf_token ?? "");
       } catch (error) {
         if (error instanceof AlertsError) {
           if (error.field === "webhook") { refused = true; setServerWhy({ why: error.why, value: sentValue }); }

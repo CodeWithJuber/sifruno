@@ -115,6 +115,43 @@ async function sendTest() {
   await result.waitFor({ timeout: 60_000 });
   return { delivered: await result.getAttribute("data-delivered"), text: await result.innerText() };
 }
+// Another admin saves while this page has changes in its forms, the webhook's
+// too: a refresh keeps the changes, the save is refused, and loading what is
+// saved touches that form alone. The webhook stays off, so nothing is posted.
+async function savedMeanwhile() {
+  const theirs = "Another admin", mine = `${recipient}\nsecond@example.com`;
+  await page.getByTestId("email-from_name").fill("My change");
+  await page.getByTestId("email-recipients").fill(mine);
+  await page.getByTestId("alerts-enabled").click();
+  const other = await context.newPage();
+  await other.goto(`${origin}/settings#alerts`);
+  await other.getByTestId("email-from_name").fill(theirs);
+  await other.getByTestId("email-save").click();
+  await other.getByTestId("email-account-status").filter({ hasText: "Saved" }).waitFor();
+  await other.getByTestId("alerts-webhook-input").fill("https://hooks.example.com/proof");
+  await other.getByTestId("alerts-save").click();
+  await other.getByTestId("alerts-status").filter({ hasText: "Saved" }).waitFor();
+  await other.close();
+  const read = page.waitForResponse((r) => r.url().endsWith("/api/v1/outgoing-email") && r.request().method() === "GET");
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await read;
+  await sleep(500);
+  await page.getByTestId("email-save").click();
+  const problem = page.getByTestId("email-save-problem");
+  await problem.waitFor();
+  check("a save made from older settings is refused after a refresh", /Someone saved these settings/.test(await problem.innerText()), await problem.innerText());
+  await problem.getByRole("button", { name: "Load what is saved now" }).click();
+  await page.waitForFunction((v) => document.querySelector("[data-testid=email-from_name]").value === v, theirs);
+  check("loading what is saved shows the other admin's save", await problem.count() === 0);
+  check("and keeps the other form's changes", (await page.getByTestId("email-recipients").inputValue()) === mine);
+  await page.getByTestId("email-recipients").fill(recipient);
+  await page.getByTestId("alerts-save").click();
+  const webhook = page.getByTestId("alerts-save-problem");
+  await webhook.waitFor();
+  check("nor does the webhook's form replace the other admin's save", /Someone saved/.test(await webhook.innerText()), await webhook.innerText());
+  await page.getByTestId("alerts-load-saved").click();
+  await webhook.waitFor({ state: "detached" });
+}
 async function shot(name, width, { dark = false, rtl = false } = {}) {
   await page.setViewportSize({ width, height: 900 });
   await page.evaluate(({ dark, rtl }) => {
@@ -160,6 +197,7 @@ try {
   await saveAccount(password);
   test = await sendTest();
   check("the right password: the test email is sent", test.delivered === "true", test.text);
+  await savedMeanwhile();
   line = await alertSent(true);
   check("the alert is sent by email", /: sent\./.test(line), line);
   await shot("1280-sent", 1280);

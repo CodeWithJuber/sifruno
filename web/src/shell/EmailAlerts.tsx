@@ -44,6 +44,8 @@ function Outcome({ result, headline, testId }: { result: { delivered: boolean; r
   </div>;
 }
 
+type Form = "save" | "remove" | "test" | "recipients";
+
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
 
 // onSaved tells Alerts to read again: its own lines say whether email is on.
@@ -56,6 +58,12 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
   const account = useRead<Account>(undefined, loadAccount, whatFailed.read, allowed);
   const email = useRead<AlertEmail>(undefined, loadEmail, whatFailed.read, allowed);
 
+  // made and list are what each form was filled from. The header's refresh
+  // reads again and leaves a changed form alone, so a save names the revision
+  // it was made from, and another admin's save in between is refused (409)
+  // instead of replaced.
+  const [made, setMade] = useState<Account>();
+  const [list, setList] = useState<AlertEmail>();
   const [values, setValues] = useState<AccountValues>();
   const [problems, setProblems] = useState<Partial<Record<AccountField, string>>>({});
   const [removing, setRemoving] = useState(false);
@@ -65,26 +73,34 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
   const [enabled, setEnabled] = useState(false);
   const [why, setWhy] = useState("");
   const [stale, setStale] = useState(false);
-  const change = useChange<"save" | "remove" | "test" | "recipients">();
+  const change = useChange<Form>();
   const csrf = viewer.session?.csrf_token ?? "";
 
-  // Each form takes what is saved when it loads and after its own save.
+  // Each form takes what is saved when it loads, after its own save, and on
+  // a refresh while nothing in it was changed.
   const adoptAccount = useRef(true);
   const adoptEmail = useRef(true);
+  const accountChanged = Boolean(made && values && JSON.stringify(values) !== JSON.stringify(valuesOf(made)));
+  const listChanged = Boolean(list && (typed !== list.recipients.join("\n") || enabled !== list.enabled));
   useEffect(() => {
-    if (!account.data || !adoptAccount.current) return;
+    if (!account.data || (!adoptAccount.current && accountChanged)) return;
     adoptAccount.current = false;
-    setValues(valuesOf(account.data)); setProblems({}); setRemoving(false);
+    setMade(account.data); setValues(valuesOf(account.data)); setProblems({}); setRemoving(false);
   }, [account.data]);
   useEffect(() => {
-    if (!email.data || !adoptEmail.current) return;
+    if (!email.data || (!adoptEmail.current && listChanged)) return;
     adoptEmail.current = false;
+    setList(email.data);
     setTyped(email.data.recipients.join("\n")); setEnabled(email.data.enabled); setWhy("");
   }, [email.data]);
 
   if (!allowed) return null;
   const saved = account.data;
-  const loadSaved = () => { adoptAccount.current = true; adoptEmail.current = true; change.reset(); setStale(false); account.retry(); email.retry(); };
+  // After a 409, only the form that was refused: the other keeps its changes.
+  const loadSaved = (name: Form) => {
+    if (name === "recipients") { adoptEmail.current = true; email.retry(); } else { adoptAccount.current = true; account.retry(); }
+    change.reset(); setStale(false);
+  };
   const noted = async <T,>(work: () => Promise<T>): Promise<T> => {
     try { return await work(); } catch (error) {
       if (error instanceof OutmailError) {
@@ -98,12 +114,12 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
 
   const submitAccount = (event: FormEvent) => {
     event.preventDefault();
-    if (change.busy || !saved || !values) return;
-    const found = accountProblems(values, saved);
+    if (change.busy || !made || !values) return;
+    const found = accountProblems(values, made);
     setProblems(found); setStale(false);
     const first = Object.keys(found)[0];
     if (first) { document.getElementById(`${ids}-${first}`)?.focus(); return; }
-    void change.run("save", whatFailed.save, () => noted(() => saveAccount(values, saved.revision, csrf)), (state) => {
+    void change.run("save", whatFailed.save, () => noted(() => saveAccount(values, made.revision, csrf)), (state) => {
       adoptAccount.current = true;
       account.replace(state);
       email.retry(); // what happens to an alert that was not sent
@@ -113,8 +129,8 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
     });
   };
   const remove = () => {
-    if (change.busy || !saved) return;
-    void change.run("remove", whatFailed.remove, () => noted(() => removeAccount(saved.revision, csrf)), (state) => {
+    if (change.busy || !made) return;
+    void change.run("remove", whatFailed.remove, () => noted(() => removeAccount(made.revision, csrf)), (state) => {
       adoptAccount.current = true;
       account.replace(state);
       email.retry();
@@ -135,13 +151,12 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
   };
   const submitRecipients = (event: FormEvent) => {
     event.preventDefault();
-    const state = email.data;
-    if (change.busy || !state) return;
-    const list = recipientList(typed);
-    const wrong = recipientsProblem(list, enabled);
+    if (change.busy || !list) return;
+    const addresses = recipientList(typed);
+    const wrong = recipientsProblem(addresses, enabled);
     setWhy(wrong); setStale(false);
     if (wrong) { document.getElementById(`${ids}-recipients`)?.focus(); return; }
-    void change.run("recipients", whatFailed.recipients, () => noted(() => saveAlertEmail(enabled, list, state.revision, csrf)), (next) => {
+    void change.run("recipients", whatFailed.recipients, () => noted(() => saveAlertEmail(enabled, addresses, list.revision, csrf)), (next) => {
       adoptEmail.current = true;
       email.replace(next);
       onSaved();
@@ -151,10 +166,10 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
 
   const busy = Boolean(change.busy);
   const problem = account.problem ?? email.problem;
-  const failure = (name: "save" | "remove" | "test" | "recipients") => {
+  const failure = (name: Form) => {
     const failed = change.failed(name);
     return failed && <ProblemAlert problem={failed} testId={`email-${name}-problem`}>
-      {stale && <Button type="button" variant="outline" size="sm" onClick={loadSaved}><RefreshCw aria-hidden="true" />Load what is saved now</Button>}
+      {stale && <Button type="button" variant="outline" size="sm" onClick={() => loadSaved(name)}><RefreshCw aria-hidden="true" />Load what is saved now</Button>}
     </ProblemAlert>;
   };
   const testTo = to ?? email.data?.recipients[0] ?? "";
@@ -167,7 +182,7 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
     {problem && <ProblemAlert problem={problem} onRetry={() => { account.retry(); email.retry(); }} retrying={account.loading || email.loading} testId="email-problem" />}
     {(!values || !email.data) && !problem && <div role="status" aria-label="Loading email…"><Skeleton className="h-9 w-full max-w-md" /></div>}
 
-    {saved && values && <form className="flex min-w-0 max-w-xl flex-col gap-4" onSubmit={submitAccount} noValidate aria-labelledby={`${ids}-account`} data-testid="email-account">
+    {made && values && <form className="flex min-w-0 max-w-xl flex-col gap-4" onSubmit={submitAccount} noValidate aria-labelledby={`${ids}-account`} data-testid="email-account">
       <h4 id={`${ids}-account`} className="text-sm font-medium">Outgoing email account</h4>
       <FieldGroup className="gap-4">
         <Field>
@@ -178,8 +193,8 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
         </Field>
         {textFields.map((f) => {
           const wrong = problems[f.field];
-          const hint = f.key !== "password" ? f.hint : !saved.password_saved ? "It is saved on this server and never shown again."
-            : passwordNeeded(values, saved) ? "Needed again, because the server name or user name changed." : "A password is saved. Leave this empty to keep it.";
+          const hint = f.key !== "password" ? f.hint : !made.password_saved ? "It is saved on this server and never shown again."
+            : passwordNeeded(values, made) ? "Needed again, because the server name or user name changed." : "A password is saved. Leave this empty to keep it.";
           return <Field key={f.key} data-invalid={wrong ? true : undefined}>
             <FieldLabel htmlFor={`${ids}-${f.field}`}>{f.label}</FieldLabel>
             <Input id={`${ids}-${f.field}`} type={f.type ?? "text"} inputMode={f.key === "port" ? "numeric" : undefined} autoComplete={f.autoComplete ?? "off"} spellCheck={false}
@@ -195,8 +210,8 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
       {failure("remove")}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="email-save">{change.busy === "save" ? spinner : null}{change.busy === "save" ? "Saving…" : "Save account"}</Button>
-        {saved.set && !removing && <Button type="button" variant="outline" disabled={busy} onClick={() => setRemoving(true)} data-testid="email-remove">Remove account</Button>}
-        {saved.set && removing && <>
+        {made.set && !removing && <Button type="button" variant="outline" disabled={busy} onClick={() => setRemoving(true)} data-testid="email-remove">Remove account</Button>}
+        {made.set && removing && <>
           <Button type="button" variant="destructive" disabled={busy} focusableWhenDisabled onClick={remove} data-testid="email-remove-confirm">{change.busy === "remove" ? spinner : null}Remove it and its password</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setRemoving(false)}>Keep it</Button>
         </>}

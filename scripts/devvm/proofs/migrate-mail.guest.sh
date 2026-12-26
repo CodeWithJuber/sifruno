@@ -152,7 +152,7 @@ standin() {
   cat > "$dir/pops.json" <<JSON
 {"apiversion":3,"func":"list_pops_with_disk","module":"Email","result":{"data":[
 {"email":"Main Account","login":"Main Account","_diskused":"4096","_diskquota":0,"suspended_login":0,"suspended_incoming":0},
-{"email":"info@$domain","login":"info@$domain","_diskused":"0","_diskquota":"1073741824","suspended_login":0,"suspended_incoming":0},
+{"email":"info@$domain","login":"info@$domain","_diskused":"53477376","_diskquota":"1073741824","suspended_login":0,"suspended_incoming":0},
 {"email":"sales@$domain","login":"sales@$domain","_diskused":"318","_diskquota":0,"suspended_login":0,"suspended_incoming":0},
 {"email":"former@$domain","login":"former@$domain","_diskused":"0","_diskquota":"262144000","suspended_login":1,"suspended_incoming":0},
 {"email":"old@$second","login":"old@$second","_diskused":"0","_diskquota":0,"suspended_login":0,"suspended_incoming":0}

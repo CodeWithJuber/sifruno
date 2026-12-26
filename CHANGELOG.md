@@ -395,6 +395,18 @@
   `/api/v1/outgoing-email` with `/test`, and `/api/v1/alerts/email`. Addresses
   are plain ASCII, and the panel sends customers nothing. (Needs human review:
   permissions, credentials.)
+- Named plans. On Customers, Plans, an admin names a set of limits (disk,
+  processes, memory, CPU, disk speed), such as Starter or Business. A plan is
+  chosen when a website is made or moved here, or on its Settings tab; one on
+  no plan is "Custom". Changing a plan changes no website by itself: the page
+  lists the websites that still have the old limits, and those whose limits
+  were changed on the website itself, and the admin says which get the new
+  ones. A plan in use cannot be deleted. In WHMCS a product can name a plan instead of its
+  limits. New routes, admins only: GET and POST `/api/v1/websites/plans`, POST
+  `.../plans/{id}` and `.../plans/{id}/delete`; a website's `.../plan` takes a
+  plan's id. The panel keeps them in `plans/` in its state. (Needs human
+  review: root broker, for the soft disk limit's rule and for waiting for a
+  plan change to end.)
 
 ### Changed
 

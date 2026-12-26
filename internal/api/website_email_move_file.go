@@ -35,7 +35,7 @@ func emailFileError(err error, domain string) error {
 	case errors.As(err, &failed) && failed.Step == "space":
 		return newMigrationProblem(http.StatusUnprocessableEntity, "This server does not have room for the mail in the backup file. "+failed.Detail, "Nothing of the file was kept. Free space on this server, then press Upload again.", "step space")
 	case errors.Is(err, hostaccounts.ErrConflict) && !errors.Is(err, hostaccounts.ErrEmailOff) && !errors.Is(err, hostaccounts.ErrEmailNotHosted):
-		return emailMoveProblem(http.StatusConflict, "", "The website was changed during the upload, or 16 connections to old servers are open on this server, the most there can be.", "Reload the page, then upload the file again. If that does not help, press Disconnect where a connection is not needed any more; each ends by itself after 24 hours.", err)
+		return emailMoveProblem(http.StatusConflict, "", "The website was changed during the upload, or 16 connections to old servers are open on this server, the most there can be.", "Reload the page, then upload the file again. If that does not help, press Disconnect where a connection is not needed any more. One whose page is gone ends by itself after 24 hours.", err)
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The server refused the upload as it was sent.", emailMoveReload, err)
 	case errors.As(err, &failed), errors.Is(err, hostaccounts.ErrNotFound), errors.Is(err, hostaccounts.ErrRecovery), errors.Is(err, hostaccounts.ErrEmailOff), errors.Is(err, hostaccounts.ErrEmailNotHosted):

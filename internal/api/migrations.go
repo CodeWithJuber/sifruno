@@ -298,7 +298,7 @@ func migrationBrokerError(err error) error {
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return newMigrationProblem(http.StatusUnprocessableEntity, "The old server's address must be a host name or IPv4 address and its SSH port 1 to 65535.", "Correct the address or the port, then press Connect again.", "")
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then press Try again.", "")
+		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then press Try again. One whose page is gone ends by itself after 24 hours.", "")
 	}
 	return newMigrationProblem(http.StatusServiceUnavailable, "The account service, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then press Try again.", "")
 }

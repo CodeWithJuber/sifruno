@@ -326,6 +326,11 @@ func TestMoveAWebsiteHereExplainsEachFailure(t *testing.T) {
 	if w := websiteRequest(f.handler, "GET", base+"/accounts", nil, cookie, ""); w.Code != 404 || !strings.Contains(w.Body.String(), `"next":"Connect to the old server again."`) {
 		t.Fatalf("an ended connection: %d %s", w.Code, w.Body.String())
 	}
+	// Whoever lost the page of one cannot press Stop there.
+	spy.accountsErr = hostaccounts.ErrConflict
+	if w := websiteRequest(f.handler, "GET", base+"/accounts", nil, cookie, ""); w.Code != 409 || !strings.Contains(w.Body.String(), "16 at most") || !strings.Contains(w.Body.String(), "One whose page is gone ends by itself after 24 hours.") {
+		t.Fatalf("no connection is left: %d %s", w.Code, w.Body.String())
+	}
 }
 
 // D-0005: connect with the old server's WHM login. A self-signed

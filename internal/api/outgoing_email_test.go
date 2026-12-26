@@ -1,0 +1,140 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sifruno/internal/alerts"
+	"sifruno/internal/outmail"
+)
+
+const mailSecret = "SYNTHETIC-SMTP-PASSWORD"
+
+func outmailFixture(t *testing.T) (siteFixture, *outmail.Store) {
+	t.Helper()
+	f, runner, broker, _, _ := actionsFixture(t)
+	dir := realTempDir(t)
+	store, err := alerts.Open(filepath.Join(dir, "alerts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	emails, err := alerts.OpenEmail(filepath.Join(dir, "alerts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := outmail.Open(filepath.Join(dir, "outmail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := outmail.NewMailer(ms)
+	e := alerts.NewEvaluator(store, nil, &alertsSent{}, "host1", nil)
+	e.UseEmail(emails, m)
+	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, Alerts: e, Outmail: m, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	return f, ms
+}
+
+func accountBody(revision any) map[string]any {
+	return map[string]any{"server": "smtp.example.test", "port": 587, "security": "starttls", "username": "panel@example.test", "password": mailSecret,
+		"from_name": "Panel", "from_address": "panel@example.test", "expected_revision": revision}
+}
+
+func noMailSecret(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if strings.Contains(w.Body.String(), mailSecret) {
+		t.Fatalf("the answer holds the password: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestOutgoingEmailSettings(t *testing.T) {
+	f, ms := outmailFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	do := func(method, path string, body any, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		w := websiteRequest(f.handler, method, path, body, cookie, csrf)
+		noMailSecret(t, w)
+		if w.Code != want {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body.String())
+		}
+		return w
+	}
+	read := func(w *httptest.ResponseRecorder) (v OutgoingEmail) {
+		t.Helper()
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := read(do("GET", outgoingEmailPath, nil, 200)); v.Set || v.PasswordSaved || v.Revision != 0 {
+		t.Fatalf("%+v", v)
+	}
+	do("POST", outgoingEmailTestPath, map[string]any{"to": "a@example.test"}, 422)
+	if v := read(do("POST", outgoingEmailPath, accountBody(0), 200)); !v.Set || !v.PasswordSaved || v.Server != "smtp.example.test" || v.Revision != 1 {
+		t.Fatalf("%+v", v)
+	}
+	do("POST", outgoingEmailPath, accountBody(0), 409)
+	// Another server or user name asks for the password again.
+	for _, key := range []string{"server", "username"} {
+		body := accountBody(1)
+		delete(body, "password")
+		body[key] = "other.example.test"
+		if w := do("POST", outgoingEmailPath, body, 422); !strings.Contains(w.Body.String(), "body.password") {
+			t.Fatal(w.Body.String())
+		}
+	}
+	// Bodies the panel refuses, none echoing the password.
+	for key, value := range map[string]any{"port": 1e30, "expected_revision": json.Number("99999999999999999999"), "security": 5, "from_name": "a\r\nBcc: x", "extra": "x"} {
+		body := accountBody(1)
+		body[key] = value
+		w := websiteRequest(f.handler, "POST", outgoingEmailPath, body, cookie, csrf)
+		noMailSecret(t, w)
+		if w.Code < 400 {
+			t.Fatalf("%s accepted: %s", key, w.Body.String())
+		}
+	}
+	if s, _ := ms.Read(); s.Revision != 1 || s.Password != mailSecret {
+		t.Fatalf("changed: %d", s.Revision)
+	}
+	do("POST", outgoingEmailTestPath, map[string]any{"to": "a@example.test\r\nRCPT TO:<b@example.test>"}, 422)
+
+	// Who is emailed.
+	rows := []map[string]string{{"address": "a@example.test"}}
+	w := do("POST", alertEmailPath, map[string]any{"enabled": true, "recipients": rows, "expected_revision": 0}, 200)
+	if !strings.Contains(w.Body.String(), `"account_set":true`) {
+		t.Fatal(w.Body.String())
+	}
+	if w := do("GET", alertsPath, nil, 200); !strings.Contains(w.Body.String(), `"email_on":true`) {
+		t.Fatal(w.Body.String())
+	}
+	do("POST", alertEmailPath, map[string]any{"enabled": true, "recipients": []map[string]string{}, "expected_revision": 1}, 422)
+	do("POST", alertEmailPath, map[string]any{"enabled": true, "recipients": []map[string]string{{"address": "nope"}}, "expected_revision": 1}, 422)
+
+	if v := read(do("POST", outgoingEmailPath, map[string]any{"remove": true, "expected_revision": 1}, 200)); v.Set || v.PasswordSaved || v.Revision != 2 {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// Every one of the routes: no session, a token and a customer are refused,
+// and a change needs the CSRF value.
+func TestOutgoingEmailIsTheAdminsOwn(t *testing.T) {
+	f, _ := outmailFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	for _, c := range []struct{ method, path string }{{"GET", outgoingEmailPath}, {"POST", outgoingEmailPath}, {"POST", outgoingEmailTestPath}, {"GET", alertEmailPath}, {"POST", alertEmailPath}} {
+		if tokenArea(c.path) {
+			t.Fatalf("a token may use %s", c.path)
+		}
+		if w := websiteRequest(f.handler, c.method, c.path, map[string]any{}, nil, ""); w.Code != 401 {
+			t.Fatalf("no session %s %s: %d", c.method, c.path, w.Code)
+		}
+		if c.method == "POST" {
+			if w := websiteRequest(f.handler, c.method, c.path, map[string]any{}, cookie, ""); w.Code != 403 {
+				t.Fatalf("no CSRF %s: %d", c.path, w.Code)
+			}
+		}
+		if access := customerRoutes[c.method+" "+c.path]; access != adminOnly {
+			t.Fatalf("%s %s is not adminOnly", c.method, c.path)
+		}
+	}
+}

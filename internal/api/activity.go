@@ -185,8 +185,9 @@ func noteActivityMinter(ctx context.Context) {
 // dropped. The Activity page has a sentence for each
 // ("operation:variant" in web/src/lib/activity-words.ts).
 var activityVariants = map[string][]string{
-	"set-website-state": {"suspended", "active"},
-	"set-account-state": {"suspended", "active"},
+	"set-website-state":   {"suspended", "active"},
+	"set-account-state":   {"suspended", "active"},
+	"save-outgoing-email": {"removed"},
 }
 
 // noteActivityID adds to the change's entry an id its address does not

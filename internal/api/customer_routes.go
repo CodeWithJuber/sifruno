@@ -251,6 +251,14 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/alerts":      adminOnly,
 	"POST /api/v1/alerts/test": adminOnly,
 
+	// Outgoing email and alerts by email (outgoing_email.go): the account
+	// holds a password. Admin only, reading included.
+	"GET /api/v1/outgoing-email":       adminOnly,
+	"POST /api/v1/outgoing-email":      adminOnly,
+	"POST /api/v1/outgoing-email/test": adminOnly,
+	"GET /api/v1/alerts/email":         adminOnly,
+	"POST /api/v1/alerts/email":        adminOnly,
+
 	// The record of changes (activity.go): it names every customer and
 	// website on the server. Admin only.
 	"GET /api/v1/activity": adminOnly,

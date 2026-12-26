@@ -36,6 +36,7 @@ import (
 	"sifruno/internal/mailmove"
 	"sifruno/internal/migrateverify"
 	"sifruno/internal/operator"
+	"sifruno/internal/outmail"
 	"sifruno/internal/panelcert"
 	"sifruno/internal/panelstate"
 	"sifruno/internal/phplimits"
@@ -575,7 +576,19 @@ func run() error {
 	}
 	checks = append(checks, alerts.ServiceChecks(monitor)...)
 	alertEvaluator := alerts.NewEvaluator(alertStore, checks, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, PHPLimits: phpLimits, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
+	// Outgoing email: the admin's account, and alerts by email beside the
+	// webhook.
+	mailStore, err := outmail.Open(filepath.Join(dir, "outmail"))
+	if err != nil {
+		return err
+	}
+	mailer := outmail.NewMailer(mailStore)
+	alertMail, err := alerts.OpenEmail(filepath.Join(dir, "alerts"))
+	if err != nil {
+		return err
+	}
+	alertEvaluator.UseEmail(alertMail, mailer)
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.

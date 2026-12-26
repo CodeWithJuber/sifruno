@@ -23,6 +23,7 @@ import (
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
 	"sifruno/internal/operator"
+	"sifruno/internal/outmail"
 	"sifruno/internal/phplimits"
 	"sifruno/internal/platform"
 	"sifruno/internal/serverinfo"
@@ -110,6 +111,9 @@ type Options struct {
 	// Alerts runs the checks and keeps the alert settings and findings
 	// (alerts.go). Nil answers 503 on its routes.
 	Alerts *alerts.Evaluator
+	// Outmail sends email through the admin's account (outgoing_email.go).
+	// Nil answers 503 on its routes.
+	Outmail *outmail.Mailer
 	// SuspendNotes keeps the reason an admin gave when suspending a
 	// website, which its customer is shown. Nil: no reason is kept.
 	SuspendNotes *suspendnote.Store
@@ -155,6 +159,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerUpdates(api, o)
 	registerHostContact(api, o)
 	registerAlerts(api, o)
+	registerOutgoingEmail(api, o)
 	registerActivity(api, o)
 	registerPanelAddress(api, o)
 	registerWebsiteDomains(api, o)
@@ -552,18 +557,15 @@ func build(o Options) (http.Handler, *routeMux) {
 				return
 			}
 			if mutation {
-				fields := alertsFields
-				if r.URL.Path == alertsTestPath {
-					fields = nil
-				}
-				if !prepareStrictJSONWithin(w, r, fields, 8192) {
+				if !prepareStrictJSONWithin(w, r, alertsPostFields(r.URL.Path), 8192) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {
 					return
 				}
 			}
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+			// A test email may take 30 seconds.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 		}
 		if isActivityPath(r.URL.Path) {
 			// An admin's own session reads it; the customer table refuses a

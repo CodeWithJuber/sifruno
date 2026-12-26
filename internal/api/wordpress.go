@@ -324,9 +324,13 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 			}
 			continue
 		}
-		if field.whole && !wholeNumber.Match(v) {
-			operator.WriteError(w, 422, "invalid_request", key+" must be a whole number.")
-			return false
+		if field.whole {
+			// Also one too large for the field it goes to, signed or not:
+			// Huma's answer to it would not name the field.
+			if _, err := strconv.ParseInt(string(v), 10, 64); err != nil || !wholeNumber.Match(v) {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a whole number.")
+				return false
+			}
 		}
 		if field.optionalLimit {
 			// Huma fills in a default for zero and can echo the request on

@@ -121,7 +121,7 @@ The Admin's sidebar today:
 
 | | |
 |---|---|
-| Today [E] | None. The panel sends no email. I found no SMTP or mail setting in the installer flags (`install.sh:198-208`) or in Settings (`views.tsx:126-145`). |
+| Today [E] | Since this was written the panel can email a setup link through an account saved on Settings (`email-setup-link`). Then: none, the panel sent no email. I found no SMTP or mail setting in the installer flags (`install.sh:198-208`) or in Settings (`views.tsx:126-145`). |
 | Peers [E] | DirectAdmin "Send Email Notification" on Add New User, template via "CHANGE USER MESSAGE" (third-party KnownHost KB, see sources). Virtualmin sends the signup email to the "Contact email address" (Virtualmin Resellers Guide via search summary; `create-domain --email`, virtualmin.com). WHMCS's own welcome email is the documented path for WHMCS clients (`integrations/whmcs/README.md:41`). |
 
 ### J11. Billing (WHMCS)

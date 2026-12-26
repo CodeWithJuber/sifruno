@@ -198,3 +198,9 @@ test("a sign-in link asks first when someone is signed in, goes at once when nob
   assert.equal(welcome.signedInAs(admin), "juber");
   assert.equal(welcome.signedInAs({}), "this browser's login");
 });
+
+// The server writes the email that brings a setup link (setupLinkText in
+// internal/api/outgoing_email.go); its test reads the same file.
+test("the emailed message and the copied one say the same", () => {
+  assert.equal(`${welcome.setupMessage({ username: "alice", name: "Alice Baker", link: "https://panel.example.test:2083/setup#LINK" })}\n`, read("../../../internal/api/testdata/setup-email.txt"));
+});

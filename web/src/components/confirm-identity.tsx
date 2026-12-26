@@ -143,9 +143,10 @@ export function ConfirmForm({ confirm, title, description, children, label, busy
 
 // The link, shown once. The copy result goes to one role="status" region
 // beside the button, which stays enabled so a failed copy can be retried; if
-// the clipboard is refused, the link is selected for the keyboard. Copy is
-// the only way it leaves the panel.
-export function SetupLinkOnce({ id, link, admin, onDone }: { id: string; link: { username: string; setup_link: string; setup_expires_at: string | null }; admin: boolean; onDone: () => void }) {
+// the clipboard is refused, the link is selected for the keyboard. send: the
+// form that emails it (EmailSetupLink), for an admin; otherwise copy is the
+// only way it leaves the panel.
+export function SetupLinkOnce({ id, link, admin, onDone, send }: { id: string; link: { username: string; setup_link: string; setup_expires_at: string | null }; admin: boolean; onDone: () => void; send?: ReactNode }) {
   const url = setupLinkURL(link.setup_link, window.location.origin);
   const words = setupLinkWords(link.username, link.setup_expires_at, formatDateTime);
   const field = useRef<HTMLInputElement>(null);
@@ -176,6 +177,7 @@ export function SetupLinkOnce({ id, link, admin, onDone }: { id: string; link: {
       <FieldDescription id={`${id}-link-lifetime`} className="text-start">The panel shows it only now. It works once, for {setupLinkHours} hours{link.setup_expires_at && `, until ${formatDateTime(link.setup_expires_at)}`}. If it runs out, make a new one from their row.</FieldDescription>
       <span role="status" className={`min-h-5 text-sm ${message && !copied ? "text-destructive" : "text-muted-foreground"}`} data-testid={`${id}-link-status`}>{message}</span>
     </Field>
+    {send}
     <div className="flex flex-col gap-1 text-sm">
       <h3 className="text-sm font-medium text-foreground">What to tell <Name>{link.username}</Name></h3>
       <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-muted-foreground">{words.tell.map((line) => <li key={line}>{line}</li>)}</ul>

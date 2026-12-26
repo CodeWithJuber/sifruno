@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { CircleAlert, CircleCheck, LoaderCircle, RefreshCw, Send } from "lucide-react";
+import { LoaderCircle, RefreshCw, Send } from "lucide-react";
+import { EmailOutcome } from "@/components/email-outcome";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -28,21 +29,6 @@ const textFields: readonly { key: keyof AccountValues; field: AccountField; labe
   { key: "fromName", field: "from_name", label: "From name (optional)", hint: "Who the messages show as, such as your business name." },
   { key: "fromAddress", field: "from_address", label: "From address", hint: "An address this account is allowed to send as.", ltr: true },
 ];
-
-function Outcome({ result, headline, testId }: { result: { delivered: boolean; reason: string; technical: string; next?: string }; headline: string; testId: string }) {
-  return <div role="status" className="flex min-w-0 items-start gap-2 text-sm" data-testid={testId} data-delivered={String(result.delivered)}>
-    {result.delivered ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />}
-    <div className="flex min-w-0 flex-col gap-1">
-      <span className="font-medium wrap-anywhere">{headline}</span>
-      {result.reason && <span className="text-muted-foreground wrap-anywhere">{result.reason}</span>}
-      {result.next && <span className="text-muted-foreground">{result.next}</span>}
-      {result.technical && <details>
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-        <div translate="no" dir="ltr" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{result.technical}</div>
-      </details>}
-    </div>
-  </div>;
-}
 
 type Form = "save" | "remove" | "test" | "recipients";
 
@@ -229,7 +215,7 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
         {change.busy === "test" ? spinner : <Send className="rtl:-scale-x-100" aria-hidden="true" />}{change.busy === "test" ? "Sending…" : "Send a test email"}
       </Button>
       {failure("test")}
-      {result && <Outcome result={result} headline={testHeadline(result)} testId="email-test-result" />}
+      {result && <EmailOutcome result={result} headline={testHeadline(result)} testId="email-test-result" />}
     </form>}
 
     {email.data && <form className="flex min-w-0 max-w-xl flex-col gap-3" onSubmit={submitRecipients} noValidate aria-labelledby={`${ids}-who`} data-testid="email-recipients-form">
@@ -254,7 +240,7 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
         <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="email-recipients-save">{change.busy === "recipients" ? spinner : null}{change.busy === "recipients" ? "Saving…" : "Save addresses"}</Button>
         <p role="status" className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{change.said("recipients")}</p>
       </div>
-      {deliveryEntries(email.data.deliveries, when).map((entry) => <Outcome key={entry.headline} result={entry} headline={entry.headline} testId="email-last-delivery" />)}
+      {deliveryEntries(email.data.deliveries, when).map((entry) => <EmailOutcome key={entry.headline} result={entry} headline={entry.headline} testId="email-last-delivery" />)}
     </form>}
   </section>;
 }

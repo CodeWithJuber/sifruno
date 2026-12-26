@@ -188,6 +188,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-outgoing-email": "Changed the email account the panel sends through",
   "save-outgoing-email:removed": "Removed the email account the panel sends through",
   "send-test-email": "Sent a test email",
+  "email-setup-link": "Emailed a setup link",
   "save-alert-emails": "Changed who is emailed alerts",
   "start-update": "Started updating Sifruno",
   // Static sites (old)

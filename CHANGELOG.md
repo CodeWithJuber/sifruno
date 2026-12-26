@@ -393,8 +393,16 @@
   never shown again, and is asked for again when the server or user name
   changes. New routes, for an admin's own session only:
   `/api/v1/outgoing-email` with `/test`, and `/api/v1/alerts/email`. Addresses
-  are plain ASCII, and the panel sends customers nothing. (Needs human review:
-  permissions, credentials.)
+  are plain ASCII. (Needs human review: permissions, credentials.)
+- Setup links by email. Once that account is saved, the page that shows an
+  admin a customer's new setup link, or that of a person of a customer, can
+  email it: the address on the customer's record is filled in, and the
+  message is the one "Copy message" copies. The server writes it, sends only
+  a link that still works, and only from a panel with an HTTPS address of its
+  own. An admin's own link is never emailed, and Activity names the login,
+  not the address. Nothing is sent by itself. New route, for an admin's own
+  session only: `POST /api/v1/outgoing-email/setup-link`. (Needs human
+  review: sign-in, credentials.)
 - Named plans. On Customers, Plans, an admin names a set of limits (disk,
   processes, memory, CPU, disk speed), such as Starter or Business. A plan is
   chosen when a website is made or moved here, or on its Settings tab; one on

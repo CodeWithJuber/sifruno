@@ -105,3 +105,27 @@ test("a refused field is named, and a lost answer is not claimed either way", as
     await assert.rejects(om.sendTest("a@example.test", ""), (e) => e.status === 401);
   });
 });
+
+const secret = "s".repeat(43);
+
+test("a setup link is emailed with its secret, only from a panel that has an address", async () => {
+  assert.equal(om.linkToken(`https://panel.example.test:2083/setup#${secret}`), secret);
+  assert.equal(om.linkToken(`/setup#${secret}`), undefined);
+  assert.equal(om.linkToken("https://panel.example.test/setup"), undefined);
+  const real = globalThis.fetch;
+  const sent = [];
+  try {
+    globalThis.fetch = async (url, init) => { sent.push([url, init]); return json({ at: "2026-12-26T10:00:00Z", delivered: true, unknown: false, reason: "Sent.", technical: "" }); };
+    const result = await om.emailSetupLink("alice", secret, " alice@example.test ", csrf);
+    assert.equal(sent[0][0], "/api/v1/outgoing-email/setup-link");
+    assert.deepEqual(JSON.parse(sent[0][1].body), { username: "alice", token: secret, to: "alice@example.test" });
+    assert.deepEqual(om.linkOutcome(result, "alice@example.test"), { headline: "Sent to alice@example.test.", next: "" });
+    // The link ran out or was used meanwhile.
+    globalThis.fetch = async () => json({ title: "Not Found", status: 404, detail: "The link was not sent, because it does not work any more." }, 404);
+    await assert.rejects(om.emailSetupLink("alice", secret, "alice@example.test", csrf), (error) => error.message === "The setup link was not emailed" && /make a new link/.test(error.next) && !JSON.stringify(error).includes(secret));
+    globalThis.fetch = async () => { throw new TypeError("offline"); };
+    await assert.rejects(om.emailSetupLink("alice", secret, "alice@example.test", csrf), (error) => error.message === "It is not known whether the setup link was emailed" && /Ask them whether it arrived/.test(error.next));
+  } finally { globalThis.fetch = real; }
+  assert.match(om.linkOutcome({ delivered: false, unknown: false }, "a@example.test").next, /copy the link/);
+  assert.match(om.linkOutcome({ delivered: false, unknown: true }, "a@example.test").headline, /not known/);
+});

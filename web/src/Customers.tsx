@@ -15,6 +15,7 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { EmailSetupLink } from "@/components/email-setup-link";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
@@ -281,7 +282,7 @@ function ProfileFields({ id, profile, errors, onChange, onErrors, nameRef, email
     </Field>
     <Field data-invalid={errors.email ? true : undefined}>
       <FieldLabel htmlFor={`${id}-email`}>Contact email (optional)</FieldLabel>
-      <FieldDescription id={`${id}-email-hint`} className="text-start">Kept for your records. The panel never sends email to it.</FieldDescription>
+      <FieldDescription id={`${id}-email-hint`} className="text-start">Kept for your records. The panel writes to it only when you email a setup link.</FieldDescription>
       {/* type="text": an email field would change an address with a non-Latin domain before it is saved. */}
       <Input id={`${id}-email`} name="email" type="text" inputMode="email" ref={emailRef} value={profile.email} autoComplete="off" autoCapitalize="none" spellCheck={false} translate="no"
         aria-invalid={errors.email ? true : undefined} aria-describedby={errors.email ? `${id}-email-hint ${id}-email-error` : `${id}-email-hint`}
@@ -315,9 +316,10 @@ function useCopy() {
 // The link, shown once, inside the dialog that made it, with a ready-to-send
 // message around it (setupMessage). Each copy result goes to its own
 // role="status" region; if the clipboard is refused, the link (or the
-// message, shown for it) is selected for the keyboard. Copy is the only way
-// either leaves the panel: the link is never put in a mailto: or any other
-// address, since it is a credential until used. job: the last step of New
+// message, shown for it) is selected for the keyboard. Either leaves the
+// panel by copy, or in an email the panel sends when the admin asks
+// (EmailSetupLink): the link is never put in a mailto: or any other address,
+// since it is a credential until used. job: the last step of New
 // customer.
 function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink; onDone: () => void; job?: boolean }) {
   const url = setupLinkURL(link.setup_link, window.location.origin);
@@ -367,6 +369,7 @@ function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink;
         </details>
       </div>
     </div>
+    <EmailSetupLink username={link.username} link={link.setup_link} email={link.email} />
     <PanelTrustNote place="setup-link" admin testId="setup-link-trust" />
     <DialogFooter>
       <Button type="button" autoFocus onClick={onDone} data-testid="hide-setup-link">Done</Button>

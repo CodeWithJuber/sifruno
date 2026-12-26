@@ -69,6 +69,9 @@ type Session struct {
 	// ViewAs names the customer an admin is viewing the panel as. While it
 	// is set the session has only that customer's access.
 	ViewAs string `json:"view_as,omitempty"`
+	// Person is set for the session of a person a customer added, who
+	// reaches that customer's websites and does not manage its people.
+	Person bool `json:"person,omitempty"`
 	// Routes is set for a restricted session (a customer's, or an admin's
 	// while it views as a customer): the API routes it may use, as the API's
 	// customer table names them (SetCustomerRoutes). The panel shows only
@@ -658,7 +661,8 @@ func DecodeObject(b []byte, target any) error {
 
 // Register serves the /api/v1/session routes. Every one refuses a request
 // that carries an Authorization header (sessionOnly): sign-in, sessions,
-// first-run setup, API tokens, the admins, customer logins and setup links,
+// first-run setup, API tokens, the admins, customer logins, their people and
+// setup links,
 // viewing as a customer, and passkeys are for a person with a session. Credential
 // management added later belongs under this prefix too.
 func (m *Manager) Register(mux interface {
@@ -687,6 +691,11 @@ func (m *Manager) Register(mux interface {
 		{"POST /api/v1/session/customers/{username}/state", m.setCustomerState},
 		{"POST /api/v1/session/customers/{username}/setup-link", m.newCustomerSetupLink},
 		{"POST /api/v1/session/customers/{username}/delete", m.deleteCustomer},
+		{"POST /api/v1/session/customers/{username}/people", m.addPersonForCustomer},
+		{"GET /api/v1/session/people", m.listPeople},
+		{"POST /api/v1/session/people/{username}/add", m.addPerson},
+		{"POST /api/v1/session/people/{username}/setup-link", m.newPersonSetupLink},
+		{"POST /api/v1/session/people/{username}/remove", m.removePerson},
 		{"POST /api/v1/session/customer-setup/begin", m.beginCustomerSetup},
 		{"POST /api/v1/session/customer-setup/finish", m.finishCustomerSetup},
 		{"POST /api/v1/session/sign-in-link/finish", m.finishSignInLink},

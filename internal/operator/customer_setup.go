@@ -89,7 +89,7 @@ func (m *Manager) lookupSetupLink(token string) (username, hash string, admin, o
 	var found *setupLink
 	customers := m.customers.Load()
 	for _, c := range customers.Customers {
-		if matches(c.Setup) && !c.Disabled {
+		if matches(c.Setup) && customers.turnedOn(c) {
 			found, username = c.Setup, c.Username
 		}
 	}
@@ -208,7 +208,7 @@ func (m *Manager) finishCustomerSetup(w http.ResponseWriter, r *http.Request) {
 	// it while the password was hashed: decide on the login as it is now.
 	next := m.customers.Load().clone()
 	i, found := next.find(username)
-	if !found || next.Customers[i].Setup == nil || next.Customers[i].Setup.Hash != hash || next.Customers[i].Disabled || !m.now().Before(next.Customers[i].Setup.ExpiresAt) {
+	if !found || next.Customers[i].Setup == nil || next.Customers[i].Setup.Hash != hash || !next.turnedOn(next.Customers[i]) || !m.now().Before(next.Customers[i].Setup.ExpiresAt) {
 		m.adminMu.Unlock()
 		WriteError(w, 404, "setup_link_invalid", setupLinkWrong)
 		return

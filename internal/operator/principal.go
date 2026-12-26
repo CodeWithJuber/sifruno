@@ -18,8 +18,9 @@ type Principal struct {
 	// customer, so a change made while viewing is the admin's.
 	Actor string
 	// Customer is set for a restricted principal: the customer whose
-	// websites it may reach.
-	Customer string
+	// websites it may reach. Login is the customer login that acts, or that
+	// an admin views: Customer itself, or a person that customer added.
+	Customer, Login string
 	// Websites are the hosting account IDs Customer may reach, sorted.
 	Websites []string
 	// TokenID and TokenName are the ID and name (never the token) of the API
@@ -52,10 +53,11 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 	switch {
 	case a.customer:
 		i, found := customers.find(a.username)
-		if !found || !customers.Customers[i].ready() {
+		if !found || !customers.canSignIn(customers.Customers[i]) {
 			return Principal{}, false
 		}
-		return Principal{Actor: "customer:" + a.username, Customer: a.username, Websites: slices.Clone(customers.Customers[i].Websites)}, true
+		owner, _ := customers.owner(customers.Customers[i])
+		return Principal{Actor: "customer:" + a.username, Customer: owner.Username, Login: a.username, Websites: slices.Clone(owner.Websites)}, true
 	case a.viewAs != "":
 		i, found := customers.find(a.viewAs)
 		if !found {
@@ -65,7 +67,7 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 		if admin == "" {
 			admin = "local-operator"
 		}
-		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites), Admin: a.username, AccessKey: a.username == ""}, true
+		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Login: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites), Admin: a.username, AccessKey: a.username == ""}, true
 	default:
 		return Principal{Actor: "local-operator", Admin: a.username, AccessKey: a.username == ""}, true
 	}
@@ -133,6 +135,11 @@ func (m *Manager) publicSession(a activeSession, csrf string) Session {
 	s := a.public(csrf)
 	if routes := m.customerRoutes.Load(); routes != nil && (a.customer || a.viewAs != "") {
 		s.Routes = *routes
+	}
+	if a.customer {
+		customers := m.customers.Load()
+		i, found := customers.find(a.username)
+		s.Person = found && customers.Customers[i].Of != ""
 	}
 	return s
 }

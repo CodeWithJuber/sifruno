@@ -282,7 +282,7 @@ func (m *Manager) passkeyLoginLocked(handle []byte) (passkeyLogin, bool) {
 	}
 	customers := m.customers.Load()
 	for _, c := range customers.Customers {
-		if c.PasskeyUser == encoded && c.ready() {
+		if c.PasskeyUser == encoded && customers.canSignIn(c) {
 			return passkeyLogin{username: c.Username, customer: true, passkeys: c.loginPasskeys.clone()}, true
 		}
 	}
@@ -319,7 +319,7 @@ func (m *Manager) ownPasskeysLocked(username string, customer bool) (keys *login
 	if customer {
 		current := m.customers.Load()
 		i, ok := current.find(username)
-		if !ok || !current.Customers[i].ready() {
+		if !ok || !current.canSignIn(current.Customers[i]) {
 			return nil, nil, false
 		}
 		next := current.clone()
@@ -735,7 +735,7 @@ func (m *Manager) finishPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "invalid_request", "Send the ceremony token and the browser's passkey answer.")
 		return
 	}
-	login, ok := m.checkPasskey(w, r, place, input.Ceremony, input.Credential, "")
+	login, ok := m.checkPasskey(w, r, place, input.Ceremony, input.Credential, nil)
 	if !ok {
 		return
 	}
@@ -754,7 +754,7 @@ func (m *Manager) checkOwnPasskey(w http.ResponseWriter, r *http.Request, a acti
 		WriteError(w, 400, "invalid_request", "Send the ceremony token and the browser's passkey answer.")
 		return false
 	}
-	_, ok := m.checkPasskey(w, r, place, proof.Ceremony, proof.Credential, a.username)
+	_, ok := m.checkPasskey(w, r, place, proof.Ceremony, proof.Credential, &a)
 	return ok
 }
 
@@ -763,13 +763,13 @@ func (m *Manager) checkOwnPasskey(w http.ResponseWriter, r *http.Request, a acti
 // one from the sign-in limits, as a password does. It answers the request
 // when the check fails.
 //
-// admin is "" at sign-in. Otherwise it is the signed-in admin who confirms a
+// self is nil at sign-in. Otherwise it is the signed-in person who confirms a
 // change: only its own passkeys count, and any other gets the one answer of a
 // wrong one. That is a 422, as for a wrong password in credentials.go, because
 // the panel reads a 401 as a session that ended.
-func (m *Manager) checkPasskey(w http.ResponseWriter, r *http.Request, place passkeyPlace, ceremony string, credential json.RawMessage, admin string) (passkeyLogin, bool) {
+func (m *Manager) checkPasskey(w http.ResponseWriter, r *http.Request, place passkeyPlace, ceremony string, credential json.RawMessage, self *activeSession) (passkeyLogin, bool) {
 	refused, wrong := 401, wrongPasskey
-	if admin != "" {
+	if self != nil {
 		refused, wrong = 422, wrongOwnPasskey
 	}
 	key := sha256.Sum256([]byte(ceremony))
@@ -789,8 +789,8 @@ func (m *Manager) checkPasskey(w http.ResponseWriter, r *http.Request, place pas
 	m.adminMu.Lock()
 	login, found := m.passkeyLoginLocked(parsed.Response.UserHandle)
 	bucketName := "passkey:" + base64.RawURLEncoding.EncodeToString(parsed.Response.UserHandle)
-	if admin != "" {
-		bucketName = admin
+	if self != nil {
+		bucketName = self.username
 	} else if found {
 		bucketName = login.username
 	}
@@ -803,7 +803,7 @@ func (m *Manager) checkPasskey(w http.ResponseWriter, r *http.Request, place pas
 	}
 	credentialID := base64.RawURLEncoding.EncodeToString(parsed.RawID)
 	found = found && slices.ContainsFunc(login.passkeys.Passkeys, func(p passkeyRecord) bool { return p.ID == credentialID })
-	if admin != "" && (!found || login.customer || login.username != admin) {
+	if self != nil && (!found || login.customer != self.customer || login.username != self.username) {
 		WriteError(w, refused, "invalid_credentials", wrong)
 		return passkeyLogin{}, false
 	}

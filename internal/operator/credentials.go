@@ -72,7 +72,7 @@ func (m *Manager) ownLoginLocked(a activeSession) (password *passwordHash, totp 
 	if a.customer {
 		current := m.customers.Load()
 		i, ok := current.find(a.username)
-		if !ok || !current.Customers[i].ready() {
+		if !ok || !current.canSignIn(current.Customers[i]) {
 			return nil, nil, nil, false
 		}
 		next := current.clone()

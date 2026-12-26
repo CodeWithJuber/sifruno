@@ -456,6 +456,15 @@ func (c RecoveryCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) 
 		return nil, ErrUnavailable
 	}
 	accounts, err := c.Accounts.List(ctx)
+	if homes := (*hostaccounts.HomesError)(nil); errors.As(err, &homes) && homes.Path != "" {
+		return []Finding{{
+			Key: KindRecovery + ":homes", Kind: KindRecovery,
+			Title: homes.Path + " stops every change to every website",
+			Detail: homes.Path + " is not the home of a website. The folder it is in may hold websites' homes only, so the server refuses every change, and the panel cannot list the websites, until it is gone. " +
+				"The websites themselves keep running. " +
+				"On the server, move it somewhere else. If it is the home of another Linux user, give that user a home outside the folder: the installation guide says how, under Set up /home.",
+		}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

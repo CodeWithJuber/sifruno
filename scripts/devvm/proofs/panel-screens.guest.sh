@@ -143,6 +143,15 @@ case "${1:-}" in
     sleep 2
     state after "$2"
     ;;
+  stray)
+    # website-use: a folder in /home that is no website's, as an admin's own
+    # Linux user would have, and what the broker logs about it.
+    case "$2" in
+      add) mkdir -m 0700 /home/sifproofstray ;;
+      remove) rmdir /home/sifproofstray ;;
+      log) journalctl -u sifruno-broker-proof --since "-10min" --no-pager | grep -m1 sifproofstray ;;
+    esac
+    ;;
   slice)
     # website-use: the panel's user reads what the kernel counted for one
     # website, and what runs in that slice. An unreadable file is said.

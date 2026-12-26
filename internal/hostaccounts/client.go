@@ -749,6 +749,7 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			Address   string   `json:"address"`
 			NamedBy   *NamedBy `json:"named_by"`
 			Mailbox   string   `json:"mailbox"`
+			Home      string   `json:"home"`
 		}
 		if json.Unmarshal(b, &failure) != nil {
 			return ErrUnavailable
@@ -839,6 +840,9 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 		case "not_found":
 			return ErrNotFound
 		case "recovery":
+			if failure.Home != "" {
+				return homesError(failure.Home)
+			}
 			return ErrRecovery
 		case "web_rejected":
 			return ErrWebRejected

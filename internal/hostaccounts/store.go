@@ -600,7 +600,11 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 		return err
 	}
 	if e := s.native.GuardHomes(items); e != nil {
-		return recovery("read", record{}, "homes folder holds only the accounts' homes", e)
+		refused := recovery("read", record{}, "homes folder holds only the accounts' homes", e)
+		if homes := (*HomesError)(nil); errors.As(e, &homes) {
+			return homes
+		}
+		return refused
 	}
 	seenNames, seenDomains, seenUID := map[string]bool{}, map[string]bool{}, map[int]bool{}
 	audited, last := s.nextAudit(items)
@@ -1470,8 +1474,8 @@ func (s *store) list(ctx context.Context) ([]Account, error) {
 	if s.healthy() != nil {
 		return nil, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return nil, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return nil, err
 	}
 	items, err := s.records()
 	if err != nil {

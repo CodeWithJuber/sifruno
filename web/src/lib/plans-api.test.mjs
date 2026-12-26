@@ -42,6 +42,19 @@ test("the form keeps what was not changed and names what is wrong", () => {
   assert.deepEqual(Object.keys(bad.errors).sort(), ["cpu", "disk", "name"]);
 });
 
+test("a form keeps a chosen plan only while it can be shown", () => {
+  const plans = list().plans, gone = "f".repeat(32);
+  assert.equal(api.keptPlan(id, plans, false), id);
+  assert.equal(api.keptPlan(gone, plans, false), "");
+  assert.equal(api.keptPlan(id, [], false), "");
+  // Being read, then not readable.
+  assert.equal(api.keptPlan(id, undefined, false), id);
+  assert.equal(api.keptPlan(id, undefined, true), "");
+  // An older list that is still shown stays the one to choose from.
+  assert.equal(api.keptPlan(id, plans, true), id);
+  assert.equal(api.keptPlan("", plans, false), "");
+});
+
 test("the list is read strictly", () => {
   assert.ok(api.parsePlanList(list()));
   assert.equal(api.parsePlanList(list({ websites_known: undefined })), undefined);

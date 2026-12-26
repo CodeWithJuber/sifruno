@@ -59,6 +59,14 @@ export function differenceSentence(plan: Plan): string {
   ].filter(Boolean).join(" ");
 }
 
+// The plan a form for a new website may go on holding: the chosen one while
+// the plans are being read and when it is still one of them, else none. A
+// draft can hold a plan that was deleted since, or that cannot be shown
+// because the plans could not be read; neither may be sent unseen.
+export function keptPlan(value: string, plans: readonly Plan[] | undefined, failed: boolean): string {
+  return (plans ? plans.some((p) => p.id === value) : !failed) ? value : "";
+}
+
 // ---- The form ---------------------------------------------------------------
 
 export type PlanField = "name" | "disk" | LimitField;

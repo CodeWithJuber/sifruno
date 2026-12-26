@@ -15,7 +15,7 @@ A server manager for [FOSSBilling](https://fossbilling.org). Each hosting order 
 
 ## What you need
 
-- FOSSBilling 0.8.9 (tested with that release, on PHP 8.3). Nothing to install with Composer; the manager uses FOSSBilling's HTTP client.
+- FOSSBilling 0.8.9, the release the manager was written for, on PHP 8.3. It has not run inside a real FOSSBilling yet: [Tests](#tests) says what stands in for it. Nothing to install with Composer; the manager uses FOSSBilling's HTTP client.
 - A Sifruno panel that serves HTTPS to the network: install it with `--panel-host NAME`, the name FOSSBilling will use. It listens on port 8443. Allow the FOSSBilling server's address to that port in the panel server's firewall.
 - An API token from the panel.
 
@@ -132,4 +132,4 @@ The domain is the order's, in lower case. `job_id` is in FOSSBilling's log ("sta
 
 `php integrations/fossbilling/tests/run.php` runs the manager against the WHMCS module's stand-in panel (`integrations/whmcs/tests/mock-panel.php` behind a TLS proxy), with `tests/stubs.php` in place of FOSSBilling's classes. With `FOSSBILLING_DIR` set to an unpacked FOSSBilling release, it uses that release's own `Server_Manager`, value classes and HTTP client instead. It needs the PHP CLI with curl, json and openssl, and the `openssl` command.
 
-`scripts/devvm/proof.sh fossbilling-module` runs the manager with the dev VM's lsphp PHP CLI against the real panel and broker.
+`scripts/devvm/proof.sh fossbilling-module` runs the manager with the dev VM's lsphp PHP CLI against the real panel and broker, with the stubs in place of FOSSBilling. It passed on 2026-12-26 ([transcript](../../docs/proofs/fossbilling-module-vm/transcript.txt)).

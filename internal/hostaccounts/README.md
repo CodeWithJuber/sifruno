@@ -2197,7 +2197,8 @@ added one there), `uapi Email list_pops_with_disk`, and as that account
 `head -c` of its `etc/<domain>/shadow` and, for a look, `find` for the two
 folders that show whether the mail is kept as Maildir or mdbox. An address
 that is taken here, or that this server gives to no mailbox, is listed with
-that `status`.
+that `status`. Each has seven minutes, two of them for the old server, and goes
+on when the caller gives up.
 
 What is particular about it:
 

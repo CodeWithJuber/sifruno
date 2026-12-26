@@ -325,6 +325,8 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 	if ctx == nil || !validMailMoveLook(in) || !validText(actor, 120) {
 		return MailMoveLook{}, ErrInvalid
 	}
+	ctx, cancel := backupContext(ctx, mailMoveTimeout)
+	defer cancel()
 	r, m, err := s.mailMoveReady(ctx, id, in.ExpectedRevision)
 	if err != nil {
 		return MailMoveLook{}, err
@@ -376,6 +378,8 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 	if ctx == nil || !validMailMove(in) || !validText(actor, 120) {
 		return MailMove{}, ErrInvalid
 	}
+	ctx, cancel := backupContext(ctx, mailMoveTimeout)
+	defer cancel()
 	r, _, err := s.mailMoveReady(ctx, id, in.ExpectedRevision)
 	if err != nil {
 		return MailMove{}, err

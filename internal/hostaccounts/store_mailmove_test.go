@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -131,17 +132,68 @@ func statusOf(l MailMoveLook) string {
 	return strings.Join(out, ", ")
 }
 
-// The panel's client looks and brings, against the broker's routes.
-func TestMailMoveThroughTheRoutes(t *testing.T) {
-	ctx := context.Background()
-	p := moveFixture(t)
+// routes is the panel's client against the broker's routes.
+func (p *movePeer) routes() *client {
 	h := handler(p.s)
 	serve := &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w.Result(), nil
 	})}
-	c := &client{configured: true, http: serve, long: serve}
+	return &client{configured: true, http: serve, long: serve}
+}
+
+// slowOld is an old server that takes its time: at is told how long each
+// command may still take, and answers instead of the server when it says so.
+type slowOld struct {
+	*fakeMigrate
+	at func(left time.Duration) error
+}
+
+func (f *slowOld) Remote(ctx context.Context, m migrationRecord, command string, stdin io.Reader, stdout io.Writer, d time.Duration) ([]byte, int, error) {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return nil, 0, errors.New("a command without an end")
+	}
+	if err := f.at(time.Until(end)); err != nil {
+		return nil, 0, err
+	}
+	return f.fakeMigrate.Remote(ctx, m, command, stdin, stdout, d)
+}
+
+// A slow old server has the two minutes it is meant to have, not what is left
+// of the 45 seconds of an ordinary request, and what follows the reading does
+// not depend on that request either.
+func TestMailMoveHasATimeOfItsOwn(t *testing.T) {
+	p := moveFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	asked := 0
+	p.s.migrate = &slowOld{p.old, func(left time.Duration) error {
+		if asked++; left < mailMoveSourceTimeout-10*time.Second || left > mailMoveSourceTimeout {
+			t.Errorf("command %d has %v", asked, left)
+		}
+		cancel()
+		return nil
+	}}
+	c := p.routes()
+	if l, err := c.LookMailMove(ctx, p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator"); err != nil || len(l.Mailboxes) != 5 {
+		t.Error(err)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	if m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{keep("info"), keep("sales")}}, "test operator"); err != nil || len(m.Mailboxes) != 2 {
+		t.Error(err)
+	}
+	if asked != 7 {
+		t.Error(asked)
+	}
+}
+
+// The panel's client looks and brings, against the broker's routes.
+func TestMailMoveThroughTheRoutes(t *testing.T) {
+	ctx := context.Background()
+	p := moveFixture(t)
+	h, c := handler(p.s), p.routes()
 	if m, err := c.MailMove(ctx, p.a.ID); err != nil || m.Domain != "fixture.test" || m.SourceHost != "" || len(m.Mailboxes) != 0 {
 		t.Fatalf("%+v %v", m, err)
 	}

@@ -34,7 +34,9 @@ const (
 	maxBring = 20
 	// mailMoveSourceTimeout bounds what one request reads of the old server.
 	mailMoveSourceTimeout = 2 * time.Minute
-	// mailMoveTimeout bounds a whole request that brings mailboxes.
+	// mailMoveTimeout bounds a whole look or request that brings mailboxes.
+	// It is their own: the 45 seconds of a broker's request (http.go) are too
+	// short for a slow old server.
 	mailMoveTimeout = mailMoveSourceTimeout + 5*time.Minute
 	// maxMailMoveAnswer is the client's bound on a look: cpsource.MaxMailboxes
 	// addresses.

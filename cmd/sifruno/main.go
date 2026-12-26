@@ -33,6 +33,7 @@ import (
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/hostpkgs"
 	"sifruno/internal/mailhost"
+	"sifruno/internal/mailmove"
 	"sifruno/internal/migrateverify"
 	"sifruno/internal/operator"
 	"sifruno/internal/panelcert"
@@ -316,6 +317,7 @@ func run() error {
 	// The WHM logins of moves connected that way, in memory only (D-0005).
 	migrationLogins := whmsource.NewSessions()
 	var siteBackups *sitebackups.Manager
+	var mailCopies *mailmove.Runner
 	var certificates *acme.Manager
 	// The mail host's certificate, when there is a mail server and the panel
 	// asks Let's Encrypt for one (mail_certificate.go).
@@ -363,6 +365,15 @@ func run() error {
 		}
 		websiteJobs.EnableMigrations(wizard.MigrationOptions{Broker: migrationBroker, Databases: dbSvc, Verify: migrateverify.Run, Connect: "127.0.0.1:80", Address: *dnsIP, WHM: migrationLogins})
 		siteMigrations = migrationBroker.(hostaccounts.MigrationService)
+		// The old mail of moved websites: the broker copies one mailbox for
+		// a while, the panel asks until nothing is left.
+		copyBroker, okCopies := broker.(mailmove.Broker)
+		if !okCopies {
+			return errors.New("the account broker client lacks the mail copy operations")
+		}
+		if mailCopies, err = mailmove.Open(filepath.Join(dir, "mail-moves"), copyBroker, func(line string) { fmt.Fprintln(os.Stderr, line) }); err != nil {
+			return err
+		}
 		// Website backups: the broker runs restic; the panel schedules the
 		// nightly backups, the weekly prune and drill, and the jobs a person
 		// starts. Nothing runs until backup storage is set up.
@@ -557,7 +568,7 @@ func run() error {
 	}
 	checks = append(checks, alerts.ServiceChecks(monitor)...)
 	alertEvaluator := alerts.NewEvaluator(alertStore, checks, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -607,6 +618,11 @@ func run() error {
 			}
 		}()
 		defer func() { stop(); <-sweepDone; <-redeemDone }()
+	}
+	if mailCopies != nil {
+		copiesDone := make(chan struct{})
+		go func() { defer close(copiesDone); mailCopies.Run(ctx) }()
+		defer func() { stop(); <-copiesDone }()
 	}
 	if siteBackups != nil {
 		backupsDone := make(chan struct{})

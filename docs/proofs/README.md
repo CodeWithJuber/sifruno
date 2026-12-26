@@ -976,4 +976,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh migrate-directadmin` on the same VM.
 
 Not run: a backup from a real DirectAdmin server, a `.tar.gz` one, a backup with a certificate in it, and the upload through the page's own form (the run sent it to the panel's API).
 
+## Websites and customers from the command line, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh panelctl-websites` on the same VM, with a new panel, the real broker and a stand-in SFTP storage. `panelctl` made a PHP website with a database from a password file and waited for it; the password was in no process's arguments, output, job record or panel log. The website was backed up, its page spoiled, and restored: the page was back and a file made since stayed. Suspended, it answered 403; resumed, it answered again. A customer was added for it. Their first setup link stopped working when a second was made; with the second they set a password and an authenticator and signed in, and they saw one website, then two, then one, as the command gave and took them. Turned off, they were signed out at once and could not sign in; turned on, the same password worked; a new link, asked for with the username a second time, reset the sign-in. Deleting the customer left the website; deleting the website left no files, Linux user or database. What asks for a second word did nothing without it. 85 checks passed, none failed: [transcript.txt](panelctl-vm/transcript.txt). The setup links are left out of it.
+
+Not run: a WordPress website, a website with its own certificate or email, a delete that stops half way, a person or a reseller among the customers (these have tests, except the certificate and the email), and a panel that knows its public address.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

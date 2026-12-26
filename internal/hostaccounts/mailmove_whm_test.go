@@ -223,6 +223,45 @@ func TestMailMoveRequestForWHM(t *testing.T) {
 	}
 }
 
+// A copy needs nothing of WHM: not while it runs, not after the broker was
+// started anew, and not over a later connection.
+func TestMailCopyOverWHM(t *testing.T) {
+	p := copyFixture(t)
+	p.closeMigration()
+	p.answers = nil
+	p.overWHM(t)
+	p.answers = nil // the panel was restarted
+	if got := p.copied(t); brief(&got) != "done found 7 copied 7 not 0" || !slices.Equal(p.imap.has(), oldLetters) {
+		t.Fatalf("%s %s", brief(&got), p.log)
+	}
+	p.noTool(t)
+	p.restart()
+	p.old.put(t, "cur/1700000008.M1P1.old:2,", letter("eight"))
+	if got := p.copied(t); brief(&got) != "done found 8 copied 8 not 0" {
+		t.Error(brief(&got))
+	}
+	p.noTool(t)
+	// The account of a move whose home is not known is asked for again.
+	p.edit(t, func(r *mailMoveRecord) { r.SourceHome = "" })
+	if _, err := p.copy(); !errors.Is(err, ErrMailMoveEnded) {
+		t.Error(err)
+	}
+	p.migration = p.connect(t)
+	if got := p.copied(t); brief(&got) != "done found 8 copied 8 not 0" {
+		t.Error("over SSH cPanel is asked: ", brief(&got))
+	}
+	// A record with a home that leads elsewhere is none.
+	r, err := p.s.mailMoveOf(p.a.ID, "fixture.test")
+	if err != nil || !r.valid() {
+		t.Fatal(err)
+	}
+	for _, home := range []string{"/home/other", "/home/../fixtureacct", "/home/x y/fixtureacct"} {
+		if r.SourceHome = home; r.valid() {
+			t.Errorf("a home of %s", home)
+		}
+	}
+}
+
 // Nobody's address and nothing else of WHM's answers is kept or told but in
 // the look.
 func TestWHMsAnswersAreNotKept(t *testing.T) {
@@ -267,7 +306,7 @@ func TestWHMsAnswersAreNotKept(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if state := places[filepath.Join(p.s.opts.StateDir, "hostaccounts.db")]; !bytes.Contains(state, []byte(`"source_user":"fixtureacct"`)) {
+	if state := places[filepath.Join(p.s.opts.StateDir, "hostaccounts.db")]; !bytes.Contains(state, []byte(`"source_home":"/home/fixtureacct"`)) {
 		t.Fatal("the search does not reach the broker's state")
 	}
 	for place, content := range places {

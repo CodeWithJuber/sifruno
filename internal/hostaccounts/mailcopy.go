@@ -114,7 +114,7 @@ type MailCopy struct {
 func (c MailCopy) Left() int { return c.Found - c.Copied - c.NotCopied }
 
 // MailCopyInput copies the mailbox Name through the open migration
-// Migration, one over SSH. The mailbox must be one the move finished.
+// Migration, one to a cPanel server. The mailbox must be one the move finished.
 type MailCopyInput struct {
 	Migration        string `json:"migration"`
 	ExpectedRevision uint64 `json:"expected_revision"`

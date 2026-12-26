@@ -2326,6 +2326,13 @@ never the last: a message that somebody opens while rsync lists the folders
 moves, and can be missed. It is `paused` when its 20 minutes are over, or
 after five listings, and the next request goes on from there. One mailbox on this server is copied at a time.
 
+rsync needs the old account's name and home. Over SSH `whmapi1 domainuserdata`
+says them each time. With the WHM login nobody is asked: the move's record keeps
+both from when a mailbox was last brought (`source_user`, `source_home`), so
+that a copy goes on when the panel was restarted and has no login any more. A
+record without a home, from before that, needs a connection over SSH or one
+more mailbox brought.
+
 What a later copy brought is `added`: the messages that came since the copy was
 last `done`, over as many requests as that took. One that was only moved on the
 old server is not among them. `later` says that there was such a copy before; it

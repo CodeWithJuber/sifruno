@@ -1032,16 +1032,10 @@ func TestMailCopyRefused(t *testing.T) {
 			t.Errorf("%s: %v", one.name, err)
 		}
 	}
-	// The old server's WHM login brings no files (D-0005).
-	whm, err := p.s.openMigration(ctx, MigrationOpenInput{Host: "source.example.test", Port: 22, Via: ViaWHM, Reason: "Move a website here"}, "test operator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = p.s.pinMigrationHostKey(ctx, whm.ID, MigrationPinInput{Fingerprint: whm.HostKeys[0].Fingerprint, Reason: "Fingerprint checked"}, "test operator"); err != nil {
-		t.Fatal(err)
-	}
-	if err = ask(func(in *MailCopyInput) { in.Migration = whm.ID }); !errors.Is(err, ErrInvalid) {
-		t.Error("a WHM login: ", err)
+	// A server without cPanel keeps its mail elsewhere.
+	server := p.connectVia(t, ViaServer)
+	if err := ask(func(in *MailCopyInput) { in.Migration = server }); !errors.Is(err, ErrInvalid) {
+		t.Error("a server without cPanel: ", err)
 	}
 	p.edit(t, func(r *mailMoveRecord) {
 		r.Mailboxes[0].State, r.Mailboxes[0].Problem = MovedNeedsPassword, MovedInterrupted

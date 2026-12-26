@@ -25,10 +25,14 @@ import (
 var mailMoveBucket = []byte("hostbroker-mailmove-v1")
 
 type mailMoveRecord struct {
-	AccountID  string          `json:"account_id"`
-	Domain     string          `json:"domain"`
-	SourceHost string          `json:"source_host"`
-	SourceUser string          `json:"source_user"`
+	AccountID  string `json:"account_id"`
+	Domain     string `json:"domain"`
+	SourceHost string `json:"source_host"`
+	SourceUser string `json:"source_user"`
+	// SourceHome is the home of SourceUser. A copy over a migration with the
+	// WHM login goes by the two: it asks cPanel nothing, and so needs no login,
+	// which is gone when the panel was restarted.
+	SourceHome string          `json:"source_home,omitempty"`
 	StartedAt  time.Time       `json:"started_at"`
 	Actor      string          `json:"actor"`
 	Mailboxes  []mailMoveEntry `json:"mailboxes"`
@@ -70,6 +74,9 @@ func (r mailMoveRecord) valid() bool {
 			return false
 		}
 		seen[e.Name] = true
+	}
+	if _, err := cpsource.MailFormsCommand(r.SourceUser, r.SourceHome, r.Domain); r.SourceHome != "" && err != nil {
+		return false
 	}
 	return idPattern.MatchString(r.AccountID) && validDomain(r.Domain) && r.SourceHost != "" && cpsource.UserPattern.MatchString(r.SourceUser) && !r.StartedAt.IsZero() && validText(r.Actor, 120)
 }
@@ -212,14 +219,14 @@ func (s *store) mailMoveForget(id, domain, name string) {
 // oldMail is what the old server has for a domain, through the migration
 // from. hashes are credentials.
 type oldMail struct {
-	from           migrationRecord
-	host, user     string
-	boxes          []cpsource.Mailbox
-	others         []OldMailDomain
-	account        int64
-	hashes         map[string]cpsource.PasswordHash
-	unread         bool
-	maildir, mdbox map[string]bool
+	from             migrationRecord
+	host, user, home string
+	boxes            []cpsource.Mailbox
+	others           []OldMailDomain
+	account          int64
+	hashes           map[string]cpsource.PasswordHash
+	unread           bool
+	maildir, mdbox   map[string]bool
 }
 
 // password is whether the mailbox's old password can come along: not one of
@@ -259,7 +266,7 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, answe
 	if err != nil {
 		return oldMail{}, err
 	}
-	out := oldMail{from: m, host: m.Host, user: user, others: []OldMailDomain{}}
+	out := oldMail{from: m, host: m.Host, user: user, home: home, others: []OldMailDomain{}}
 
 	command, err := cpsource.MailboxesCommand(user)
 	if err != nil {
@@ -594,7 +601,7 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 	if !ok || total > uint64(allowance) {
 		return MailMove{}, ErrEmailAllowance
 	}
-	move.SourceHost, move.SourceUser, move.Actor = old.host, old.user, actor
+	move.SourceHost, move.SourceUser, move.SourceHome, move.Actor = old.host, old.user, old.home, actor
 	if move.StartedAt.IsZero() {
 		move.StartedAt = time.Now().UTC()
 	}

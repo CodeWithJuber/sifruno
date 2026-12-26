@@ -427,47 +427,24 @@ func (s *store) copyMail(ctx context.Context, id string, in MailCopyInput, actor
 	if s.copies.runner == nil {
 		return MailMove{}, ErrUnavailable
 	}
-	if s.mailCopyRuns() {
-		return MailMove{}, ErrMailCopyBusy
-	}
 	ctx, cancel := backupContext(ctx, mailCopyTimeout)
 	defer cancel()
-	r, m, err := s.mailMoveReady(ctx, id, in.ExpectedRevision)
-	if err != nil {
-		return MailMove{}, err
-	}
-	move, err := s.mailMoveOf(id, r.Account.Domain)
-	if err != nil {
-		return MailMove{}, ErrUnavailable
-	}
-	move.live(m.accounts)
-	i := move.index(in.Name)
-	if i < 0 || move.Mailboxes[i].State != MovedReady {
-		return MailMove{}, ErrMailCopyNotReady
-	}
-	old, err := s.migration(in.Migration, true)
-	if errors.Is(err, ErrNotFound) {
-		return MailMove{}, ErrMailMoveEnded
-	}
-	if err != nil {
-		return MailMove{}, err
-	}
-	// Only a migration over SSH can fetch the files (D-0005).
-	if old.Via != "" {
-		return MailMove{}, ErrInvalid
-	}
-
+	// Whoever deletes the mailbox removes it from the record, and then ends
+	// its copy (mailMoveForget). Since this one reads the record only once it
+	// can be ended, none goes on after a delete.
 	live := s.copies.begin(ctx, id, in.Name)
 	if live == nil {
 		return MailMove{}, ErrMailCopyBusy
 	}
-	c := &copying{store: s, live: live, domain: r.Account.Domain, box: move.Mailboxes[i], actor: actor, migration: old}
-	// Whoever deletes the mailbox removes it from the record and then ends its
-	// copy (mailMoveForget). This one may have begun just after that.
-	if move, err := s.mailMoveOf(id, c.domain); err != nil || !slices.ContainsFunc(move.Mailboxes, func(e mailMoveEntry) bool { return e == c.box }) {
-		s.copies.finish(live)
-		return MailMove{}, ErrMailCopyNotReady
+	c, move, err := s.copyOf(live, in)
+	if err != nil {
+		s.copyEnded(live, false)
+		if errors.As(context.Cause(live.ctx), new(copyStop)) {
+			err = ErrMailCopyNotReady // or not any more
+		}
+		return MailMove{}, err
 	}
+	c.actor = actor
 	c.pause = time.Now().Add(s.copies.time)
 	c.run()
 
@@ -485,6 +462,44 @@ func (s *store) copyMail(ctx context.Context, id string, in MailCopyInput, actor
 		out.Mailboxes[n] = copied
 	}
 	return out, nil
+}
+
+// copyOf is the copy that in asks for, and the record it is in.
+func (s *store) copyOf(live *liveCopy, in MailCopyInput) (*copying, mailMoveRecord, error) {
+	var none mailMoveRecord
+	r, m, err := s.mailMoveReady(live.ctx, live.account, in.ExpectedRevision)
+	if err != nil {
+		return nil, none, err
+	}
+	move, err := s.mailMoveOf(live.account, r.Account.Domain)
+	if err != nil {
+		return nil, none, ErrUnavailable
+	}
+	move.live(m.accounts)
+	i := move.index(in.Name)
+	if i < 0 || move.Mailboxes[i].State != MovedReady {
+		return nil, none, ErrMailCopyNotReady
+	}
+	old, err := s.migration(in.Migration, true)
+	if errors.Is(err, ErrNotFound) {
+		return nil, none, ErrMailMoveEnded
+	}
+	if err != nil {
+		return nil, none, err
+	}
+	// Only a migration over SSH can fetch the files (D-0005).
+	if old.Via != "" {
+		return nil, none, ErrInvalid
+	}
+	return &copying{store: s, live: live, domain: r.Account.Domain, box: move.Mailboxes[i], migration: old}, move, nil
+}
+
+// copyEnded gives the place free, and wakes the follower when it left
+// something for later or when the copy did.
+func (s *store) copyEnded(l *liveCopy, left bool) {
+	if skipped := s.copies.finish(l); (left || skipped) && s.emailWake != nil {
+		s.emailWake()
+	}
 }
 
 // copying is one request's copy of one mailbox. It is mailcopy.Disk for its
@@ -544,9 +559,7 @@ func (c *copying) run() {
 		c.show(end)
 	}
 	c.store.copies.saved(c.live, saved)
-	if skipped := c.store.copies.finish(c.live); (left || skipped) && c.store.emailWake != nil {
-		c.store.emailWake()
-	}
+	c.store.copyEnded(c.live, left)
 }
 
 // how says what ended the copy: what ended it from outside before what went

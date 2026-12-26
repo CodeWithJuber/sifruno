@@ -748,6 +748,21 @@ func TestMailCopyRefused(t *testing.T) {
 	if _, err := os.Stat(p.folder("copy")); !errors.Is(err, os.ErrNotExist) {
 		t.Error(err)
 	}
+	// It is deleted while the copy is looked at, before anything is begun.
+	gone := copyFixture(t)
+	woken := false
+	gone.s.emailWake = func() { woken = true }
+	gone.mail.hook = func(string, map[string]any) (string, any, bool) {
+		gone.mail.hook = nil
+		done := make(chan struct{})
+		go func() { gone.s.mailMoveForget(gone.a.ID, "fixture.test", "info"); close(done) }()
+		time.Sleep(100 * time.Millisecond)
+		t.Cleanup(func() { <-done })
+		return "", nil, false
+	}
+	if _, err := gone.copy(); !errors.Is(err, ErrMailCopyNotReady) || gone.run.runs != 0 || len(gone.old.calls) != 0 || gone.s.mailCopyRuns() || woken {
+		t.Error("deleted just then: ", err, gone.old.calls)
+	}
 	p.s.copies.runner = nil
 	if _, err := p.copy(); !errors.Is(err, ErrUnavailable) {
 		t.Error(err)

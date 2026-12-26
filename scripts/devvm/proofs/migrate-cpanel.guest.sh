@@ -863,7 +863,7 @@ archive_tools() {
       [ "$state" != running ] && break
       sleep 2
     done
-    archive_compared
+    [ "$state" = failed ] || archive_compared # a move that stopped compares nothing
     echo "  job $JOB: $state"
     python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:400].rstrip())) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
     # A slow emulated server can miss the comparison's 20 s for a page that
@@ -912,6 +912,47 @@ archive_tools() {
   kept_folders() {
     for _ in $(seq 20); do [ -n "$(find "$UPLOADED" -mindepth 1 -maxdepth 1 -name '.forgotten-*' 2>/dev/null)" ] || break; sleep 1; done
     find "$STATE/migrate" "$UPLOADED" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l
+  }
+  # lost_rules PANEL: a small backup file in the layout of cpanel or
+  # directadmin whose .htaccess the move cannot bring along. Its rules
+  # protected a folder on the old server, so the move has to stop.
+  lost_rules() {
+    local user="lost$RUNID" before
+    before="$(kept_folders)"
+    python3 - "$1" "$user" "$WORK" <<'PY'
+import io, sys, tarfile
+panel, user, work = sys.argv[1:]
+domain = user + ".proof.test"
+if panel == "cpanel":
+    top, web = "cpmove-" + user + "/", "homedir/public_html/"
+    files = {"cp/" + user: "DNS=%s\nUSER=%s\n" % (domain, user),
+             "userdata/main": "---\nmain_domain: %s\nparked_domains: []\nsub_domains: []\n" % domain,
+             "userdata/" + domain: "---\ndocumentroot: /home/%s/public_html\nhomedir: /home/%s\nphpversion: ea-php83\nservername: %s\n" % (user, user, domain)}
+    above = "homedir/.htaccess"
+else:
+    top, web = "", "domains/" + domain + "/public_html/"
+    files = {"backup/user.conf": "username=%s\ndomain=%s\n" % (user, domain)}
+    above = "domains/" + domain + "/.htaccess"
+files[web + "index.html"] = "the old website\n"
+files[web + "staff/list.html"] = "for staff only\n"
+def pack(name, kind, member, target):
+    with tarfile.open(work + "/" + name, "w:gz") as t:
+        for path, body in files.items():
+            i = tarfile.TarInfo(top + path); i.size = len(body); t.addfile(i, io.BytesIO(body.encode()))
+        i = tarfile.TarInfo(top + member); i.type, i.linkname = kind, target
+        t.addfile(i)
+pack("rules-hard.tar.gz", tarfile.LNKTYPE, web + "staff/.htaccess", top + web + "index.html")
+pack("rules-above.tar.gz", tarfile.SYMTYPE, above, "/etc/shared/rules")
+PY
+    upload "$WORK/rules-hard.tar.gz"
+    echo "  why: $(json "$WORK/answer.json" "d['detail']")"
+    check "a folder's .htaccess that is a hard link stops the upload (422), named, and nothing is kept" test "$code" = 422 -a "$(json "$WORK/answer.json" "'public_html/staff/.htaccess as a second name (hard link)' in d['detail']")" = True -a "$(kept_folders)" = "$before"
+    upload "$WORK/rules-above.tar.gz"
+    check "the same website with a .htaccess link above it is read (200)" test "$code" = 200
+    archive_move "$user"
+    echo "  why: $(json "$WORK/job.json" "d['job']['error']")"
+    check "its move stops, naming the link and where it leads" test "$state" = failed -a "$(json "$WORK/job.json" "'.htaccess leads to /etc/shared/rules' in str(d['job']['error'])")" = True
+    check "no account $user was created" bash -c "! getent passwd $user"
   }
 }
 archive_proof() {
@@ -1029,6 +1070,7 @@ PY
   head -c 200000 /dev/urandom | gzip > "$WORK/random.tar.gz"
   upload "$WORK/random.tar.gz"
   check "a file that is not a backup is refused (422) and nothing is kept" test "$code" = 422 -a "$(kept_folders)" = "$before"
+  lost_rules cpanel
 }
 if [ "$MODE" = archive ]; then
   archive_proof
@@ -1146,6 +1188,7 @@ PY
   upload "$WORK/random.tar.gz"
   check "a file of neither kind is refused (422), naming both" bash -c "test $code = 422 && grep -q cPanel $WORK/answer.json && grep -q DirectAdmin $WORK/answer.json"
   check "none of the refused files was kept" test "$(kept_folders)" = "$before"
+  lost_rules directadmin
 }
 if [ "$MODE" = directadmin ]; then
   directadmin_proof

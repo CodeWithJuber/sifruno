@@ -45,6 +45,10 @@ func ServiceChecks(monitor ServiceMonitor) []Check {
 		serviceCheck{monitor, KindWebService, "OpenLiteSpeed has stopped", "Websites may not load.", []string{"lshttpd.service", "lsws.service", "openlitespeed.service"}},
 		serviceCheck{monitor, KindDatabaseService, "MariaDB has stopped", "Websites that use a database may not load.", []string{"mariadb.service", "mysqld.service", "mysql.service"}},
 		serviceCheck{monitor, KindBrokerService, "The Sifruno broker has stopped", "The panel cannot change hosting accounts or website files.", []string{"sifruno-broker.service"}},
+		// Installed only when asked for; without them their units are not in
+		// the inventory and the check finds nothing.
+		serviceCheck{monitor, KindDNSService, "PowerDNS has stopped", "The domains whose DNS is hosted here cannot be looked up, so their websites and email may not be reached.", []string{"pdns.service"}},
+		serviceCheck{monitor, KindMailService, "Stalwart, the mail server, has stopped", "Mailboxes on this server cannot be opened, and new mail waits at its senders.", []string{"stalwart.service"}},
 	}
 }
 

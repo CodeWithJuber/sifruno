@@ -39,18 +39,18 @@ test("the checks are stated with their thresholds", () => {
     "A website's last backup failed, or the last copy of the server's own settings did.",
     "A hosting account needs a check, which holds up every change to every hosting account.",
     "The last restore test failed.",
-    "OpenLiteSpeed, MariaDB or the Sifruno broker has stopped.",
+    "OpenLiteSpeed, MariaDB, the Sifruno broker, or the DNS or mail server, where this server has one, has stopped.",
   ]);
   assert.match(al.webhookHelp, /incoming webhook/);
   assert.doesNotMatch(al.webhookHelp, /Slack|Discord|Teams|Zapier/);
 });
 
 test("service outages link to Server health and distinguish visitor impact", () => {
-  for (const kind of ["web-service", "database-service", "broker-service"]) {
+  for (const kind of ["web-service", "database-service", "broker-service", "dns-service", "mail-service"]) {
     const finding = { ...disk, kind, key: `${kind}:stopped` };
     assert.equal(al.fixHref(al.fixLink(finding)), "/server");
     assert.equal(al.findingTone(finding), "danger");
-    assert.equal(al.findingImpact(finding), kind === "broker-service" ? "data" : "visitors");
+    assert.equal(al.findingImpact(finding), ["broker-service", "mail-service"].includes(kind) ? "data" : "visitors");
   }
 });
 
@@ -164,7 +164,7 @@ test("the thresholds and kinds are the server's", () => {
   assert.equal(al.websiteDiskPercent, Number(/export const usageWarningPercent = (\d+);/.exec(tools)[1]));
   const kinds = [...go.matchAll(/\bKind[A-Za-z]+\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...al.findingKinds].sort(), [...kinds].sort());
-  assert.equal(kinds.length, 9);
+  assert.equal(kinds.length, 11);
 });
 
 test("read: the answer, and a failure in the house form", async () => {

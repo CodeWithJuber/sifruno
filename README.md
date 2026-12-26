@@ -132,7 +132,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 
 **Running the server**
 
-- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web server or database, told by email through an SMTP account you give the panel, by webhook, or both.
+- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both.
 - **Activity:** who changed what, and who signed in, when and from where.
 - **Updates from the panel**, with the release before kept to go back to.
 - **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.

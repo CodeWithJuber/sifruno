@@ -304,3 +304,50 @@ func FuzzOpen(f *testing.F) {
 		}
 	})
 }
+
+// The website moves two folders up: a relative link that left public_html
+// leads where it led, and the plan says to check code that climbs.
+func TestLinksLeavingPublicHTMLStillLead(t *testing.T) {
+	const pub = "domains/example.com/public_html/"
+	a, made, err := open(t, backup(t,
+		dir("domains/example.com/laravel"), dir("domains/example.com/laravel/storage"), dir("domains/example.com/app"),
+		file("domains/other.net/public_html/a.txt", "a"),
+		dir(pub+"sub"),
+		link(pub+"storage", "../laravel/storage"),
+		link(pub+"assets", "../app"),
+		link(pub+"shared", "../../other.net/public_html"),
+		link(pub+"sub/deep", "../../laravel"),
+		link(pub+"sub/own", "../index.php"),
+		link(pub+"around", "../public_html/index.php"),
+		link(pub+"home", "../../.."),
+		link(pub+"out", "../../../../etc/passwd"),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"storage": "l:../domains/example.com/laravel/storage", "assets": "l:../domains/example.com/app",
+		"shared": "l:../domains/other.net/public_html", "sub/deep": "l:../../domains/example.com/laravel",
+		"sub/own": "l:../index.php", "around": "l:index.php", "home": "l:..", "out": "",
+	} {
+		if got := made["home/public_html/"+name]; got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	for _, l := range a.Links {
+		name := strings.TrimPrefix(l.Name, "public_html/")
+		if (name == "out") != (l.Problem == cpmove.LinkOutside) || (name != "out" && l.Problem != "") {
+			t.Errorf("%s -> %s: %q", l.Name, l.To, l.Problem)
+		}
+	}
+	if !noted(a, "php", "laravel") || !noted(a, "php", "__DIR__") {
+		t.Errorf("no note on code that climbs: %+v", a.Site.NotCarried)
+	}
+	if a, _, err = open(t, backup(t)); err != nil || noted(a, "php", "__DIR__") {
+		t.Errorf("a plain domain folder is noted: %v", err)
+	}
+}
+
+func noted(a *cpmove.Archive, part, text string) bool {
+	return slices.ContainsFunc(a.Site.NotCarried, func(i sitemodel.Item) bool { return i.Part == part && strings.Contains(i.Text, text) })
+}

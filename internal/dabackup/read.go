@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"path"
+	"slices"
 	"strings"
 
 	"sifruno/internal/cpmove"
@@ -51,6 +53,12 @@ var homeSkips = map[string]bool{
 }
 
 var mailParts = map[string]bool{"Maildir": true, "imap": true, "mail": true}
+
+// domainFolders are what DirectAdmin itself keeps in a domain's folder
+// (doc.go, [layout]).
+var domainFolders = map[string]bool{"public_html": true, "private_html": true, "public_ftp": true, "logs": true, "stats": true}
+
+const maxBeside = 5
 
 // domainSkips are the folders of a domain that are not the website.
 var domainSkips = map[string]bool{"logs": true, "stats": true, "public_ftp": true}
@@ -119,15 +127,18 @@ type reader struct {
 	// main is user.conf's domain, known once domains/ starts.
 	main string
 	// folders are the home's folders the sink was told of.
-	folders                         map[string]bool
-	homeMade                        bool
-	homeTar                         bool
-	public                          bool
-	htaccess                        []byte
-	homeBytes                       int64
-	unreadable, private             int
-	mail, ftp, zone, pointers       bool
-	homePublic                      bool
+	folders                   map[string]bool
+	homeMade                  bool
+	homeTar                   bool
+	public                    bool
+	htaccess                  []byte
+	homeBytes                 int64
+	unreadable, private       int
+	mail, ftp, zone, pointers bool
+	homePublic                bool
+	// beside is what the main domain's folder holds that DirectAdmin does
+	// not put there: files the website's code may open from below.
+	beside                          map[string]bool
 	privateElsewhere, hardLink, odd bool
 }
 
@@ -143,7 +154,7 @@ func Read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Si
 		return nil, cpmove.ErrInvalid
 	}
 	rd := &reader{ctx: ctx, limits: limits, sink: sink, model: cpmove.NewHome(2*limits.MaxEntries, maxHomeCost),
-		seen: map[string]bool{}, meta: map[string][]byte{}, dumps: map[string]bool{}, domains: map[string]bool{}, folders: map[string]bool{}}
+		seen: map[string]bool{}, beside: map[string]bool{}, meta: map[string][]byte{}, dumps: map[string]bool{}, domains: map[string]bool{}, folders: map[string]bool{}}
 	if err := cpmove.Members(ctx, r, limits, rd.entry); err != nil {
 		return nil, err
 	}
@@ -322,6 +333,9 @@ func (rd *reader) domainEntry(rest string, h *tar.Header, body io.Reader) error 
 	if domain == rd.main && first == "public_html" && (below || h.Typeflag == tar.TypeDir) {
 		rd.public = true
 	}
+	if domain == rd.main && first != "" && first != ".htaccess" && !domainFolders[first] && len(rd.beside) < maxBeside {
+		rd.beside[first] = true
+	}
 	if domain == rd.main && first == "private_html" && isFile(h) {
 		rd.private++
 	}
@@ -412,11 +426,15 @@ func (rd *reader) place(rel string, h *tar.Header, body io.Reader) error {
 			return err
 		}
 	case tar.TypeSymlink:
-		made, err := rd.model.Make(rel, cpmove.EntryLink, h.Linkname)
+		target := h.Linkname
+		if inside, ok := strings.CutPrefix(rel, "public_html/"); ok {
+			target = movedLink(rd.main, inside, target)
+		}
+		made, err := rd.model.Make(rel, cpmove.EntryLink, target)
 		if err != nil || !made {
 			return err
 		}
-		if rd.sink.Symlink(name, h.Linkname) != nil {
+		if rd.sink.Symlink(name, target) != nil {
 			return cpmove.ErrIO
 		}
 		return nil
@@ -431,6 +449,51 @@ func (rd *reader) place(rel string, h *tar.Header, body io.Reader) error {
 		return cpmove.ErrIO
 	}
 	return nil
+}
+
+// movedLink is the text of a link of the website, at inside below
+// public_html, for its new place: one folder below the home where it was
+// three. A relative link that left public_html is followed from its old
+// place and written from the new one, so it leads where it led; any other
+// is kept as it is. A link that left the home still does.
+func movedLink(domain, inside, target string) string {
+	if target == "" || strings.HasPrefix(target, "/") {
+		return target
+	}
+	old := "domains/" + domain + "/public_html"
+	from := strings.Split(path.Dir(old+"/"+inside), "/")
+	parts := strings.Split(path.Clean(target), "/")
+	up := 0
+	for up < len(parts) && parts[up] == ".." {
+		up++
+	}
+	// from[:3] is domains/DOMAIN/public_html.
+	if up <= len(from)-3 || up > len(from) {
+		return target
+	}
+	to := path.Join(path.Join(from[:len(from)-up]...), path.Join(parts[up:]...))
+	if to == old || strings.HasPrefix(to, old+"/") {
+		to = "public_html" + strings.TrimPrefix(to, old)
+	}
+	return relative(path.Dir("public_html/"+inside), to)
+}
+
+// relative is the way from one folder of the home to a name in it; to may
+// be "", the home itself.
+func relative(from, to string) string {
+	a, b := strings.Split(from, "/"), []string{}
+	if to != "" {
+		b = strings.Split(to, "/")
+	}
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	out := path.Join(path.Join(slices.Repeat([]string{".."}, len(a)-n)...), path.Join(b[n:]...))
+	if out == "" {
+		return "."
+	}
+	return out
 }
 
 // linkOldPath makes domains/DOMAIN/public_html a link to public_html.

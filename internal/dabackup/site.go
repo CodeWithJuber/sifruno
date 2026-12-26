@@ -1,6 +1,7 @@
 package dabackup
 
 import (
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -98,6 +99,13 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	}
 	if rd.private > 0 {
 		s.Skip("files", "private_html holds "+strconv.Itoa(rd.private)+" file(s) of its own, which DirectAdmin can serve over https. This server serves public_html for http and https. The files come along to domains/"+domain+"/private_html.", "")
+	}
+	if len(rd.beside) > 0 {
+		names := slices.Sorted(maps.Keys(rd.beside))
+		for i, n := range names {
+			names[i] = clip(n)
+		}
+		s.Skip("php", "The old website's folder domains/"+domain+" also holds "+strings.Join(names, ", ")+". The website is now in public_html, one folder below the home instead of three, so check PHP code that opens files above the website (such as __DIR__.'/../'): it has to name domains/"+domain+" now.", "domains/"+domain)
 	}
 	if rd.privateElsewhere {
 		s.Skip("files", "private_html is a link to another folder than public_html; the link is not carried, and https is served from public_html.", "")

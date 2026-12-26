@@ -15,6 +15,7 @@
 //	[php]     https://docs.directadmin.com/webservices/php/multiple-php.html
 //	[home]    https://forum.directadmin.com/threads/exclude-folder-when-creating-user-backup.42082/
 //	[ssl]     https://forum.directadmin.com/threads/move-ssl-certificates.48995/
+//	[layout]  https://forum.directadmin.com/threads/user-domain-directory-structure.52286/
 //	[virtualmin] https://github.com/virtualmin/virtualmin-gpl/blob/master/migration-directadmin.pl (GPL)
 //	[skamasle] https://github.com/Skamasle/sk_da_importer (GPL-3.0)
 //
@@ -26,6 +27,8 @@
 //   - It holds the folders backup, non_readable_files, domains and imap,
 //     with no folder around them [1.30.1]; domains holds each domain's
 //     folder with its public_html [skamasle, virtualmin, home].
+//   - A domain's folder holds public_html, private_html, public_ftp, logs
+//     and stats [layout].
 //   - backup/user.conf has KEY=value lines: username, domain (the default
 //     domain) and quota in MiB or "unlimited" [userconf; skamasle,
 //     virtualmin read it there].
@@ -46,6 +49,12 @@
 //   - non_readable_files holds copies of files of the domains that the user
 //     could not read [1.30.1 names the folder]. How they lie in it is not
 //     confirmed, so a backup with files there is refused.
+//
+// The website moves from domains/DOMAIN/public_html to public_html, where
+// this panel serves a website from; it takes no public_html that is a link,
+// so it cannot stay where it was. A relative link that left public_html is
+// written anew for the new place; PHP code is not rewritten, and the plan
+// says to check it.
 //
 // What is not confirmed is not read: DNS zones, mail, FTP accounts, domain
 // pointers and DirectAdmin's own redirects are only named as not carried,

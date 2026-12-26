@@ -83,13 +83,15 @@ type MailMove struct {
 }
 
 // MovedMailbox is one of them. Again: it is not finished, and may be brought
-// again, which sets its password anew.
+// again, which sets its password anew. Copy is how far its old mail is
+// (mailcopy.go), nil when no copy was begun.
 type MovedMailbox struct {
-	Name     string `json:"name"`
-	State    string `json:"state"`
-	Password string `json:"password"`
-	Problem  string `json:"problem,omitempty"`
-	Again    bool   `json:"again,omitempty"`
+	Name     string    `json:"name"`
+	State    string    `json:"state"`
+	Password string    `json:"password"`
+	Problem  string    `json:"problem,omitempty"`
+	Again    bool      `json:"again,omitempty"`
+	Copy     *MailCopy `json:"copy,omitempty"`
 }
 
 // The Status of an address of the old server: whether it can be brought.
@@ -246,7 +248,8 @@ var movedProblems = []string{"", MovedInterrupted, MovedHashRefused}
 func (m MovedMailbox) valid() bool {
 	return validMailboxName(m.Name) && slices.Contains([]string{MovedMaking, MovedReady, MovedNeedsPassword}, m.State) &&
 		slices.Contains([]string{PasswordOld, PasswordNew}, m.Password) && slices.Contains(movedProblems, m.Problem) &&
-		(m.State == MovedNeedsPassword) == (m.Problem != "") && !(m.State == MovedReady && m.Again)
+		(m.State == MovedNeedsPassword) == (m.Problem != "") && !(m.State == MovedReady && m.Again) &&
+		(m.Copy == nil || m.State == MovedReady && m.Copy.valid())
 }
 
 func (m MailMove) valid() bool {

@@ -320,7 +320,7 @@ func TestMailMoveThroughTheRoutes(t *testing.T) {
 	}
 
 	m, err := c.BringMailboxes(ctx, p.a.ID, MailMoveInput{p.migration, p.a.Revision, []BringMailbox{{"info", 250, "old", ""}, {"locked", 100, "new", testMailPassword}}}, "test operator")
-	if err != nil || m.SourceHost != "source.example.test" || fmt.Sprint(m.Mailboxes) != "[{info ready old  false} {locked ready new  false}]" {
+	if err != nil || m.SourceHost != "source.example.test" || fmt.Sprint(m.Mailboxes) != "[{info ready old  false <nil>} {locked ready new  false <nil>}]" {
 		t.Fatalf("%+v %v", m, err)
 	}
 	if again, err := c.MailMove(ctx, p.a.ID); err != nil || fmt.Sprint(again) != fmt.Sprint(m) {
@@ -533,7 +533,7 @@ func TestMailMoveOfAHashThatOpensTheMailbox(t *testing.T) {
 	p := moveFixture(t)
 	delete(p.mail.hashes, oldHashes["info"])
 	m, err := p.bring(keep("info"), keep("sales"))
-	if err != nil || fmt.Sprint(m.Mailboxes) != "[{info needs_password old hash_refused true} {sales ready old  false}]" {
+	if err != nil || fmt.Sprint(m.Mailboxes) != "[{info needs_password old hash_refused true <nil>} {sales ready old  false <nil>}]" {
 		t.Fatalf("%+v %v", m, err)
 	}
 	if p.opens("info", oldHashes["info"]) || !p.opens("sales", oldPasswordOf("sales")) {
@@ -658,7 +658,7 @@ func TestMailMoveCutOffAnywhere(t *testing.T) {
 				return "", nil, false
 			}
 			m, err := p.bring(BringMailbox{"info", 300, "old", ""})
-			if err != nil || fmt.Sprint(m.Mailboxes) != "[{info ready old  false}]" || !p.opens("info", oldPasswordOf("info")) || p.opens("info", oldHashes["info"]) {
+			if err != nil || fmt.Sprint(m.Mailboxes) != "[{info ready old  false <nil>}]" || !p.opens("info", oldPasswordOf("info")) || p.opens("info", oldHashes["info"]) {
 				t.Fatalf("%s: again: %+v %v", label, m, err)
 			}
 			if again := p.mail.named("info"); box != nil && again != box || again.quota != 300<<20 || len(again.appPasswords) != 1 || len(p.mail.accounts) != 1 {
@@ -907,7 +907,7 @@ func TestMailMoveWhileAPersonSetsAPassword(t *testing.T) {
 			_, err := p.s.setMailboxPassword(ctx, p.a.ID, MailboxPasswordInput{p.a.Revision, "info", theirs}, "test operator")
 			p.mail.hook = nil
 			const unknown = "info needs_password old interrupted"
-			if during != "[{"+unknown+" false} {sales ready old  false}] <nil>" {
+			if during != "[{"+unknown+" false <nil>} {sales ready old  false <nil>}] <nil>" {
 				t.Errorf("%s, lost %v: %s", state, lost, during)
 			}
 			if want := map[bool]string{true: unknown, false: "info ready new"}[lost]; errors.Is(err, ErrUnavailable) != lost || p.moved(t) != want+", sales ready old" {

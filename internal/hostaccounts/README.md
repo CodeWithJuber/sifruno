@@ -2188,6 +2188,9 @@ offers it to administrators only.
 | `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds) |
 | `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
 | `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
+| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, and the counts `found`, `copied`, `not_copied` and `doubled` (types in `mailcopy.go`; not built yet) |
+| `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
+| `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
 
 Both `POST`s need an active account whose email is on, and an open migration
 over SSH whose host key was confirmed. They run three or four fixed commands

@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Moving a website here, and the way back",
+    "locale": "en",
+    "output": "move-website.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person" },
+        "backend": { "label": "The panel" },
+        "security": { "label": "Decides, or runs as root" },
+        "cloud": { "label": "The mail server" },
+        "messagebus": { "label": "Waits for a person" },
+        "external": { "label": "Not on this server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 4, "gapX": 92, "gapY": 60, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "cpanel", "type": "external", "label": "cPanel server", "sublabel": "WHM login or SSH", "row": 0, "col": 0, "size": [152, 60] },
+    { "id": "file", "type": "external", "label": "Backup file", "sublabel": "made by cPanel", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "linux", "type": "external", "label": "Linux server", "sublabel": "over SSH as root", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "refused", "type": "security", "label": "Cannot move", "sublabel": "names each line", "row": 0, "col": 1, "size": [152, 60] },
+    { "id": "read", "type": "security", "label": "Read first", "sublabel": "what fits here", "row": 1, "col": 1, "size": [152, 60] },
+    { "id": "copy", "type": "security", "label": "Copy", "sublabel": "files and databases", "row": 1, "col": 2, "size": [152, 60] },
+    { "id": "locked", "type": "messagebus", "label": "Locked", "sublabel": "fix, or say why", "row": 0, "col": 3, "size": [152, 60] },
+    { "id": "compare", "type": "backend", "label": "Compare", "sublabel": "with the old website", "row": 1, "col": 3, "size": [152, 60] },
+    { "id": "dns", "type": "frontend", "label": "DNS switch", "sublabel": "after a look at it", "row": 2, "col": 3, "size": [152, 60] },
+    { "id": "old", "type": "external", "label": "Old server", "sublabel": "keep it 14 days", "row": 3, "col": 3, "size": [152, 60] },
+    { "id": "mail", "type": "cloud", "label": "Mailboxes", "sublabel": "from cPanel only", "row": 2, "col": 2, "size": [152, 60] },
+    { "id": "newmail", "type": "cloud", "label": "New mail", "sublabel": "copied once more", "row": 2, "col": 1, "size": [152, 60] }
+  ],
+  "boundaries": [],
+  "connections": [
+    { "id": "e1", "from": "cpanel", "to": "read", "label": "is read" },
+    { "id": "e2", "from": "file", "to": "read", "label": "uploaded" },
+    { "id": "e3", "from": "linux", "to": "read", "label": "is read" },
+    { "id": "e4", "from": "read", "to": "copy", "label": "it fits", "variant": "emphasis" },
+    { "id": "e5", "from": "copy", "to": "compare", "label": "copied", "variant": "emphasis" },
+    { "id": "e6", "from": "compare", "to": "dns", "label": "the same", "variant": "emphasis" },
+    { "id": "e7", "from": "dns", "to": "mail", "label": "then email" },
+    { "id": "e8", "from": "mail", "to": "newmail", "label": "MX changed" },
+    { "id": "e9", "from": "dns", "to": "old", "label": "the way back", "variant": "dashed" },
+    { "id": "x1", "from": "read", "to": "refused", "label": "it does not", "variant": "security" },
+    { "id": "x2", "from": "compare", "to": "locked", "label": "it differs", "variant": "security" }
+  ]
+}

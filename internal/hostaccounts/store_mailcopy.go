@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -591,7 +590,7 @@ func (c *copying) how(err error) (state, problem string) {
 			logCopy(c.live.account, "copy", program)
 		}
 		// The mailbox may have gone, or been shut, just then.
-		if problem != CopyMailboxFull && errors.As(c.still(), &stop) && stop != CopyMailServer {
+		if errors.As(c.still(), &stop) {
 			problem = string(stop)
 		}
 		return CopyStopped, problem
@@ -1007,7 +1006,8 @@ func (c *copying) count(chosen mailcopy.Chosen, notes []MailNotCopied) error {
 }
 
 // round fetches and adds what was chosen. What a fetch that broke off
-// brought is added all the same.
+// brought is added all the same, unless the copy is to end, the disk is full,
+// or the old server sent more than it had listed.
 func (c *copying) round(chosen mailcopy.Chosen) (added mailcopy.Added, err error) {
 	files, err := c.folder.emptyFiles()
 	if err != nil {
@@ -1019,7 +1019,7 @@ func (c *copying) round(chosen mailcopy.Chosen) (added mailcopy.Added, err error
 	fetched = c.tooSlow(fetched, limit)
 	ended := ctx.Err() != nil
 	cancel()
-	if came, _ := os.ReadDir(files); fetched != nil && (ended || len(came) == 0 || errors.Is(fetched, errMailRoom) || errors.Is(fetched, errMailMore)) {
+	if fetched != nil && (ended || errors.Is(fetched, errMailRoom) || errors.Is(fetched, errMailMore)) {
 		return added, fetched
 	}
 	added, err = c.add(chosen.Messages, nil)
@@ -1060,10 +1060,6 @@ func (c *copying) add(messages int, pending *mailcopy.Intent) (added mailcopy.Ad
 		b.Copy.NotCopied = before.NotCopied
 		b.Copy.NotCopied += min(refused, b.Copy.Left())
 		b.Copy.Doubled += added.Doubtful
-		if err == nil && pending == nil {
-			// The rest was in the listing twice, under one name.
-			b.add(messages - added.Copied - added.Moved - refused - added.Missing)
-		}
 	}))
 	learned := error(nil)
 	if !added.Unanswered {

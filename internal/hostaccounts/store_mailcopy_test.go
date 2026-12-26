@@ -464,7 +464,15 @@ func TestMailCopyUnfetched(t *testing.T) {
 	if want := []string{"list", "fetch", "list", "fetch", "list", "fetch"}; !slices.Equal(p.old.calls, want) {
 		t.Error(p.old.calls)
 	}
-	p.old.hold = ""
+	// What an earlier copy did not get is not said again before it is known.
+	p.old.fetched = func() error { return &MigrationError{Step: "unreachable"} }
+	if got := p.copied(t); brief(&got) != "stopped old_server found 7 copied 6 not 0" {
+		t.Error(brief(&got))
+	}
+	if r, err = p.routes().MailCopyReport(context.Background(), p.a.ID, "info"); err != nil || r.Unfetched != 0 {
+		t.Errorf("%+v %v", r, err)
+	}
+	p.old.hold, p.old.fetched = "", nil
 	if got := p.copied(t); brief(&got) != "done found 7 copied 7 not 0" || !slices.Equal(p.imap.has(), oldLetters) {
 		t.Error(brief(&got))
 	}
@@ -641,8 +649,8 @@ func TestMailCopyProblems(t *testing.T) {
 		{"the list is too long", "stopped too_many found 0 copied 0 not 0", "", func(p *copyPeer) { p.old.list = func() error { return errMailTooLong } }},
 		{"the disk is full", "stopped disk_full found 0 copied 0 not 0", "", func(p *copyPeer) { p.old.list = func() error { return errMailRoom } }},
 		{"nothing is fetched", "stopped old_server found 7 copied 0 not 0", "", func(p *copyPeer) { p.old.fetched = func() error { return refused } }},
-		{"no room for the round", "stopped disk_full found 7 copied 0 not 0", "", func(p *copyPeer) { p.old.fetched = func() error { return errMailRoom } }},
-		{"files that grow", "stopped failed found 7 copied 0 not 0", "the old server sent more than it had listed", func(p *copyPeer) { p.old.fetched = func() error { return errMailMore } }},
+		{"no room for the round", "stopped disk_full found 7 copied 0 not 0", "", func(p *copyPeer) { p.old.fetched = func() error { return fmt.Errorf("after: %w", errMailRoom) } }},
+		{"files that grow", "stopped failed found 7 copied 0 not 0", "the old server sent more than it had listed", func(p *copyPeer) { p.old.fetched = func() error { return fmt.Errorf("after: %w", errMailMore) } }},
 		{"the connection breaks after some", "stopped old_server found 7 copied 7 not 0", "", func(p *copyPeer) { p.old.fetched = func() error { return fmt.Errorf("after: %w", refused) } }},
 		{"the migration is closed", "stopped connection_ended found 0 copied 0 not 0", "", func(p *copyPeer) {
 			p.old.list = func() error { p.closeMigration(); return refused }
@@ -855,6 +863,9 @@ func TestMailCopyEndsWithItsMailbox(t *testing.T) {
 			if n := len(p.imap.has()); n > 5 || step != "add" && n > 0 {
 				t.Errorf("%s: %d messages", label, n)
 			}
+			if step == "fetch" && p.run.runs != 1 {
+				t.Errorf("%s: the program was started again", label)
+			}
 			if _, err := os.Stat(p.folder("")); (err == nil) != one.here {
 				t.Errorf("%s: its folder: %v", label, err)
 			}
@@ -997,11 +1008,76 @@ func TestMailCopyIsForOneMailbox(t *testing.T) {
 	if err != nil || brief(m.Mailboxes[0].Copy) != "stopped mailbox_gone found 7 copied 0 not 0" || len(p.imap.has()) != 0 {
 		t.Error(m, err)
 	}
+	// It is made anew while a batch is in the air: that is the reason, and
+	// not that its key no longer signs in.
+	p = copyFixture(t)
+	p.imap.append = func(int, string, []oldLetter) (int, string) {
+		p.mail.mu.Lock()
+		defer p.mail.mu.Unlock()
+		p.mail.named("info").id, p.mail.named("info").appPasswords = "z9", nil
+		return 0, "cut"
+	}
+	if m, err = p.copy(); err != nil || brief(m.Mailboxes[0].Copy) != "stopped mailbox_gone found 7 copied 0 not 0" {
+		t.Error(brief(m.Mailboxes[0].Copy), err)
+	}
+	// It changes with the last batch: that is not a copy that is done.
+	p = copyFixture(t)
+	p.imap.append = func(n int, _ string, batch []oldLetter) (int, string) {
+		if n == 5 {
+			p.mail.mu.Lock()
+			p.mail.named("info").id = "z9"
+			p.mail.mu.Unlock()
+		}
+		return len(batch), ""
+	}
+	if m, err = p.copy(); err != nil || brief(m.Mailboxes[0].Copy) != "stopped mailbox_gone found 7 copied 7 not 0" {
+		t.Error(brief(m.Mailboxes[0].Copy), err)
+	}
+	// The copy of the mailbox that had the name is not this one's.
+	p = copyFixture(t)
+	now := ""
+	p.old.fetched = func() error {
+		p.mail.named("info").id = "z9"
+		p.edit(t, func(r *mailMoveRecord) { r.Mailboxes[0].MailID = "z9" })
+		now = brief(p.now(t))
+		return nil
+	}
+	if _, err = p.copy(); now != "none" {
+		t.Error(now, err)
+	}
+}
+
+// When mail from elsewhere arrives together with a batch that has no answer,
+// nobody can say which of it is here. It is sent again, and said so.
+func TestMailCopyDoubled(t *testing.T) {
+	p := copyFixture(t)
+	p.imap.append = func(n int, folder string, batch []oldLetter) (int, string) {
+		if n != 1 {
+			return len(batch), ""
+		}
+		f := p.imap.folders[folder]
+		f.mail, f.next = append(f.mail, oldLetter{body: letter("from elsewhere")}), f.next+1
+		return len(batch), "cut"
+	}
+	got := p.copied(t)
+	if here := len(p.imap.has()); got.State != CopyDone || got.Copied != 7 || got.Doubled == 0 || here != 8+got.Doubled {
+		t.Error(brief(&got), here)
+	}
 }
 
 // What the old mail in Junk taught the spam filter of all websites goes,
 // also when the copy could not see to it itself, and only that.
 func TestMailCopyUnlearns(t *testing.T) {
+	// The server does not say that this is its folder for spam.
+	role := copyRole["Junk Mail"]
+	delete(copyRole, "Junk Mail")
+	unsaid := copyFixture(t)
+	unsaid.old.put(t, ".Junk Mail/cur/1700000008.M1P1.old:2,S", letter("eight"))
+	unsaid.copied(t)
+	copyRole["Junk Mail"] = role
+	if unsaid.samples() != "s1 s2 s3 s4" || !slices.Contains(unsaid.imap.has(), "Junk Mail|\\Seen|"+letter("eight")) {
+		t.Error(unsaid.samples(), unsaid.imap.has())
+	}
 	p := copyFixture(t)
 	many := []string{"s1"}
 	for n := range 1203 {

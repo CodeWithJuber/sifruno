@@ -39,7 +39,7 @@ const types = { arrival: fields(go.arrival, "WebsiteMailArrival"), record: field
 
 const leads = (name, state, addresses = { points_here: ["192.0.2.1"], partly_here: ["192.0.2.1", "198.51.100.7"], points_elsewhere: ["198.51.100.7"], no_record: [], not_checked: [] }[state]) =>
   ({ name, state, addresses, ...(state === "not_checked" && { problem: "timeout", technical: `A record: lookup ${name}. i/o timeout` }) });
-const mx = (name, preference, state) => ({ host: name, preference, ours: name === host, ...(state && { address: leads(name, state) }) });
+const mx = (name, preference, state, local = false) => ({ host: name, preference, ours: name === host, local, ...(state && { address: leads(name, state) }) });
 const wire = (state, records = [], change = {}) => ({ checked_at: at, mail_host: host, state, records, ...change });
 const arrival = (...of) => { const got = f.parseMailArrival(wire(...of)); assert.ok(got, JSON.stringify(of)); return got; };
 const says = (...of) => f.arrivalWords(arrival(...of), domain);
@@ -67,14 +67,14 @@ test("the answer is read as the server writes it, every field and every state", 
   assert.deepEqual(Object.keys(whole.records[0]).sort(), Object.keys(types.record).sort());
   assert.deepEqual(Object.keys(whole.address).sort(), Object.keys(types.name).sort());
   const got = f.parseMailArrival(whole);
-  assert.deepEqual(got.records, [{ host: "a.test", preference: 5, ours: false, address: { name: "a.test", state: "points_here", addresses: ["192.0.2.1"], technical: "" } }]);
+  assert.deepEqual(got.records, [{ host: "a.test", preference: 5, ours: false, local: false, address: { name: "a.test", state: "points_here", addresses: ["192.0.2.1"], technical: "" } }]);
   assert.deepEqual([got.address.technical, got.problem, got.technical], ["A record: lookup shop.test. i/o timeout", "failed", "SERVFAIL"]);
   assert.equal(f.arrivalTechnical(got), "SERVFAIL\nA record: lookup shop.test. i/o timeout");
   assert.equal(types.arrival.state.length, 6);
   for (const state of types.arrival.state) assert.ok(f.parseMailArrival(wire(state, state === "here" ? [mx(host, 10)] : [])), state);
   for (const state of types.name.state) assert.ok(f.parseMailArrival(wire("no_record", [], { address: leads(domain, state) })), state);
   for (const problem of types.arrival.problem) assert.ok(f.parseMailArrival(wire("not_checked", [], { problem })), problem);
-  for (const wrong of [null, [], {}, wire("somewhere"), wire("here", null), wire("elsewhere", [{ host: "a.test", preference: -1, ours: false }]), wire("elsewhere", [{ host: "", preference: 1, ours: false }]), wire("elsewhere", [{ host: "a.test", preference: 1 }]),
+  for (const wrong of [null, [], {}, wire("somewhere"), wire("here", null), wire("elsewhere", [{ host: "a.test", preference: -1, ours: false }]), wire("elsewhere", [{ host: "", preference: 1, ours: false }]), wire("elsewhere", [{ host: "a.test", preference: 1 }]), wire("elsewhere", [{ ...mx("a.test", 1), local: "yes" }]),
     wire("elsewhere", [{ ...mx("a.test", 1), address: { name: "a.test", state: "here", addresses: [] } }]), wire("no_record", [], { address: null }), wire("not_checked", [], { problem: "slow" }), { ...wire("no_mail"), mail_host: "" }])
     assert.equal(f.parseMailArrival(wrong), undefined, JSON.stringify(wrong));
   // A tick stands on it.
@@ -92,6 +92,7 @@ test("mail is said to arrive here only when every record leads to this server", 
   assert.equal(where("elsewhere", [mx(domain, 0, "partly_here")]), "partly");
   assert.equal(where("no_record", [], { address: leads(domain, "partly_here") }), "partly");
   assert.equal(where("elsewhere", [mx(domain, 0, "not_checked")]), "elsewhere", "one of the two was not looked up");
+  assert.equal(where("here", [mx(host, 10, "not_checked", true)]), "unsure", "from this server's hosts file");
   // The right name, and it leads somewhere else or nowhere, or nobody knows.
   assert.equal(where("here", [mx(host, 10, "points_elsewhere")]), "elsewhere");
   assert.equal(where("here", [mx(host, 10, "partly_here")]), "partly");
@@ -130,6 +131,9 @@ test("the words say where new mail goes, and only what was looked up", () => {
   assert.match(says("here", [mx(host, 10)]).words, /does not know this server's public address, so it cannot tell/);
   assert.match(says("here", [mx(host, 10)]).next, /--public-ip/);
   assert.match(says("here", [mx(host, 10, "not_checked")]).words, /could not be looked up just now\.$/);
+  const local = says("here", [mx(host, 10, "not_checked", true)]);
+  assert.match(local.words, /as it should\. Sifruno cannot tell where that name leads for other mail servers, because this server has a local address for it\.$/);
+  assert.equal(local.next, `Look ${host} up on another computer. It has to lead to this server's public address.`);
   assert.match(says("no_record", [], { address: leads(domain, "points_here") }).words, /^New mail arrives here: the domain has no MX record, so it goes where shop\.test itself leads, and that is this server\. Add the MX record/);
   assert.match(says("no_record", [], { address: leads(domain, "points_elsewhere") }).words, /^New mail does not arrive here: the domain has no MX record/);
   assert.match(says("no_mail").words, /says that it takes no mail/);

@@ -33,8 +33,9 @@ export const mailFinishFailed = {
 // public address.
 export interface ArrivalName { name: string; state: "points_here" | "partly_here" | "points_elsewhere" | "no_record" | "not_checked"; addresses: string[]; technical: string }
 // ours: it names this server's mail host. address is missing when the panel
-// does not know this server's public address.
-export interface MxRecord { host: string; preference: number; ours: boolean; address?: ArrivalName }
+// does not know this server's public address. local: this server has a loopback
+// address for its own mail host, so where others go was not found out.
+export interface MxRecord { host: string; preference: number; ours: boolean; local: boolean; address?: ArrivalName }
 // address: with no_record alone, where the domain itself leads, since mail
 // goes there then.
 export interface MailArrival {
@@ -61,7 +62,8 @@ export function parseMailArrival(v: unknown): MailArrival | undefined {
   const records = list(v.records, 16, (r): MxRecord | undefined => {
     const leads = r.address === undefined ? undefined : parseName(r.address);
     if (r.address !== undefined && !leads) return undefined;
-    return text(r.host) && r.host !== "" && whole(r.preference) && typeof r.ours === "boolean" ? { host: r.host, preference: r.preference, ours: r.ours, ...(leads && { address: leads }) } : undefined;
+    const local = r.local ?? false;
+    return text(r.host) && r.host !== "" && whole(r.preference) && typeof r.ours === "boolean" && typeof local === "boolean" ? { host: r.host, preference: r.preference, ours: r.ours, local, ...(leads && { address: leads }) } : undefined;
   });
   if (!records || v.address !== undefined && !at || !one(problem, ["", "timeout", "failed"]) || !text(technical, 2000)) return undefined;
   // "here" stands for a tick, so its records have to say the same.
@@ -154,8 +156,9 @@ export function arrivalWords(arrival: MailArrival, domain: string): ArrivalWords
     case "partly": return say(`Only a part of new mail arrives here: ${names} ${host}, and that name leads to this server and to another one${at(own.address)}.`, takeOut(host));
     case "elsewhere": return say(`New mail does not arrive here: ${names} ${host}, as it should, but that name leads to another server${at(own.address)}.`, `Point ${host} to this server, where the domain's DNS is hosted.`);
     case "nowhere": return say(`New mail arrives nowhere: ${names} ${host}, as it should, but that name has no address.`, `Point ${host} to this server, where the domain's DNS is hosted.`);
-    default: return own.address ? say(`The MX record names ${host}, as it should. Where that name leads could not be looked up just now.`, lookAgain)
-      : say(`The MX record names ${host}, as it should. Sifruno does not know this server's public address, so it cannot tell whether that name leads here.`, ownAddress);
+    default: if (own.local) return say(`The MX record names ${host}, as it should. Sifruno cannot tell where that name leads for other mail servers, because this server has a local address for it.`, `Look ${host} up on another computer. It has to lead to this server's public address.`);
+      return own.address ? say(`The MX record names ${host}, as it should. Where that name leads could not be looked up just now.`, lookAgain)
+        : say(`The MX record names ${host}, as it should. Sifruno does not know this server's public address, so it cannot tell whether that name leads here.`, ownAddress);
   }
   switch (where) {
     case "here": return say(`New mail arrives here: ${names} ${and(all)}, and ${all.length === 1 ? "that name leads" : "those names lead"} to this server. Put ${host} there all the same: that is this server's name for mail.`);

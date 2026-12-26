@@ -46,6 +46,9 @@ func leads(a WebsiteMailArrival) string {
 		if r.Address != nil {
 			line += " " + r.Address.State
 		}
+		if r.Local {
+			line += " local"
+		}
 		out = append(out, line)
 	}
 	if a.Address != nil {
@@ -75,6 +78,15 @@ func TestWebsiteMailArrival(t *testing.T) {
 		// The names are right, and the mail host itself leads elsewhere.
 		{"here by name only", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test."), "ip4 mail.host.test.": there},
 			"here, 10 mail.host.test ours points_elsewhere", 2},
+		// The server's hosts file has its own name, and says nothing of others.
+		{"here, in the hosts file", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test.", "20 mail.host.test."), "ip4 mail.host.test.": {addrs: []string{"127.0.1.1"}}},
+			"here, 10 mail.host.test ours not_checked local, 20 mail.host.test ours not_checked local", 2},
+		{"here, in the hosts file twice", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test."), "ip4 mail.host.test.": {addrs: []string{"127.0.0.1", "203.0.113.10"}}},
+			"here, 10 mail.host.test ours not_checked local", 2},
+		{"another behind one in the hosts file", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test.", "20 old.example.net."), "ip4 mail.host.test.": {addrs: []string{"127.0.1.1"}}, "ip4 old.example.net.": there},
+			"partly_here, 10 mail.host.test ours not_checked local, 20 old.example.net points_elsewhere", 4},
+		{"another's name in the hosts file", map[string]fakeAnswer{"mx example.com.": mx("0 old.example.net."), "ip4 old.example.net.": {addrs: []string{"127.0.0.1"}}},
+			"elsewhere, 0 old.example.net points_elsewhere", 3},
 		{"another beside it", map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test.", "10 old.example.net."), "ip4 mail.host.test.": here, "ip4 old.example.net.": there},
 			"partly_here, 10 mail.host.test ours points_here, 10 old.example.net points_elsewhere", 4},
 		{"another behind it", map[string]fakeAnswer{"mx example.com.": mx("20 old.example.net.", "10 mail.host.test."), "ip4 mail.host.test.": here, "ip4 old.example.net.": there},
@@ -125,6 +137,11 @@ func TestWebsiteMailArrival(t *testing.T) {
 	dns.set(map[string]fakeAnswer{"mx example.com.": timeout})
 	if got := decodeArrival(t, websiteRequest(f.handler, "GET", sitePath(site, "email/move/arrival"), nil, cookie, "")); got.Problem != "timeout" || got.Technical != "MX record: lookup example.com. on 192.0.2.53:53: i/o timeout" {
 		t.Errorf("%+v", got)
+	}
+	clock.add(time.Minute)
+	dns.set(map[string]fakeAnswer{"mx example.com.": mx("10 mail.host.test."), "ip4 mail.host.test.": {addrs: []string{"127.0.1.1"}}})
+	if got := decodeArrival(t, websiteRequest(f.handler, "GET", sitePath(site, "email/move/arrival"), nil, cookie, "")); got.Records[0].Address.Technical != "On this server mail.host.test has the address 127.0.1.1. A loopback address mostly comes from the server's own hosts file (/etc/hosts) and does not say where other mail servers go." {
+		t.Errorf("%+v", got.Records[0].Address)
 	}
 	// At most 16 are listed, and the state is decided on all of them.
 	many := []string{}

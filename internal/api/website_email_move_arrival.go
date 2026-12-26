@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type WebsiteMXRecord struct {
 	Preference uint16          `json:"preference" doc:"The lowest number is tried first."`
 	Ours       bool            `json:"ours" doc:"It names mail_host."`
 	Address    *WebsiteDNSName `json:"address,omitempty" doc:"Where that name's addresses (A and AAAA) lead, compared with this server's public address: a record can name another host that leads here, such as the domain itself, or mail_host while that does not. Of mail_host only the record type of the public address is asked for: its other address may be this server's too, and the panel cannot tell. Absent when the panel does not know this server's public address, and for a single dot."`
+	Local      bool            `json:"local,omitempty" doc:"With ours: on this server mail_host has a loopback address, which mostly comes from its own hosts file and does not say where other mail servers go. address is not_checked then, without a problem, and technical says what was found."`
 }
 
 // registerWebsiteMailArrival takes emailSite, which finds a website, and
@@ -117,17 +119,30 @@ func lookMailArrival(ctx context.Context, lookup DNSLookup, domain, mailHost str
 	wg.Go(func() { led = checkDNSNames(ctx, lookup, own, []string{pointTo.Type}, *pointTo, true) })
 	others := checkDNSNames(ctx, lookup, names, []string{"A", "AAAA"}, *pointTo, true)
 	wg.Wait()
+	local := len(led) > 0 && notForOthers(&led[0])
 	for _, name := range append(led, others...) {
 		if out.State == dnsNoRecord {
 			out.Address = &name
 		}
 		for i := range out.Records {
 			if out.Records[i].Host == name.Name {
-				out.Records[i].Address = &name
+				out.Records[i].Address, out.Records[i].Local = &name, local && out.Records[i].Ours
 			}
 		}
 	}
 	return out
+}
+
+// notForOthers says whether this server's own mail host has a loopback
+// address here, and then takes the answer for none. The resolver reads
+// /etc/hosts first, where a server often has its own name.
+func notForOthers(name *WebsiteDNSName) bool {
+	if !slices.ContainsFunc(name.Addresses, func(a string) bool { addr, err := netip.ParseAddr(a); return err == nil && addr.IsLoopback() }) {
+		return false
+	}
+	name.State = dnsNotChecked
+	name.Technical = "On this server " + name.Name + " has the address " + strings.Join(name.Addresses, ", ") + ". A loopback address mostly comes from the server's own hosts file (/etc/hosts) and does not say where other mail servers go."
+	return true
 }
 
 // mxHost puts the name of a mail server in one form, to compare and to show.

@@ -802,12 +802,16 @@ GUEST
     stage="$(mktemp -d)"
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     guest="/var/lib/sifpanel/admins-$stamp"
+    guest_made=""
     tunnel_web=""
     tunnel_tls=""
     # shellcheck disable=SC2317 # called by the EXIT trap below
     stop_admins() {
-      "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh stop $guest" >/dev/null 2>&1 ||
-        echo "proof.sh: this run's panel may still run in the guest. Stop it there: pkill -F $guest/panel.pid -x sifruno" >&2
+      # The guest's folder holds this run's access key and logins.
+      if [ -n "$guest_made" ]; then
+        "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh stop $guest" >/dev/null 2>&1 ||
+          echo "proof.sh: this run's panel and its folder may still be in the guest. End them there: /opt/sifruno-proof/admins.guest.sh stop $guest" >&2
+      fi
       if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi
       if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi
       rm -rf -- "$stage"
@@ -836,12 +840,15 @@ GUEST
     spki="$(openssl x509 -in "$stage/leaf.crt" -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)"
     tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
     tar -czf "$stage/state.tgz" -C "$stage" state
-    "$HERE/vm.sh" ssh "install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest"
+    # The script that cleans up is there before the folder is.
+    "$HERE/vm.sh" ssh 'install -d -m 0755 /opt/sifruno-proof'
+    "$HERE/vm.sh" put "$HERE/proofs/admins.guest.sh" /opt/sifruno-proof/admins.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/admins.guest.sh; restorecon -R /opt/sifruno-proof'
+    guest_made=1
+    "$HERE/vm.sh" ssh "install -d -o sifpanel -g sifpanel -m 0700 $guest"
     for file in sifruno panelctl dist.tgz state.tgz ca.crt panel.crt panel.key; do
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done
-    "$HERE/vm.sh" put "$HERE/proofs/admins.guest.sh" /opt/sifruno-proof/admins.guest.sh
-    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/admins.guest.sh; restorecon -R /opt/sifruno-proof'
     # The browser script runs this for `panelctl admin reset` in the VM.
     cat > "$stage/reset" <<RESET
 #!/usr/bin/env bash
@@ -859,7 +866,8 @@ RESET
     {
       if "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh start $guest $port $tls_port"; then
         for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
-        (cd "$REPO" && node scripts/devvm/proofs/admins.qa.mjs "http://127.0.0.1:$port" "https://panel.sifruno.test:$tls_port" "$spki" "$stage/state/operator/access.key" "$run" "$stage/reset" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+        (cd "$REPO" && node scripts/devvm/proofs/admins.qa.mjs "http://127.0.0.1:$port" "https://panel.sifruno.test:$tls_port" "$spki" "$stage/state/operator/access.key" "$run" "$stage/reset" "$stage/never-stored" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+        "$HERE/vm.sh" put "$stage/never-stored" "$guest/never-stored" || touch "$stage/failed"
         "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh check $guest $port $tls_port" || touch "$stage/failed"
       else
         touch "$stage/failed"

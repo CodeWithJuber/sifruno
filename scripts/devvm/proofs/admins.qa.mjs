@@ -5,21 +5,26 @@
 // certificate of a throwaway authority that the panel's process trusts, so
 // passkeys work there; Chromium accepts that one key only.
 //   node admins.qa.mjs <http-origin> <https-origin> <certificate-spki>
-//     <access-key-file> <out-dir> <reset-command> [chrome-executable]
+//     <access-key-file> <out-dir> <reset-command> <never-stored-file> [chrome-executable]
 // reset-command NAME runs `panelctl admin reset --username NAME` on the server.
+// never-stored-file is written (0600) with this run's passwords, setup links'
+// secrets and API token, one a line, for admins.guest.sh to look for in what
+// the panel stored and logged.
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [http, https, spki, keyFile, outDir, resetCommand, chrome] = process.argv.slice(2);
+const [http, https, spki, keyFile, outDir, resetCommand, neverStoredFile, chrome] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 let failed = 0;
 const check = (name, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`); };
 const step = (title) => console.log(`\n## ${title}`);
 const errors = [];
-const secretWords = [];
+const secretWords = []; // Not to be seen anywhere.
+const neverStored = []; // Of those, what the server must not keep either (it keeps authenticator secrets).
+const keepOut = (word) => { secretWords.push(word); neverStored.push(word); };
 // The one request whose answer this script loses on purpose (step 7).
 const lostAnswer = "/api/v1/session/admins/noor/add";
 
@@ -56,7 +61,7 @@ async function turn(name) {
   if (left < 1) { await new Promise((resolve) => setTimeout(resolve, (1 - left) * 60000 + 1000)); left = 1; }
   tries.set(name, { left: left - 1, at: Date.now() });
 }
-const newPassword = () => { const p = `proof ${randomBytes(12).toString("hex")}`; secretWords.push(p); return p; };
+const newPassword = () => { const p = `proof ${randomBytes(12).toString("hex")}`; keepOut(p); return p; };
 
 // ---- The panel without a browser ---------------------------------------------
 
@@ -115,7 +120,7 @@ async function takeLink(page) {
   const field = page.getByTestId("admin-link-value");
   await field.waitFor();
   const link = await field.inputValue();
-  secretWords.push(link.split("#")[1]);
+  keepOut(link.split("#")[1]);
   await page.getByTestId("admin-link-done").click();
   await page.getByTestId("admin-dialog").waitFor({ state: "detached" });
   return link;
@@ -140,6 +145,16 @@ async function setUp({ page }, link, name) {
   await page.getByTestId("signed-in-as").waitFor();
   return admin;
 }
+// Opens a link that must not work, and gives the server's answer.
+async function tryLink(page, link) {
+  await page.goto("about:blank");
+  const answer = page.waitForResponse((r) => r.url().endsWith("/api/v1/session/customer-setup/begin"));
+  await page.goto(link);
+  const status = (await answer).status();
+  await page.getByTestId("customer-setup-problem").waitFor();
+  return status;
+}
+const beginByAPI = async (link) => (await new Client().call("POST", "/api/v1/session/customer-setup/begin", { token: link.split("#")[1] })).status;
 const signedInAs = async (page) => (await page.getByTestId("signed-in-as").innerText()).trim();
 const alive = (page) => page.evaluate(async () => (await (await fetch("/api/v1/session")).json()).authenticated);
 
@@ -187,7 +202,7 @@ try {
   check("asha is marked You, with no button to remove or reset itself", await row(a.page, "asha").getByTestId("admin-you").count() === 1 && await a.page.getByTestId("admin-remove").count() + await a.page.getByTestId("admin-reset").count() === 0);
   await shoot(a.page, "one-admin");
   const made = await a.page.evaluate(async () => { const s = await (await fetch("/api/v1/session")).json(); return (await fetch("/api/v1/session/tokens", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": s.csrf_token }, body: JSON.stringify({ name: "Billing", expires_in_days: 7, scope: "admin" }) })).json(); });
-  secretWords.push(made.token);
+  keepOut(made.token);
   const token = new Client(made.token);
   const byToken = [(await token.call("GET", "/api/v1/session/admins")).status, (await token.call("POST", "/api/v1/session/admins/ravi/add")).status];
   check("an API token with full admin access can neither list nor add admins", byToken.every((s) => s === 401 || s === 403), byToken.join(","));
@@ -239,6 +254,11 @@ try {
   await b.page.keyboard.press("Escape");
 
   step("4. Both remove each other at the same moment");
+  // Each has added somebody and kept the setup link, half used.
+  await a.page.goto(`${https}/security/admins`);
+  await b.page.goto(`${https}/security/admins`);
+  const kept = { asha: await add(a.page, asha, "tara"), ravi: await add(b.page, ravi, "temp") };
+  check("each adds an admin and keeps a setup link that works", await beginByAPI(kept.asha) === 200 && await beginByAPI(kept.ravi) === 200);
   for (const [me, other] of [[a, "ravi"], [b, "asha"]]) {
     await me.page.goto(`${https}/security/admins`);
     await row(me.page, other).getByTestId("admin-remove").click();
@@ -246,6 +266,8 @@ try {
   }
   const stays = await a.page.getByTestId("admin-remove-stays").innerText();
   check("the dialog says API tokens stay, names them, and that nobody recorded who made one", /API tokens belong to the panel/.test(stays) && /does not record who made one/.test(stays) && /Billing/.test(stays));
+  const ends = await a.page.getByTestId("admin-links-end").innerText();
+  check("it names the admins whose setup links end too", /setup links stop working too\. Make a new one for each you still want: tara, temp$/.test(ends.trim()), ends);
   await shoot(a.page, "remove-dialog");
   await confirm(a.page, asha);
   await confirm(b.page, ravi);
@@ -254,26 +276,40 @@ try {
   const asWon = statuses[0] === 200;
   const [winner, loser] = asWon ? [a, b] : [b, a];
   const [won, lost] = asWon ? [asha, ravi] : [ravi, asha];
-  console.log(`      ${won.name} was first; ${lost.name} got ${asWon ? statuses[1] : statuses[0]}`);
-  await loser.page.getByTestId("admin-problem").waitFor();
+  // Refused in the middle of its change, or (401) its session had ended before
+  // the request arrived, and then the page may be the sign-in form already.
+  const refusal = asWon ? statuses[1] : statuses[0];
+  console.log(`      ${won.name} was first; ${lost.name} got ${refusal}`);
+  await loser.page.getByTestId("admin-problem").or(loser.page.getByTestId("admin-sign-in")).first().waitFor();
   await loser.page.screenshot({ path: join(outDir, "1280-light-ltr-removed-meanwhile.png") });
   check("the removed admin's browser is signed out at once, the other's is not", await alive(loser.page) === false && await alive(winner.page) === true);
+  check("the setup link it kept does not open", await tryLink(loser.page, kept[lost.name]) === 404);
+  await loser.page.screenshot({ path: join(outDir, "1280-light-ltr-kept-link.png") });
   await loser.page.goto(`${https}/security/admins`);
   await loser.page.getByTestId("admin-sign-in").waitFor();
   check("its password and a right code do not sign in any more", await signIn(loser, lost) === 401);
   await winner.page.getByTestId("admins-notice").waitFor();
-  check("the one who stays is the only admin on the list", await winner.page.getByTestId("admin-row").count() === 1 && await setupOf(winner.page, won.name) === "done");
+  await winner.page.locator('[data-testid="admin-row"][data-name="temp"][data-setup="expired"]').waitFor();
+  check("the one who stays is the only admin who can sign in; the two who wait need a new link", await winner.page.getByTestId("admin-row").count() === 3 && await setupOf(winner.page, won.name) === "done" && await setupOf(winner.page, "tara") === "expired");
   check("the API token still works", (await token.call("GET", "/api/v1/activity")).status !== 401);
 
   step("5. Resetting another admin's sign-in");
   let back = await setUp(loser, await add(winner.page, won, lost.name), lost.name);
+  await loser.page.goto(`${https}/security/admins`);
+  await row(loser.page, "temp").getByTestId("admin-new-link").click();
+  await confirm(loser.page, back);
+  check("the other admin makes a new link for one whose link ended", await send(loser.page) === 200);
+  const keptAgain = await takeLink(loser.page);
+  check("and that one works", await setupOf(loser.page, "temp") === "pending" && await beginByAPI(keptAgain) === 200);
   await winner.page.goto(`${https}/security/admins`);
   await row(winner.page, back.name).getByTestId("admin-reset").click();
+  check("the reset names the one whose setup link ends too, not one that had ended", /for each you still want: temp$/.test((await winner.page.getByTestId("admin-links-end").innerText()).trim()));
   await shoot(winner.page, "reset-dialog");
   await confirm(winner.page, won);
   check("the reset answers with a link", await send(winner.page) === 200);
   const after = await takeLink(winner.page);
   check("the other admin's open browser is signed out", await alive(loser.page) === false);
+  check("the setup link it kept does not open", await tryLink(loser.page, keptAgain) === 404 && await setupOf(winner.page, "temp") === "expired");
   check("its old password and code are refused", await signIn(loser, back) === 401);
   back = await setUp(loser, after, back.name);
   check("the link sets it up again", await alive(loser.page) === true);
@@ -288,9 +324,9 @@ try {
   await winner.page.getByTestId("passkey-password").fill(won.password);
   await turn(won.name);
   await winner.page.getByTestId("passkey-code").fill(await code(won.secret));
-  const kept = winner.page.waitForResponse((r) => /\/session\/passkeys/.test(r.url()) && r.request().method() === "POST" && !/begin/.test(r.url()));
+  const added = winner.page.waitForResponse((r) => /\/session\/passkeys/.test(r.url()) && r.request().method() === "POST" && !/begin/.test(r.url()));
   await winner.page.getByTestId("add-passkey").click();
-  check("the admin adds a passkey to its own login", (await kept).status() < 300);
+  check("the admin adds a passkey to its own login", (await added).status() < 300);
   await winner.page.goto(`${https}/security/admins`);
   await winner.page.getByTestId("admins-list").waitFor();
   await winner.page.getByTestId("admin-add").click();
@@ -303,8 +339,7 @@ try {
   const body = JSON.parse((await sent).postData());
   await takeLink(winner.page);
   check("a third admin is added with the passkey alone: no password or code was sent", await setupOf(winner.page, "meera") === "pending" && Object.keys(body).sort().join() === "ceremony,credential");
-  await shoot(winner.page, "three-admins");
-
+  await shoot(winner.page, "all-admins");
 
   step("7. An answer that never arrives, and an admin who has not set up");
   await cdp.send("Fetch.enable", { patterns: [{ urlPattern: `*${lostAnswer}`, requestStage: "Response" }] });
@@ -323,22 +358,27 @@ try {
   await row(winner.page, "noor").waitFor();
   check("closing it reads the list again: noor is there, waiting", await setupOf(winner.page, "noor") === "pending");
   await row(winner.page, "noor").getByTestId("admin-remove").click();
-  check("removing one who has not set up says what ends", /Their setup link stops working/.test(await winner.page.getByTestId("admin-dialog").innerText()));
+  check("removing one who has not set up says what ends", /Their setup link stops working/.test(await winner.page.getByTestId("admin-dialog").innerText()) && /for each you still want: meera$/.test((await winner.page.getByTestId("admin-links-end").innerText()).trim()));
   await turn(won.name);
   await winner.page.getByTestId("admin-confirm-passkey").click();
   await row(winner.page, "noor").waitFor({ state: "detached" });
   check("noor is removed, confirmed with the passkey", /noor was removed/.test(await winner.page.getByTestId("admins-notice").innerText()));
 
+  await row(winner.page, "meera").getByTestId("admin-new-link").click();
+  await turn(won.name);
+  await winner.page.getByTestId("admin-confirm-passkey").click();
+  const third = await takeLink(winner.page);
+
   step("8. The recovery on the server, with several admins");
   let said = "";
   try { said = execFileSync(resetCommand, [won.name], { encoding: "utf8" }); } catch (e) { said = `${e.stdout ?? ""}${e.stderr ?? ""}`; }
   const link = /https:\/\/\S+\/setup#[A-Za-z0-9_-]{43}/.exec(said)?.[0];
-  if (link) secretWords.push(link.split("#")[1]);
+  if (link) keepOut(link.split("#")[1]);
   check("panelctl admin reset gives a link for the admin it names", Boolean(link));
   check("that admin is signed out, the other is not", await alive(winner.page) === false && await alive(loser.page) === true);
   await loser.page.goto(`${https}/security/admins`);
   await loser.page.getByTestId("admins-list").waitFor();
-  check("the other admin sees the two who wait for a setup link", await setupOf(loser.page, won.name) === "pending" && await setupOf(loser.page, "meera") === "pending");
+  check("the other admin sees that one waiting, and the link of the third has ended", await setupOf(loser.page, won.name) === "pending" && await setupOf(loser.page, "meera") === "expired" && await beginByAPI(third) === 404);
   await setUp(winner, link, won.name);
   check("the link brings that admin back", await alive(winner.page) === true);
 
@@ -350,7 +390,10 @@ try {
   const of = (operation, status = 200) => items.filter((i) => i.operation === operation && i.status === status).map((i) => `${i.admin || (i.access_key ? "access key" : "")}>${i.ids.username}`);
   for (const i of [...items].reverse().filter((i) => /admin/.test(i.operation))) console.log(`      ${i.operation}: ${i.access_key ? "access key" : i.admin} about ${i.ids.username ?? ""} (${i.status})`);
   check("adding, the new link, the reset and the removal name both", of("operator-add-admin").includes("asha>ravi") && of("operator-admin-setup-link").includes("asha>ravi") && of("operator-reset-other-admin").includes(`${won.name}>${lost.name}`) && of("operator-remove-admin").includes(`${won.name}>${lost.name}`) && of("operator-remove-admin").length === 2);
-  check("the refused tries are there too", of("operator-add-admin", 422).includes("asha>ravi") && items.some((i) => i.operation === "operator-remove-admin" && i.status !== 200 && i.ids.username === won.name));
+  check("a refused try is there too", of("operator-add-admin", 422).includes("asha>ravi"));
+  // A request whose session had ended has nobody to name, so Activity has no line for it.
+  if (refusal === 401) console.log("      the refused removal came after its session ended: nobody to name in Activity");
+  else check("so is the refused removal", of("operator-remove-admin", refusal).includes(`${lost.name}>${won.name}`));
   check("the reset on the server is the access key's", of("operator-reset-admin-sign-in").includes(`access key>${won.name}`));
   check("Activity holds no link, password or token", !secretWords.some((word) => JSON.stringify(items).includes(word)));
   check("no page error in either browser", errors.length === 0, errors.slice(0, 3).join(" | "));
@@ -358,6 +401,9 @@ try {
   // A stack may quote the address of a page, so links are taken out.
   for (const context of browser.contexts()) for (const page of context.pages()) for (const text of await page.getByRole("alert").allInnerTexts().catch(() => [])) console.log(`      on screen: ${text.replace(/\s+/g, " ")}`);
   check("the run went to its end", false, secretWords.reduce((text, word) => text.replaceAll(word, "[hidden]"), String(error.message ?? error)).slice(0, 900));
-} finally { await browser.close(); }
+} finally {
+  await browser.close();
+  writeFileSync(neverStoredFile, neverStored.map((word) => `${word}\n`).join(""), { mode: 0o600 });
+}
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll checks passed.");
 process.exit(failed ? 1 : 0);

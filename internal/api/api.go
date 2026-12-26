@@ -30,6 +30,7 @@ import (
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/siteuse"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
@@ -123,6 +124,9 @@ type Options struct {
 	// Activity keeps the record of changes the Activity page shows an
 	// admin. Nil: nothing is recorded.
 	Activity *activitylog.Store
+	// ResourceUse keeps each account's CPU and memory use (resource_use.go).
+	// Nil answers 503 on its route.
+	ResourceUse *siteuse.Monitor
 }
 type statusOutput struct{ Body compat.Report }
 type trailBody struct {
@@ -178,6 +182,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerSiteBackups(api, o)
 	registerSiteExport(mux, api, o)
 	registerSiteTools(api, o)
+	registerResourceUse(api, o)
 	registerSFTPKeys(api, o)
 	registerWebsiteFiles(mux, api, o)
 	registerMigrationArchive(mux, api, o)

@@ -34,7 +34,8 @@ context / {
 
 // defaultConfs holds the access lines CyberPanel itself writes: they must
 // not stop a move.
-const defaultConfs = `context /.well-known/acme-challenge {
+const defaultConfs = `docRoot $VH_ROOT/public_html
+context /.well-known/acme-challenge {
   allowBrowse 1
 }
 <Directory /home/example.com/public_html/>
@@ -42,7 +43,7 @@ const defaultConfs = `context /.well-known/acme-challenge {
   Require all granted
 </Directory>
 # BEGIN CyberPanel sensitive-file denials
-<FilesMatch "(^|/)(\.env|\.htpasswd)">
+<FilesMatch "(^|/)(\.env|\.htpasswd|\.htaccess|\.user\.ini)">
   Require all denied
 </FilesMatch>
 <DirectoryMatch "/\.git">
@@ -92,7 +93,7 @@ func TestProtectedSiteIsRefused(t *testing.T) {
 }
 
 func TestAliasesMadeAsChildDomains(t *testing.T) {
-	a, _, err := read(t, backup(t, file("meta.xml", metaXML("<ChildDomains>", `<ChildDomains>
+	a, _, err := read(t, backup(t, file("second.org.vhost.conf", "docRoot /home/example.com/public_html\n"), file("meta.xml", metaXML("<ChildDomains>", `<ChildDomains>
 <domain><domain>second.org</domain><path>/home/example.com/public_html/</path></domain>
 <domain><domain>mail.example.com</domain><path>/home/example.com/mail.example.com</path></domain>`))))
 	if err != nil {
@@ -209,7 +210,6 @@ func TestWordPressDatabaseThatStays(t *testing.T) {
 		"not plain":  {"<?php define('DB_NAME', getenv('DB'));", "not name the database in plain text"},
 		"other host": {wpConfig(random, random, "db.example.net"), "on another server"},
 		"long user":  {wpConfig(random, strings.Repeat("u", 45), "localhost"), "too long"},
-		"taken user": {wpConfig(random, "exam_wp", "localhost"), ""},
 		// wp-config.php is the tenant's: a database meta.xml does not list
 		// is never taken on its word.
 		"another site's": {wpConfig("other_secretdb", random, "localhost"), ""},
@@ -217,10 +217,6 @@ func TestWordPressDatabaseThatStays(t *testing.T) {
 		a, _, err := read(t, backup(t, file("public_html/public_html/wp-config.php", c.config)))
 		if err != nil {
 			t.Fatal(name, err)
-		}
-		// "exam_wp" keeps its own name as a user, so it is in the backup already.
-		if name == "taken user" {
-			c.note = "in the backup already"
 		}
 		if len(a.Site.Databases) != 1 || a.Site.Databases[0].Name != "exam_wp" || !strings.Contains(notes(a), c.note) || !strings.Contains(notes(a), random+" is not named") {
 			t.Error(name, a.Site.Databases, notes(a))

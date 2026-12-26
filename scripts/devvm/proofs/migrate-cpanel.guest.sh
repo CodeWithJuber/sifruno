@@ -1144,7 +1144,7 @@ cat > "$WORK/mkcyber.sh" <<'MK'
 #!/bin/bash
 # STAND-IN for CyberPanel's website backup in the migration proof: not
 # CyberPanel. Makes /root/backup-DOMAIN.tar.gz with meta.xml, public_html/
-# (the whole home), the dump and vhost.conf, after giving the site's database
+# (the whole home), the dump and the vhost.conf files, after giving the site's database
 # a random name. /root/db.pw is the new database user's password.
 set -euo pipefail
 u="$1" d="$2" db="$3" app="$4" alias="$5" child="$6" php="$7"
@@ -1180,6 +1180,8 @@ index  {
   indexFiles              index.php, index.html
 }
 CONF
+# The child domain that serves the website's own folder has its own.
+printf 'docRoot                   %s/public_html\n' "$home" > "$T/$alias.vhost.conf"
 tar -czf "/root/backup-$d.tar.gz" -C "$T" .
 rm -rf "$T"
 MK
@@ -1255,7 +1257,7 @@ files = {
     "meta.xml": b'<?xml version="1.0" ?><metaFile><BackupWholeDir>1</BackupWholeDir><masterDomain>private.proof.test</masterDomain>'
                 b'<phpSelection>PHP 8.3</phpSelection><externalApp>privacct</externalApp></metaFile>',
     "public_html/public_html/index.html": b"members only\n",
-    "vhost.conf": b"realm members {\n  userDB  {\n    location  /home/private.proof.test/.htpasswd\n  }\n}\ncontext / {\n  realm  members\n}\n",
+    "vhost.conf": b"docRoot $VH_ROOT/public_html\nrealm members {\n  userDB  {\n    location  /home/private.proof.test/.htpasswd\n  }\n}\ncontext / {\n  realm  members\n}\n",
 }
 with tarfile.open(sys.argv[1], "w:gz") as t:
     for name, body in files.items():

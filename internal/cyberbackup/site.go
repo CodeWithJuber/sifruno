@@ -172,6 +172,9 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if err := rd.protection(s, children); err != nil {
 		return nil, err
 	}
+	if err := rd.served(s, written, children); err != nil {
+		return nil, err
+	}
 	if taken != "" {
 		s.Skip("info", "An account named "+taken+" is on this server already, so this website's account is "+name+".", "")
 	}
@@ -180,6 +183,7 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if err := rd.databases(a, s, listed); err != nil {
 		return nil, err
 	}
+	s.Skip("files", "The website's folder was "+s.Home+" on the old server and is /home/"+s.Account+" here. The move changes no file that names the old path: search PHP files, .user.ini and .htaccess for "+s.Home+" and change it (Wordfence's auto_prepend_file and WP Super Cache's WPCACHEHOME are such lines). Password files that .htaccess names with AuthUserFile are found at the new place.", "")
 	s.Skip("files", "CyberPanel leaves every file and folder named logs, backup, incbackup, incrementalbackups, lscache or .wp-cli out of its backups, at any depth. If the website keeps files under such a name (a plugin's folder, say), copy them from the old server.", "")
 	if rd.htaccess != nil {
 		s.HtaccessSettings("public_html/.htaccess", rd.htaccess)
@@ -199,9 +203,7 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 		return nil, err
 	}
 	s.Skip("cron", "A CyberPanel backup holds no scheduled jobs, so none are carried. If the old website had jobs, add them on the website's Jobs tab.", "")
-	if rd.vhost {
-		s.Skip("rule", "The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, PHP limits) are not carried. Password protection or an access rule there stops the move. Set the ones the website needs again here.", "")
-	}
+	s.Skip("rule", "The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, headers, PHP limits) are not carried, so those rules are lost: set the ones the website needs again here. Password protection, access rules and rules that answer 403 or 410 there stop the move instead.", "")
 	rd.leftOut(s)
 	if rd.hardLinkCount > 0 {
 		s.Skip("files", "Second names (hard links) of other files were not copied ("+strconv.Itoa(rd.hardLinkCount)+"): "+strings.Join(rd.hardLinks, ", ")+". Copy those the website needs from the old server.", "")
@@ -266,7 +268,11 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site, listed []datab
 		users[carry.user] = &cpsource.DatabaseUser{Name: carry.user, Grants: []cpsource.Grant{{Database: carry.name, Privileges: []string{"ALL PRIVILEGES"}}}}
 		order = append(order, carry.user)
 		hashes[carry.user+"@localhost"] = carry.hash
-		s.Skip("info", "The database "+carry.source+" becomes "+carry.name+" and its user "+carry.sourceUser+" becomes "+carry.user+", with the password wp-config.php gives: names here start with the account's name. wp-config.php is changed to the new names.", "public_html/wp-config.php")
+		becomes := " becomes " + carry.user
+		if carry.user == carry.sourceUser {
+			becomes = " keeps its name"
+		}
+		s.Skip("info", "The database "+carry.source+" becomes "+carry.name+" and its user "+carry.sourceUser+becomes+", with the password wp-config.php gives: names here start with the account's name. wp-config.php is changed to the new names.", "public_html/wp-config.php")
 	}
 	for _, d := range listed {
 		inMeta[d.name] = true
@@ -315,7 +321,9 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site, listed []datab
 				order = append(order, u.name)
 			}
 			found = true
-			if nativeHash.MatchString(u.hash) {
+			// The renamed database's user has the password wp-config.php
+			// gives, also where another database names it.
+			if nativeHash.MatchString(u.hash) && (carry == nil || u.name != carry.user) {
 				// One account at one host has one password.
 				key := u.name + "@" + u.host
 				if old, ok := hashes[key]; ok && old != u.hash {
@@ -368,7 +376,10 @@ func (rd *reader) php(s *sitemodel.Site, selection string) {
 }
 
 // childDomain is a child domain of meta.xml.
-type childDomain struct{ name, path string }
+type childDomain struct {
+	name, path string
+	suspended  bool
+}
 
 func childDomains(meta *element) ([]childDomain, error) {
 	list, err := meta.list("ChildDomains", "domain")
@@ -377,14 +388,15 @@ func childDomains(meta *element) ([]childDomain, error) {
 	}
 	out := make([]childDomain, 0, len(list))
 	for _, c := range list {
-		v, err := c.values("domain", "path")
+		v, err := c.values("domain", "path", "state")
 		if err != nil {
 			return nil, err
 		}
 		if v[1] != "" {
 			v[1] = path.Clean(v[1])
 		}
-		out = append(out, childDomain{v[0], v[1]})
+		// A backup of an older release names no state: the child runs.
+		out = append(out, childDomain{v[0], v[1], v[2] != "" && v[2] != "1"})
 	}
 	return out, nil
 }
@@ -392,6 +404,67 @@ func childDomains(meta *element) ([]childDomain, error) {
 // sameRoot says that a child domain serves the website's own folder, as
 // the other names made on CyberPanel's create-domain page do.
 func (c childDomain) sameRoot(s *sitemodel.Site) bool { return c.path == s.Home+"/public_html" }
+
+// inPublic says that a child domain's folder is one the website serves.
+func (c childDomain) inPublic(s *sitemodel.Site) bool {
+	return c.path == s.Home+"/public_html" || strings.HasPrefix(c.path, s.Home+"/public_html/")
+}
+
+// served refuses a backup whose settings cannot be checked, or serve another
+// folder than public_html: what lies above that folder would be open here.
+// CyberPanel leaves a vhost.conf out without a word (doc.go, [backup]).
+func (rd *reader) served(s *sitemodel.Site, written string, children []childDomain) error {
+	missing := func(domain string) error {
+		return &Refusal{"The backup holds no web server settings (vhost.conf) of " + clip(domain) + ", so whether it has password protection, and which folder it serves, could not be checked. On the old server, check that /usr/local/lsws/conf/vhosts/" + clip(domain) + "/vhost.conf exists, then make the backup again."}
+	}
+	allowed := []string{"$VH_ROOT/public_html", "/home/" + written + "/public_html"}
+	check := func(domain, file string) error {
+		for _, root := range rd.roots[file] {
+			if !slices.Contains(allowed, root) {
+				return &Refusal{"CyberPanel serves " + clip(domain) + " from " + clip(root) + " (" + clip(file) + "), and Sifruno serves public_html only, so files above that folder would be open to everyone. On the old server, serve the website from public_html, then make the backup again."}
+			}
+		}
+		return nil
+	}
+	if _, ok := rd.roots["vhost.conf"]; !ok {
+		return missing(s.Domain)
+	}
+	if len(rd.roots["vhost.conf"]) == 0 {
+		return &Refusal{"CyberPanel's settings of " + clip(s.Domain) + " (vhost.conf) name no document root, so which folder it serves could not be checked. On the old server, set docRoot to $VH_ROOT/public_html, then make the backup again."}
+	}
+	for _, file := range []string{"vhost.conf", "apache.conf"} {
+		if err := check(s.Domain, file); err != nil {
+			return err
+		}
+	}
+	for _, c := range children {
+		if !c.inPublic(s) {
+			continue
+		}
+		file := ""
+		for name := range rd.roots {
+			if strings.EqualFold(name, c.name+".vhost.conf") {
+				file = name
+			}
+		}
+		if file == "" {
+			return missing(c.name)
+		}
+		// Only a child that becomes another name of the website has its
+		// folder taken from here.
+		if !c.sameRoot(s) || c.suspended {
+			continue
+		}
+		for name := range rd.roots {
+			if strings.EqualFold(name, c.name+".vhost.conf") || strings.EqualFold(name, c.name+".apache.conf") {
+				if err := check(c.name, name); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
 
 // protection refuses a backup whose website, or a folder in it, only some
 // may see: nothing here would keep the others out. A child domain's own
@@ -411,7 +484,7 @@ func (rd *reader) protection(s *sitemodel.Site, children []childDomain) error {
 				continue
 			}
 		}
-		return &Refusal{"CyberPanel's settings of " + clip(who) + " (" + clip(file) + ") have password protection or an access rule, which Sifruno does not carry, so it would be open to everyone here. Remove it in CyberPanel, make the backup again, and protect the website here before its domain points here."}
+		return &Refusal{"CyberPanel's settings of " + clip(who) + " (" + clip(file) + ") have password protection, an access rule, a rule that answers 403 or 410, or an included file. Sifruno does not carry these, so the website could be open here. Remove it in CyberPanel, make the backup again, and protect the website here before its domain points here."}
 	}
 	return nil
 }
@@ -428,7 +501,11 @@ func aliases(s *sitemodel.Site, meta *element, children []childDomain) error {
 		names = append(names, string(e.text))
 	}
 	for _, c := range children {
-		if c.sameRoot(s) {
+		switch {
+		case !c.sameRoot(s):
+		case c.suspended:
+			s.Skip("domain", "The other name "+clip(c.name)+" is suspended on the old server, so it is not carried. Add it on the website's Domains tab if it should answer again.", "meta.xml")
+		default:
 			names = append(names, c.name)
 		}
 	}

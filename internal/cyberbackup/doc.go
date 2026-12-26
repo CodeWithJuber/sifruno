@@ -75,7 +75,6 @@
 //
 //   - The TAR is GNU tar's, which names what "-C FOLDER ." holds "./...".
 //     No order of the entries is assumed.
-//   - The website's vhost.conf was not edited to another document root.
 //   - A password in mysql.user's Password column is a mysql_native_password
 //     hash; anything else in it is treated as no hash.
 //   - A database user gets all privileges on its database, as the database
@@ -84,7 +83,8 @@
 // CyberPanel does not lower a domain's case, so the folder, the certificate
 // files and the database prefix keep the spelling meta.xml has. The other
 // names made on the create-domain page are child domains whose folder is the
-// website's own public_html [child]; they are carried as aliases.
+// website's own public_html [child]; they are carried as aliases, unless
+// suspended (state 0).
 //
 // Every database in the website's own meta.xml belongs to that website. The
 // installers' names have no account prefix [install]. One of them moves: the
@@ -93,9 +93,21 @@
 // named as not carried.
 //
 // Password protection and access rules are lines of vhost.conf or
-// apache.conf [vhost], which are not carried: a backup that has them for a
-// folder the website serves is refused, so no such website arrives open.
-// CyberPanel's own denials of its sensitive files are not counted.
+// apache.conf [vhost], which are not carried, so such a website would arrive
+// open. These refuse the backup, for a folder the website serves: password
+// protection (realm, authorizer, Auth*), access rules (accessControl, Allow,
+// Deny, Order, Require), accessDenyDir, a closed context (allowBrowse other
+// than 1), a client certificate, a rewrite rule or redirect that answers 403
+// or 410, and an include, whose file the backup does not hold. CyberPanel's
+// own denials of its sensitive files are not counted, as its templates write
+// them [vhost]. Every other rule is named as lost.
+//
+// The web server's settings can also name another document root, and then
+// public_html holds files no visitor saw: the backup is refused unless
+// docRoot (vhost.conf) and DocumentRoot (apache.conf) name the website's
+// public_html. CyberPanel leaves vhost.conf out without a word [backup], so a
+// backup without it, or without that of a child domain whose folder is inside
+// public_html, is refused too.
 //
 // What is not confirmed is refused or named as not carried: a backup
 // without BackupWholeDir 1 (older releases laid it out another way),

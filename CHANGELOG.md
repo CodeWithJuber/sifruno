@@ -42,9 +42,13 @@
   its databases with their data and password hashes, the certificate and
   `.htaccess`. The database a WordPress `wp-config.php` names by the random
   name of a one-click installer takes a name with the account's prefix, and
-  `wp-config.php` is changed to it. A website with password protection or an
-  access rule in CyberPanel's web server settings is refused. The plan names
-  what does not move (email, DNS, scheduled jobs, other domains as websites).
+  `wp-config.php` is changed to it. A website with password protection, an
+  access rule, a rule that answers 403 or 410 or an included file in
+  CyberPanel's web server settings is refused, and so is one served from
+  another folder than `public_html`, or whose backup does not hold those
+  settings. The plan names what does not move (email, DNS, scheduled jobs,
+  other domains as websites, rewrite rules in those settings) and the old
+  path `/home/DOMAIN` that files may still name.
   The layout comes from CyberPanel's public source: no backup from a real
   CyberPanel server has been read yet. Before going back to a release without
   this, finish or stop each move from a CyberPanel backup file, as for a

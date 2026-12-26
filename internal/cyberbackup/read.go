@@ -75,8 +75,8 @@ func Open(ctx context.Context, r io.ReadSeeker, limits cpmove.Limits, sink cpmov
 var errSeen = errors.New("seen enough")
 
 // Is says whether the archive starts as a CyberPanel website backup does. It
-// reads no further than the first entry below the root, which is enough: a
-// cPanel backup starts with a folder named after the account, a DirectAdmin
+// reads no further than the first entry below the root that is not of a
+// vmail folder, which is enough: a cPanel backup starts with a folder named after the account, a DirectAdmin
 // one with one of its own folders, and only CyberPanel's holds these files
 // with no folder around them. The entries come in whatever order the old
 // disk listed them.
@@ -86,9 +86,16 @@ func Is(ctx context.Context, r io.Reader, limits cpmove.Limits) (bool, error) {
 		if name == "." {
 			return nil
 		}
-		top, _, below := strings.Cut(name, "/")
+		top, rest, below := strings.Cut(name, "/")
 		switch {
-		case top == "public_html" || top == "vmail":
+		case top == "vmail":
+			// CyberPanel's mail folder, or a cPanel account of that name,
+			// which holds cp and homedir. What comes later says which.
+			if first, _, _ := strings.Cut(rest, "/"); first == "cp" || first == "homedir" {
+				return errSeen
+			}
+			return nil
+		case top == "public_html":
 			found = true
 		case !below && isFile(h):
 			found = topFile(top)
@@ -140,9 +147,11 @@ type reader struct {
 	wpConfig  []byte
 	homeBytes int64
 
-	mail, vhost, odd bool
-	// protected are the web server settings files that restrict access.
+	mail, odd bool
+	// protected are the web server settings files that restrict access, and
+	// roots the folders each of them serves, by the file's name.
 	protected []string
+	roots     map[string][]string
 	// hardLinks are some of the second names that were not copied.
 	hardLinks     []string
 	hardLinkCount int
@@ -162,7 +171,7 @@ func Read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Si
 		return nil, cpmove.ErrInvalid
 	}
 	rd := &reader{ctx: ctx, limits: limits, sink: sink, names: names, model: cpmove.NewHome(2*limits.MaxEntries, maxHomeCost),
-		seen: map[string]bool{}, pems: map[string][]byte{}, dumps: map[string]bool{}, left: map[string]bool{}}
+		seen: map[string]bool{}, roots: map[string][]string{}, pems: map[string][]byte{}, dumps: map[string]bool{}, left: map[string]bool{}}
 	if err := cpmove.Members(ctx, r, limits, rd.entry); err != nil {
 		return nil, err
 	}
@@ -265,14 +274,18 @@ func (rd *reader) topEntry(name string, h *tar.Header, body io.Reader) error {
 		rd.pems[name] = data
 		return err
 	case strings.HasSuffix(name, "vhost.conf") || strings.HasSuffix(name, "apache.conf"):
-		if name == "vhost.conf" || name == "apache.conf" {
-			rd.vhost = true
+		if h.Size > maxMetadataFile {
+			return &Refusal{"The web server settings file " + clip(name) + " is larger than 1 MiB, more than Sifruno reads, so whether the website is protected could not be checked. On the old server, make that website's settings smaller, then make the backup again."}
 		}
 		data, err := rd.small(h.Size, body)
-		if err == nil && restricts(data) {
+		if err != nil {
+			return err
+		}
+		if restricts(data) {
 			rd.protected = append(rd.protected, name)
 		}
-		return err
+		rd.roots[name] = documentRoots(data)
+		return nil
 	}
 	return nil
 }

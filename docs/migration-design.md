@@ -173,7 +173,7 @@ fixed, typed operations; adapters that run in the panel only read.
    **The same upload takes a CyberPanel website backup**
    (`backup-DOMAIN-DATE.tar.gz`), read by `internal/cyberbackup`, which
    `cyberbackup.Open` tells apart by what is in the file. Its package
-   comment lists each fact with the line of CyberPanel's public source it
+   comment lists each fact with the files of CyberPanel's public source it
    comes from. **No backup from a real CyberPanel server has been read yet.**
    - The home `/home/DOMAIN` becomes the account's home, so
      `public_html` stays `public_html`.
@@ -181,12 +181,17 @@ fixed, typed operations; adapters that run in the panel only read.
      certificate and `.htaccess`. One database a plain `wp-config.php` names
      without the account's prefix (a one-click installer's random name)
      takes the prefix, and `wp-config.php` is changed to the new names.
-   - Refused: password protection or an access rule in `vhost.conf` or
-     `apache.conf`, compressed dumps, and a backup from an older release
-     laid out another way.
+   - Refused, for the folders the website serves: password protection, an
+     access rule, a rule that answers 403 or 410, a client certificate or an
+     included file in `vhost.conf` or `apache.conf`; a document root other
+     than `public_html`; a backup without the `vhost.conf` that would show
+     these. Also compressed dumps, and a backup from an older release laid
+     out another way.
    - Not carried, and named: email, DNS, scheduled jobs, child domains as
-     websites, the other web server settings, and databases without the
-     prefix that no `wp-config.php` names.
+     websites, the other web server settings (rewrite rules and redirects
+     among them), databases without the prefix that no `wp-config.php`
+     names, and the change of path from `/home/DOMAIN` to
+     `/home/ACCOUNT`.
 3. **Another Linux server over SSH.** For Plesk, DirectAdmin, CyberPanel,
    HestiaCP and bare servers. The broker signs in with the migration key
    exactly as for cPanel, but reads the web server's own files instead of

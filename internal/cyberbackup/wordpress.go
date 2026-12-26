@@ -42,14 +42,17 @@ func (rd *reader) wordPress(account string, listed []database) (r *renamed, why 
 	if empty, dumped := rd.dumps[c.Name]; !dumped || empty {
 		return nil, ""
 	}
-	name, ok := sitesource.HereName(account, c.Name, 64)
+	// The panel asks whether the new name is free as a user's name too, and
+	// a user's has at most 47 characters.
+	name, ok := sitesource.HereName(account, c.Name, 47)
 	user, userOK := sitesource.HereName(account, c.User, 47)
 	if !ok || !userOK {
 		return nil, "The database or user its wp-config.php names is too long to take the account's prefix here."
 	}
 	// The new names must not be another database's or user's of this backup.
+	// A user that keeps its name is the same user.
 	for _, d := range listed {
-		if d.name == name || slices.ContainsFunc(d.users, func(u databaseUser) bool { return u.name == user }) {
+		if d.name == name || user != c.User && d.name != c.Name && slices.ContainsFunc(d.users, func(u databaseUser) bool { return u.name == user }) {
 			return nil, "The new name the database its wp-config.php names would take, or its user's, is in the backup already."
 		}
 	}

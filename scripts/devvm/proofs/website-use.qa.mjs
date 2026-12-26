@@ -126,7 +126,7 @@ async function shoot(page, name, { masks = [], part } = {}) {
 const get = (page, path) => page.evaluate(async (path) => { const r = await fetch(path); return { status: r.status, value: await r.json().catch(() => ({})) }; }, path);
 // Pages the websites serve. Each ends by itself.
 const pages = {
-  "burn.php": "<?php set_time_limit(280); $end = microtime(true) + 200; while (microtime(true) < $end) { md5(random_bytes(64)); } echo 'done';",
+  "burn.php": "<?php set_time_limit(290); $end = microtime(true) + 265; while (microtime(true) < $end) { md5(random_bytes(64)); } echo 'done';",
   "hold.php": "<?php ini_set('memory_limit', '512M'); $held = str_repeat('a', 150 << 20); sleep(200); echo strlen($held);",
   "fill.php": "<?php ini_set('memory_limit', '2G'); $held = []; for ($i = 0; $i < 64; $i++) { $held[] = str_repeat('a', 16 << 20); } echo 'kept';",
 };
@@ -185,9 +185,21 @@ try {
 
   step("3. A page burns CPU");
   inGuest("hit", domain, "burn.php");
-  const busy = await until(180, (m, t) => m.now?.cpu_percent >= 15 && m.now.held_back && m.day.held_back_minutes > 0 && quiet(t));
+  const busy = await until(150, (m, t) => m.now?.cpu_percent >= 15 && m.now.held_back && quiet(t));
   check("CPU use rises to the limit, the panel says it is held back, and the other website stays near zero", busy.ok, said(busy));
   check("it does not go far over the limit", busy.mine?.now?.cpu_percent <= 35, said(busy));
+  // An SSH login makes systemd look at user.slice again. OpenLiteSpeed's
+  // scope is not a unit systemd knows of, so it might stop the website's
+  // slice, or turn its CPU controller off.
+  const login = inGuest("login", String(uid));
+  console.log(login.trimEnd());
+  check("an admin logs in over SSH while PHP is busy", /^ssh_status 0$/m.test(login));
+  check("the website's slice keeps its CPU limit across the login", ["before", "during", "after"].every((when) => new RegExp(`^${when}: ActiveState=\\S+ subtree_control=.*\\bcpu\\b.* cpu\\.max=25000 100000$`, "m").test(login)));
+  // Two readings further on, so the second covers a whole minute after it.
+  const first = (await use(site.account_id)).now?.at;
+  const next = await until(90, (m) => m.now && m.now.at !== first);
+  const whole = await until(90, (m) => m.now && m.now.at !== next.mine?.now?.at && m.day.held_back_seconds >= 60);
+  check("the CPU limit still holds after the login", whole.ok && whole.mine.now.held_back && whole.mine.now.cpu_percent >= 15 && whole.mine.now.cpu_percent <= 35, said(whole));
   const slice = inGuest("slice", String(uid));
   console.log(slice.trimEnd());
   check("sifpanel reads every file the panel needs", (slice.match(/^readable /gm) ?? []).length === 5 && !/^unreadable/m.test(slice));
@@ -232,7 +244,7 @@ try {
   const swap = Number(/^swap_kib (\d+)$/m.exec(slice)?.[1]);
   if (swap === 0) {
     inGuest("hit", domain, "fill.php");
-    const killed = await until(150, (m) => m.day.oom_kills > 0);
+    const killed = await until(150, (m) => m.day.oom_kills > 0 && m.day.server_oom_kills === 0);
     check("the panel counts the process the kernel stopped", killed.ok, said(killed));
     await a.page.goto(`${origin}/websites/sites/${site.account_id}`);
     await section.getByTestId("resources-event-memory").waitFor();

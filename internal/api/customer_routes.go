@@ -216,6 +216,7 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/git":                   ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/git/connect":          ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/git/deploy":           ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/git/automatic":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/git/disconnect":       ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/sftp-keys":             ownWebsite,
 	"PUT /api/v1/websites/sites/{account_id}/sftp-keys":             ownWebsite,

@@ -221,6 +221,7 @@
   "POST /api/v1/websites/sites/{account_id}/files/save": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/files/upload": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/folder": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/git/automatic": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/git/connect": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/git/deploy": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/git/disconnect": "ownWebsite",

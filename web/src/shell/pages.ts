@@ -70,7 +70,7 @@ export const pages: readonly Page[] = [
   { id: "tour", path: "/tour", label: "Panel tour", title: "Panel tour", subtitle: "Websites, Files and Backups with sample content.", icon: Layers, testId: "nav-panel-preview", audience: "preview", menu: "main" },
   { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The WordPress and PHP websites on this server.", customerSubtitle: "Your websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
   { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", audience: "private", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
-  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress or PHP website on this server.", icon: Plus, testId: "nav-new-website", audience: "private", parent: "websites", keywords: "create add site wordpress php" },
+  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress or PHP website on this server.", customerSubtitle: "Create a WordPress or PHP website, for yourself or for one of your customers.", icon: Plus, testId: "nav-new-website", audience: "private", parent: "websites", keywords: "create add site wordpress php" },
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
   { id: "website-job", path: "/websites/jobs/$jobId", label: "New website", title: "New website", subtitle: "", icon: ListChecks, testId: "nav-website-job", audience: "private", parent: "websites", pattern: /^\/websites\/jobs\/[^/]+$/ },
@@ -148,14 +148,18 @@ export function customerPage(p: Page): boolean {
   return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.id === "sign-in" || p.path.startsWith("/websites/sites/");
 }
 
-// Whether this role has the page at all.
+// Whether this role has the page at all. A reseller has New website and the
+// progress of its websites; the pages say so when an admin does not let it
+// make any.
 export function opensFor(p: Page, role: MenuRole): boolean {
-  return role === "admin" || customerPage(p) || (role === "reseller" && p.id === "customers");
+  return role === "admin" || customerPage(p) || (role === "reseller" && (p.id === "customers" || p.id === "new-website" || p.id === "website-job"));
 }
 
-export function visiblePages(publicPreview: boolean, role: MenuRole = "admin"): Page[] {
+// makes: whether the viewer makes websites (makesWebsites in
+// lib/auth-api.ts). Without it New website is not offered.
+export function visiblePages(publicPreview: boolean, role: MenuRole = "admin", makes = role === "admin"): Page[] {
   return pages.filter((p) => !p.pattern && (p.audience === "both" || (publicPreview ? p.audience === "preview" : p.audience === "private"))
-    && opensFor(p, role));
+    && opensFor(p, role) && (p.id !== "new-website" || makes));
 }
 
 // The sidebar: the jobs, the older screens folded under More, and the
@@ -190,11 +194,12 @@ export function menuEntry(page: Page | undefined): PageId | undefined {
 // "Create Website" under Websites: the two ways a website gets onto the
 // server sit under Websites, and Admins and API tokens under Security, whose
 // own page lists only the sessions. They are not main-menu pages, so
-// sidebarSections keeps its meaning. A customer's menu has none of them.
+// sidebarSections keeps its meaning. A customer's menu has none of them, a
+// reseller's New website when it makes websites.
 export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], customers: ["plans"], security: ["admins", "api-tokens"] };
 
-export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin"): Page[] {
-  const shown = visiblePages(publicPreview, role);
+export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin", makes = role === "admin"): Page[] {
+  const shown = visiblePages(publicPreview, role, makes);
   return (menuActions[under.id] ?? []).flatMap((id) => shown.filter((p) => p.id === id));
 }
 

@@ -86,8 +86,7 @@ func (f *customerFile) public(c customerRecord, now time.Time) CustomerLogin {
 	out := CustomerLogin{Username: c.Username, Name: c.Name, Email: c.Email, Websites: slices.Clone(c.Websites), Disabled: c.Disabled,
 		Setup: p.Setup, SetupExpiresAt: p.SetupExpiresAt, CreatedAt: c.CreatedAt, People: f.people(c.Username, now), Of: c.Of, Under: c.Under}
 	if c.Reseller != nil {
-		grant := *c.Reseller
-		out.Reseller = &grant
+		out.Reseller = c.Reseller.clone()
 	}
 	return out
 }

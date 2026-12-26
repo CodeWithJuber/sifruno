@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/operator"
 	"sifruno/internal/plans"
 	"sifruno/internal/wizard"
 )
@@ -24,9 +25,10 @@ import (
 // name and limits (SetPlan); the broker knows nothing of the list. The
 // routes sit under /api/v1/websites/, so the wizard's admission applies
 // (session, and for a POST also Origin and the CSRF header, one strict JSON
-// object). A customer's session reaches none of them (the customer table:
-// adminOnly). An API token may list the plans and put a website on one (a
-// websites token the second only); it may not make, change or delete a plan
+// object). A customer's session reaches none of them (the customer table),
+// but a reseller that makes websites lists the plans it may use. An API
+// token may list the plans and put a website on one (a websites token the
+// second only); it may not make, change or delete a plan
 // (tokenRefusedPlans).
 
 const plansPath = "/api/v1/websites/plans"
@@ -278,6 +280,9 @@ func registerPlans(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: method, Path: path, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	huma.Register(a, op("list-plans", http.MethodGet, plansPath), func(ctx context.Context, _ *struct{}) (*planListOutput, error) {
+		if p, _ := requestPrincipal(ctx); p.Restricted() {
+			return resellerPlans(ctx, o, p)
+		}
 		return list(ctx)
 	})
 	values := func(b PlanBody) (plans.Limits, uint64, error) {
@@ -555,6 +560,22 @@ func newSitePlan(o Options, ref string) (*wizard.Plan, error) {
 	}
 	l := p.Limits
 	return &wizard.Plan{Name: p.Name, DiskMiB: l.DiskMiB, Limits: hostaccounts.AccountLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent, IOMiBPerSecond: l.IOMiBPerSecond, IOPS: l.IOPS}}, nil
+}
+
+// planIDs answers the IDs of the plans on this server, for the ones an admin
+// lets a reseller use (operator.PlansCheck).
+func planIDs(o Options) operator.PlansCheck {
+	return func(context.Context) ([]string, error) {
+		saved, err := readPlans(o)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, 0, len(saved.Plans))
+		for _, p := range saved.Plans {
+			ids = append(ids, p.ID)
+		}
+		return ids, nil
+	}
 }
 
 // planForCreate is newSitePlan for New website, whose disk limit the plan

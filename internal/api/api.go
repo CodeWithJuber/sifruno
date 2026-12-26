@@ -201,9 +201,14 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerRestorePreview(mux, api, o)
 	if o.Operator != nil {
 		o.Operator.Register(mux)
-		o.Operator.SetCustomerRoutes(customerAllowedRoutes())
+		o.Operator.SetCustomerRoutes(customerAllowedRoutes(), resellerRoutes())
 		if o.Accounts != nil {
 			o.Operator.CheckWebsitesWith(missingWebsites(o.Accounts))
+		}
+		o.Operator.CheckPlansWith(planIDs(o))
+		if o.Wizard != nil {
+			// Also what a panel that stopped had left to hand over.
+			o.Wizard.GiveWith(giveWebsites(o.Operator))
 		}
 	}
 	collector := func() *serverinfo.Collector {

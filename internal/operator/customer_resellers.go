@@ -1,10 +1,12 @@
 package operator
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Resellers. An admin lets a customer have customers of its own: an agency, or
@@ -22,6 +24,9 @@ import (
 // askingReseller instead of askingAdmin. So a rule for a customer login is
 // written once, and what a reseller may do less is in customerAsker.
 //
+// An admin can also let a reseller make websites, up to a number in all and on
+// plans the admin chose (reseller_websites.go).
+//
 // Every website of a customer under a reseller is on the reseller's own list
 // too. That is why nothing else had to change to keep a customer to its
 // websites: Principal reads the login's own list, as before. It is checked
@@ -31,11 +36,44 @@ import (
 // number up to it.
 const maxResellerCustomers = 100
 
+// maxResellerPlans is as many as a server has (plans.MaxPlans).
+const maxResellerPlans = 50
+
 // ResellerGrant is on the login of a customer that is a reseller: how many
 // customers it may have, 1 to 100. People those customers add do not count.
+//
+// Websites is how many websites it may have in all, given or made, before it
+// can make no more; 0 lets it make none, and an admin can still give it more.
+// Plans are the IDs of the plans it may put a new one on. Both are left out
+// of the file while Websites is 0.
 type ResellerGrant struct {
-	Customers int `json:"customers"`
+	Customers int      `json:"customers"`
+	Websites  int      `json:"websites,omitempty"`
+	Plans     []string `json:"plans,omitempty"`
 }
+
+func (g ResellerGrant) clone() *ResellerGrant {
+	g.Plans = slices.Clone(g.Plans)
+	return &g
+}
+
+// valid reports whether an admin can have chosen this. A plan's ID has the
+// form of an account's.
+func (g ResellerGrant) valid() bool {
+	if g.Customers < 1 || g.Customers > maxResellerCustomers || g.Websites < 0 || g.Websites > maxCustomerSites ||
+		(g.Websites > 0) != (len(g.Plans) > 0) || len(g.Plans) > maxResellerPlans {
+		return false
+	}
+	return slices.IsSorted(g.Plans) && len(slices.Compact(slices.Clone(g.Plans))) == len(g.Plans) &&
+		!slices.ContainsFunc(g.Plans, func(id string) bool { return !accountIDPattern.MatchString(id) })
+}
+
+// PlansCheck answers the IDs of the plans on this server. The API sets it
+// (CheckPlansWith), so an admin lets a reseller use real plans only.
+type PlansCheck func(context.Context) ([]string, error)
+
+// CheckPlansWith sets the check for the plans an admin lets a reseller use.
+func (m *Manager) CheckPlansWith(check PlansCheck) { m.plansCheck.Store(&check) }
 
 // customersUnder are the reseller's customers, by username.
 func (f *customerFile) customersUnder(reseller string) []string {
@@ -72,8 +110,7 @@ func (f *customerFile) validReseller(c customerRecord) bool {
 	case c.Under != "":
 		return c.Reseller == nil && f.resellerHasAll(c)
 	case c.Reseller != nil:
-		n := c.Reseller.Customers
-		return n >= 1 && n <= maxResellerCustomers && len(f.customersUnder(c.Username)) <= n
+		return c.Reseller.valid() && len(f.customersUnder(c.Username)) <= c.Reseller.Customers
 	}
 	return true
 }
@@ -224,21 +261,82 @@ func countCustomers(n int) string {
 	return fmt.Sprintf("%d customers", n)
 }
 
-// setReseller lets a customer have customers of its own, changes how many, or
-// with 0 ends it. It ends no session: the reseller's page is there, or gone,
-// at its next request.
-func (m *Manager) setReseller(w http.ResponseWriter, r *http.Request, who customerAsker) {
+// readGrant reads what an admin lets a reseller have, nil for no reseller any
+// more, or answers the request and returns false.
+func (m *Manager) readGrant(w http.ResponseWriter, r *http.Request) (*ResellerGrant, bool) {
 	var input struct {
-		Customers *int `json:"customers"`
+		Customers *int     `json:"customers"`
+		Websites  int      `json:"websites"`
+		Plans     []string `json:"plans"`
 	}
-	if !decodeJSON(w, r, &input, false) {
-		return
+	if !decodeJSONWithin(w, r, &input, false, customerBodyBytes) {
+		return nil, false
 	}
-	if input.Customers == nil || *input.Customers < 0 || *input.Customers > maxResellerCustomers {
+	switch {
+	case input.Customers == nil || *input.Customers < 0 || *input.Customers > maxResellerCustomers:
 		WriteError(w, 422, "invalid_request", "Choose how many customers the reseller may have: 1 to 100. 0 makes the login no reseller.")
+		return nil, false
+	case input.Websites < 0 || input.Websites > maxCustomerSites:
+		WriteError(w, 422, "invalid_websites", "Choose how many websites the reseller may have in all: 1 to 64, as many as one login can. 0 lets it make none.")
+		return nil, false
+	case input.Websites > 0 && len(input.Plans) == 0:
+		WriteError(w, 422, "invalid_plans", "Choose at least one plan for the websites the reseller makes, or let it make none.")
+		return nil, false
+	case *input.Customers == 0 && input.Websites > 0:
+		WriteError(w, 422, "invalid_request", "A login that is no reseller makes no websites. Choose how many customers it may have: 1 to 100.")
+		return nil, false
+	case input.Websites == 0 && len(input.Plans) > 0:
+		WriteError(w, 422, "invalid_plans", "The plans are for the websites the reseller makes. Choose how many it may have in all: 1 to 64.")
+		return nil, false
+	case *input.Customers == 0:
+		return nil, true
+	}
+	grant := ResellerGrant{Customers: *input.Customers, Websites: input.Websites, Plans: slices.Clone(input.Plans)}
+	slices.Sort(grant.Plans)
+	grant.Plans = slices.Compact(grant.Plans)
+	if !grant.valid() {
+		WriteError(w, 422, "invalid_plans", unknownPlans)
+		return nil, false
+	}
+	return &grant, m.plansExist(w, r, grant.Plans)
+}
+
+const unknownPlans = "One of the chosen plans is not on this server any more, so nothing changed. Reload the page and choose again."
+
+// plansExist answers the request and returns false when a plan is not on this
+// server, or that cannot be told.
+func (m *Manager) plansExist(w http.ResponseWriter, r *http.Request, ids []string) bool {
+	check := m.plansCheck.Load()
+	if len(ids) == 0 || check == nil || *check == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	have, err := (*check)(ctx)
+	if err != nil {
+		WriteError(w, 503, "operator_unavailable", "The plans on this server could not be read, so nothing changed. Check the panel's disk, then try again.")
+		return false
+	}
+	if slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(have, id) }) {
+		WriteError(w, 422, "invalid_plans", unknownPlans)
+		return false
+	}
+	return true
+}
+
+// setReseller lets a customer have customers of its own, changes how many it
+// may have and which websites it may make, or with 0 customers ends it. It
+// ends no session: the reseller's page is there, or gone, at its next request.
+// Fewer websites than it has only stops new ones.
+func (m *Manager) setReseller(w http.ResponseWriter, r *http.Request, who customerAsker) {
+	grant, ok := m.readGrant(w, r)
+	if !ok {
 		return
 	}
-	n := *input.Customers
+	n := 0
+	if grant != nil {
+		n = grant.Customers
+	}
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
 	next, i, ok := m.customerTargetLocked(w, r, who)
@@ -261,10 +359,7 @@ func (m *Manager) setReseller(w http.ResponseWriter, r *http.Request, who custom
 		WriteError(w, 409, "reseller_has_customers", fmt.Sprintf("%s has %s already, so nothing changed. Choose at least %d, or remove some of those logins first.", c.Username, countCustomers(has), has))
 		return
 	}
-	c.Reseller = nil
-	if n > 0 {
-		c.Reseller = &ResellerGrant{Customers: n}
-	}
+	c.Reseller = grant
 	if !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}

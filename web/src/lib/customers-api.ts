@@ -38,18 +38,22 @@ export interface CustomerLogin {
   // For the login of one of those people, the customer's username; "" for a
   // customer's own login, the only kind the list holds.
   of: string;
-  // How many customers of its own a reseller may have; null for a login that
-  // is no reseller. under: for a customer of a reseller, that reseller's
-  // username, or "".
-  reseller: { customers: number } | null;
+  // What an admin lets a reseller have; null for a login that is no reseller.
+  // under: for a customer of a reseller, that reseller's username, or "".
+  reseller: ResellerGrant | null;
   under: string;
 }
+// customers: how many customers of its own the reseller may have. websites:
+// how many websites it may have in all, given or made, before it can make no
+// more; 0 when it makes none. plans: the IDs of the plans it may put one on.
+export interface ResellerGrant { customers: number; websites: number; plans: string[] }
 export interface CustomerList { items: CustomerLogin[]; capacity: number }
 export interface CustomerSetupLink extends CustomerLogin { setup_link: string }
 
 export const maxWebsites = 64;
 // The most customers an admin can let one reseller have.
 export const maxResellerCustomers = 100;
+export const maxResellerPlans = 50;
 // In characters (code points), as the server counts them.
 export const maxName = 100;
 export const maxEmail = 254;
@@ -125,6 +129,14 @@ export function profileFieldFor(status: number, technical: string): "name" | "em
   return undefined;
 }
 
+// The field of the reseller dialog the server's code is about, if any.
+export function resellerFieldFor(status: number, technical: string): "websites" | "plans" | undefined {
+  if (status !== 422) return undefined;
+  if (technical.includes("(invalid_websites)")) return "websites";
+  if (technical.includes("(invalid_plans)")) return "plans";
+  return undefined;
+}
+
 // The secret in a setup link's fragment (#...), or undefined.
 export function linkSecret(hash: string): string | undefined {
   const value = hash.startsWith("#") ? hash.slice(1) : hash;
@@ -167,7 +179,13 @@ export function validPerson(v: unknown, extra: readonly string[] = []): v is Cus
     && (v.setup === "done" ? v.setup_expires_at === null : (v.setup === "pending" || v.setup === "expired") && timestamp(v.setup_expires_at)) && timestamp(v.created_at);
 }
 
-const grant = (v: unknown) => object(v) && exact(v, ["customers"]) && Number.isSafeInteger(v.customers) && (v.customers as number) >= 1 && (v.customers as number) <= maxResellerCustomers;
+const between = (v: unknown, min: number, max: number) => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
+// Websites and their plans come together, or not at all while the reseller
+// makes none.
+const grant = (v: unknown) => object(v) && between(v.customers, 1, maxResellerCustomers)
+  && (exact(v, ["customers"]) || (exact(v, ["customers", "websites", "plans"]) && between(v.websites, 1, maxWebsites)
+    && Array.isArray(v.plans) && between(v.plans.length, 1, maxResellerPlans) && v.plans.every(validAccountId) && new Set(v.plans).size === v.plans.length));
+const grantOf = (v: { customers: number; websites?: number; plans?: string[] }): ResellerGrant => ({ customers: v.customers, websites: v.websites ?? 0, plans: [...(v.plans ?? [])] });
 // Nobody is a reseller and a reseller's customer at once.
 const resellerShape = (v: ObjectValue) => (v.reseller === undefined || v.reseller === null || (grant(v.reseller) && v.under === "")) && (v.under === undefined || v.under === "" || validUsername(v.under));
 
@@ -182,7 +200,7 @@ function loginShape(v: ObjectValue): boolean {
 
 function login(v: ObjectValue): CustomerLogin {
   return { username: v.username as string, name: (v.name as string | undefined) ?? "", email: (v.email as string | undefined) ?? "", websites: [...(v.websites as string[])], disabled: v.disabled as boolean, setup: v.setup as CustomerLogin["setup"], setup_expires_at: v.setup_expires_at as string | null, created_at: v.created_at as string, people: [...((v.people as CustomerPerson[] | undefined) ?? [])], of: (v.of as string | undefined) ?? "",
-    reseller: v.reseller ? { customers: (v.reseller as { customers: number }).customers } : null, under: (v.under as string | undefined) ?? "" };
+    reseller: v.reseller ? grantOf(v.reseller as Parameters<typeof grantOf>[0]) : null, under: (v.under as string | undefined) ?? "" };
 }
 
 export function parseCustomer(v: unknown): CustomerLogin | undefined {
@@ -419,8 +437,8 @@ export const ownCustomers = clientAt("/api/v1/session/my-customers", "reseller")
 // An admin's, for the screens that only an admin has.
 export const { list: listCustomers, create: createCustomer, setWebsites: setCustomerWebsites, setProfile: setCustomerProfile, setDisabled: setCustomerDisabled, newLink: newSetupLink, remove: removeCustomer } = allCustomers;
 
-// An admin lets a customer have up to this many customers of its own; 0 ends
-// it.
-export async function setReseller(username: string, customers: number): Promise<CustomerLogin> {
-  return change("reseller", `${allCustomers.base}/${encodeURIComponent(username)}/reseller`, { customers }, "admin", parseCustomer);
+// An admin lets a customer have customers of its own, and make websites; no
+// grant ends it.
+export async function setReseller(username: string, grant?: ResellerGrant): Promise<CustomerLogin> {
+  return change("reseller", `${allCustomers.base}/${encodeURIComponent(username)}/reseller`, grant ?? { customers: 0 }, "admin", parseCustomer);
 }

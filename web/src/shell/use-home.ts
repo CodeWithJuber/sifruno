@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ServerReport } from "@/lib/api";
 import { getAlerts } from "@/lib/alerts-api";
 import type { AlertsState } from "@/lib/alerts-api";
-import { passkeyLoginStatus } from "@/lib/auth-api";
+import { makesWebsites, passkeyLoginStatus } from "@/lib/auth-api";
 import type { PasskeyStatus } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
 import type { CustomerList } from "@/lib/customers-api";
@@ -121,7 +121,7 @@ export function useCustomerHome(): CustomerHomeModel & { retry: () => void; read
   // The host by its name in Home's sentences, when the admin set one.
   const hostName = hostNameOf(hostContact);
   // viewer.can answers from the session's routes, so the session is what the model depends on.
-  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username, hostName }),
+  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username, makes: makesWebsites(session), hostName }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [list.data, list.problem, session, username, hostName]);
   return { ...model, retry: list.retry, reading: list.loading, ...(username ? { username } : {}) };

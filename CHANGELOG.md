@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Added
+
+- A reseller can make websites. "Make a reseller" and "Change reseller limit"
+  also ask how many websites it may have in all, up to 64, and which plans it
+  may use. The reseller then has New website: a domain, WordPress or an empty
+  PHP website, the PHP version, one of its plans, and one of its customers if
+  it likes. It watches it being made, and when it is ready it is on its list
+  and on that customer's. At its number the page says how many it has and to
+  ask the host. It is refused a name this server uses and one above or below a
+  name that is not its own, without being told whose that is, and at most 10
+  starts an hour. If its login was turned off or removed meanwhile, the website
+  stays with the admin and the job says so. A person the reseller added, its
+  customers and other customers make none. New route: GET
+  `/api/v1/websites/allowance`; the two that create a website take `customer`,
+  and a reseller's login gains `websites` and `plans` in `reseller`. While a
+  reseller may make websites, an older release does not start:
+  `docs/installation.md` says what to do before going back. (Needs human
+  review: permissions.)
+
+### Changed
+
+- Stopping or updating the panel first finishes a new website that is being
+  made, for up to a minute, so it does not leave half of one for an admin to
+  clear up.
+
+### Fixed
+
+- New website: when the server refused a website, the reason could be hidden
+  behind the buttons at the bottom of the page. It is now at the field it is
+  about, and a reason about no field is scrolled into view.
+
 ## [0.5.0] - 2026-12-26
 
 This is a Phase 1 test release. Before hosting paying customers, the changes

@@ -189,14 +189,14 @@ test("New website's WordPress email field says what the address is for and that 
   collect(hint);
   assert.deepEqual(elements, ["span"], "only the words, in one span, and no link");
   const inner = source.slice(hint.start, hint.end);
-  assert.match(inner, /^<Hint name="admin_email"><span data-testid="admin-email-hint">\{emailHint\}<\/span><\/Hint>$/);
-  assert.doesNotMatch(source, /adminEmailHint|emailViewFor/, "no customer view on an admin-only form");
+  assert.match(inner, /^<Hint name="admin_email"><span data-testid="admin-email-hint">\{emailHint\(maker \? "customer" : "admin"\)\}<\/span><\/Hint>$/);
   // The words: what the address is for, then the Email page's own sentence
-  // for an admin (websiteEmail in email-page.ts).
-  assert.match(source, /const emailHint = `WordPress sends password resets to this address\. \$\{websiteEmail\.admin\.notSent\}`;/);
+  // for this reader (websiteEmail in email-page.ts): an admin, or a reseller
+  // that makes websites.
+  assert.match(source, /const emailHint = \(view: "admin" \| "customer"\) => `WordPress sends password resets to this address\. \$\{websiteEmail\[view\]\.notSent\}`;/);
   const hostURL = `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(read("lib/your-host.ts"), { mode: "transform" })).toString("base64")}`;
   const email = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(read("lib/email-page.ts").replace('"./your-host"', JSON.stringify(hostURL)), { mode: "transform" })).toString("base64")}`);
-  const words = `WordPress sends password resets to this address. ${email.websiteEmail.admin.notSent}`;
-  assert.equal(words, "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive.");
-  assert.equal(words.split(/(?<=\.)\s+/).length, 2);
+  const words = (view) => `WordPress sends password resets to this address. ${email.websiteEmail[view].notSent}`;
+  assert.equal(words("admin"), "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive.");
+  for (const view of ["admin", "customer"]) assert.equal(words(view).split(/(?<=\.)\s+/).length, 2, view);
 });

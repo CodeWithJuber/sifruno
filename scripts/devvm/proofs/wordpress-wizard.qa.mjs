@@ -243,8 +243,9 @@ try {
   await page.locator("#nw-admin-email").fill(`admin@${domain}`);
   await page.locator("#nw-admin-password").fill(wpPassword);
   await page.getByTestId("create-website").click();
-  await page.getByTestId("new-website-problem").waitFor({ timeout: 30000 });
-  const problem = (await page.getByTestId("new-website-problem").innerText()).replace(/\s+/g, " ");
+  // Said at the field it is about.
+  await page.locator("#nw-domain-error").waitFor({ timeout: 30000 });
+  const problem = (await page.locator("#nw-domain-error").innerText()).replace(/\s+/g, " ").replace("Error: ", "");
   console.log(`  shown: ${problem.slice(0, 200).trimEnd()}`);
   check("a second site for the same domain is refused with a reason", problem.length > 10 && new URL(page.url()).pathname === "/websites/new");
 

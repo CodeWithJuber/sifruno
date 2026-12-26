@@ -97,20 +97,29 @@ func forwardAddressError(refused error, address string) error {
 	return &ForwardAddressError{refused, address}
 }
 
+// forwarderNamedError is the broker's refusal of a new forwarder that others
+// lead to, with whose they are when it said so.
+func forwarderNamedError(by *NamedBy) error {
+	if !by.valid() {
+		by = nil
+	}
+	return &ForwarderNamedError{by}
+}
+
 // checkedEmail refuses an answer the broker would not have given: a bad
 // domain or mail host, a mailbox, forwarder or record outside the bounds, a
 // journal row of another account.
 func checkedEmail(e EmailDomain, id string) (EmailDomain, error) {
 	if !validDomain(e.Domain) || e.Mailboxes == nil || e.Forwarders == nil || e.Records == nil || e.Recent == nil ||
 		len(e.Mailboxes) > maxMailboxes || len(e.Forwarders) > maxForwarders || e.CatchAll != "" && !validForwardAddress(e.CatchAll) ||
-		e.ForwardersOff && len(e.Forwarders)+len(e.Missing) > 0 || len(e.Missing) > maxMissing || len(e.Records) > maxEmailRecords || len(e.Recent) > recentEmailEvents ||
+		e.ForwardersOff && len(e.Forwarders)+len(e.Missing) > 0 || len(e.Missing) > maxMissing || e.MissingMore < 0 || len(e.Records) > maxEmailRecords || len(e.Recent) > recentEmailEvents ||
 		e.Hosted && (!e.Available || e.Unanswered || !validDomain(e.MailHost) || !validEmailAllowance(e.AllowanceMB) || !validEmailVersion(e.Version)) ||
 		!e.Hosted && (len(e.Mailboxes) > 0 || len(e.Forwarders) > 0 || e.CatchAll != "" || e.Version != "" || e.ForwardersOff || len(e.Records) > 0 || e.AllowanceMB != 0) {
 		return EmailDomain{}, ErrUnavailable
 	}
 	seen := map[string]bool{}
 	for _, m := range e.Mailboxes {
-		if !validMailboxName(m.Name) || seen[m.Name] || m.QuotaMB == 0 {
+		if !validMailboxName(m.Name) || seen[m.Name] || m.QuotaMB == 0 || !m.NamedBy.valid() {
 			return EmailDomain{}, ErrUnavailable
 		}
 		seen[m.Name] = true
@@ -121,8 +130,8 @@ func checkedEmail(e EmailDomain, id string) (EmailDomain, error) {
 		}
 		seen[f.Name] = true
 	}
-	for _, address := range e.Missing {
-		if _, domain, _ := strings.Cut(address, "@"); !validForwardAddress(address) || domain != e.Domain {
+	for _, m := range e.Missing {
+		if name, domain, _ := strings.Cut(m.Address, "@"); !validMailboxName(name) || domain != e.Domain || !m.NamedBy.valid() {
 			return EmailDomain{}, ErrUnavailable
 		}
 	}

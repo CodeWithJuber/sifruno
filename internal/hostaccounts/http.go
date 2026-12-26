@@ -1205,11 +1205,16 @@ func writeError(w http.ResponseWriter, err error) {
 	if at := (*ForwardAddressError)(nil); errors.As(err, &at) {
 		address = at.Address
 	}
+	var named *NamedBy
+	if in := (*ForwarderNamedError)(nil); errors.As(err, &in) {
+		named = in.By
+	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
-		Error   string `json:"error"`
-		Address string `json:"address,omitempty"`
-	}{code, address})
+		Error   string   `json:"error"`
+		Address string   `json:"address,omitempty"`
+		NamedBy *NamedBy `json:"named_by,omitempty"`
+	}{code, address, named})
 }
 func decodeBody(w http.ResponseWriter, r *http.Request, out any, inputKeys []string) error {
 	return decodeBodyWithin(w, r, out, inputKeys, MaxRequestBytes)

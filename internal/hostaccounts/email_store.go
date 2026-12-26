@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -79,6 +80,8 @@ type mailSystem interface {
 	// arrives.
 	SetSuspended(ctx context.Context, accountIDs []string, suspended bool) error
 	DestroyAccounts(ctx context.Context, ids []string) error
+	// DomainNames are the names of the domains with these ids.
+	DomainNames(ctx context.Context, ids []string) (map[string]string, error)
 	// DKIMKeys lists the domain's signing keys, and only its own.
 	DKIMKeys(ctx context.Context, domainID string) ([]string, error)
 	DestroyDKIMKeys(ctx context.Context, ids []string) error
@@ -245,21 +248,69 @@ func (s *store) lost(ctx context.Context, m mailState) (map[string]bool, error) 
 	return out, nil
 }
 
-// missingAddresses is EmailDomain's Missing: the domain's addresses that a
-// list names and that have reports as not there.
-func missingAddresses(lists []stalwartList, domain string, have func(name string) bool) []string {
-	var out []string
+// naming is, for each name of the domain that a list leads to and a mailbox
+// may have, the domains of the websites whose lists do, sorted, the domain
+// itself among them.
+func (s *store) naming(ctx context.Context, lists []stalwartList, domain string) (map[string][]string, error) {
+	by := map[string]map[string]bool{}
+	var ids []string
 	for _, l := range lists {
 		for _, address := range l.To {
 			name := emailLocal(address, domain)
-			if address = name + "@" + domain; validForwardAddress(address) && !have(name) {
-				out = append(out, address)
+			if !validMailboxName(name) {
+				continue
 			}
+			if by[name] == nil {
+				by[name] = map[string]bool{}
+			}
+			by[name][l.DomainID] = true
+			ids = append(ids, l.DomainID)
 		}
 	}
-	slices.Sort(out)
-	out = slices.Compact(out)
-	return out[:min(len(out), maxMissing)]
+	domains, err := s.mail.DomainNames(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(by))
+	for name, websites := range by {
+		out[name] = []string{}
+		for id := range websites {
+			if domains[id] != "" {
+				out[name] = append(out[name], domains[id])
+			}
+		}
+		slices.Sort(out[name])
+	}
+	return out, nil
+}
+
+// missingAddresses is EmailDomain's Missing and MissingMore: the names of
+// naming that have reports as not there.
+func missingAddresses(naming map[string][]string, domain string, have func(name string) bool) ([]MissingAddress, int) {
+	var own, others []string
+	for _, name := range slices.Sorted(maps.Keys(naming)) {
+		switch {
+		case have(name):
+		case slices.Contains(naming[name], domain):
+			own = append(own, name)
+		default:
+			others = append(others, name)
+		}
+	}
+	var out []MissingAddress
+	of, more := map[string]int{}, 0
+	for _, name := range append(own, others...) {
+		full := !slices.ContainsFunc(naming[name], func(website string) bool { return of[website] < maxMissingOf })
+		if full || len(out) == maxMissing {
+			more++
+			continue
+		}
+		for _, website := range naming[name] {
+			of[website]++
+		}
+		out = append(out, MissingAddress{name + "@" + domain, namedBy(naming[name])})
+	}
+	return out, more
 }
 
 // sizeMB is a mailbox's size in MiB, rounded up.
@@ -356,7 +407,11 @@ func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
 		if err != nil {
 			return EmailDomain{}, ErrUnavailable
 		}
-		out.Missing = missingAddresses(lists, out.Domain, func(string) bool { return false })
+		naming, err := s.naming(ctx, lists, out.Domain)
+		if err != nil {
+			return EmailDomain{}, ErrUnavailable
+		}
+		out.Missing, out.MissingMore = missingAddresses(naming, out.Domain, func(string) bool { return false })
 		return out, nil
 	}
 	accounts, err := s.mail.Accounts(ctx, d.ID)
@@ -368,6 +423,10 @@ func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
 		return EmailDomain{}, ErrUnavailable
 	}
 	lost, err := s.lost(ctx, m)
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
+	naming, err := s.naming(ctx, m.lists, out.Domain)
 	if err != nil {
 		return EmailDomain{}, ErrUnavailable
 	}
@@ -385,7 +444,8 @@ func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
 	}
 	out.AllowanceMB = allowance
 	for _, a := range m.boxes[:min(len(m.boxes), maxMailboxes)] {
-		out.Mailboxes = append(out.Mailboxes, Mailbox{Name: a.Name, QuotaMB: uint32(sizeMB(a.QuotaBytes)), UsedBytes: a.UsedBytes, CreatedAt: a.CreatedAt})
+		others := slices.DeleteFunc(slices.Clone(naming[a.Name]), func(website string) bool { return website == out.Domain })
+		out.Mailboxes = append(out.Mailboxes, Mailbox{Name: a.Name, QuotaMB: uint32(sizeMB(a.QuotaBytes)), UsedBytes: a.UsedBytes, CreatedAt: a.CreatedAt, NamedBy: namedBy(others)})
 	}
 	for _, l := range m.forwarders[:min(len(m.forwarders), maxForwarders)] {
 		f := Forwarder{Name: l.Name, To: l.To}
@@ -397,7 +457,7 @@ func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
 		out.Forwarders = append(out.Forwarders, f)
 	}
 	out.ForwardersOff, out.Version = m.off, m.version()
-	out.Missing = missingAddresses(m.lists, out.Domain, func(name string) bool { return m.hasAccount(name) || m.hasList(d.ID, name) })
+	out.Missing, out.MissingMore = missingAddresses(naming, out.Domain, func(name string) bool { return m.hasAccount(name) || m.hasList(d.ID, name) })
 	if validForwardAddress(d.CatchAll) {
 		out.CatchAll = d.CatchAll
 	}
@@ -863,10 +923,14 @@ func (s *store) setForwarder(ctx context.Context, id string, in ForwarderInput, 
 	if err = s.forwardTo(work, m, in.To); err != nil {
 		return EmailDomain{}, err
 	}
-	if in.New && slices.ContainsFunc(m.lists, func(l stalwartList) bool {
-		return slices.ContainsFunc(l.To, func(address string) bool { return emailLocal(address, m.domain.Name) == in.Name })
-	}) {
-		return EmailDomain{}, ErrForwarderNamed
+	if in.New {
+		naming, err := s.naming(work, m.lists, m.domain.Name)
+		if err != nil {
+			return EmailDomain{}, emailError(err)
+		}
+		if websites, named := naming[in.Name]; named {
+			return EmailDomain{}, &ForwarderNamedError{namedBy(websites)}
+		}
 	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "forwarder_changed", Mailbox: in.Name, Actor: actor}
 	change := func() error { return s.mail.SetListRecipients(work, m.forwarders[i].ID, in.To) }
@@ -887,7 +951,9 @@ func (s *store) setForwarder(ctx context.Context, id string, in ForwarderInput, 
 // The refusal tells which addresses another website has. Where that website
 // has a catch-all it tells more than the mail port, which then takes mail
 // for any address. The panel bounds how often a customer may ask, by its
-// limit on changes.
+// limit on changes. The marks on a forwarder's lost addresses tell the same,
+// on every read and outside that limit, for as long as the forwarder names
+// the address; a new address to ask about still takes a change.
 func (s *store) forwardTo(ctx context.Context, m mailState, to []string) error {
 	var elsewhere []string
 	for _, address := range to {

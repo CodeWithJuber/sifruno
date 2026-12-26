@@ -710,13 +710,14 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 	}
 	if response.StatusCode != 200 {
 		var failure struct {
-			Error     string `json:"error"`
-			Step      string `json:"step"`
-			Detail    string `json:"detail"`
-			Output    string `json:"output"`
-			Installed bool   `json:"wordpress_installed"`
-			Reason    string `json:"reason"`
-			Address   string `json:"address"`
+			Error     string   `json:"error"`
+			Step      string   `json:"step"`
+			Detail    string   `json:"detail"`
+			Output    string   `json:"output"`
+			Installed bool     `json:"wordpress_installed"`
+			Reason    string   `json:"reason"`
+			Address   string   `json:"address"`
+			NamedBy   *NamedBy `json:"named_by"`
 		}
 		if json.Unmarshal(b, &failure) != nil {
 			return ErrUnavailable
@@ -761,7 +762,7 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 		case "forwarder_limit":
 			return ErrForwarderLimit
 		case "forwarder_named":
-			return ErrForwarderNamed
+			return forwarderNamedError(failure.NamedBy)
 		case "forward_to":
 			return forwardAddressError(ErrForwardTo, failure.Address)
 		case "forward_to_forwarder":

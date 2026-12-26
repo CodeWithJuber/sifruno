@@ -159,7 +159,7 @@ func TestWebsiteEmailReadComparesTheZone(t *testing.T) {
 		{Name: "sel._domainkey", Type: "TXT", TTL: 300, Values: []string{"v=DKIM1; p=old"}},
 	}
 	b.email.Forwarders, b.email.CatchAll = []hostaccounts.Forwarder{{Name: "sales", To: []string{"anna@example.net", "bob@b.test"}, Lost: []string{"bob@b.test"}}}, "info@example.com"
-	b.email.Missing, b.email.Version = []string{"shop@example.com"}, "v1"
+	b.email.Missing, b.email.Version = []hostaccounts.MissingAddress{{Address: "shop@example.com"}}, "v1"
 	got := read()
 	if len(got.Forwarders) != 1 || got.Forwarders[0].Name != "sales" || !slices.Equal(got.Forwarders[0].To, []string{"anna@example.net", "bob@b.test"}) ||
 		!slices.Equal(got.Forwarders[0].Lost, []string{"bob@b.test"}) || !slices.Equal(got.Missing, []string{"shop@example.com"}) || got.Version != "v1" || got.CatchAll != "info@example.com" || got.ForwardersOff {

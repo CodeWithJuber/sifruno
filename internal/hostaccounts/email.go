@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -53,6 +54,10 @@ const (
 	// maxMissing bounds the addresses of a domain that are named by a
 	// forwarder and do not exist: any website's customer can name some.
 	maxMissing = 100
+	// maxMissingOf bounds those that one website's forwarders name.
+	maxMissingOf = 20
+	// maxNamedBy bounds the websites an answer names for one address.
+	maxNamedBy = 10
 	// maxEmailEvents bounds each account's journal; its oldest rows go first.
 	maxEmailEvents    = 50
 	recentEmailEvents = 10
@@ -63,17 +68,50 @@ const (
 	// SPF, DMARC and its DKIM keys, two of which rotate at a time.
 	maxEmailRecords = 12
 	// emailResponseBytes is the client's bound on one answer: maxForwarders
-	// with maxForwardTo long addresses each, and the rest.
-	emailResponseBytes = 512 << 10
+	// with maxForwardTo long addresses each, maxNamedBy long domains for each
+	// mailbox and each missing address, and the rest.
+	emailResponseBytes = 1 << 20
 )
 
 // Mailbox is one mailbox of an account's domain. UsedBytes is what
-// Stalwart counts against its size.
+// Stalwart counts against its size. NamedBy are the other websites with a
+// forwarder to it, which lose that mail when the mailbox is deleted.
 type Mailbox struct {
 	Name      string    `json:"name"`
 	QuotaMB   uint32    `json:"quota_mb"`
 	UsedBytes uint64    `json:"used_bytes"`
 	CreatedAt time.Time `json:"created_at"`
+	NamedBy   *NamedBy  `json:"named_by,omitempty"`
+}
+
+// NamedBy are the websites on this server whose forwarders lead to an
+// address: their domains, the first maxNamedBy by name, and how many more
+// there are. It is for the administrator: a customer learns at most that
+// there is one.
+type NamedBy struct {
+	Domains []string `json:"domains,omitempty"`
+	More    int      `json:"more,omitempty"`
+}
+
+// namedBy is nil for no website.
+func namedBy(domains []string) *NamedBy {
+	if len(domains) == 0 {
+		return nil
+	}
+	n := min(len(domains), maxNamedBy)
+	return &NamedBy{domains[:n], len(domains) - n}
+}
+
+func (n *NamedBy) valid() bool {
+	return n == nil || len(n.Domains) > 0 && len(n.Domains) <= maxNamedBy && n.More >= 0 && !slices.ContainsFunc(n.Domains, func(domain string) bool { return !validDomain(domain) })
+}
+
+// MissingAddress is an address of a domain that forwarders name and that does
+// not exist. NamedBy are the websites whose forwarders they are, the
+// domain's own among them.
+type MissingAddress struct {
+	Address string   `json:"address"`
+	NamedBy *NamedBy `json:"named_by,omitempty"`
 }
 
 // Forwarder passes the mail of an address without a mailbox on to other
@@ -96,9 +134,11 @@ type Forwarder struct {
 // server's setup is older than forwarders: the broker's key may not read
 // them until the installer has run again (ErrForwardersOff).
 // Missing are the domain's own addresses that a forwarder on this server
-// names and that do not exist, the first maxMissing by name, read while
-// email is off too: turning it on makes their mail this server's to lose.
-// Whose forwarder names one is not said.
+// names and that do not exist, read while email is off too: turning it on
+// makes their mail this server's to lose. Any website's customer can name
+// some, so there are at most maxMissingOf of one website and maxMissing in
+// all, those the domain's own forwarders name first; MissingMore counts the
+// others. An address no mailbox can have is not among them.
 // Version stands for the mailboxes' names, the forwarders with their
 // addresses and the catch-all: a change made for what a page showed names
 // the page's (ErrEmailStale).
@@ -117,9 +157,10 @@ type EmailDomain struct {
 	Recent      []EmailEvent   `json:"recent"`
 	Unanswered  bool           `json:"unanswered,omitempty"`
 
-	ForwardersOff bool     `json:"forwarders_off,omitempty"`
-	Missing       []string `json:"missing,omitempty"`
-	Version       string   `json:"version,omitempty"`
+	ForwardersOff bool             `json:"forwarders_off,omitempty"`
+	Missing       []MissingAddress `json:"missing,omitempty"`
+	MissingMore   int              `json:"missing_more,omitempty"`
+	Version       string           `json:"version,omitempty"`
 }
 
 // EmailEvent is one journal row. Action is "enabled", "disabled",
@@ -251,6 +292,14 @@ var ErrForwarderLimit = fmt.Errorf("%w: the account has the most forwarders it m
 // ErrForwarderNamed refuses a new forwarder whose address a forwarder on
 // this server passes mail on to. A mailbox may still have that name.
 var ErrForwarderNamed = fmt.Errorf("%w: another forwarder leads to the address", ErrConflict)
+
+// ForwarderNamedError is ErrForwarderNamed with the websites whose forwarders
+// lead to the address, for the administrator. They are not in the error's
+// text, which a customer may read.
+type ForwarderNamedError struct{ By *NamedBy }
+
+func (e *ForwarderNamedError) Error() string { return ErrForwarderNamed.Error() }
+func (e *ForwarderNamedError) Unwrap() error { return ErrForwarderNamed }
 
 // ErrForwardTo refuses a forwarder to an address of a domain hosted here
 // that does not exist: its mail would be lost without a word. Another

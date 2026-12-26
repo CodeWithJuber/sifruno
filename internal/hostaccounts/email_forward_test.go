@@ -91,8 +91,12 @@ func TestForwardersThroughTheRoutes(t *testing.T) {
 	address(ErrForwardToForwarder, "sales@fixture.test", e, err)
 	e, err = set("more", true, "team@neighbour.test")
 	address(ErrForwardTo, "team@neighbour.test", e, err)
+	// The refusal says whose forwarders lead there, but not in its text.
 	e, err = set("later", true, elsewhere)
 	refused(ErrForwarderNamed, e, err)
+	if named := (*ForwarderNamedError)(nil); !errors.As(err, &named) || named.By == nil || !slices.Equal(named.By.Domains, []string{"neighbour.test"}) || named.By.More != 0 || strings.Contains(err.Error(), "neighbour") {
+		t.Errorf("%#v", err)
+	}
 	// Stalwart does not know the ending.
 	e, err = set("more", true, elsewhere, "bob@else.con")
 	address(ErrForwardRefused, "bob@else.con", e, err)
@@ -238,8 +242,22 @@ func TestDeletingAMailboxDetachesItFirst(t *testing.T) {
 	}
 }
 
+// missingOf is a read's missing addresses, each with the websites that name
+// it: "bob@fixture.test<a.test,b.test".
+func missingOf(e EmailDomain) []string {
+	var out []string
+	for _, m := range e.Missing {
+		by := ""
+		if m.NamedBy != nil {
+			by = strings.Join(m.NamedBy.Domains, ",")
+		}
+		out = append(out, m.Address+"<"+by)
+	}
+	return out
+}
+
 // Another website's email changes, and a forwarder leads nowhere: its page
-// and the other website's say so, and neither names the other's forwarder.
+// and the other website's say so.
 func TestForwardersToAddressesThatAreGone(t *testing.T) {
 	ctx := context.Background()
 	s, f, a := emailTestStore(t)
@@ -272,23 +290,31 @@ func TestForwardersToAddressesThatAreGone(t *testing.T) {
 	// Email is off there: the mail goes to that domain's own server, and the
 	// website is told what will be lost once it is on.
 	lost()
-	if e := read(b.ID); e.Hosted || e.Version != "" || !slices.Equal(e.Missing, []string{"bob@neighbour.test", "carol@neighbour.test"}) {
+	if e := read(b.ID); e.Hosted || e.Version != "" || !slices.Equal(missingOf(e), []string{"bob@neighbour.test<fixture.test", "carol@neighbour.test<fixture.test"}) || e.MissingMore != 0 {
 		t.Fatalf("%+v", e)
 	}
 	e := enableEmailFixture(t, s, b, 200)
-	if !slices.Equal(e.Missing, []string{"bob@neighbour.test", "carol@neighbour.test"}) {
+	if !slices.Equal(missingOf(e), []string{"bob@neighbour.test<fixture.test", "carol@neighbour.test<fixture.test"}) {
 		t.Fatal(e.Missing)
 	}
 	lost("bob@neighbour.test", "carol+x@neighbour.test", "bob+team@neighbour.test")
 	// No forwarder takes the place of the mailbox that is missing.
-	if _, err := s.setForwarder(ctx, b.ID, ForwarderInput{b.Revision, "", "bob", true, []string{elsewhere}}, "test operator"); err != ErrForwarderNamed {
+	if _, err := s.setForwarder(ctx, b.ID, ForwarderInput{b.Revision, "", "bob", true, []string{elsewhere}}, "test operator"); !errors.Is(err, ErrForwarderNamed) {
 		t.Fatal(err)
 	}
 	createBox(t, s, b, "bob", 50)
 	lost("carol+x@neighbour.test")
-	if e = read(b.ID); !slices.Equal(e.Missing, []string{"carol@neighbour.test"}) {
-		t.Fatal(e.Missing)
+	// Two forwarders of one website lead to the mailbox: whoever deletes it is
+	// told once, and not of forwarders of its own.
+	setForward(t, s, b, "own", "bob@neighbour.test")
+	if e = read(b.ID); !slices.Equal(missingOf(e), []string{"carol@neighbour.test<fixture.test"}) || len(e.Mailboxes) != 1 ||
+		e.Mailboxes[0].NamedBy == nil || !slices.Equal(e.Mailboxes[0].NamedBy.Domains, []string{"fixture.test"}) || e.Mailboxes[0].NamedBy.More != 0 {
+		t.Fatalf("%+v", e)
 	}
+	if e = read(a.ID); e.Mailboxes[0].NamedBy != nil {
+		t.Fatalf("%+v", e.Mailboxes[0].NamedBy)
+	}
+	e = read(b.ID)
 	if e, err := s.deleteMailbox(ctx, b.ID, DeleteMailboxInput{b.Revision, e.Version, "bob"}, "test operator"); err != nil || len(e.Missing) != 2 {
 		t.Fatal(e, err)
 	}
@@ -298,14 +324,63 @@ func TestForwardersToAddressesThatAreGone(t *testing.T) {
 	}
 	// A list made by hand may lead to a forwarder, whose mail arrives.
 	f.addList(f.domainID(b.Domain), "byhand", "sales@fixture.test", "Gone@fixture.test", "gone@fixture.test")
-	if missing := read(a.ID).Missing; !slices.Equal(missing, []string{"gone@fixture.test"}) {
+	if missing := missingOf(read(a.ID)); !slices.Equal(missing, []string{"gone@fixture.test<neighbour.test"}) {
 		t.Fatal(missing)
 	}
-	for n := range maxMissing + 1 {
-		f.addList(f.domainID(b.Domain), fmt.Sprintf("many%d", n), fmt.Sprintf("x%d@fixture.test", n))
+}
+
+// Any website's customer can name addresses of another's domain: what the page
+// lists of them is bounded for each, and no stranger crowds out the website's
+// own.
+func TestMissingAddressesAreBounded(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := emailTestStore(t)
+	enableEmailFixture(t, s, a, 200)
+	lists := func(domain, prefix string, n int) {
+		id := f.addDomain(domain)
+		for i := range n {
+			f.addList(id, fmt.Sprintf("many%d", i), fmt.Sprintf("%s%02d@fixture.test", prefix, i))
+		}
 	}
-	if missing := read(a.ID).Missing; len(missing) != maxMissing {
-		t.Fatal(len(missing))
+	read := func() EmailDomain {
+		t.Helper()
+		e, err := s.email(ctx, a.ID)
+		if err == nil {
+			e, err = checkedEmail(e, a.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	// Names no mailbox can have, which could say anything.
+	f.addList(f.addDomain("rude.test"), "say", "your-host-is-hacked!@fixture.test", "a--b..c@fixture.test", "call_{0900}@fixture.test")
+	if e := read(); len(e.Missing) != 0 || e.MissingMore != 0 {
+		t.Fatalf("%+v", e.Missing)
+	}
+	lists("stranger.test", "a", 50)
+	if e := read(); len(e.Missing) != maxMissingOf || e.MissingMore != 30 || e.Missing[0].Address != "a00@fixture.test" {
+		t.Fatalf("%+v %d", e.Missing, e.MissingMore)
+	}
+	// Another website's come after them, with whoever names the same.
+	lists("other.test", "b", 2)
+	f.addList(f.domainID("other.test"), "same", "a07@fixture.test")
+	if e := read(); len(e.Missing) != maxMissingOf+2 || e.MissingMore != 30 || !slices.Contains(missingOf(e), "a07@fixture.test<other.test,stranger.test") {
+		t.Fatalf("%v %d", missingOf(e), e.MissingMore)
+	}
+	for i := range 5 {
+		lists(fmt.Sprintf("more%d.test", i), fmt.Sprintf("c%d", i), maxMissingOf)
+	}
+	f.addList(f.domainID(a.Domain), "own", "zz-own@fixture.test")
+	if e := read(); len(e.Missing) != maxMissing || e.MissingMore != 53 || e.Missing[0].Address != "zz-own@fixture.test" {
+		t.Fatalf("%v %d", missingOf(e), e.MissingMore)
+	}
+	// Many websites name one address: the first ten, and a count.
+	for i := range maxNamedBy + 3 {
+		f.addList(f.addDomain(fmt.Sprintf("w%02d.test", i)), "one", "zz-own@fixture.test")
+	}
+	if by := read().Missing[0].NamedBy; len(by.Domains) != maxNamedBy || by.More != 4 || by.Domains[0] != "fixture.test" {
+		t.Fatalf("%+v", by)
 	}
 }
 
@@ -510,16 +585,24 @@ func TestClientRefusesForwardersTheBrokerWouldNotGive(t *testing.T) {
 	createBox(t, s, a, "info", 50)
 	setForward(t, s, a, "sales", elsewhere)
 	for name, spoil := range map[string]func(e *EmailDomain){
-		"none":                    func(e *EmailDomain) { e.Forwarders = nil },
-		"no address":              func(e *EmailDomain) { e.Forwarders[0].To = nil },
-		"a bad address":           func(e *EmailDomain) { e.Forwarders[0].To = []string{"<script>"} },
-		"a mailbox's name":        func(e *EmailDomain) { e.Forwarders[0].Name = "info" },
-		"a bad catch-all":         func(e *EmailDomain) { e.CatchAll = "info" },
-		"no version":              func(e *EmailDomain) { e.Version = "" },
-		"an address it has not":   func(e *EmailDomain) { e.Forwarders[0].Lost = []string{"x@else.test"} },
-		"another's address":       func(e *EmailDomain) { e.Missing = []string{"info@else.test"} },
-		"what is no address":      func(e *EmailDomain) { e.Missing = []string{"<b>@fixture.test"} },
-		"too many":                func(e *EmailDomain) { e.Missing = slices.Repeat([]string{"x@fixture.test"}, maxMissing+1) },
+		"none":                  func(e *EmailDomain) { e.Forwarders = nil },
+		"no address":            func(e *EmailDomain) { e.Forwarders[0].To = nil },
+		"a bad address":         func(e *EmailDomain) { e.Forwarders[0].To = []string{"<script>"} },
+		"a mailbox's name":      func(e *EmailDomain) { e.Forwarders[0].Name = "info" },
+		"a bad catch-all":       func(e *EmailDomain) { e.CatchAll = "info" },
+		"no version":            func(e *EmailDomain) { e.Version = "" },
+		"an address it has not": func(e *EmailDomain) { e.Forwarders[0].Lost = []string{"x@else.test"} },
+		"another's address":     func(e *EmailDomain) { e.Missing = []MissingAddress{{Address: "info@else.test"}} },
+		"what is no address":    func(e *EmailDomain) { e.Missing = []MissingAddress{{Address: "<b>@fixture.test"}} },
+		"what is no mailbox":    func(e *EmailDomain) { e.Missing = []MissingAddress{{Address: "a!b@fixture.test"}} },
+		"websites that are none": func(e *EmailDomain) {
+			e.Missing = []MissingAddress{{"x@fixture.test", &NamedBy{Domains: []string{"<b>"}}}}
+		},
+		"a mailbox named by nobody": func(e *EmailDomain) { e.Mailboxes[0].NamedBy = &NamedBy{} },
+		"less than none":            func(e *EmailDomain) { e.MissingMore = -1 },
+		"too many": func(e *EmailDomain) {
+			e.Missing = slices.Repeat([]MissingAddress{{Address: "x@fixture.test"}}, maxMissing+1)
+		},
 		"forwarders that are off": func(e *EmailDomain) { e.ForwardersOff = true },
 		"forwarders and no domain": func(e *EmailDomain) {
 			e.Hosted, e.Mailboxes, e.Records, e.AllowanceMB, e.Version = false, []Mailbox{}, []DNSRecordSet{}, 0, ""

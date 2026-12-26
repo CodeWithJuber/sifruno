@@ -385,6 +385,14 @@ func (p *stalwartJMAP) Domain(ctx context.Context, name string) (stalwartDomain,
 	return stalwartDomain{}, false, nil
 }
 
+func (p *stalwartJMAP) DomainNames(ctx context.Context, ids []string) (map[string]string, error) {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	out := map[string]string{}
+	err := p.byID(ctx, "x:Domain", slices.Compact(ids), []string{"name"}, func(o jmapObject) { out[o.ID] = o.Name })
+	return out, err
+}
+
 func (p *stalwartJMAP) CreateDomain(ctx context.Context, name string) error {
 	manual := map[string]string{"@type": "Manual"}
 	return p.create(ctx, "x:Domain", map[string]any{

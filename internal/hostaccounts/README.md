@@ -2135,16 +2135,26 @@ the broker does about it:
 - Another account's change can still leave a forwarder dead: its mailbox is
   deleted, or email is turned on for a domain that a forwarder already names.
   Every read says so. A forwarder's `lost` are its addresses on a domain hosted
-  here that do not exist there, and `missing` are the account's own addresses
-  that some forwarder on this server names and that do not exist, at most 100,
-  also while its email is off. `missing` does not say whose forwarder it is.
+  here that do not exist there. `missing` are the account's own addresses that
+  some forwarder on this server names and that do not exist, also while its
+  email is off. Anyone with a website here can name some, so names no mailbox
+  can have are left out, one website's forwarders add at most 20 and all
+  together 100, the account's own first; `missing_more` counts the rest.
+- So a read also says which websites' forwarders lead to an address, before the
+  address goes: `named_by` of a mailbox (the other websites') and of a missing
+  address, and of the 409 `forwarder_named` below. It has their `domains`, at
+  most ten, and `more`. It is for the administrator; the panel tells a customer
+  only that there is a forwarder to the mailbox, not whose.
 - It follows a forwarder to a forwarder, sends one copy for each way through
   them (50 of them turned one message into 451 copies), and refuses all mail
   for a circle. So a forwarder never leads to one: `forwarder-set` refuses an
   address that is a forwarder, one of the account's own as
   `forward_to_forwarder` and another account's as `forward_to`, as if it did
   not exist; and it refuses a new forwarder whose address any forwarder on this
-  server names (409 `forwarder_named`). A mailbox may have that name.
+  server names (409 `forwarder_named`). A mailbox may have that name. One
+  message that names all 50 forwarders of an account still makes 500 copies;
+  a signed-in customer may send 300 messages an hour to many recipients each
+  anyway, so nothing bounds that further.
 - It knows which endings of domains exist, and refuses a list with an address
   under another, such as `.con`, without saying which address. The broker then
   asks about each one alone, for a list in a domain that does not exist, so

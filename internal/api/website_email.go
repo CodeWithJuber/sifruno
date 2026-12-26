@@ -747,8 +747,15 @@ func registerWebsiteEmail(a huma.API, o Options) {
 			AccountID: account.ID, Revision: account.Revision, Live: account.State == "active", Available: e.Available, Domain: e.Domain, Hosted: e.Hosted,
 			MailHost: e.MailHost, AllowanceMB: e.AllowanceMB, Mailboxes: append([]hostaccounts.Mailbox{}, e.Mailboxes...),
 			Forwarders: append([]hostaccounts.Forwarder{}, e.Forwarders...), CatchAll: e.CatchAll, ForwardersOff: e.ForwardersOff,
-			Missing: slices.Clone(e.Missing), Version: e.Version,
+			Version: e.Version,
 			Records: []WebsiteEmailRecord{}, DNS: WebsiteEmailDNS{State: "elsewhere"}, Recent: append([]hostaccounts.EmailEvent{}, e.Recent...),
+		}
+		// Whose forwarders lead to an address is not passed on yet.
+		for i := range body.Mailboxes {
+			body.Mailboxes[i].NamedBy = nil
+		}
+		for _, m := range e.Missing {
+			body.Missing = append(body.Missing, m.Address)
 		}
 		if body.Domain == "" {
 			body.Domain = account.Domain

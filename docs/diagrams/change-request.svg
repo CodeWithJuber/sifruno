@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 922 624" width="922" height="624" role="img" aria-labelledby="t">
+<title id="t">A change passes three checks in the panel and a fourth in the root broker before one fixed action runs, and Activity records it</title>
+<style>text{font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif}
+.s0{fill:#f4f8f7}
+.s1{fill:#52666b}
+.s2{fill:#087f6f}
+.s3{fill:#a3402b}
+.s4{fill:url("#grid")}
+.s5{fill:#8a621208;stroke:#aba17e;stroke-width:1}
+.s6{fill:none;stroke:#ffffff;stroke-width:5.8;stroke-linecap:round;stroke-linejoin:round}
+.s7{fill:none;stroke:#087f6f;stroke-width:1.8}
+.s8{fill:none;stroke:#ffffff;stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round}
+.s9{fill:none;stroke:#52666b;stroke-width:1.5}
+.sa{fill:none;stroke:#a3402b;stroke-width:1.5;stroke-dasharray:5, 5}
+.sb{fill:#ffffff}
+.sc{fill:#f9f2f0;stroke:#a3402b;stroke-width:1.25}
+.sd{fill:#f5eae8}
+.se{fill:none;stroke:#923e2c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sf{fill:#142f35;font-size:13.2px;font-weight:600}
+.sg{fill:#52666b;font-size:10.5px;font-weight:400}
+.sh{fill:#142f35;font-size:14px;font-weight:600}
+.si{fill:#eff0f1;stroke:#142f35;stroke-width:1.25}
+.sj{fill:#e5e8e9}
+.sk{fill:none;stroke:#142f35;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sl{fill:#142f35}
+.sm{fill:#f0f4f7;stroke:#2f6690;stroke-width:1.25}
+.sn{fill:#e8eef3}
+.so{fill:none;stroke:#2c5f85;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sp{fill:#142f35;font-size:12.2px;font-weight:600}
+.sq{fill:#ffffff;stroke:#087f6f;stroke-width:0.75;stroke-opacity:0.4}
+.sr{fill:#087f6f;font-size:10px;font-weight:500}
+.ss{fill:#ffffff;stroke:#52666b;stroke-width:0.75;stroke-opacity:0.3}
+.st{fill:#40555a;font-size:10px;font-weight:500}
+.su{fill:#ffffff;stroke:#a3402b;stroke-width:0.75;stroke-opacity:0.4}
+.sv{fill:#a3402b;font-size:10px;font-weight:500}
+.sw{fill:#f3efe7;stroke:#d3c3a5;stroke-width:0.8}
+.sx{fill:#8a6212;font-size:9px;font-weight:600}
+.sy{fill:#142f35;font-size:12px;font-weight:650}
+.sz{fill:#eff0f1;stroke:#142f35;stroke-width:1}
+.s10{fill:#52666b;font-size:10px;font-weight:500}
+.s11{fill:#f0f4f7;stroke:#2f6690;stroke-width:1}
+.s12{fill:#f9f2f0;stroke:#a3402b;stroke-width:1}
+@media (prefers-color-scheme:dark){.s0{fill:#142f35}
+.s1{fill:#bdd0cd}
+.s2{fill:#7fd3bc}
+.s3{fill:#f0a48f}
+.s5{fill:#e9c46a08;stroke:#8c8b69}
+.s6{stroke:#1d3b41}
+.s7{stroke:#7fd3bc}
+.s8{stroke:#1d3b41}
+.s9{stroke:#bdd0cd}
+.sa{stroke:#f0a48f}
+.sb{fill:#1d3b41}
+.sc{fill:#2c4246;stroke:#f0a48f}
+.sd{fill:#525555}
+.se{stroke:#f1a995}
+.sf{fill:#ffffff}
+.sg{fill:#bdd0cd}
+.sh{fill:#ffffff}
+.si{fill:#2d494e;stroke:#ffffff}
+.sj{fill:#556c71}
+.sk{stroke:#ffffff}
+.sl{fill:#ffffff}
+.sm{fill:#26454d;stroke:#9cc7e6}
+.sn{fill:#3d5e6a}
+.so{stroke:#a1cae7}
+.sp{fill:#ffffff}
+.sq{fill:#1d3b41;stroke:#7fd3bc}
+.sr{fill:#7fd3bc}
+.ss{fill:#1d3b41;stroke:#bdd0cd}
+.st{fill:#d8e5e2}
+.su{fill:#1d3b41;stroke:#f0a48f}
+.sv{fill:#f0a48f}
+.sw{fill:#314945;stroke:#6b6f51}
+.sx{fill:#e9c46a}
+.sy{fill:#ffffff}
+.sz{fill:#2d494e;stroke:#ffffff}
+.s10{fill:#bdd0cd}
+.s11{fill:#26454d;stroke:#9cc7e6}
+.s12{fill:#2c4246;stroke:#f0a48f}}</style>
+<rect class="s0" x="0" y="0" width="922" height="624"/><defs><marker id="arrowhead" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s1" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-emphasis" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s2" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-security" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s3" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="edge-port-default" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s1" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-emphasis" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s2" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-security" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s3" cx="3" cy="3" r="2.4"/></marker></defs>
+<rect class="s4" width="100%" height="100%"/><rect class="s5" x="234" y="50" width="648" height="242" rx="12"/><rect class="s5" x="234" y="314" width="648" height="242" rx="12"/><path class="s6" d="M 180 232.9 L 264 232.9"/><path class="s7" d="M 180 232.9 L 264 232.9" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s6" d="M 404 242 L 488 242"/><path class="s7" d="M 404 242 L 488 242" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s6" d="M 628 242 L 712 242"/><path class="s7" d="M 628 242 L 712 242" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s6" d="M 782 272 L 782 344"/><path class="s7" d="M 782 272 L 782 344" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s6" d="M 712 374 L 628 374"/><path class="s7" d="M 712 374 L 628 374" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s6" d="M 488 374 L 404 374"/><path class="s7" d="M 488 374 L 404 374" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s6" d="M 334 344 L 334 314 Q 334 302 322 302 L 120 302 Q 110 302 110 292 L 110 272"/><path class="s7" d="M 334 344 L 334 314 Q 334 302 322 302 L 120 302 Q 110 302 110 292 L 110 272" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s8" d="M 264 382.05 L 180 382.05"/><path class="s9" d="M 264 382.05 L 180 382.05" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s8" d="M 334 212 L 334 140"/><path class="sa" d="M 334 212 L 334 140" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><path class="s8" d="M 558 212 L 558 140"/><path class="sa" d="M 558 212 L 558 140" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><path class="s8" d="M 782 212 L 782 140"/><path class="sa" d="M 782 212 L 782 140" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><path class="s8" d="M 782 404 L 782 476"/><path class="sa" d="M 782 404 L 782 476" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><rect class="sb" x="264" y="80" width="140" height="60" rx="10"/><rect class="sc" x="264" y="80" width="140" height="60" rx="10"/><g transform="translate(273 104) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sf" x="293" y="105.5">Sign in again</text>
+<text class="sg" x="293" y="122">answer 401</text>
+<rect class="sb" x="488" y="80" width="140" height="60" rx="10"/><rect class="sc" x="488" y="80" width="140" height="60" rx="10"/><g transform="translate(497 95.5) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sh" x="517" y="105.5">Not yours</text>
+<text class="sg" x="494" y="122">answer 403 or 404</text>
+<rect class="sb" x="712" y="80" width="140" height="60" rx="10"/><rect class="sc" x="712" y="80" width="140" height="60" rx="10"/><g transform="translate(721 104) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sh" x="741" y="105.5">Reload first</text>
+<text class="sg" x="741" y="122">answer 409</text>
+<rect class="sb" x="40" y="212" width="140" height="60" rx="10"/><rect class="si" x="40" y="212" width="140" height="60" rx="10"/><g transform="translate(49 236) scale(0.75)"><rect class="sj" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sk" x="2" y="3" width="12" height="10" rx="2"/><path class="sk" d="M2 6.5h12"/><circle class="sl" cx="4.1" cy="4.8" r=".7"/><circle class="sl" cx="6.3" cy="4.8" r=".7"/></g>
+<text class="sh" x="69" y="237.5">Browser</text>
+<text class="sg" x="69" y="254">saves a change</text>
+<rect class="sb" x="264" y="212" width="140" height="60" rx="10"/><rect class="sc" x="264" y="212" width="140" height="60" rx="10"/><g transform="translate(273 227.5) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sh" x="293" y="237.5">Signed in?</text>
+<text class="sg" x="270" y="254">from its own page</text>
+<rect class="sb" x="488" y="212" width="140" height="60" rx="10"/><rect class="sc" x="488" y="212" width="140" height="60" rx="10"/><g transform="translate(497 221) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sh" x="517" y="231">Allowed?</text>
+<text class="sg" x="494" y="254"><tspan class="sg" x="494" dy="-6.5">this route, </tspan><tspan class="sg" x="494" dy="13">this website</tspan></text>
+<rect class="sb" x="712" y="212" width="140" height="60" rx="10"/><rect class="sc" x="712" y="212" width="140" height="60" rx="10"/><g transform="translate(721 221) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sh" x="741" y="231">Unchanged?</text>
+<text class="sg" x="718" y="254"><tspan class="sg" x="718" dy="-6.5">since the </tspan><tspan class="sg" x="718" dy="13">page loaded</tspan></text>
+<rect class="sb" x="712" y="344" width="140" height="60" rx="10"/><rect class="sc" x="712" y="344" width="140" height="60" rx="10"/><g transform="translate(721 353) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sh" x="741" y="363">Check again</text>
+<text class="sg" x="718" y="386"><tspan class="sg" x="718" dy="-6.5">caller, values, </tspan><tspan class="sg" x="718" dy="13">revision</tspan></text>
+<rect class="sb" x="488" y="344" width="140" height="60" rx="10"/><rect class="sm" x="488" y="344" width="140" height="60" rx="10"/><g transform="translate(497 353) scale(0.75)"><rect class="sn" x="-4" y="-4" width="24" height="24" rx="6.5"/><ellipse class="so" cx="8" cy="4" rx="5" ry="2"/><path class="so" d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></g>
+<text class="sh" x="517" y="363">Journal</text>
+<text class="sg" x="494" y="386"><tspan class="sg" x="494" dy="-6.5">what is </tspan><tspan class="sg" x="494" dy="13">about to run</tspan></text>
+<rect class="sb" x="264" y="344" width="140" height="60" rx="10"/><rect class="sc" x="264" y="344" width="140" height="60" rx="10"/><g transform="translate(273 359.5) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sp" x="293" y="369.5">Run one action</text>
+<text class="sg" x="270" y="386">from the fixed list</text>
+<rect class="sb" x="40" y="344" width="140" height="60" rx="10"/><rect class="sm" x="40" y="344" width="140" height="60" rx="10"/><g transform="translate(49 359.5) scale(0.75)"><rect class="sn" x="-4" y="-4" width="24" height="24" rx="6.5"/><ellipse class="so" cx="8" cy="4" rx="5" ry="2"/><path class="so" d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></g>
+<text class="sh" x="69" y="369.5">Activity</text>
+<text class="sg" x="46" y="386">who, what, result</text>
+<rect class="sb" x="712" y="476" width="140" height="60" rx="10"/><rect class="sc" x="712" y="476" width="140" height="60" rx="10"/><g transform="translate(721 491.5) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="se" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="se" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sh" x="741" y="501.5">Nothing run</text>
+<text class="sg" x="718" y="518">an error says why</text>
+<rect class="sq" x="205" y="212.9" width="34" height="14" rx="7"/><text class="sr" x="222" y="222.9" text-anchor="middle">sends</text>
+<rect class="sq" x="431" y="222" width="30" height="14" rx="7"/><text class="sr" x="446" y="232" text-anchor="middle">yes</text>
+<rect class="sq" x="655" y="222" width="30" height="14" rx="7"/><text class="sr" x="670" y="232" text-anchor="middle">yes</text>
+<rect class="sq" x="694" y="301" width="82" height="14" rx="7"/><text class="sr" x="735" y="311" text-anchor="middle">yes, ask broker</text>
+<rect class="sq" x="650.6" y="354" width="38.8" height="14" rx="7"/><text class="sr" x="670" y="364" text-anchor="middle">writes</text>
+<rect class="sq" x="431" y="354" width="30" height="14" rx="7"/><text class="sr" x="446" y="364" text-anchor="middle">then</text>
+<rect class="sq" x="193.7494252873563" y="287.02325581395417" width="38.8" height="14" rx="7"/><text class="sr" x="213.1494252873563" y="297.02325581395417" text-anchor="middle">result</text>
+<rect class="ss" x="197.8" y="362.05" width="48.4" height="14" rx="7"/><text class="st" x="222" y="372.05" text-anchor="middle">recorded</text>
+<rect class="su" x="319" y="192" width="30" height="14" rx="7"/><text class="sv" x="334" y="202" text-anchor="middle">no</text>
+<rect class="su" x="543" y="192" width="30" height="14" rx="7"/><text class="sv" x="558" y="202" text-anchor="middle">no</text>
+<rect class="su" x="767" y="192" width="30" height="14" rx="7"/><text class="sv" x="782" y="202" text-anchor="middle">no</text>
+<rect class="su" x="732.4000000000001" y="433" width="43.6" height="14" rx="7"/><text class="sv" x="754.2" y="443" text-anchor="middle">refused</text>
+<rect class="sw" x="238" y="60" width="134.2" height="16" rx="5"/><text class="sx" x="242" y="73">The panel, without root</text>
+<rect class="sw" x="238" y="324" width="91" height="16" rx="5"/><text class="sx" x="242" y="337">The root broker</text>
+<text class="sy" x="40" y="588">Legend</text>
+<rect class="sz" x="40" y="599" width="16" height="10" rx="2.5"/><text class="s10" x="62" y="608">A person or browser</text>
+<rect class="s11" x="223" y="599" width="16" height="10" rx="2.5"/><text class="s10" x="245" y="608">What is kept</text>
+<rect class="s12" x="363" y="599" width="16" height="10" rx="2.5"/><text class="s10" x="385" y="608">Decides, or runs as root</text>
+</svg>

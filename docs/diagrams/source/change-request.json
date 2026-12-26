@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "One change, from the browser to the server",
+    "locale": "en",
+    "output": "change-request.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person or browser" },
+        "security": { "label": "Decides, or runs as root" },
+        "database": { "label": "What is kept" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 4, "gapX": 84, "gapY": 72, "cellW": 140, "cellH": 60 },
+  "components": [
+    { "id": "r401", "type": "security", "label": "Sign in again", "sublabel": "answer 401", "row": 0, "col": 1, "size": [140, 60] },
+    { "id": "r403", "type": "security", "label": "Not yours", "sublabel": "answer 403 or 404", "row": 0, "col": 2, "size": [140, 60] },
+    { "id": "r409", "type": "security", "label": "Reload first", "sublabel": "answer 409", "row": 0, "col": 3, "size": [140, 60] },
+    { "id": "browser", "type": "frontend", "label": "Browser", "sublabel": "saves a change", "row": 1, "col": 0, "size": [140, 60] },
+    { "id": "signed", "type": "security", "label": "Signed in?", "sublabel": "from its own page", "row": 1, "col": 1, "size": [140, 60] },
+    { "id": "allowed", "type": "security", "label": "Allowed?", "sublabel": "this route, this website", "row": 1, "col": 2, "size": [140, 60] },
+    { "id": "revision", "type": "security", "label": "Unchanged?", "sublabel": "since the page loaded", "row": 1, "col": 3, "size": [140, 60] },
+    { "id": "check", "type": "security", "label": "Check again", "sublabel": "caller, values, revision", "row": 2, "col": 3, "size": [140, 60] },
+    { "id": "journal", "type": "database", "label": "Journal", "sublabel": "what is about to run", "row": 2, "col": 2, "size": [140, 60] },
+    { "id": "run", "type": "security", "label": "Run one action", "sublabel": "from the fixed list", "row": 2, "col": 1, "size": [140, 60] },
+    { "id": "activity", "type": "database", "label": "Activity", "sublabel": "who, what, result", "row": 2, "col": 0, "size": [140, 60] },
+    { "id": "r422", "type": "security", "label": "Nothing run", "sublabel": "an error says why", "row": 3, "col": 3, "size": [140, 60] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "The panel, without root", "wraps": ["r401", "r403", "r409", "signed", "allowed", "revision"] },
+    { "kind": "region", "label": "The root broker", "wraps": ["check", "journal", "run", "r422"] }
+  ],
+  "connections": [
+    { "id": "e1", "from": "browser", "to": "signed", "label": "sends", "variant": "emphasis" },
+    { "id": "e2", "from": "signed", "to": "allowed", "label": "yes", "variant": "emphasis" },
+    { "id": "e3", "from": "allowed", "to": "revision", "label": "yes", "variant": "emphasis" },
+    { "id": "e4", "from": "revision", "to": "check", "label": "yes, ask broker", "variant": "emphasis" },
+    { "id": "e5", "from": "check", "to": "journal", "label": "writes", "variant": "emphasis" },
+    { "id": "e6", "from": "journal", "to": "run", "label": "then", "variant": "emphasis" },
+    { "id": "e7", "from": "run", "to": "browser", "label": "result", "variant": "emphasis" },
+    { "id": "e8", "from": "run", "to": "activity", "label": "recorded" },
+    { "id": "x1", "from": "signed", "to": "r401", "label": "no", "variant": "security" },
+    { "id": "x2", "from": "allowed", "to": "r403", "label": "no", "variant": "security" },
+    { "id": "x3", "from": "revision", "to": "r409", "label": "no", "variant": "security" },
+    { "id": "x4", "from": "check", "to": "r422", "label": "refused", "variant": "security" }
+  ]
+}

@@ -69,7 +69,7 @@ func moveFixture(t *testing.T) *movePeer {
 	p.old.answers[oldList] = `{"result":{"status":1,"errors":null,"data":[` + strings.Join([]string{
 		box("Main Account", "0", "7000", "0"), box("sales@fixture.test", "0", "1048576", "0"), box("info@fixture.test", "262144000", "104857600", "0"),
 		box("desk@fixture.test", "104857600", "0", "1"), box("locked@fixture.test", "104857600", "0", "0"), box("a+b@fixture.test", "0", "0", "0"),
-		box("x@shop2.test", "0", "0", "0"), box("y@shop2.test", "0", "0", "0"), box("z@other.test", "0", "0", "0")}, ",") + `]}}`
+		box("x@shop2.test", "0", "0", "0"), box("y@shop2.test", "0", "0", "0"), box("z@other.test", "0", "0", "0"), box("x@192.0.2.7", "0", "0", "0")}, ",") + `]}}`
 	p.old.answers[oldShadow] = shadow.String()
 	for _, command := range oldForwardCalls {
 		p.old.answers[command] = `{"result":{"status":1,"data":[]}}`

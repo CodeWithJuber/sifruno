@@ -2291,10 +2291,13 @@ also `address` (no mailbox of the domain) and `domain` (out of use because of
   `list_auto_responders` and `list_lists`, as the account. Together they have 30
   seconds, on top of the time for the mailboxes. A part that is refused, too
   large (8 MiB) or not in the documented form is `unread`, and the mailboxes
-  are listed all the same.
+  are listed all the same. So are forwarders with more than 5,000 destinations
+  in all or 100 in one, and a default address that is blank or missing: the
+  documentation does not say that such mail is refused then.
 - The old server lists a forwarder with several addresses as several rows, one
   for each. A forwarder that leads to another forwarder of the domain gets that
-  one's addresses, since none may lead to a forwarder here.
+  one's addresses, since none may lead to a forwarder here. Each name is
+  followed once, so a long chain costs no more than its destinations.
 - The documentation names what a forwarder can lead to and not how a list
   writes it. It is read as Exim writes a redirection
   (`cpsource/forwards.go` says which part is documented and which assumed), and

@@ -12,9 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"sifruno/internal/cpsource"
 )
 
 const (
@@ -294,6 +297,7 @@ func TestOldForwardersUnread(t *testing.T) {
 		p.fallback("info@fixture.test")
 		p.old.answers[oldAutoresponders] = oldRows("email subject", "info@fixture.test", "s3cret")
 		p.old.answers[oldLists] = oldRows("list listadmin", "news@fixture.test", "s3cret")
+		p.old.answers[oldDomainForward] = oldRows("dest forward")
 	}
 	p := moveFixture(t)
 	set(p)
@@ -318,6 +322,30 @@ func TestOldForwardersUnread(t *testing.T) {
 				t.Errorf("%s, %s: %+v %v", part, name, l.Forwarding, err)
 			}
 		}
+	}
+
+	// Nor does cPanel's reference say what no default address, or a blank one,
+	// means: it is not that such mail is refused. An IP address is no domain
+	// that it can go to.
+	for part, answers := range map[string][]string{
+		OldPartDefault: {oldRows("domain defaultaddress"), oldRows("domain defaultaddress", "fixture.test", ""), oldRows("domain defaultaddress", "fixture.test", " "), oldRows("domain", "fixture.test")},
+		OldPartDomain:  {oldRows("dest forward", "fixture.test", "192.0.2.7")},
+	} {
+		for _, answer := range answers {
+			p := moveFixture(t)
+			set(p)
+			p.old.answers[map[string]string{OldPartDefault: oldDefault, OldPartDomain: oldDomainForward}[part]] = answer
+			if l := p.look(t); !l.valid() || !slices.Equal(l.Forwarding.Unread, []string{part}) || (l.Forwarding.Default == nil) != (part == OldPartDefault) || statusOf(l) != names {
+				t.Errorf("%s: %+v", answer, l.Forwarding)
+			}
+		}
+	}
+	// A mailbox and a forwarder of one odd name: none here can lead there.
+	p = moveFixture(t)
+	p.old.answers[oldList] = strings.Replace(p.old.answers[oldList], "desk@", "a.@", 1)
+	p.forwards("a.", "x@a.example", "odd", "a.+x@fixture.test")
+	if l := p.look(t); !l.valid() || len(l.Forwarding.Unread) != 0 || saidOf(l.Forwarding.Forwarders[1]) != "stays x@a.example unknown" {
+		t.Errorf("%+v", l.Forwarding)
 	}
 
 	// A server that no longer answers is not asked four times more.
@@ -407,34 +435,119 @@ func TestOldForwardersAreNotKept(t *testing.T) {
 	}
 }
 
-// As much as an old server can say still reaches the panel.
+// As much as an old server can say still reaches the panel, and soon.
 func TestOldForwardersAtTheirMost(t *testing.T) {
 	p := moveFixture(t)
-	var pairs []string
-	long := strings.Repeat("&", 60)
-	hub := []string{}
+	look := func(pairs ...string) map[string]string {
+		t.Helper()
+		p.forwards(pairs...)
+		began := time.Now()
+		l, err := p.routes().LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
+		if took := time.Since(began); err != nil || took > time.Second {
+			t.Fatal(err, took)
+		}
+		out := map[string]string{"unread": strings.Join(l.Forwarding.Unread, " ")}
+		for _, f := range l.Forwarding.Forwarders {
+			out[f.Name] = saidOf(f)
+		}
+		return out
+	}
+	long, hub := strings.Repeat("&", 60), []string{}
 	for i := range maxForwardTo {
 		hub = append(hub, fmt.Sprintf("%s%02d@%s.example", long, i, strings.Repeat("a", 60)))
 	}
-	pairs = append(pairs, "hub", strings.Join(hub, ","))
+	pairs := []string{"hub", strings.Join(hub, ",")}
 	for i := range 999 {
 		pairs = append(pairs, fmt.Sprintf("n%03d", i), "hub@fixture.test")
 	}
-	p.forwards(pairs...)
-	l, err := p.routes().LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision}, "test operator")
-	if err != nil || len(l.Forwarding.Forwarders) != 1000 || len(l.Forwarding.Forwarders[999].To) != maxForwardTo {
-		t.Fatal(err)
+	if got := look(pairs...); len(got) != 1001 || got["n998"] != "free "+strings.Join(hub, "+") {
+		t.Fatal(len(got), got["n998"])
 	}
-	// A ladder of forwarders, each with two ways to the next, is walked once.
+	// A ladder of forwarders, each with two ways to the next.
 	pairs = nil
 	for i := range 499 {
 		pairs = append(pairs, fmt.Sprintf("a%03d", i), fmt.Sprintf("a%03d@fixture.test,b%03d@fixture.test", i+1, i+1), fmt.Sprintf("b%03d", i), fmt.Sprintf("a%03d@fixture.test,b%03d@fixture.test", i+1, i+1))
 	}
-	pairs = append(pairs, "a499", "x@a.example", "b499", "y@a.example")
-	p.forwards(pairs...)
-	began := time.Now()
-	if got := p.forwarding(t)["a000"]; got != "free x@a.example+y@a.example" || time.Since(began) > 20*time.Second {
-		t.Error(got, time.Since(began))
+	if got := look(append(pairs, "a499", "x@a.example", "b499", "y@a.example")...); got["a000"] != "free x@a.example+y@a.example" || len(got) != 1001 {
+		t.Error(got["a000"])
+	}
+	// chain has n names, each with a way to the next and others of its own.
+	chain := func(n, others int) []string {
+		var pairs []string
+		for i := range n {
+			to := make([]string, 0, others+1)
+			for k := range others {
+				to = append(to, fmt.Sprintf("q%d.%d@a.example", i, k))
+			}
+			if i+1 < n {
+				to = append(to, fmt.Sprintf("n%03d@fixture.test", i+1))
+			} else {
+				to = append(to, "z@a.example")
+			}
+			pairs = append(pairs, fmt.Sprintf("n%03d", i), strings.Join(to, ","))
+		}
+		return pairs
+	}
+	if got := look(chain(1000, 0)...); got["n000"] != "free z@a.example" || got["n999"] != "free z@a.example" || len(got) != 1001 {
+		t.Error(got["n000"], got["n999"])
+	}
+	if got := look(chain(1000, 4)...); !strings.HasSuffix(got["n000"], " many") || got["n999"] != "free q999.0@a.example+q999.1@a.example+q999.2@a.example+q999.3@a.example+z@a.example" {
+		t.Error(got["n000"], got["n999"])
+	}
+	if got := look(chain(50, 99)...); !strings.HasSuffix(got["n000"], " many") || len(got) != 51 {
+		t.Error(got["n000"])
+	}
+	// Three quarters of a million addresses in just under 8 MiB are more than
+	// anybody has, and not followed.
+	pairs = chain(50, 0)
+	for i := range 50 {
+		var to strings.Builder
+		for k := range 15000 {
+			to.WriteString("," + strconv.FormatInt(int64(i*15000+k), 36) + "@a.b")
+		}
+		pairs[2*i+1] += to.String()
+	}
+	if got := look(pairs...); got["unread"] != "forwarders" || len(got) != 1 || len(p.old.answers[oldForwarders]) < cpsource.MaxOutput*3/4 {
+		t.Error(got["unread"], len(got), len(p.old.answers[oldForwarders]))
+	}
+}
+
+// What one name of a circle reaches, all of them reach, and those that lead
+// into it. Those that a circle leads out to are none of it.
+func TestOldForwardersInCircles(t *testing.T) {
+	p := moveFixture(t)
+	p.forwards("in", "one@fixture.test",
+		"one", "two@fixture.test", "one", "a@a.example", "two", "three@fixture.test", "two", "four@fixture.test", "three", "one@fixture.test", "three", "out@fixture.test",
+		"four", "two@fixture.test", "four", "d@a.example", "out", "o@a.example", "beside", "out@fixture.test", "beside", "b@a.example",
+		// A mailbox in a circle gets its own mail besides.
+		"info", "team@fixture.test", "team", "info@fixture.test")
+	circle := "stays a@a.example+d@a.example+o@a.example circle"
+	p.says(t, map[string]string{"in": circle, "one": circle, "two": circle, "three": circle, "four": circle, "out": "free o@a.example", "beside": "free b@a.example+o@a.example",
+		"info": "mailbox info@fixture.test circle", "team": "stays info@fixture.test circle"})
+}
+
+// What stands between the old server's lists and the answer: nobody waits any
+// more, another website has the same name, a parser took too much.
+func TestOldForwardingOfAnyLists(t *testing.T) {
+	domain := stalwartDomain{ID: "d1", Name: "fixture.test"}
+	m := mailState{domain: domain, lists: []stalwartList{{ID: "l1", DomainID: "d2", Name: "team", To: []string{"a@a.example"}}}}
+	boxes := []cpsource.Mailbox{{Name: "team"}, {Name: "boss"}}
+	read := oldForwards{unread: []string{}, catchAll: cpsource.Forward{Kind: "fail"}, forwarders: []cpsource.Forward{{Name: "boss", To: []string{"a@a.example"}}, {Name: "team", To: []string{"a@a.example", "boss@fixture.test"}}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	if o := oldForwarding(ctx, "fixture.test", nil, read, m); len(o.Unread) != 0 || len(o.Forwarders) != 2 || saidOf(o.Forwarders[1]) != "free a@a.example" {
+		t.Errorf("%+v", o)
+	}
+	taken := read
+	taken.domainTo = "192.0.2.7"
+	if o := oldForwarding(ctx, "fixture.test", nil, taken, m); fmt.Sprint(o.Unread) != "[domain default]" || len(o.Forwarders) != 2 || !o.valid() {
+		t.Errorf("%+v", o)
+	}
+	cancel()
+	if o := oldForwarding(ctx, "fixture.test", boxes, read, m); fmt.Sprint(o.Unread) != "[forwarders]" || len(o.Forwarders) != 0 || !o.valid() {
+		t.Errorf("%+v", o)
+	}
+	if ends := (oldAddresses{"fixture.test", nil, map[string]cpsource.Forward{"team": read.forwarders[1]}}).ends(ctx); len(ends) != 0 {
+		t.Error("followed for nobody")
 	}
 }
 
@@ -479,6 +592,24 @@ func TestOldForwardingValid(t *testing.T) {
 		o := good()
 		if spoil(o); o.valid() {
 			t.Errorf("%s was taken", name)
+		}
+	}
+
+	// What the broker would refuse of its own answer is unread before it
+	// answers, and the rest stays.
+	if o := good(); !o.fit().valid() || len(o.Unread) != 0 {
+		t.Errorf("%+v", o)
+	}
+	for unread, spoil := range map[string]func(o *OldForwarding){
+		"forwarders":     func(o *OldForwarding) { o.Forwarders[0].To[0] = "a.@fixture.test" },
+		"default":        func(o *OldForwarding) { o.Default.Name = "a+b" },
+		"domain default": func(o *OldForwarding) { o.DomainTo = "192.0.2.7" },
+		"autoresponders": func(o *OldForwarding) { o.Autoresponders[0] = "a\a" },
+		"lists":          func(o *OldForwarding) { o.Lists = []string{""} },
+	} {
+		o := good()
+		if spoil(o); !o.fit().valid() || strings.Join(o.Unread, " ") != unread || (len(o.Forwarders) == 0) != (unread == "forwarders") || (len(o.Autoresponders) == 0) != (unread == "autoresponders") {
+			t.Errorf("%s: %+v", unread, o)
 		}
 	}
 }

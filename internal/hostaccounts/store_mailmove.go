@@ -282,9 +282,10 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	out.account = account
 	others := map[string]int{}
 	for _, b := range all {
-		if b.Domain == domain {
+		switch {
+		case b.Domain == domain:
 			out.boxes = append(out.boxes, b)
-		} else {
+		case validDomain(b.Domain): // and no IP address, which no website has
 			others[b.Domain]++
 		}
 	}
@@ -437,7 +438,7 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 		return MailMoveLook{}, ErrUnavailable
 	}
 	moved.live(m.accounts)
-	forwarding := oldForwarding(domain, old.boxes, s.readOldForwards(ctx, old.from, old.user, domain), m)
+	forwarding := oldForwarding(ctx, domain, old.boxes, s.readOldForwards(ctx, old.from, old.user, domain), m)
 	out := MailMoveLook{Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread, Forwarding: forwarding}
 	for _, b := range old.boxes {
 		box := OldMailbox{Name: b.Name, Status: OldMailboxFree, UsedBytes: uint64(b.UsedBytes), QuotaBytes: uint64(b.QuotaBytes), SizeMB: movedSizeMB(uint64(b.QuotaBytes), uint64(b.UsedBytes)), Password: PasswordNew, Suspended: b.Suspended}

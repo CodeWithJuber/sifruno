@@ -62,6 +62,7 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
  accounts plan --id ID --plan NAME --revision N --reason TEXT
    [--processes TASKS --memory MiB --cpu PERCENT [--io MiB] [--iops N]]
  accounts disk --id ID --revision N --disk MiB
+ accounts delete --id ID --revision N --reason TEXT
  migrate verify --old URL --new URL [--new-connect HOST:PORT] [--pages N] [--path P]...
    [--probe auth:P|deny:P]... [--probes-file FILE] [--insecure-new-tls] [--accept-warnings]
    [--json] [--out NEW.json]              compare old and new site; exit 3 = cutover locked

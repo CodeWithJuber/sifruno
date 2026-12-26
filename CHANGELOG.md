@@ -45,6 +45,8 @@
 
 ### Fixed
 
+- `panelctl` builds for Windows and macOS again, without the `accounts`,
+  `websites` and `whm-token` commands, which are for the Linux server.
 - New website: when the server refused a website, the reason could be hidden
   behind the buttons at the bottom of the page. It is now at the field it is
   about, and a reason about no field is scrolled into view.

@@ -622,6 +622,8 @@ These steps build the source and run a private loopback panel for development. T
    go build -buildvcs=false -o bin/panelctl.exe ./cmd/panelctl
    ```
 
+   The `accounts`, `websites` and `whm-token` commands of `panelctl` are in the Linux build only.
+
    Builds may download the module versions recorded by `go.mod`/`go.sum`. Do not substitute a different dependency set. For the repository's pinned Windows Go bootstrap/wrapper, see the toolchain note below.
 
 5. Choose a dedicated private state directory, outside source assets and any web-served directory. Keep the same value for the panel and CLI:

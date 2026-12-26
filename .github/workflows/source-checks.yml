@@ -55,6 +55,11 @@ jobs:
           go-version: '1.27.1'
       - name: Go vet
         run: go vet ./...
+      # docs/installation.md has Windows and macOS users build panelctl.
+      - name: panelctl builds for Windows and macOS
+        run: |
+          GOOS=windows go build -o /dev/null ./cmd/panelctl
+          GOOS=darwin go build -o /dev/null ./cmd/panelctl
       - name: Go tests
         run: |
           # The process test rebuilds with -trimpath under a short startup deadline,

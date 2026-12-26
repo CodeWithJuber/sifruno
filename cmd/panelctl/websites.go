@@ -1,3 +1,5 @@
+//go:build linux
+
 package main
 
 import (
@@ -10,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"runtime"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -251,9 +252,6 @@ func readPassword(path string) (string, error) {
 		}
 		in = passwordInput
 	} else {
-		if runtime.GOOS == "windows" {
-			return "", errors.New("This system cannot say who may read a file, so no password was read from it. Nothing was started. Give - and pipe the password to standard input.")
-		}
 		// A pipe by name would block the open until somebody wrote to it.
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() {

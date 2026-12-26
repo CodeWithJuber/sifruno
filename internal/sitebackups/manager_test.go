@@ -359,7 +359,7 @@ func TestJobsOnePerSiteAndFailuresExplained(t *testing.T) {
 	// A database restore names the backup's databases that are still the
 	// site's; one with none of them is refused before the broker.
 	snap := hostaccounts.Snapshot{ID: strings.Repeat("d", 64), Databases: []string{"alpha_wp", "alpha_old"}}
-	if _, err := m.Restore(context.Background(), a, snap, "both", "local-operator"); err != nil {
+	if _, err := m.Restore(context.Background(), a, snap, "both", "local-operator", false); err != nil {
 		t.Fatal(err)
 	}
 	m.Wait()
@@ -369,8 +369,67 @@ func TestJobsOnePerSiteAndFailuresExplained(t *testing.T) {
 	if got := m.Site(a.ID).LastRestore; got == nil || got.Status != "succeeded" || got.What != "both" {
 		t.Fatalf("restore result %+v", got)
 	}
-	if _, err := m.Restore(context.Background(), a, hostaccounts.Snapshot{ID: snap.ID, Databases: []string{"alpha_old"}}, "database", "local-operator"); !errors.Is(err, ErrNoDatabase) {
+	if _, err := m.Restore(context.Background(), a, hostaccounts.Snapshot{ID: snap.ID, Databases: []string{"alpha_old"}}, "database", "local-operator", false); !errors.Is(err, ErrNoDatabase) {
 		t.Fatalf("no current database in the backup: %v", err)
+	}
+}
+
+// A customer's restore: the website as it is now is backed up first, and
+// nothing is restored when that backup fails.
+func TestRestoreBacksUpFirst(t *testing.T) {
+	b := &fakeBroker{configured: true}
+	m, _ := testManager(t, b)
+	a := site("a", "alpha", true)
+	snap := hostaccounts.Snapshot{ID: strings.Repeat("d", 64), Databases: []string{"alpha_wp"}}
+	const who = "customer:bakery"
+	b.during = func(string) {
+		if r := m.Site(a.ID).Running; r == nil || r.Kind != "restore" || r.Actor != who {
+			t.Errorf("while it is backed up first: %+v", r)
+		}
+	}
+	if _, err := m.Restore(context.Background(), a, snap, "both", who, true); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if want := []string{"backup a [alpha_wp] " + who, "restore a"}; !slices.Equal(b.calls, want) {
+		t.Fatalf("calls %q, want %q", b.calls, want)
+	}
+	got := m.Site(a.ID)
+	if r := got.LastRestore; r == nil || r.Status != "succeeded" || r.Snapshot != snap.ID || r.Before != strings.Repeat("e", 64) || r.BeforeFailed || !strings.Contains(r.Message, "kept as a backup") {
+		t.Fatalf("restore result %+v", r)
+	}
+	if r := got.LastBackup; r == nil || r.Status != "succeeded" || r.Snapshot != strings.Repeat("e", 64) {
+		t.Fatalf("the backup before it %+v", r)
+	}
+
+	b.calls, b.backupErr = nil, &hostaccounts.BackupError{Step: "connect", Detail: "Connection refused"}
+	if _, err := m.Restore(context.Background(), a, snap, "both", who, true); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if len(b.calls) != 1 || len(b.restoreIn) != 1 {
+		t.Fatalf("a restore after a failed backup: %q, %d restores", b.calls, len(b.restoreIn))
+	}
+	got = m.Site(a.ID)
+	if got.Running != nil || got.LastBackup.Status != "failed" {
+		t.Fatalf("after a failed backup %+v", got)
+	}
+	r := got.LastRestore
+	if r.Status != "failed" || !r.BeforeFailed || r.Before != "" || r.Step != "connect" || !strings.HasPrefix(r.Message, "Nothing was restored") {
+		t.Fatalf("restore result %+v", r)
+	}
+	if words := WebsiteResult(r); words.Message != "Nothing was restored, because the backup of the website as it is now, which is made first, failed. The backup storage server could not be reached, so nothing was backed up." || !strings.Contains(words.Detail, "Connection refused") {
+		t.Fatalf("on the website's tab %+v", words)
+	}
+	// An admin's restore goes straight to it, as before.
+	b.calls, b.backupErr = nil, nil
+	b.during = nil
+	if _, err := m.Restore(context.Background(), a, snap, "files", "admin:owner", false); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if r := m.Site(a.ID).LastRestore; !slices.Equal(b.calls, []string{"restore a"}) || r.Before != "" || strings.Contains(r.Message, "kept as a backup") {
+		t.Fatalf("an admin's restore: %q %+v", b.calls, r)
 	}
 }
 

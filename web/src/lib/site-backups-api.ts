@@ -75,6 +75,10 @@ export interface JobResult {
   // For a restore: of a backup of a website that is not on this server, so
   // it is not in this website's own list.
   old?: boolean;
+  // For a restore a customer started: the id of the backup of the website
+  // as it was, made just before it; or that this backup failed, so nothing
+  // was restored.
+  before?: string; before_failed?: boolean;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
 // snapshots_error is why the backups could not be listed, in plain words
@@ -86,6 +90,8 @@ export interface Snapshot { id: string; time: string; bytes: number; files: numb
 // sends none, and it is left out.
 export interface SiteBackups {
   configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string; waits_first_nightly?: boolean;
+  // While the website is suspended its customer cannot restore a backup.
+  suspended?: boolean;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
   // The last WordPress update, with the backup taken just before it; a
   // server older than updates sends none.
@@ -251,6 +257,8 @@ export function restoreEffect(what: RestoreWhat): string {
   const database = "The database is replaced by the backup's copy: changes made since the backup, such as new posts or orders, are lost.";
   return what === "files" ? files : what === "database" ? database : `${files} ${database}`;
 }
+// A customer's restore has a backup of the website as it is made first.
+export const backedUpFirst = "First, the website is backed up as it is now, so you can go back to it. If that backup fails, nothing is restored.";
 
 // The page asks again every 5 s while a job runs, and stops when it ends.
 export const shouldPoll = (site: Pick<SiteBackups, "running"> | undefined) => Boolean(site?.running);
@@ -448,8 +456,8 @@ function parseRunning(v: unknown): RunningJob | null | undefined {
 function parseResult(v: unknown): JobResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !text(v.kind) || !kinds.includes(v.kind) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !text(v.message)) return undefined;
-  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old))) return undefined;
-  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}) };
+  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old)) || (v.before !== undefined && !validSnapshotId(v.before)) || !optionalBool(v.before_failed)) return undefined;
+  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}), ...(validSnapshotId(v.before) ? { before: v.before } : {}), ...(v.before_failed ? { before_failed: true } : {}) };
 }
 
 function parseSnapshot(v: unknown): Snapshot | undefined {
@@ -469,11 +477,11 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
   const lastUpdate = v.last_update === undefined ? undefined : parseResult(v.last_update);
-  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly)) return undefined;
+  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly) || !optionalBool(v.suspended)) return undefined;
   if (v.last_update !== undefined && (lastUpdate === undefined || (lastUpdate !== null && lastUpdate.kind !== "update"))) return undefined;
   // The technical part goes with a reason only; an older server sends none.
   const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), ...(v.suspended ? { suspended: true } : {}), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
 }
 
 // Why the backups could not be listed, for the Backups tab: the server's
@@ -496,11 +504,12 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // for each reader, and Technical details: the step, the admin's step and the
 // server's own words, then the backup's id. host is the screen's words for
 // the customer's host (hostLabel in lib/your-host.ts). A customer cannot
-// back up or restore itself. Even a failed scheduled job says nothing about
-// whether another backup will run. A restore that only could not set the
+// back up by itself, but can restore again, and go back to the backup made
+// just before its own restore. Even a failed scheduled job says nothing
+// about whether another backup will run. A restore that only could not set the
 // database password (step config) is not to be repeated, and an old
 // website's backup is restored again from Server, Backups.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "old">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "old" | "before" | "before_failed">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
   if (result.kind === "restore" && result.step === "config") return {
     why: result.message, technical,
@@ -511,8 +520,15 @@ export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" |
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
-    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.` : `Ask ${host} to check the failure and run another backup.`,
+    customerNext: result.kind === "restore" ? customerRestoreNext(result, host) : `Ask ${host} to check the failure and run another backup.`,
   };
+}
+
+// An old website's backup is not in the customer's list to restore again.
+function customerRestoreNext(result: Pick<JobResult, "old" | "before">, host: string): string {
+  if (result.old) return `Ask ${host} for help.`;
+  const again = `Restore the backup again. If it fails again, ask ${host} for help.`;
+  return result.before ? `${again} To put the website back as it was, restore the backup made just before this restore.` : again;
 }
 
 export function parseStarted(v: unknown): RunningJob | undefined {

@@ -177,6 +177,12 @@ func WebsiteResult(r *BackupResult) *BackupResult {
 		return r
 	}
 	out := *r
+	if r.BeforeFailed {
+		// The failure is the backup's before the restore, not the restore's.
+		out.Message, out.Detail = JobFailure("backup", r.Step, r.Detail)
+		out.Message = beforeRestoreFailed + out.Message
+		return &out
+	}
 	out.Message, out.Detail = JobFailure(r.Kind, r.Step, r.Detail)
 	return &out
 }

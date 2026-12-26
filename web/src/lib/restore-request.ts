@@ -1,6 +1,6 @@
-// A customer's request to its host to restore one backup of one website.
-// Restoring stays the admin's job (POST .../backups/restore is admin-only):
-// this only writes the message, for the customer to send by email, paste
+// A customer's request to its host to restore one backup of one website. A
+// customer restores its own website itself, except while the website is
+// suspended (POST .../backups/restore answers 409 then): this only writes the message, for the customer to send by email, paste
 // into the host's support page or chat, or read out on the phone. Nothing
 // here sends anything to the panel's server. Pure pieces, so node tests
 // check them without a browser (restore-request.test.mjs).

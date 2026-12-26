@@ -475,12 +475,13 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   assert.equal(failed.technical, `step: connect\n${backup.detail}`);
   const restored = api.jobFailure(read.last_restore);
   assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
-  assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
+  assert.equal(restored.customerNext, "Restore the backup again. If it fails again, ask your host for help.");
   assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);
   // An old website's backup is not in this website's own list; and a restore
   // that only could not set the database password is not to be repeated.
   const old = api.jobFailure({ ...read.last_restore, old: true });
   assert.equal(old.adminNext, "Open Technical details to see what to check, then restore the backup again from Server, Backups, Find old websites.");
+  assert.equal(old.customerNext, "Ask your host for help.");
   const config = api.jobFailure({ ...read.last_restore, old: true, step: "config" });
   assert.match(config.adminNext, /^On the Databases tab, change the password/);
   assert.doesNotMatch(`${config.adminNext} ${config.customerNext}`, /again/);
@@ -495,6 +496,27 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   const bare = api.jobFailure({ kind: "backup", message: "The backup did not finish." });
   assert.equal(bare.technical, "");
   assert.equal(bare.adminNext, "Back up again. If it fails again, check the Sifruno service log.");
+});
+
+// A customer's restore backs the website up as it is first: the answer says
+// which backup that was, or that it failed, and the step goes back to it.
+test("a customer's restore: the backup made before it, and a suspended website", () => {
+  const before = "e".repeat(64);
+  const restore = { kind: "restore", status: "failed", started_at: "2026-12-26T14:15:06Z", finished_at: "2026-12-26T14:15:07Z", actor: "customer:bakery", snapshot: snapshotId, what: "files",
+    message: "Copying the backup's files into this website stopped partway, so some files may already be restored.", step: "copy", detail: "cp: write error", before };
+  const read = api.parseSiteBackups(site({ last_restore: restore, suspended: true }));
+  assert.deepEqual(read.last_restore, restore);
+  assert.equal(read.suspended, true);
+  assert.equal(api.jobFailure(read.last_restore, "HostLelo (your host)").customerNext,
+    "Restore the backup again. If it fails again, ask HostLelo (your host) for help. To put the website back as it was, restore the backup made just before this restore.");
+  const { before: _, ...rest } = restore;
+  const failedFirst = api.parseSiteBackups(site({ last_restore: { ...rest, before_failed: true } }));
+  assert.equal(failedFirst.last_restore.before_failed, true);
+  assert.equal(failedFirst.suspended, undefined);
+  assert.equal(api.jobFailure(failedFirst.last_restore).customerNext, "Restore the backup again. If it fails again, ask your host for help.");
+  for (const bad of [{ last_restore: { ...restore, before: "e" } }, { last_restore: { ...restore, before_failed: "yes" } }, { suspended: "no" }]) {
+    assert.equal(api.parseSiteBackups(site(bad)), undefined);
+  }
 });
 
 test("a cPanel backup file that could not be made: the server's reason and its next step, the rest under Technical details", () => {

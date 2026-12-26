@@ -71,6 +71,11 @@ type BackupResult struct {
 	Step       string    `json:"step,omitempty"`
 	Detail     string    `json:"detail,omitempty"`
 	Old        bool      `json:"old,omitempty" doc:"For a restore: of a backup of a website that is not on this server, which is not in this website's list."`
+	// Before and BeforeFailed are for a restore that backs the website up
+	// as it is first (Restore's first): that backup's id, or that it failed,
+	// so nothing was restored and Step and Detail are that backup's.
+	Before       string `json:"before,omitempty" doc:"For a restore a customer started: the backup of the website as it was, made just before it. Restoring it goes back to that."`
+	BeforeFailed bool   `json:"before_failed,omitempty" doc:"For a restore a customer started: the backup of the website as it was could not be made, so nothing was restored."`
 }
 
 // RestoreDrill is the server's last restore drill.
@@ -518,8 +523,11 @@ func (m *Manager) BackUpNow(a hostaccounts.Account, actor string) (BackupJob, er
 
 // Restore starts a restore of one site from one of its snapshots: what is
 // files, database or both. A database restore names the snapshot's
-// databases that are still the site's.
-func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap hostaccounts.Snapshot, what, actor string) (BackupJob, error) {
+// databases that are still the site's. With first, the site is backed up as
+// it is before anything is restored, and nothing is restored when that
+// backup fails: a customer restores with nobody beside it to ask whether it
+// is the right backup, so there is always a way back.
+func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap hostaccounts.Snapshot, what, actor string, first bool) (BackupJob, error) {
 	in := hostaccounts.RestoreInput{ExpectedRevision: a.Revision, Snapshot: snap.ID, Files: what == "files" || what == "both", Databases: []string{}, Reason: "Restored on the website's page"}
 	if what == "database" || what == "both" {
 		own, err := m.siteDatabases(ctx, a.Username)
@@ -543,19 +551,50 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 	go func() {
 		defer m.jobs.Done()
 		result := BackupResult{Kind: "restore", StartedAt: started.StartedAt, Actor: actor, Snapshot: snap.ID, What: what}
+		var before *BackupResult
+		record := func() {
+			result.FinishedAt = m.now().UTC()
+			m.end(a.ID, func(st *state) {
+				s := m.site(st, a.ID)
+				s.LastRestore = &result
+				if before != nil {
+					s.LastBackup = before
+				}
+			})
+		}
+		if first {
+			made := m.runBackup(context.Background(), a, actor, "Backup before a customer's restore", started)
+			before = &made
+			if made.Status != "succeeded" {
+				result.Status, result.BeforeFailed = "failed", true
+				result.Message, result.Step, result.Detail = beforeRestoreFailed+made.Message, made.Step, made.Detail
+				record()
+				return
+			}
+			result.Before = made.Snapshot
+		}
 		_, err := m.broker.RestoreAccount(context.Background(), a.ID, in, actor)
-		result.FinishedAt = m.now().UTC()
 		if err != nil {
 			result.Status = "failed"
 			result.Message, result.Step, result.Detail = Explain(err, "restore")
 		} else {
 			result.Status = "succeeded"
 			result.Message = restoredMessage(what)
+			if first {
+				result.Message += " " + restoredBefore
+			}
 		}
-		m.end(a.ID, func(st *state) { m.site(st, a.ID).LastRestore = &result })
+		record()
 	}()
 	return started, nil
 }
+
+// What a restore with a backup first adds: to a failure of that backup,
+// before its own words, and to a restore that worked.
+const (
+	beforeRestoreFailed = "Nothing was restored, because the backup of the website as it is now, which is made first, failed. "
+	restoredBefore      = "The website as it was just before is kept as a backup, so this can be undone."
+)
 
 func restoredMessage(what string) string {
 	switch what {

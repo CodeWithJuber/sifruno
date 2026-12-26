@@ -326,7 +326,7 @@ test("a customer with two websites, one suspended: its websites, what needs atte
   assert.equal(m.usage[1].limits, "Up to 100 processes, 1 GB of memory and 1 CPU");
   assert.equal(m.usage[1].usage.disk_limit_bytes, 5 * gib);
 
-  assert.equal(m.help, "Need another website, more disk space or a backup restored? Contact your host. Your username is bakery.");
+  assert.equal(m.help, "Need another website or more disk space? Contact your host. Your username is bakery.");
   assert.ok(m.help.includes(yourHost.contactYourHost));
   assert.equal(m.problem, undefined);
   assert.equal(m.stale, false);

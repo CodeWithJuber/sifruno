@@ -354,6 +354,15 @@
   going back to an older release press Disconnect, and wait until
   `/var/lib/sifruno-mailfile` is empty: its broker refuses every move while a
   backup file is connected. (Needs human review: root broker, credentials.)
+- A customer restores its own website from a backup, on the website's
+  Backups tab: the files, the databases or both, after typing the domain.
+  The website is first backed up as it is, so restoring that backup, which
+  the list marks, undoes it; when that backup fails, nothing is restored.
+  While the website is suspended its customer restores nothing and is
+  offered to ask its host. Running a backup by hand and the restore test
+  stay the admin's, and an admin's own restore is as before. The website's
+  backups gain `suspended`, and a restore's result `before` and
+  `before_failed`. (Needs human review: permissions.)
 
 ### Changed
 

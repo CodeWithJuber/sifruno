@@ -24,14 +24,15 @@ import (
 // their domain's DNS zone here and change the records the host does not
 // keep, one by one or from a zone file (website_dns.go and
 // website_dns_import.go, issue #159), the zone file a move kept included,
-// see their backups, and download their website as a cPanel backup file, read
+// see and restore their backups, and download their website as a cPanel
+// backup file, read
 // their website's email, make and change its mailboxes and forwarders, choose
 // its catch-all and write its mail's records into its zone
 // (website_email.go, issue #158), and read the host's name and contact. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, PHP settings, folder,
-// plan or limits, take or restore a backup, set up backup storage, see the
+// plan or limits, take a backup by itself, set up backup storage, see the
 // server, use API tokens, see other customers, run the New website wizard,
 // move a website here from another server, or use the older static sites.
 // (PHP version and the folder repair stay admin-only: Jev, 0.82. PHP
@@ -199,13 +200,15 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/usage":                 ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/backups":               ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups":              adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/backups/restore":      adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/backups/drill":        adminOnly,
-	"GET /api/v1/websites/backup-storage":                           adminOnly,
-	"POST /api/v1/websites/backup-storage":                          adminOnly,
-	"POST /api/v1/websites/backup-storage/password":                 adminOnly,
-	"POST /api/v1/websites/backup-storage/password-saved":           adminOnly,
-	"POST /api/v1/websites/backup-storage/server-copy":              adminOnly,
+	// A customer's restore backs the website up as it is first, and waits
+	// while the website is suspended (backups.go).
+	"POST /api/v1/websites/sites/{account_id}/backups/restore": ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/backups/drill":   adminOnly,
+	"GET /api/v1/websites/backup-storage":                      adminOnly,
+	"POST /api/v1/websites/backup-storage":                     adminOnly,
+	"POST /api/v1/websites/backup-storage/password":            adminOnly,
+	"POST /api/v1/websites/backup-storage/password-saved":      adminOnly,
+	"POST /api/v1/websites/backup-storage/server-copy":         adminOnly,
 	// Backups of websites that are not on this server: other people's.
 	"POST /api/v1/websites/backup-storage/open":                 adminOnly,
 	"GET /api/v1/websites/backup-storage/old-websites":          adminOnly,

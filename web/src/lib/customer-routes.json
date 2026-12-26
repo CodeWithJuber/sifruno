@@ -146,7 +146,7 @@
   "POST /api/v1/websites/sites/{account_id}/backups": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/backups/drill": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/backups/export": "ownWebsite",
-  "POST /api/v1/websites/sites/{account_id}/backups/restore": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/backups/restore": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/cron": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/customer-login": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/databases": "ownWebsite",

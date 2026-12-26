@@ -3,17 +3,21 @@
 // It reads the panel state's operator key for first-run setup and never
 // prints it; the admin's and the customer's passwords, their authenticator
 // keys and the customer's setup link exist only in this process.
-//   node customer-login.qa.mjs <origin> <key-file> <out-dir> <sites> [chrome-executable] [https-origin]
+//   node customer-login.qa.mjs <origin> <key-file> <out-dir> <sites> [chrome-executable] [https-origin] [guest-command]
 // sites is "make:<domain>" to have the wizard make two PHP sites,
 // a.<domain> and b.<domain>, or "existing" to use the first two websites the
 // panel lists. With https-origin the customer works over the HTTPS listener,
-// as from its own computer; its host name is mapped to 127.0.0.1.
+// as from its own computer; its host name is mapped to 127.0.0.1. With
+// guest-command (panel-screens.guest.sh in the VM) the customer also
+// restores its website: "storage KEY" lets the broker's KEY into the
+// stand-in backup storage there and prints its host key.
+import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [origin, keyFile, outDir, sitesMode, chrome, httpsOrigin] = process.argv.slice(2);
+const [origin, keyFile, outDir, sitesMode, chrome, httpsOrigin, guestCommand] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const key = readFileSync(keyFile, "utf8").trim();
 const run = Date.now().toString(36).slice(-5);
@@ -60,6 +64,19 @@ const call = (page, method, url, body) => page.evaluate(async ({ method, url, bo
   return { status: response.status, text: await response.text() };
 }, { method, url, body });
 
+// The website's Backups with fn's condition met, asked every 5 seconds.
+async function backupsUntil(page, accountId, what, fn) {
+  const since = Date.now();
+  let last = {};
+  while (Date.now() - since < 15 * 60 * 1000) {
+    const answer = await call(page, "GET", `/api/v1/websites/sites/${accountId}/backups`);
+    if (answer.status === 200 && fn(last = JSON.parse(answer.text))) return last;
+    await sleep(5000);
+  }
+  check(what, false, `not within 15 minutes: ${JSON.stringify({ running: last.running, last_backup: last.last_backup, last_restore: last.last_restore })}`);
+  return last;
+}
+
 // The controls only an admin may use, counted on the pages that carry them:
 // Websites (with Move a website here since eb09a4b), one website's
 // Settings tab and its Backups tab.
@@ -75,7 +92,7 @@ async function controlsOn(page, base, accountId) {
   await page.goto(base + `/websites/sites/${accountId}/backups`);
   // The backups, or the problem that says why they could not be read.
   await page.locator('[data-testid="site-backups"][data-account-id], [data-testid="backups-problem"]').first().waitFor({ timeout: 60_000 });
-  await count("back-up-now", "drill-now", "restore-snapshot", "go-backup-storage");
+  await count("back-up-now", "drill-now", "go-backup-storage");
   return counts;
 }
 
@@ -226,6 +243,87 @@ try {
   const offered = await controlsOn(cust, customerOrigin, siteA.account_id);
   for (const [name, n] of Object.entries(offered)) check(`the customer is not offered ${name}`, n === 0, String(n));
   await cust.screenshot({ path: join(outDir, "1440-customer-backups.png"), fullPage: true });
+
+  if (guestCommand) {
+    console.log("## Customer: restores its own website from a backup");
+    const storage = JSON.parse((await call(admin, "GET", "/api/v1/websites/backup-storage")).text);
+    const knownHosts = execFileSync(guestCommand, ["storage", storage.public_key], { encoding: "utf8", timeout: 600_000 }).trim();
+    const saved = await call(admin, "POST", "/api/v1/websites/backup-storage", { host: "127.0.0.1", port: 22, user: "sifbackup", path: `/srv/sifruno-backup-target/customer-${run}`, known_hosts: knownHosts });
+    check("the admin sets up backup storage", saved.status === 200, `HTTP ${saved.status} ${saved.status === 200 ? "" : saved.text.slice(0, 300)}`);
+    if (saved.status === 200 && JSON.parse(saved.text).password) await call(admin, "POST", "/api/v1/websites/backup-storage/password-saved", {});
+    const files = `/api/v1/websites/sites/${siteA.account_id}/files`;
+    const page = "public_html/hello.html";
+    const write = async (text) => (await call(cust, "POST", `${files}/save`, { path: page, content: text, expected_version: (await read()).version ?? "" })).status;
+    const read = async () => { const got = await call(cust, "GET", `${files}/content?path=${encodeURIComponent(page)}`); return got.status === 200 ? JSON.parse(got.text) : {}; };
+    check("the customer writes a page", (await write("the good page\n")) === 200);
+    const own1 = `/api/v1/websites/sites/${siteA.account_id}/backups`;
+    const backUp = await call(cust, "POST", own1, {});
+    check("the customer runs no backup by itself", backUp.status === 403, `HTTP ${backUp.status}`);
+    check("the admin backs the website up", (await call(admin, "POST", own1, {})).status === 202);
+    const first = await backupsUntil(cust, siteA.account_id, "the backup ends", (b) => b.last_backup && !b.running);
+    check("the backup succeeded", first.last_backup?.status === "succeeded" && first.snapshots?.length === 1, JSON.stringify(first.last_backup));
+    check("the customer spoils the page", (await write("spoiled\n")) === 200);
+
+    const restore = async (target, name) => {
+      await target.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
+      await target.getByTestId("snapshots-table").waitFor({ timeout: 120_000 });
+      await target.getByTestId("restore-snapshot").last().click();
+      await target.getByTestId("restore-dialog").waitFor();
+      await target.getByTestId("restore-what-files").click();
+      const words = await target.getByTestId("restore-effect").innerText();
+      check("the dialog says the website is backed up as it is first", words.includes("First, the website is backed up as it is now"), words);
+      await target.screenshot({ path: join(outDir, `${name}.png`) });
+      await target.getByTestId("confirm-restore").click();
+      check("without the domain typed nothing starts", (await target.locator("#restore-confirm-error").count()) === 1);
+      await target.getByTestId("restore-confirm").fill(siteA.domain);
+      await target.getByTestId("confirm-restore").click();
+      await target.getByTestId("restore-dialog").waitFor({ state: "detached", timeout: 180_000 });
+    };
+    await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
+    await cust.getByTestId("snapshots-table").waitFor({ timeout: 120_000 });
+    const says = await cust.getByTestId("backups-host-only").innerText();
+    check("the page says the customer can restore, and who runs a backup now", says.includes("You can restore any of these.") && says.includes("can run a backup now"), says);
+    check("no request to the host is offered instead", (await cust.getByTestId("ask-restore").count()) === 0);
+    await restore(cust, "1440-customer-restore-dialog");
+    const back = await backupsUntil(cust, siteA.account_id, "the restore ends", (b) => b.last_restore && !b.running);
+    check("the restore succeeded", back.last_restore?.status === "succeeded" && back.last_restore.what === "files", JSON.stringify(back.last_restore));
+    check("the good page is back", (await read()).content === "the good page\n");
+    const before = back.last_restore?.before;
+    check("the website as it was just before is a backup of its own", back.snapshots?.length === 2 && back.snapshots.some((s) => s.id === before) && before !== first.snapshots?.[0]?.id, JSON.stringify(back.snapshots?.map((s) => s.id.slice(0, 8))));
+    await cust.reload();
+    await cust.getByTestId("before-restore").waitFor({ timeout: 120_000 });
+    check("the list marks the backup made before the restore", (await cust.getByTestId("before-restore").count()) === 1);
+    await cust.screenshot({ path: join(outDir, "1440-customer-restored.png"), fullPage: true });
+
+    // The way back: the backup made just before it, from the API as the page
+    // sends it.
+    const now = await backupsUntil(cust, siteA.account_id, "the list is read", (b) => b.configured);
+    const undo = await call(cust, "POST", `${own1}/restore`, { snapshot: before, what: "files", confirm_domain: siteA.domain, expected_revision: now.revision });
+    check("the customer restores the backup made before the restore", undo.status === 202, `HTTP ${undo.status} ${undo.text.slice(0, 300)}`);
+    await backupsUntil(cust, siteA.account_id, "the second restore ends", (b) => b.last_restore?.snapshot === before && !b.running);
+    check("the page is as it was before the first restore", (await read()).content === "spoiled\n");
+    const siteBTry = await call(cust, "POST", `/api/v1/websites/sites/${siteB.account_id}/backups/restore`, { snapshot: before, what: "files", confirm_domain: siteB.domain, expected_revision: siteB.revision });
+    check("a restore into the other website is refused like one that does not exist", siteBTry.status === 404, `HTTP ${siteBTry.status}`);
+
+    const revision = async () => JSON.parse((await call(admin, "GET", own1)).text).revision;
+    const paused = await call(admin, "POST", `/api/v1/websites/sites/${siteA.account_id}/state`, { state: "suspended", expected_revision: await revision() });
+    check("the admin suspends the website", paused.status === 200, `HTTP ${paused.status} ${paused.text.slice(0, 200)}`);
+    const refusedNow = await call(cust, "POST", `${own1}/restore`, { snapshot: before, what: "files", confirm_domain: siteA.domain, expected_revision: await revision() });
+    check("a suspended website is not restored by its customer", refusedNow.status === 409 && refusedNow.text.includes("suspended"), `HTTP ${refusedNow.status} ${refusedNow.text.slice(0, 200)}`);
+    await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
+    await cust.getByTestId("ask-restore").first().waitFor({ timeout: 120_000 });
+    check("its page offers to ask the host instead", (await cust.getByTestId("restore-snapshot").count()) === 0 && (await cust.getByTestId("backups-host-only").innerText()).startsWith("This website is suspended."));
+    await cust.screenshot({ path: join(outDir, "1440-customer-suspended-backups.png"), fullPage: true });
+    const resumed = await call(admin, "POST", `/api/v1/websites/sites/${siteA.account_id}/state`, { state: "active", expected_revision: await revision() });
+    check("the admin resumes the website", resumed.status === 200, `HTTP ${resumed.status}`);
+    const small = await context({ width: 390, height: 844 });
+    await small.ctx.addCookies(await cust.context().cookies());
+    await small.page.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await small.page.getByTestId("restore-snapshot").first().waitFor({ timeout: 120_000 });
+    check("the customer's Backups has no horizontal overflow at 390", await noOverflow(small.page));
+    await small.page.screenshot({ path: join(outDir, "390-customer-backups.png"), fullPage: true });
+    await small.ctx.close();
+  }
 
   console.log("## Customer: another website is refused");
   await cust.goto(customerOrigin + `/websites/sites/${siteB.account_id}`);

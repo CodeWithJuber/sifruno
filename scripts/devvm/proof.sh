@@ -230,8 +230,11 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 customer, over HTTPS, finishes setup from the link with an
                 authenticator code, signs in, sees only its site, and is
                 refused the other by address and by API; it is not offered
-                New website, Static sites, PHP, suspend, delete, backups or
-                restores, which the admin is; on Account a wrong current
+                New website, Static sites, PHP, suspend, delete or a backup
+                now, which the admin is; it spoils a page of its website and
+                restores it from a backup (a backup of the website as it is
+                is made first, and restoring that one undoes it), but not
+                while the website is suspended; on Account a wrong current
                 code is refused, the password change works and the old
                 password stops working; the admin views the
                 panel as the customer (banner, customer's menu) and goes
@@ -1049,7 +1052,14 @@ print(*[x.getsockname()[1] for x in s])')
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done
     "$HERE/vm.sh" put "$HERE/proofs/customer-login.guest.sh" /opt/sifruno-proof/customer-login.guest.sh
-    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh; restorecon -R /opt/sifruno-proof'
+    # Its "storage" lets the broker's key into the stand-in backup storage.
+    "$HERE/vm.sh" put "$HERE/proofs/panel-screens.guest.sh" /opt/sifruno-proof/panel-screens.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh; restorecon -R /opt/sifruno-proof'
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/panel-screens.guest.sh\$(printf ' %q' "\$@")"
+GUEST
+    chmod 0755 "$stage/guest"
     mkdir -p "$OUT"
     run="$OUT/customer-login-$stamp"
     transcript="$run.txt"
@@ -1064,7 +1074,7 @@ print(*[x.getsockname()[1] for x in s])')
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port" || touch "$stage/failed"
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
       (cd "$REPO" && node scripts/devvm/proofs/customer-login.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "make:$domain" \
-        "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port") || touch "$stage/failed"
+        "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port" "$stage/guest") || touch "$stage/failed"
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh check $guest" || touch "$stage/failed"
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"

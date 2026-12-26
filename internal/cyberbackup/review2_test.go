@@ -25,6 +25,9 @@ func TestDocumentRoot(t *testing.T) {
 		"a folder beside": {[]member{vhost("$VH_ROOT/app/public")}, "$VH_ROOT/app/public"},
 		"apache":          {[]member{file("apache.conf", "DocumentRoot /home/example.com/public_html/web\n")}, "public_html/web"},
 		"a later one":     {[]member{file("vhost.conf", "docRoot $VH_ROOT/public_html\ndocroot $VH_ROOT/x\n")}, "$VH_ROOT/x"},
+		"a context":       {[]member{file("vhost.conf", "docRoot $VH_ROOT/public_html\ncontext / {\n  type NULL\n  location $VH_ROOT/public_html/web/\n}\n")}, "$VH_ROOT/public_html/web"},
+		"a pattern":       {[]member{file("vhost.conf", "docRoot $VH_ROOT/public_html\ncontext exp:^/(.*)$ {\n  location $VH_ROOT/app/$1\n}\n")}, "$VH_ROOT/app/$1"},
+		"only a context":  {[]member{file("vhost.conf", "context / {\n  location $VH_ROOT/public_html\n}\n")}, "name no document root"},
 		"none named":      {[]member{file("vhost.conf", "vhDomain $VH_NAME\n")}, "name no document root"},
 		"another name": {[]member{file("second.org.vhost.conf", "docRoot /home/example.com/public_html/public\n"),
 			file("meta.xml", metaXML("<ChildDomains>", `<ChildDomains><domain><domain>second.org</domain><path>/home/example.com/public_html</path></domain>`))}, "serves second.org from"},
@@ -33,6 +36,37 @@ func TestDocumentRoot(t *testing.T) {
 			_, _, err := read(t, backup(t, c.change...))
 			refused(t, err, c.want)
 		})
+	}
+}
+
+func TestWebsiteOfAProgramIsRefused(t *testing.T) {
+	const root = "docRoot $VH_ROOT/public_html\n"
+	for name, conf := range map[string]string{
+		"a context":       root + "context / {\n  type proxy\n  handler node\n}\n",
+		"an app server":   root + "context / {\n  type                    appserver\n  location $VH_ROOT/public_html\n}\n",
+		"a rewrite rule":  root + "rewrite {\n rules <<<END_rules\nREWRITERULE ^(.*)$ HTTP://node/$1 [P,L]\nEND_rules\n}\n",
+		"another pattern": root + "RewriteRule ^/?(.+) http://127.0.0.1:3000/$1 [proxy]\n",
+		"no pattern":      root + "RewriteRule ( http://127.0.0.1:3000/ [P]\n",
+	} {
+		_, _, err := read(t, backup(t, file("vhost.conf", conf)))
+		if refused(t, err, "to a program"); t.Failed() {
+			t.Fatal(name)
+		}
+	}
+	for _, conf := range []string{"ProxyPass / http://127.0.0.1:3000/\n", "ProxyPassMatch ^/(.*)$ http://127.0.0.1:3000/$1\n"} {
+		_, _, err := read(t, backup(t, file("apache.conf", conf)))
+		refused(t, err, "to a program")
+	}
+	// CyberPanel's own Apache, and a program for a part of the website.
+	for name, conf := range map[string]string{
+		"apache":   "REWRITERULE ^(.*)$ HTTP://apachebackend/$1 [P,L]\nREWRITERULE ^(.*)$ HTTP://proxyApacheBackendSSL/$1 [P,L]\n",
+		"a part":   "RewriteRule ^/?api/(.*)$ http://127.0.0.1:3000/$1 [P]\ncontext /ws {\n type proxy\n}\nProxyPass /ws ws://127.0.0.1:3000/\nProxyPass / !\n",
+		"no proxy": "context / {\n  type NULL\n  location $DOC_ROOT/\n  allowBrowse 1\n}\nscripthandler {\n add lsapi:x php\n}\n",
+		"another":  "context /.well-known/acme-challenge {\n  location /usr/local/lsws/Example/html/.well-known/acme-challenge\n  type NULL\n}\n",
+	} {
+		if _, _, err := read(t, backup(t, file("vhost.conf", root+conf))); err != nil {
+			t.Error(name, err)
+		}
 	}
 }
 
@@ -56,6 +90,10 @@ func TestSettingsThatRestrict(t *testing.T) {
 		"another pattern":   "<FilesMatch \"\\.pdf$\">\n Require all denied\n</FilesMatch>\n",
 		"allowBrowse no":    "context /p {\n allowBrowse no\n}\n",
 		"allowBrowse 00":    "context /p {\n allowBrowse 00\n}\n",
+		"R=401":             "RewriteRule ^admin - [R=401]\n",
+		"R=404":             "RewriteRule ^private - [NC,R=404,L]\n",
+		"Redirect 404":      "Redirect 404 /private\n",
+		"rules on the line": "rewrite {\n enable 1\n rules RewriteRule ^private - [F]\n}\n",
 		"after a brace":     "context / {\n} realm x {\n",
 		"after two braces":  "}}realm x {\n",
 		"continued":         "AuthType\\\n Basic\n",
@@ -92,7 +130,7 @@ func TestSettingsThatRestrict(t *testing.T) {
 		}
 	}
 	_, _, err := read(t, backup(t, file("apache.conf", "RedirectMatch 403 ^/private\n")))
-	refused(t, err, "403 or 410")
+	refused(t, err, "an error such as 403")
 }
 
 func TestLargeSettingsFileIsNamed(t *testing.T) {

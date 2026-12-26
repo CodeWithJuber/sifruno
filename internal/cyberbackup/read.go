@@ -149,9 +149,9 @@ type reader struct {
 
 	mail, odd bool
 	// protected are the web server settings files that restrict access, and
-	// roots the folders each of them serves, by the file's name.
+	// served how each of them serves the website, by the file's name.
 	protected []string
-	roots     map[string][]string
+	served    map[string]serving
 	// hardLinks are some of the second names that were not copied.
 	hardLinks     []string
 	hardLinkCount int
@@ -171,7 +171,7 @@ func Read(ctx context.Context, r io.Reader, limits cpmove.Limits, sink cpmove.Si
 		return nil, cpmove.ErrInvalid
 	}
 	rd := &reader{ctx: ctx, limits: limits, sink: sink, names: names, model: cpmove.NewHome(2*limits.MaxEntries, maxHomeCost),
-		seen: map[string]bool{}, roots: map[string][]string{}, pems: map[string][]byte{}, dumps: map[string]bool{}, left: map[string]bool{}}
+		seen: map[string]bool{}, served: map[string]serving{}, pems: map[string][]byte{}, dumps: map[string]bool{}, left: map[string]bool{}}
 	if err := cpmove.Members(ctx, r, limits, rd.entry); err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func (rd *reader) topEntry(name string, h *tar.Header, body io.Reader) error {
 		if restricts(data) {
 			rd.protected = append(rd.protected, name)
 		}
-		rd.roots[name] = documentRoots(data)
+		rd.served[name] = servingOf(data)
 		return nil
 	}
 	return nil

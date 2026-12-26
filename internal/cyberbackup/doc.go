@@ -97,15 +97,16 @@
 // open. These refuse the backup, for a folder the website serves: password
 // protection (realm, authorizer, Auth*), access rules (accessControl, Allow,
 // Deny, Order, Require), accessDenyDir, a closed context (allowBrowse other
-// than 1), a client certificate, a rewrite rule or redirect that answers 403
-// or 410, and an include, whose file the backup does not hold. CyberPanel's
+// than 1), a client certificate, a rewrite rule or redirect that answers an
+// error (403, 404, 410), and an include, whose file the backup does not hold. CyberPanel's
 // own denials of its sensitive files are not counted, as its templates write
 // them [vhost]. Every other rule is named as lost.
 //
 // The web server's settings can also name another document root, and then
 // public_html holds files no visitor saw: the backup is refused unless
-// docRoot (vhost.conf) and DocumentRoot (apache.conf) name the website's
-// public_html. CyberPanel leaves vhost.conf out without a word [backup], so a
+// docRoot (vhost.conf), DocumentRoot (apache.conf) and the location of a
+// context for every page name the website's public_html, and when a proxy
+// gives every page to a program other than CyberPanel's own Apache. CyberPanel leaves vhost.conf out without a word [backup], so a
 // backup without it, or without that of a child domain whose folder is inside
 // public_html, is refused too.
 //

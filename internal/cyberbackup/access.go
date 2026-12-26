@@ -1,6 +1,7 @@
 package cyberbackup
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -12,13 +13,16 @@ var ownSections = map[string]string{
 	"<directorymatch": `"/\.git">`,
 }
 
-// And its only rewrite rules that refuse.
+// And its only rewrite rules that refuse, or that pass visitors on: these
+// two to the Apache that runs beside OpenLiteSpeed.
 var ownRules = []string{
 	`RewriteRule (^|/)\.env - [F,L]`,
 	`RewriteRule (^|/)\.git(/|$) - [F,L]`,
 	`RewriteRule (^|/)\.htpasswd$ - [F,L]`,
 	`RewriteRule (^|/)\.user\.ini$ - [F,L]`,
 	`RewriteRule (^|/)\.htaccess$ - [F,L]`,
+	`RewriteRule ^(.*)$ HTTP://apachebackend/$1 [P,L]`,
+	`RewriteRule ^(.*)$ HTTP://proxyApacheBackendSSL/$1 [P,L]`,
 }
 
 // views are a settings file's lines three ways: as written, and with the
@@ -49,12 +53,15 @@ func join(lines []string) []string {
 
 // directive is a line's first word in lower case and its arguments. What
 // OpenLiteSpeed reads after a brace that closes a block is a line of its
-// own.
+// own, and so is a rewrite rule written behind the word rules.
 func directive(line string) (word string, args []string) {
 	for strings.HasPrefix(line, "}") {
 		line = strings.TrimSpace(line[1:])
 	}
 	f := strings.Fields(line)
+	if len(f) > 1 && strings.EqualFold(f[0], "rules") && !strings.HasPrefix(f[1], "<<<") {
+		f = f[1:]
+	}
 	if len(f) == 0 || strings.HasPrefix(f[0], "#") {
 		return "", nil
 	}
@@ -125,43 +132,137 @@ func restrictsIn(lines []string) bool {
 	return false
 }
 
+// refusingStatus says whether a status is an error: a page that answers one
+// is closed to visitors, whichever error it is.
 func refusingStatus(s string) bool {
-	return s == "403" || s == "410" || s == "forbidden" || s == "gone"
+	return len(s) == 3 && (s[0] == '4' || s[0] == '5') || s == "forbidden" || s == "gone"
 }
 
-// refusingFlags says whether a rewrite rule's flags answer 403 or 410.
-func refusingFlags(rule string) bool {
+// flags are a rewrite rule's flags in lower case.
+func flags(rule string) []string {
 	i := strings.LastIndex(rule, " [")
 	if i < 0 {
-		return false
+		return nil
 	}
-	for _, flag := range strings.Split(strings.Trim(rule[i+1:], `[]"'`), ",") {
-		name, value, _ := strings.Cut(strings.ToLower(strings.TrimSpace(flag)), "=")
+	f := strings.Split(strings.ToLower(strings.Trim(rule[i+1:], `[]"'`)), ",")
+	for i := range f {
+		f[i] = strings.TrimSpace(f[i])
+	}
+	return f
+}
+
+// refusingFlags says whether a rewrite rule's flags answer an error.
+func refusingFlags(rule string) bool {
+	return slices.ContainsFunc(flags(rule), func(flag string) bool {
+		name, value, _ := strings.Cut(flag, "=")
 		switch name {
 		case "f", "forbidden", "g", "gone":
 			return true
 		case "r", "redirect":
-			if refusingStatus(value) {
-				return true
-			}
+			return refusingStatus(value)
 		}
-	}
-	return false
+		return false
+	})
 }
 
-// documentRoots are the folders a settings file serves the website from:
-// docRoot of vhost.conf, DocumentRoot of apache.conf.
-func documentRoots(conf []byte) []string {
-	roots := []string{}
-	for _, lines := range views(conf) {
+// everyPath says whether a pattern takes a page of any name, with or without
+// its first slash. One that cannot be read here counts as if it did.
+func everyPath(pattern string) bool {
+	re, err := regexp.Compile(strings.Trim(pattern, `"'`))
+	return err != nil || re.MatchString("/sifruno/any") || re.MatchString("sifruno/any")
+}
+
+// passedOn says whether a settings file gives the whole website to a program
+// (a Node.js one, say) instead of serving public_html, whose files no
+// visitor saw then.
+func passedOn(conf []byte) bool {
+	v := views(conf)
+	return slices.ContainsFunc(v[:], func(lines []string) bool {
+		root := false
 		for _, line := range lines {
-			if word, args := directive(line); word == "docroot" || word == "documentroot" {
-				root := strings.TrimRight(strings.Trim(strings.Join(args, " "), `"'`), "/")
-				if !slices.Contains(roots, root) {
-					roots = append(roots, root)
+			switch word, args := directive(line); word {
+			case "context":
+				root = wholeSite(args)
+			case "realm":
+				root = false
+			case "type":
+				if kind := strings.ToLower(strings.Join(args, " ")); root && kind != "null" && kind != "static" {
+					return true
+				}
+			case "rewriterule":
+				rule := strings.Join(args, " ")
+				f := flags(rule)
+				if (slices.Contains(f, "p") || slices.Contains(f, "proxy")) && !slices.Contains(ownRules, "RewriteRule "+rule) && everyPath(args[0]) {
+					return true
+				}
+			case "proxypass":
+				if len(args) > 1 && strings.Trim(args[0], `"'`) == "/" && args[1] != "!" {
+					return true
+				}
+			case "proxypassmatch":
+				if len(args) > 1 && args[1] != "!" && everyPath(args[0]) {
+					return true
 				}
 			}
 		}
+		return false
+	})
+}
+
+// wholeSite says whether an OpenLiteSpeed context is for every page: the one
+// of "/", or a pattern that takes any.
+func wholeSite(args []string) bool {
+	uri := strings.Trim(strings.TrimSpace(strings.TrimSuffix(strings.Join(args, " "), "{")), `"'`)
+	if pattern, ok := strings.CutPrefix(uri, "exp:"); ok {
+		return everyPath(strings.TrimSpace(pattern))
 	}
-	return roots
+	return strings.Trim(uri, "/") == ""
+}
+
+// serving is what a settings file says of how the website is served.
+type serving struct {
+	roots []string
+	// main says whether the file names a document root, program whether a
+	// program answers for the whole website instead.
+	main, program bool
+}
+
+func servingOf(conf []byte) serving {
+	roots, main := documentRoots(conf)
+	return serving{roots, main, passedOn(conf)}
+}
+
+// documentRoots are the folders a settings file serves the website from:
+// docRoot of vhost.conf, DocumentRoot of apache.conf, and the location of an
+// OpenLiteSpeed context for every page, which takes docRoot's place. main
+// says whether the first two are there.
+func documentRoots(conf []byte) (roots []string, main bool) {
+	for _, lines := range views(conf) {
+		inRoot := false
+		for _, line := range lines {
+			word, args := directive(line)
+			switch word {
+			case "context":
+				inRoot = wholeSite(args)
+				continue
+			case "realm":
+				// Its userDB and groupDB have a location too.
+				inRoot = false
+				continue
+			case "docroot", "documentroot":
+				main = true
+			case "location":
+				if !inRoot {
+					continue
+				}
+			default:
+				continue
+			}
+			root := strings.TrimRight(strings.Trim(strings.Join(args, " "), `"'`), "/")
+			if !slices.Contains(roots, root) {
+				roots = append(roots, root)
+			}
+		}
+	}
+	return roots, main
 }

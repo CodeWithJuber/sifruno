@@ -182,9 +182,10 @@ fixed, typed operations; adapters that run in the panel only read.
      without the account's prefix (a one-click installer's random name)
      takes the prefix, and `wp-config.php` is changed to the new names.
    - Refused, for the folders the website serves: password protection, an
-     access rule, a rule that answers 403 or 410, a client certificate or an
-     included file in `vhost.conf` or `apache.conf`; a document root other
-     than `public_html`; a backup without the `vhost.conf` that would show
+     access rule, a rule that answers an error (403, 404, 410), a client
+     certificate or an included file in `vhost.conf` or `apache.conf`; a
+     document root other than `public_html`, or a program that answers for
+     the whole website; a backup without the `vhost.conf` that would show
      these. Also compressed dumps, and a backup from an older release laid
      out another way.
    - Not carried, and named: email, DNS, scheduled jobs, child domains as

@@ -172,7 +172,7 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if err := rd.protection(s, children); err != nil {
 		return nil, err
 	}
-	if err := rd.served(s, written, children); err != nil {
+	if err := rd.checkServed(s, written, children); err != nil {
 		return nil, err
 	}
 	if taken != "" {
@@ -203,7 +203,7 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 		return nil, err
 	}
 	s.Skip("cron", "A CyberPanel backup holds no scheduled jobs, so none are carried. If the old website had jobs, add them on the website's Jobs tab.", "")
-	s.Skip("rule", "The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, headers, PHP limits) are not carried, so those rules are lost: set the ones the website needs again here. Password protection, access rules and rules that answer 403 or 410 there stop the move instead.", "")
+	s.Skip("rule", "The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, headers, PHP limits) are not carried, so those rules are lost: set the ones the website needs again here. Password protection, access rules and rules that answer an error (403, 404, 410) there stop the move instead.", "")
 	rd.leftOut(s)
 	if rd.hardLinkCount > 0 {
 		s.Skip("files", "Second names (hard links) of other files were not copied ("+strconv.Itoa(rd.hardLinkCount)+"): "+strings.Join(rd.hardLinks, ", ")+". Copy those the website needs from the old server.", "")
@@ -410,26 +410,30 @@ func (c childDomain) inPublic(s *sitemodel.Site) bool {
 	return c.path == s.Home+"/public_html" || strings.HasPrefix(c.path, s.Home+"/public_html/")
 }
 
-// served refuses a backup whose settings cannot be checked, or serve another
-// folder than public_html: what lies above that folder would be open here.
+// checkServed refuses a backup whose settings cannot be checked, or serve
+// another folder than public_html, or a program: what no visitor saw there
+// would be open here.
 // CyberPanel leaves a vhost.conf out without a word (doc.go, [backup]).
-func (rd *reader) served(s *sitemodel.Site, written string, children []childDomain) error {
+func (rd *reader) checkServed(s *sitemodel.Site, written string, children []childDomain) error {
 	missing := func(domain string) error {
 		return &Refusal{"The backup holds no web server settings (vhost.conf) of " + clip(domain) + ", so whether it has password protection, and which folder it serves, could not be checked. On the old server, check that /usr/local/lsws/conf/vhosts/" + clip(domain) + "/vhost.conf exists, then make the backup again."}
 	}
-	allowed := []string{"$VH_ROOT/public_html", "/home/" + written + "/public_html"}
+	allowed := []string{"$VH_ROOT/public_html", "$DOC_ROOT", "/home/" + written + "/public_html"}
 	check := func(domain, file string) error {
-		for _, root := range rd.roots[file] {
+		if rd.served[file].program {
+			return &Refusal{"CyberPanel gives every visitor of " + clip(domain) + " to a program (a proxy in " + clip(file) + "). Sifruno would serve the files in public_html instead, so the program would not run and its files would be open to everyone. Such a website is not moved."}
+		}
+		for _, root := range rd.served[file].roots {
 			if !slices.Contains(allowed, root) {
 				return &Refusal{"CyberPanel serves " + clip(domain) + " from " + clip(root) + " (" + clip(file) + "), and Sifruno serves public_html only, so files above that folder would be open to everyone. On the old server, serve the website from public_html, then make the backup again."}
 			}
 		}
 		return nil
 	}
-	if _, ok := rd.roots["vhost.conf"]; !ok {
+	if _, ok := rd.served["vhost.conf"]; !ok {
 		return missing(s.Domain)
 	}
-	if len(rd.roots["vhost.conf"]) == 0 {
+	if !rd.served["vhost.conf"].main {
 		return &Refusal{"CyberPanel's settings of " + clip(s.Domain) + " (vhost.conf) name no document root, so which folder it serves could not be checked. On the old server, set docRoot to $VH_ROOT/public_html, then make the backup again."}
 	}
 	for _, file := range []string{"vhost.conf", "apache.conf"} {
@@ -442,7 +446,7 @@ func (rd *reader) served(s *sitemodel.Site, written string, children []childDoma
 			continue
 		}
 		file := ""
-		for name := range rd.roots {
+		for name := range rd.served {
 			if strings.EqualFold(name, c.name+".vhost.conf") {
 				file = name
 			}
@@ -455,7 +459,7 @@ func (rd *reader) served(s *sitemodel.Site, written string, children []childDoma
 		if !c.sameRoot(s) || c.suspended {
 			continue
 		}
-		for name := range rd.roots {
+		for name := range rd.served {
 			if strings.EqualFold(name, c.name+".vhost.conf") || strings.EqualFold(name, c.name+".apache.conf") {
 				if err := check(c.name, name); err != nil {
 					return err
@@ -484,7 +488,7 @@ func (rd *reader) protection(s *sitemodel.Site, children []childDomain) error {
 				continue
 			}
 		}
-		return &Refusal{"CyberPanel's settings of " + clip(who) + " (" + clip(file) + ") have password protection, an access rule, a rule that answers 403 or 410, or an included file. Sifruno does not carry these, so the website could be open here. Remove it in CyberPanel, make the backup again, and protect the website here before its domain points here."}
+		return &Refusal{"CyberPanel's settings of " + clip(who) + " (" + clip(file) + ") have password protection, an access rule, a rule that answers an error such as 403, or an included file. Sifruno does not carry these, so the website could be open here. Remove it in CyberPanel, make the backup again, and protect the website here before its domain points here."}
 	}
 	return nil
 }

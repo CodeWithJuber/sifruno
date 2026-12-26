@@ -62,6 +62,9 @@
 
 ### Fixed
 
+- A PHP website's database that the New website form made was marked "Used by
+  WordPress" on the Databases page, and deleting it warned about WordPress. It
+  says "Made with the website" now.
 - A move of a WordPress website whose first `DB_NAME` or `DB_USER` define in
   `wp-config.php` is not a plain string no longer reads or rewrites a later
   one in its place, and a define written inside a string or heredoc is not

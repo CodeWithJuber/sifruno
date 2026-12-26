@@ -14,8 +14,8 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { checkConfirmName, checkConnectionLimit, checkDatabaseChoice, checkPassword, checkSuffix, connectionDetails, databasesFor, fullName, phpMyAdminNotSetUp, suffixLimit, usedByWordPress } from "@/lib/databases-api";
-import type { NameKind, NewDatabaseUser, SiteDatabase } from "@/lib/databases-api";
+import { checkConfirmName, checkConnectionLimit, checkDatabaseChoice, checkPassword, checkSuffix, connectionDetails, databasesFor, fullName, phpMyAdminNotSetUp, suffixLimit, madeFor, madeForLabel } from "@/lib/databases-api";
+import type { MadeFor, NameKind, NewDatabaseUser, SiteDatabase } from "@/lib/databases-api";
 import { panelNameSetUp } from "@/lib/dns-help";
 import { hostLabel } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
@@ -241,9 +241,9 @@ function PasswordDialog({ user, wordpress, onClose, busy, problem, announcer, on
   </FormDialog>;
 }
 
-const deleteCopy: Record<NameKind, { effect: string; wordpress: string; action: string }> = {
-  database: { effect: "Everything stored in it goes. Its users are kept.", wordpress: "WordPress keeps its pages, posts and settings here: the website goes down.", action: "Delete database" },
-  user: { effect: "Apps that sign in as this user stop working. Databases are kept.", wordpress: "WordPress signs in as this user: the website goes down.", action: "Delete user" },
+const deleteCopy: Record<NameKind, { effect: string; action: string } & Record<MadeFor, string>> = {
+  database: { effect: "Everything stored in it goes. Its users are kept.", wordpress: "WordPress keeps its pages, posts and settings here: the website goes down.", website: "If the website's code still uses it, the website goes down.", action: "Delete database" },
+  user: { effect: "Apps that sign in as this user stop working. Databases are kept.", wordpress: "WordPress signs in as this user: the website goes down.", website: "If the website's code still signs in as this user, the website goes down.", action: "Delete user" },
 };
 
 function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: { target?: DeleteTarget; onClose: () => void; busy: boolean; problem?: Problem; announcer: Announcer; onDelete: (typed: string) => void }) {
@@ -258,10 +258,10 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
           <DialogTitle className="leading-snug">Delete <code className="wrap-anywhere" translate="no">{target?.name}</code>?</DialogTitle>
           <DialogDescription>{copy.effect} It cannot be undone.</DialogDescription>
         </DialogHeader>
-        {target?.wordpress && <Alert variant="warning" data-testid="delete-wordpress-warning">
+        {target?.made && <Alert variant="warning" data-testid="delete-made-warning">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle>Used by WordPress</AlertTitle>
-          <AlertDescription className="text-start text-foreground">{copy.wordpress}</AlertDescription>
+          <AlertTitle>{madeForLabel[target.made]}</AlertTitle>
+          <AlertDescription className="text-start text-foreground">{copy[target.made]}</AlertDescription>
         </Alert>}
         <Field data-invalid={errors.confirm ? true : undefined}>
           <FieldLabel htmlFor={fieldId("confirm")}>Type <code className="wrap-anywhere" translate="no">{target?.name}</code> to confirm</FieldLabel>
@@ -335,7 +335,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   </div>;
 
   const { site, list } = d.data;
-  const username = site.username;
+  const { username, kind } = site;
   const hasDatabases = list.databases.length > 0;
   const failure = d.failed("phpmyadmin");
   const needsSetup = failure && phpMyAdminNotSetUp(failure);
@@ -387,14 +387,14 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
         </Empty>
         : <ul role="list" aria-labelledby="databases-list-heading" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="databases-list">
           {list.databases.map((database) => {
-            const wordpress = usedByWordPress(username, database.name);
+            const made = madeFor(username, database.name, kind);
             return <li key={database.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="database-row" data-name={database.name}>
               <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="flex flex-wrap items-center gap-2"><code className="font-medium wrap-anywhere text-foreground" translate="no">{database.name}</code>{wordpress && <Badge variant="secondary">Used by WordPress</Badge>}</span>
+                <span className="flex flex-wrap items-center gap-2"><code className="font-medium wrap-anywhere text-foreground" translate="no">{database.name}</code>{made && <Badge variant="secondary">{madeForLabel[made]}</Badge>}</span>
                 <span className="text-xs text-muted-foreground" data-testid="database-users">{database.users.length === 0 ? "No user yet" : <>Users: <span translate="no">{database.users.join(", ")}</span></>}</span>
               </div>
-              <Button variant="ghost" size="icon-sm" onClick={() => { d.reset(); setTarget({ kind: "database", name: database.name, wordpress }); }} data-testid="delete-database">
+              <Button variant="ghost" size="icon-sm" onClick={() => { d.reset(); setTarget({ kind: "database", name: database.name, made }); }} data-testid="delete-database">
                 <Trash2 aria-hidden="true" /><span className="sr-only">Delete the database {database.name}</span>
               </Button>
             </li>;
@@ -416,16 +416,16 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
         : <ul role="list" aria-labelledby="users-list-heading" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="users-list">
           {list.users.map((user) => {
             const access = databasesFor(list.databases, user.name);
-            const wordpress = usedByWordPress(username, user.name);
+            const made = madeFor(username, user.name, kind);
             return <li key={user.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="user-row" data-name={user.name}>
               <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="flex flex-wrap items-center gap-2"><code className="font-medium wrap-anywhere text-foreground" translate="no">{user.name}</code>{wordpress && <Badge variant="secondary">Used by WordPress</Badge>}</span>
+                <span className="flex flex-wrap items-center gap-2"><code className="font-medium wrap-anywhere text-foreground" translate="no">{user.name}</code>{made && <Badge variant="secondary">{madeForLabel[made]}</Badge>}</span>
                 <span className="text-xs text-muted-foreground" data-testid="user-access">{access.length === 0 ? "No database" : <>Full access to <span translate="no">{access.join(", ")}</span></>}</span>
               </div>
               <ActionMenu label={`Actions for ${user.name}`} testId="user-actions" actions={[
                 { label: "Change password", onClick: () => { d.reset(); setPasswordFor(user.name); }, testId: "change-password" },
-                { label: "Delete user", danger: true, onClick: () => { d.reset(); setTarget({ kind: "user", name: user.name, wordpress }); }, testId: "delete-user" },
+                { label: "Delete user", danger: true, onClick: () => { d.reset(); setTarget({ kind: "user", name: user.name, made }); }, testId: "delete-user" },
               ]} />
             </li>;
           })}
@@ -445,7 +445,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
       onCreate={(suffix) => void d.createDatabase(suffix).then(done(databasesHeading.current))} />
     <NewUserDialog open={dialog === "user"} onOpenChange={(next) => setDialog(next ? "user" : undefined)} username={username} databases={list.databases} busy={d.busy === "user"} problem={d.failed("user")} announcer={d.announcer}
       onCreate={(form) => void d.createUser(form).then(done(usersHeading.current))} />
-    <PasswordDialog user={passwordFor} wordpress={passwordFor ? usedByWordPress(username, passwordFor) : false} onClose={() => setPasswordFor(undefined)} busy={d.busy === `password:${passwordFor}`}
+    <PasswordDialog user={passwordFor} wordpress={passwordFor !== undefined && madeFor(username, passwordFor, kind) === "wordpress"} onClose={() => setPasswordFor(undefined)} busy={d.busy === `password:${passwordFor}`}
       problem={passwordFor ? d.failed(`password:${passwordFor}`) : undefined} announcer={d.announcer} onSave={(password) => { if (passwordFor) void d.changePassword(passwordFor, password).then(done(usersHeading.current)); }} />
     <DeleteDialog target={target} onClose={() => setTarget(undefined)} busy={d.busy === "delete"} problem={d.failed("delete")} announcer={d.announcer}
       onDelete={(typed) => { if (target) void d.remove(target, typed).then(done(target.kind === "database" ? databasesHeading.current : usersHeading.current)); }} />

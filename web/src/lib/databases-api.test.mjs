@@ -71,9 +71,11 @@ test("a delete needs the name typed again exactly, and the WordPress database is
     assert.equal(typeof api.checkConfirmName("example_shop", typed), "string", JSON.stringify(typed));
   }
   assert.match(api.checkConfirmName("example_shop", ""), /Type example_shop to confirm/);
-  assert.equal(api.usedByWordPress("example", "example_wp"), true);
-  assert.equal(api.usedByWordPress("example", "example_shop"), false);
-  assert.equal(api.usedByWordPress("example", "other_wp"), false);
+  assert.equal(api.madeFor("example", "example_wp", "wordpress"), "wordpress");
+  // The wizard gives a PHP website's database the same name.
+  assert.equal(api.madeFor("example", "example_wp", "php"), "website");
+  assert.equal(api.madeFor("example", "example_shop", "wordpress"), undefined);
+  assert.equal(api.madeFor("example", "other_wp", "wordpress"), undefined);
   assert.deepEqual(api.databasesFor(list().databases, "example_app"), ["example_shop"]);
   assert.deepEqual(api.databasesFor(list().databases, "example_none"), []);
   assert.equal(api.checkDatabaseChoice(list().databases, "example_shop"), undefined);

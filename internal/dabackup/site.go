@@ -134,6 +134,10 @@ func (rd *reader) domainNotes(s *sitemodel.Site) {
 		}
 	}
 	slices.Sort(others)
+	slices.Sort(rd.badDomains)
+	for _, d := range rd.badDomains {
+		s.Skip("domain", "The folder domains/"+clip(d)+" is not carried: its name is not a domain name in lowercase letters. If it holds a website, move those files yourself.", "domains/"+clip(d))
+	}
 	for _, d := range others {
 		s.Skip("domain", "The domain "+d+" is not set up as a website: a move brings the account's default domain, "+s.Domain+". Its files come along to domains/"+d+". Add it as a website of its own.", "")
 	}
@@ -191,6 +195,10 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 		dbs = append(dbs, db)
 	}
 	slices.Sort(dbs)
+	slices.Sort(rd.badDumps)
+	for _, name := range rd.badDumps {
+		s.Skip("database", "backup/"+clip(name)+" is a database dump whose name this server cannot use (letters, digits and _, at most 64), so that database was not carried. If the website uses it, make a database here and import the dump into it.", "backup/"+clip(name))
+	}
 	users := map[string]*cpsource.DatabaseUser{}
 	order := []string{}
 	for _, db := range dbs {
@@ -204,18 +212,30 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 			continue
 		}
 		s.Databases = append(s.Databases, sitemodel.Database{Name: db, Dump: "mysql/" + db + ".sql"})
-		found := false
+		// named says a user's line was there, carried or with its own note.
+		named := false
 		for line := range strings.SplitSeq(string(rd.meta[db+".conf"]), "\n") {
 			name, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 			if !ok || name == "db_collation" {
 				continue
 			}
+			// A part ParseQuery cannot read (one with a ";") is left out, and
+			// the other pairs still say the password.
 			pairs, err := url.ParseQuery(value)
-			if err != nil || !pairs.Has("passwd") {
+			if !pairs.Has("passwd") {
+				if err != nil && (owned(s.Account, name) || name == s.Account) {
+					named = true
+					s.Skip("database", "The line of the database user "+clip(name)+" could not be read, so the user was not carried. Make one on the website's Databases tab.", where)
+				}
 				continue
 			}
 			if !owned(s.Account, name) {
-				s.Skip("database", "The database user "+clip(name)+" is not named after the account, so it was not carried.", where)
+				named = true
+				why := "is not named after the account"
+				if name == s.Account {
+					why = "has the account's own name, with no suffix (" + s.Account + "_ and more), which this server does not make"
+				}
+				s.Skip("database", "The database user "+clip(name)+" "+why+", so it was not carried. Make a user on the website's Databases tab and give the website its name and password.", where)
 				continue
 			}
 			u := users[name]
@@ -228,7 +248,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 				users[name] = u
 				order = append(order, name)
 			}
-			found = true
+			named = true
 			if hash := pairs.Get("passwd"); nativeHash.MatchString(hash) {
 				u.Hash = hash
 			}
@@ -236,7 +256,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 				u.Grants = append(u.Grants, cpsource.Grant{Database: db, Privileges: []string{"ALL PRIVILEGES"}})
 			}
 		}
-		if !found {
+		if !named {
 			s.Skip("database", "The backup names no user with a password for the database "+db+". Its data moves; make a user for it on the website's Databases tab.", where)
 		}
 	}

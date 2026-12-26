@@ -391,3 +391,38 @@ func TestRootEntriesAreCountedOnce(t *testing.T) {
 		t.Errorf("names past the work budget: %v", err)
 	}
 }
+
+// What cannot be carried by its name is noted, and the rest moves.
+func TestUnusableNamesAreNotedNotRefused(t *testing.T) {
+	line := "=passwd=%2A2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19"
+	a, made, err := open(t, backup(t,
+		file("backup/alice_my-shop.sql", "x"),
+		file("backup/alice_semi.sql", "x"), file("backup/alice_semi.conf", "alice_semiu"+line+"&x=a;b\n"),
+		file("backup/alice_bad.sql", "x"), file("backup/alice_bad.conf", "alice_badu=passwd=x;y\n"),
+		file("backup/alice_own.sql", "x"), file("backup/alice_own.conf", "alice"+line+"\n"),
+		dir("domains/Example.org"), file("domains/Example.org/a", "a")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := made["mysql/alice_my-shop.sql"]; ok {
+		t.Error("an unusable dump reached the sink")
+	}
+	for _, want := range [][2]string{
+		{"database", "alice_my-shop.sql is a database dump whose name"},
+		{"database", "user alice_badu could not be read"},
+		{"database", "user alice has the account's own name"},
+		{"domain", "domains/Example.org is not carried"},
+	} {
+		if !noted(a, want[0], want[1]) {
+			t.Errorf("no note %q", want[1])
+		}
+	}
+	for _, not := range []string{"not named after the account", "no user with a password for the database alice_own", "no user with a password for the database alice_bad"} {
+		if noted(a, "database", not) {
+			t.Errorf("a false note: %q", not)
+		}
+	}
+	if i := slices.IndexFunc(a.Users, func(u cpsource.DatabaseUser) bool { return u.Name == "alice_semiu" }); i < 0 || a.Users[i].Hash != hash {
+		t.Errorf("the user whose line has a \";\": %+v", a.Users)
+	}
+}

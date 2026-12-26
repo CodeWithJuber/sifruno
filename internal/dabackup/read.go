@@ -126,6 +126,9 @@ type reader struct {
 	meta      map[string][]byte
 	metaBytes int
 	dumps     map[string]bool
+	// badDumps are dumps, and badDomains folders under domains/, whose
+	// names cannot be used here: the plan names them.
+	badDumps, badDomains []string
 	// domains are the names seen as backup/NAME/domain.conf or domains/NAME.
 	domains map[string]bool
 	// main is user.conf's domain, known once domains/ starts.
@@ -259,7 +262,11 @@ func (rd *reader) backupEntry(rest string, h *tar.Header, body io.Reader) error 
 		case strings.HasSuffix(rest, ".sql"):
 			db := strings.TrimSuffix(rest, ".sql")
 			if !cpsource.DatabasePattern.MatchString(db) {
-				return &Refusal{"backup/" + clip(rest) + " is a database dump whose name this server cannot use (letters, digits and _, at most 64)."}
+				if len(rd.badDumps) >= maxDumps {
+					return cpmove.ErrLimit
+				}
+				rd.badDumps = append(rd.badDumps, rest)
+				return nil
 			}
 			// The home is one archive's or the other's: whether the database
 			// is the account's is said once user.conf is read.
@@ -332,6 +339,12 @@ func (rd *reader) domainEntry(rest string, h *tar.Header, body io.Reader) error 
 	}
 	domain, sub, _ := strings.Cut(rest, "/")
 	if !cpsource.ValidDomain(domain) {
+		if (h.Typeflag == tar.TypeDir || sub != "") && !slices.Contains(rd.badDomains, domain) {
+			if len(rd.badDomains) >= maxDomains {
+				return cpmove.ErrLimit
+			}
+			rd.badDomains = append(rd.badDomains, domain)
+		}
 		return rd.skip(rest)
 	}
 	if h.Typeflag == tar.TypeDir || sub != "" {

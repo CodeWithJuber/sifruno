@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | customer-people | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -238,6 +238,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 back; turning the login off signs the customer out. Needs
                 Node, Playwright's Chromium (or SIFRUNO_PROOF_CHROME) and the
                 web packages.
+  customer-people
+                Several logins for one customer, with the same panel and
+                broker: a customer adds a person on its Account page, who sets
+                up their own login, sees the customer's website and no other,
+                makes a file there and may add nobody; a reset and a removal
+                sign them out at once; an admin adds, turns off and turns on
+                another from Customers; the customer's own login turned off or
+                removed takes its people along. Screens in light and dark, left
+                to right and right to left, at 1280 and 390 px.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a
@@ -1024,7 +1033,8 @@ print(*[x.getsockname()[1] for x in s])')
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  customer-login)
+  customer-login | customer-people)
+    proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
     tunnel_tls=""
@@ -1051,7 +1061,7 @@ print(*[x.getsockname()[1] for x in s])')
     "$HERE/vm.sh" put "$HERE/proofs/customer-login.guest.sh" /opt/sifruno-proof/customer-login.guest.sh
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh; restorecon -R /opt/sifruno-proof'
     mkdir -p "$OUT"
-    run="$OUT/customer-login-$stamp"
+    run="$OUT/$proof-$stamp"
     transcript="$run.txt"
     domain="cl$(date +%s | tail -c 6).proof.test"
     # The panel binds the guest's loopback only; reach both listeners through
@@ -1063,7 +1073,7 @@ print(*[x.getsockname()[1] for x in s])')
     {
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port" || touch "$stage/failed"
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
-      (cd "$REPO" && node scripts/devvm/proofs/customer-login.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "make:$domain" \
+      (cd "$REPO" && node "scripts/devvm/proofs/$proof.qa.mjs" "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "make:$domain" \
         "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port") || touch "$stage/failed"
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh check $guest" || touch "$stage/failed"
     } 2>&1 | tee "$transcript"

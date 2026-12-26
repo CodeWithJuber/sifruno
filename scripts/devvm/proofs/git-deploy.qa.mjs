@@ -269,19 +269,28 @@ try {
 
   step("7. New commits by themselves");
   const nextLook = 9 * 60_000;
+  // The page stops reading again after 10 minutes in which nobody touched it
+  // (pollWhileUsed), so somebody is at it here: the pointer moves now and then.
+  const showsInTime = async (locator) => {
+    for (let until = Date.now() + nextLook, x = 700; Date.now() < until && !await locator.isVisible(); x = 1400 - x + 1) {
+      await page.mouse.move(x, 500);
+      await sleep(15_000);
+    }
+    await locator.waitFor({ timeout: 30_000 });
+  };
   await by("git-automatic-switch").click();
   await by("git-automatic-hint").filter({ hasText: "Last looked at the branch" }).waitFor();
   check("the customer turns automatic deploys on, and the page says when the branch was last looked at", await by("git-automatic").getAttribute("data-on") === "true", await by("git-automatic").innerText());
   inGuest("commit", "Fourth page", "index.php", "<?php echo 'page four from git';");
   const four = await serves("", /page four from git/, nextLook);
   check("the website serves the next commit, and nobody pressed anything", four.ok, four.out.slice(0, 200));
-  await by("git-last-subject").filter({ hasText: "Fourth page" }).waitFor();
+  await showsInTime(by("git-last-subject").filter({ hasText: "Fourth page" }));
   check("the page left open shows it", true);
   await shoot(page, "automatic", { part: by("git-automatic") });
   check("the admin changes the page in the file manager again", (await save("public_html/index.php", "<?php echo 'edited again';")).status === 200);
   check("the website serves that edit", (await serves("", /edited again/)).ok);
   const fifth = inGuest("commit", "Fifth page", "index.php", "<?php echo 'page five from git';").trim();
-  await by("git-automatic-waiting").waitFor({ timeout: nextLook });
+  await showsInTime(by("git-automatic-waiting"));
   const waits = await by("git-automatic-waiting").innerText();
   check("the next commit waits for the customer, and the page says why", waits.includes(fifth.slice(0, 7)) && /1 file was changed on the website/.test(waits) && /edited again/.test(inGuest("page", domain, "")), waits);
   await shoot(page, "waits", { part: by("git-automatic") });

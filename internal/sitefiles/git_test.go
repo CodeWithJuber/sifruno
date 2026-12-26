@@ -72,7 +72,7 @@ func TestGitBranchAndFolders(t *testing.T) {
 
 func TestGitRequests(t *testing.T) {
 	source := GitSource{URL: "https://github.com/o/r", Branch: "main", Into: "public_html"}
-	for _, r := range []Request{{Op: OpGitStatus}, {Op: OpGitConnect, Git: &source}, {Op: OpGitDeploy}, {Op: OpGitDeploy, Overwrite: true}, {Op: OpGitDisconnect}} {
+	for _, r := range []Request{{Op: OpGitStatus}, {Op: OpGitConnect, Git: &source}, {Op: OpGitDeploy}, {Op: OpGitDeploy, Replace: strings.Repeat("a", 64)}, {Op: OpGitDeploy, Unless: strings.Repeat("a", 40)}, {Op: OpGitDisconnect}} {
 		if err := Validate(r); err != nil {
 			t.Errorf("%+v is refused: %v", r, err)
 		}
@@ -82,7 +82,7 @@ func TestGitRequests(t *testing.T) {
 		}
 	}
 	for _, r := range []Request{
-		{Op: OpGitConnect}, {Op: OpGitStatus, Git: &source}, {Op: OpGitDeploy, Git: &source}, {Op: OpGitStatus, Overwrite: true}, {Op: OpGitDeploy, Path: "a"},
+		{Op: OpGitConnect}, {Op: OpGitStatus, Git: &source}, {Op: OpGitDeploy, Git: &source}, {Op: OpGitDeploy, Overwrite: true}, {Op: OpGitStatus, Replace: strings.Repeat("a", 64)}, {Op: OpGitDeploy, Replace: "yes"}, {Op: OpGitDeploy, Replace: strings.Repeat("a", 64), Unless: strings.Repeat("a", 40)}, {Op: OpList, Replace: strings.Repeat("a", 64)}, {Op: OpGitStatus, Unless: strings.Repeat("a", 40)}, {Op: OpGitDeploy, Unless: "--upload-pack=id"}, {Op: OpList, Unless: strings.Repeat("a", 40)}, {Op: OpGitDeploy, Path: "a"},
 		{Op: OpGitDeploy, Names: []string{"a"}}, {Op: OpGitDisconnect, To: "a"}, {Op: OpGitConnect, Git: &GitSource{}}, {Op: OpList, Git: &source}, {Op: OpDelete, Path: "a", Git: &source},
 	} {
 		if Validate(r) == nil {
@@ -97,7 +97,7 @@ func TestGitAnswers(t *testing.T) {
 		return GitStatus{
 			Connected: true, Source: source, PublicKey: "ssh-ed25519 " + strings.Repeat("A", 68) + " sifruno-deploy", HostKey: "SHA256:" + strings.Repeat("a", 43),
 			Last: &GitDeploy{Commit: strings.Repeat("a", 40), Subject: "Fix <the> footer", Author: "Someone", Committed: "2026-12-26T10:00:00Z", Deployed: "2026-12-26T10:01:00Z", Files: 3, URL: source.URL, Branch: "main", Into: "public_html"},
-			Run:  &GitRun{Placed: true, Added: 3},
+			Run:  &GitRun{Commit: strings.Repeat("a", 40), Placed: true, Added: 3},
 		}
 	}
 	parse := func(op string, a Answer) error {
@@ -117,9 +117,14 @@ func TestGitAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := good()
-	stopped.Last, stopped.Run = nil, &GitRun{Taken: 12, TakenNames: strings.Split("a b c d e f g h i j", " ")}
+	stopped.Last, stopped.Run = nil, &GitRun{Commit: strings.Repeat("b", 40), Taken: 12, TakenNames: strings.Split("a b c d e f g h i j", " "), Question: strings.Repeat("c", 64)}
 	if err := parse(OpGitDeploy, Answer{Git: &stopped}); err != nil {
 		t.Error("a deploy that stopped is refused:", err)
+	}
+	same := good()
+	same.Run = &GitRun{Commit: strings.Repeat("a", 40), Same: true}
+	if err := parse(OpGitDeploy, Answer{Git: &same}); err != nil {
+		t.Error("a look that found nothing new is refused:", err)
 	}
 	if err := parse(OpGitStatus, Answer{Git: &GitStatus{}}); err != nil {
 		t.Error("no settings are refused:", err)
@@ -144,7 +149,12 @@ func TestGitAnswers(t *testing.T) {
 		"too many":           func(g *GitStatus) { g.Run.Added = MaxExtractEntries + 1 },
 		"names, no count":    func(g *GitStatus) { g.Run.TakenNames = []string{"a"} },
 		"count, no names":    func(g *GitStatus) { g.Run.Taken = 1 },
-		"neither":            func(g *GitStatus) { g.Run = &GitRun{} },
+		"neither":            func(g *GitStatus) { g.Run = &GitRun{Commit: strings.Repeat("a", 40)} },
+		"placed, a question": func(g *GitStatus) { g.Run.Question = strings.Repeat("c", 64) },
+		"no question":        func(g *GitStatus) { g.Run = &GitRun{Commit: g.Run.Commit, Taken: 1, TakenNames: []string{"a"}} },
+		"no commit":          func(g *GitStatus) { g.Run.Commit = "" },
+		"same and placed":    func(g *GitStatus) { g.Run.Same = true },
+		"same, with files":   func(g *GitStatus) { g.Run.Same, g.Run.Placed = true, false },
 	} {
 		g := good()
 		change(&g)

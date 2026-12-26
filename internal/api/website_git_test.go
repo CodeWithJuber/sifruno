@@ -36,7 +36,7 @@ func TestWebsiteGit(t *testing.T) {
 	if got := get(); got.Connected || got.PublicKey != "" || got.Last != nil {
 		t.Fatalf("a website without Git: %+v", got)
 	}
-	if w := post("deploy", map[string]any{"overwrite": false}); w.Code != 409 || !strings.Contains(problemDetail(t, w), "No repository is set") {
+	if w := post("deploy", map[string]any{"replace": ""}); w.Code != 409 || !strings.Contains(problemDetail(t, w), "No repository is set") {
 		t.Fatalf("a deploy without settings: %d %s", w.Code, w.Body.String())
 	}
 	var saved WebsiteGit
@@ -50,8 +50,8 @@ func TestWebsiteGit(t *testing.T) {
 		t.Fatalf("the key changed: %+v", got)
 	}
 
-	broker.gitRun = &sitefiles.GitRun{Placed: true, Added: 2, Submodules: 1}
-	w := post("deploy", map[string]any{"overwrite": false})
+	broker.gitRun = &sitefiles.GitRun{Commit: strings.Repeat("a", 40), Placed: true, Added: 2, Submodules: 1}
+	w := post("deploy", map[string]any{"replace": ""})
 	var done WebsiteGitDeployed
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &done) != nil || !done.Run.Placed || done.Run.Added != 2 || done.Run.Submodules != 1 || done.Git.Last == nil || done.Git.Last.Files != 2 || done.Git.Last.Source.Into != "public_html" {
 		t.Fatalf("deploy %d %s", w.Code, w.Body.String())
@@ -60,8 +60,38 @@ func TestWebsiteGit(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"taken_names":[]`) || !strings.Contains(w.Body.String(), `"edited_names":[]`) {
 		t.Fatalf("the lists of names: %s", w.Body.String())
 	}
+	// Stopped: the question comes along, and its answer goes to the server.
+	broker.gitRun = &sitefiles.GitRun{Commit: strings.Repeat("b", 40), Taken: 1, TakenNames: []string{"index.php"}, Question: strings.Repeat("c", 64)}
+	done = WebsiteGitDeployed{}
+	if w := post("deploy", map[string]any{"replace": strings.Repeat("d", 64)}); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &done) != nil || done.Run.Placed || done.Run.Question != strings.Repeat("c", 64) || broker.gitInput.Replace != strings.Repeat("d", 64) {
+		t.Fatalf("a deploy that stopped: %d %s, asked %+v", w.Code, w.Body.String(), broker.gitInput)
+	}
+	// Git wants the transport's name in small letters.
+	upper := gitForm()
+	upper["url"] = "HTTPS://github.com/Owner/Site"
+	if w := post("connect", upper); w.Code != 200 || get().Source.URL != "https://github.com/Owner/Site" {
+		t.Fatalf("an address in capitals: %d %s", w.Code, w.Body.String())
+	}
 	if w := post("disconnect", map[string]any{}); w.Code != 200 || get().Connected {
 		t.Fatalf("disconnect %d %s", w.Code, w.Body.String())
+	}
+}
+
+// The settings' own refusals do not speak of a deploy.
+func TestWebsiteGitSettingsRefusals(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	for code, known := range gitSettingsText {
+		broker.fileErr = &hostaccounts.FileError{Code: code}
+		for _, w := range []*httptest.ResponseRecorder{
+			websiteRequest(f.handler, "GET", sitePath(site, "git"), nil, cookie, ""),
+			websiteRequest(f.handler, "POST", sitePath(site, "git/connect"), gitForm(), cookie, csrf),
+			websiteRequest(f.handler, "POST", sitePath(site, "git/disconnect"), map[string]any{}, cookie, csrf),
+		} {
+			if w.Code != known.status || problemDetail(t, w) != known.detail {
+				t.Errorf("%s: %d %s", code, w.Code, w.Body.String())
+			}
+		}
 	}
 }
 
@@ -93,7 +123,8 @@ func TestWebsiteGitForm(t *testing.T) {
 	for _, bad := range []struct{ action, body string }{
 		{"connect", `{"url":"https://github.com/a/b","branch":"main","folder":"","into":"public_html","key":"x"}`},
 		{"connect", `{"url":["https://github.com/a/b"],"branch":"main","folder":"","into":"public_html"}`},
-		{"deploy", `{"overwrite":"true"}`}, {"deploy", `{"overwrite":true,"url":"https://github.com/a/b"}`},
+		{"deploy", `{"overwrite":true}`}, {"deploy", `{"replace":true}`}, {"deploy", `{"replace":"yes"}`}, {"deploy", `{"replace":"","url":"https://github.com/a/b"}`},
+
 		{"disconnect", `{"path":"x"}`}, {"deploy", `[]`},
 	} {
 		w := rawRequest(f.handler, "POST", sitePath(site, "git/"+bad.action), "application/json", strings.NewReader(bad.body), int64(len(bad.body)), cookie, csrf, "")
@@ -110,7 +141,7 @@ func TestWebsiteGitExplainsRefusals(t *testing.T) {
 	f, broker, site := filesFixture(t)
 	cookie, csrf := websiteSignIn(t, f)
 	deploy := func() *httptest.ResponseRecorder {
-		return websiteRequest(f.handler, "POST", sitePath(site, "git/deploy"), map[string]any{"overwrite": false}, cookie, csrf)
+		return websiteRequest(f.handler, "POST", sitePath(site, "git/deploy"), map[string]any{"replace": ""}, cookie, csrf)
 	}
 	for code, known := range gitErrorText {
 		broker.fileErr = &hostaccounts.FileError{Code: code}
@@ -162,7 +193,7 @@ func TestWebsiteGitExplainsRefusals(t *testing.T) {
 		t.Errorf("the status of a suspended website: %d %s", w.Code, w.Body.String())
 	}
 	calls := len(broker.calls)
-	for action, body := range map[string]any{"connect": gitForm(), "deploy": map[string]any{"overwrite": true}, "disconnect": map[string]any{}} {
+	for action, body := range map[string]any{"connect": gitForm(), "deploy": map[string]any{"replace": strings.Repeat("c", 64)}, "disconnect": map[string]any{}} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "git/"+action), body, cookie, csrf); w.Code != 409 || problemDetail(t, w) != gitSuspended {
 			t.Errorf("%s on a suspended website: %d %s", action, w.Code, w.Body.String())
 		}
@@ -181,7 +212,7 @@ func TestWebsiteGitAdmission(t *testing.T) {
 		t.Fatalf("without a session: %d", w.Code)
 	}
 	adminCookie, adminCSRF := websiteSignIn(t, f)
-	if w := websiteRequest(f.handler, "POST", sitePath(site, "git/deploy"), map[string]any{"overwrite": false}, adminCookie, ""); w.Code != 403 {
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "git/deploy"), map[string]any{"replace": ""}, adminCookie, ""); w.Code != 403 {
 		t.Fatalf("without the CSRF token: %d", w.Code)
 	}
 	for _, method := range []string{"PUT", "DELETE", "PATCH"} {
@@ -208,7 +239,7 @@ func TestWebsiteGitAdmission(t *testing.T) {
 	for _, r := range []struct {
 		method, rest string
 		body         any
-	}{{"GET", "git", nil}, {"POST", "git/connect", gitForm()}, {"POST", "git/deploy", map[string]any{"overwrite": true}}, {"POST", "git/disconnect", map[string]any{}}} {
+	}{{"GET", "git", nil}, {"POST", "git/connect", gitForm()}, {"POST", "git/deploy", map[string]any{"replace": strings.Repeat("c", 64)}}, {"POST", "git/disconnect", map[string]any{}}} {
 		if w := request(r.method, sitePath(missing, r.rest), r.body, cookie, csrf); w.Code != 404 {
 			t.Errorf("%s %s of a website that is not the customer's: %d", r.method, r.rest, w.Code)
 		}

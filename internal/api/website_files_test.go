@@ -42,7 +42,9 @@ type filesBroker struct {
 	fileErr  error
 	uploaded int64
 	// gitRun, when set, is what a deploy answers: the network is not here.
-	gitRun *sitefiles.GitRun
+	// gitInput is what the last one was asked.
+	gitRun   *sitefiles.GitRun
+	gitInput hostaccounts.GitDeployInput
 }
 
 func (b *filesBroker) home(id string) string {
@@ -186,9 +188,10 @@ func (b *filesBroker) GitStatus(_ context.Context, id, actor string) (hostaccoun
 func (b *filesBroker) ConnectGit(_ context.Context, id string, in hostaccounts.GitSource, actor string) (hostaccounts.GitStatus, error) {
 	return b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitConnect, Git: &in})
 }
-func (b *filesBroker) DeployGit(_ context.Context, id string, overwrite bool, actor string) (hostaccounts.GitStatus, error) {
+func (b *filesBroker) DeployGit(_ context.Context, id string, in hostaccounts.GitDeployInput, actor string) (hostaccounts.GitStatus, error) {
+	b.gitInput = in
 	if b.gitRun == nil || b.fileErr != nil {
-		return b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitDeploy, Overwrite: overwrite})
+		return b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitDeploy, Replace: in.Replace, Unless: in.Unless})
 	}
 	s, err := b.git(id, actor, sitefiles.Request{Op: sitefiles.OpGitStatus})
 	if err != nil {

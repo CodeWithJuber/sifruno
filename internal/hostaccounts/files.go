@@ -80,7 +80,16 @@ type FileCopy = sitefiles.CopyResult
 type (
 	GitSource = sitefiles.GitSource
 	GitStatus = sitefiles.GitStatus
+	GitRun    = sitefiles.GitRun
 )
+
+// GitDeployInput answers with Replace the question a deploy stopped with
+// (GitRun.Question), or names with Unless the commit it is not for: while the
+// branch's newest commit is that one, nothing is fetched and Run says Same.
+type GitDeployInput struct {
+	Replace string
+	Unless  string
+}
 
 // FileText is a text file the editor opened: at most sitefiles.MaxTextBytes
 // of UTF-8 with no NUL byte.
@@ -197,10 +206,10 @@ type FilesService interface {
 	// changes no file of the website.
 	ConnectGit(ctx context.Context, id string, in GitSource, actor string) (GitStatus, error)
 	// DeployGit fetches the branch as the site's user and puts its files in
-	// place. Without overwrite, a file in the way that did not come from
-	// Git, or was changed since, stops it before anything changes: Run says
-	// which.
-	DeployGit(ctx context.Context, id string, overwrite bool, actor string) (GitStatus, error)
+	// place. A file in the way that did not come from Git, or was changed
+	// since, stops it before anything changes: Run says which, and asks the
+	// question that in.Replace answers.
+	DeployGit(ctx context.Context, id string, in GitDeployInput, actor string) (GitStatus, error)
 	// DisconnectGit forgets the settings and the key; the files stay.
 	DisconnectGit(ctx context.Context, id, actor string) (GitStatus, error)
 }

@@ -140,17 +140,21 @@ func (c *client) ConnectGit(ctx context.Context, id string, in GitSource, actor 
 	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitConnect, Git: &in})
 }
 
-func (c *client) DeployGit(ctx context.Context, id string, overwrite bool, actor string) (GitStatus, error) {
-	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitDeploy, Overwrite: overwrite})
+func (c *client) DeployGit(ctx context.Context, id string, in GitDeployInput, actor string) (GitStatus, error) {
+	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitDeploy, Replace: in.Replace, Unless: in.Unless})
 }
 
 func (c *client) DisconnectGit(ctx context.Context, id, actor string) (GitStatus, error) {
 	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitDisconnect})
 }
 
+// maxGitAnswer holds a status and a deploy's twenty names, each of up to
+// 2 KiB that JSON can write six times as long.
+const maxGitAnswer = 512 << 10
+
 func (c *client) gitCall(ctx context.Context, id, actor string, req sitefiles.Request) (GitStatus, error) {
 	var raw json.RawMessage
-	if err := c.fileCall(ctx, id, actor, req, &raw, 64<<10); err != nil {
+	if err := c.fileCall(ctx, id, actor, req, &raw, maxGitAnswer); err != nil {
 		return GitStatus{}, err
 	}
 	// The answer is checked as the helper's is, strictly.
@@ -174,6 +178,10 @@ func fileInputFor(req sitefiles.Request) map[string]any {
 			in[k] = req.Mode
 		case "overwrite":
 			in[k] = req.Overwrite
+		case "replace":
+			in[k] = req.Replace
+		case "unless":
+			in[k] = req.Unless
 		case "names":
 			names := req.Names
 			if names == nil {

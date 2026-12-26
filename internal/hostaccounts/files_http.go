@@ -55,7 +55,7 @@ var fileInputKeys = map[string][]string{
 
 	sitefiles.OpGitStatus:     {},
 	sitefiles.OpGitConnect:    {"url", "branch", "folder", "into"},
-	sitefiles.OpGitDeploy:     {"overwrite"},
+	sitefiles.OpGitDeploy:     {"replace", "unless"},
 	sitefiles.OpGitDisconnect: {},
 }
 
@@ -81,13 +81,17 @@ type fileInput struct {
 	Branch string `json:"branch"`
 	Folder string `json:"folder"`
 	Into   string `json:"into"`
+	// The question a deploy answers, and the commit it is not for; each is
+	// "" when there is none.
+	Replace string `json:"replace"`
+	Unless  string `json:"unless"`
 }
 
 func (in fileInput) request(op string) sitefiles.Request {
 	if op == sitefiles.OpGitConnect {
 		return sitefiles.Request{Op: op, Git: &sitefiles.GitSource{URL: in.URL, Branch: in.Branch, Folder: in.Folder, Into: in.Into}}
 	}
-	return sitefiles.Request{Op: op, Path: in.Path, To: in.To, Mode: in.Mode, Size: in.Size, Overwrite: in.Overwrite, ExpectedVersion: in.ExpectedVersion, Names: in.Names}
+	return sitefiles.Request{Op: op, Path: in.Path, To: in.To, Mode: in.Mode, Size: in.Size, Overwrite: in.Overwrite, ExpectedVersion: in.ExpectedVersion, Names: in.Names, Replace: in.Replace, Unless: in.Unless}
 }
 
 func serveFiles(w http.ResponseWriter, r *http.Request, s *store) {

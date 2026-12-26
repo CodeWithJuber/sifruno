@@ -3,6 +3,7 @@
 package sitefiles
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,8 +12,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/sys/unix"
 )
 
 // These tests run the real git on a repository in a temporary folder. The
@@ -100,9 +103,16 @@ func connectGit(t *testing.T, home *os.File, s *GitSource) GitStatus {
 	return *a.Git
 }
 
-func deployGit(t *testing.T, home *os.File, overwrite bool) GitStatus {
+// deployGit deploys; replace answers the question it stops with.
+func deployGit(t *testing.T, home *os.File, replace bool) GitStatus {
 	t.Helper()
-	a, _ := call(t, home, Request{Op: OpGitDeploy, Overwrite: overwrite}, nil)
+	a, _ := call(t, home, Request{Op: OpGitDeploy}, nil)
+	if replace && a.Error == "" {
+		if a.Git.Run.Placed {
+			t.Fatalf("a deploy did not ask: %+v", a.Git.Run)
+		}
+		a, _ = call(t, home, Request{Op: OpGitDeploy, Replace: a.Git.Run.Question}, nil)
+	}
 	if a.Error != "" {
 		t.Fatalf("deploy: %+v", a)
 	}
@@ -171,7 +181,7 @@ func TestGitDeployFollowsTheBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	status = deployGit(t, home, false)
-	if run := status.Run; !run.Placed || run.Added+run.Changed+run.Removed != 0 {
+	if run := status.Run; !run.Placed || run.Added+run.Changed+run.Removed != 0 || run.Restored != 1 {
 		t.Errorf("a deploy of the same commit: %+v", run)
 	}
 	if content(t, filepath.Join(dir, "public_html/new.php")) != "new" {
@@ -215,7 +225,7 @@ func TestGitDeployStopsBeforeItReplacesTheWebsitesOwnFiles(t *testing.T) {
 		t.Fatal("the website's own file was replaced without asking")
 	}
 	missing(t, filepath.Join(web, "a.txt"))
-	if status = deployGit(t, home, true); !status.Run.Placed || content(t, filepath.Join(web, "index.php")) != "repo" || status.Run.Taken != 1 || !slices.Equal(status.Run.TakenNames, []string{"index.php"}) {
+	if status = deployGit(t, home, true); !status.Run.Placed || content(t, filepath.Join(web, "index.php")) != "repo" || status.Run.Taken != 1 || status.Run.Added != 1 || !slices.Equal(status.Run.TakenNames, []string{"index.php"}) {
 		t.Fatalf("a deploy that was told to replace: %+v", status.Run)
 	}
 
@@ -271,7 +281,7 @@ func TestGitDeployNeverGoesThroughLinksOrRemovesFolders(t *testing.T) {
 	connectGit(t, home, source("public_html", ""))
 
 	// A folder of the website's own where the repository has a file.
-	a, _ := call(t, home, Request{Op: OpGitDeploy, Overwrite: true}, nil)
+	a, _ := call(t, home, Request{Op: OpGitDeploy}, nil)
 	wantError(t, a, ErrIsAFolder)
 	if a.Detail != "data" || content(t, filepath.Join(web, "data/own.txt")) != "own" {
 		t.Fatalf("the folder was not left alone: %+v", a)
@@ -282,7 +292,7 @@ func TestGitDeployNeverGoesThroughLinksOrRemovesFolders(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(web, "in")); err != nil {
 		t.Fatal(err)
 	}
-	a, _ = call(t, home, Request{Op: OpGitDeploy, Overwrite: true}, nil)
+	a, _ = call(t, home, Request{Op: OpGitDeploy}, nil)
 	wantError(t, a, ErrIsLink)
 	if content(t, filepath.Join(outside, "side.txt")) != "outside" {
 		t.Fatal("a deploy wrote through a link")
@@ -291,7 +301,7 @@ func TestGitDeployNeverGoesThroughLinksOrRemovesFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(web, "in"), "a file", 0o644)
-	a, _ = call(t, home, Request{Op: OpGitDeploy, Overwrite: true}, nil)
+	a, _ = call(t, home, Request{Op: OpGitDeploy}, nil)
 	wantError(t, a, ErrNotAFolder)
 	if err := os.Remove(filepath.Join(web, "in")); err != nil {
 		t.Fatal(err)
@@ -303,7 +313,7 @@ func TestGitDeployNeverGoesThroughLinksOrRemovesFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	connectGit(t, home, source("linked", ""))
-	a, _ = call(t, home, Request{Op: OpGitDeploy, Overwrite: true}, nil)
+	a, _ = call(t, home, Request{Op: OpGitDeploy}, nil)
 	wantError(t, a, ErrIsLink)
 
 	// Its own folder is a link: nothing is written through it.
@@ -315,7 +325,7 @@ func TestGitDeployNeverGoesThroughLinksOrRemovesFolders(t *testing.T) {
 	}
 	for _, req := range []Request{{Op: OpGitStatus}, {Op: OpGitConnect, Git: source("public_html", "")}, {Op: OpGitDeploy}, {Op: OpGitDisconnect}} {
 		a, _ = call(t, home, req, nil)
-		wantError(t, a, ErrIsLink)
+		wantError(t, a, ErrGitFolder)
 	}
 	missing(t, filepath.Join(outside, "settings.json"))
 }
@@ -372,6 +382,12 @@ func TestGitDeployAFolderIntoANewFolder(t *testing.T) {
 	a, _ := call(t, home, Request{Op: OpGitDeploy}, nil)
 	wantError(t, a, ErrNotFound)
 	missing(t, filepath.Join(dir, "not"))
+	// A file where the website folder should be, or on the way to it.
+	for _, into := range []string{"public_html/index.html", "public_html/index.html/shop"} {
+		connectGit(t, home, source(into, "web"))
+		a, _ = call(t, home, Request{Op: OpGitDeploy}, nil)
+		wantError(t, a, ErrGitInto)
+	}
 	other := source("public_html", "web")
 	other.Branch = "nobody"
 	connectGit(t, home, other)
@@ -428,7 +444,54 @@ func TestGitDeployRunsNothingOfTheRepository(t *testing.T) {
 	missing(t, ran)
 }
 
+// A deploy that names the commit it is not for does nothing while that is
+// the branch's newest, and deploys as any other once there is a newer one.
+func TestGitDeployUnless(t *testing.T) {
+	r := newRepo(t)
+	first := r.commit("First", map[string]string{"index.php": "one"})
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	page := filepath.Join(dir, "public_html/index.php")
+	deploy := func(unless string) GitRun {
+		t.Helper()
+		a, _ := call(t, home, Request{Op: OpGitDeploy, Unless: unless}, nil)
+		if a.Error != "" {
+			t.Fatalf("deploy: %+v", a)
+		}
+		return *a.Git.Run
+	}
+	if run := deploy(first); !run.Same || run.Placed || run.Commit != first {
+		t.Fatalf("nothing new: %+v", run)
+	}
+	missing(t, page)
+	if run := deploy(strings.Repeat("0", 40)); run.Same || !run.Placed || run.Commit != first || content(t, page) != "one" {
+		t.Fatalf("the first deploy: %+v", run)
+	}
+	// Not even a file that was changed on the website is looked at.
+	write(t, page, "changed here", 0o644)
+	if run := deploy(first); !run.Same || run.Edited != 0 {
+		t.Fatalf("nothing new, with a changed file: %+v", run)
+	}
+	second := r.commit("Second", map[string]string{"index.php": "two"})
+	if run := deploy(first); run.Placed || run.Edited != 1 || run.Commit != second || content(t, page) != "changed here" {
+		t.Fatalf("a new commit over a changed file: %+v", run)
+	}
+	if run := deploy(second); !run.Same {
+		t.Fatalf("the commit that waits: %+v", run)
+	}
+	write(t, page, "one", 0o644)
+	if run := deploy(first); !run.Placed || run.Changed != 1 || content(t, page) != "two" {
+		t.Fatalf("the new commit: %+v", run)
+	}
+	r.git("branch", "-m", "main", "other")
+	a, _ := call(t, home, Request{Op: OpGitDeploy, Unless: second}, nil)
+	wantError(t, a, ErrGitNoBranch)
+}
+
 func TestGitDeployOneAtATimeAndAfterACrash(t *testing.T) {
+	wait := gitLockWait
+	gitLockWait = 0
+	t.Cleanup(func() { gitLockWait = wait })
 	r := newRepo(t)
 	r.commit("First", map[string]string{"index.php": "x"})
 	dir, home := newHome(t)
@@ -448,17 +511,232 @@ func TestGitDeployOneAtATimeAndAfterACrash(t *testing.T) {
 	if a, _ := call(t, home, Request{Op: OpGitStatus}, nil); a.Error != "" || !a.Git.Connected {
 		t.Errorf("the settings do not show during a deploy: %+v", a)
 	}
+	// One that ends soon, as a look for new commits does, is waited for.
+	gitLockWait = 30 * time.Second
+	time.AfterFunc(300*time.Millisecond, func() { _ = syscall.Flock(int(held.Fd()), syscall.LOCK_UN) })
+	deployGit(t, home, false)
 	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
 	deployGit(t, home, false)
 	// What a git leaves that was ended half way.
-	for _, stale := range []string{"index.lock", "shallow.lock", "refs/sifruno/deploy.lock"} {
+	left := []string{"index.lock", "shallow.lock", "refs/sifruno/deploy.lock", "refs/sifruno/placing.lock", "objects/pack/tmp_pack_abc123", "objects/pack/pack-1.keep"}
+	for _, stale := range left {
 		write(t, filepath.Join(dir, GitFolder, "repo.git", stale), "", 0o600)
 	}
 	r.commit("Second", map[string]string{"index.php": "y"})
 	if run := deployGit(t, home, false).Run; !run.Placed || run.Changed != 1 {
 		t.Errorf("after a crash: %+v", run)
+	}
+	for _, stale := range left {
+		missing(t, filepath.Join(dir, GitFolder, "repo.git", stale))
+	}
+}
+
+// The answer to a question counts for the files it named and no other.
+func TestGitDeployAsksAgain(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "repo", "other.php": "repo"})
+	dir, home := newHome(t)
+	web := filepath.Join(dir, "public_html")
+	write(t, filepath.Join(web, "index.php"), "mine", 0o644)
+	write(t, filepath.Join(web, "config.php"), "secrets", 0o644)
+	connectGit(t, home, source("public_html", ""))
+	asked := deployGit(t, home, false).Run
+	answer := func(q string) GitRun {
+		t.Helper()
+		a, _ := call(t, home, Request{Op: OpGitDeploy, Replace: q}, nil)
+		if a.Error != "" {
+			t.Fatalf("deploy: %+v", a)
+		}
+		return *a.Git.Run
+	}
+	// The repository gains a file that the website has as its own.
+	r.commit("Second", map[string]string{"config.php": "from git"})
+	again := answer(asked.Question)
+	if again.Placed || again.Question == asked.Question || !slices.Equal(again.TakenNames, []string{"config.php", "index.php"}) || content(t, filepath.Join(web, "config.php")) != "secrets" {
+		t.Fatalf("a file that the question did not name: %+v", again)
+	}
+	if run := answer(again.Question); !run.Placed || run.Taken != 2 || content(t, filepath.Join(web, "config.php")) != "from git" {
+		t.Fatalf("the second question: %+v", run)
+	}
+	// Another file is changed on the website after the question.
+	write(t, filepath.Join(web, "index.php"), "changed", 0o644)
+	r.commit("Third", map[string]string{"new.php": "new"})
+	asked = deployGit(t, home, false).Run
+	write(t, filepath.Join(web, "other.php"), "changed too", 0o644)
+	if run := answer(asked.Question); run.Placed || run.Edited != 2 || content(t, filepath.Join(web, "other.php")) != "changed too" {
+		t.Fatalf("another changed file: %+v", run)
+	}
+}
+
+// A submodule is left out, but git makes a folder for it: what the website
+// has at that path is asked about like at a file's, and what the folder holds
+// is not looked at.
+func TestGitDeploySubmodulePaths(t *testing.T) {
+	r := newRepo(t)
+	sub := newBareCommit(t)
+	r.commit("First", map[string]string{"index.php": "x"})
+	r.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub, "part")
+	r.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub, "in/part")
+	r.commit("With parts", nil)
+	dir, home := newHome(t)
+	web := filepath.Join(dir, "public_html")
+	outside := t.TempDir()
+	write(t, filepath.Join(web, "part"), "a file of the website's own", 0o644)
+	if err := os.Symlink(outside, filepath.Join(web, "in")); err != nil {
+		t.Fatal(err)
+	}
+	connectGit(t, home, source("public_html", ""))
+	a, _ := call(t, home, Request{Op: OpGitDeploy}, nil)
+	wantError(t, a, ErrIsLink)
+	if err := os.Remove(filepath.Join(web, "in")); err != nil {
+		t.Fatal(err)
+	}
+	if run := deployGit(t, home, false).Run; run.Placed || !slices.Equal(run.TakenNames, []string{"part"}) || content(t, filepath.Join(web, "part")) != "a file of the website's own" {
+		t.Fatalf("a file at a submodule's path: %+v", run)
+	}
+	if run := deployGit(t, home, true).Run; !run.Placed || run.Taken != 1 {
+		t.Fatalf("told to replace: %+v", run)
+	}
+	// The owner fills the folder with a clone of its own, at another commit.
+	clone := &gitRepo{t: t, dir: filepath.Join(web, "part")}
+	clone.git("init", "--quiet", "--initial-branch=main")
+	clone.commit("Other", map[string]string{"mine.txt": "mine"})
+	r.commit("Next", map[string]string{"index.php": "y"})
+	if run := deployGit(t, home, false).Run; !run.Placed || run.Changed != 1 || content(t, filepath.Join(web, "part/mine.txt")) != "mine" {
+		t.Fatalf("a filled submodule: %+v", run)
+	}
+}
+
+// A deploy that was ended while it put files in place: the next one knows
+// them as Git's, also when the branch went on meanwhile, and asks only about
+// the website's own.
+func TestGitDeployAfterHalfADeploy(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one", "same.php": "same"})
+	dir, home := newHome(t)
+	web := filepath.Join(dir, "public_html")
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	r.commit("Second", map[string]string{"index.php": "two", "new.php": "new in two", "page.txt": "a\nb\n", "large.php": strings.Repeat("large ", 1000), ".gitattributes": "*.txt text eol=crlf\n", "own.php": "git's"})
+	half := &gitRepo{t: t, dir: filepath.Join(dir, GitFolder, "repo.git")}
+	half.git("-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1", "file://"+r.dir, "+refs/heads/main:refs/sifruno/deploy")
+	half.git("update-ref", gitPlacing, "refs/sifruno/deploy^{tree}")
+	write(t, filepath.Join(web, ".gitattributes"), "*.txt text eol=crlf\n", 0o644)
+	write(t, filepath.Join(web, "index.php"), "two", 0o644)
+	write(t, filepath.Join(web, "page.txt"), "a\r\nb\r\n", 0o644)
+	write(t, filepath.Join(web, "large.php"), "large large lar", 0o644)
+	write(t, filepath.Join(web, "own.php"), "the website's", 0o644)
+	r.commit("Third", map[string]string{"index.php": "three", "page.txt": "c\n", "large.php": "small now"})
+	run := deployGit(t, home, false).Run
+	if run.Placed || !slices.Equal(run.TakenNames, []string{"own.php"}) || run.Edited != 0 {
+		t.Fatalf("after half a deploy: %+v", run)
+	}
+	if err := os.Remove(filepath.Join(web, "own.php")); err != nil {
+		t.Fatal(err)
+	}
+	if run = deployGit(t, home, false).Run; !run.Placed || run.Changed != 1 || content(t, filepath.Join(web, "index.php")) != "three" || content(t, filepath.Join(web, "page.txt")) != "c\r\n" || content(t, filepath.Join(web, "large.php")) != "small now" {
+		t.Fatalf("the rest of it: %+v", run)
+	}
+	// Finished: what is changed on the website from now on is its own.
+	write(t, filepath.Join(web, "index.php"), "two", 0o644)
+	if run = deployGit(t, home, false).Run; run.Placed || run.Edited != 1 {
+		t.Fatalf("a change after it finished: %+v", run)
+	}
+	// What half a deploy left in one folder says nothing about another.
+	half.git("update-ref", gitPlacing, "refs/sifruno/deploy^{tree}")
+	connectGit(t, home, source("public_html/shop", ""))
+	if left := half.git("for-each-ref", gitPlacing); left != "" {
+		t.Errorf("still placing: %s", left)
+	}
+}
+
+// Names that git never writes: refused before anything changes, by name.
+func TestGitDeployRefusesNamesOfGitsOwn(t *testing.T) {
+	r := newRepo(t)
+	first := r.commit("First", map[string]string{"index.php": "x"})
+	blob := r.git("rev-parse", "HEAD:index.php")
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	tree := func(line string) string {
+		t.Helper()
+		cmd := exec.Command(gitProgram, "mktree")
+		cmd.Dir, cmd.Stdin = r.dir, strings.NewReader(line+"\n")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("mktree: %v", err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	for name, root := range map[string]string{
+		".git/config": tree("040000 tree " + tree("100644 blob "+blob+"\tconfig") + "\t.git"),
+		"../config":   tree("040000 tree " + tree("100644 blob "+blob+"\tconfig") + "\t.."),
+		"git~1":       tree("100644 blob " + blob + "\tgit~1"),
+	} {
+		r.git("update-ref", "refs/heads/main", r.git("commit-tree", "-m", "Odd", root))
+		a, _ := call(t, home, Request{Op: OpGitDeploy}, nil)
+		wantError(t, a, ErrGitBadName)
+		if a.Detail != name {
+			t.Errorf("%s: %+v", name, a)
+		}
+		missing(t, filepath.Join(dir, "public_html", name))
+	}
+	// Renamed in the repository, the next deploy works.
+	r.git("update-ref", "refs/heads/main", first)
+	if !deployGit(t, home, false).Run.Placed {
+		t.Error("not placed after the name was corrected")
+	}
+}
+
+// A fetch that would fill the disk is not started, and one that brings more
+// than a deploy takes is ended; neither leaves what it wrote.
+func TestGitFetchKeepsToTheDisk(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "x"})
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	real := fstatfs
+	t.Cleanup(func() { fstatfs = real })
+	fstatfs = func(fd int, st *unix.Statfs_t) error {
+		err := real(fd, st)
+		st.Bavail = 1
+		return err
+	}
+	a, _ := call(t, home, Request{Op: OpGitDeploy}, nil)
+	wantError(t, a, ErrNoSpace)
+	fstatfs = real
+
+	program, limit := gitProgram, maxGitFetch
+	t.Cleanup(func() { gitProgram, maxGitFetch = program, limit })
+	maxGitFetch = 1000
+	script := filepath.Join(t.TempDir(), "git")
+	write(t, script, "#!/bin/sh\ncase \"$*\" in *' fetch '*) head -c 5000 /dev/zero > \"$GIT_DIR/objects/pack/tmp_pack_x\"; exec sleep 60;; esac\nexec "+program+" \"$@\"\n", 0o755)
+	gitProgram = script
+	began := time.Now()
+	a, _ = call(t, home, Request{Op: OpGitDeploy}, nil)
+	wantError(t, a, ErrTooLarge)
+	if time.Since(began) > 30*time.Second {
+		t.Error("the fetch was not ended")
+	}
+	missing(t, filepath.Join(dir, GitFolder, "repo.git/objects/pack/tmp_pack_x"))
+	gitProgram, maxGitFetch = program, limit
+	if !deployGit(t, home, false).Run.Placed {
+		t.Error("the next deploy does not work")
+	}
+}
+
+// Connecting again helps when the key was kept at the first deploy, not when
+// it is one that this version knows.
+func TestGitHostRefusal(t *testing.T) {
+	for host, want := range map[string]string{"github.com": ErrGitPinnedKey, "git.example.com": ErrGitHostKey} {
+		var refused *gitFail
+		if err := hostRefusal(gitRefuse(ErrGitHostKey), host, ""); !errors.As(err, &refused) || refused.code != want {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+	if err := hostRefusal(gitRefuse(ErrGitAccess), "github.com", ""); err.Error() != gitRefuse(ErrGitAccess).Error() {
+		t.Error(err)
 	}
 }
 
@@ -499,6 +777,8 @@ func TestGitSaid(t *testing.T) {
 		"remote: Not Found\nfatal: repository 'https://example.com/x/' not found":                                                                                                          ErrGitAccess,
 		"fatal: unable to access 'https://x.example/': Could not resolve host: x.example":                                                                                                  ErrGitUnreachable,
 		"ssh: connect to host git.example.com port 22: Connection timed out\nfatal: Could not read from remote repository.":                                                                ErrGitUnreachable,
+		"fatal: unable to access 'https://x.example/': The requested URL returned error: 503":                                                                                              ErrGitHostError,
+		"fatal: unable to access 'https://x.example/': The requested URL returned error: 429":                                                                                              ErrGitHostError,
 		"fatal: unable to access 'https://x.example/': SSL certificate problem: self-signed certificate":                                                                                   ErrGitCertificate,
 		"Host key verification failed.\nfatal: Could not read from remote repository.":                                                                                                     ErrGitHostKey,
 		"error: git-remote-https died of signal 9":                                                                                                                                         ErrGitMemory,

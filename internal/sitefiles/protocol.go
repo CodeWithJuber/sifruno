@@ -188,6 +188,11 @@ type Request struct {
 	Names           []string `json:"names,omitempty"`
 	// Git is a Git connect's settings, and no other operation's (git.go).
 	Git *GitSource `json:"git,omitempty"`
+	// Replace answers a Git deploy's Question: it replaces the files the
+	// question named. Unless makes a deploy do nothing while the branch's
+	// newest commit is this one.
+	Replace string `json:"replace,omitempty"`
+	Unless  string `json:"unless,omitempty"`
 }
 
 // Entry is one name in a folder, or the file an operation read, wrote or
@@ -458,7 +463,7 @@ func Validate(r Request) error {
 		return nil
 	}
 	names, ok := SplitPath(r.Path)
-	if !ok || r.Git != nil || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
+	if !ok || r.Git != nil || r.Unless != "" || r.Replace != "" || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
 		return errInvalid
 	}
 	modified := r.ExpectedVersion == "" || versionPattern.MatchString(r.ExpectedVersion)

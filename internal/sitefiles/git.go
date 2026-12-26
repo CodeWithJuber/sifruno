@@ -74,18 +74,32 @@ type GitDeploy struct {
 
 // GitRun says what one deploy did. When Placed is false nothing was changed:
 // Taken files are in the way that did not come from Git, or Edited ones that
-// did and were changed on the website since, and Overwrite was not set. When
-// Placed is true they were replaced. TakenNames and EditedNames are the first
-// MaxGitNames of them.
+// did and were changed on the website since. Question then names the commit
+// and all these files: a deploy that sends it back as Replace replaces them,
+// and asks again when the commit or the files are others by then. When Placed
+// is true they were replaced; an edited one that left the repository was
+// removed. TakenNames and EditedNames are the first MaxGitNames of them.
+//
+// Added counts files that were not there, Changed ones of the last deploy
+// that the repository has changed since, Removed ones that left it, and
+// Restored ones of the last deploy that were gone from the website.
+//
+// Commit is the branch's newest commit as the deploy found it. Same is set
+// when that is the one the request named with Unless: nothing was fetched
+// or compared then.
 type GitRun struct {
+	Commit      string   `json:"commit"`
+	Same        bool     `json:"same,omitempty"`
 	Placed      bool     `json:"placed"`
 	Added       int      `json:"added"`
 	Changed     int      `json:"changed"`
 	Removed     int      `json:"removed"`
+	Restored    int      `json:"restored"`
 	Taken       int      `json:"taken"`
 	TakenNames  []string `json:"taken_names,omitempty"`
 	Edited      int      `json:"edited"`
 	EditedNames []string `json:"edited_names,omitempty"`
+	Question    string   `json:"question,omitempty"`
 	// Submodules are other repositories inside this one, which are left out.
 	Submodules int `json:"submodules"`
 	// LFS says that the repository keeps large files in Git LFS, which is
@@ -120,15 +134,20 @@ const (
 	ErrGitNoBranch     = "git_no_branch"     // no such branch
 	ErrGitNoFolder     = "git_no_folder"     // no such folder in the repository
 	ErrGitUnreachable  = "git_unreachable"   // the server did not answer
-	ErrGitHostKey      = "git_host_key"      // the server's key is not the known one
+	ErrGitHostError    = "git_host_error"    // the server answered with an error of its own
+	ErrGitHostKey      = "git_host_key"      // the server's key is not the one the first deploy saw
+	ErrGitPinnedKey    = "git_pinned_key"    // the server's key is not the one it publishes (pinnedHosts)
 	ErrGitCertificate  = "git_certificate"   // the server's https certificate is not trusted
 	ErrGitMemory       = "git_memory"        // git was ended, as by the memory limit
+	ErrGitBadName      = "git_bad_name"      // the repository has a name that git never writes, as .git/config
+	ErrGitInto         = "git_into"          // the website folder of the settings, or one on the way to it, is a file
+	ErrGitFolder       = "git_folder"        // GitFolder is a link or a file
 	ErrGitHalf         = "git_half"          // git stopped while it put files in place
 	ErrGitFailed       = "git_failed"        // git refused for another reason (Detail)
 )
 
 func init() {
-	for _, code := range []string{ErrGitMissing, ErrGitNotConnected, ErrGitBusy, ErrGitAccess, ErrGitKeyRefused, ErrGitNoBranch, ErrGitNoFolder, ErrGitUnreachable, ErrGitHostKey, ErrGitCertificate, ErrGitMemory, ErrGitHalf, ErrGitFailed} {
+	for _, code := range []string{ErrGitMissing, ErrGitNotConnected, ErrGitBusy, ErrGitAccess, ErrGitKeyRefused, ErrGitNoBranch, ErrGitNoFolder, ErrGitUnreachable, ErrGitHostError, ErrGitHostKey, ErrGitPinnedKey, ErrGitCertificate, ErrGitMemory, ErrGitBadName, ErrGitInto, ErrGitFolder, ErrGitHalf, ErrGitFailed} {
 		errorCodes[code] = true
 	}
 }
@@ -194,6 +213,10 @@ func GitAddress(s string) (transport, host, port string, ok bool) {
 	default:
 		return "", "", "", false
 	}
+	// Git takes the transport's name in small letters only.
+	if !strings.HasPrefix(s, u.Scheme+"://") {
+		return "", "", "", false
+	}
 	host, port = u.Hostname(), u.Port()
 	if !gitHost.MatchString(host) || len(host) > 253 || (port != "" && !gitPort.MatchString(port)) || strings.HasSuffix(u.Host, ":") {
 		return "", "", "", false
@@ -246,16 +269,22 @@ func ValidGitSource(g GitSource) bool {
 }
 
 // validGit checks a Git request's fields: only a connect carries a source,
-// only a deploy may overwrite.
+// only a deploy names the question it answers or the commit it is not for,
+// and never both.
 func validGit(r Request) bool {
-	if r.Path != "" || r.To != "" || r.Size != 0 || r.Mode != "" || r.ExpectedVersion != "" || r.Names != nil {
+	if r.Path != "" || r.To != "" || r.Size != 0 || r.Mode != "" || r.ExpectedVersion != "" || r.Names != nil || r.Overwrite {
 		return false
 	}
-	return (r.Git != nil) == (r.Op == OpGitConnect) && (r.Git == nil || ValidGitSource(*r.Git)) && (r.Op == OpGitDeploy || !r.Overwrite)
+	return (r.Git != nil) == (r.Op == OpGitConnect) && (r.Git == nil || ValidGitSource(*r.Git)) && (r.Op == OpGitDeploy || r.Replace == "" && r.Unless == "") &&
+		(r.Replace == "" || r.Unless == "" && GitQuestion(r.Replace)) && (r.Unless == "" || gitCommit.MatchString(r.Unless))
 }
+
+// GitQuestion reports whether s has the form of a GitRun's Question.
+func GitQuestion(s string) bool { return gitQuestion.MatchString(s) }
 
 var (
 	gitCommit      = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	gitQuestion    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	gitFingerprint = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 	gitPublicKey   = regexp.MustCompile(`^ssh-ed25519 [A-Za-z0-9+/]{68}( [A-Za-z0-9._-]{1,80})?$`)
 )
@@ -303,13 +332,22 @@ func ValidGitStatus(op string, g GitStatus) bool {
 	if r == nil {
 		return true
 	}
-	for _, n := range []int{r.Added, r.Changed, r.Removed, r.Taken, r.Edited, r.Submodules} {
+	for _, n := range []int{r.Added, r.Changed, r.Removed, r.Restored, r.Taken, r.Edited, r.Submodules} {
 		if n < 0 || n > MaxExtractEntries {
 			return false
 		}
 	}
-	return gitNames(r.TakenNames, r.Taken) && gitNames(r.EditedNames, r.Edited) &&
-		(r.Placed && g.Last != nil || !r.Placed && r.Taken+r.Edited > 0 && r.Added+r.Changed+r.Removed == 0)
+	if !gitCommit.MatchString(r.Commit) || !gitNames(r.TakenNames, r.Taken) || !gitNames(r.EditedNames, r.Edited) {
+		return false
+	}
+	placed, stopped := r.Added+r.Changed+r.Removed+r.Restored, r.Taken+r.Edited
+	switch {
+	case r.Same:
+		return !r.Placed && placed+stopped+r.Submodules == 0 && !r.LFS && r.Question == ""
+	case r.Placed:
+		return g.Last != nil && r.Question == ""
+	}
+	return stopped > 0 && placed == 0 && GitQuestion(r.Question)
 }
 
 // ValidDetail reports whether s may be a Git refusal's detail: what git

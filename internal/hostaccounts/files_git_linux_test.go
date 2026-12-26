@@ -22,6 +22,7 @@ var gitFixture = GitSource{URL: "git@github.com:owner/site.git", Branch: "main",
 // gitReply is a helper's answer to a deploy of gitFixture.
 func gitReply(t *testing.T, run sitefiles.GitRun) string {
 	t.Helper()
+	run.Commit = strings.Repeat("a", 40)
 	line, err := sitefiles.EncodeLine(sitefiles.Answer{Git: &GitStatus{
 		Connected: true, Source: gitFixture, PublicKey: "ssh-ed25519 " + strings.Repeat("A", 68) + " sifruno-deploy",
 		Last: &sitefiles.GitDeploy{Commit: strings.Repeat("a", 40), Subject: "First", Author: "A", Committed: "2026-12-26T10:00:00Z", Deployed: "2026-12-26T10:01:00Z", Files: 1, URL: gitFixture.URL, Branch: "main", Into: "public_html"},
@@ -52,7 +53,7 @@ func TestFilesGitThroughTheBroker(t *testing.T) {
 	if err != nil || status.Connected {
 		t.Fatalf("a website without Git: %+v %v", status, err)
 	}
-	_, err = c.DeployGit(ctx, a.ID, false, actor)
+	_, err = c.DeployGit(ctx, a.ID, GitDeployInput{}, actor)
 	fileError(t, err, sitefiles.ErrGitNotConnected)
 	status, err = c.ConnectGit(ctx, a.ID, gitFixture, actor)
 	if err != nil || !status.Connected || status.Source != gitFixture || !strings.HasPrefix(status.PublicKey, "ssh-ed25519 ") || status.HostKey == "" {
@@ -72,7 +73,7 @@ func TestFilesGitThroughTheBroker(t *testing.T) {
 	}
 	runs := f.fileRuns()
 	_, e1 := c.ConnectGit(ctx, a.ID, gitFixture, actor)
-	_, e2 := c.DeployGit(ctx, a.ID, false, actor)
+	_, e2 := c.DeployGit(ctx, a.ID, GitDeployInput{}, actor)
 	_, e3 := c.DisconnectGit(ctx, a.ID, actor)
 	if !errors.Is(e1, ErrConflict) || !errors.Is(e2, ErrConflict) || !errors.Is(e3, ErrConflict) || f.fileRuns() != runs {
 		t.Fatalf("changes on a suspended website: %v, %v, %v", e1, e2, e3)
@@ -110,7 +111,8 @@ func TestFilesGitWakesTheWatcher(t *testing.T) {
 		wakes             int
 	}{
 		{"placed", gitReply(t, sitefiles.GitRun{Placed: true, Added: 1}), "", 1},
-		{"stopped before", gitReply(t, sitefiles.GitRun{Taken: 1, TakenNames: []string{"index.php"}}), "", 0},
+		{"nothing new", gitReply(t, sitefiles.GitRun{Same: true}), "", 0},
+		{"stopped before", gitReply(t, sitefiles.GitRun{Taken: 1, TakenNames: []string{"index.php"}, Question: strings.Repeat("c", 64)}), "", 0},
 		{"refused", `{"error":"git_access","detail":"not found"}` + "\n", sitefiles.ErrGitAccess, 0},
 		{"stopped while it placed", `{"error":"git_half","detail":"quota"}` + "\n", sitefiles.ErrGitHalf, 1},
 		{"no reason", `{"error":"failed"}` + "\n", sitefiles.ErrFailed, 1},
@@ -158,7 +160,7 @@ func TestFilesGitClient(t *testing.T) {
 	}
 	c := answer(200, string(wrapped.Git))
 	c.slow = nil // a deploy may run 15 minutes
-	if got, err := c.DeployGit(ctx, id, true, "op"); err != nil || !got.Run.Placed || sent != `{"input":{"overwrite":true},"actor":"op"}` || path != "/v1/accounts/"+id+"/files/git_deploy" {
+	if got, err := c.DeployGit(ctx, id, GitDeployInput{Replace: strings.Repeat("c", 64)}, "op"); err != nil || !got.Run.Placed || sent != `{"input":{"replace":"`+strings.Repeat("c", 64)+`","unless":""},"actor":"op"}` || path != "/v1/accounts/"+id+"/files/git_deploy" {
 		t.Fatalf("deploy: %+v %v, sent %s to %s", got, err, sent, path)
 	}
 	// The same answer is none for a status: a status runs nothing.
@@ -176,13 +178,13 @@ func TestFilesGitClient(t *testing.T) {
 			t.Errorf("%+v: %v, sent %q", bad, err, sent)
 		}
 	}
-	_, err := answer(422, `{"error":"file_failed","reason":"git_failed","detail":"fatal: something"}`).DeployGit(ctx, id, false, "op")
+	_, err := answer(422, `{"error":"file_failed","reason":"git_failed","detail":"fatal: something"}`).DeployGit(ctx, id, GitDeployInput{}, "op")
 	var failed *FileError
 	if !errors.As(err, &failed) || failed.Code != sitefiles.ErrGitFailed || failed.Detail != "fatal: something" {
 		t.Errorf("a refusal: %v", err)
 	}
 	for _, bad := range []string{`{"error":"file_failed","reason":"git_failed","detail":"a\nb"}`, `{"error":"file_failed","reason":"other"}`, `{"error":"file_failed","reason":"git_failed","detail":"` + strings.Repeat("a", 601) + `"}`} {
-		if _, err := answer(422, bad).DeployGit(ctx, id, false, "op"); !errors.Is(err, ErrUnavailable) {
+		if _, err := answer(422, bad).DeployGit(ctx, id, GitDeployInput{}, "op"); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%.80s: %v", bad, err)
 		}
 	}
@@ -200,7 +202,10 @@ func TestFilesGitHTTPContract(t *testing.T) {
 	}
 	for _, bad := range [][2]string{
 		{"git_status", `{"input":{"path":""},"actor":"op"}`},
-		{"git_deploy", `{"input":{"overwrite":true,"url":"https://github.com/a/b"},"actor":"op"}`},
+		{"git_deploy", `{"input":{"overwrite":true},"actor":"op"}`},
+		{"git_deploy", `{"input":{"replace":"","unless":"","url":"https://github.com/a/b"},"actor":"op"}`},
+		{"git_deploy", `{"input":{"replace":"yes","unless":""},"actor":"op"}`},
+		{"git_deploy", `{"input":{"replace":"","unless":"main"},"actor":"op"}`},
 		{"git_connect", `{"input":{"url":"https://github.com/a/b","branch":"main","folder":""},"actor":"op"}`},
 		{"git_connect", `{"input":{"url":"ext::sh -c id","branch":"main","folder":"","into":"public_html"},"actor":"op"}`},
 		{"git_connect", `{"input":{"url":"https://github.com/a/b","branch":"-x","folder":"","into":"public_html"},"actor":"op"}`},
@@ -215,7 +220,7 @@ func TestFilesGitHTTPContract(t *testing.T) {
 		t.Fatal("a refused request reached the helper")
 	}
 	f.files.reply = `{"error":"git_key_refused","detail":"Permission denied (publickey)."}` + "\n"
-	if rec := post("git_deploy", `{"input":{"overwrite":false},"actor":"op"}`); rec.Code != 422 || rec.Body.String() != `{"error":"file_failed","reason":"git_key_refused","detail":"Permission denied (publickey)."}`+"\n" {
+	if rec := post("git_deploy", `{"input":{"replace":"","unless":""},"actor":"op"}`); rec.Code != 422 || rec.Body.String() != `{"error":"file_failed","reason":"git_key_refused","detail":"Permission denied (publickey)."}`+"\n" {
 		t.Errorf("a refusal: %d %s", rec.Code, rec.Body)
 	}
 	f.files.reply = `{"error":"exists"}` + "\n"

@@ -52,14 +52,16 @@ type WebsiteGitDeploy struct {
 
 // WebsiteGitRun says what a deploy did.
 type WebsiteGitRun struct {
-	Placed      bool     `json:"placed" doc:"Whether the files were put in place. When false nothing was changed: files are in the way, and the request did not say to replace them."`
-	Added       int      `json:"added" doc:"Files that are new since the last deploy."`
-	Changed     int      `json:"changed"`
+	Placed      bool     `json:"placed" doc:"Whether the files were put in place. When false nothing was changed: files are in the way, and the request did not answer the question about them."`
+	Added       int      `json:"added" doc:"Files that were not there."`
+	Changed     int      `json:"changed" doc:"Files that changed in the repository since the last deploy."`
 	Removed     int      `json:"removed" doc:"Files that left the repository since the last deploy and were removed from the website."`
+	Restored    int      `json:"restored" doc:"Files of the last deploy that were gone from the website and were put back."`
 	Taken       int      `json:"taken" doc:"Files in the way that did not come from Git. When placed is true they were replaced."`
 	TakenNames  []string `json:"taken_names" doc:"The first of them, at most 10."`
-	Edited      int      `json:"edited" doc:"Files that came from Git and were changed on the website since. When placed is true they were replaced."`
+	Edited      int      `json:"edited" doc:"Files that came from Git and were changed on the website since. When placed is true they were replaced, or removed when the repository has them no more."`
 	EditedNames []string `json:"edited_names" doc:"The first of them, at most 10."`
+	Question    string   `json:"question,omitempty" doc:"When placed is false: send it back as replace to replace the files that are in the way."`
 	Submodules  int      `json:"submodules" doc:"Submodules (other repositories inside this one), which are left out."`
 	LFS         bool     `json:"lfs" doc:"The repository keeps large files in Git LFS, which is not fetched: they arrive as short pointer files."`
 }
@@ -72,7 +74,7 @@ type WebsiteGitDeployed struct {
 
 // WebsiteGitDeployBody starts a deploy.
 type WebsiteGitDeployBody struct {
-	Overwrite bool `json:"overwrite" doc:"Replace files that are in the way: ones that did not come from Git, and ones changed on the website since the last deploy. Without it, any such file stops the deploy before anything is changed."`
+	Replace string `json:"replace" doc:"Empty, or the question of a deploy that stopped: the files it counted are then replaced. When others are in the way by now, or the branch has another commit, the deploy stops with a new question."`
 }
 
 type websiteGitOutput struct{ Body WebsiteGit }
@@ -99,6 +101,7 @@ const (
 	gitBadInto   = "That website folder cannot be used, so nothing was saved. Give a folder in the website's home, such as public_html or public_html/shop. The home folder itself, .lsns and .sifruno-git cannot be used."
 	gitBusy      = "The website is busy: a WordPress install or a restore is writing its files, or four file operations are already running. Nothing was deployed or changed. Wait for them to finish, then try again."
 	gitNoAnswer  = "The server did not answer, so the panel cannot tell whether the files were put in place. Reload the page: it shows the last deploy that finished."
+	gitBadAnswer = "That does not answer a question of a deploy, so nothing was deployed. Leave replace empty to deploy, and send back the question of the answer to replace the files it names."
 	gitHalf      = "The deploy stopped while it was putting files in place, so the website can hold some new files and some old ones. Deploy again to finish it. If it stops again, look under Technical details for the reason: a full disk quota is the usual one."
 )
 
@@ -116,7 +119,12 @@ var gitErrorText = map[string]struct {
 	sitefiles.ErrGitNoBranch:     {422, "The repository has no branch with that name, so nothing was deployed. Check the branch's name; it is often main or master."},
 	sitefiles.ErrGitNoFolder:     {422, "The branch has no such folder, so nothing was deployed. Check the repository folder in the settings, or leave it empty to deploy the whole repository."},
 	sitefiles.ErrGitUnreachable:  {502, "The Git host did not answer, so nothing was deployed. Check the address, then try again in a few minutes. If it keeps failing, this server may not be allowed to connect to that host."},
-	sitefiles.ErrGitHostKey:      {502, "The Git host showed another SSH key than the one known for it, so nothing was sent to it or deployed. Its key may have been changed, or something answers in its place. Check the host's announced key fingerprint; if the change is real, disconnect Git here and connect it again."},
+	sitefiles.ErrGitHostKey:      {502, "The Git host showed another SSH key than the one known for it, so nothing was sent to it or deployed. Its key may have been changed, or something answers in its place. Check the host's announced key fingerprint; if the change is real, disconnect Git here and connect it again. That also makes a new key for this website, which has to be added to the repository in place of the old one."},
+	sitefiles.ErrGitPinnedKey:    {502, "The Git host showed another SSH key than the one it publishes, so nothing was sent to it or deployed. Something may answer in its place: ask whoever runs this server to look at its network. If the host has announced a new key, this server needs a newer version of Sifruno; until then, use the repository's https:// address if anyone can read it."},
+	sitefiles.ErrGitHostError:    {502, "The Git host answered with an error of its own, or that it gets too many requests, so nothing was deployed. Try again in some minutes, and look at the host's status page if it goes on."},
+	sitefiles.ErrGitBadName:      {422, "The repository has a file whose name Git itself refuses to write into a folder, so nothing was deployed. Remove or rename it in the repository, then deploy again."},
+	sitefiles.ErrGitInto:         {422, "The website folder of the Git settings is a file, or lies in one, so nothing was deployed. Choose another website folder, or rename that file in the file manager."},
+	sitefiles.ErrGitFolder:       {422, "The panel keeps the Git settings in a folder .sifruno-git in the website's home, and there is a link or a file with that name, so nothing was done. Rename or delete it in the file manager, then try again."},
 	sitefiles.ErrGitCertificate:  {502, "The Git host's certificate is not one this server trusts, so nothing was deployed. Use the repository's SSH address (git@…) instead, or have the host's certificate put right."},
 	sitefiles.ErrGitMemory:       {507, "Git was stopped before it finished, most likely by the website's memory limit, so nothing was deployed. A smaller repository needs less; otherwise ask whoever runs this server to raise the website's memory limit."},
 	sitefiles.ErrGitHalf:         {500, gitHalf},
@@ -136,12 +144,50 @@ var gitErrorText = map[string]struct {
 	sitefiles.ErrFailed:          {503, "The deploy did not finish, for a reason the server did not name. Look at the website's files, then deploy again."},
 }
 
+// gitSettingsText are the refusals that mean something else when the settings
+// are read or changed than when their website is deployed.
+var gitSettingsText = map[string]struct {
+	status int
+	detail string
+}{
+	sitefiles.ErrPermission: {403, "The website's own permissions do not allow this, so the Git settings were not read or changed: the website's user cannot use its home folder, or .sifruno-git in it. Change the folder's permissions in the file manager, then try again."},
+	sitefiles.ErrQuota:      {507, "The website's disk quota is full, so the Git settings were not changed. Delete files the website does not need, or ask whoever runs this server to raise its quota."},
+	sitefiles.ErrNoSpace:    {507, "The server's disk is full, so the Git settings were not changed. Ask whoever runs this server to free space."},
+	sitefiles.ErrFailed:     {503, "The server could not finish this, for a reason it did not name. Reload the page to see the Git settings as they are now, then try again."},
+}
+
+// gitSettingsError explains a refusal of a status, a connect or a
+// disconnect.
+func gitSettingsError(err error, write bool) error {
+	var failed *hostaccounts.FileError
+	if errors.As(err, &failed) {
+		if known, ok := gitSettingsText[failed.Code]; ok {
+			return huma.NewError(known.status, known.detail, errors.New("account service: "+err.Error()))
+		}
+	}
+	return websiteGitError(err, write)
+}
+
 // gitNamed are the refusals whose detail is a name of the repository: the
 // file or folder in the way.
 var gitNamed = map[string]string{
 	sitefiles.ErrIsLink:     " It is %s.",
 	sitefiles.ErrNotAFolder: " It is %s.",
 	sitefiles.ErrIsAFolder:  " It is %s.",
+	sitefiles.ErrGitBadName: " It is %s.",
+}
+
+// gitRefusal is a refusal in words, and what git said when that is not part
+// of them.
+func gitRefusal(failed *hostaccounts.FileError) (text, said string) {
+	known, ok := gitErrorText[failed.Code]
+	if !ok {
+		known = gitErrorText[sitefiles.ErrFailed]
+	}
+	if named, ok := gitNamed[failed.Code]; ok && failed.Detail != "" {
+		return known.detail + fmt.Sprintf(named, failed.Detail), ""
+	}
+	return known.detail, failed.Detail
 }
 
 func websiteGitError(err error, write bool) error {
@@ -152,13 +198,9 @@ func websiteGitError(err error, write bool) error {
 		if !ok {
 			return websiteFileError(err, write)
 		}
-		text := known.detail
-		if failed.Detail != "" {
-			if named, ok := gitNamed[failed.Code]; ok {
-				text += fmt.Sprintf(named, failed.Detail)
-			} else {
-				technical = append(technical, errors.New("git: "+failed.Detail))
-			}
+		text, said := gitRefusal(failed)
+		if said != "" {
+			technical = append(technical, errors.New("git: "+said))
 		}
 		return huma.NewError(known.status, text, technical...)
 	}
@@ -179,7 +221,7 @@ var gitPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/git(/(con
 // fields.
 var gitRoutes = map[string][]wizardField{
 	"connect":    {{name: "url"}, {name: "branch"}, {name: "folder"}, {name: "into"}},
-	"deploy":     {{name: "overwrite", flag: true}},
+	"deploy":     {{name: "replace"}},
 	"disconnect": {},
 }
 
@@ -237,6 +279,10 @@ func webGit(s hostaccounts.GitStatus) WebsiteGit {
 // checkGitSource says which field of the form is wrong; nil when the helper
 // will admit it.
 func checkGitSource(b WebsiteGitSource) (hostaccounts.GitSource, error) {
+	// Git takes the transport's name in small letters only.
+	if transport, rest, ok := strings.Cut(b.URL, "://"); ok {
+		b.URL = strings.ToLower(transport) + "://" + rest
+	}
 	source := hostaccounts.GitSource{URL: b.URL, Branch: b.Branch, Folder: b.Folder, Into: b.Into}
 	if _, _, _, ok := sitefiles.GitAddress(b.URL); !ok {
 		return source, huma.Error422UnprocessableEntity(gitBadURL)
@@ -271,7 +317,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		}
 		s, err := files.GitStatus(ctx, account.ID, siteActor(ctx))
 		if err != nil {
-			return nil, websiteGitError(err, false)
+			return nil, gitSettingsError(err, false)
 		}
 		return &websiteGitOutput{Body: webGit(s)}, nil
 	})
@@ -288,7 +334,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		defer cancel()
 		s, err := files.ConnectGit(ctx, account.ID, source, siteActor(ctx))
 		if err != nil {
-			return nil, websiteGitError(err, true)
+			return nil, gitSettingsError(err, true)
 		}
 		return &websiteGitOutput{Body: webGit(s)}, nil
 	})
@@ -297,9 +343,12 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, err
 		}
+		if in.Body.Replace != "" && !sitefiles.GitQuestion(in.Body.Replace) {
+			return nil, huma.Error422UnprocessableEntity(gitBadAnswer)
+		}
 		wait, cancel := context.WithTimeout(ctx, transfer)
 		defer cancel()
-		s, err := files.DeployGit(wait, account.ID, in.Body.Overwrite, siteActor(ctx))
+		s, err := files.DeployGit(wait, account.ID, hostaccounts.GitDeployInput{Replace: in.Body.Replace}, siteActor(ctx))
 		if err != nil {
 			return nil, websiteGitError(err, true)
 		}
@@ -308,7 +357,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 			noteActivityVariant(ctx, "stopped")
 		}
 		return &websiteGitDeployedOutput{Body: WebsiteGitDeployed{Git: webGit(s), Run: WebsiteGitRun{
-			Placed: r.Placed, Added: r.Added, Changed: r.Changed, Removed: r.Removed,
+			Placed: r.Placed, Added: r.Added, Changed: r.Changed, Removed: r.Removed, Restored: r.Restored, Question: r.Question,
 			Taken: r.Taken, TakenNames: namesOrNone(r.TakenNames), Edited: r.Edited, EditedNames: namesOrNone(r.EditedNames),
 			Submodules: r.Submodules, LFS: r.LFS,
 		}}}, nil
@@ -322,7 +371,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		defer cancel()
 		s, err := files.DisconnectGit(ctx, account.ID, siteActor(ctx))
 		if err != nil {
-			return nil, websiteGitError(err, true)
+			return nil, gitSettingsError(err, true)
 		}
 		return &websiteGitOutput{Body: webGit(s)}, nil
 	})

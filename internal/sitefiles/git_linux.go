@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha1" // #nosec G505 -- the name Git gives a file, not a protection
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -40,8 +42,13 @@ import (
 // written, ones that left the repository are removed, and a file that never
 // came from Git is not touched. Before that step the folder is compared
 // with the commit, and a deploy that would replace a file of the website's
-// own, or one changed on the website since the last deploy, stops and says
-// which, unless the request says to replace them.
+// own, or one changed on the website since the last deploy, stops and asks
+// about them. The answer names that question, so it never replaces a file
+// that the question did not count.
+//
+// Git writes the index when all files are in place. A deploy that is ended
+// before that leaves gitPlacing, the tree it was putting there: the next one
+// knows that tree's files as Git's own and finishes the work.
 //
 // Nothing here is safer than the website's user, and nothing needs to be:
 // everything runs as that user, in the account's slice, on its own files.
@@ -57,10 +64,15 @@ var (
 	gitRemote = func(url string) string { return url }
 	// gitEnv is added to git's environment: nothing, but in tests.
 	gitEnv []string
+	// gitLockWait is how long an operation waits for the one before it.
+	gitLockWait = 10 * time.Second
+	// maxGitFetch bounds what a Git host may send for one deploy.
+	maxGitFetch int64 = MaxExtractBytes
 )
 
 const (
 	gitRef      = "refs/sifruno/deploy"
+	gitPlacing  = "refs/sifruno/placing"
 	gitSettings = "settings.json"
 	// maxGitSettings bounds the settings file, which the website's own user
 	// can write.
@@ -68,9 +80,14 @@ const (
 	// maxGitList bounds one list of files that git prints: MaxExtractEntries
 	// names of 300 bytes with their hashes.
 	maxGitList = 40 << 20
-	// gitEndTime is what a deploy leaves of its time for the step that puts
-	// files in place, which must not be cut off.
+	// gitEndTime is what a deploy leaves at least of its time for the step
+	// that puts files in place, which must not be cut off.
 	gitEndTime = 3 * time.Minute
+	// gitAskTime is how long the Git host has to name the branch's newest
+	// commit.
+	gitAskTime = time.Minute
+	// gitWatchTime is how often a fetch's use of the disk is looked at.
+	gitWatchTime = time.Second
 )
 
 type gitSaved struct {
@@ -91,6 +108,8 @@ type gitJob struct {
 	dir  string   // GitFolder's path
 	root *os.Root // GitFolder
 	lock *os.File
+	// index, when it is set, is the index git uses instead of its own.
+	index string
 }
 
 func (j *gitJob) close() {
@@ -150,7 +169,7 @@ func (s *server) runGit(req Request) (*GitStatus, error) {
 		}
 		return &GitStatus{}, nil
 	case OpGitDeploy:
-		return j.deploy(s, req.Overwrite)
+		return j.deploy(s, req.Replace, req.Unless)
 	}
 	saved, err := j.settings()
 	if errors.Is(err, fs.ErrNotExist) {
@@ -178,11 +197,8 @@ func (j *gitJob) open(make bool) error {
 	if err != nil {
 		return err
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return gitRefuse(ErrIsLink)
-	}
 	if !info.IsDir() {
-		return gitRefuse(ErrNotAFolder)
+		return gitRefuse(ErrGitFolder)
 	}
 	if info.Mode().Perm() != 0o700 {
 		if err := home.Chmod(GitFolder, 0o700); err != nil {
@@ -193,13 +209,21 @@ func (j *gitJob) open(make bool) error {
 	return err
 }
 
-// take makes this the only change of the website's Git deploys.
+// take makes this the only change of the website's Git deploys. A check for
+// new commits holds the same lock for a moment, so it waits a little.
 func (j *gitJob) take() error {
 	f, err := j.root.OpenFile("lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
 	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	for until := time.Now().Add(gitLockWait); ; time.Sleep(100 * time.Millisecond) {
+		err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if errors.Is(err, unix.EWOULDBLOCK) && time.Now().Before(until) {
+			continue
+		}
 		f.Close()
 		if errors.Is(err, unix.EWOULDBLOCK) {
 			return gitRefuse(ErrGitBusy)
@@ -274,6 +298,7 @@ func (j *gitJob) connect(source GitSource) (*GitStatus, error) {
 		if err := j.root.Remove("repo.git/index"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
+		j.forgetPlacing()
 	}
 	if err := j.makeKey(); err != nil {
 		return nil, err
@@ -414,11 +439,12 @@ func (j *gitJob) sshCommand(host, port string) (string, error) {
 // gitSettingsArgs come before every git command: no password from anywhere,
 // no hook, no cleaning in the background (the broker ends what is left when
 // the helper ends), one thread (the website's memory limit covers git), and
-// an end to a transfer that stands still.
+// an end to a transfer that stands still. A fetch always arrives as one pack,
+// whose size can be watched.
 var gitSettingsArgs = []string{
 	"-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false",
 	"-c", "gc.pruneExpire=now", "-c", "gc.autoPackLimit=10", "-c", "pack.threads=1", "-c", "index.threads=1",
-	"-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "-c", "advice.detachedHead=false",
+	"-c", "fetch.unpackLimit=1", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "-c", "advice.detachedHead=false",
 }
 
 // limitedBuffer keeps at most limit bytes and says when there were more.
@@ -458,6 +484,9 @@ func (j *gitJob) run(ctx context.Context, into, sshCommand string, args ...strin
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0",
 		"GIT_ALLOW_PROTOCOL=" + gitProtocols, "GIT_SSH_COMMAND=" + sshCommand,
 	}, gitEnv...)
+	if j.index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+j.dir+"/"+j.index)
+	}
 	if into != "" {
 		cmd.Dir = into
 		cmd.Env = append(cmd.Env, "GIT_WORK_TREE="+into)
@@ -502,6 +531,7 @@ func gitSaid(text string) string {
 		{ErrGitHostKey, "host key verification failed|remote host identification has changed|no matching host key type"},
 		{ErrGitKeyRefused, "permission denied ("},
 		{ErrGitCertificate, "ssl certificate problem|server certificate verification failed|no alternative certificate subject name|ssl: certificate"},
+		{ErrGitHostError, "returned error: 5|returned error: 429"},
 		{ErrGitAccess, "repository not found|could not read username|could not read password|authentication failed|does not appear to be a git repository|project you were looking for could not be found|returned error: 401|returned error: 403|returned error: 404|' not found|access denied"},
 		{ErrGitUnreachable, "could not resolve host|connection refused|timed out|connection reset|no route to host|network is unreachable|connection closed by|failed to connect|couldn't connect to server|unable to access|name or service not known|operation too slow"},
 	} {
@@ -560,37 +590,54 @@ type gitFile struct {
 	size      int64
 }
 
-// tree reads the files of a commit's folder, and counts the submodules.
-func (j *gitJob) tree(ctx context.Context, tree string) (map[string]gitFile, int, error) {
+// gitWrites reports whether git puts a file with this path in a folder: it
+// refuses a repository with one that leads out of the folder, or into a
+// repository of its own.
+func gitWrites(name string) bool {
+	for _, n := range strings.Split(name, "/") {
+		if n == "" || n == "." || n == ".." || strings.EqualFold(n, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
+// tree reads the files of a commit's folder, and the paths of its
+// submodules.
+func (j *gitJob) tree(ctx context.Context, tree string) (map[string]gitFile, []string, error) {
 	raw, err := j.run(ctx, "", "", "ls-tree", "-r", "-l", "-z", "--full-tree", tree)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	files, submodules, total := map[string]gitFile{}, 0, int64(0)
+	files, total := map[string]gitFile{}, int64(0)
+	var submodules []string
 	for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00") {
 		if line == "" {
 			continue
 		}
 		head, name, ok := strings.Cut(line, "\t")
 		f := strings.Fields(head)
-		if !ok || len(f) != 4 || name == "" {
-			return nil, 0, gitRefuse(ErrGitFailed)
+		if !ok || len(f) != 4 {
+			return nil, nil, gitRefuse(ErrGitFailed)
+		}
+		if !gitWrites(name) {
+			return nil, nil, &gitFail{code: ErrGitBadName, detail: gitPlain(name)}
 		}
 		if f[1] != "blob" {
-			submodules++
+			submodules = append(submodules, name)
 			continue
 		}
 		size, err := strconv.ParseInt(f[3], 10, 64)
 		if err != nil || size < 0 {
-			return nil, 0, gitRefuse(ErrGitFailed)
+			return nil, nil, gitRefuse(ErrGitFailed)
 		}
 		files[name] = gitFile{mode: f[0], sha: f[2], size: size}
 		if total += size; total > MaxExtractBytes {
-			return nil, 0, gitRefuse(ErrTooLarge)
+			return nil, nil, gitRefuse(ErrTooLarge)
 		}
 	}
-	if len(files)+submodules > MaxExtractEntries {
-		return nil, 0, gitRefuse(ErrTooMany)
+	if len(files)+len(submodules) > MaxExtractEntries {
+		return nil, nil, gitRefuse(ErrTooMany)
 	}
 	return files, submodules, nil
 }
@@ -614,29 +661,101 @@ func (j *gitJob) placed(ctx context.Context, into string) (map[string]gitFile, e
 	return files, nil
 }
 
-// edited lists the files of the last deploy that are not as it left them.
-// One that is gone is not among them: a deploy puts it back.
-func (j *gitJob) edited(ctx context.Context, into string) ([]string, error) {
+// edited lists the files of the last deploy that are not as it left them,
+// and those that are gone, which a deploy puts back. What is in a
+// submodule's folder is not Git's here, and not looked at.
+func (j *gitJob) edited(ctx context.Context, into string) (changed, gone []string, err error) {
 	// The index remembers each file's times, so only changed ones are read.
 	// Its exit status says that some are, which the next command lists.
-	if _, err := j.run(ctx, into, "", "update-index", "-q", "--refresh"); err != nil {
+	if _, err := j.run(ctx, into, "", "update-index", "-q", "--ignore-submodules", "--refresh"); err != nil {
 		var refused *gitFail
 		if errors.As(err, &refused) && refused.code != ErrGitFailed {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	raw, err := j.run(ctx, into, "", "diff-files", "--name-status", "-z")
+	raw, err := j.run(ctx, into, "", "diff-files", "--ignore-submodules", "--name-status", "-z")
+	if err != nil {
+		return nil, nil, err
+	}
+	f := strings.Split(string(raw), "\x00")
+	for i := 0; i+1 < len(f); i += 2 {
+		switch f[i] {
+		case "M", "T":
+			changed = append(changed, f[i+1])
+		case "D":
+			gone = append(gone, f[i+1])
+		}
+	}
+	return changed, gone, nil
+}
+
+// unfinished answers the files that a deploy which was ended while it put
+// them in place has left as its commit has them, and the one it was writing.
+// None when the last deploy finished.
+func (j *gitJob) unfinished(ctx context.Context, into string) (map[string]gitFile, error) {
+	raw, err := j.run(ctx, "", "", "rev-parse", "--verify", "--quiet", gitPlacing)
+	var none *gitFail
+	if errors.As(err, &none) && none.code == ErrGitFailed {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	var names []string
-	f := strings.Split(string(raw), "\x00")
-	for i := 0; i+1 < len(f); i += 2 {
-		if f[i] == "M" || f[i] == "T" {
-			names = append(names, f[i+1])
+	tree := strings.TrimSpace(string(raw))
+	files, _, err := j.tree(ctx, tree)
+	if err != nil {
+		return nil, err
+	}
+	// An index of that tree, so that git compares as it writes: a
+	// .gitattributes file can make a file differ from what the commit holds.
+	j.index = "repo.git/placing.index"
+	defer func() {
+		_ = j.root.Remove(j.index)
+		j.index = ""
+	}()
+	if _, err := j.run(ctx, "", "", "read-tree", tree); err != nil {
+		if errors.As(err, &none) && none.code == ErrGitFailed {
+			// Git refuses the tree, so none of it was put in place.
+			return nil, nil
+		}
+		return nil, err
+	}
+	changed, _, err := j.edited(ctx, into)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range changed {
+		if !j.cutShort(ctx, filepath.Join(into, name), files[name]) {
+			delete(files, name)
 		}
 	}
-	return names, nil
+	return files, nil
+}
+
+// forgetPlacing removes gitPlacing once a deploy is whole, or changed
+// nothing. Left behind it does no harm: it names files that Git put there.
+func (j *gitJob) forgetPlacing() {
+	if _, err := j.root.Lstat("repo.git/HEAD"); err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), gitAskTime)
+	defer cancel()
+	_, _ = j.run(ctx, "", "", "update-ref", "-d", gitPlacing)
+}
+
+// cutShort reports whether the file at p is only the beginning of what f
+// names.
+func (j *gitJob) cutShort(ctx context.Context, p string, f gitFile) bool {
+	info, err := os.Lstat(p)
+	if err != nil || !info.Mode().IsRegular() || info.Size() >= f.size || f.size > maxGitList {
+		return false
+	}
+	have, err := os.ReadFile(p) // #nosec G304 -- a file of the website, read as its own user
+	if err != nil {
+		return false
+	}
+	whole, err := j.run(ctx, "", "", "cat-file", "blob", f.sha)
+	return err == nil && bytes.HasPrefix(whole, have)
 }
 
 // sameBlob reports whether the regular file at p holds what f names.
@@ -664,12 +783,14 @@ func blobName(r io.Reader, size int64) string {
 }
 
 // inTheWay compares the folder at into with the files a deploy would put
-// there and answers those that are taken by a file that did not come from
-// Git and is not the same. It refuses what a deploy never replaces, asked or
-// not: a folder where the repository has a file, unless all in it came from
-// Git, and a link or a file where the repository has a folder.
-func inTheWay(into string, files, before map[string]gitFile) ([]string, error) {
-	var taken []string
+// there and answers those that are there without having come from Git, and
+// which of them are not the same (taken). A file at a submodule's path is
+// taken too: git makes an empty folder of it. It refuses what a deploy never
+// replaces, asked or not: a folder where the repository has a file, unless
+// all in it came from Git, and a link or a file where the repository has a
+// folder.
+func inTheWay(into string, files, before map[string]gitFile, submodules []string) (taken []string, own map[string]bool, err error) {
+	own = map[string]bool{}
 	folders := map[string]bool{".": true}
 	// folder checks every folder on the way to a file, each once.
 	var folder func(string) (bool, error)
@@ -703,24 +824,36 @@ func inTheWay(into string, files, before map[string]gitFile) ([]string, error) {
 		folders[p] = there
 		return there, nil
 	}
-	for name, f := range files {
-		there, err := folder(path.Dir(name))
-		if err != nil {
+	// at looks at what is there now; nil is nothing.
+	at := func(name string) (fs.FileInfo, error) {
+		if there, err := folder(path.Dir(name)); err != nil || !there {
 			return nil, err
 		}
-		if !there {
-			continue
-		}
-		at := filepath.Join(into, name)
-		info, err := os.Lstat(at)
+		info, err := os.Lstat(filepath.Join(into, name))
 		if errors.Is(err, fs.ErrNotExist) {
-			continue
+			return nil, nil
 		}
+		return info, err
+	}
+	for _, name := range submodules {
+		info, err := at(name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if _, git := before[name]; info != nil && !info.IsDir() && !git {
+			taken = append(taken, name)
+		}
+	}
+	for name, f := range files {
+		info, err := at(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if info == nil {
+			continue
 		}
 		if info.IsDir() {
-			err := filepath.WalkDir(at, func(p string, d fs.DirEntry, err error) error {
+			err := filepath.WalkDir(filepath.Join(into, name), func(p string, d fs.DirEntry, err error) error {
 				if err != nil || d.IsDir() {
 					return err
 				}
@@ -734,18 +867,102 @@ func inTheWay(into string, files, before map[string]gitFile) ([]string, error) {
 				return nil
 			})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			continue
 		}
-		if _, git := before[name]; !git && !sameBlob(at, f) {
-			taken = append(taken, name)
+		if _, git := before[name]; !git {
+			own[name] = true
+			if !sameBlob(filepath.Join(into, name), f) {
+				taken = append(taken, name)
+			}
 		}
 	}
-	return taken, nil
+	return taken, own, nil
 }
 
-func (j *gitJob) deploy(s *server, overwrite bool) (*GitStatus, error) {
+// question names a deploy's question: the commit, the folder and every file
+// in the way.
+func question(commit, into string, taken, edited []string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q %q\n%q\n%q\n", commit, into, slices.Sorted(slices.Values(taken)), slices.Sorted(slices.Values(edited)))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// room checks that the disk has space for need bytes more, beside what is
+// kept free for the server's other websites.
+func (j *gitJob) room(need int64) error {
+	dir, err := j.root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if code := compressRoom(int(dir.Fd()), need); code != "" { // #nosec G115 -- a descriptor
+		return gitRefuse(code)
+	}
+	return nil
+}
+
+// arriving is the size of the pack that a fetch is writing.
+func (j *gitJob) arriving() int64 {
+	total := int64(0)
+	entries, _ := fs.ReadDir(j.root.FS(), gitPacks)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), "tmp_") {
+			total += info.Size()
+		}
+	}
+	return total
+}
+
+// fetch gets the branch's newest commit. It is stopped when it would fill
+// the disk, or brings more than a deploy takes: only then is it known how
+// much a Git host sends.
+func (j *gitJob) fetch(ctx context.Context, command string, source GitSource) error {
+	if err := j.room(0); err != nil {
+		return err
+	}
+	watched, stop := context.WithCancelCause(ctx)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		tick := time.NewTicker(gitWatchTime)
+		defer tick.Stop()
+		for {
+			select {
+			case <-watched.Done():
+				return
+			case <-tick.C:
+			}
+			err := j.room(0)
+			if err == nil && j.arriving() > maxGitFetch {
+				err = gitRefuse(ErrTooLarge)
+			}
+			if err != nil {
+				stop(err)
+				return
+			}
+		}
+	}()
+	_, err := j.run(watched, "", command, "fetch", "--quiet", "--no-tags", "--force", "--depth=1", "--no-recurse-submodules", "--",
+		gitRemote(source.URL), "+refs/heads/"+source.Branch+":"+gitRef)
+	why := context.Cause(watched)
+	stop(nil)
+	<-ended
+	if err == nil {
+		return nil
+	}
+	if why != nil && ctx.Err() == nil {
+		err = why
+	}
+	if left := j.tidy(); left != nil {
+		return left
+	}
+	return err
+}
+
+func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
+	began := time.Now()
 	saved, err := j.settings()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, gitRefuse(ErrGitNotConnected)
@@ -768,7 +985,7 @@ func (j *gitJob) deploy(s *server, overwrite bool) (*GitStatus, error) {
 			return nil, err
 		}
 	} else if code != ErrNotFound {
-		return nil, gitRefuse(code)
+		return nil, intoRefusal(code)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), CompressTime-gitEndTime)
 	defer cancel()
@@ -781,9 +998,25 @@ func (j *gitJob) deploy(s *server, overwrite bool) (*GitStatus, error) {
 	if err := j.repository(ctx); err != nil {
 		return nil, err
 	}
-	if _, err := j.run(ctx, "", command, "fetch", "--quiet", "--no-tags", "--force", "--depth=1", "--no-recurse-submodules", "--",
-		gitRemote(source.URL), "+refs/heads/"+source.Branch+":"+gitRef); err != nil {
-		return nil, err
+	if unless != "" {
+		// Only asks for the branch's newest commit, so a check that finds
+		// nothing new costs one small answer and no look at the files.
+		asking, done := context.WithTimeout(ctx, gitAskTime)
+		said, err := j.run(asking, "", command, "ls-remote", "--quiet", "--", gitRemote(source.URL), "refs/heads/"+source.Branch)
+		late := asking.Err() != nil && ctx.Err() == nil
+		done()
+		if late {
+			return nil, gitRefuse(ErrGitUnreachable)
+		}
+		if err != nil {
+			return nil, hostRefusal(err, host, port)
+		}
+		if tip, _, _ := strings.Cut(string(said), "\t"); tip == unless {
+			return j.answer(saved, &GitRun{Commit: tip, Same: true})
+		}
+	}
+	if err := j.fetch(ctx, command, source); err != nil {
+		return nil, hostRefusal(err, host, port)
 	}
 	last, tree, err := j.commit(ctx, source)
 	if err != nil {
@@ -793,7 +1026,7 @@ func (j *gitJob) deploy(s *server, overwrite bool) (*GitStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	run := &GitRun{Submodules: submodules, LFS: j.usesLFS(ctx, tree, files)}
+	run := &GitRun{Commit: last.Commit, Submodules: len(submodules), LFS: j.usesLFS(ctx, tree, files)}
 	into := filepath.Join(j.home, source.Into)
 	if err := j.target(s, names); err != nil {
 		return nil, err
@@ -802,33 +1035,52 @@ func (j *gitJob) deploy(s *server, overwrite bool) (*GitStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	taken, err := inTheWay(into, files, before)
+	unfinished, err := j.unfinished(ctx, into)
 	if err != nil {
 		return nil, err
 	}
-	changed, err := j.edited(ctx, into)
+	known := maps.Clone(before)
+	maps.Copy(known, unfinished)
+	taken, own, err := inTheWay(into, files, known, submodules)
+	if err != nil {
+		return nil, err
+	}
+	changed, gone, err := j.edited(ctx, into)
 	if err != nil {
 		return nil, err
 	}
 	var edited []string
 	for _, name := range changed {
-		if f, still := files[name]; !still || !sameBlob(filepath.Join(into, name), f) {
+		_, git := unfinished[name]
+		if f, still := files[name]; !git && (!still || !sameBlob(filepath.Join(into, name), f)) {
 			edited = append(edited, name)
 		}
 	}
 	run.Taken, run.TakenNames = len(taken), firstNames(taken)
 	run.Edited, run.EditedNames = len(edited), firstNames(edited)
-	if len(taken)+len(edited) > 0 && !overwrite {
-		return j.answer(saved, run)
+	if len(taken)+len(edited) > 0 {
+		// Asked again when the commit or the files are not those of the
+		// question that was answered.
+		if asks := question(last.Commit, source.Into, taken, edited); asks != replace {
+			run.Question = asks
+			return j.answer(saved, run)
+		}
+	}
+	missing := map[string]bool{}
+	for _, name := range gone {
+		missing[name] = true
 	}
 	need := int64(0)
 	for name, f := range files {
 		old, was := before[name]
 		switch {
+		case !was && own[name]: // the same already, or counted as Taken
 		case !was:
 			run.Added++
 		case old.sha != f.sha || old.mode != f.mode:
 			run.Changed++
+		case missing[name]:
+			run.Restored++
 		default:
 			continue
 		}
@@ -848,16 +1100,27 @@ func (j *gitJob) deploy(s *server, overwrite bool) (*GitStatus, error) {
 	if code != "" {
 		return nil, gitRefuse(code)
 	}
-	// From here on files change, so this step has time of its own.
-	placing, stop := context.WithTimeout(context.Background(), gitEndTime)
+	if _, err := j.run(ctx, "", "", "update-ref", gitPlacing, tree); err != nil {
+		return nil, err
+	}
+	// From here on files change, so this step has all the time that is
+	// left, and always some.
+	placing, stop := context.WithTimeout(context.Background(), max(gitEndTime, CompressTime-time.Since(began)))
 	defer stop()
 	if _, err := j.run(placing, into, "", "read-tree", "--reset", "-u", tree); err != nil {
 		var refused *gitFail
 		if errors.As(err, &refused) {
+			// Git looks at every name before it writes the first file.
+			if _, name, bad := strings.Cut(refused.detail, "invalid path '"); bad {
+				name, _, _ = strings.Cut(name, "'")
+				j.forgetPlacing()
+				return nil, &gitFail{code: ErrGitBadName, detail: gitPlain(name)}
+			}
 			return nil, &gitFail{code: ErrGitHalf, detail: refused.code + " | " + refused.detail}
 		}
 		return nil, err
 	}
+	j.forgetPlacing()
 	run.Placed = true
 	last.Files = len(files)
 	last.Deployed = time.Now().UTC().Format(time.RFC3339)
@@ -881,6 +1144,24 @@ func (j *gitJob) answer(saved gitSaved, run *GitRun) (*GitStatus, error) {
 	return status, nil
 }
 
+// intoRefusal is a refusal of the settings' website folder.
+func intoRefusal(code string) error {
+	if code == ErrNotAFolder {
+		code = ErrGitInto
+	}
+	return gitRefuse(code)
+}
+
+// hostRefusal tells a server whose key is pinned from one whose key was kept
+// at the first deploy: connecting again helps only for the second.
+func hostRefusal(err error, host, port string) error {
+	var refused *gitFail
+	if _, pinned := pinnedKey(host, port); pinned && errors.As(err, &refused) && refused.code == ErrGitHostKey {
+		return &gitFail{code: ErrGitPinnedKey, detail: refused.detail}
+	}
+	return err
+}
+
 // firstNames are the first names in order, as an answer shows them.
 func firstNames(names []string) []string {
 	first := make([]string, 0, MaxGitNames)
@@ -894,17 +1175,39 @@ func firstNames(names []string) []string {
 	return first
 }
 
-// repository makes the bare repository when there is none, and removes the
-// lock files of a git that was ended half way: this job holds the only lock
-// that counts.
+// gitPacks is where a fetch writes what arrives.
+const gitPacks = "repo.git/objects/pack"
+
+// tidy removes what a git that was ended half way left in the repository:
+// its lock files, for this job holds the only lock that counts, and the pack
+// that did not arrive whole, which can be large.
+func (j *gitJob) tidy() error {
+	stale := []string{"index.lock", "placing.index", "placing.index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock", gitPlacing + ".lock"}
+	for i, name := range stale {
+		stale[i] = "repo.git/" + name
+	}
+	entries, err := fs.ReadDir(j.root.FS(), gitPacks)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, e := range entries {
+		if n := e.Name(); strings.HasPrefix(n, "tmp_") || strings.HasPrefix(n, ".tmp-") || strings.HasSuffix(n, ".keep") {
+			stale = append(stale, gitPacks+"/"+n)
+		}
+	}
+	for _, name := range stale {
+		if err := j.root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// repository makes the bare repository when there is none, and tidies the
+// one that is there.
 func (j *gitJob) repository(ctx context.Context) error {
 	if _, err := j.root.Lstat("repo.git/HEAD"); err == nil {
-		for _, stale := range []string{"index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock"} {
-			if err := j.root.Remove("repo.git/" + stale); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-		}
-		return nil
+		return j.tidy()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -970,7 +1273,7 @@ func (j *gitJob) target(s *server, names []string) error {
 		return unix.Close(dir)
 	}
 	if code != ErrNotFound {
-		return gitRefuse(code)
+		return intoRefusal(code)
 	}
 	parent, name, code := s.parent(names)
 	if code != "" {

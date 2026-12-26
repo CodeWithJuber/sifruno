@@ -133,7 +133,8 @@ const (
 // when that can come along. Problem is why an unfinished one is not finished,
 // as MovedMailbox's. Suspended: nobody can sign in to it on the old server.
 // Format is "mdbox" when it is kept in a form Sifruno cannot read,
-// and "both" when there is mail of both forms.
+// and "both" when there is mail of both forms. Missing is how many of its
+// messages a backup file names without their text (cpmove.MailBox).
 type OldMailbox struct {
 	Name       string `json:"name"`
 	Status     string `json:"status"`
@@ -144,6 +145,7 @@ type OldMailbox struct {
 	Problem    string `json:"problem,omitempty"`
 	Suspended  bool   `json:"suspended,omitempty"`
 	Format     string `json:"format,omitempty"`
+	Missing    int    `json:"missing,omitempty"`
 }
 
 // OldMailDomain is another domain of the old account with mailboxes, which
@@ -302,7 +304,7 @@ func (l MailMoveLook) valid() bool {
 	return validDomain(l.Domain) && (l.SourceHost != "") == (l.File == nil) && cpsource.UserPattern.MatchString(l.SourceUser) && l.Mailboxes != nil && l.Others != nil &&
 		!slices.ContainsFunc(l.Mailboxes, func(b OldMailbox) bool {
 			return b.Name == "" || len(b.Name) > 256 || !utf8.ValidString(b.Name) || !slices.Contains(statuses, b.Status) || (b.Status != OldMailboxName) != validMailboxName(b.Name) ||
-				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both"
+				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both" || b.Missing < 0
 		}) &&
 		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 }) && l.Forwarding.valid()
 }

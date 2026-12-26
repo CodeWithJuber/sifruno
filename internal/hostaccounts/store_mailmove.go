@@ -267,6 +267,7 @@ type oldMail struct {
 	hashes           map[string]cpsource.PasswordHash
 	unread           bool
 	maildir, mdbox   map[string]bool
+	missing          map[string]int // messages that a backup file only names
 }
 
 // password is whether the mailbox's old password can come along: not one of
@@ -531,7 +532,7 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 	forwarding := oldForwarding(ctx, domain, old.boxes, forwards, m)
 	out := MailMoveLook{File: file, Domain: domain, SourceHost: old.host, SourceUser: old.user, Mailboxes: []OldMailbox{}, Others: old.others, AccountBytes: uint64(old.account), PasswordsUnread: old.unread, Forwarding: forwarding}
 	for _, b := range old.boxes {
-		box := OldMailbox{Name: b.Name, Status: OldMailboxFree, UsedBytes: uint64(b.UsedBytes), QuotaBytes: uint64(b.QuotaBytes), SizeMB: movedSizeMB(uint64(b.QuotaBytes), uint64(b.UsedBytes)), Password: PasswordNew, Suspended: b.Suspended}
+		box := OldMailbox{Name: b.Name, Status: OldMailboxFree, UsedBytes: uint64(b.UsedBytes), QuotaBytes: uint64(b.QuotaBytes), SizeMB: movedSizeMB(uint64(b.QuotaBytes), uint64(b.UsedBytes)), Password: PasswordNew, Suspended: b.Suspended, Missing: old.missing[b.Name]}
 		if _, ok := old.password(b); ok {
 			box.Password = PasswordOld
 		}

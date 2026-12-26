@@ -30,6 +30,9 @@
 // where the exits 23 and 24 are normal: a message was read, moved or
 // deleted meanwhile, and comes with the next listing.
 //
+// Of a mailbox out of a backup file both come from this server's own disk, as
+// rsync would make them (unpacked.go).
+//
 // # The dialog
 //
 // Lines of JSON, each at most maxLine bytes, on the program's stdin and
@@ -141,6 +144,7 @@ const (
 	Compressed  = "compressed"    // the old server kept it compressed
 	Unreadable  = "unreadable"    // the fetched file could not be read
 	Refused     = "refused"       // the mail server here does not take it
+	NotInFile   = "not_in_file"   // a backup file names it and has its bytes elsewhere, where nothing is read
 )
 
 // The reasons a folder's mail goes into MovedMail instead of a folder of
@@ -174,7 +178,7 @@ const (
 )
 
 var (
-	messageReasons = set(TooLarge, NameTooLong, OddPlace, Empty, Compressed, Unreadable, Refused)
+	messageReasons = set(TooLarge, NameTooLong, OddPlace, Empty, Compressed, Unreadable, Refused, NotInFile)
 	folderReasons  = set(TooDeep, NameUnusable, TooMany, FolderRefused)
 	stopReasons    = set(Asked, MailboxFull, KeyRefused, CertificateEnded, CertificateWrong, NoConnection, ServerBusy,
 		ServerRefuses, ServerUnknown, NoFolder, ListUnreadable, ListTooLong, KeptTooLong, RoundUnreadable)

@@ -60,9 +60,8 @@ type MailFileInput struct {
 
 // MigrationMailFile is what the file had for the domain. Newest is the date
 // of its newest message, absent when it has none. LeftOut is how much of the
-// domain's mail was left out: links that lead to no message of the same
-// mailbox, what is neither a file nor a folder, and files in a folder that no
-// mailbox can have or too deep for one.
+// domain's mail was left out (cpmove.Mail). A message without its text is not
+// among that: it counts for its mailbox (OldMailbox.Missing), and a copy names it.
 type MigrationMailFile struct {
 	User    string     `json:"user"`
 	Domain  string     `json:"domain"`
@@ -315,7 +314,7 @@ func (s *store) readMailFile(m migrationRecord) (oldMail, error) {
 	}
 	defer clear(shadow)
 	domain := m.MailFile.Domain
-	out := oldMail{from: m, user: file.User, home: file.Home, others: []OldMailDomain{}, account: file.AccountBytes, maildir: map[string]bool{}, mdbox: map[string]bool{}}
+	out := oldMail{from: m, user: file.User, home: file.Home, others: []OldMailDomain{}, account: file.AccountBytes, maildir: map[string]bool{}, mdbox: map[string]bool{}, missing: map[string]int{}}
 	out.hashes, err = cpsource.ParseMailShadow(shadow)
 	out.unread = err != nil || shadow == nil
 	locked, err := cpsource.ShadowMailboxes(shadow)
@@ -324,7 +323,7 @@ func (s *store) readMailFile(m migrationRecord) (oldMail, error) {
 	}
 	for _, b := range file.Boxes {
 		out.boxes = append(out.boxes, cpsource.Mailbox{Name: b.Name, Domain: domain, UsedBytes: b.Bytes, Suspended: locked[b.Name]})
-		out.maildir[b.Name], out.mdbox[b.Name] = b.Maildir, b.Mdbox
+		out.maildir[b.Name], out.mdbox[b.Name], out.missing[b.Name] = b.Maildir, b.Mdbox, b.Missing
 		delete(locked, b.Name)
 	}
 	for name, suspended := range locked {

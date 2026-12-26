@@ -2322,13 +2322,20 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
   domain's mail and as many others, and 5,000 mailboxes.
 - A message that somebody copied to another folder is one file with two names on
   the old server (Dovecot's `maildir_copy_with_hardlinks`, on by default), and
-  `tar` stores the second as a hard link. It is one more message here when it
-  leads to one of the same mailbox that was unpacked before it with its bytes: not
-  to one over 50 MiB or at a place that is no folder's of a mailbox, which is an
-  empty file here. It gets a second
+  one that two mailboxes got can be. `tar` stores the second as a hard link. It is one more message here when it leads to one of the domain's mail
+  that was unpacked before it, in the same mailbox or in another. It gets a second
   name on the disk too (`linkat`), so many links to one large message fill no
-  disk, and a file of its own where a file can have no more names. Its size
-  counts each time, since the mail server keeps both.
+  disk, and a file of its own where a file can have no more names. Nothing writes
+  to either name: a copy reads it and makes a file of its own for the program.
+  Both have one date, as on the old server. Its size counts each time and for each
+  mailbox, since the mail server keeps both.
+- A hard link in a message's place that leads elsewhere is a message without its
+  bytes: to the account's own mailbox, to another domain's mail, to a mailbox that
+  this server cannot have, all of which are read past, or to nothing. It counts
+  for the mailbox that it lies in: as `missing` in the look, and in a copy as
+  `not_copied`, with the reason `not_in_file` in the report. Here it is an empty
+  file with the mode 0400, which the listing for the copy marks. A copy over SSH
+  or with the WHM login brings it, since it is a file like any other there.
 - It may take what is free beyond what this server keeps free, less the largest
   mailbox once more, since a copy needs that at the mail server. Each file and
   each folder counts 4 KiB besides its size. A twentieth of the files and folders

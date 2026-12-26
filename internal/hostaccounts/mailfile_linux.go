@@ -141,6 +141,10 @@ func putMailPart(d *os.File, name string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
+// missingMail is the mode of a message without its bytes, an empty file for its
+// name alone. Those that are here have 0600.
+const missingMail = 0400
+
 // mailUnpacker writes the messages (cpmove.MailSink).
 type mailUnpacker struct {
 	m            *migrator
@@ -212,29 +216,39 @@ func (u *mailUnpacker) place(box, name string, size int64, whole bool) (file str
 	return file, u.room(uint64(size) + mailEntryBytes)
 }
 
-// Size is that of a message that was made here.
+// Missing makes the name of a message, for the listing that a copy makes.
+func (u *mailUnpacker) Missing(box, name string, date time.Time) error {
+	file, err := u.place(box, name, 0, false)
+	if err != nil {
+		return err
+	}
+	return u.failed(putMessage(u.dir, file, missingMail, 0, date, nil, u.buf))
+}
+
+// Size is that of a message that was made here with its bytes.
 func (u *mailUnpacker) Size(box, name string) (int64, bool, error) {
 	f, info, err := openBelow(u.top, box+"/"+name)
 	switch {
 	case err == nil:
 		f.Close()
-		return info.Size(), true, nil
+		return info.Size(), info.Mode().Perm() != missingMail, nil
 	case errors.Is(err, unix.ENOENT), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.ENAMETOOLONG), err == ErrUnavailable:
 		return 0, false, nil // nothing, or a folder
 	}
 	return 0, false, u.failed(err)
 }
 
-// Link gives a message its second name. That is one on the disk too, and not a
-// copy: so a small file with many links to one large message fills no disk,
-// and no message here is written to once it is made, by either name. Its size
-// counts each time all the same (place), since the mail server keeps both.
+// Link gives a message its second name, in the same mailbox or in another one.
+// That is one on the disk too, and not a copy: so a small file with many links
+// to one large message fills no disk. No message here is written to once it is
+// made, by either name: a copy only reads it (fetchOne). Its date is that of the
+// file, so of both names, as it was on the old server. Its size counts each time
+// all the same and for each mailbox (place), since the mail server keeps both.
 //
-// from is a message that is here with its bytes (cpmove.MailSink). Its folder is
-// opened part by part and held, and linkat takes the file in there, not what a
-// link leads to.
-func (u *mailUnpacker) Link(box, name, from string) error {
-	folder, first := path.Split(box + "/" + from)
+// from is a message that is here (cpmove.MailSink). Its folder is opened part by
+// part and held, and linkat takes the file in there, not what a link leads to.
+func (u *mailUnpacker) Link(box, name, of, from string) error {
+	folder, first := path.Split(of + "/" + from)
 	at, _, err := makeFolders(u.top, strings.TrimSuffix(folder, "/"), 0700) // they are there
 	if err != nil {
 		return u.failed(err)
@@ -245,7 +259,7 @@ func (u *mailUnpacker) Link(box, name, from string) error {
 		return u.failed(err)
 	}
 	defer f.Close()
-	whole := mailcopy.KindOf(name) == mailcopy.KindMessage
+	whole := mailcopy.KindOf(name) == mailcopy.KindMessage && info.Size() <= mailcopy.MaxMessageBytes
 	file, err := u.place(box, name, info.Size(), whole)
 	if err != nil {
 		return err
@@ -505,7 +519,7 @@ func (m *migrator) listUnpacked(ctx context.Context, rec migrationRecord, o oldM
 	}
 	capped := &cappedWriter{w: list, max: mailcopy.MaxListBytes}
 	w := bufio.NewWriterSize(capped, 64<<10)
-	err = mailcopy.WriteListed(w, true, 0, time.Unix(0, 0), ".")
+	err = mailcopy.WriteListed(w, mailcopy.ListedFolder, 0, time.Unix(0, 0), ".")
 	messages := 0
 	if err == nil {
 		messages, err = listBelow(ctx, box, "", w)
@@ -545,11 +559,17 @@ func listBelow(ctx context.Context, dir *os.File, below string, w io.Writer) (me
 			if err := unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 				return 0, err
 			}
-			folder := st.Mode&unix.S_IFMT == unix.S_IFDIR
-			if err := mailcopy.WriteListed(w, folder, st.Size, time.Unix(st.Mtim.Unix()), below+name); err != nil {
+			what := mailcopy.ListedFile
+			switch {
+			case st.Mode&unix.S_IFMT == unix.S_IFDIR:
+				what = mailcopy.ListedFolder
+			case st.Mode&0777 == missingMail:
+				what = mailcopy.ListedMissing
+			}
+			if err := mailcopy.WriteListed(w, what, st.Size, time.Unix(st.Mtim.Unix()), below+name); err != nil {
 				return 0, err
 			}
-			if !folder {
+			if what != mailcopy.ListedFolder {
 				if kind := mailcopy.KindOf(below + name); kind == mailcopy.KindMessage || kind == mailcopy.KindOdd {
 					messages++
 				}

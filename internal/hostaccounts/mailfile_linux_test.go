@@ -456,7 +456,9 @@ func second(name, target string) mailEntry {
 }
 
 // A message that somebody copied to another folder has two names at the old
-// server. It is here in both, with the flags that each says.
+// server, and so can one that was written to two mailboxes. It is here in both,
+// with the flags that each says. One whose bytes this server does not read out
+// of the file is counted and named in the mailbox that lacks it.
 func TestMailFileHardLinks(t *testing.T) {
 	p, disk := filePeer(t)
 	one := fileMail + "info/cur/1700000001.M1P1.old:2,S"
@@ -471,29 +473,62 @@ func TestMailFileHardLinks(t *testing.T) {
 		second(fileMail+"info/.Sent/cur/1700000106.M1P1.old:2,", one+"/none"),
 		second(fileMail+"info/.Sent/cur/1700000107.M1P1.old:2,", fileMail+"info/cur/"+strings.Repeat("n", 300)),
 		second(fileMail+"info/.Sent/cur/1700000108.M1P1.old:2,", fileTop+"homedir/etc/fixture.test/shadow"),
-		second(fileMail+"sales/cur/1700000109.M1P1.old:2,", one),
+		second(fileMail+"sales/cur/1700000109.M1P1.old:2,F", one),
+		{name: fileTop + "homedir/mail/shop2.test/x/cur/1:2,S", body: letter("another domain's")},
+		{name: fileTop + "homedir/mail/cur/1:2,S", body: letter("the account's own")},
+		second(fileMail+"info/.Sent/cur/1700000110.M1P1.old:2,", fileTop+"homedir/mail/shop2.test/x/cur/1:2,S"),
+		second(fileMail+"sales/cur/1700000111.M1P1.old:2,", fileTop+"homedir/mail/cur/1:2,S"),
+		// One without its bytes has none for another either.
+		second(fileMail+"sales/cur/1700000113.M1P1.old:2,", fileMail+"info/.Sent/cur/1700000110.M1P1.old:2,"),
+		second(fileMail+"info/tmp/1700000112.M1P1.old", one),
 	}
 	p.connectFile(t, p.backup(t, extra...))
-	if l := p.look(t); l.File.LeftOut != 6 {
+	l := p.look(t)
+	if l.File.LeftOut != 1 || !l.valid() {
 		t.Errorf("%d left out", l.File.LeftOut)
+	}
+	for _, b := range l.Mailboxes {
+		if want := map[string]int{"info": 6, "sales": 2}[b.Name]; b.Missing != want {
+			t.Errorf("%s: %+v", b.Name, b)
+		}
 	}
 	box := filepath.Join(disk.mail, p.migration, "mail/info")
 	first, err := os.Lstat(filepath.Join(box, "cur/1700000001.M1P1.old:2,S"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".Sent/cur/1700000101.M1P1.old:2,", ".Projekte.2024/cur/1700000102.M1P1.old:2,FS"} {
+	for _, name := range []string{".Sent/cur/1700000101.M1P1.old:2,", ".Projekte.2024/cur/1700000102.M1P1.old:2,FS", "../sales/cur/1700000109.M1P1.old:2,F"} {
 		if info, err := os.Lstat(filepath.Join(box, name)); err != nil || !os.SameFile(info, first) || info.Mode() != 0o600 {
 			t.Errorf("%s: %v %v", name, info, err)
 		}
 	}
-	if left, err := os.ReadDir(filepath.Join(box, ".Sent/cur")); err != nil || len(left) != 2 {
-		t.Error(left, err)
-	}
 	want := append(slices.Clone(oldLetters), "Sent Items||"+letter("one"), "Projekte/2024|\\Flagged \\Seen|"+letter("one"))
 	slices.Sort(want)
-	if c := p.copied(t); brief(&c) != "done found 10 copied 9 not 1" || !slices.Equal(p.imap.has(), want) {
+	if c := p.copied(t); brief(&c) != "done found 16 copied 9 not 7" || !slices.Equal(p.imap.has(), want) {
 		t.Errorf("%s %q %s", brief(&c), p.imap.has(), p.log)
+	}
+	missing := func(name string) (dates []int64) {
+		r, err := p.routes().MailCopyReport(context.Background(), p.a.ID, name)
+		if err != nil || !r.valid() {
+			t.Fatalf("%+v %v", r, err)
+		}
+		for _, m := range r.NotCopied {
+			if m.Reason == mailcopy.NotInFile && m.Bytes == 0 && m.Date != nil {
+				dates = append(dates, m.Date.Unix())
+			}
+		}
+		return dates
+	}
+	if got := missing("info"); len(got) != 6 || got[0] != 1_700_000_060 {
+		t.Error("named: ", got)
+	}
+	// What a mailbox has of another's is its own here: with its flags, and in
+	// its count.
+	if _, err := p.bring(keep("sales")); err != nil {
+		t.Fatal(err)
+	}
+	if c := p.copyOf(t, "sales"); brief(&c) != "done found 3 copied 1 not 2" || len(missing("sales")) != 2 || !slices.Contains(p.imap.has(), "INBOX|\\Flagged|"+letter("one")) {
+		t.Errorf("%s %q", brief(&c), p.imap.has())
 	}
 	p.disconnect(t)
 
@@ -506,6 +541,16 @@ func TestMailFileHardLinks(t *testing.T) {
 	var failed *MigrationError
 	if _, err := p.upload(p.backup(t, large, second(fileMail+"info/.Sent/cur/1700000091.M1P1.old:2,", large.name))); !errors.As(err, &failed) || failed.Step != "space" {
 		t.Errorf("the same in two folders: %v", err)
+	}
+	// In two mailboxes it is one file here, and a copy brings one of them at a
+	// time: what is free holds each.
+	if _, err := p.upload(p.backup(t, large, second(fileMail+"sales/cur/1700000091.M1P1.old:2,", large.name))); err != nil {
+		t.Errorf("the same in two mailboxes: %v", err)
+	}
+	// One that is not copied needs no room, by whichever name.
+	large.body = strings.Repeat("x", mailcopy.MaxMessageBytes+1)
+	if _, err := p.upload(p.backup(t, large, second(fileMail+"info/.Sent/cur/1700000091.M1P1.old:2,", large.name), second(fileMail+"info/.Sent/cur/1700000092.M1P1.old:2,", large.name))); err != nil {
+		t.Errorf("one that is too large, in two folders: %v", err)
 	}
 }
 
@@ -560,7 +605,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 	large := int64(mailcopy.MaxMessageBytes + 1)
 	big := mailEntry{name: fileMail + "info/cur/1700000090.M1P1.old:2,", body: strings.Repeat("x", int(large)), at: time.Unix(1_700_000_900, 0)}
 	b := p.backup(t, big,
-		// It is not here with its bytes, so nothing can be a second name of it.
+		// Its second name is as large, and here without its bytes too.
 		second(fileMail+"info/.Sent/cur/1700000091.M1P1.old:2,", big.name),
 		mailEntry{name: fileMail + "info/cur/link", h: &tar.Header{Typeflag: tar.TypeSymlink, Linkname: "/etc/shadow"}},
 		mailEntry{name: fileMail + "info/cur/pipe", h: &tar.Header{Typeflag: tar.TypeFifo}},
@@ -569,7 +614,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 	log := captureRecoveryLog(t)
 	p.connectFile(t, b)
 	l := p.look(t)
-	if l.File.LeftOut != 3 || l.AccountBytes != uint64(len(letter("the account's own"))) || !slices.Equal(l.Others, []OldMailDomain{{"shop2.test", 1}}) {
+	if l.File.LeftOut != 2 || l.AccountBytes != uint64(len(letter("the account's own"))) || !slices.Equal(l.Others, []OldMailDomain{{"shop2.test", 1}}) {
 		t.Errorf("%+v %+v", l, l.File)
 	}
 	folder := filepath.Join(disk.mail, p.migration)
@@ -619,18 +664,18 @@ func TestMailFileOnTheDisk(t *testing.T) {
 			t.Errorf("%s has a hash: %v", path, has)
 		}
 	}
-	if len(files) != 11 || !slices.Contains(files, "mail/info/.Projekte.B&APw-ro/cur/1700000005.M1P1.old:2,S") {
+	if len(files) != 12 || !slices.Contains(files, "mail/info/.Projekte.B&APw-ro/cur/1700000005.M1P1.old:2,S") {
 		t.Errorf("%d %q", len(files), files)
 	}
 	if strings.Contains(log.String(), "SaltOf") {
 		t.Error("the log has a hash")
 	}
 	c := p.copied(t)
-	if brief(&c) != "done found 8 copied 7 not 1" || !slices.Equal(p.imap.has(), oldLetters) {
+	if brief(&c) != "done found 9 copied 7 not 2" || !slices.Equal(p.imap.has(), oldLetters) {
 		t.Errorf("%+v", c)
 	}
 	r, err := p.routes().MailCopyReport(context.Background(), p.a.ID, "info")
-	if err != nil || len(r.NotCopied) != 1 || r.NotCopied[0].Bytes != uint64(large) {
+	if err != nil || len(r.NotCopied) != 2 || r.NotCopied[1].Bytes != uint64(large) || r.NotCopied[1].Reason != mailcopy.TooLarge || r.NotCopied[0].Bytes != uint64(large) {
 		t.Errorf("%+v %v", r, err)
 	}
 	// What the copy program read of the hidden folder was a copy.

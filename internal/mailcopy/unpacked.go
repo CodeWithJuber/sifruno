@@ -44,13 +44,22 @@ func RoundName(name string) bool {
 	return ok
 }
 
+// Listed is what a line of a listing stands for.
+type Listed byte
+
+const (
+	ListedFile    Listed = '-'
+	ListedFolder  Listed = 'd'
+	ListedMissing Listed = listedMissing // a message that is only named: a copy counts it as NotInFile
+)
+
 // WriteListed writes one line of a listing, as rsync would (list.go).
-func WriteListed(w io.Writer, folder bool, size int64, at time.Time, path string) error {
-	mode := "-rw-------"
-	if folder {
-		mode = "drwx------"
+func WriteListed(w io.Writer, what Listed, size int64, at time.Time, path string) error {
+	mode := "rw-------"
+	if what == ListedFolder {
+		mode = "rwx------"
 	}
 	at = at.UTC()
-	_, err := fmt.Fprintf(w, "%s %d %d/%02d/%02d %02d:%02d:%02d %s\n", mode, size, at.Year(), at.Month(), at.Day(), at.Hour(), at.Minute(), at.Second(), rsynclist.Escape(path))
+	_, err := fmt.Fprintf(w, "%c%s %d %d/%02d/%02d %02d:%02d:%02d %s\n", what, mode, size, at.Year(), at.Month(), at.Day(), at.Hour(), at.Minute(), at.Second(), rsynclist.Escape(path))
 	return err
 }

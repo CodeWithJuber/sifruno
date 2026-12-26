@@ -65,7 +65,7 @@ func (a *adder) run(s start) error {
 		if dir, sub, ok := strings.Cut(l.path, "/"); ok && l.kind == 'd' && sub == "cur" && folderName(dir) && len(folders) < 10*MaxFolders {
 			folders[dir] = true
 		}
-		if what, folder, file := parsePath(l.path); what == isMessage && l.kind == '-' {
+		if what, folder, file := parsePath(l.path); what == isMessage && l.file() {
 			if listed[nameHash(folder, file)] = true; len(listed) > MaxMessages {
 				return &Stop{Reason: ListTooLong}
 			}

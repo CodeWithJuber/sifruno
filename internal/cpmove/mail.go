@@ -40,8 +40,9 @@ import (
 // domain, by its name, as the directories they are copied from do; and that
 // the DNS lines of cp/USER name the account's domains.
 //
-// A message in two folders is often one file with two names, and in the archive
-// a file and a hard link to it (both read 2026-12-26):
+// A message in two folders is often one file with two names, and one in two
+// mailboxes can be. In the archive that is a file and a hard link to it (both
+// read 2026-12-26):
 //
 //   - https://github.com/dovecot/documentation/blob/main/data/settings.js:
 //     maildir_copy_with_hardlinks, on by default: "copying of a message is done
@@ -51,9 +52,9 @@ import (
 //     target of the link", so that the contents are "stored in file only once".
 //
 // The archive is untrusted: see members for the stream and its names. Regular
-// files and folders count, and hard links to a message that the same mailbox
-// had before (link). Other links, devices and pipes in the domain's mail are
-// left out and counted (Mail.LeftOut).
+// files and folders count, and hard links in the place of a message, with the
+// bytes of the message they lead to or without any (link). Other links, devices
+// and pipes in the domain's mail are left out and counted (Mail.LeftOut).
 
 // MailWanted is whose mail ReadMail reads.
 type MailWanted struct {
@@ -75,9 +76,12 @@ type MailSink interface {
 	// Size is that of the message path, and whether it is there: File or Link
 	// was called for it.
 	Size(box, path string) (size int64, ok bool, err error)
-	// Link is a message that is the same file as from: one that Size knows and
-	// that File had a body for, so it is no larger than a copy takes.
-	Link(box, path, from string) error
+	// Link is a message that is the same file as from in the mailbox of: one
+	// that Size knows, a message by its place.
+	Link(box, path, of, from string) error
+	// Missing is a message that is only named: a hard link to one whose bytes
+	// the sink was not given.
+	Missing(box, path string, date time.Time) error
 }
 
 // Mail is what the file has for the domain. Shadow is a credential: the file
@@ -96,17 +100,21 @@ type Mail struct {
 	AccountBytes                   int64
 	Shadow, Aliases, DomainAliases []byte
 	// LeftOut counts what is among the domain's mail and was not taken: links,
-	// but those to a message (ReadMail), what is neither a file nor a folder,
-	// and what lies in a folder that no mailbox can have or too deep for one.
+	// but those in the place of a message (link), what is neither a file nor a
+	// folder, and what lies in a folder that no mailbox can have or too deep for
+	// one.
 	LeftOut int
 }
 
-// MailBox is one mailbox as the file has it. Newest is the date of its newest
-// message, zero without one; a date that is still to come does not count.
+// MailBox is one mailbox as the file has it. Messages counts the Missing ones
+// too: those of which the domain's mail in the file has a name and no bytes.
+// Newest is the date of its newest message, zero without one; a date that is
+// still to come does not count.
 type MailBox struct {
 	Name     string
 	Bytes    int64
 	Messages int
+	Missing  int
 	Newest   time.Time
 	// Maildir and Mdbox are the forms its mail is kept in: none, one or both.
 	Maildir, Mdbox bool
@@ -135,7 +143,7 @@ type mailReader struct {
 	taken, past struct{ entries, cost int }
 	// sizes are those of the messages of mailboxes that are not wanted, by the
 	// hash of their names: what a link to one of them counts. It holds
-	// maxSizes; a link to one that did not fit is left out.
+	// maxSizes; a link to one that did not fit is Missing.
 	sizes    map[uint64]int64
 	seed     maphash.Seed
 	maxSizes int
@@ -349,44 +357,48 @@ func (rd *mailReader) hash(box, path string) uint64 {
 	return maphash.String(rd.seed, box+"/"+path)
 }
 
-// link is a hard link among the domain's mail: one more message, when it leads
-// to one that this read has taken before it with its bytes, of the same mailbox.
-// Any other is left out. The size is that of the message: a link has none of its
-// own.
+// link is a hard link among the domain's mail. In the place of a message it is
+// one more message: the one it leads to, when that is of this domain too, in
+// whichever mailbox, and this read has handed it on before. Any other is only
+// named, for nothing here has its bytes: those of the account's own mailbox, of
+// another domain and of a mailbox that is not wanted are read past, and what
+// lies outside of the mail is no message. No name is followed anywhere else.
 func (rd *mailReader) link(name, path string, h *tar.Header) error {
-	target, clean := canonicalName(h.Linkname, false)
-	from, same := strings.CutPrefix(target, rd.top+"/homedir/mail/"+rd.want.Domain+"/"+name+"/")
-	box := rd.boxes[name]
-	if !clean || !same || box == nil || from == path || !linked(path, from) {
+	kind := mailcopy.KindOf(path)
+	if kind != mailcopy.KindMessage && kind != mailcopy.KindOdd || strings.HasPrefix(path, "storage/") || strings.Count(path, "/") >= maxMailDepth {
 		rd.LeftOut++
 		return nil
 	}
-	size, ok := rd.sizes[rd.hash(name, from)]
-	if rd.want.Box(name) {
-		var err error
-		if size, ok, err = rd.sink.Size(name, from); err != nil {
-			return err
+	box, err := rd.box(name)
+	if box == nil || err != nil {
+		return err
+	}
+	target, clean := canonicalName(h.Linkname, false)
+	target, same := strings.CutPrefix(target, rd.top+"/homedir/mail/"+rd.want.Domain+"/")
+	of, from, _ := strings.Cut(target, "/")
+	var size int64 // a link has none of its own
+	found := false
+	// A place that is no Maildir folder's was handed on without its bytes.
+	if clean && same && mailcopy.KindOf(from) == mailcopy.KindMessage {
+		if rd.want.Box(of) {
+			size, found, err = rd.sink.Size(of, from)
+		} else if !rd.want.Box(name) {
+			size, found = rd.sizes[rd.hash(of, from)]
 		}
 	}
-	if !ok || size > mailcopy.MaxMessageBytes {
-		rd.LeftOut++
+	if err != nil {
+		return err
+	}
+	if !found {
+		box.Missing++
+	}
+	switch {
+	case !rd.message(box, path, size, h.ModTime):
 		return nil
+	case !found:
+		return rd.sink.Missing(name, path, h.ModTime)
 	}
-	if !rd.message(box, path, size, h.ModTime) {
-		return nil
-	}
-	return rd.sink.Link(name, path, from)
-}
-
-// linked says whether path can be a second name of the message from. One at a
-// place that is no Maildir folder's was handed on without its bytes, and can
-// have none.
-func linked(path, from string) bool {
-	if strings.Count(path, "/") >= maxMailDepth || strings.Count(from, "/") >= maxMailDepth || strings.HasPrefix(path, "storage/") {
-		return false
-	}
-	kind := mailcopy.KindOf(path)
-	return mailcopy.KindOf(from) == mailcopy.KindMessage && (kind == mailcopy.KindMessage || kind == mailcopy.KindOdd)
+	return rd.sink.Link(name, path, of, from)
 }
 
 // box is the mailbox of that name, nil when no mailbox has such a name.

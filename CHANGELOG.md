@@ -4,6 +4,11 @@
 
 ### Added
 
+- `panelctl websites`: on the server, list the websites, create a WordPress or
+  PHP website and follow its job with `--wait`, back a website up and list its
+  backups. It uses the panel's own routes and access key. A password comes
+  from a file only its owner can read or from standard input, never from an
+  argument, and is never printed.
 - A reseller can make websites. "Make a reseller" and "Change reseller limit"
   also ask how many websites it may have in all, up to 64, and which plans it
   may use. The reseller then has New website: a domain, WordPress or an empty

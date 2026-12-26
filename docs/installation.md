@@ -695,6 +695,26 @@ Open the same loopback URL and complete first-run setup as in step 6. Stop with 
 
 Accounts and websites need the Linux account broker, which the local-panel steps above do not set up. Use [the installer](#install-on-a-fresh-almalinux-9-server) on an AlmaLinux 9 server, or the [dev VM](../scripts/devvm/README.md), which runs the same installer.
 
+### Websites from the command line
+
+On the server, `panelctl websites` does the everyday jobs of the Websites page, for scripts and over SSH. It talks to the running panel with the access key in the panel's state folder, so run it as root or the panel's user:
+
+```bash
+ctl="/usr/local/lib/sifruno/bin/panelctl --state /var/lib/sifpanel/state"
+$ctl websites list
+(umask 077; head -c 24 /dev/urandom | base64 > /root/blog.password)
+$ctl websites create --domain blog.example.com --type wordpress --php 8.3 \
+  --title "My blog" --admin-user owner --admin-email me@example.com \
+  --password-file /root/blog.password --wait
+$ctl websites create --domain app.example.com --type php --php 8.3 --wait
+$ctl websites backup --domain blog.example.com --wait
+$ctl websites backups --domain blog.example.com
+```
+
+A password is never an option, because other users can read a command's arguments: it is the first and only line of a file that only its owner can read (`--password-file`, or `--database-password-file` to give a PHP website a database), or `-` with the password piped to standard input. The panel does not keep it and no command prints it, so keep it yourself. `--plan NAME` puts the website on one of your plans; `--disk MiB` sets its disk limit instead.
+
+Without `--wait`, `create` prints a job ID for `websites job --id ID --wait`. `--wait` prints each step once and exits 1 when the job fails; it gives up after 30 minutes for a website and 2 hours 10 minutes for a backup, and Ctrl+C stops the waiting only. `list`, `create`, `job` and `backups` take `--json`. Restoring, suspending and deleting are done in the panel.
+
 ### Troubleshooting the local panel
 
 - **UI or modules missing:** run both `npm ci` commands, then `npm run panel:build`. `--ui web/dist` is relative to the process working directory; start from the repository root.

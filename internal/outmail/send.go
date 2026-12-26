@@ -109,6 +109,15 @@ func NewMailer(store *Store) *Mailer { return &Mailer{store: store} }
 // Store is where the account is kept.
 func (m *Mailer) Store() *Store { return m.store }
 
+// Account answers the saved account's revision, and whether one is saved.
+func (m *Mailer) Account() (uint64, bool, error) {
+	s, err := m.store.Read()
+	if err != nil {
+		return 0, false, err
+	}
+	return s.Revision, s.Set(), nil
+}
+
 // Send sends msg through the saved account and says what happened.
 func (m *Mailer) Send(ctx context.Context, msg Message) Result {
 	s, err := m.store.Read()

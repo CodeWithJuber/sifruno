@@ -25,6 +25,9 @@ type Evaluator struct {
 	now    func() time.Time
 	log    func(string)
 	runMu  sync.Mutex
+	// Alerts by email (email.go); both nil when the panel has none.
+	email  *EmailStore
+	mailer Mailer
 }
 
 // NewEvaluator joins the store, the checks and the sender. server is the
@@ -56,8 +59,8 @@ func (e *Evaluator) Run(ctx context.Context) {
 	}
 }
 
-// RunOnce runs every check, saves the findings and, when alerts are on and
-// an address is saved, sends what changed since the last delivered message.
+// RunOnce runs every check, saves the findings and sends what changed since
+// the last delivered message: to the webhook and by email, each when on.
 func (e *Evaluator) RunOnce(ctx context.Context) {
 	e.runMu.Lock()
 	defer e.runMu.Unlock()
@@ -106,6 +109,14 @@ func (e *Evaluator) RunOnce(ctx context.Context) {
 		e.log("alerts: the findings could not be saved: " + err.Error())
 		return
 	}
+	// Email and the webhook are told separately: each keeps what it has
+	// been told, and one that fails holds up nothing of the other's.
+	e.tellWebhook(ctx, saved, current)
+	e.tellEmail(ctx, current)
+}
+
+// tellWebhook sends what changed since the webhook was last told.
+func (e *Evaluator) tellWebhook(ctx context.Context, saved Record, current []Finding) {
 	added, resolved := difference(current, saved.Reported)
 	if len(added) == 0 && len(resolved) == 0 || !saved.Enabled || saved.Webhook == "" {
 		return

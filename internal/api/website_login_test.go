@@ -30,6 +30,13 @@ func TestSignInTokenMakesTheClientsLoginThenASetupLink(t *testing.T) {
 			t.Fatal("the answer carries a setup link")
 		}
 	}
+	// Who else the customer lets sign in is not the token's to know.
+	if w := websiteRequest(f.handler, "POST", "/api/v1/session/customers/whmcs-7/people", map[string]string{"username": "whmcs-7.ali", "name": "Ali"}, admin, csrf); w.Code != 200 {
+		t.Fatalf("add a person: %d %s", w.Code, w.Body.String())
+	}
+	if w := clientRequest(f.handler, false, "POST", customerLoginPath(site), token.Token, body); w.Code != 200 || strings.Contains(w.Body.String(), "people") || strings.Contains(w.Body.String(), "ali\"") {
+		t.Fatalf("the token is told about the customer's people: %d %s", w.Code, w.Body.String())
+	}
 	w := clientRequest(f.handler, false, "POST", signInLinkPath(site), token.Token, map[string]any{})
 	var link operator.SignInLink
 	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &link) != nil || !link.Setup || !strings.HasPrefix(link.URL, "https://panel.example.test/setup#") {

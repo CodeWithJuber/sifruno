@@ -47,13 +47,14 @@ const (
 	sessionMax    = 12 * time.Hour
 	keptIdle      = 24 * time.Hour
 	keptMax       = 7 * 24 * time.Hour
-	maxSessions   = 128
+	maxSessions   = 1024
 	maxLoginBytes = 2048
-	// Customers share the session table with admins, so they get at most
-	// three quarters of it, and each customer at most four sessions (a new
-	// sign-in ends that customer's oldest). Customers signing in cannot
-	// keep an admin out.
-	maxCustomerSessions    = 96
+	// Customers share the session table with admins, so 64 places are left
+	// for admins, and each customer login has at most four sessions (a new
+	// sign-in ends that login's oldest). Customers signing in cannot keep an
+	// admin out, and one customer with all its people (maxPeople) holds at
+	// most 44, so a few cannot keep the others out.
+	maxCustomerSessions    = 960
 	maxSessionsPerCustomer = 4
 )
 
@@ -782,6 +783,18 @@ func (m *Manager) login(w http.ResponseWriter, r *http.Request) {
 	m.startSession(w, r, username, customer, input.Remember)
 }
 
+// canSignInLocked reports whether the admin or customer login is set up and
+// turned on now. Called with adminMu held.
+func (m *Manager) canSignInLocked(username string, customer bool) bool {
+	if customer {
+		logins := m.customers.Load()
+		i, found := logins.find(username)
+		return found && logins.canSignIn(logins.Customers[i])
+	}
+	i, found := m.admins.find(username)
+	return found && m.admins.Admins[i].ready()
+}
+
 // startSession replaces any session the request carried with a new one, so a
 // session ID is never reused across a sign-in. kept is "Keep me signed in on
 // this device".
@@ -797,13 +810,14 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
 		return
 	}
-	// A reset of this admin may have landed since its password or passkey
-	// was checked. Holding adminMu until the session is in the table means
-	// the reset either refuses it here or ends it with the others.
-	if !customer && username != "" {
+	// A reset, a removal or a turn-off of this login may have landed since its
+	// password or passkey was checked. Holding adminMu until the session is in
+	// the table means that change either refuses it here or ends it with the
+	// others.
+	if username != "" {
 		m.adminMu.Lock()
 		defer m.adminMu.Unlock()
-		if i, ok := m.admins.find(username); !ok || !m.admins.Admins[i].ready() {
+		if !m.canSignInLocked(username, customer) {
 			writeLoginChanged(w)
 			return
 		}

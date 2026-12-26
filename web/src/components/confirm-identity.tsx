@@ -26,18 +26,19 @@ export const Name = ({ children }: { children: string }) => <bdi className="text
 
 // Whether this login can confirm with a passkey: it has one, the panel takes
 // passkeys at this address, and this browser can use them. Anything unknown
-// is no: the password and code always work.
-export function useOwnPasskey(username: string | undefined): boolean {
+// is no: the password and code always work. again: a number that changes when
+// it should be read once more, as when a dialog opens.
+export function useOwnPasskey(username: string | undefined, again = 0): boolean {
   const [usable, setUsable] = useState(false);
   useEffect(() => {
     let live = true;
-    setUsable(false);
-    if (username) void Promise.all([listPasskeys(), passkeySupport()]).then(
+    if (!username) setUsable(false);
+    else void Promise.all([listPasskeys(), passkeySupport()]).then(
       ([own, support]) => { if (live) setUsable(own.available && support.supported && own.items.some((item) => !item.blocked)); },
-      () => {},
+      () => { if (live) setUsable(false); },
     );
     return () => { live = false; };
-  }, [username]);
+  }, [username, again]);
   return usable;
 }
 

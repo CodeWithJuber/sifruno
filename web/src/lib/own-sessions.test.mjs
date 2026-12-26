@@ -48,13 +48,13 @@ test("the three routes are the server's, and each reader gets its own view", () 
 
 test("a customer's list: up to four sessions, one of them this browser", () => {
   assert.ok(access.validOwnInventory(inventory()));
-  assert.equal(access.validAccessInventory(inventory()), false, "the admin's parser keeps its 128");
+  assert.equal(access.validAccessInventory(inventory()), false, "the admin's parser keeps its 1024");
   for (const change of [
-    (v) => { v.capacity = 128; }, (v) => { v.items = []; }, (v) => { v.items[1].current = false; },
+    (v) => { v.capacity = 1024; }, (v) => { v.items = []; }, (v) => { v.items[1].current = false; },
     (v) => { v.items = [...v.items, item("d", "2026-12-09T08:00:00Z"), item("e", "2026-12-09T09:00:00Z")]; },
     (v) => { v.items[0].id = id("a"); }, (v) => { v.extra = 1; }, (v) => { v.items[0].kept_signed_in = true; },
   ]) { const value = inventory(); change(value); assert.equal(access.validOwnInventory(value), false); }
-  const admin = { ...inventory(), capacity: 128 };
+  const admin = { ...inventory(), capacity: 1024 };
   assert.ok(access.validAccessInventory(admin));
   assert.equal(access.validOwnInventory(admin), false);
 });

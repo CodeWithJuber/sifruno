@@ -88,11 +88,11 @@ func TestSessionManagementOpenAPIContract(t *testing.T) {
 	}
 	inventory := spec.Components.Schemas["OperatorSessionInventory"]
 	items := inventory.Properties["items"]
-	if inventory.AdditionalProperties || len(inventory.Required) != 4 || len(inventory.Properties) != 4 || inventory.Properties["idle_seconds"] == nil || inventory.Properties["kept_idle_seconds"] == nil || items["minItems"] != float64(1) || items["maxItems"] != float64(128) {
+	if inventory.AdditionalProperties || len(inventory.Required) != 4 || len(inventory.Properties) != 4 || inventory.Properties["idle_seconds"] == nil || inventory.Properties["kept_idle_seconds"] == nil || items["minItems"] != float64(1) || items["maxItems"] != float64(1024) {
 		t.Fatal("inventory bounds not discoverable")
 	}
 	count := spec.Components.Schemas["OperatorSessionRevocation"].Properties["revoked_count"]
-	if count["minimum"] != float64(0) || count["maximum"] != float64(127) {
+	if count["minimum"] != float64(0) || count["maximum"] != float64(1023) {
 		t.Fatal("revocation bounds not discoverable")
 	}
 	// Documentation must not install a second router that transforms Manager JSON.

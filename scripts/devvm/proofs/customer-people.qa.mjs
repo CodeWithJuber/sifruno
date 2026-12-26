@@ -5,15 +5,15 @@
 // It prints no key, link, password, code or token; pictures cover the setup
 // link. Passkeys need a certificate the browser trusts, so confirming with
 // one is the admins proof's part: both use the same form.
-//   node customer-people.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN|none> [chrome-executable] [https-origin]
-// With "none" the customer's website is one the panel does not know, for a
-// look without a broker.
+//   node customer-people.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> [chrome-executable] [https-origin]
+// It makes the customer's website, and one more for another customer, whose
+// login is left on the server when it ends.
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [origin, keyFile, outDir, sitesMode, chrome, httpsOrigin] = process.argv.slice(2);
+const [origin, keyFile, outDir, makeSite, chrome, httpsOrigin] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const base = httpsOrigin || origin;
 const customer = `bakery${Date.now().toString(36).slice(-4)}`;
@@ -156,16 +156,21 @@ try {
   check("the access key signs in on the server", (await admin.call("POST", "/api/v1/session/login", { access_key: readFileSync(keyFile, "utf8").trim() })).status === 200);
   const root = { name: "admin", password: newPassword(), secret: (await admin.call("POST", "/api/v1/session/setup/totp", { username: "admin" })).value.secret };
   check("the admin is set up", (await admin.call("POST", "/api/v1/session/setup/admin", { username: "admin", password: root.password, totp_code: await code(root.secret) })).status < 300);
-  let site;
-  if (sitesMode.startsWith("make:")) {
-    const domain = sitesMode.slice(5);
+  const makeWebsite = async (domain) => {
     const started = await admin.call("POST", "/api/v1/websites/php", { domain, php_version: "8.3", database: "none" });
     let job = started.value.job;
     for (const since = Date.now(); job && !["succeeded", "failed"].includes(job.state) && Date.now() - since < 15 * 60_000;) { await sleep(3000); job = (await admin.call("GET", `/api/v1/websites/jobs/${job.id}`)).value.job; }
     check(`the website ${domain} is made`, job?.state === "succeeded", JSON.stringify(started.value).slice(0, 200));
-    site = (await admin.call("GET", "/api/v1/websites/sites")).value.sites.find((s) => s.domain === domain);
-  }
-  const made = await admin.call("POST", "/api/v1/session/customers", { username: customer, websites: [site?.account_id ?? "a".repeat(32)] });
+    return (await admin.call("GET", "/api/v1/websites/sites")).value.sites.find((s) => s.domain === domain);
+  };
+  const domain = makeSite.replace(/^make:/, "");
+  const site = await makeWebsite(domain);
+  const otherSite = await makeWebsite(`other-${domain}`);
+  const other = `cafe${customer.slice(6)}`;
+  const madeOther = await admin.call("POST", "/api/v1/session/customers", { username: other, websites: [otherSite.account_id] });
+  const x = await open("another customer's browser");
+  await setUp(x, madeOther.value.setup_link, other);
+  const made = await admin.call("POST", "/api/v1/session/customers", { username: customer, websites: [site.account_id] });
   check("the admin makes a login for the customer", made.status === 200 && /\/setup#/.test(made.value.setup_link), `${made.status} ${made.value.error ?? ""}`);
   const o = await open("the customer's browser");
   const owner = await setUp(o, made.value.setup_link, customer);
@@ -216,17 +221,20 @@ try {
   const refused = await get(p.page, "/api/v1/session/people");
   check("the server refuses them that list too", refused.status === 403 && refused.value.error === "main_login_only", `${refused.status} ${refused.value.error}`);
   await shoot(p.page, "person-account");
-  if (site) {
+  {
     const sites = (await get(p.page, "/api/v1/websites/sites")).value.sites ?? [];
     check("they see the customer's website, and no other", sites.map((s) => s.account_id).join() === site.account_id, JSON.stringify(sites.map((s) => s.domain)));
+    const reached = await get(p.page, `/api/v1/websites/sites/${otherSite.account_id}`);
+    check("another customer's website answers them as one that does not exist", reached.status === 404, String(reached.status));
     const wrote = await p.page.evaluate(async (id) => {
       const s = await (await fetch("/api/v1/session")).json();
       const answer = await fetch(`/api/v1/websites/sites/${id}/files/save`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": s.csrf_token }, body: JSON.stringify({ path: "public_html/by-ali.txt", content: "Made by a person the customer added.", expected_version: "" }) });
       return { status: answer.status, text: (await answer.text()).slice(0, 200) };
     }, site.account_id);
     check("they make a file on it", wrote.status < 300, `${wrote.status} ${wrote.text}`);
-    const activity = JSON.stringify((await admin.call("GET", "/api/v1/activity?limit=100")).value);
-    check("Activity names the person, not the customer, for it", activity.includes(ali), activity.slice(0, 200));
+    const activity = (await admin.call("GET", "/api/v1/activity?limit=100")).value.items ?? [];
+    const saved = activity.filter((entry) => JSON.stringify(entry).includes(site.account_id) && entry.route.endsWith("/files/save"));
+    check("Activity names the person, not the customer, for it", saved.length > 0 && saved.every((entry) => entry.actor === `customer:${ali}`), JSON.stringify(activity[0] ?? {}).slice(0, 300));
   }
   await row(o.page, ali).waitFor();
   await o.page.reload();
@@ -273,7 +281,7 @@ try {
   await row(a.page, eve).waitFor();
   await shoot(a.page, "admin-people");
   const e = await open("the second person's browser");
-  await setUp(e, eveLink, eve);
+  const second = await setUp(e, eveLink, eve);
   check("that person signs in", (await session(e.page)).username === eve);
   await a.page.getByTestId("people-close").click();
   await a.page.reload();
@@ -291,6 +299,7 @@ try {
   await row(a.page, eve).getByTestId("person-turn-on").click();
   await row(a.page, eve).getByTestId("person-turn-off").waitFor();
   check("the admin turns it on again", /can sign in again/.test(await a.page.getByTestId("people-notice").innerText()));
+  check("and they sign in again", await signIn(e, second) === 200 && await alive(e.page));
   await a.page.getByTestId("people-close").click();
   await a.page.getByTestId("person-dialog").waitFor({ state: "detached" });
 
@@ -310,8 +319,10 @@ try {
   })());
   const off = await admin.call("POST", `/api/v1/session/customers/${customer}/state`, { disabled: true });
   check("with the customer's sign-in off, its own session ends", off.status === 200 && await alive(o.page) === false);
+  check("and its person's, who cannot sign in either", await alive(e.page) === false && await signIn(e, second) !== 200);
   const gone = await admin.call("POST", `/api/v1/session/customers/${customer}/delete`);
   check("removing the customer removes its people", gone.status === 200 && !JSON.stringify((await admin.call("GET", "/api/v1/session/customers")).value).includes(eve), String(gone.status));
+  check("the other customer noticed nothing of all this", (await session(x.page)).username === other);
 } catch (error) {
   check("the script ran to its end", false, String(error.stack ?? error).slice(0, 700));
   for (const [n, context] of browser.contexts().entries()) for (const page of context.pages()) await page.screenshot({ path: join(outDir, `stopped-${n}.png`) }).catch(() => {});

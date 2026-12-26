@@ -26,7 +26,20 @@ type websiteLoginInput struct {
 	AccountID string `path:"account_id"`
 	Body      websiteLoginBody
 }
-type websiteLoginOutput struct{ Body operator.CustomerLogin }
+
+// WebsiteLogin is the login as the token that made it is told: not who else
+// the customer lets sign in (operator.CustomerLogin's people).
+type WebsiteLogin struct {
+	Username       string     `json:"username"`
+	Name           string     `json:"name"`
+	Email          string     `json:"email"`
+	Websites       []string   `json:"websites"`
+	Disabled       bool       `json:"disabled"`
+	Setup          string     `json:"setup" doc:"done, pending (the setup link works) or expired."`
+	SetupExpiresAt *time.Time `json:"setup_expires_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+type websiteLoginOutput struct{ Body WebsiteLogin }
 
 const (
 	websiteLoginTokenOnly  = "Only an API token can make a customer login for a website here. An admin makes one under Customers."
@@ -64,7 +77,8 @@ func registerWebsiteLogin(a huma.API, o Options) {
 		if err != nil {
 			return nil, websiteLoginError(err)
 		}
-		return &websiteLoginOutput{Body: login}, nil
+		return &websiteLoginOutput{Body: WebsiteLogin{Username: login.Username, Name: login.Name, Email: login.Email, Websites: login.Websites, Disabled: login.Disabled,
+			Setup: login.Setup, SetupExpiresAt: login.SetupExpiresAt, CreatedAt: login.CreatedAt}}, nil
 	})
 }
 

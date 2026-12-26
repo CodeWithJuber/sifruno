@@ -9,7 +9,7 @@ const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.ur
 const api = await import(moduleURL(readFileSync(new URL("./access-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL))));
 const item = (current = true, letter = "a") => ({ id: letter.repeat(32), created_at: "2026-10-05T10:00:00Z", expires_at: "2026-10-05T22:00:00Z", current, kept_signed_in: false });
 const kept = () => ({ ...item(false, "c"), expires_at: "2026-10-12T10:00:00Z", kept_signed_in: true });
-const inventory = () => ({ items: [item(), item(false, "b"), kept()], capacity: 128, idle_seconds: 1800, kept_idle_seconds: 86400 });
+const inventory = () => ({ items: [item(), item(false, "b"), kept()], capacity: 1024, idle_seconds: 1800, kept_idle_seconds: 86400 });
 
 test("strict bounded inventory requires unique public handles and one current session", () => {
   assert(api.validAccessInventory(inventory()));
@@ -17,9 +17,9 @@ test("strict bounded inventory requires unique public handles and one current se
     (v) => { v.items = []; }, (v) => { v.items[0].current = false; },
     (v) => { v.items[1].current = true; }, (v) => { v.items[1].id = v.items[0].id; },
     (v) => { v.items[1].id = "cookie-token"; }, (v) => { v.items[1].id = "B".repeat(32); },
-    (v) => { v.capacity = 129; }, (v) => { v.idle_seconds = 900; }, (v) => { v.kept_idle_seconds = 1800; }, (v) => { delete v.kept_idle_seconds; v.lifetime_seconds = 900; },
+    (v) => { v.capacity = 128; }, (v) => { v.idle_seconds = 900; }, (v) => { v.kept_idle_seconds = 1800; }, (v) => { delete v.kept_idle_seconds; v.lifetime_seconds = 900; },
     (v) => { v.extra = true; }, (v) => { v.items[0].device = "invented"; },
-    (v) => { v.items = Array.from({ length: 129 }, (_, i) => ({ ...item(i === 0), id: i.toString(16).padStart(32, "0") })); },
+    (v) => { v.items = Array.from({ length: 1025 }, (_, i) => ({ ...item(i === 0), id: i.toString(16).padStart(32, "0") })); },
   ]) { const value = inventory(); change(value); assert.equal(api.validAccessInventory(value), false); }
 });
 test("a session may name its admin, in a username's form only", () => {
@@ -48,8 +48,8 @@ test("exact 12-hour or kept 7-day limit and canonical UTC calendar timestamps re
   ]) { const value = item(); change(value); assert.equal(api.validAccessSession(value), false); }
 });
 test("revocation result bounds and exact fields", () => {
-  for (const revoked_count of [0, 1, 127]) assert(api.validRevocation({ revoked_count }));
-  for (const revoked_count of [-1, 128, 0.5, "1", null]) assert.equal(api.validRevocation({ revoked_count }), false);
+  for (const revoked_count of [0, 1, 1023]) assert(api.validRevocation({ revoked_count }));
+  for (const revoked_count of [-1, 1024, 0.5, "1", null]) assert.equal(api.validRevocation({ revoked_count }), false);
   assert.equal(api.validRevocation({ revoked_count: 1, extra: true }), false);
 });
 

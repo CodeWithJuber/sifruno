@@ -30,10 +30,13 @@ import (
 //
 // A person's username is the customer's, a dot and a name: bakery.ali. So it
 // says whose person acted wherever a name is recorded, and a customer who adds
-// people learns nothing about which other usernames this panel has.
+// people learns nothing about other customers' usernames. An admin's or an
+// older customer's own login may have such a name; adding that one is refused
+// as taken.
 
 // maxPeople bounds one customer's people, so that one customer cannot use up
-// the logins this panel keeps.
+// the logins this panel keeps, nor the sessions customers share
+// (maxCustomerSessions).
 const maxPeople = 10
 
 var personName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]+$`)

@@ -28,11 +28,11 @@ const ownPart = /^[a-z0-9][a-z0-9_-]+$/;
 
 // The server's rule for the part after "bakery.", for the form to say before
 // it is sent.
-export function checkPersonName(customer: string, short: string, taken: readonly string[]): string | undefined {
+export function checkPersonName(customer: string, short: string, taken: readonly string[], admin = false): string | undefined {
   if (!short) return "Enter a name for them to sign in with.";
   if (!ownPart.test(short)) return "Use at least 2 lowercase letters, digits, dashes or underscores, starting with a letter or a digit.";
   const room = 31 - customer.length;
-  if (short.length > room) return room < 2 ? "Your own username is too long to add a name to it. Ask your host." : `Use at most ${room} characters, so the whole name has at most 32.`;
+  if (short.length > room) return room < 2 ? admin ? "This customer's username is too long to add a name to it: the whole name has at most 32 characters." : "Your own username is too long to add a name to it. Ask your host." : `Use at most ${room} characters, so the whole name has at most 32.`;
   return taken.includes(`${customer}.${short}`) ? "Someone already signs in with this name. Choose another one." : undefined;
 }
 
@@ -128,12 +128,12 @@ const steps: Readonly<Record<string, { why?: string; next: string }>> = {
   operator_unavailable: { why: "The change could not be saved on the server, so nothing changed.", next: "Try again in a minute. If it keeps failing, tell whoever looks after the server." },
 };
 
-export function personProblem(error: unknown, action: PersonAction, username: string): Problem {
+export function personProblem(error: unknown, action: PersonAction, username: string, admin = false): Problem {
   const known = error instanceof AuthError ? error : undefined;
   const technical = known ? `HTTP ${known.status || "none"} (${known.code})` : error instanceof Error ? error.name : "unknown error";
   if (!known || known.status === 0 || (known.status >= 500 && known.code === "request_failed"))
     return { what: "It is not known whether the change was made", why: "The panel's answer did not arrive.", next: lostNext[action](username || "this person"), technical, status: 0 };
-  const step = Object.hasOwn(steps, known.code) ? steps[known.code] : undefined;
+  const step = admin && known.code === "customer_limit" ? { why: undefined, next: "Remove a login that is no longer used, then try again." } : Object.hasOwn(steps, known.code) ? steps[known.code] : undefined;
   return { what: personNotDone[action], why: step?.why ?? known.message, next: step?.next ?? "Reload the page and try again. If it keeps failing, tell whoever looks after the server.", technical, status: known.status };
 }
 

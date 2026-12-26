@@ -37,7 +37,8 @@ test("the part after the dot is checked as the server checks it", () => {
   for (const ok of ["ali", "a1", "1a", "a-b_c", "a".repeat(25)]) assert.equal(api.checkPersonName("bakery", ok, []), undefined, ok);
   for (const bad of ["", "a", "-ali", "_ali", "a.b", "Ali", "a b", "a".repeat(26), "../x"]) assert.equal(typeof api.checkPersonName("bakery", bad, []), "string", bad);
   assert.match(api.checkPersonName("bakery", "ali", ["bakery.ali"]), /already signs in/);
-  assert.match(api.checkPersonName("b".repeat(31), "ali", []), /too long/);
+  assert.match(api.checkPersonName("b".repeat(31), "ali", []), /Your own username is too long.*Ask your host/);
+  assert.match(api.checkPersonName("b".repeat(31), "ali", [], true), /^This customer's username is too long/);
   assert.equal(api.customerOf("bakery.ali"), "bakery");
   // A customer's own username may hold dots; a person's own part does not.
   assert.equal(api.customerOf("bakery.north.ali"), "bakery.north");
@@ -108,6 +109,9 @@ test("a refusal says why and what next; a lost answer says it is not known", () 
     assert.match(problem.what, /not known/);
     assert.match(problem.next, /bakery\.ali/);
   }
+  const full = new AuthError(409, "customer_limit", "This panel has no room for another login.");
+  assert.match(api.personProblem(full, "add", "bakery.ali").next, /Ask your host/);
+  assert.match(api.personProblem(full, "add", "bakery.ali", true).next, /^Remove a login/);
   for (const action of Object.keys(api.personNotDone)) assert.ok(api.personProblem(new AuthError(503, "operator_unavailable", "x"), action, "bakery.ali").next);
 });
 

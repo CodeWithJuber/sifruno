@@ -37,7 +37,7 @@ interface FormProps { who: Acting; proof?: Proof; waiting: (value: boolean) => v
 type Link = { username: string; setup_link: string; setup_expires_at: string | null };
 
 const confirmFor = ({ proof, waiting }: FormProps, action: PersonAction, username: string, send: (confirmation?: Confirmation) => Promise<void>): Confirm => ({
-  id: "person", action, waiting, notDone: personNotDone[action], problem: (error) => personProblem(error, action, username),
+  id: "person", action, waiting, notDone: personNotDone[action], problem: (error) => personProblem(error, action, username, !proof),
   ...(proof ? { proof, send: (confirmation: Confirmation) => send(confirmation) } : { send: () => send() }),
 });
 
@@ -52,7 +52,7 @@ function AddForm({ people, onLink, ...rest }: FormProps & { people: readonly Cus
     ...confirmFor(rest, "add", short ? username : "", async (confirmation) => onLink(await addPerson(who, username, name, confirmation))),
     stop: () => {
       setError(undefined);
-      const wrong = checkPersonName(who.customer, short, people.map((person) => person.username));
+      const wrong = checkPersonName(who.customer, short, people.map((person) => person.username), who.admin);
       if (wrong) return fail("username", wrong);
       const wrongName = checkName(name);
       return wrongName ? fail("name", wrongName) : false;
@@ -176,11 +176,11 @@ export function PeopleSection({ session, className }: { session: AuthSession; cl
   const [list, setList] = useState<CustomerPeople>();
   const [problem, setProblem] = useState<Problem>();
   const [attempt, setAttempt] = useState(0);
-  const passkey = useOwnPasskey(me);
   const [view, setView] = useState<View>();
   const [link, setLink] = useState<Link>();
   const [open, setOpen] = useState(false);
   const [round, setRound] = useState(0);
+  const passkey = useOwnPasskey(me, round);
   const [notice, setNotice] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -243,7 +243,7 @@ export function CustomerPeopleDialog({ customer, csrf, open, onOpenChange, onCha
   const turnOn = async (person: CustomerPerson) => {
     setBusy(person.username); setNotice(""); setProblem(undefined);
     try { await setPersonDisabled(who, person.username, false); setNotice(`${person.username} can sign in again.`); }
-    catch (error) { setProblem(personProblem(error, "on", person.username)); }
+    catch (error) { setProblem(personProblem(error, "on", person.username, true)); }
     finally { setBusy(""); onChanged(); }
   };
   const full = people.length >= maxPeople;

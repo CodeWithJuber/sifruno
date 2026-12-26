@@ -83,7 +83,7 @@ function AddToApp({ entry, username, qrTestId, keyTestId }: { entry: SetupSecret
   </div>;
 }
 
-function PasswordField({ id, label, value, onChange, error, hint, testId, autoComplete }: { id: string; label: string; value: string; onChange: (value: string) => void; error?: string; hint?: string; testId?: string; autoComplete: "new-password" | "current-password" }) {
+export function PasswordField({ id, label, value, onChange, error, hint, testId, autoComplete }: { id: string; label: string; value: string; onChange: (value: string) => void; error?: string; hint?: string; testId?: string; autoComplete: "new-password" | "current-password" }) {
   const [shown, setShown] = useState(false);
   const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
   return <Field data-invalid={error ? true : undefined}>
@@ -102,7 +102,7 @@ function PasswordField({ id, label, value, onChange, error, hint, testId, autoCo
 
 // One input for the current code, with its hint above it so the keyboard
 // and autofill do not cover it.
-function CodeField({ id, label, hint, value, onChange, error, testId }: { id: string; label: string; hint?: string; value: string; onChange: (value: string) => void; error?: string; testId: string }) {
+export function CodeField({ id, label, hint, value, onChange, error, testId }: { id: string; label: string; hint?: string; value: string; onChange: (value: string) => void; error?: string; testId: string }) {
   const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
   return <Field data-invalid={error ? true : undefined}>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -114,7 +114,7 @@ function CodeField({ id, label, hint, value, onChange, error, testId }: { id: st
   </Field>;
 }
 
-const codeError = "Enter the 6-digit code your app shows now.";
+export const codeError = "Enter the 6-digit code your app shows now.";
 const tooShort = (value: string) => [...value].length < 12 ? "Use at least 12 characters. A few unrelated words work well." : undefined;
 
 // ---- Setup ------------------------------------------------------------------

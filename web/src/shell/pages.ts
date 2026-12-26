@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Mail, Network, Plus, ScrollText, Server, Settings, ShieldCheck, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Mail, Network, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "updates" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "tour";
 
 export interface Page {
   id: PageId;
@@ -104,6 +104,7 @@ export const pages: readonly Page[] = [
   { id: "storage", path: "/server/storage", label: "Storage", title: "Server health", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
   { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
+  { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", audience: "private", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "panel", keywords: "ai spending budget limit" },
   // Updating Sifruno itself: admins only (the server refuses customers).
@@ -178,10 +179,10 @@ export function menuEntry(page: Page | undefined): PageId | undefined {
 // Jobs the admin's sidebar lists under the page they belong to, as WHM
 // lists "Create a New Account" among its account tools and CyberPanel
 // "Create Website" under Websites: the two ways a website gets onto the
-// server sit under Websites, and API tokens under Security, whose own page
-// lists only the sessions. They are not main-menu pages, so
+// server sit under Websites, and Admins and API tokens under Security, whose
+// own page lists only the sessions. They are not main-menu pages, so
 // sidebarSections keeps its meaning. A customer's menu has none of them.
-export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], security: ["api-tokens"] };
+export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], security: ["admins", "api-tokens"] };
 
 export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin"): Page[] {
   const shown = visiblePages(publicPreview, role);

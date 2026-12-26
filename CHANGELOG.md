@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+This is a Phase 1 test release. Before hosting paying customers, the changes
+below marked "Needs human review" need it, and website moves need testing on
+HostLelo's own cPanel servers. [The roadmap](docs/roadmap.md) says which parts
+have a saved run on a server and which do not yet.
+
+New for people who run a server: email and DNS hosting, both only when the
+installer is asked for them, more than one admin, plans, resellers, alerts by
+email and deploys from Git.
+
+Before you update:
+
+- Two limits reach websites you already have: disk speed for each account, and
+  25 connections for each database user. Both are under "Added".
+- An older release does not start while an admin waits to set up, or while a
+  customer has people or customers of its own. `docs/installation.md` says
+  what to do before going back.
+- The update installs the package `git-core`, which deploys from Git need.
+
 ### Added
 
 - A release file carries Sifruno's licence and those of the Go modules and
@@ -62,7 +82,7 @@
   other unseen. The zone is refused when PowerDNS has it, or a zone around
   or inside it, or when another account's domain is under it. The broker
   sends the API key only while the pdns user alone listens on the API's
-  port. The panel's page for it comes next.
+  port.
 - The broker refuses to delete an account while PowerDNS still hosts its
   DNS zone, or when PowerDNS does not answer whether it does, so no zone
   outlives its account and keeps answering for the domain (#159, part 3a).
@@ -675,6 +695,7 @@
   record their scope, so an older panel can no longer open the token file
   (it reports the file as invalid) rather than read a Websites only token
   as admin.
+
 ### Security
 
 - The panel on the server itself (127.0.0.1:8080) now asks for sign-in

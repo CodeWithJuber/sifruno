@@ -6,7 +6,7 @@ What is planned and how far it is. Three words are used in one way here:
 - **Built:** in the code, with tests, and not yet run on the dev VM, or run without a saved transcript.
 - **Now, waiting, later, not planned:** not built.
 
-The latest release is v0.4.0, of 2026-12-13. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
+The latest release is v0.5.0, of 2026-12-26. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
 
 ## Before the first paying customer
 

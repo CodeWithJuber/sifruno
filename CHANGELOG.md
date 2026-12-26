@@ -374,7 +374,8 @@
   whoever asks; files added to a folder since stay. Restore as a copy puts it
   beside the original under a free name, and replaces nothing. A file never
   replaces a folder, or a folder a file, and `public_html` itself comes back
-  with a whole restore only. The new routes are
+  with a whole restore only. An API token may list a backup's files, as it
+  may list a website's, and restores nothing. The new routes are
   `GET /api/v1/websites/sites/{id}/backups/files` and
   `POST /api/v1/websites/sites/{id}/backups/restore-file`; the broker's are
   `POST /v1/accounts/{id}/backup-files` and

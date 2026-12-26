@@ -168,7 +168,7 @@ const goProblems = [...read("../../../internal/hostaccounts/mailcopy.go").matchA
 const runnerProblems = [...read("../../../internal/mailmove/runner.go").matchAll(/^\tProblem\w+\s+= "([a-z_]+)"/gm)].map(([, word]) => word);
 
 test("every cause has words of its own, and what to do next where a person has to", () => {
-  assert.ok(goProblems.length === 17 && runnerProblems.length === 5, `${goProblems} ${runnerProblems}`);
+  assert.ok(goProblems.length === 18 && runnerProblems.length === 5, `${goProblems} ${runnerProblems}`);
   const general = c.copyCause("quite_new"), seen = new Set();
   assert.match(general.why, /no words/);
   for (const problem of [...goProblems, ...runnerProblems]) {
@@ -248,7 +248,12 @@ test("the report names folder, date, size and reason, and never a subject", asyn
     assert.equal(c.folderReason(unknown), "it could not be made here");
   }
   assert.equal(new Set(["too_deep", "name_unusable", "too_many", "folder_refused"].map(c.folderReason)).size, 4);
-  for (const wrong of [null, { ...report, not_copied: null }, { ...report, folders: [{ folder: "a" }] }, { ...report, not_copied: [{ folder: "a", bytes: -1, reason: "empty" }] }]) assert.equal(c.parseCopyReport(wrong), undefined);
+  for (const wrong of [null, { ...report, not_copied: null }, { ...report, folders: [{ folder: "a" }] }, { ...report, not_copied: [{ folder: "a", bytes: -1, reason: "empty" }] }, { ...report, unfetched: -1 }]) assert.equal(c.parseCopyReport(wrong), undefined);
+  // Messages the old server listed and never handed over have no line of their own.
+  assert.equal(got.unfetched, 0);
+  assert.equal(c.parseCopyReport({ ...report, unfetched: 3 }).unfetched, 3);
+  assert.match(c.unfetchedWords(1), /^The old server listed 1 message that .* Copy again to try it once more\.$/);
+  assert.match(c.unfetchedWords(1200), /^The old server listed 1,200 messages that .* Copy again to try them once more\.$/);
   server([200, { ...report, name: "sales" }]);
   await assert.rejects(c.getCopyReport(id, "info"));
 });

@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes, formatDateTime, formatNumber } from "@/lib/format";
-import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, getCopyReport, jobWords, mailCopyFailed, readyBoxes, toBeCopied, trashWords } from "@/lib/mail-copy";
+import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, getCopyReport, jobWords, mailCopyFailed, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
 import type { CopyReport } from "@/lib/mail-copy";
 import { mailMoveProblem } from "@/lib/mail-move";
 import type { MailMove, MailMoveLook, MovedMailbox } from "@/lib/mail-move";
@@ -39,7 +39,8 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
       (error: unknown) => { if (!controller.signal.aborted) setProblem(mailMoveProblem(error, mailCopyFailed.report)); });
     return () => controller.abort();
   }, [accountId, box.name, attempt]);
-  const count = report?.not_copied.length ?? 0, all = Math.max(box.copy?.not_copied ?? 0, count);
+  const count = report?.not_copied.length ?? 0, unfetched = report?.unfetched ?? 0;
+  const all = Math.max(box.copy?.not_copied ?? 0, count + unfetched), named = all - unfetched;
   return <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
     <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg" showCloseButton={false} data-testid="mail-copy-report">
       <DialogHeader>
@@ -50,7 +51,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
         {problem ? <ProblemAlert problem={problem} onRetry={() => setAttempt((n) => n + 1)} testId="mail-copy-report-problem" />
           : !report ? <p role="status" className="flex items-center gap-2"><progress className="wizard-spinner" aria-hidden="true" />Loading the list…</p>
           : <>
-            {all > count && <p data-testid="mail-copy-report-first">The first {formatNumber(count)} of {formatNumber(all)} are listed.</p>}
+            {named > count && <p data-testid="mail-copy-report-first">The first {formatNumber(count)} of {formatNumber(named)} are listed.</p>}
             {byReason(report.not_copied).map(({ why, messages }) => <div key={why} className="flex flex-col gap-1" data-testid="mail-copy-reason">
               <h3 className="font-medium">{why}</h3>
               <ul role="list" className="flex flex-col divide-y divide-border">{messages.map((m, i) => <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-4 py-1.5">
@@ -58,6 +59,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
                 <span className="text-muted-foreground tabular-nums">{m.date ? formatDateTime(m.date, "date") : "Date not known"}, {formatBytes(m.bytes)}</span>
               </li>)}</ul>
             </div>)}
+            {unfetched > 0 && <p data-testid="mail-copy-unfetched">{unfetchedWords(unfetched)}</p>}
             {report.folders.length > 0 && <div className="flex flex-col gap-1" data-testid="mail-copy-folders">
               <h3 className="font-medium">Folders whose mail is in another folder here</h3>
               <ul role="list" className="flex flex-col divide-y divide-border">{report.folders.map((f, i) => <li key={i} className="py-1.5 wrap-anywhere">The mail of <bdi translate="no" className="font-medium">{f.folder}</bdi> is in <bdi translate="no" className="font-medium">{f.here}</bdi>, because {folderReason(f.reason)}.</li>)}</ul>

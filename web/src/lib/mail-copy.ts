@@ -61,16 +61,20 @@ export const stopMailCopy = (accountId: string) =>
 
 export interface NotCopied { folder: string; date: string; bytes: number; reason: string }
 export interface FolderMoved { folder: string; here: string; reason: string }
-export interface CopyReport { name: string; not_copied: NotCopied[]; folders: FolderMoved[] }
+// unfetched: how many messages the old server listed and did not hand over.
+// They count as not copied, and the lists cannot name them.
+export interface CopyReport { name: string; not_copied: NotCopied[]; folders: FolderMoved[]; unfetched: number }
 
 export function parseCopyReport(v: unknown): CopyReport | undefined {
   if (!object(v) || !text(v.name, 64)) return undefined;
+  const unfetched = v.unfetched ?? 0;
+  if (!whole(unfetched)) return undefined;
   const not_copied = list(v.not_copied, 1000, (m): NotCopied | undefined => {
     const date = m.date ?? "";
     return text(m.folder, 256) && text(date, 40) && whole(m.bytes) && text(m.reason, 40) ? { folder: m.folder, date, bytes: m.bytes, reason: m.reason } : undefined;
   });
   const folders = list(v.folders, 1000, (f): FolderMoved | undefined => text(f.folder, 256) && text(f.here, 256) && text(f.reason, 40) ? { folder: f.folder, here: f.here, reason: f.reason } : undefined);
-  return not_copied && folders ? { name: v.name, not_copied, folders } : undefined;
+  return not_copied && folders ? { name: v.name, not_copied, folders, unfetched } : undefined;
 }
 
 export async function getCopyReport(accountId: string, name: string, options: { signal?: AbortSignal } = {}): Promise<CopyReport> {
@@ -154,6 +158,7 @@ export function copyCause(problem: string): { why: string; next: string } {
     case "interrupted": return { why: "The account service on this server was restarted in the middle.", next: "" };
     case "connection_ended": return { why: "The connection to the old server ended in the middle.", next: "" };
     case "old_server": return { why: "The old server does not answer, or refused.", next: "Check that it is on, that SSH to it works, and that root there still has Sifruno's key." };
+    case "old_mailbox": return { why: "The old server has no mail folder for this mailbox any more.", next: "Check in cPanel there that the mailbox still exists." };
     case "mail_server": return { why: "The mail server here does not answer.", next: mailServer };
     case "mail_refused": return { why: "The mail server here takes no message at all.", next: "Its log on this server says why (journalctl -u stalwart)." };
     case "certificate": return { why: "The mail server's certificate has run out, or is not the one Sifruno knows.", next: "Check the certificate of this server's mail name. Once it is renewed the copy can go on." };
@@ -276,6 +281,10 @@ const known = (words: Record<string, string>, reason: string) => Object.hasOwn(w
 
 export const messageReason = (reason: string) => known(messageReasons, reason) ?? "It could not be copied";
 export const folderReason = (reason: string) => known(folderReasons, reason) ?? "it could not be made here";
+
+export const unfetchedWords = (n: number): string => n === 1
+  ? "The old server listed 1 message that it did not hand over, though it was asked twice. It may have been deleted or moved there in the meantime. Copy again to try it once more."
+  : `The old server listed ${messages(n)} that it did not hand over, though it was asked twice. They may have been deleted or moved there in the meantime. Copy again to try them once more.`;
 
 // The messages by reason, in the order in which the reasons come.
 export function byReason(notCopied: readonly NotCopied[]): { why: string; messages: NotCopied[] }[] {

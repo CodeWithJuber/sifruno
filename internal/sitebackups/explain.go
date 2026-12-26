@@ -272,6 +272,9 @@ func jobFailure(err error, kind string) (reason, details string) {
 				return "The files were restored, but their access rights could not all be set as they should be.", said
 			}
 			return "Copying the backup's files into this website stopped partway, so some files may already be restored.", lines("fix the cause, then restore the files again", said)
+		case "place":
+			// The broker's own sentences: what is in the way, and what to do.
+			return failed.Detail, ""
 		case "import":
 			return "The database could not be loaded from the backup, so it may be partly restored.", lines("fix the cause, then restore the database again", said)
 		case "objects":
@@ -356,6 +359,8 @@ func stepMessage(step, detail, kind string) string {
 		return "restic could not restore the backup into the staging folder, so the site was not changed. Open Technical details for restic's message, then try again."
 	case "copy":
 		return "The backup was restored to a staging folder, but copying the files into the site stopped partway, so some files may already be restored. Open Technical details, fix the cause, then restore the files again."
+	case "place":
+		return detail
 	case "import":
 		return "The database could not be loaded from the backup, so it may be partly restored. Open Technical details, fix the cause, then restore the database again."
 	case "objects":

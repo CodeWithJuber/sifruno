@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/sitebackups"
+	"sifruno/internal/sitefiles"
 )
 
 // BackupStorage is the Backup storage page: the broker's key to install on
@@ -98,6 +99,14 @@ type SiteBackupRestoreBody struct {
 	BackupFirst      bool   `json:"backup_first,omitempty" doc:"Back the site up as it is first, and restore nothing when that fails. A customer's restore always does."`
 }
 
+// SiteBackupRestoreFileBody restores one file or folder of a site's backup.
+type SiteBackupRestoreFileBody struct {
+	Snapshot         string `json:"snapshot" doc:"The backup's id, as the list gives it."`
+	Path             string `json:"path" maxLength:"1024" doc:"The file or folder in the backup, relative to the website's home folder."`
+	CopyAs           string `json:"copy_as" maxLength:"255" doc:"Empty puts it back where it was: a file there is replaced, a folder there keeps the files the backup does not have, and the website is backed up as it is first. A name restores it as a copy with that name, in the same folder; the name must be free."`
+	ExpectedRevision uint64 `json:"expected_revision" doc:"The revision the site had when the page loaded."`
+}
+
 // BackupStorageOpenBody opens storage that already holds backups made with
 // another password: this server's from before it was rebuilt, or another
 // server's.
@@ -146,6 +155,16 @@ type websiteBackupRestoreInput struct {
 	AccountID string `path:"account_id"`
 	Body      SiteBackupRestoreBody
 }
+type websiteBackupFilesInput struct {
+	AccountID string `path:"account_id"`
+	Snapshot  string `query:"snapshot"`
+	Path      string `query:"path"`
+}
+type websiteBackupFilesOutput struct{ Body hostaccounts.BackupFiles }
+type websiteBackupRestoreFileInput struct {
+	AccountID string `path:"account_id"`
+	Body      SiteBackupRestoreFileBody
+}
 type websiteBackupStartedBody struct {
 	Running sitebackups.BackupJob `json:"running"`
 }
@@ -166,6 +185,9 @@ const (
 	backupStorageRule = "Check the fields: the host is a DNS name or IP address, the port 1 to 65535, the user lowercase letters, digits, _ . or -, the folder an absolute path of letters, digits and . _ - /, and the host key one or more lines from ssh-keyscan for that host."
 	backupOpenRule    = "Check the fields: the password is the 43 characters the panel showed when those backups were set up. " + backupStorageRule
 	oldWebsiteGone    = "That backup was not found among the old websites' backups, so nothing was restored. The weekly clean-up may have removed it, or its website is on this server now and has it on its own Backups tab. Reload the page to see the backups there are now."
+	backupBadSnapshot = "snapshot must be a backup's id as the list gives it: 64 lowercase hexadecimal characters."
+	backupWholeFolder = "The home folder and public_html are restored whole: use Restore beside the backup and choose Files. Everything inside public_html can be restored by itself, except the web server's own .lsns folder. Nothing was restored."
+	backupCopyName    = "That name cannot be used for the copy, so nothing was restored. Use another name than the file or folder has, of at most 255 bytes, without / or control characters."
 	backupStorageWait = 5 * time.Minute // the broker allows three for opening or making a repository
 	backupListWait    = 2 * time.Minute
 	// An answer that waits for the storage's list also reads the websites,
@@ -212,6 +234,8 @@ func backupMutationKeys(r *http.Request) (fields []wizardField, ok bool) {
 		return []wizardField{}, true
 	case len(p) == 1 && p[0] == "export":
 		return []wizardField{{name: "include_key", flag: true}}, true
+	case len(p) == 1 && p[0] == "restore-file":
+		return []wizardField{{name: "snapshot"}, {name: "path"}, {name: "copy_as"}, {name: "expected_revision", whole: true}}, true
 	case len(p) == 1 && p[0] == "restore":
 		return []wizardField{{name: "snapshot"}, {name: "what"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}, {name: "backup_first", flag: true}}, true
 	}
@@ -237,13 +261,13 @@ func backupWait(r *http.Request) time.Duration {
 	switch path := r.URL.Path; {
 	case path == "/api/v1/websites/backup-storage", path == "/api/v1/websites/backup-storage/open":
 		return backupStorageWait
-	case strings.HasSuffix(path, "/restore"):
+	case strings.HasSuffix(path, "/restore"), strings.HasSuffix(path, "/restore-file"):
 		return backupListAnswerWait
 	}
 	return 60 * time.Second
 }
 
-var websiteBackupsPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/backups$`)
+var websiteBackupsPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/backups(/files)?$`)
 
 // isBackupListRead is a GET that waits for the list of the storage's
 // backups, longer than a page's usual minute.
@@ -419,6 +443,62 @@ func registerSiteBackups(a huma.API, o Options) {
 		}
 		return &websiteBackupStartedOutput{Body: websiteBackupStartedBody{Running: started}}, nil
 	})
+	huma.Register(a, op("list-website-backup-files", http.MethodGet, "/api/v1/websites/sites/{account_id}/backups/files", http.StatusOK), func(ctx context.Context, in *websiteBackupFilesInput) (*websiteBackupFilesOutput, error) {
+		_, account, err := backupReadySite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if !backupSnapshotID.MatchString(in.Snapshot) {
+			return nil, huma.Error422UnprocessableEntity(backupBadSnapshot)
+		}
+		if _, ok := sitefiles.SplitPath(in.Path); !ok {
+			return nil, huma.Error422UnprocessableEntity(filesBadPath)
+		}
+		list, cancel := context.WithTimeout(ctx, backupListWait)
+		defer cancel()
+		got, err := o.Backups.BackupFiles(list, account.ID, hostaccounts.BackupFilesInput{Snapshot: in.Snapshot, Path: in.Path})
+		if err != nil {
+			return nil, backupFilesError(err)
+		}
+		return &websiteBackupFilesOutput{Body: got}, nil
+	})
+	// One file or folder, for the website's customer as well as an admin:
+	// where it was, with the website backed up first, or as a copy beside
+	// it. The broker looks at the backup and at what is there now.
+	huma.Register(a, op("restore-website-backup-file", http.MethodPost, "/api/v1/websites/sites/{account_id}/backups/restore-file", http.StatusAccepted), func(ctx context.Context, in *websiteBackupRestoreFileInput) (*websiteBackupStartedOutput, error) {
+		_, account, err := backupReadySite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		principal, admitted := requestPrincipal(ctx)
+		customer := !admitted || principal.Restricted()
+		b := in.Body
+		_, okPath := sitefiles.SplitPath(b.Path)
+		switch {
+		case customer && account.State == "suspended":
+			return nil, huma.Error409Conflict(backupsSuspended)
+		case !backupSnapshotID.MatchString(b.Snapshot):
+			return nil, huma.Error422UnprocessableEntity(backupBadSnapshot)
+		case !okPath:
+			return nil, huma.Error422UnprocessableEntity(filesBadPath)
+		case !hostaccounts.RestorablePath(b.Path):
+			return nil, huma.Error422UnprocessableEntity(backupWholeFolder)
+		case b.CopyAs != "" && !hostaccounts.ValidCopyName(b.Path, b.CopyAs):
+			return nil, huma.Error422UnprocessableEntity(backupCopyName)
+		case b.ExpectedRevision == 0:
+			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
+		case b.ExpectedRevision != account.Revision:
+			return nil, huma.Error409Conflict(websiteStale)
+		}
+		started, err := o.Backups.RestoreFile(account, b.Snapshot, b.Path, b.CopyAs, siteActor(ctx))
+		if errors.Is(err, sitebackups.ErrBusy) {
+			return nil, huma.Error409Conflict(backupsBusy)
+		}
+		if err != nil {
+			return nil, backupFilesError(err)
+		}
+		return &websiteBackupStartedOutput{Body: websiteBackupStartedBody{Running: started}}, nil
+	})
 	// The website's customer may restore it as well as an admin. For a
 	// customer (or an admin viewing as one) the website is backed up as it
 	// is first, and a suspended website is refused. The page also asks for
@@ -438,7 +518,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		case b.What != "files" && b.What != "database" && b.What != "both":
 			return nil, huma.Error422UnprocessableEntity("what must be files, database or both.")
 		case !backupSnapshotID.MatchString(b.Snapshot):
-			return nil, huma.Error422UnprocessableEntity("snapshot must be a backup's id as the list gives it: 64 lowercase hexadecimal characters.")
+			return nil, huma.Error422UnprocessableEntity(backupBadSnapshot)
 		case b.ConfirmDomain != site.Domain:
 			return nil, huma.Error422UnprocessableEntity("Type the site's domain, " + site.Domain + ", exactly to confirm the restore. Nothing changed.")
 		case b.ExpectedRevision == 0:
@@ -559,6 +639,18 @@ func backupError(err error, kind, invalid string) error {
 // and the admin's step with the internal names for Technical details.
 func customerRestoreError(reason, details string) error {
 	return huma.Error503ServiceUnavailable(reason+" Nothing was restored.", errors.New(details))
+}
+
+// backupFilesError says why a folder of a backup was not listed, or a file's
+// restore did not start, in words for the website's customer as well as an
+// admin.
+func backupFilesError(err error) error {
+	var failed *hostaccounts.BackupError
+	if errors.As(err, &failed) && failed.Step == "snapshot" && strings.HasPrefix(failed.Detail, "That ") {
+		return huma.Error404NotFound(failed.Detail)
+	}
+	reason, details := sitebackups.ExplainList(err)
+	return huma.Error503ServiceUnavailable(reason, errors.New(details))
 }
 
 func backupStartError(err error) error {

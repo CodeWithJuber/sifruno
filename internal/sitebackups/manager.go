@@ -65,7 +65,9 @@ type BackupResult struct {
 	FinishedAt time.Time `json:"finished_at"`
 	Actor      string    `json:"actor"`
 	Snapshot   string    `json:"snapshot,omitempty"`
-	What       string    `json:"what,omitempty" doc:"For a restore: files, database or both."`
+	What       string    `json:"what,omitempty" doc:"For a restore: files, database, both, or item for the one file or folder at path."`
+	Path       string    `json:"path,omitempty" doc:"For a restore of one file or folder: where it is, relative to the website's home folder."`
+	CopyAs     string    `json:"copy_as,omitempty" doc:"For a restore of one file or folder as a copy: the copy's name, in the same folder."`
 	Version    string    `json:"version,omitempty" doc:"For a WordPress update: the core version installed after it, when it could be read."`
 	Message    string    `json:"message"`
 	Step       string    `json:"step,omitempty"`
@@ -74,8 +76,8 @@ type BackupResult struct {
 	// Before and BeforeFailed are for a restore that backs the website up
 	// as it is first (Restore's first): that backup's id, or that it failed,
 	// so nothing was restored and Step and Detail are that backup's.
-	Before       string `json:"before,omitempty" doc:"For a restore a customer started: the backup of the website as it was, made just before it. Restoring it goes back to that."`
-	BeforeFailed bool   `json:"before_failed,omitempty" doc:"For a restore a customer started: the backup of the website as it was could not be made, so nothing was restored."`
+	Before       string `json:"before,omitempty" doc:"For a restore a customer started, or of one file or folder: the backup of the website as it was, made just before it. Restoring it goes back to that."`
+	BeforeFailed bool   `json:"before_failed,omitempty" doc:"For the same restores: the backup of the website as it was could not be made, so nothing was restored."`
 }
 
 // RestoreDrill is the server's last restore drill.
@@ -543,6 +545,40 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 			return BackupJob{}, ErrNoDatabase
 		}
 	}
+	return m.startRestore(a, BackupResult{Snapshot: snap.ID, What: what}, actor, first, func() (string, error) {
+		_, err := m.broker.RestoreAccount(context.Background(), a.ID, in, actor)
+		return restoredMessage(what), err
+	})
+}
+
+// BackupFiles lists one folder of one of a site's backups.
+func (m *Manager) BackupFiles(ctx context.Context, id string, in hostaccounts.BackupFilesInput) (hostaccounts.BackupFiles, error) {
+	files, ok := m.broker.(hostaccounts.BackupFilesService)
+	if !ok {
+		return hostaccounts.BackupFiles{}, hostaccounts.ErrUnavailable
+	}
+	return files.ListBackupFiles(ctx, id, in)
+}
+
+// RestoreFile starts a restore of one file or folder from one of the
+// site's snapshots. In its old place it replaces what is there, so the
+// site is backed up as it is first, whoever asks; as a copy, under the
+// name copyAs, it replaces nothing.
+func (m *Manager) RestoreFile(a hostaccounts.Account, snapshot, path, copyAs, actor string) (BackupJob, error) {
+	files, ok := m.broker.(hostaccounts.BackupFilesService)
+	if !ok {
+		return BackupJob{}, hostaccounts.ErrUnavailable
+	}
+	in := hostaccounts.RestoreFileInput{ExpectedRevision: a.Revision, Snapshot: snapshot, Path: path, CopyAs: copyAs, Reason: "One file or folder restored on the website's page"}
+	return m.startRestore(a, BackupResult{Snapshot: snapshot, What: "item", Path: path, CopyAs: copyAs}, actor, copyAs == "", func() (string, error) {
+		got, err := files.RestoreBackupFile(context.Background(), a.ID, in, actor)
+		return restoredItemMessage(got), err
+	})
+}
+
+// startRestore runs one restore in the background and records its result.
+// run restores, and says what was done.
+func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, actor string, first bool, run func() (string, error)) (BackupJob, error) {
 	started, err := m.begin(a.ID, "restore", actor)
 	if err != nil {
 		return BackupJob{}, err
@@ -550,7 +586,7 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		result := BackupResult{Kind: "restore", StartedAt: started.StartedAt, Actor: actor, Snapshot: snap.ID, What: what}
+		result.Kind, result.StartedAt, result.Actor = "restore", started.StartedAt, actor
 		var before *BackupResult
 		record := func() {
 			result.FinishedAt = m.now().UTC()
@@ -563,7 +599,7 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 			})
 		}
 		if first {
-			made := m.runBackup(context.Background(), a, actor, "Backup before a customer's restore", started)
+			made := m.runBackup(context.Background(), a, actor, "Backup before a restore", started)
 			before = &made
 			if made.Status != "succeeded" {
 				result.Status, result.BeforeFailed = "failed", true
@@ -573,13 +609,12 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 			}
 			result.Before = made.Snapshot
 		}
-		_, err := m.broker.RestoreAccount(context.Background(), a.ID, in, actor)
+		done, err := run()
 		if err != nil {
 			result.Status = "failed"
 			result.Message, result.Step, result.Detail = Explain(err, "restore")
 		} else {
-			result.Status = "succeeded"
-			result.Message = restoredMessage(what)
+			result.Status, result.Message = "succeeded", done
 			if first {
 				result.Message += " " + restoredBefore
 			}
@@ -605,6 +640,17 @@ func restoredMessage(what string) string {
 	default:
 		return "The site's files and database were restored from the backup. Files added since the backup were kept."
 	}
+}
+
+func restoredItemMessage(got hostaccounts.RestoreFileResult) string {
+	name := got.Path[strings.LastIndex(got.Path, "/")+1:]
+	switch {
+	case got.CopyAs != "":
+		return "The " + got.Type + " " + name + " was restored from the backup as a copy named " + got.CopyAs + ", beside where it was. Nothing was replaced."
+	case got.Type == "folder":
+		return "The folder " + name + " was put back as it was in the backup. Files added to it since the backup were kept."
+	}
+	return "The file " + name + " was put back as it was in the backup."
 }
 
 // drill runs one site's restore drill and records it as the server's last.
